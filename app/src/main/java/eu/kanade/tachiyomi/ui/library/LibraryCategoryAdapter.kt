@@ -39,6 +39,17 @@ class LibraryCategoryAdapter(
     /** Shared by every holder, rather than each of them resolving the same attrs. */
     val colors by lazy { LibraryColors(recyclerView.context) }
 
+    /** Source badge icons, cached per source id for all holders. */
+    val sourceIcons by lazy {
+        LibrarySourceIconCache(sourceManager) {
+            // Icons load off the main thread; rebind so visible badges pick them up.
+            // Posted to the RecyclerView's queue so this never lands mid-layout.
+            recyclerView.post {
+                if (recyclerView.isAttachedToWindow) notifyDataSetChanged()
+            }
+        }
+    }
+
     private var lastCategory = ""
 
     val hasActiveFilters: Boolean

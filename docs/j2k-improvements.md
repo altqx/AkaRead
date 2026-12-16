@@ -20,6 +20,18 @@ Keep `kotlinter` on the same version as J2K. A newer ktlint reformats most J2K f
 - **Tracking:** experimental two-way progress sync.
 - **Webview:** a menu action that clears cookies for the current site.
 - **Database:** the version 19 step skips `track.private` when an older migration already created it.
+- **ComicInfo.xml:** downloads write one per chapter (toggle under Settings → Downloads, on by default) using Mihon's `ty`/`mh` extensions, and local manga read series metadata back from it.
+- **Cover retry:** a cached cover that fails to decode (or a network response that isn't an image) is discarded and re-fetched, and browse/global-search refresh stale thumbnail URLs, instead of staying broken until the details page is opened.
+- **Source badges:** an optional library badge (Display → Badges) showing each entry's source icon. Icons load off the main thread and are cached per source.
+
+Open J2K pull requests applied on top, plus fixes for two confirmed J2K bugs (#1931 startup hang re-parsing private extensions, #1923 refresh crash on placeholder manga):
+
+- #1937 `ACCESS_LOCAL_NETWORK` permission for local-server extensions on Android 17.
+- #1938 Ignore stale scanlator groups in the chapter filter dialog.
+- #1936 Stop the reader slider jumping when the chapter sheet closes.
+- #1899 WebView action to return to the source page.
+- #1905 Option to expand descriptions when opening manga from a source.
+- #1760 Keep the migration list app bar visible after navigating back.
 
 ## Platform and toolchain
 
@@ -43,7 +55,7 @@ Some libraries are deliberately held back:
 
 ## Verification
 
-- **Unit tests:** `./gradlew :app:testDevDebugUnitTest` runs all 17 tests, and they pass.
+- **Unit tests:** `./gradlew :app:testDevDebugUnitTest` runs all 29 tests, and they pass.
 - **16 KB pages:** the Standard debug ARM64 APK passes zip alignment, and all seven 64-bit native libraries have ≥ 16 KB ELF alignment.
 - **Upgrade on an Android 15 emulator with 16 KB pages:** the new debug build was installed over the earlier AkaRead 1.7.5 debug build, keeping its database.
   - Library, Recents history, bookmarks, the missing-chapter divider and reading position survived.

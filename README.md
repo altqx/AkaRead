@@ -33,6 +33,7 @@ AkaRead currently shares S97’s Android application ID. Android cannot install 
 - **Settings → Reader** includes vertical progress controls and an optional e-ink flash. Choose the flash color, duration, and page interval. With a controller, use the shoulder buttons to navigate, Start to toggle the menu, and Select to open chapters.
 - **Settings → Appearance → Show missing chapters** adds a count and dividers to the complete chapter list. Filtering out releases suppresses gap warnings.
 - Enable download ahead to queue more unread chapters while reading. The current and next chapters must already be downloaded.
+- Downloads include a **ComicInfo.xml** with series and chapter details for other apps and comic managers. Toggle it in **Settings → Downloads → Save ComicInfo.xml with chapters**.
 
 ## Tracking, privacy, and backups
 

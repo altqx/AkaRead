@@ -67,6 +67,21 @@
                     tools:ignore="ContentDescription"
                     tools:src="@mipmap/ic_launcher" />
 
+                <!-- Library source badge, bottom end of the cover so it stays clear of the in library badges -->
+                <com.google.android.material.imageview.ShapeableImageView
+                    android:id="@+id/source_badge"
+                    android:layout_width="16dp"
+                    android:layout_height="16dp"
+                    android:layout_gravity="bottom|end"
+                    android:layout_margin="2dp"
+                    android:importantForAccessibility="no"
+                    android:scaleType="centerCrop"
+                    android:visibility="gone"
+                    app:shapeAppearance="?attr/shapeAppearanceCornerExtraSmall"
+                    app:strokeWidth="0dp"
+                    tools:src="@mipmap/ic_local_source"
+                    tools:visibility="visible" />
+
                 <ProgressBar
                     android:id="@+id/progress"
                     style="?android:attr/progressBarStyleSmall"

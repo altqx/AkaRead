@@ -204,6 +204,18 @@ class CoverCache(
         }
     }
 
+    /**
+     * Deletes [file] if it is a downloaded cover (library or online cover cache). Custom covers
+     * and files outside the cover caches are left alone.
+     *
+     * @return whether the file was deleted.
+     */
+    fun deleteCachedCoverFile(file: File): Boolean {
+        val parent = file.parentFile ?: return false
+        if (parent != cacheDir && parent != onlineCoverDirectory) return false
+        return file.exists() && file.delete()
+    }
+
     fun deleteFromCache(name: String?) {
         if (name.isNullOrEmpty()) return
         val file = getCoverFile(MangaImpl().apply { thumbnail_url = name })

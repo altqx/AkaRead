@@ -331,6 +331,8 @@ class PreferencesHelper(
 
     fun languageBadge() = flowPrefs.getBoolean(Keys.languageBadge, false)
 
+    fun sourceBadge() = flowPrefs.getBoolean(Keys.sourceBadge, false)
+
     fun filterDownloaded() = flowPrefs.getInt(Keys.filterDownloaded, 0)
 
     fun filterUnread() = flowPrefs.getInt(Keys.filterUnread, 0)
@@ -428,6 +430,8 @@ class PreferencesHelper(
     fun saveChaptersAsCBZ() = flowPrefs.getBoolean("save_chapter_as_cbz", true)
 
     fun splitTallImages() = flowPrefs.getBoolean("split_tall_images", true)
+
+    fun saveComicInfo() = flowPrefs.getBoolean("save_comic_info", true)
 
     fun numberOfConcurrentSourceDownloads() = flowPrefs.getInt("concurrent_source_downloads", 5)
 

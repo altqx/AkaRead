@@ -1,6 +1,8 @@
 package eu.kanade.tachiyomi.ui.library
 
 import android.view.View
+import android.widget.ImageView
+import androidx.core.view.isVisible
 import eu.kanade.tachiyomi.ui.base.holder.BaseFlexibleViewHolder
 import eu.kanade.tachiyomi.util.isLocal
 
@@ -24,6 +26,19 @@ abstract class LibraryHolder(
      * @param item the manga item to bind.
      */
     abstract fun onSetValues(item: LibraryItem)
+
+    /** Shows the manga's source icon in [badge] if source badges are on, see [LibrarySourceIconCache]. */
+    fun setSourceBadge(
+        badge: ImageView,
+        item: LibraryItem,
+    ) {
+        val sourceId = item.manga.source.takeIf { LibraryItem.showSourceBadge && !item.manga.isBlank() }
+        // The cache is a plain map lookup here (loading happens on IO), so this stays cheap
+        // even on every bind, and a badge whose icon arrives late shows on the next bind.
+        val icon = sourceId?.let { adapter.sourceIcons.get(badge.context, it) }
+        badge.setImageDrawable(icon)
+        badge.isVisible = icon != null
+    }
 
     fun setUnreadBadge(
         badge: LibraryBadge,

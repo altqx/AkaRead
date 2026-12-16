@@ -91,6 +91,7 @@ class LibraryListHolder(
         // Update the binding.title of the manga.
         binding.title.text = item.manga.title.highlightText(item.filter, color)
         setUnreadBadge(binding.unreadDownloadBadge.badgeView, item)
+        setSourceBadge(binding.sourceBadge, item)
         binding.playLayout.isVisible = item.manga.unread > 0 && !LibraryItem.hideReadingButton
 
         val authorArtist =

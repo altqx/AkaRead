@@ -36,6 +36,7 @@ class CoilSetup(
                     }
                     callFactory(callFactoryInit)
                     diskCache(diskCacheInit)
+                    eventListenerFactory(CoverDecodeErrorListener.Factory(lazy(diskCacheInit)))
                     memoryCache { MemoryCache.Builder(context).maxSizePercent(0.40).build() }
                     crossfade(true)
                     allowRgb565(context.getSystemService<ActivityManager>()!!.isLowRamDevice)

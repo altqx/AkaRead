@@ -54,6 +54,11 @@ class SettingsDownloadController : SettingsController() {
                 titleRes = R.string.split_tall_images
                 summaryRes = R.string.split_tall_images_summary
             }
+            switchPreference {
+                bindTo(preferences.saveComicInfo())
+                titleRes = R.string.save_comic_info
+                summaryRes = R.string.save_comic_info_summary
+            }
             sliderPreference {
                 bindTo(preferences.numberOfConcurrentSourceDownloads())
                 titleRes = R.string.concurrent_source_downloads

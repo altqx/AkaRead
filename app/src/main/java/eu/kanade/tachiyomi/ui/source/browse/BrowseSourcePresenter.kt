@@ -285,6 +285,13 @@ open class BrowseSourcePresenter(
             // if the manga isn't a favorite, set its display title from source
             // if it later becomes a favorite, updated title will go to db
             localManga.title = sManga.title
+            // Keep the cover URL fresh too: sources rotate/expire thumbnail URLs, and a stale one
+            // would otherwise keep failing until the details page refreshes the manga.
+            val thumbnailUrl = sManga.thumbnail_url
+            if (!thumbnailUrl.isNullOrBlank() && thumbnailUrl != localManga.thumbnail_url) {
+                localManga.thumbnail_url = thumbnailUrl
+                db.updateMangaThumbnail(localManga).executeAsBlocking()
+            }
         }
         return localManga
     }

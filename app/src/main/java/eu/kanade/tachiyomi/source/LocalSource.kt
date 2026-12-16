@@ -3,6 +3,9 @@ package eu.kanade.tachiyomi.source
 import android.content.Context
 import com.github.junrar.Archive
 import eu.kanade.tachiyomi.R
+import eu.kanade.tachiyomi.data.metadata.COMIC_INFO_FILE
+import eu.kanade.tachiyomi.data.metadata.ComicInfo
+import eu.kanade.tachiyomi.data.metadata.copyFromComicInfo
 import eu.kanade.tachiyomi.source.model.Filter
 import eu.kanade.tachiyomi.source.model.FilterList
 import eu.kanade.tachiyomi.source.model.MangasPage
@@ -217,7 +220,52 @@ class LocalSource(
                 status = obj.status ?: manga.status
             }
         } else {
-            manga
+            val comicInfo = runCatching { findComicInfo(manga) }.onFailure { Timber.e(it) }.getOrNull()
+            if (comicInfo != null) {
+                SManga.create().apply {
+                    title = manga.title
+                    author = manga.author
+                    artist = manga.artist
+                    description = manga.description
+                    genre = manga.genre
+                    status = manga.status
+                    copyFromComicInfo(comicInfo)
+                }
+            } else {
+                manga
+            }
+        }
+    }
+
+    /**
+     * Looks for a ComicInfo.xml in the manga's folder, then in its latest chapter (as written by
+     * the downloader into chapter folders and CBZs).
+     */
+    private suspend fun findComicInfo(manga: SManga): ComicInfo? {
+        getBaseDirectories(context)
+            .asSequence()
+            .mapNotNull { File(it, manga.url).listFiles()?.toList() }
+            .flatten()
+            .firstOrNull { it.isFile && it.name.equals(COMIC_INFO_FILE, ignoreCase = true) }
+            ?.let { file -> file.inputStream().use { ComicInfo.parse(it) } }
+            ?.let { return it }
+
+        val chapter = getChapterList(manga).firstOrNull() ?: return null
+        return when (val format = getFormat(chapter)) {
+            is Format.Directory ->
+                format.file
+                    .listFiles()
+                    ?.firstOrNull { it.isFile && it.name.equals(COMIC_INFO_FILE, ignoreCase = true) }
+                    ?.let { file -> file.inputStream().use { ComicInfo.parse(it) } }
+            is Format.Zip ->
+                ZipFile(format.file).use { zip ->
+                    zip
+                        .entries()
+                        .asSequence()
+                        .firstOrNull { !it.isDirectory && it.name.substringAfterLast('/').equals(COMIC_INFO_FILE, ignoreCase = true) }
+                        ?.let { entry -> zip.getInputStream(entry).use { ComicInfo.parse(it) } }
+                }
+            else -> null
         }
     }
 

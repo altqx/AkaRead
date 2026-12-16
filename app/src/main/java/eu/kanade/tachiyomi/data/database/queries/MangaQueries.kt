@@ -15,6 +15,7 @@ import eu.kanade.tachiyomi.data.database.resolvers.MangaFilteredScanlatorsPutRes
 import eu.kanade.tachiyomi.data.database.resolvers.MangaFlagsPutResolver
 import eu.kanade.tachiyomi.data.database.resolvers.MangaInfoPutResolver
 import eu.kanade.tachiyomi.data.database.resolvers.MangaLastUpdatedPutResolver
+import eu.kanade.tachiyomi.data.database.resolvers.MangaThumbnailPutResolver
 import eu.kanade.tachiyomi.data.database.resolvers.MangaTitlePutResolver
 import eu.kanade.tachiyomi.data.database.resolvers.SourceIdMangaCountGetResolver
 import eu.kanade.tachiyomi.data.database.tables.CategoryTable
@@ -204,6 +205,13 @@ interface MangaQueries : DbProvider {
             .put()
             .`object`(manga)
             .withPutResolver(MangaInfoPutResolver())
+            .prepare()
+
+    fun updateMangaThumbnail(manga: Manga) =
+        db
+            .put()
+            .`object`(manga)
+            .withPutResolver(MangaThumbnailPutResolver())
             .prepare()
 
     fun deleteManga(manga: Manga) = db.delete().`object`(manga).prepare()

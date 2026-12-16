@@ -11,11 +11,14 @@ import androidx.core.net.toUri
 import com.hippo.unifile.UniFile
 import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.data.cache.ChapterCache
+import eu.kanade.tachiyomi.data.database.DatabaseHelper
 import eu.kanade.tachiyomi.data.database.models.Chapter
 import eu.kanade.tachiyomi.data.database.models.Manga
 import eu.kanade.tachiyomi.data.download.model.Download
 import eu.kanade.tachiyomi.data.download.model.DownloadQueue
 import eu.kanade.tachiyomi.data.library.LibraryUpdateJob
+import eu.kanade.tachiyomi.data.metadata.COMIC_INFO_FILE
+import eu.kanade.tachiyomi.data.metadata.getComicInfo
 import eu.kanade.tachiyomi.data.preference.PreferencesHelper
 import eu.kanade.tachiyomi.source.SourceManager
 import eu.kanade.tachiyomi.source.model.Page
@@ -84,6 +87,7 @@ class Downloader(
 ) {
     private val preferences: PreferencesHelper by injectLazy()
     private val chapterCache: ChapterCache by injectLazy()
+    private val db: DatabaseHelper by injectLazy()
 
     /**
      * Store for persisting downloads across restarts.
@@ -701,7 +705,7 @@ class Downloader(
             tmpDir.listFiles().orEmpty().count {
                 val fileName = it.name.orEmpty()
                 when {
-                    fileName in listOf(/*COMIC_INFO_FILE, */NOMEDIA_FILE) -> false
+                    fileName in listOf(COMIC_INFO_FILE, NOMEDIA_FILE) -> false
                     fileName.endsWith(".tmp") -> false
                     // Only count the first split page and not the others
                     fileName.contains("__") && !fileName.endsWith("__001.jpg") -> false
@@ -711,14 +715,13 @@ class Downloader(
 
         download.status =
             if (downloadedImagesCount == downloadPageCount) {
-                // TODO: Uncomment when #8537 is resolved
-//            val chapterUrl = download.source.getChapterUrl(download.chapter)
-//            createComicInfoFile(
-//                tmpDir,
-//                download.manga,
-//                download.chapter.toDomainChapter()!!,
-//                chapterUrl,
-//            )
+                // Before archiving, so it ends up inside the CBZ too
+                if (preferences.saveComicInfo().get()) {
+                    createComicInfoFile(tmpDir, download)
+                } else {
+                    // Don't leave a stale one from an earlier attempt
+                    tmpDir.findFile(COMIC_INFO_FILE)?.delete()
+                }
 
                 // Only rename the directory if it's downloaded
                 if (preferences.saveChaptersAsCBZ().get()) {
@@ -772,28 +775,44 @@ class Downloader(
         tmpDir.delete()
     }
 
-//    /**
-//     * Creates a ComicInfo.xml file inside the given directory.
-//     *
-//     * @param dir the directory in which the ComicInfo file will be generated.
-//     * @param manga the manga.
-//     * @param chapter the chapter.
-//     * @param chapterUrl the resolved URL for the chapter.
-//     */
-//    private fun createComicInfoFile(
-//        dir: UniFile,
-//        manga: Manga,
-//        chapter: Chapter,
-//        chapterUrl: String,
-//    ) {
-//        val comicInfo = getComicInfo(manga, chapter, chapterUrl)
-//        val comicInfoString = xml.encodeToString(ComicInfo.serializer(), comicInfo)
-//        // Remove the old file
-//        dir.findFile(COMIC_INFO_FILE)?.delete()
-//        dir.createFile(COMIC_INFO_FILE).openOutputStream().use {
-//            it.write(comicInfoString.toByteArray())
-//        }
-//    }
+    /**
+     * Creates a ComicInfo.xml file with the manga and chapter metadata inside [dir].
+     *
+     * Metadata is a nice-to-have on top of the pages, so failing here is logged rather than
+     * failing a chapter whose pages all downloaded fine.
+     */
+    private fun createComicInfoFile(
+        dir: UniFile,
+        download: Download,
+    ) {
+        try {
+            val manga = download.manga
+            val chapter = download.chapter
+            val source = download.source
+            val categories =
+                runCatching { db.getCategoriesForManga(manga).executeAsBlocking().map { it.name } }
+                    .onFailure { Timber.w(it) }
+                    .getOrNull()
+                    ?.takeIf { it.isNotEmpty() }
+            val trackerUrls =
+                runCatching { db.getTracks(manga).executeAsBlocking().map { it.tracking_url } }
+                    .onFailure { Timber.w(it) }
+                    .getOrDefault(emptyList())
+            val chapterUrl =
+                runCatching { source.getChapterUrl(chapter).takeIf { it.isNotBlank() } }.getOrNull()
+                    ?: runCatching { source.getChapterUrl(manga, chapter) }.getOrNull()
+
+            val comicInfo = getComicInfo(manga, chapter, trackerUrls + listOfNotNull(chapterUrl), categories, source.name)
+
+            dir.findFile(COMIC_INFO_FILE)?.delete()
+            dir.createFile(COMIC_INFO_FILE).openOutputStream().use {
+                it.write(comicInfo.toXml().toByteArray(Charsets.UTF_8))
+            }
+        } catch (e: Exception) {
+            Timber.e(e, "Failed to write $COMIC_INFO_FILE")
+            runCatching { dir.findFile(COMIC_INFO_FILE)?.delete() }
+        }
+    }
 
     /**
      * Completes a download. This method is called in the main thread.

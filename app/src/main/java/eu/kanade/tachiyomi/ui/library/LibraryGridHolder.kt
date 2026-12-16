@@ -185,6 +185,14 @@ class LibraryGridHolder(
 
         setUnreadBadge(binding.unreadDownloadBadge.badgeView, item)
         setReadingButton(item)
+        setSourceBadge(binding.sourceBadge, item)
+        if (compact) {
+            // The compact grid keeps the start reading button in the top end corner, stack below it
+            val offset = if (binding.playLayout.isVisible) 40f.dpToPx else 0f
+            if (binding.sourceBadge.translationY != offset) {
+                binding.sourceBadge.translationY = offset
+            }
+        }
 
         // Update the cover.
         binding.coverThumbnail.dispose()

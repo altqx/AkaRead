@@ -197,6 +197,7 @@
     <string name="compact_grid">Compact Grid</string>
     <string name="download_badge">Download badges</string>
     <string name="language_badge">Language badges</string>
+    <string name="source_badge">Source badges</string>
     <string name="hide_start_reading_button">Hide start reading button</string>
     <string name="badges">Badges</string>
     <string name="uniform_grid_covers">Uniform grid covers</string>
@@ -1093,6 +1094,8 @@
     <string name="save_chapters_as_cbz">Save as CBZ archive</string>
     <string name="split_tall_images">Split tall images</string>
     <string name="split_tall_images_summary">Improves reader performance</string>
+    <string name="save_comic_info">Save ComicInfo.xml with chapters</string>
+    <string name="save_comic_info_summary">Stores series and chapter details in each download for other apps and readers</string>
     <string name="concurrent_source_downloads">Concurrent source downloads</string>
     <string name="parallel_chapter_downloads">Download two chapters at a time per source</string>
     <string name="concurrent_page_downloads">Concurrent page downloads</string>

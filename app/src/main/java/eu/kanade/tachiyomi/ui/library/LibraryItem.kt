@@ -161,11 +161,14 @@ class LibraryItem(
             private set
         var hideReadingButton = preferences.hideStartReadingButton().get()
             private set
+        var showSourceBadge = preferences.sourceBadge().get()
+            private set
 
         fun updateDisplayPrefs() {
             libraryLayout = preferences.libraryLayout().get()
             uniformSize = preferences.uniformGrid().get()
             hideReadingButton = preferences.hideStartReadingButton().get()
+            showSourceBadge = preferences.sourceBadge().get()
         }
     }
 }

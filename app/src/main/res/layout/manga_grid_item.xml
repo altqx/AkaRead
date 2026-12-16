@@ -83,6 +83,21 @@
 
             </androidx.constraintlayout.widget.ConstraintLayout>
 
+            <!-- Library source badge: top end corner, the unread/download/language badge has the top start -->
+            <com.google.android.material.imageview.ShapeableImageView
+                android:id="@+id/source_badge"
+                android:layout_width="20dp"
+                android:layout_height="20dp"
+                android:layout_gravity="top|end"
+                android:layout_margin="5dp"
+                android:importantForAccessibility="no"
+                android:scaleType="centerCrop"
+                android:visibility="gone"
+                app:shapeAppearance="?attr/shapeAppearanceCornerExtraSmall"
+                app:strokeWidth="0dp"
+                tools:src="@mipmap/ic_local_source"
+                tools:visibility="visible" />
+
             <FrameLayout
                 android:id="@+id/play_layout"
                 android:layout_width="50dp"
