@@ -2,7 +2,7 @@ package eu.kanade.tachiyomi.util.compose
 
 import android.content.Context
 import androidx.compose.material3.ColorScheme
-import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.MaterialExpressiveTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
@@ -63,9 +63,15 @@ fun Context.toComposeColorScheme(): ColorScheme {
     )
 }
 
+/**
+ * Material 3 Expressive theme for Compose content. Colors come from the active XML theme (which is
+ * itself based on Theme.Material3Expressive); motion, shapes and typography use the expressive
+ * defaults so Compose components (button groups, toggle buttons, loading indicators, etc.) get the
+ * spring-based expressive motion scheme.
+ */
 @Composable
 fun AppComposeTheme(content: @Composable () -> Unit) {
     val context = LocalContext.current
     val colorScheme = remember(context) { context.toComposeColorScheme() }
-    MaterialTheme(colorScheme = colorScheme, content = content)
+    MaterialExpressiveTheme(colorScheme = colorScheme, content = content)
 }

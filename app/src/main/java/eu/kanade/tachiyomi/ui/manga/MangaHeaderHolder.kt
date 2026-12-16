@@ -351,7 +351,11 @@ class MangaHeaderHolder(
         presenter: MangaDetailsPresenter,
     ): CharSequence {
         val base = itemView.resources.getQuantityString(R.plurals.chapters_plural, count, count)
-        val missingCount = presenter.missingChapters.sumOf { it.count.toLong() }.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+        val missingCount =
+            presenter.missingChapters
+                .sumOf { it.count.toLong() }
+                .coerceAtMost(Int.MAX_VALUE.toLong())
+                .toInt()
         if (missingCount <= 0 || !adapter.preferences.showChapterMissingWarnings().get()) return base
         return buildSpannedString {
             append(base)

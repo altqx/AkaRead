@@ -15,6 +15,16 @@ allprojects {
 subprojects {
     apply(plugin = Plugins.kotlinter.name)
 
+    // ktlint in kotlinter 5.x (kept in sync with J2K to avoid reformatting churn on merges)
+    // can't parse Kotlin 2.5 context parameters yet. OkHttpExtensions keeps them so the
+    // parseAs() JVM signature stays compatible with extensions.
+    tasks.withType<org.jmailen.gradle.kotlinter.tasks.FormatTask>().configureEach {
+        exclude("**/network/OkHttpExtensions.kt")
+    }
+    tasks.withType<org.jmailen.gradle.kotlinter.tasks.LintTask>().configureEach {
+        exclude("**/network/OkHttpExtensions.kt")
+    }
+
     kotlinter {
 //        experimentalRules = true
 
@@ -26,12 +36,12 @@ subprojects {
 buildscript {
     dependencies {
         //noinspection AndroidGradlePluginVersion
-        classpath("com.android.tools.build:gradle:9.3.3")
-        classpath("com.google.gms:google-services:4.4.4")
+        classpath("com.android.tools.build:gradle:9.5.3")
+        classpath("com.google.gms:google-services:4.6.0")
         classpath("org.jetbrains.kotlin:kotlin-gradle-plugin:${AndroidVersions.kotlin}")
-        classpath("com.google.android.gms:oss-licenses-plugin:0.10.10")
+        classpath("com.google.android.gms:oss-licenses-plugin:0.13.0")
         classpath("org.jetbrains.kotlin:kotlin-serialization:${AndroidVersions.kotlin}")
-        classpath("com.google.firebase:firebase-crashlytics-gradle:3.0.6")
+        classpath("com.google.firebase:firebase-crashlytics-gradle:3.0.8")
     }
     repositories {
         gradlePluginPortal()

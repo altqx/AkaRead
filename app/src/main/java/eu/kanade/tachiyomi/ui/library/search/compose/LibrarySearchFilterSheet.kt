@@ -440,7 +440,7 @@ private fun CombinatorRow(
                 // Matches the app's XML connected-button-group style (ThemeOverlay.Tachiyomi.Button.Outlined):
                 // transparent + outlined when unchecked, filled with no outline when checked.
                 colors =
-                    ToggleButtonDefaults.toggleButtonColors(
+                    ToggleButtonDefaults.colors(
                         containerColor = containerColor,
                         contentColor = contentColor,
                         checkedContainerColor = containerColor,

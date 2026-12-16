@@ -7,11 +7,13 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class MissingChaptersTest {
-    private fun chapter(number: Float, title: String = "Chapter $number") =
-        Chapter.create().apply {
-            chapter_number = number
-            name = title
-        }
+    private fun chapter(
+        number: Float,
+        title: String = "Chapter $number",
+    ) = Chapter.create().apply {
+        chapter_number = number
+        name = title
+    }
 
     @Test
     fun handlesDuplicateReleasesAndExtras() {

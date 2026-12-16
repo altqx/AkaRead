@@ -26,7 +26,10 @@ internal class ExtensionApi {
 
     private val reader by lazy {
         ExtensionIndexReader(json, protoBuf) { url ->
-            networkService.client.newCall(GET(url)).awaitSuccess().use { it.body.bytes() }
+            networkService.client
+                .newCall(GET(url))
+                .awaitSuccess()
+                .use { it.body.bytes() }
         }
     }
 

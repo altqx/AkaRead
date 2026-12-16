@@ -22,12 +22,13 @@ class BackupCompatibilityTest {
 
     @Test
     fun preservesMetadataAndPrivateTrackingWithoutALibraryId() {
-        val track = TrackImpl().apply {
-            title = "Amber"
-            media_id = 4_000_000_000L
-            private = true
-            score = 8f
-        }
+        val track =
+            TrackImpl().apply {
+                title = "Amber"
+                media_id = 4_000_000_000L
+                private = true
+                score = 8f
+            }
         val original =
             BackupManga(
                 source = 9123L,

@@ -7,7 +7,11 @@ class DownloadSelectionTest {
     @Test
     fun limitsSourcesAndChaptersWhilePreservingQueueOrder() {
         val queue = listOf(11, 21, 31, 12, 13, 22, 32)
-        fun select(sources: Int, chapters: Int) = queue.asSequence().selectDownloads(sources, chapters) { it / 10L }
+
+        fun select(
+            sources: Int,
+            chapters: Int,
+        ) = queue.asSequence().selectDownloads(sources, chapters) { it / 10L }
 
         assertEquals(listOf(11, 21, 12, 22), select(2, 2))
         assertEquals(listOf(11, 21), select(2, 1))

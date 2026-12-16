@@ -11,23 +11,32 @@ import org.junit.Test
 
 class SourceUpdateTest {
     @Test
-    fun fallbackRequestsOnlyTheMissingDataAndPreservesChapterMemo() = runBlocking {
-        val chapter =
-            SChapter.create().apply {
-                name = "One"
-                url = "/1"
-                memo = buildJsonObject { put("pageCount", 3) }
-            }
-        val source =
-            object : Source {
-                override val id = 123L
-                override val name = "Test"
-                override suspend fun getMangaDetails(manga: SManga): SManga = error("Unexpected details call")
-                override suspend fun getChapterList(manga: SManga) = listOf(chapter)
-            }
-        val manga = SManga.create()
-        val update = source.getMangaUpdate(manga, emptyList(), fetchDetails = false, fetchChapters = true)
-        assertSame(manga, update.manga)
-        assertEquals(chapter.memo, update.chapters.single().toChapter().memo)
-    }
+    fun fallbackRequestsOnlyTheMissingDataAndPreservesChapterMemo() =
+        runBlocking {
+            val chapter =
+                SChapter.create().apply {
+                    name = "One"
+                    url = "/1"
+                    memo = buildJsonObject { put("pageCount", 3) }
+                }
+            val source =
+                object : Source {
+                    override val id = 123L
+                    override val name = "Test"
+
+                    override suspend fun getMangaDetails(manga: SManga): SManga = error("Unexpected details call")
+
+                    override suspend fun getChapterList(manga: SManga) = listOf(chapter)
+                }
+            val manga = SManga.create()
+            val update = source.getMangaUpdate(manga, emptyList(), fetchDetails = false, fetchChapters = true)
+            assertSame(manga, update.manga)
+            assertEquals(
+                chapter.memo,
+                update.chapters
+                    .single()
+                    .toChapter()
+                    .memo,
+            )
+        }
 }

@@ -22,7 +22,11 @@ if (buildingStandard) {
 val supportedAbis = setOf("armeabi-v7a", "arm64-v8a", "x86", "x86_64")
 
 android {
-    compileSdk = AndroidVersions.compileSdk
+    compileSdk {
+        version = release(AndroidVersions.compileSdk) {
+            minorApiLevel = AndroidVersions.compileSdkMinor
+        }
+    }
     ndkVersion = AndroidVersions.ndk
 
     defaultConfig {
@@ -112,9 +116,6 @@ android {
         checkReleaseBuilds = false
     }
 
-    composeOptions {
-        kotlinCompilerExtensionVersion = "1.5.3"
-    }
 
     compileOptions {
         isCoreLibraryDesugaringEnabled = true
@@ -135,49 +136,49 @@ dependencies {
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.5")
 
     // Compose
+    implementation(platform("androidx.compose:compose-bom:2026.12.00"))
     implementation("androidx.activity:activity-compose:1.13.0")
-    implementation("androidx.compose.foundation:foundation:1.11.4")
-    implementation("androidx.compose.animation:animation:1.11.4")
-    implementation("androidx.compose.ui:ui:1.11.4")
-    implementation("androidx.compose.material:material:1.11.4")
-    implementation("androidx.compose.material3:material3:1.5.0-alpha25")
-    implementation("androidx.compose.material:material-icons-extended:1.7.8")
-    implementation("androidx.compose.ui:ui-tooling-preview:1.11.4")
-    debugImplementation("androidx.compose.ui:ui-tooling:1.11.4")
+    implementation("androidx.compose.foundation:foundation")
+    implementation("androidx.compose.animation:animation")
+    implementation("androidx.compose.ui:ui")
+    implementation("androidx.compose.material3:material3")
+    implementation("androidx.compose.material:material-icons-extended")
+    implementation("androidx.compose.ui:ui-tooling-preview")
+    debugImplementation("androidx.compose.ui:ui-tooling")
     implementation("com.google.accompanist:accompanist-webview:0.36.0")
-    implementation("androidx.glance:glance-appwidget:1.2.0-rc01")
+    implementation("androidx.glance:glance-appwidget:1.2.0")
 
     // Modified dependencies
     implementation("com.github.jays2kings:subsampling-scale-image-view:7bb1a05")
     implementation("com.github.mihonapp:image-decoder:e03b81e18a")
 
     // Android X libraries
-    implementation("androidx.appcompat:appcompat:1.7.1")
+    implementation("androidx.appcompat:appcompat:1.8.0")
     implementation("androidx.cardview:cardview:1.0.0")
     implementation("com.google.android.material:material:1.14.0")
-    implementation("androidx.webkit:webkit:1.16.0")
+    implementation("androidx.webkit:webkit:1.18.0")
     implementation("androidx.recyclerview:recyclerview:1.4.0")
     implementation("androidx.preference:preference:1.2.1")
-    implementation("androidx.annotation:annotation:1.10.0")
+    implementation("androidx.annotation:annotation:1.11.0")
     implementation("androidx.browser:browser:1.10.0")
-    implementation("androidx.biometric:biometric:1.1.0")
-    implementation("androidx.palette:palette:1.0.0")
+    implementation("androidx.biometric:biometric:1.4.0")
+    implementation("androidx.palette:palette:1.1.0")
     implementation("androidx.activity:activity-ktx:1.13.0")
-    implementation("androidx.core:core-ktx:1.19.0")
+    implementation("androidx.core:core-ktx:1.20.0")
     implementation("com.google.android.flexbox:flexbox:3.0.0")
     implementation("androidx.window:window:1.5.1")
     implementation("androidx.swiperefreshlayout:swiperefreshlayout:1.2.0")
 
-    implementation("androidx.constraintlayout:constraintlayout:2.2.1")
+    implementation("androidx.constraintlayout:constraintlayout:2.2.2")
 
     implementation("androidx.multidex:multidex:2.0.1")
 
-    implementation(platform("com.google.firebase:firebase-bom:34.16.0"))
+    implementation(platform("com.google.firebase:firebase-bom:35.3.0"))
 
     implementation("com.google.firebase:firebase-analytics")
     implementation("com.google.firebase:firebase-crashlytics")
 
-    val lifecycleVersion = "2.11.0"
+    val lifecycleVersion = "2.11.1"
     implementation("androidx.lifecycle:lifecycle-viewmodel-ktx:$lifecycleVersion")
     implementation("androidx.lifecycle:lifecycle-livedata-ktx:$lifecycleVersion")
     implementation("androidx.lifecycle:lifecycle-common:$lifecycleVersion")
@@ -193,13 +194,13 @@ dependencies {
     implementation("com.fredporciuncula:flow-preferences:1.9.1")
 
     // Network client
-    val okhttpVersion = "5.4.0"
+    val okhttpVersion = "5.5.1"
     implementation("com.squareup.okhttp3:okhttp:$okhttpVersion")
     implementation("com.squareup.okhttp3:logging-interceptor:$okhttpVersion")
     implementation("com.squareup.okhttp3:okhttp-dnsoverhttps:$okhttpVersion")
     implementation("com.squareup.okhttp3:okhttp-brotli:$okhttpVersion")
     implementation("com.squareup.okhttp3:okhttp-zstd:$okhttpVersion")
-    implementation("com.squareup.okio:okio:3.18.0")
+    implementation("com.squareup.okio:okio:3.18.2")
 
     // Chucker
 //    val chuckerVersion = "3.5.2"
@@ -213,7 +214,7 @@ dependencies {
     implementation(kotlin("reflect", version = AndroidVersions.kotlin))
 
     // JSON
-    val kotlinSerialization = "1.11.0"
+    val kotlinSerialization = "1.13.0"
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:${kotlinSerialization}")
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-protobuf:${kotlinSerialization}")
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json-okio:${kotlinSerialization}")
@@ -224,19 +225,19 @@ dependencies {
     // Disk
     implementation("com.jakewharton:disklrucache:2.0.2")
     implementation("com.github.tachiyomiorg:unifile:17bec43")
-    implementation("com.github.junrar:junrar:8.0.0")
+    implementation("com.github.junrar:junrar:8.1.2")
 
     // HTML parser
-    implementation("org.jsoup:jsoup:1.22.2")
+    implementation("org.jsoup:jsoup:1.24.1")
 
     // Job scheduling
-    implementation("androidx.work:work-runtime-ktx:2.11.2")
-    implementation("com.google.guava:guava:33.6.0-jre")
+    implementation("androidx.work:work-runtime-ktx:2.12.0")
+    implementation("com.google.guava:guava:33.8.0-jre")
 
     implementation("com.google.android.gms:play-services-gcm:17.0.0")
 
     // Database
-    implementation("androidx.sqlite:sqlite-ktx:2.7.0")
+    implementation("androidx.sqlite:sqlite-ktx:2.7.1")
     implementation("com.github.requery:sqlite-android:3.49.0")
     implementation("com.github.inorichi.storio:storio-common:8be19de@aar")
     implementation("com.github.inorichi.storio:storio-sqlite:8be19de@aar")
@@ -269,7 +270,7 @@ dependencies {
     implementation("com.github.arkon.FlexibleAdapter:flexible-adapter:$flexibleAdapterVersion")
     implementation("com.github.arkon.FlexibleAdapter:flexible-adapter-ui:$flexibleAdapterVersion")
     implementation("com.nightlynexus.viewstatepageradapter:viewstatepageradapter:1.1.0")
-    implementation("com.github.mthli:Slice:v1.2")
+    implementation("com.github.mthli:Slice:1.3")
     implementation("io.noties.markwon:core:4.6.2")
     implementation("io.noties.markwon:image-coil:4.6.2")
     implementation("io.noties.markwon:linkify:4.6.2")
@@ -298,10 +299,10 @@ dependencies {
     // Text distance
     implementation("info.debatty:java-string-similarity:2.0.0")
 
-    implementation("com.google.android.gms:play-services-oss-licenses:17.5.1")
+    implementation("com.google.android.gms:play-services-oss-licenses:17.5.3")
 
     // TLS 1.3 support for Android < 10
-    implementation("org.conscrypt:conscrypt-android:2.6.1")
+    implementation("org.conscrypt:conscrypt-android:2.10.0")
 
     // Android Chart
     implementation("com.github.PhilJay:MPAndroidChart:v3.1.0")
@@ -316,9 +317,8 @@ tasks {
             "-opt-in=kotlin.RequiresOptIn",
             "-opt-in=kotlin.ExperimentalStdlibApi",
             "-opt-in=androidx.compose.foundation.layout.ExperimentalLayoutApi",
-            "-opt-in=androidx.compose.material.ExperimentalMaterialApi",
             "-opt-in=androidx.compose.material3.ExperimentalMaterial3Api",
-            "-opt-in=androidx.compose.material.ExperimentalMaterialApi",
+            "-opt-in=androidx.compose.material3.ExperimentalMaterial3ExpressiveApi",
             "-opt-in=androidx.compose.ui.ExperimentalComposeUiApi",
             "-opt-in=androidx.compose.foundation.ExperimentalFoundationApi",
             "-opt-in=androidx.compose.animation.ExperimentalAnimationApi",

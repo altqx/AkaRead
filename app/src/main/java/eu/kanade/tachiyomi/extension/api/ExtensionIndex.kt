@@ -58,7 +58,12 @@ internal class ExtensionIndexReader(
             // A protobuf name field starts with 0x0a and its length can look like '[' or '{'.
             val text = runCatching { bytes.decodeToString(throwOnInvalidSequence = true).trim() }.getOrNull()
             if (text != null && first == '['.code && text.endsWith(']')) {
-                val base = url.toHttpUrl().resolve(".").toString().trimEnd('/')
+                val base =
+                    url
+                        .toHttpUrl()
+                        .resolve(".")
+                        .toString()
+                        .trimEnd('/')
                 val entries = json.decodeFromString<List<ExtensionJsonObject>>(text)
                 val infoUrl = "$base/repo.json"
                 val info = if (infoUrl in previous) null else optional { readRepoInfo(infoUrl) }
@@ -80,14 +85,17 @@ internal class ExtensionIndexReader(
         val details =
             RepoMetadata(
                 name = store.name.ifBlank { metadata?.name.orEmpty() },
-                website = store.contact?.website.orEmpty().ifBlank { metadata?.website.orEmpty() },
+                website =
+                    store.contact
+                        ?.website
+                        .orEmpty()
+                        .ifBlank { metadata?.website.orEmpty() },
                 discordUrl = store.contact?.discord?.takeIf { it.isNotBlank() },
             ).takeIf { it.name.isNotBlank() && it.website.isNotBlank() }
         return ExtensionIndex(url, entries.extensions.toAvailableExtensions(url), details)
     }
 
-    private suspend fun readRepoInfo(url: String): RepoJsonObject =
-        json.decodeFromString(fetch(url).gunzipIfNeeded().decodeToString())
+    private suspend fun readRepoInfo(url: String): RepoJsonObject = json.decodeFromString(fetch(url).gunzipIfNeeded().decodeToString())
 
     // A legacy index remains usable even if its optional metadata or newer store is offline.
     private suspend fun <T> optional(block: suspend () -> T): T? =

@@ -289,22 +289,21 @@ class Downloader(
         download: Download,
         pageSlots: Semaphore,
         pageLimit: Int,
-    ) =
-        launchIO {
-            try {
-                downloadChapter(download, pageSlots, pageLimit)
-                // NonCancellable as a chapter that finished has to leave the queue even if a pause
-                // is cancelling us right now - the status is already DOWNLOADED by this point, so
-                // pause's DOWNLOADING sweep won't catch it and it would sit in the queue for good.
-                // Main thread as the rest of this class assumes queue changes happen there
-                withContext(NonCancellable + Dispatchers.Main) { completeDownload(download) }
-            } catch (e: Throwable) {
-                if (e is CancellationException) throw e
-                Timber.e(e)
-                notifier.onError(e.message)
-                stop()
-            }
+    ) = launchIO {
+        try {
+            downloadChapter(download, pageSlots, pageLimit)
+            // NonCancellable as a chapter that finished has to leave the queue even if a pause
+            // is cancelling us right now - the status is already DOWNLOADED by this point, so
+            // pause's DOWNLOADING sweep won't catch it and it would sit in the queue for good.
+            // Main thread as the rest of this class assumes queue changes happen there
+            withContext(NonCancellable + Dispatchers.Main) { completeDownload(download) }
+        } catch (e: Throwable) {
+            if (e is CancellationException) throw e
+            Timber.e(e)
+            notifier.onError(e.message)
+            stop()
         }
+    }
 
     /**
      * Stops the job that decides what to download, cancelling anything in flight.

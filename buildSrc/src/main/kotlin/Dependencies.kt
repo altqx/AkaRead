@@ -1,11 +1,12 @@
 object AndroidVersions {
     const val compileSdk = 37
+    const val compileSdkMinor = 2
     const val minSdk = 26
     const val targetSdk = 37
     const val versionCode = 113
     const val versionName = "1.8.1"
     const val ndk = "23.1.7779620"
-    const val kotlin = "2.3.10"
+    const val kotlin = "2.5.0"
 }
 
 object Plugins {
@@ -16,7 +17,7 @@ object Plugins {
     const val kotlinAndroid = "android"
     const val jetbrainsKotlin = "org.jetbrains.kotlin.android"
     const val kotlinSerialization = "org.jetbrains.kotlin.plugin.serialization"
-    val gradleVersions = PluginClass("com.github.ben-manes.versions", "0.52.0")
+    val gradleVersions = PluginClass("com.github.ben-manes.versions", "0.67.0")
     val kotlinter = PluginClass("org.jmailen.kotlinter", "5.0.2")
 }
 

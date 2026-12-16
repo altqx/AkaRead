@@ -23,47 +23,49 @@ class ExtensionIndexTest {
         """.encodeToByteArray()
 
     @Test
-    fun migratesBareHostsWithOnlyALegacyIndex() = runBlocking {
-        val reader =
-            ExtensionIndexReader(json, ProtoBuf) { url ->
-                if (url == "$root/index.min.json") legacy else error("No file")
-            }
-        val index = reader.resolve(root)
-        assertEquals("$root/index.min.json", index.url)
-        val entry = index.extensions.single()
-        assertEquals("$root/icon/app.reader.png", entry.iconUrl)
-        assertEquals(root, entry.repoUrl)
-    }
+    fun migratesBareHostsWithOnlyALegacyIndex() =
+        runBlocking {
+            val reader =
+                ExtensionIndexReader(json, ProtoBuf) { url ->
+                    if (url == "$root/index.min.json") legacy else error("No file")
+                }
+            val index = reader.resolve(root)
+            assertEquals("$root/index.min.json", index.url)
+            val entry = index.extensions.single()
+            assertEquals("$root/icon/app.reader.png", entry.iconUrl)
+            assertEquals(root, entry.repoUrl)
+        }
 
     @Test
-    fun followsPointersToCompressedStoresAndSelectsTheNewestPackage() = runBlocking {
-        // Independent wire fixture with field 101 containing app.reader (API 1.6, version code 9).
-        val bytes =
-            Base64.getDecoder().decode(
-                "qgZcCloKBlJlYWRlchIKYXBwLnJlYWRlcho2ChlodHRwczovL2V4YW1wbGUub3JnL2EuYXBr" +
-                    "EhlodHRwczovL2V4YW1wbGUub3JnL2EucG5nIgMxLjYoCTIFMS42Ljk=",
-            )
-        val compressed = ByteArrayOutputStream()
-        GZIPOutputStream(compressed).use { it.write(bytes) }
-        val reader =
-            ExtensionIndexReader(json, ProtoBuf) { url ->
-                when (url) {
-                    "$root/repo.json" ->
-                        """{"index_v2":"$root/store","meta":{"name":"Demo","website":"$root"}}""".encodeToByteArray()
-                    "$root/store" -> compressed.toByteArray()
-                    "$root/old/index.min.json" -> legacy
-                    else -> error("No file")
+    fun followsPointersToCompressedStoresAndSelectsTheNewestPackage() =
+        runBlocking {
+            // Independent wire fixture with field 101 containing app.reader (API 1.6, version code 9).
+            val bytes =
+                Base64.getDecoder().decode(
+                    "qgZcCloKBlJlYWRlchIKYXBwLnJlYWRlcho2ChlodHRwczovL2V4YW1wbGUub3JnL2EuYXBr" +
+                        "EhlodHRwczovL2V4YW1wbGUub3JnL2EucG5nIgMxLjYoCTIFMS42Ljk=",
+                )
+            val compressed = ByteArrayOutputStream()
+            GZIPOutputStream(compressed).use { it.write(bytes) }
+            val reader =
+                ExtensionIndexReader(json, ProtoBuf) { url ->
+                    when (url) {
+                        "$root/repo.json" ->
+                            """{"index_v2":"$root/store","meta":{"name":"Demo","website":"$root"}}""".encodeToByteArray()
+                        "$root/store" -> compressed.toByteArray()
+                        "$root/old/index.min.json" -> legacy
+                        else -> error("No file")
+                    }
                 }
-            }
-        val store = reader.resolve("$root/repo.json")
-        val older = reader.resolve("$root/old/index.min.json")
-        assertEquals("Demo", store.metadata?.name)
-        assertEquals("$root/store", store.url)
-        val newest = (older.extensions + store.extensions).newestByPackage().single()
-        assertEquals(9L, newest.versionCode)
-        assertEquals("$root/a.apk", newest.apkName)
-        assertEquals(newest, (store.extensions + older.extensions).newestByPackage().single())
-    }
+            val store = reader.resolve("$root/repo.json")
+            val older = reader.resolve("$root/old/index.min.json")
+            assertEquals("Demo", store.metadata?.name)
+            assertEquals("$root/store", store.url)
+            val newest = (older.extensions + store.extensions).newestByPackage().single()
+            assertEquals(9L, newest.versionCode)
+            assertEquals("$root/a.apk", newest.apkName)
+            assertEquals(newest, (store.extensions + older.extensions).newestByPackage().single())
+        }
 
     @Test
     fun rejectsCyclesAndDoesNotRetryCancellation() {
