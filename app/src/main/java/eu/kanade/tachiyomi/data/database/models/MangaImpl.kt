@@ -119,9 +119,16 @@ open class MangaImpl : Manga {
         if (this === other) return true
         if (other == null || javaClass != other.javaClass) return false
 
-        val manga = other as Manga
-
-        return url == manga.url && source == manga.source
+        val manga = other as MangaImpl
+        val hasUrl = ::url.isInitialized
+        val otherHasUrl = manga::url.isInitialized
+        // Placeholder items (e.g. dynamic library group headers) have no url; comparing them by
+        // url would throw. Match hashCode(): url when both have one, otherwise the id.
+        return when {
+            hasUrl && otherHasUrl -> url == manga.url && source == manga.source
+            !hasUrl && !otherHasUrl -> id != null && id == manga.id
+            else -> false
+        }
     }
 
     override fun hashCode(): Int =

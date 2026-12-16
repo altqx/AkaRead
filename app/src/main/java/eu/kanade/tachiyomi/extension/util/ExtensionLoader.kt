@@ -138,7 +138,11 @@ internal object ExtensionLoader {
                         ?.apply { applicationInfo?.fixBasePaths(path) }
                 }?.filter { isPackageAnExtension(it) }
                 ?.map { ExtensionInfo(packageInfo = it, isShared = false) }
-                ?: emptySequence()
+                // Parse each private APK once. As a lazy sequence it was re-parsed for every
+                // installed extension below, which could block startup long enough to ANR.
+                ?.toList()
+                ?: emptyList()
+        val privateByPkgName = privateExtPkgs.groupBy { it.packageInfo.packageName }
 
         return (sharedExtPkgs + privateExtPkgs)
             // Remove duplicates. Shared takes priority than private by default
@@ -146,8 +150,7 @@ internal object ExtensionLoader {
             // Compare version number
             .mapNotNull { sharedPkg ->
                 val privatePkg =
-                    privateExtPkgs
-                        .singleOrNull { it.packageInfo.packageName == sharedPkg.packageInfo.packageName }
+                    privateByPkgName[sharedPkg.packageInfo.packageName]?.singleOrNull()
                 selectExtensionPackage(sharedPkg, privatePkg)
             }.toList()
     }
