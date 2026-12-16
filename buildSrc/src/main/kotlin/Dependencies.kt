@@ -3,8 +3,8 @@ object AndroidVersions {
     const val compileSdkMinor = 2
     const val minSdk = 26
     const val targetSdk = 37
-    const val versionCode = 113
-    const val versionName = "1.8.1"
+    const val versionCode = 113 // must never decrease: S97 and J2K installs use up to 113
+    const val versionName = "0.0.1"
     const val ndk = "23.1.7779620"
     const val kotlin = "2.5.0"
 }
