@@ -110,7 +110,12 @@ class MangaDetailsPresenter(
     var allHistory: List<History> = emptyList()
         private set
 
-    val headerItem by lazy { MangaHeaderItem(manga, view?.fromCatalogue == true) }
+    val headerItem by lazy {
+        MangaHeaderItem(
+            manga,
+            view?.fromCatalogue == true && preferences.expandSourceMangaDescription().get(),
+        )
+    }
     var tabletChapterHeaderItem: MangaHeaderItem? = null
     var allChapterScanlators: Set<String> = emptySet()
 
@@ -724,14 +729,12 @@ class MangaDetailsPresenter(
     }
 
     fun setScanlatorFilter(filteredScanlators: Set<String>) {
-        val manga = manga
+        val selected = filteredScanlators.intersect(allChapterScanlators)
         manga.filtered_scanlators =
-            if (filteredScanlators.size == allChapterScanlators.size ||
-                filteredScanlators.isEmpty()
-            ) {
+            if (selected.isEmpty() || selected.size == allChapterScanlators.size) {
                 null
             } else {
-                ChapterUtil.getScanlatorString(filteredScanlators)
+                ChapterUtil.getScanlatorString(selected)
             }
         db.updateMangaFilteredScanlators(manga).executeAsBlocking()
         asyncUpdateMangaAndChapters()
