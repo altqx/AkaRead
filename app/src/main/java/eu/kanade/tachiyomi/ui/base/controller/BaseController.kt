@@ -1,6 +1,8 @@
 package eu.kanade.tachiyomi.ui.base.controller
 
 import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
 import android.graphics.drawable.Drawable
 import android.os.Bundle
 import android.view.LayoutInflater
@@ -16,6 +18,7 @@ import androidx.viewbinding.ViewBinding
 import com.bluelinelabs.conductor.Controller
 import com.bluelinelabs.conductor.ControllerChangeHandler
 import com.bluelinelabs.conductor.ControllerChangeType
+import com.bluelinelabs.conductor.Router
 import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.ui.main.MainActivity
 import eu.kanade.tachiyomi.util.system.getResourceColor
@@ -112,6 +115,13 @@ abstract class BaseController<VB : ViewBinding>(
 
     open fun getSearchTitle(): String? = null
 
+    /**
+     * Source id this controller is currently showing content for, if any.
+     * Combined with the global incognito toggle to decide whether the toolbar's
+     * incognito badge should be shown while this controller is on screen.
+     */
+    open fun getIncognitoSourceId(): Long? = null
+
     open fun getBigIcon(): Drawable? = null
 
     open fun canStillGoBack(): Boolean = false
@@ -194,10 +204,6 @@ abstract class BaseController<VB : ViewBinding>(
         }
     }
 
-    fun MenuItem.fixExpandInvalidate() {
-        fixExpand { invalidateMenuOnExpand() }
-    }
-
     /**
      * Workaround for menu items not disappearing when expanding an expandable item like a SearchView.
      * [expandActionViewFromInteraction] should be set to true in [onOptionsItemSelected] when the expandable item is selected
@@ -210,4 +216,23 @@ abstract class BaseController<VB : ViewBinding>(
         } else {
             true
         }
+}
+
+/** Source id of the topmost controller, if it's showing content tied to one. */
+fun Router.currentIncognitoSourceId(): Long? = (backstack.lastOrNull()?.controller as? BaseController<*>)?.getIncognitoSourceId()
+
+/**
+ * Resolves the hosting [MainActivity] from a widget's [Context] (unwrapping any
+ * [ContextWrapper]s, e.g. a themed context) and returns its [MainActivity.currentIncognitoSourceId] -
+ * for widgets like [eu.kanade.tachiyomi.ui.base.MiniSearchView] or
+ * [eu.kanade.tachiyomi.widget.TachiyomiTextInputEditText] that need to know whether the screen
+ * they're on is showing per-source incognito content.
+ */
+fun Context.currentIncognitoSourceId(): Long? {
+    var ctx: Context = this
+    while (ctx is ContextWrapper) {
+        if (ctx is MainActivity) return ctx.currentIncognitoSourceId()
+        ctx = ctx.baseContext
+    }
+    return null
 }

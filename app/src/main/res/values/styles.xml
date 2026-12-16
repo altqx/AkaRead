@@ -185,6 +185,11 @@
         <item name="android:windowBlurBehindRadius" tools:targetApi="31">10dp</item>
     </style>
 
+    <style name="SearchDialogTheme" parent="BottomSheetDialogTheme">
+        <item name="android:windowAnimationStyle">@style/Theme.Widget.Animation.DropFromAbove</item>
+        <item name="android:windowIsTranslucent">true</item>
+    </style>
+
     <style name="Theme.Widget.Animation.DropFromAbove" parent="android:Animation">
         <item name="android:windowEnterAnimation">@anim/fade_in_grow_from_top</item>
         <item name="android:windowExitAnimation">@anim/fade_out_short</item>
@@ -248,6 +253,7 @@
 
     <style name="Theme.Tachiyomi.Tooltip" parent="Widget.Material3.Tooltip">
         <item name="backgroundTint">?colorSecondary</item>
+        <item name="showMarker">false</item>
         <item name="android:textColor">?colorOnSecondary</item>
     </style>
 
@@ -331,6 +337,10 @@
         <item name="materialThemeOverlay">@style/ThemeOverlay.Tachiyomi.MaterialButtonGroup.Overflow</item>
     </style>
 
+    <style name="Widget.Tachiyomi.MaterialButtonGroup.Connected" parent="Widget.Material3Expressive.MaterialButtonGroup.Connected">
+        <item name="materialThemeOverlay">@style/ThemeOverlay.Tachiyomi.MaterialButtonGroup.Overflow</item>
+    </style>
+
     <style name="ThemeOverlay.Tachiyomi.MaterialButtonGroup.Overflow" parent="ThemeOverlay.Material3Expressive.MaterialButtonGroup.Overflow">
         <item name="materialButtonGroupOverflowButtonStyle">@style/Widget.Tachiyomi.Button.IconButton.Outlined</item>
     </style>
@@ -338,6 +348,16 @@
     <style name="Widget.Tachiyomi.Button.IconButton.Tonal" parent="Widget.Material3Expressive.Button.IconButton.Tonal">
         <item name="iconGravity">textStart</item>
         <item name="iconTint">?colorOnBackground</item>
+    </style>
+
+    <style name="Widget.Tachiyomi.Button.IconButton.ToolbarFilled" parent="Widget.Material3Expressive.Button.IconButton.Filled">
+        <item name="iconGravity">textStart</item>
+        <item name="materialThemeOverlay">@style/ThemeOverlay.Tachiyomi.Button.ToolbarFilled</item>
+    </style>
+
+    <style name="ThemeOverlay.Tachiyomi.Button.ToolbarFilled" parent="ThemeOverlay.Material3Expressive.Button.Filled">
+        <item name="colorContainer">?colorSecondaryContainer</item>
+        <item name="colorOnContainer">?colorOnSecondaryContainer</item>
     </style>
 
     <style name="Widget.Tachiyomi.Button.IconButton.Tonal.Connected">
@@ -414,6 +434,11 @@
         <item name="rippleColor">@color/on_secondary_highlight</item>
     </style>
 
+    <style name="Widget.Tachiyomi.Button.IconButton.Standard" parent="Widget.Material3Expressive.Button.IconButton.Standard">
+        <item name="iconTint">?attr/colorSecondary</item>
+        <item name="iconGravity">textStart</item>
+    </style>
+
     <style name="Theme.Widget.CustomImageButton">
         <item name="android:background">@drawable/round_ripple</item>
         <item name="android:clickable">true</item>
@@ -454,8 +479,7 @@
         <item name="chipStrokeWidth">1dp</item>
         <item name="android:checkable">false</item>
     </style>
-    
-    
+
     <style name="Theme.TextAppearance.Chip" parent="TextAppearance.MaterialComponents.Chip">
         <item name="android:textSize">13sp</item>
     </style>

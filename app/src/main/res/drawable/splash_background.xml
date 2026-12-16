@@ -3,11 +3,10 @@
 
     <item android:drawable="@color/splashBackground" />
 
-
     <item
         android:width="64dp"
         android:height="64dp"
-        android:drawable="@drawable/ic_tachij2k"
+        android:drawable="@mipmap/ic_launcher_round"
         android:gravity="center" />
 
 </layer-list>

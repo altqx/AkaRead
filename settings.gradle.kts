@@ -7,5 +7,5 @@ pluginManagement {
     }
 }
 
-rootProject.name = "TachiyomiS97"
+rootProject.name = "AkaRead"
 include(":app")

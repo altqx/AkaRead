@@ -6,7 +6,6 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.graphics.BitmapFactory
 import android.graphics.drawable.BitmapDrawable
 import android.net.Uri
 import androidx.core.app.ActivityCompat
@@ -28,6 +27,7 @@ import eu.kanade.tachiyomi.data.preference.PreferencesHelper
 import eu.kanade.tachiyomi.ui.main.MainActivity
 import eu.kanade.tachiyomi.util.chapter.ChapterUtil.Companion.preferredChapterName
 import eu.kanade.tachiyomi.util.lang.chop
+import eu.kanade.tachiyomi.util.system.launcherIconBitmap
 import eu.kanade.tachiyomi.util.system.notification
 import eu.kanade.tachiyomi.util.system.notificationBuilder
 import eu.kanade.tachiyomi.util.system.notificationManager
@@ -52,7 +52,7 @@ class LibraryUpdateNotifier(
      * Bitmap of the app for notifications.
      */
     private val notificationBitmap by lazy {
-        BitmapFactory.decodeResource(context.resources, R.mipmap.ic_launcher)
+        context.launcherIconBitmap()
     }
 
     /**
@@ -121,7 +121,7 @@ class LibraryUpdateNotifier(
                         ),
                     )
                     setContentIntent(pendingIntent)
-                    setSmallIcon(R.drawable.ic_tachij2k_notification)
+                    setSmallIcon(R.drawable.ic_akaread_notification)
                     addAction(
                         R.drawable.ic_file_open_24dp,
                         context.getString(R.string.open_log),
@@ -159,7 +159,7 @@ class LibraryUpdateNotifier(
                         ),
                     )
                     setContentIntent(NotificationHandler.openUrl(context, HELP_SKIPPED_URL))
-                    setSmallIcon(R.drawable.ic_tachij2k_notification)
+                    setSmallIcon(R.drawable.ic_akaread_notification)
                     addAction(
                         R.drawable.ic_file_open_24dp,
                         context.getString(R.string.open_log),
@@ -195,7 +195,7 @@ class LibraryUpdateNotifier(
                     notifications.add(
                         Pair(
                             context.notification(Notifications.CHANNEL_NEW_CHAPTERS) {
-                                setSmallIcon(R.drawable.ic_tachij2k_notification)
+                                setSmallIcon(R.drawable.ic_akaread_notification)
                                 try {
                                     val request =
                                         ImageRequest
@@ -277,7 +277,7 @@ class LibraryUpdateNotifier(
                 notify(
                     Notifications.ID_NEW_CHAPTERS,
                     context.notification(Notifications.CHANNEL_NEW_CHAPTERS) {
-                        setSmallIcon(R.drawable.ic_tachij2k_notification)
+                        setSmallIcon(R.drawable.ic_akaread_notification)
                         setLargeIcon(notificationBitmap)
                         setContentTitle(context.getString(R.string.new_chapters_found))
                         color = ContextCompat.getColor(context, R.color.secondaryTachiyomi)

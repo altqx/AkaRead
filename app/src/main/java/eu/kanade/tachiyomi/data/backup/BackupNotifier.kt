@@ -1,7 +1,6 @@
 package eu.kanade.tachiyomi.data.backup
 
 import android.content.Context
-import android.graphics.BitmapFactory
 import androidx.core.app.NotificationCompat
 import com.hippo.unifile.UniFile
 import eu.kanade.tachiyomi.R
@@ -9,6 +8,7 @@ import eu.kanade.tachiyomi.data.notification.NotificationReceiver
 import eu.kanade.tachiyomi.data.notification.Notifications
 import eu.kanade.tachiyomi.data.preference.PreferencesHelper
 import eu.kanade.tachiyomi.util.storage.getUriCompat
+import eu.kanade.tachiyomi.util.system.launcherIconBitmap
 import eu.kanade.tachiyomi.util.system.notificationBuilder
 import eu.kanade.tachiyomi.util.system.notificationManager
 import uy.kohesive.injekt.injectLazy
@@ -22,16 +22,16 @@ class BackupNotifier(
 
     private val progressNotificationBuilder =
         context.notificationBuilder(Notifications.CHANNEL_BACKUP_RESTORE_PROGRESS) {
-            setLargeIcon(BitmapFactory.decodeResource(context.resources, R.mipmap.ic_launcher))
-            setSmallIcon(R.drawable.ic_tachij2k_notification)
+            setLargeIcon(context.launcherIconBitmap())
+            setSmallIcon(R.drawable.ic_akaread_notification)
             setAutoCancel(false)
             setOngoing(true)
         }
 
     private val completeNotificationBuilder =
         context.notificationBuilder(Notifications.CHANNEL_BACKUP_RESTORE_COMPLETE) {
-            setLargeIcon(BitmapFactory.decodeResource(context.resources, R.mipmap.ic_launcher))
-            setSmallIcon(R.drawable.ic_tachij2k_notification)
+            setLargeIcon(context.launcherIconBitmap())
+            setSmallIcon(R.drawable.ic_akaread_notification)
             setAutoCancel(false)
         }
 

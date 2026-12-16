@@ -1,5 +1,5 @@
 name: 🐞 Issue report
-description: Report an issue or bug in TachiyomiS97
+description: Report an issue or bug in AkaRead
 labels: [bug]
 body:
 
@@ -48,10 +48,10 @@ body:
         You can paste the crash logs in pure text or upload it as an attachment.
 
   - type: input
-    id: tachiyomi-version
+    id: akaread-version
     attributes:
-      label: TachiyomiS97 version
-      description: You can find your TachiyomiS97 version in **More → About**.
+      label: AkaRead version
+      description: You can find your AkaRead version in **More → About**.
       placeholder: |
         Example: "1.5.5.0"
     validations:
@@ -100,7 +100,7 @@ body:
           required: true
         - label: I have tried the [troubleshooting guide](https://tachiyomi.org/help/guides/troubleshooting/).
           required: true
-        - label: I have updated the app to version **[1.7.4](https://github.com/saud-97/TachiyomiS97/releases/latest)**.
+        - label: I have checked for a newer [AkaRead release](https://github.com/altqx/AkaRead/releases).
           required: true
         - label: I have updated all installed extensions.
           required: true

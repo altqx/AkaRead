@@ -100,7 +100,7 @@
     <string name="list">सूची</string>
     <string name="cover_only_grid">आवरण मात्र ग्रिड</string>
     <string name="new_chapters_found">नयाँ अध्यायहरू फेला पर्यो</string>
-    <string name="download_queue_size_warning">सावधान: ठूलो हिस्सामा डाउनलोड गर्नाले स्रोत ढिलो चल्न अनि/वा ताचियोमीलाई अवरुद्घ गर्न सक्नेछ। थप जान्न ट्याप गर्नुहोस्।</string>
+    <string name="download_queue_size_warning">सावधान: ठूलो हिस्सामा डाउनलोड गर्नाले स्रोत ढिलो चल्न अनि/वा AkaRead लाई अवरुद्घ गर्न सक्नेछ। थप जान्न ट्याप गर्नुहोस्।</string>
     <string name="notification_update_error">%1$d अपडेट(हरू) असफल भयो</string>
     <string name="notification_update_skipped">%1$d अपडेट(हरू) छोडियो</string>
     <string name="skipped_reason_completed">श्रृङ्खला पूरा भएकोले छोडियो</string>
@@ -388,7 +388,7 @@
     <string name="file_picker_error">कुनै फाइल पिकर एप फेला परेन</string>
     <string name="failed_to_bypass_cloudflare">Cloudflare लाई बाइपास गर्न असफल भयो</string>
     <string name="please_update_webview">राम्रो संगतताको लागि कृपया WebView एप अपडेट गर्नुहोस्</string>
-    <string name="webview_is_required">ताचियोमी को लागि WebView आवश्यक छ</string>
+    <string name="webview_is_required">AkaRead को लागि WebView आवश्यक छ</string>
     <string name="appwidget_updates_description">तपाईंको भर्खरै अपडेट गरिएको पुस्तकालय इन्ट्रीहरू हेर्नुहोस्</string>
     <string name="appwidget_unavailable_locked">एप लक सक्षम हुँदा विजेट उपलब्ध छैन</string>
     <string name="add">थप्नुहोस्</string>
@@ -446,7 +446,7 @@
     <string name="unknown_error">अज्ञात त्रुटि</string>
     <string name="unpin">अनपिन</string>
     <string name="view_chapters">अध्यायहरू हेर्नुहोस्</string>
-    <string name="external_storage_download_notice">TachiyomiJ2K लाई अध्यायहरू डाउनलोड गर्न सबै फाइलहरू माथि पहुँच चाहिन्छ। यहाँ ट्याप गर्नुहोस्, त्यसपछि \"Allow access to manage all files.\" सक्षम गर्नुहोस्।</string>
+    <string name="external_storage_download_notice">AkaRead लाई अध्यायहरू डाउनलोड गर्न सबै फाइलहरू माथि पहुँच चाहिन्छ। यहाँ ट्याप गर्नुहोस्, त्यसपछि \"Allow access to manage all files.\" सक्षम गर्नुहोस्।</string>
     <string name="all_files_permission_required">फाइल अनुमति आवश्यक छ</string>
     <string name="manga">माङ्गा</string>
     <string name="manhwa">मानह्वा</string>
@@ -478,7 +478,7 @@
         <item quantity="other">%d अध्यायहरू छोड्दै, या त स्रोत सँग छैन वा यसलाई फिल्टर गरिएको छ</item>
     </plurals>
     <string name="backup_in_progress">ब्याकअप पहिले नै प्रगतिमा छ</string>
-    <string name="external_storage_permission_notice">TachiyomiJ2K लाई अध्यायहरू डाउनलोड गर्न, स्वचालित ब्याकअपहरू सिर्जना गर्न र लोकल श्रृङ्खला पढ्नको लागि Android 11 मा सबै फाइलहरू माथि पहुँच चाहिन्छ।
+    <string name="external_storage_permission_notice">AkaRead लाई अध्यायहरू डाउनलोड गर्न, स्वचालित ब्याकअपहरू सिर्जना गर्न र लोकल श्रृङ्खला पढ्नको लागि Android 11 मा सबै फाइलहरू माथि पहुँच चाहिन्छ।
 \n
 \nअर्को स्क्रिनमा, \"Allow access to manage all files.\" सक्षम गर्नुहोस्।</string>
     <string name="tracker">ट्र्याकर</string>
@@ -1083,7 +1083,7 @@
     <string name="delete_repo_confirmation">के तपाइँ \"%s\" रेपो हटाउन चाहनुहुन्छ?</string>
     <string name="ext_revoke_trust">विश्वसनीय अज्ञात एक्स्टेन्शनहरू रद्द गर्नुहोस्</string>
     <string name="action_add_repo">रेपो थप्नुहोस्</string>
-    <string name="action_add_repo_message">Tachiyomi मा थप रेपो थप्नुहोस्। URL को अन्त्यमा \"index.min.json\" हुनुपर्छ</string>
+    <string name="action_add_repo_message">AkaRead मा थप रेपो थप्नुहोस्। URL को अन्त्यमा \"index.min.json\" हुनुपर्छ</string>
     <string name="error_repo_exists">यो रेपो पहिले नै अवस्थित छ!</string>
     <string name="confirm_repo_deletion">रेपो हटाउनुहोस्</string>
     <string name="url_not_set_click_again">रेपो URL सेट गरिएको छैन, कृपया URL सम्पादन गर्नुहोस्</string>

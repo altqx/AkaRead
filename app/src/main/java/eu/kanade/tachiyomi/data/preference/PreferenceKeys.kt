@@ -23,11 +23,17 @@ object PreferenceKeys {
 
     const val showPageNumber = "pref_show_page_number_key"
 
-    const val trueColor = "pref_true_color_key"
-
     const val fullscreen = "fullscreen"
 
     const val keepScreenOn = "pref_keep_screen_on_key"
+
+    const val flashOnPageChange = "pref_reader_flash"
+
+    const val flashDurationMillis = "pref_reader_flash_duration"
+
+    const val flashPageInterval = "pref_reader_flash_interval"
+
+    const val flashColor = "pref_reader_flash_color"
 
     const val customBrightness = "pref_custom_brightness_key"
 
@@ -152,6 +158,14 @@ object PreferenceKeys {
 
     const val fetchMangaChapters = "fetch_manga_chapters"
 
+    const val onlySearchWithResults = "only_search_with_results"
+
+    const val showBrowseSearchHistory = "show_browse_search_history"
+
+    const val browseSearchHistory = "browse_search_history"
+
+    const val savedSearches = "saved_searches"
+
     const val downloadNew = "download_new"
 
     const val libraryLayout = "pref_display_library_layout"
@@ -203,6 +217,8 @@ object PreferenceKeys {
 
     const val sideNavIconAlignment = "pref_side_nav_icon_alignment"
 
+    const val sideNavExpanded = "side_nav_expanded"
+
     const val showSeriesInShortcuts = "show_series_shortcuts"
     const val showSourcesInShortcuts = "show_sources_shortcuts"
     const val openChapterInShortcuts = "open_chapter_shortcuts"
@@ -215,9 +231,13 @@ object PreferenceKeys {
 
     const val showNsfwSource = "show_nsfw_source"
 
+    const val showChapterMissingWarnings = "show_chapter_missing_warnings"
+
     const val themeMangaDetails = "theme_manga_details"
 
     const val incognitoMode = "incognito_mode"
+
+    const val incognitoExtensions = "incognito_extensions"
 
     const val sideNavMode = "side_nav_mode"
 
@@ -242,4 +262,10 @@ object PreferenceKeys {
     const val hideChapterTitles = "hide_chapter_titles"
 
     const val chaptersDescAsDefault = "chapters_desc_as_default"
+
+    const val readerVerticalSeekbarModes = "reader_vertical_seekbar_modes"
+
+    const val readerVerticalSeekbarDockLeft = "reader_vertical_seekbar_dock_left"
+
+    const val readerVerticalSeekbarHeightPercent = "reader_vertical_seekbar_height_percent"
 }

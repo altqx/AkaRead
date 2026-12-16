@@ -90,12 +90,20 @@ class RecentsPresenter(
         DownloadJob.downloadFlow.onEach(::downloadStatusChanged).launchIn(presenterScope)
         LibraryUpdateJob.updateFlow.onEach(::onUpdateManga).launchIn(presenterScope)
         if (lastRecents != null) {
-            if (recentItems.isEmpty()) {
+            if (recentItems.isEmpty() && lastRecentsType == viewType) {
                 recentItems = lastRecents ?: emptyList()
             }
             lastRecents = null
+            lastRecentsType = null
         }
         getRecents()
+        if (!downloadManager.isCacheInitialized) {
+            presenterScope.launch {
+                downloadManager.awaitDownloadCacheReady()
+                setDownloadedChapters(recentItems)
+                withContext(Dispatchers.Main) { view?.showLists(recentItems, false) }
+            }
+        }
         listOf(
             preferences.groupChaptersHistory(),
             preferences.showReadInAllRecents(),
@@ -311,8 +319,14 @@ class RecentsPresenter(
                         true
                     }
                 }
+        val chaptersByManga =
+            db
+                .getChapters(mangaList.mapNotNull { it.manga.id }.distinct())
+                .executeOnIO()
+                .groupBy { it.manga_id }
         val pairs: List<Pair<MangaChapterHistory, Chapter>> =
             mangaList.mapNotNull {
+                val mangaChapters = chaptersByManga[it.manga.id].orEmpty()
                 val chapter: Chapter? =
                     when {
                         // If the chapter is read in history/all or this mch is for a newly added manga
@@ -328,7 +342,7 @@ class RecentsPresenter(
                                 it.chapter
                             } else {
                                 val nextChapter =
-                                    getNextChapter(it.manga)
+                                    getNextChapter(it.manga, mangaChapters)
                                         ?: if (showRead && it.chapter.id != null) it.chapter else null
                                 if (viewType.isHistory &&
                                     nextChapter?.id != null &&
@@ -342,7 +356,7 @@ class RecentsPresenter(
                         }
                         // if in all view type and mch is a newly updated item
                         it.history.id == null && !viewType.isUpdates -> {
-                            getFirstUpdatedChapter(it.manga, it.chapter)
+                            getFirstUpdatedChapter(it.manga, it.chapter, mangaChapters)
                                 ?: if ((showRead && it.chapter.id != null)) it.chapter else null
                         }
                         else -> it.chapter
@@ -440,6 +454,10 @@ class RecentsPresenter(
             return
         }
         if (limit == -1) {
+            // Must be the whole accumulated list, not just newItems: setupExtraChapters() merges a
+            // new page's chapters by mutating extraChapters in place on the item from the earlier
+            // page (and dropping the new one), so those items' downloadInfo goes stale on every
+            // page load. Passing only newItems leaves them with no status for the merged chapters.
             setDownloadedChapters(recentItems)
             withContext(Dispatchers.Main) {
                 view?.showLists(recentItems, hasNewItems, shouldMoveToTop)
@@ -492,40 +510,43 @@ class RecentsPresenter(
         return Triple(sortedChapters, firstChapter, extraCount)
     }
 
-    private fun getNextChapter(manga: Manga): Chapter? {
-        val chapters = db.getChapters(manga).executeAsBlocking()
-        return ChapterSort(manga, chapterFilter, preferences).getNextUnreadChapter(chapters, false)
-    }
+    private fun getNextChapter(
+        manga: Manga,
+        chapters: List<Chapter>,
+    ): Chapter? = ChapterSort(manga, chapterFilter, preferences).getNextUnreadChapter(chapters, false)
 
     private fun getFirstUpdatedChapter(
         manga: Manga,
         chapter: Chapter,
-    ): Chapter? {
-        val chapters = db.getChapters(manga).executeAsBlocking()
-        return chapters
+        chapters: List<Chapter>,
+    ): Chapter? =
+        chapters
             .filterChaptersByScanlators(manga)
             .sortedWith(ChapterSort(manga, chapterFilter, preferences).sortComparator(true))
             .find {
                 !it.read && abs(it.date_fetch - chapter.date_fetch) <= TimeUnit.HOURS.toMillis(12)
             }
-    }
 
     override fun onDestroy() {
         super.onDestroy()
         downloadManager.removeListener(this)
         lastRecents = recentItems
+        lastRecentsType = viewType
     }
 
     fun toggleGroupRecents(
         pref: RecentsViewType,
         updatePref: Boolean = true,
+        getRecents: Boolean = true,
     ) {
         if (updatePref) {
             preferences.recentsViewType().set(pref.mainValue)
         }
         viewType = pref
-        resetOffsets()
-        getRecents()
+        if (getRecents) {
+            resetOffsets()
+            getRecents()
+        }
     }
 
     /**
@@ -540,6 +561,10 @@ class RecentsPresenter(
             } else if (downloadManager.hasQueue()) {
                 item.download = downloadManager.queue.find { it.chapter.id == item.chapter.id }
                 item.status = item.download?.status ?: Download.State.default
+            } else if (!downloadManager.isCacheInitialized) {
+                item.status = Download.State.PENDING
+            } else {
+                item.status = Download.State.NOT_DOWNLOADED
             }
 
             item.downloadInfo =
@@ -551,6 +576,10 @@ class RecentsPresenter(
                     } else if (downloadManager.hasQueue()) {
                         downloadInfo.download = downloadManager.queue.find { it.chapter.id == chapter.id }
                         downloadInfo.status = downloadInfo.download?.status ?: Download.State.default
+                    } else if (!downloadManager.isCacheInitialized) {
+                        downloadInfo.status = Download.State.PENDING
+                    } else {
+                        downloadInfo.status = Download.State.NOT_DOWNLOADED
                     }
                     downloadInfo
                 }
@@ -759,14 +788,15 @@ class RecentsPresenter(
 
     companion object {
         private var lastRecents: List<RecentMangaItem>? = null
+        private var lastRecentsType: RecentsViewType? = null
 
         fun onLowMemory() {
             lastRecents = null
+            lastRecentsType = null
         }
 
         const val ENDLESS_LIMIT = 50
-        var SHORT_LIMIT = 25
-            private set
+        const val SHORT_LIMIT = 25
 
         suspend fun getRecentManga(
             includeRead: Boolean = false,

@@ -11,6 +11,7 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.Rect
 import android.os.Build
@@ -27,6 +28,7 @@ import android.view.ViewGroup
 import android.view.Window
 import android.view.WindowManager
 import android.view.animation.DecelerateInterpolator
+import android.widget.FrameLayout
 import androidx.activity.BackEventCompat
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
@@ -40,6 +42,7 @@ import androidx.core.animation.doOnEnd
 import androidx.core.app.ActivityCompat
 import androidx.core.content.getSystemService
 import androidx.core.graphics.ColorUtils
+import androidx.core.graphics.Insets
 import androidx.core.net.toUri
 import androidx.core.view.GestureDetectorCompat
 import androidx.core.view.ViewCompat
@@ -66,6 +69,7 @@ import com.bluelinelabs.conductor.ControllerChangeHandler
 import com.bluelinelabs.conductor.Router
 import com.getkeepsafe.taptargetview.TapTarget
 import com.getkeepsafe.taptargetview.TapTargetView
+import com.google.android.material.button.MaterialButton
 import com.google.android.material.navigation.NavigationBarView
 import com.google.android.material.navigationrail.NavigationRailView
 import com.google.android.material.snackbar.Snackbar
@@ -82,6 +86,7 @@ import eu.kanade.tachiyomi.data.library.LibraryUpdateJob
 import eu.kanade.tachiyomi.data.notification.NotificationReceiver
 import eu.kanade.tachiyomi.data.notification.Notifications
 import eu.kanade.tachiyomi.data.preference.asImmediateFlowIn
+import eu.kanade.tachiyomi.data.preference.toggle
 import eu.kanade.tachiyomi.data.updater.AppUpdateChecker
 import eu.kanade.tachiyomi.data.updater.AppUpdateNotifier
 import eu.kanade.tachiyomi.data.updater.AppUpdateResult
@@ -89,12 +94,14 @@ import eu.kanade.tachiyomi.data.updater.RELEASE_URL
 import eu.kanade.tachiyomi.databinding.MainActivityBinding
 import eu.kanade.tachiyomi.extension.ExtensionManager
 import eu.kanade.tachiyomi.extension.api.ExtensionApi
+import eu.kanade.tachiyomi.source.isIncognitoModeForSource
 import eu.kanade.tachiyomi.source.online.HttpSource
 import eu.kanade.tachiyomi.ui.base.MaterialMenuSheet
 import eu.kanade.tachiyomi.ui.base.SmallToolbarInterface
 import eu.kanade.tachiyomi.ui.base.activity.BaseActivity
 import eu.kanade.tachiyomi.ui.base.controller.BaseController
 import eu.kanade.tachiyomi.ui.base.controller.DialogController
+import eu.kanade.tachiyomi.ui.base.controller.currentIncognitoSourceId
 import eu.kanade.tachiyomi.ui.library.LibraryController
 import eu.kanade.tachiyomi.ui.manga.MangaDetailsController
 import eu.kanade.tachiyomi.ui.more.AboutController
@@ -129,6 +136,7 @@ import eu.kanade.tachiyomi.util.system.launchUI
 import eu.kanade.tachiyomi.util.system.materialAlertDialog
 import eu.kanade.tachiyomi.util.system.prepareSideNavContext
 import eu.kanade.tachiyomi.util.system.rootWindowInsetsCompat
+import eu.kanade.tachiyomi.util.system.toInt
 import eu.kanade.tachiyomi.util.system.toast
 import eu.kanade.tachiyomi.util.view.BackHandlerControllerInterface
 import eu.kanade.tachiyomi.util.view.backgroundColor
@@ -137,10 +145,17 @@ import eu.kanade.tachiyomi.util.view.canStillGoBack
 import eu.kanade.tachiyomi.util.view.doOnApplyWindowInsetsCompat
 import eu.kanade.tachiyomi.util.view.findChild
 import eu.kanade.tachiyomi.util.view.getItemView
+import eu.kanade.tachiyomi.util.view.gradientBackgroundColor
+import eu.kanade.tachiyomi.util.view.isControllerVisible
 import eu.kanade.tachiyomi.util.view.mainRecyclerView
 import eu.kanade.tachiyomi.util.view.snack
 import eu.kanade.tachiyomi.util.view.withFadeInTransaction
 import eu.kanade.tachiyomi.util.view.withFadeTransaction
+import java.util.Date
+import java.util.concurrent.TimeUnit
+import kotlin.math.abs
+import kotlin.math.min
+import kotlin.math.roundToLong
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.launchIn
@@ -151,15 +166,16 @@ import timber.log.Timber
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 import uy.kohesive.injekt.injectLazy
-import java.util.Date
-import java.util.concurrent.TimeUnit
-import kotlin.math.abs
-import kotlin.math.min
-import kotlin.math.roundToLong
 
 @SuppressLint("ResourceType")
 open class MainActivity : BaseActivity<MainActivityBinding>() {
     protected lateinit var router: Router
+
+    /** Set while [syncRecentsNavSelection] moves the checked item, so it isn't taken as a tap. */
+    private var isSyncingNavSelection = false
+
+    private val sideNavToggleButton: MaterialButton?
+        get() = binding.sideNav?.headerView?.findViewById(R.id.side_nav_toggle_btn)
 
     protected val searchDrawable by lazy { contextCompatDrawable(R.drawable.ic_search_24dp) }
     protected val backDrawable by lazy { contextCompatDrawable(R.drawable.ic_arrow_back_24dp) }
@@ -182,6 +198,8 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
     private var tabAnimation: ValueAnimator? = null
     private var searchBarAnimation: ValueAnimator? = null
     private var overflowDialog: Dialog? = null
+    var cachedSystemInsets: Insets = Insets.NONE
+        private set
     var currentToolbar: Toolbar? = null
     var ogWidth: Int = Int.MAX_VALUE
     var hingeGapSize = 0
@@ -383,12 +401,30 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
         setContentView(binding.root)
 
         binding.toolbar.overflowIcon?.setTint(getResourceColor(R.attr.actionBarTintColor))
-        if (isTablet() && binding.sideNav != null) {
-            binding.sideNav
-                ?.menu
-                ?.findItem(R.id.nav_recents)
-                ?.isVisible = false
-            binding.sideNav?.expand()
+        binding.sideNav?.submenuDividersEnabled = true
+        if (isTablet()) {
+            binding.sideNav?.let { sideNav ->
+                val isPortrait = resources.configuration.orientation == Configuration.ORIENTATION_PORTRAIT
+                if (preferences.sideNavExpanded().get() || isPortrait) {
+                    sideNav.expand()
+                }
+                if (sideNav.headerView == null && !isPortrait) {
+                    sideNav.addHeaderView(R.layout.side_nav_header)
+                } else if (isPortrait) {
+                    binding.sideNav?.removeHeaderView()
+                }
+                sideNav.headerView?.isVisible = true
+                // The rail centers its header, line it up with the icons of the items instead
+                sideNav.headerView?.updateLayoutParams<FrameLayout.LayoutParams> {
+                    gravity = Gravity.START or Gravity.TOP
+                    marginStart = 24.dpToPx
+                }
+                sideNavToggleButton?.setOnClickListener {
+                    preferences.sideNavExpanded().toggle()
+                }
+            }
+        } else {
+            binding.sideNav?.removeHeaderView()
         }
 
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
@@ -452,16 +488,18 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
         content.doOnApplyWindowInsetsCompat { v, insets, _ ->
             setNavBarColor(insets)
             val systemInsets = insets.ignoredSystemInsets
+            cachedSystemInsets = systemInsets
+            val horizontalInsets = insets.getInsetsIgnoringVisibility(systemBars() or displayCutout())
             val contextView = window?.decorView?.findViewById<View>(R.id.action_mode_bar)
             contextView?.updateLayoutParams<ViewGroup.MarginLayoutParams> {
-                leftMargin = systemInsets.left
-                rightMargin = systemInsets.right
+                leftMargin = horizontalInsets.left
+                rightMargin = horizontalInsets.right
             }
             // Consume any horizontal insets and pad all content in. There's not much we can do
             // with horizontal insets
             v.updatePadding(
-                left = insets.getInsetsIgnoringVisibility(systemBars() or displayCutout()).left,
-                right = insets.getInsetsIgnoringVisibility(systemBars() or displayCutout()).right,
+                left = horizontalInsets.left,
+                right = horizontalInsets.right,
             )
             binding.appBar.updatePadding(
                 top = systemInsets.top,
@@ -514,7 +552,13 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
 
         nav.setOnItemSelectedListener { item ->
             val id = item.itemId
+            // Only moving the checkmark to follow the recents view, the tab is already showing
+            if (isSyncingNavSelection) return@setOnItemSelectedListener true
             val currentController = router.backstack.lastOrNull()?.controller
+            if (id == R.id.nav_settings) {
+                showSettings()
+                return@setOnItemSelectedListener false
+            }
             if (!continueSwitchingTabs && currentController is BottomNavBarInterface) {
                 if (!currentController.canChangeTabs {
                         continueSwitchingTabs = true
@@ -543,10 +587,7 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
                         binding.mainTabs.run { selectTab(getTabAt(recentsType.mainValue)) }
                     }
                     if (currentRoot?.tag()?.toIntOrNull() != R.id.nav_recents) {
-                        setRoot(RecentsController(), R.id.nav_recents)
-                        nav.post {
-                            updatePlace()
-                        }
+                        setRoot(RecentsController(launchWithType = recentsType), R.id.nav_recents)
                     } else {
                         val controller =
                             router.backstack.firstOrNull()?.controller as? RecentsController
@@ -677,6 +718,7 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
                 ) {
                     to?.view?.alpha = 1f
                     syncActivityViewWithController(to, from, isPush)
+                    updateIncognitoBadge()
                     binding.appBar.isVisible = true
                     binding.appBar.alpha = 1f
                     if (binding.backShadow.isVisible && !isPush) {
@@ -762,9 +804,7 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
         preferences
             .incognitoMode()
             .asImmediateFlowIn(lifecycleScope) {
-                binding.toolbar.setIncognitoMode(it)
-                binding.searchToolbar.setIncognitoMode(it)
-                SecureActivityDelegate.setSecure(this)
+                updateIncognitoBadge()
             }
         preferences
             .sideNavIconAlignment()
@@ -775,6 +815,24 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
                         2 -> Gravity.BOTTOM
                         else -> Gravity.TOP
                     }
+            }
+        preferences
+            .sideNavExpanded()
+            .asImmediateFlowIn(lifecycleScope) { expanded ->
+                if (!isTablet()) return@asImmediateFlowIn
+                val sideNav = binding.sideNav ?: return@asImmediateFlowIn
+                val isPortrait = resources.configuration.orientation == Configuration.ORIENTATION_PORTRAIT
+                // Whichever recents entry is about to go away may be the checked one, so hand the
+                // selection over before the rail animates rather than during
+                val expanded = expanded || isPortrait
+                syncRecentsNavSelection(expanded)
+                if (sideNav.isExpanded != expanded) {
+                    if (expanded) sideNav.expand() else sideNav.collapse()
+                }
+                sideNavToggleButton?.setIconResource(
+                    if (expanded) R.drawable.ic_menu_collapse_24dp else R.drawable.ic_menu_expand_24dp,
+                )
+                updateControllersWithSideNavChanges()
             }
         setFloatingToolbar(canShowFloatingToolbar(router.backstack.lastOrNull()?.controller), changeBG = false)
 
@@ -807,7 +865,57 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
         backPressedCallback?.isEnabled = actionMode != null ||
             (binding.searchToolbar.hasExpandedActionView() && binding.cardFrame.isVisible) ||
             router.canStillGoBack() ||
-            (returnToStart && startingTab() != nav.selectedItemId)
+            (returnToStart && !isOnStartingTab())
+    }
+
+    fun isOnStartingTab(): Boolean =
+        if (startingTab() == R.id.nav_recents) {
+            currentTabId() in
+                listOf(
+                    R.id.nav_summary,
+                    R.id.nav_ungrouped,
+                    R.id.nav_history,
+                    R.id.nav_updates,
+                    R.id.nav_recents,
+                )
+        } else {
+            startingTab() == currentTabId()
+        }
+
+    // The nav view no longer keeps its selected id up to date, so go by what is on screen
+    @IdRes
+    private fun currentTabId(): Int =
+        when (router.backstack.firstOrNull()?.controller) {
+            is RecentsController -> R.id.nav_recents
+            is BrowseController -> R.id.nav_browse
+            else -> R.id.nav_library
+        }
+
+    /**
+     * Points the side nav at whichever recents entry is showing: the recents item while collapsed,
+     * the matching submenu item while expanded. Pass [expanded] while toggling, the rail hasn't
+     * taken the new state yet at that point.
+     */
+    fun syncRecentsNavSelection(expanded: Boolean? = null) {
+        if (!isBindingInitialized || !this::router.isInitialized) return
+        val sideNav = binding.sideNav ?: return
+        val recents = router.backstack.firstOrNull()?.controller as? RecentsController ?: return
+        val itemId =
+            if (expanded ?: sideNav.isExpanded) {
+                when (recents.getViewType()) {
+                    RecentsViewType.GroupedAll -> R.id.nav_summary
+                    RecentsViewType.UngroupedAll -> R.id.nav_ungrouped
+                    RecentsViewType.History -> R.id.nav_history
+                    RecentsViewType.Updates -> R.id.nav_updates
+                }
+            } else {
+                R.id.nav_recents
+            }
+        // Asking the nav view which item is selected no longer works, but the item itself knows
+        if (sideNav.menu.findItem(itemId)?.isChecked == true) return
+        isSyncingNavSelection = true
+        sideNav.setCheckedItemImmediately(itemId)
+        isSyncingNavSelection = false
     }
 
     override fun onTitleChanged(
@@ -965,7 +1073,7 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
     }
 
     override fun startSupportActionMode(callback: ActionMode.Callback): ActionMode? {
-        binding.statusBar.backgroundColor = getResourceColor(R.attr.colorPrimaryVariant)
+        binding.statusBar.gradientBackgroundColor = getResourceColor(R.attr.colorPrimaryVariant)
         actionMode = super.startSupportActionMode(callback)
         reEnableBackPressedCallBack()
         return actionMode
@@ -978,12 +1086,12 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
     }
 
     fun setStatusBarColorTransparent(show: Boolean) {
-        binding.statusBar.backgroundColor =
+        binding.statusBar.gradientBackgroundColor =
             if (show) {
-                ColorUtils.setAlphaComponent(binding.statusBar.backgroundColor ?: Color.TRANSPARENT, 0)
+                ColorUtils.setAlphaComponent(binding.statusBar.gradientBackgroundColor ?: Color.TRANSPARENT, 0)
             } else {
                 val color = getColor(R.color.status_bar)
-                ColorUtils.setAlphaComponent(binding.statusBar.backgroundColor ?: color, Color.alpha(color))
+                ColorUtils.setAlphaComponent(binding.statusBar.gradientBackgroundColor ?: color, Color.alpha(color))
             }
     }
 
@@ -1014,7 +1122,12 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
             !preferences.shownDownloadQueueTutorial().get()
         ) {
             if (!isBindingInitialized) return
-            val recentsItem = nav.getItemView(R.id.nav_recents) ?: return
+            val recentsItem =
+                if (isTablet() && binding.sideNav != null) {
+                    nav.getItemView(R.id.nav_summary)
+                } else {
+                    nav.getItemView(R.id.nav_recents)
+                } ?: return
             preferences.shownDownloadQueueTutorial().set(true)
             TapTargetView.showFor(
                 this,
@@ -1129,7 +1242,7 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
         when (intent.action) {
             SHORTCUT_LIBRARY -> nav.selectedItemId = R.id.nav_library
             SHORTCUT_RECENTLY_UPDATED, SHORTCUT_RECENTLY_READ, SHORTCUT_RECENTS -> {
-                if (nav.selectedItemId != R.id.nav_recents) {
+                if (currentTabId() != R.id.nav_recents) {
                     nav.selectedItemId = R.id.nav_recents
                 } else {
                     router.popToRoot()
@@ -1148,15 +1261,19 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
             }
             SHORTCUT_BROWSE -> nav.selectedItemId = R.id.nav_browse
             SHORTCUT_EXTENSIONS -> {
-                if (nav.selectedItemId != R.id.nav_browse) {
+                if (currentTabId() != R.id.nav_browse) {
                     nav.selectedItemId = R.id.nav_browse
                 } else {
                     router.popToRoot()
                 }
+                val runUpdateAll = intent.getBooleanExtra(EXTRA_UPDATE_ALL_EXTENSIONS, false)
                 nav.post {
                     val controller =
                         router.backstack.firstOrNull()?.controller as? BrowseController
                     controller?.showSheet()
+                    if (runUpdateAll) {
+                        controller?.updateAllPendingExtensions()
+                    }
                 }
             }
             SHORTCUT_MANGA -> {
@@ -1186,9 +1303,10 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
                 }
             }
             Intent.ACTION_VIEW -> {
-                // Deep link to add extension repo
-                if (intent.scheme == "tachiyomi" && intent.data?.host == "add-repo") {
+                // Deep link to add extension store
+                if (intent.isAddExtensionRepoIntent()) {
                     intent.data?.getQueryParameter("url")?.let { repoUrl ->
+                        if (!router.hasRootController()) goToStartingTab()
                         router.popToRoot()
                         router.pushController(RepoController(repoUrl).withFadeTransaction())
                     }
@@ -1198,6 +1316,10 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
         }
         return true
     }
+
+    private fun Intent.isAddExtensionRepoIntent(): Boolean =
+        (scheme == "tachiyomi" && data?.host == "add-repo") ||
+            (scheme == "mihon" && data?.host == "extension-store")
 
     override fun onProvideAssistContent(outContent: AssistContent) {
         super.onProvideAssistContent(outContent)
@@ -1262,7 +1384,7 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
         if (if (router.backstackSize == 1) controller?.handleBack() != true else !router.handleBack()) {
             if (preferences.backReturnsToStart().get() &&
                 this !is SearchActivity &&
-                startingTab() != nav.selectedItemId
+                !isOnStartingTab()
             ) {
                 goToStartingTab()
             }
@@ -1274,11 +1396,12 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
 
     private fun setStartingTab() {
         if (this is SearchActivity || !isBindingInitialized) return
-        if (nav.selectedItemId != R.id.nav_browse &&
+        val tabId = currentTabId()
+        if (tabId != R.id.nav_browse &&
             preferences.startingTab().get() >= 0
         ) {
             preferences.startingTab().set(
-                when (nav.selectedItemId) {
+                when (tabId) {
                     R.id.nav_library -> 0
                     else -> 1
                 },
@@ -1524,6 +1647,38 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
 
     protected fun canShowFloatingToolbar(controller: Controller?) = (controller is FloatingSearchInterface && controller.showFloatingBar())
 
+    /**
+     * Resyncs the app bar's toolbar mode and the floating search toolbar's menu with the
+     * currently visible controller. Needed after a config change (e.g. entering/exiting
+     * split screen or a smaller freeform window) since [ExpandedAppBarLayout] can't reach
+     * [router] itself to know which controller is actually showing.
+     */
+    fun refreshToolbarMode() {
+        val controller = if (this::router.isInitialized) router.backstack.lastOrNull()?.controller else null
+        binding.appBar.setToolbarModeBy(controller)
+        setFloatingToolbar(canShowFloatingToolbar(controller), changeBG = false)
+    }
+
+    /**
+     * Source id the topmost controller is showing content for, if any. Used to combine the
+     * global incognito toggle with per-extension incognito state - e.g. by [MiniSearchView]
+     * to put the keyboard into incognito mode while searching on such a screen.
+     */
+    fun currentIncognitoSourceId(): Long? = if (this::router.isInitialized) router.currentIncognitoSourceId() else null
+
+    /**
+     * Updates the toolbar incognito badge, taking into account both the global incognito
+     * toggle and any per-extension incognito state for the source currently on screen.
+     */
+    private fun updateIncognitoBadge() {
+        if (!isBindingInitialized) return
+        val sourceId = currentIncognitoSourceId()
+        val incognito = isIncognitoModeForSource(sourceId, preferences)
+        binding.toolbar.setIncognitoMode(incognito)
+        binding.searchToolbar.setIncognitoMode(incognito)
+        SecureActivityDelegate.setSecure(this, sourceId)
+    }
+
     protected open fun syncActivityViewWithController(
         to: Controller?,
         from: Controller? = null,
@@ -1537,7 +1692,12 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
         val onRoot = router.backstackSize == 1
         val navIcon = if (onRoot) searchDrawable else backDrawable
         binding.toolbar.navigationIcon = if (onRoot) null else backDrawable
-        binding.searchToolbar.navigationIcon = if (binding.appBar.useLargeToolbar) searchDrawable else navIcon
+        binding.searchToolbar.navigationIcon =
+            when {
+                to is SmallToolbarInterface && canShowFloatingToolbar(to) -> backDrawable
+                binding.appBar.useLargeToolbar -> searchDrawable
+                else -> navIcon
+            }
         binding.searchToolbar.subtitle = null
 
         nav.visibility = if (!hideBottomNav) View.VISIBLE else nav.visibility
@@ -1591,6 +1751,13 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
                             if (isRootController) navWidth else 0
                         }
                 }
+                when (controller) {
+                    // The library grid fits its columns to the width it has been given
+                    is LibraryController -> controller.onSideNavWidthChanged()
+                    // The recents submenu stands in for the tabs, but only while it is showing
+                    is RecentsController -> if (controller.isControllerVisible) controller.setupTabs(false)
+                    else -> Unit
+                }
             }
         }
     }
@@ -1624,6 +1791,7 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
             tabAnimation = tA
             tA.start()
         } else {
+            binding.tabsFrameLayout.alpha = show.toInt().toFloat()
             binding.tabsFrameLayout.isVisible = show
         }
     }
@@ -1742,6 +1910,7 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
         const val SHORTCUT_SOURCE = "eu.kanade.tachiyomi.SHOW_SOURCE"
         const val SHORTCUT_READER_SETTINGS = "eu.kanade.tachiyomi.READER_SETTINGS"
         const val SHORTCUT_EXTENSIONS = "eu.kanade.tachiyomi.EXTENSIONS"
+        const val EXTRA_UPDATE_ALL_EXTENSIONS = "eu.kanade.tachiyomi.UPDATE_ALL_EXTENSIONS"
 
         const val INTENT_SEARCH = "eu.kanade.tachiyomi.SEARCH"
         const val INTENT_SEARCH_QUERY = "query"

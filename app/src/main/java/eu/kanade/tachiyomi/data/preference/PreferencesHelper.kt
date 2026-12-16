@@ -7,16 +7,19 @@ import androidx.appcompat.app.AppCompatDelegate
 import androidx.preference.PreferenceManager
 import com.fredporciuncula.flow.preferences.FlowSharedPreferences
 import com.fredporciuncula.flow.preferences.Preference
+import com.fredporciuncula.flow.preferences.Serializer
 import com.google.android.material.color.DynamicColors
 import eu.kanade.tachiyomi.BuildConfig
 import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.data.database.models.Manga
 import eu.kanade.tachiyomi.data.updater.AppDownloadInstallJob
 import eu.kanade.tachiyomi.extension.model.InstalledExtensionsOrder
+import eu.kanade.tachiyomi.extension.model.RepoMetadata
 import eu.kanade.tachiyomi.extension.util.ExtensionInstaller
 import eu.kanade.tachiyomi.network.NetworkHelper
 import eu.kanade.tachiyomi.ui.library.LibraryItem
 import eu.kanade.tachiyomi.ui.library.filter.FilterBottomSheet
+import eu.kanade.tachiyomi.ui.reader.settings.FlashColor
 import eu.kanade.tachiyomi.ui.reader.settings.OrientationType
 import eu.kanade.tachiyomi.ui.reader.settings.PageLayout
 import eu.kanade.tachiyomi.ui.reader.settings.ReaderBottomButton
@@ -24,12 +27,16 @@ import eu.kanade.tachiyomi.ui.reader.settings.ReadingModeType
 import eu.kanade.tachiyomi.ui.reader.viewer.ViewerNavigation
 import eu.kanade.tachiyomi.ui.recents.RecentMangaAdapter
 import eu.kanade.tachiyomi.ui.recents.RecentsPresenter
+import eu.kanade.tachiyomi.ui.source.searchhistory.SearchHistoryEntry
 import eu.kanade.tachiyomi.util.system.Themes
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
+import kotlinx.serialization.decodeFromString
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
 import java.io.File
 import java.text.DateFormat
 import java.text.SimpleDateFormat
@@ -74,7 +81,7 @@ operator fun <T> Preference<Set<T>>.minusAssign(item: Collection<T>) {
 class PreferencesHelper(
     val context: Context,
 ) {
-    private val prefs = PreferenceManager.getDefaultSharedPreferences(context)
+    private val prefs = TypeSafeSharedPreferences(PreferenceManager.getDefaultSharedPreferences(context))
     private val flowPrefs = FlowSharedPreferences(prefs)
 
     private val defaultDownloadsDir =
@@ -140,11 +147,17 @@ class PreferencesHelper(
 
     fun showPageNumber() = flowPrefs.getBoolean(Keys.showPageNumber, true)
 
-    fun trueColor() = flowPrefs.getBoolean(Keys.trueColor, false)
-
     fun fullscreen() = flowPrefs.getBoolean(Keys.fullscreen, true)
 
     fun keepScreenOn() = flowPrefs.getBoolean(Keys.keepScreenOn, true)
+
+    fun flashOnPageChange() = flowPrefs.getBoolean(Keys.flashOnPageChange, false)
+
+    fun flashDurationMillis() = flowPrefs.getInt(Keys.flashDurationMillis, 100)
+
+    fun flashPageInterval() = flowPrefs.getInt(Keys.flashPageInterval, 1)
+
+    fun flashColor() = flowPrefs.getEnum(Keys.flashColor, FlashColor.BLACK)
 
     fun customBrightness() = flowPrefs.getBoolean(Keys.customBrightness, false)
 
@@ -213,6 +226,16 @@ class PreferencesHelper(
             Keys.readerBottomButtons,
             ReaderBottomButton.BUTTONS_DEFAULTS,
         )
+
+    fun readerVerticalSeekbarModes() =
+        flowPrefs.getStringSet(
+            Keys.readerVerticalSeekbarModes,
+            setOf(ReadingModeType.WEBTOON.prefValue.toString(), ReadingModeType.CONTINUOUS_VERTICAL.prefValue.toString()),
+        )
+
+    fun readerVerticalSeekbarDockLeft() = flowPrefs.getBoolean(Keys.readerVerticalSeekbarDockLeft, false)
+
+    fun readerVerticalSeekbarHeightPercent() = flowPrefs.getInt(Keys.readerVerticalSeekbarHeightPercent, 65)
 
     fun showNavigationOverlayNewUser() = flowPrefs.getBoolean(Keys.showNavigationOverlayNewUser, true)
 
@@ -287,6 +310,8 @@ class PreferencesHelper(
     fun libraryUpdateMangaRestriction() =
         flowPrefs.getStringSet("library_update_manga_restriction", setOf(MANGA_HAS_UNREAD, MANGA_NON_COMPLETED, MANGA_NON_READ))
 
+    fun markDuplicateReadChapterAsRead() = flowPrefs.getStringSet("mark_duplicate_read_chapter_read", emptySet())
+
     fun libraryUpdateCategories() = flowPrefs.getStringSet("library_update_categories", emptySet())
 
     fun libraryUpdateCategoriesExclude() = flowPrefs.getStringSet("library_update_categories_exclude", emptySet())
@@ -325,7 +350,65 @@ class PreferencesHelper(
 
     fun extensionRepos() = flowPrefs.getStringSet("extension_repos", emptySet())
 
+    /**
+     * Cached display metadata (proper name, website, discord) for extension repos, keyed by
+     * the repo's literal index URL (exactly as stored in [extensionRepos]). Populated as a
+     * side effect whenever a repo's store metadata is fetched, since the legacy
+     * index.min.json format carries none of this itself.
+     */
+    fun extensionRepoMetadata() =
+        flowPrefs.getObject(
+            "extension_repo_metadata",
+            object : Serializer<Map<String, RepoMetadata>> {
+                override fun serialize(value: Map<String, RepoMetadata>): String = Json.encodeToString(value)
+
+                override fun deserialize(serialized: String): Map<String, RepoMetadata> =
+                    try {
+                        Json.decodeFromString(serialized)
+                    } catch (e: Exception) {
+                        emptyMap()
+                    }
+            },
+            emptyMap(),
+        )
+
     fun installedExtensionsOrder() = flowPrefs.getInt(Keys.installedExtensionsOrder, InstalledExtensionsOrder.Name.value)
+
+    fun showBrowseSearchHistory() = flowPrefs.getBoolean(Keys.showBrowseSearchHistory, true)
+
+    /** Recent browse queries, newest first. Global search and per source search share the one list. */
+    fun browseSearchHistory() =
+        flowPrefs.getObject(
+            Keys.browseSearchHistory,
+            object : Serializer<List<SearchHistoryEntry>> {
+                override fun serialize(value: List<SearchHistoryEntry>): String = Json.encodeToString(value)
+
+                override fun deserialize(serialized: String): List<SearchHistoryEntry> =
+                    try {
+                        Json.decodeFromString(serialized)
+                    } catch (e: Exception) {
+                        emptyList()
+                    }
+            },
+            emptyList(),
+        )
+
+    /** User-named, permanently saved query/filter presets - unlike [browseSearchHistory], never auto-trimmed. */
+    fun savedSearches() =
+        flowPrefs.getObject(
+            Keys.savedSearches,
+            object : Serializer<List<SearchHistoryEntry>> {
+                override fun serialize(value: List<SearchHistoryEntry>): String = Json.encodeToString(value)
+
+                override fun deserialize(serialized: String): List<SearchHistoryEntry> =
+                    try {
+                        Json.decodeFromString(serialized)
+                    } catch (e: Exception) {
+                        emptyList()
+                    }
+            },
+            emptyList(),
+        )
 
     fun migrationSourceOrder() = flowPrefs.getInt("migration_source_order", Values.MigrationSourceOrder.Alphabetically.value)
 
@@ -342,6 +425,12 @@ class PreferencesHelper(
     fun saveChaptersAsCBZ() = flowPrefs.getBoolean("save_chapter_as_cbz", true)
 
     fun splitTallImages() = flowPrefs.getBoolean("split_tall_images", true)
+
+    fun numberOfConcurrentSourceDownloads() = flowPrefs.getInt("concurrent_source_downloads", 5)
+
+    fun parallelChapterDownloads() = flowPrefs.getBoolean("parallel_chapter_downloads", true)
+
+    fun numberOfConcurrentPageDownloads() = flowPrefs.getInt("concurrent_page_downloads", 5)
 
     fun downloadNewChapters() = flowPrefs.getBoolean(Keys.downloadNew, false)
 
@@ -450,7 +539,11 @@ class PreferencesHelper(
 
     fun fetchMangaChapters() = flowPrefs.getBoolean(Keys.fetchMangaChapters, false)
 
+    fun onlySearchWithResults() = flowPrefs.getBoolean(Keys.onlySearchWithResults, false)
+
     fun hideInLibraryItems() = flowPrefs.getBoolean("browse_hide_in_library_items", false)
+
+    fun showDuplicateInLibraryItems() = flowPrefs.getBoolean("browse_show_duplicate_in_library_items", false)
 
     // Tutorial preferences
     fun shownFilterTutorial() = flowPrefs.getBoolean("shown_filter_tutorial", false)
@@ -469,7 +562,11 @@ class PreferencesHelper(
 
     fun sideNavIconAlignment() = flowPrefs.getInt(Keys.sideNavIconAlignment, 1)
 
+    fun sideNavExpanded() = flowPrefs.getBoolean(Keys.sideNavExpanded, true)
+
     fun showNsfwSources() = flowPrefs.getBoolean(Keys.showNsfwSource, true)
+
+    fun showChapterMissingWarnings() = flowPrefs.getBoolean(Keys.showChapterMissingWarnings, true)
 
     fun themeMangaDetails() = prefs.getBoolean(Keys.themeMangaDetails, true)
 
@@ -486,6 +583,9 @@ class PreferencesHelper(
     fun openChapterInShortcuts() = prefs.getBoolean(Keys.openChapterInShortcuts, true)
 
     fun incognitoMode() = flowPrefs.getBoolean(Keys.incognitoMode, false)
+
+    /** Package names of extensions that have per-extension incognito mode enabled. */
+    fun incognitoExtensions() = flowPrefs.getStringSet(Keys.incognitoExtensions, mutableSetOf())
 
     fun hasPromptedBeforeUpdateAll() = flowPrefs.getBoolean("has_prompted_update_all", false)
 

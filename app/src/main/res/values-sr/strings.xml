@@ -91,7 +91,7 @@
     <string name="untrusted_extension">Ненадійне розширення</string>
     <string name="untrusted_extension_message">Це розширення було підписано ненадійним сертифікатом і не було активовано.
 \n
-\nШкідливе розширення може зчитувати будь-які облікові дані для входу, що зберігаються в Tachiyomi, або виконувати довільний код.
+\nШкідливе розширення може зчитувати будь-які облікові дані для входу, що зберігаються в AkaRead, або виконувати довільний код.
 \n
 \nДовіряючи цьому сертифікату, ви приймаєте ці ризики.</string>
     <string name="version_">Verzija: %1$s</string>
@@ -431,7 +431,7 @@
     <string name="start_downloading_now">Pokreni preuzimanje odmah</string>
     <string name="download_paused">Preuzimanje zaustavljeno</string>
     <string name="no_network_connection">Nema dostupne mrežne veze</string>
-    <string name="webview_is_required">WebView je potreban za Tachiyomi</string>
+    <string name="webview_is_required">WebView je potreban za AkaRead</string>
     <string name="bottom">Dole</string>
     <string name="common">Opšte</string>
     <string name="exclude_">Isključi: %s</string>
@@ -445,7 +445,7 @@
     <string name="locked_landscape">Položeno zaključano</string>
     <string name="extension_updates">Ažuriranja dodataka</string>
     <string name="hide_notification_content">Сакриј обавештења</string>
-    <string name="download_queue_size_warning">Упозорење: велики број преузимања може довести до успоравања извора и/или блокирања Tachiyomi-ја. Додирни да сазнаш више.</string>
+    <string name="download_queue_size_warning">Упозорење: велики број преузимања може довести до успоравања извора и/или блокирања AkaRead-ја. Додирни да сазнаш више.</string>
     <string name="every_3_days">Svaka 3 dana</string>
     <string name="manhua">Kineska manga</string>
     <string name="update_available">Ažuriranje je moguće</string>
@@ -726,10 +726,10 @@
     <string name="marked_as_read">Oznaceno kao pročitano</string>
     <string name="new_chapters">Nova poglavlja</string>
     <string name="category">Kategorija</string>
-    <string name="external_storage_permission_notice">TachiyomiS97 je potreban pristup svim datotekama u Andorid 11 za preuzimanje poglavlja, pravljenje automatskih rezervin kopija, i čitanje lokalnih mangi.
+    <string name="external_storage_permission_notice">AkaRead je potreban pristup svim datotekama u Andorid 11 za preuzimanje poglavlja, pravljenje automatskih rezervin kopija, i čitanje lokalnih mangi.
 \n
 \nNa sledećem ekranu, dozvolu \"Dozvoli pristum za upravljanje svih datoteka.\"</string>
-    <string name="external_storage_download_notice">TachiyomiS97 traži pristum svim datotekama povodom preuzimanja ppglavlja.Pritisni ovde,a onda dozvoli \"Dozvolite pristum za upravljanje svim datotekama.\"</string>
+    <string name="external_storage_download_notice">AkaRead traži pristum svim datotekama povodom preuzimanja ppglavlja.Pritisni ovde,a onda dozvoli \"Dozvolite pristum za upravljanje svim datotekama.\"</string>
     <plurals name="pages_left">
         <item quantity="one">%1$d strana ostala</item>
         <item quantity="few">%1$d strana ostalo</item>

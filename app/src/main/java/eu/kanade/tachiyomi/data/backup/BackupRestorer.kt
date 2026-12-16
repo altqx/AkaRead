@@ -24,12 +24,15 @@ import eu.kanade.tachiyomi.data.database.models.Track
 import eu.kanade.tachiyomi.data.library.CustomMangaManager
 import eu.kanade.tachiyomi.data.library.LibraryUpdateJob
 import eu.kanade.tachiyomi.data.preference.AndroidPreferenceStore
+import eu.kanade.tachiyomi.data.preference.PreferenceKeys
 import eu.kanade.tachiyomi.data.preference.PreferenceStore
 import eu.kanade.tachiyomi.extension.ExtensionUpdateJob
+import eu.kanade.tachiyomi.extension.util.ExtensionInstaller
 import eu.kanade.tachiyomi.source.model.SChapter
 import eu.kanade.tachiyomi.source.sourcePreferences
 import eu.kanade.tachiyomi.ui.library.LibrarySort
 import eu.kanade.tachiyomi.util.BackupUtil
+import eu.kanade.tachiyomi.util.chapter.ChapterUtil
 import eu.kanade.tachiyomi.util.system.createFileInCacheDir
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.isActive
@@ -63,12 +66,15 @@ class BackupRestorer(
 
     private val errors = mutableListOf<Pair<Date, String>>()
 
-    suspend fun restoreBackup(uri: Uri): Boolean {
+    suspend fun restoreBackup(
+        uri: Uri,
+        flags: Int,
+    ): Boolean {
         val startTime = System.currentTimeMillis()
         restoreProgress = 0
         errors.clear()
 
-        if (!performRestore(uri)) {
+        if (!performRestore(uri, flags)) {
             return false
         }
 
@@ -81,13 +87,27 @@ class BackupRestorer(
         return true
     }
 
-    private suspend fun performRestore(uri: Uri): Boolean {
+    private suspend fun performRestore(
+        uri: Uri,
+        flags: Int,
+    ): Boolean {
         val backup = BackupUtil.decodeBackup(context, uri)
 
-        restoreAmount = backup.backupManga.size + 3 // +3 for categories, app prefs, source prefs
+        val restoreLibrary = flags and BackupConst.RESTORE_LIBRARY_MASK == BackupConst.RESTORE_LIBRARY
+        val restoreCategories = flags and BackupConst.RESTORE_CATEGORY_MASK == BackupConst.RESTORE_CATEGORY
+        val restoreAppPrefs = flags and BackupConst.RESTORE_APP_PREFS_MASK == BackupConst.RESTORE_APP_PREFS
+        val restoreExtensionRepos = flags and BackupConst.RESTORE_EXTENSION_REPOS_MASK == BackupConst.RESTORE_EXTENSION_REPOS
+        val restoreSourcePrefs = flags and BackupConst.RESTORE_SOURCE_PREFS_MASK == BackupConst.RESTORE_SOURCE_PREFS
+
+        restoreAmount =
+            (if (restoreLibrary) backup.backupManga.size else 0) +
+            (if (restoreCategories) 1 else 0) +
+            (if (restoreAppPrefs) 1 else 0) +
+            (if (restoreExtensionRepos) 1 else 0) +
+            (if (restoreSourcePrefs) 1 else 0)
 
         // Restore categories
-        if (backup.backupCategories.isNotEmpty()) {
+        if (restoreCategories && backup.backupCategories.isNotEmpty()) {
             restoreCategories(backup.backupCategories)
         }
 
@@ -96,16 +116,24 @@ class BackupRestorer(
         sourceMapping = backupMaps.associate { it.sourceId to it.name }
 
         return coroutineScope {
-            restoreAppPreferences(backup.backupPreferences)
-            restoreSourcePreferences(backup.backupSourcePreferences)
+            if (restoreAppPrefs) restoreAppPreferences(backup.backupPreferences)
+            if (restoreExtensionRepos) restoreExtensionRepoPreferences(backup.backupPreferences)
+            if (restoreSourcePrefs) restoreSourcePreferences(backup.backupSourcePreferences)
 
-            // Restore individual manga
-            backup.backupManga.forEach {
-                if (!isActive) {
-                    return@coroutineScope false
+            if (restoreLibrary) {
+                val categoriesForManga = if (restoreCategories) backup.backupCategories else emptyList()
+
+                // Restore individual manga, batched into transactions to avoid
+                // committing to disk on every single database write
+                backup.backupManga.chunked(100).forEach { mangaChunk ->
+                    if (!isActive) {
+                        return@coroutineScope false
+                    }
+
+                    db.inTransaction {
+                        mangaChunk.forEach { restoreManga(it, categoriesForManga) }
+                    }
                 }
-
-                restoreManga(it, backup.backupCategories)
             }
             true
         }
@@ -156,20 +184,40 @@ class BackupRestorer(
             backupManga.brokenHistory.map { BackupHistory(it.url, it.lastRead, it.readDuration) } + backupManga.history
         val tracks = backupManga.getTrackingImpl()
         val customManga = backupManga.getCustomMangaInfo()
+        val filteredScanlators = backupManga.excludedScanlators
 
         try {
             val dbManga = db.getManga(manga.url, manga.source).executeAsBlocking()
             if (dbManga == null) {
                 // Manga not in database
-                restoreExistingManga(manga, chapters, categories, history, tracks, backupCategories, customManga)
+                restoreExistingManga(
+                    manga,
+                    chapters,
+                    categories,
+                    history,
+                    tracks,
+                    backupCategories,
+                    filteredScanlators,
+                    customManga,
+                )
             } else {
                 // Manga in database
                 // Copy information from manga already in database
                 manga.id = dbManga.id
+                manga.filtered_scanlators = dbManga.filtered_scanlators
                 manga.copyFrom(dbManga)
                 db.insertManga(manga).executeAsBlocking()
                 // Fetch rest of manga information
-                restoreNewManga(manga, chapters, categories, history, tracks, backupCategories, customManga)
+                restoreNewManga(
+                    manga,
+                    chapters,
+                    categories,
+                    history,
+                    tracks,
+                    backupCategories,
+                    filteredScanlators,
+                    customManga,
+                )
             }
         } catch (e: Exception) {
             val sourceName = sourceMapping[manga.source] ?: manga.source.toString()
@@ -195,6 +243,7 @@ class BackupRestorer(
         history: List<BackupHistory>,
         tracks: List<Track>,
         backupCategories: List<BackupCategory>,
+        filteredScanlators: List<String>,
         customManga: CustomMangaManager.MangaJson?,
     ) {
         val fetchedManga =
@@ -205,7 +254,7 @@ class BackupRestorer(
         fetchedManga.id ?: return
 
         restoreChapters(fetchedManga, chapters)
-        restoreExtras(fetchedManga, categories, history, tracks, backupCategories, customManga)
+        restoreExtras(fetchedManga, categories, history, tracks, backupCategories, filteredScanlators, customManga)
     }
 
     private fun restoreNewManga(
@@ -215,10 +264,11 @@ class BackupRestorer(
         history: List<BackupHistory>,
         tracks: List<Track>,
         backupCategories: List<BackupCategory>,
+        filteredScanlators: List<String>,
         customManga: CustomMangaManager.MangaJson?,
     ) {
         restoreChapters(backupManga, chapters)
-        restoreExtras(backupManga, categories, history, tracks, backupCategories, customManga)
+        restoreExtras(backupManga, categories, history, tracks, backupCategories, filteredScanlators, customManga)
     }
 
     private fun restoreChapters(
@@ -257,11 +307,13 @@ class BackupRestorer(
         history: List<BackupHistory>,
         tracks: List<Track>,
         backupCategories: List<BackupCategory>,
+        filteredScanlators: List<String>,
         customManga: CustomMangaManager.MangaJson?,
     ) {
         restoreCategories(manga, categories, backupCategories)
         restoreHistoryForManga(history)
         restoreTrackForManga(manga, tracks)
+        restoreFilteredScanlatorsForManga(manga, filteredScanlators)
         customManga?.id = manga.id!!
         customManga?.let { customMangaManager.saveMangaInfo(it) }
     }
@@ -360,6 +412,8 @@ class BackupRestorer(
                     if (track.library_id != dbTrack.library_id) {
                         dbTrack.library_id = track.library_id
                     }
+                    // Restoring an older backup must not make an existing entry public.
+                    dbTrack.private = dbTrack.private || track.private
                     dbTrack.last_chapter_read = max(dbTrack.last_chapter_read, track.last_chapter_read)
                     isInDatabase = true
                     trackToUpdate.add(dbTrack)
@@ -378,8 +432,22 @@ class BackupRestorer(
         }
     }
 
+    private fun restoreFilteredScanlatorsForManga(
+        manga: Manga,
+        filteredScanlators: List<String>,
+    ) {
+        if (filteredScanlators.isEmpty()) return
+
+        val actualList =
+            ChapterUtil.getScanlators(manga.filtered_scanlators) +
+                filteredScanlators.flatMap { ChapterUtil.getScanlators(it) }
+        manga.filtered_scanlators = ChapterUtil.getScanlatorString(actualList.toSet())
+        db.updateMangaFilteredScanlators(manga).executeAsBlocking()
+    }
+
     private fun restoreAppPreferences(preferences: List<BackupPreference>) {
-        restorePreferences(preferences, preferenceStore)
+        val filtered = preferences.filter { it.key !in BackupConst.EXTENSION_REPO_PREFERENCE_KEYS }
+        restorePreferences(filtered, preferenceStore)
 
         ExtensionUpdateJob.setupTask(context)
         LibraryUpdateJob.setupTask(context)
@@ -387,6 +455,14 @@ class BackupRestorer(
 
         restoreProgress += 1
         showRestoreProgress(restoreProgress, restoreAmount, context.getString(R.string.app_settings))
+    }
+
+    private fun restoreExtensionRepoPreferences(preferences: List<BackupPreference>) {
+        val filtered = preferences.filter { it.key in BackupConst.EXTENSION_REPO_PREFERENCE_KEYS }
+        restorePreferences(filtered, preferenceStore)
+
+        restoreProgress += 1
+        showRestoreProgress(restoreProgress, restoreAmount, context.getString(R.string.extension_repos))
     }
 
     private fun restoreSourcePreferences(preferences: List<BackupSourcePreferences>) {
@@ -412,6 +488,27 @@ class BackupRestorer(
             ) {
                 val intValue = LibrarySort.deserialize(value.value)
                 preferenceStore.getInt(key).set(intValue.mainValue)
+                return@forEach
+            }
+            // Upstream (Mihon) stores these chapter filter/sort keys as Long, but J2K
+            // stores them as Int. When a key hasn't been written locally yet, the type
+            // check below can't tell the two forks apart (prefs[key] is null for both),
+            // so a Mihon backup would otherwise write a raw Long into a slot J2K reads
+            // with getInt(), causing a ClassCastException on next read.
+            if (key in mihonLongToJ2kIntPreferenceKeys && value is LongPreferenceValue) {
+                preferenceStore.getInt(key).set(value.value.toInt())
+                return@forEach
+            }
+            // Upstream stores the installer choice as a String enum name, J2K stores it
+            // as an Int (see ExtensionInstaller.PACKAGE_INSTALLER/SHIZUKU/PRIVATE).
+            if (key == "extension_installer" && value is StringPreferenceValue) {
+                val intValue =
+                    when (value.value) {
+                        "SHIZUKU" -> ExtensionInstaller.SHIZUKU
+                        "PRIVATE" -> ExtensionInstaller.PRIVATE
+                        else -> ExtensionInstaller.PACKAGE_INSTALLER // PACKAGEINSTALLER, LEGACY
+                    }
+                preferenceStore.getInt(key).set(intValue)
                 return@forEach
             }
             // end j2k fork differences
@@ -482,5 +579,17 @@ class BackupRestorer(
             // Empty
         }
         return File("")
+    }
+
+    companion object {
+        // Keys upstream (Mihon) stores as Long that J2K stores as Int.
+        private val mihonLongToJ2kIntPreferenceKeys =
+            setOf(
+                PreferenceKeys.defaultChapterFilterByRead,
+                PreferenceKeys.defaultChapterFilterByDownloaded,
+                PreferenceKeys.defaultChapterFilterByBookmarked,
+                PreferenceKeys.defaultChapterSortBySourceOrNumber,
+                PreferenceKeys.defaultChapterSortByAscendingOrDescending,
+            )
     }
 }

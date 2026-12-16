@@ -209,7 +209,7 @@ fun String.addBetaTag(
     }
 }
 
-fun String.toNormalized(): String = replace("[`’]".toRegex(), "'")
+fun String.toNormalized(): String = replace('’', '\'').replace('`', '\'')
 
 fun String.getUrlWithoutDomain(): String =
     try {

@@ -1,5 +1,6 @@
 package eu.kanade.tachiyomi.ui.base
 
+import android.animation.ValueAnimator
 import android.content.Context
 import android.content.res.Configuration
 import android.util.AttributeSet
@@ -7,6 +8,7 @@ import android.view.View
 import android.view.ViewPropertyAnimator
 import android.widget.FrameLayout
 import android.widget.ImageView
+import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.core.math.MathUtils
 import androidx.core.view.ScrollingView
@@ -19,6 +21,8 @@ import androidx.core.widget.TextViewCompat
 import androidx.recyclerview.widget.RecyclerView
 import com.bluelinelabs.conductor.Controller
 import com.google.android.material.appbar.AppBarLayout
+import com.google.android.material.button.MaterialButton
+import com.google.android.material.card.MaterialCardView
 import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.data.preference.PreferencesHelper
 import eu.kanade.tachiyomi.ui.main.FloatingSearchInterface
@@ -43,7 +47,11 @@ ExpandedAppBarLayout@JvmOverloads
         attrs: AttributeSet? = null,
     ) : AppBarLayout(context, attrs) {
         var searchToolbar: FloatingToolbar? = null
-        var cardFrame: FrameLayout? = null
+        var cardFrame: LinearLayout? = null
+        var toolbarFilterButton: MaterialButton? = null
+        private var cardView: MaterialCardView? = null
+        private var cardShadowAnimator: ValueAnimator? = null
+        private var showingCardShadow = false
         var mainToolbar: CenteredToolbar? = null
         var bigTitleView: TextView? = null
         val preferences: PreferencesHelper by injectLazy()
@@ -131,7 +139,7 @@ ExpandedAppBarLayout@JvmOverloads
         private val compactAppBarHeight: Float
             get() {
                 val appBarHeight =
-                    if (mainToolbar?.height ?: 0 > 0) {
+                    if ((mainToolbar?.height ?: 0) > 0) {
                         mainToolbar?.height ?: 0
                     } else {
                         attrToolbarHeight
@@ -180,6 +188,7 @@ ExpandedAppBarLayout@JvmOverloads
                         else -> ToolbarState.EXPANDED
                     }
                 }
+            animateCardShadow(mainActivity?.currentToolbar == searchToolbar && tabsFrameLayout?.isVisible != true)
         }
 
         fun hideBigView(
@@ -200,9 +209,11 @@ ExpandedAppBarLayout@JvmOverloads
             super.onFinishInflate()
             bigTitleView = findViewById(R.id.big_title)
             searchToolbar = findViewById(R.id.search_toolbar)
+            cardView = findViewById(R.id.card_view)
             mainToolbar = findViewById(R.id.toolbar)
             bigView = findViewById(R.id.big_toolbar)
             cardFrame = findViewById(R.id.card_frame)
+            toolbarFilterButton = findViewById(R.id.toolbar_filter_button)
             tabsFrameLayout = findViewById(R.id.tabs_frame_layout)
             imageView = findViewById(R.id.big_icon)
             imageLayout = findViewById(R.id.big_icon_layout)
@@ -265,12 +276,15 @@ ExpandedAppBarLayout@JvmOverloads
         private fun shrinkAppBarIfNeeded(config: Configuration?) {
             config ?: return
             dontFullyHideToolbar = config.smallestScreenWidthDp > 600
+            val wasExtraSmall = isExtraSmall
             isExtraSmall = false
             if (config.screenHeightDp < 600) {
                 val bigTitleView = bigTitleView ?: return
                 isExtraSmall = config.screenWidthDp < 720
                 if (isExtraSmall) {
-                    setToolbarModeBy(null, true)
+                    if (isExtraSmall != wasExtraSmall) {
+                        mainActivity?.refreshToolbarMode()
+                    }
                     return
                 }
                 val attrs = intArrayOf(R.attr.textAppearanceHeadlineMedium)
@@ -289,6 +303,9 @@ ExpandedAppBarLayout@JvmOverloads
                 imageLayout?.updateLayoutParams<MarginLayoutParams> {
                     height = 48.dpToPx
                 }
+            }
+            if (isExtraSmall != wasExtraSmall) {
+                mainActivity?.refreshToolbarMode()
             }
         }
 
@@ -408,6 +425,8 @@ ExpandedAppBarLayout@JvmOverloads
                 }
             ) {
                 useSearchToolbarForMenu(useSearchToolbar)
+            } else {
+                animateCardShadow(mainActivity.currentToolbar == searchToolbar && tabsFrameLayout?.isVisible != true)
             }
         }
 
@@ -495,6 +514,25 @@ ExpandedAppBarLayout@JvmOverloads
                     cardFrame?.backgroundColor = null
                 }
             }
+            animateCardShadow(mainActivity.currentToolbar == searchToolbar && tabsFrameLayout?.isVisible != true)
+        }
+
+        /** Animates the search toolbar's card shadow in/out depending on if it's floating alone */
+        private fun animateCardShadow(showShadow: Boolean) {
+            if (showShadow == showingCardShadow) return
+            showingCardShadow = showShadow
+            val cardView = cardView ?: return
+            val target = if (showShadow) 2f.dpToPx else 0f
+            cardShadowAnimator?.cancel()
+            cardShadowAnimator =
+                ValueAnimator.ofFloat(cardView.cardElevation, target).apply {
+                    duration = 150L
+                    addUpdateListener {
+                        toolbarFilterButton?.elevation = it.animatedValue as Float
+                        cardView.cardElevation = it.animatedValue as Float
+                    }
+                    start()
+                }
         }
     }
 

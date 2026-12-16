@@ -1,11 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name" translatable="false">TachiyomiS97</string>
-    <string name="app_short_name" translatable="false">TachiyomiS97</string>
+    <string name="app_name" translatable="false">AkaRead</string>
+    <string name="app_short_name" translatable="false">@string/app_name</string>
 
     <string name="all_files_permission_required">File permissions required</string>
-    <string name="external_storage_permission_notice">TachiyomiS97 requires access to all files in Android 11 to download chapters, create automatic backups, and read local series.   On the next screen, enable \"Allow access to manage all files.\"</string>
-    <string name="external_storage_download_notice">TachiyomiS97 requires access to all files to download chapters. Tap here, then enable \"Allow access to manage all files.\"</string>
+    <string name="external_storage_permission_notice">AkaRead requires access to all files on Android 11 and later to download chapters, create automatic backups, and read local series. On the next screen, enable \"Allow access to manage all files.\"</string>
+    <string name="external_storage_download_notice">AkaRead requires access to all files to download chapters. Tap here, then enable \"Allow access to manage all files.\"</string>
 
     <!--Models-->
 
@@ -80,6 +80,18 @@
         <item quantity="one">%1$s chapter</item>
         <item quantity="other">%1$s chapters</item>
     </plurals>
+    <plurals name="pages_left">
+        <item quantity="one">%1$d page left</item>
+        <item quantity="other">%1$d pages left</item>
+    </plurals>
+    <plurals name="num_sources">
+        <item quantity="one">%1$d source</item>
+        <item quantity="other">%1$d sources</item>
+    </plurals>
+    <plurals name="num_pages">
+        <item quantity="one">%1$d page</item>
+        <item quantity="other">%1$d pages</item>
+    </plurals>
 
     <!-- Category -->
     <string name="category">Category</string>
@@ -132,6 +144,18 @@
     <string name="selected_">Selected: %1$d</string>
     <string name="local">Local</string>
     <string name="library_search_hint">Search title, tags, source</string>
+    <string name="library_search_filters">Show entries that…</string>
+    <string name="library_optional_search_filters">Show entries that optionally…</string>
+    <string name="search_operator_and">Include</string>
+    <string name="search_operator_not">Exclude</string>
+    <string name="search_toggle_optional">Make this filter optional</string>
+    <string name="search_exactly">Exactly</string>
+    <string name="search_between">Between</string>
+    <string name="search_more_than">More than</string>
+    <string name="search_less_than">Less than</string>
+    <string name="search_fewer_than">Fewer than</string>
+    <string name="search_after">After</string>
+    <string name="search_before">Before</string>
     <string name="library_is_empty_add_from_browse">Your library is empty, add series to your
         library from the browse tab.</string>
     <string name="no_matches_for_filters">No matches found for your current filters</string>
@@ -196,7 +220,7 @@
     <string name="allow_notifications_recommended">Allowing notifications is recommended to keep your library and app up to date.</string>
     <string name="new_chapters_found">New chapters found</string>
     <string name="notification_size_warning">Large updates may lead to increased battery usage and sources becoming slower. Tap to learn more.</string>
-    <string name="download_queue_size_warning">Warning: large bulk downloads may lead to sources becoming slower and/or blocking Tachiyomi. Tap to learn more.</string>
+    <string name="download_queue_size_warning">Warning: large bulk downloads may lead to sources becoming slower and/or blocking AkaRead. Tap to learn more.</string>
     <plurals name="for_n_titles">
         <item quantity="one">For %d title</item>
         <item quantity="other">For %d titles</item>
@@ -237,6 +261,9 @@
     <string name="certain_buttons_can_be_found">Certain buttons can be found in other places if disabled here</string>
     <string name="search_suggestions">Search suggestions</string>
     <string name="search_tips_show_periodically">Search tips will show up periodically. Long press the suggestion to search it.</string>
+    <string name="pref_mark_duplicate_read_chapter_read">Mark duplicate read chapter as read</string>
+    <string name="pref_mark_duplicate_read_chapter_read_existing">After reading a chapter</string>
+    <string name="pref_mark_duplicate_read_chapter_read_new">After fetching new chapter</string>
 
     <!-- Recents -->
     <string name="recents">Recents</string>
@@ -296,10 +323,17 @@
     <string name="other">Other</string>
     <string name="global_search">Global search…</string>
     <string name="label_global_search">Global search</string>
+    <string name="recent_searches">Recent searches</string>
+    <string name="saved_searches">Saved searches</string>
+    <string name="show_on">Show on</string>
+    <string name="only_x">Only %1$s</string>
+    <string name="clear_all">Clear all</string>
+    <string name="edit_search">Edit search</string>
     <string name="latest">Latest</string>
     <string name="popular">Popular</string>
     <string name="browse">Browse</string>
     <string name="in_library">In Library</string>
+    <string name="duplicate_in_library">Duplicate</string>
     <string name="search_extensions">Search extensions…</string>
     <string name="all_sources">All sources</string>
     <string name="sources">Sources</string>
@@ -331,7 +365,8 @@
     <string name="ext_installer_summary">Allows extensions to be installed without user prompts and enables automatic updates for devices under Android 12</string>
     <string name="untrusted_extension">Untrusted extension</string>
     <string name="untrusted_extension_message">Malicious extensions can read any stored login credentials or execute arbitrary code.\n\nBy trusting this extension, you accept these risks.</string>
-    <string name="obsolete_extension_message">This extension is no longer available.</string>
+    <string name="orphaned">Orphaned</string>
+    <string name="obsolete_extension_message">This extension is not associated with any store. It will not receive updates, may not function properly, and can cause issues with the app. Uninstalling it is recommended.</string>
     <string name="extension_api_error">Failed to fetch available extensions</string>
     <string name="version_">Version: %1$s</string>
     <string name="language_">Language: %1$s</string>
@@ -362,21 +397,22 @@
     <string name="ext_revoke_trust">Revoke trusted unknown extensions</string>
     <string name="open_source_repo">Open source repo</string>
 
-    <!-- Extension Repos -->
-    <string name="action_add_repo">Add repo</string>
-    <string name="action_add_repo_message">Add additional repos to Tachiyomi. This should be a URL that ends with \"index.min.json\"</string>
-    <string name="extension_repos">Extension repos</string>
+    <!-- Extension Stores -->
+    <string name="action_add_repo">Add store</string>
+    <string name="action_add_repo_message">Enter the URL of the extension store index (JSON or Protobuf).</string>
+    <string name="extension_repos">Extension stores</string>
     <plurals name="num_repos">
-        <item quantity="one">%d repo</item>
-        <item quantity="other">%d repos</item>
+        <item quantity="one">%d store</item>
+        <item quantity="other">%d stores</item>
     </plurals>
-    <string name="error_repo_exists">This repo already exists!</string>
-    <string name="repo_cannot_be_blank">Repo name cannot be blank</string>
-    <string name="snack_repo_deleted">Repo deleted</string>
-    <string name="invalid_repo_name">Invalid repo name</string>
-    <string name="confirm_repo_deletion">Delete repo</string>
-    <string name="delete_repo_confirmation">Do you wish to delete the repo \"%s\"?</string>
-    <string name="url_not_set_click_again">Repo URL not set, please edit the URL</string>
+    <string name="error_repo_exists">This store already exists!</string>
+    <string name="repo_cannot_be_blank">Store name cannot be blank</string>
+    <string name="snack_repo_deleted">Store deleted</string>
+    <string name="invalid_repo_name">Invalid store name</string>
+    <string name="error_repo_unreachable">Could not reach or parse this store</string>
+    <string name="confirm_repo_deletion">Delete store</string>
+    <string name="delete_repo_confirmation">Do you wish to delete the store \"%s\"?</string>
+    <string name="url_not_set_click_again">Store URL not set, please edit the URL</string>
 
     <!-- Reader -->
     <string name="set_as_cover">Set as cover</string>
@@ -390,6 +426,7 @@
     <string name="use_image_as_cover">Use this image as cover art?</string>
     <string name="reading_mode">Reading mode</string>
     <string name="changing_will_reset_reading_mode">Changing this will reset the reading mode for this series</string>
+    <string name="changing_will_reset_reading_mode_multiple">Changing this will reset the reading mode for these series</string>
     <string name="finished_chapter">Finished:</string>
     <string name="current_chapter">Current:</string>
     <string name="next_title">Next:</string>
@@ -422,11 +459,8 @@
     <string name="enable_zoom_out">Enable zoom out</string>
     <string name="double_tap_anim_speed">Double tap animation speed</string>
     <string name="show_page_number">Show page number</string>
-    <string name="true_32bit_color">32-bit color</string>
     <string name="page_preload_amount">Page preload amount</string>
     <string name="amount_of_pages_to_preload">The amount of pages to preload when reading. Higher values will result in a smoother reading experience, at the cost of higher cache and network usage.</string>
-    <string name="reduces_banding_impacts_performance">Reduces banding, but may impact
-        performance</string>
     <string name="invert_double_pages">Invert double pages</string>
     <string name="zoom_double_page_spreads">Zoom into double page spreads</string>
     <string name="navigate_pan">Navigate to pan</string>
@@ -446,6 +480,15 @@
     <string name="dodge_lighten">Dodge / Lighten</string>
     <string name="burn_darken">Burn / Darken</string>
     <string name="keep_screen_on">Keep screen on</string>
+    <string name="e_ink">E-Ink</string>
+    <string name="flash_page_on_change">Flash on page change</string>
+    <string name="flash_page_on_change_summary">Reduces ghosting on e-ink displays</string>
+    <string name="flash_duration">Flash duration</string>
+    <string name="flash_page_interval">Flash every</string>
+    <string name="flash_with">Flash with</string>
+    <string name="flash_black">Black</string>
+    <string name="flash_white">White</string>
+    <string name="flash_white_then_black">White and Black</string>
     <string name="skip_read_chapters">Skip chapters marked read</string>
     <string name="skip_filtered_chapters">Skip filtered chapters</string>
     <string name="skip_dupe_chapters">Skip duplicate chapters</string>
@@ -491,14 +534,10 @@
     <string name="always_show_chapter_transition">Always show chapter transition</string>
     <string name="if_disabled_transition_will_skip">If disabled, the transition page will be
         skipped if the next chapter is loaded</string>
+    <string name="vertical_seekbar">Use vertical progress bar for</string>
+    <string name="vertical_seekbar_dock_left">Place vertical bar</string>
+    <string name="vertical_seekbar_height">Vertical bar height</string>
     <string name="pref_webtoon_side_padding">Side padding</string>
-    <string name="webtoon_side_padding_0">None</string>
-    <string name="webtoon_side_padding_5">5%</string>
-    <string name="webtoon_side_padding_10">10%</string>
-    <string name="webtoon_side_padding_15">15%</string>
-    <string name="webtoon_side_padding_20">20%</string>
-    <string name="webtoon_side_padding_25">25%</string>
-    <string name="webtoon_side_padding_30">30%</string>
     <string name="l_nav">L shaped</string>
     <string name="kindlish_nav">Kindle-ish</string>
     <string name="edge_nav">Edge</string>
@@ -533,6 +572,14 @@
         <item quantity="one">Skipping %d chapter, either the source is missing it or it has been filtered out</item>
         <item quantity="other">Skipping %d chapters, either the source is missing them or they have been filtered out</item>
     </plurals>
+    <plurals name="missing_chapters">
+        <item quantity="one">Missing %d chapter</item>
+        <item quantity="other">Missing %d chapters</item>
+    </plurals>
+    <string name="show_missing_chapters">Show missing chapters</string>
+    <string name="show_missing_chapters_summary">Show gaps in the chapter list and the number of missing chapters beside the chapter count</string>
+    <string name="missing_chapters_count">Missing %d</string>
+    <string name="missing_chapters_range">Missing chapters %1$s</string>
 
     <!-- Manga details -->
     <string name="about_this_">About this %1$s</string>
@@ -578,6 +625,13 @@
     <string name="sort_by_chapter_number">Sort by chapter number</string>
     <string name="newest_first">Newest to oldest</string>
     <string name="oldest_first">Oldest to newest</string>
+    <plurals name="edit_x_series">
+        <item quantity="one">Edit %d series</item>
+        <item quantity="other">Edit %d series</item>
+    </plurals>
+    <string name="shared_tags">Shared tags</string>
+    <string name="bulk_edit_default">Default</string>
+    <string name="source_default">Source default</string>
     <string name="add_tag">Add tag</string>
     <string name="clear_tags">Clear tags</string>
     <string name="reset_tags">Reset tags</string>
@@ -622,6 +676,7 @@
     <string name="want_to_read">Want to Read</string>
     <string name="paused">Paused</string>
     <string name="rereading">Rereading</string>
+    <string name="considering">Considering</string>
     <string name="reading_list">Reading List</string>
     <string name="wish_list">Wish List</string>
     <string name="complete_list">Complete List</string>
@@ -642,6 +697,13 @@
     <string name="remove_previous_tracker">Remove previous tracker?</string>
     <string name="remove_x_from_service_and_add_y">Remove %1$s from %2$s and add %3$s</string>
     <string name="keep_both_on_service">Keep both on %1$s and only replace locally</string>
+    <string name="copy_link">Copy link</string>
+    <string name="link">Link</string>
+    <string name="track_privately">Track privately</string>
+    <string name="track_publicly">Track publicly</string>
+    <string name="tracked_privately">Tracked privately</string>
+    <string name="add_tracking_privately">Add tracking privately</string>
+    <string name="track_options">Track options</string>
     <string name="anilist" translatable="false">AniList</string>
     <string name="myanimelist" translatable="false">MyAnimeList</string>
     <string name="kitsu" translatable="false">Kitsu</string>
@@ -651,6 +713,8 @@
     <string name="komga" translatable="false">Komga</string>
     <string name="kavita" translatable="false">Kavita</string>
     <string name="suwayomi" translatable="false">Suwayomi</string>
+    <string name="hikka" translatable="false">Hikka</string>
+    <string name="mangabaka" translatable="false">MangaBaka</string>
     <string name="update_tracking_scoring_type">Update %1$s\'s scoring type</string>
     <string name="scoring_type_updated">Scoring type updated</string>
     <string name="could_not_update_scoring_">Could not update scoring type: %1$s</string>
@@ -716,6 +780,7 @@
     <string name="turn_off_">Turn off %s</string>
     <string name="incognito_mode">Incognito mode</string>
     <string name="pauses_reading_history">Pauses reading history</string>
+    <string name="pref_incognito_mode_extension_summary">Pause reading history for extension</string>
 
     <!-- General settings -->
     <string name="app_theme">App theme</string>
@@ -810,8 +875,10 @@
     <string name="restoring_backup_canceled">Canceled restore</string>
     <string name="backup_restore_invalid_uri">Error: empty URI</string>
     <string name="creating_backup">Creating backup</string>
-    <string name="backup_info">Automatic backups are highly recommended. You should keep copies in other places as well.</string>
+    <string name="backup_info">Automatic backups are highly recommended. You should keep copies in other places as well. Backups may contain sensitive data including any stored passwords; be careful if sharing.</string>
     <string name="what_should_backup">What do you want to backup?</string>
+    <string name="what_should_restore">What do you want to restore?</string>
+    <string name="private_settings">Include sensitive settings (e.g. tracker login tokens)</string>
     <string name="restoring_backup">Restoring backup</string>
     <string name="restore_duration">%02d min, %02d sec</string>
     <string name="restore_miui_warning">Backup/restore may not function properly if MIUI Optimization is disabled.</string>
@@ -912,7 +979,19 @@
     <string name="only_search_pinned_when">Only search pinned sources</string>
     <string name="fetch_manga_chapters">Show manga chapters count on search results</string>
     <string name="fetch_manga_chapters_summary">Automatically fetch latest manga details and chapters and save it in database\nWarning: this feature will greatly impact device performance and increase network traffic to sources</string>
+    <string name="sources_to_search">Sources to search</string>
+    <string name="replace">Replace</string>
+    <string name="search_history">Search history</string>
+    <string name="show_recent_searches">Show recent searches</string>
+    <string name="search_history_cleared">Search history cleared</string>
+    <string name="search_removed">Search term removed</string>
+    <string name="filters">Filters: (%1$s)</string>
+    <string name="parenthesis" translatable="false">(%1$s)</string>
+    <string name="some_filters_not_applied">Some filters could not be applied</string>
+    <string name="no_filters_applied">No filters could be applied</string>
     <string name="hide_in_library_items">Hide entries already in library</string>
+    <string name="show_duplicate_in_library_items">Show \"Duplicate\" badge</string>
+    <string name="show_duplicate_in_library_items_summary">Display a \"Duplicate\" badge for entries already in library from another extension. Note: Some duplicates may not be detected due to differences in names or URLs.</string>
     <string name="match_pinned_sources">Match pinned sources</string>
     <string name="match_enabled_sources">Match enabled sources</string>
     <string name="only_enable_pinned_for_migration">Only enable your pinned sources for
@@ -944,6 +1023,7 @@
 
     <!-- Login/Logout dialog -->
     <string name="log_in_to_">Log in to %1$s</string>
+    <string name="logging_in">Logging in…</string>
     <string name="username">Username</string>
     <string name="email">Email address</string>
     <string name="password">Password</string>
@@ -968,6 +1048,7 @@
     <string name="downloaded">Downloaded</string>
     <string name="not_downloaded">Not downloaded</string>
     <string name="downloading">Downloading</string>
+    <string name="finding_downloads">Finding downloads…</string>
     <string name="download">Download</string>
     <string name="start_downloading_now">Start downloading now</string>
     <string name="remove_download">Remove download</string>
@@ -1018,6 +1099,10 @@
     <string name="save_chapters_as_cbz">Save as CBZ archive</string>
     <string name="split_tall_images">Split tall images</string>
     <string name="split_tall_images_summary">Improves reader performance</string>
+    <string name="concurrent_source_downloads">Concurrent source downloads</string>
+    <string name="parallel_chapter_downloads">Download two chapters at a time per source</string>
+    <string name="concurrent_page_downloads">Concurrent page downloads</string>
+    <string name="concurrent_page_downloads_summary">Pages downloaded simultaneously per source</string>
 
     <!-- Stats -->
     <string name="stat">Stat</string>
@@ -1026,6 +1111,7 @@
     <string name="statistics_details">Statistics details</string>
     <string name="titles_in_library">Titles in library</string>
     <string name="chapters_read">Read chapters</string>
+    <string name="unread_chapters">Unread chapters</string>
     <string name="mean_tracking_score">Mean tracking score</string>
     <string name="tracked_titles">Tracked titles</string>
     <string name="downloaded_chapters">Downloaded chapters</string>
@@ -1080,7 +1166,7 @@
     <string name="failed_to_bypass_cloudflare">Failed to bypass Cloudflare</string>
     <string name="please_update_webview">Please update the WebView app for better compatibility</string>
     <!-- Do not translate "WebView" -->
-    <string name="webview_is_required">WebView is required for Tachiyomi</string>
+    <string name="webview_is_required">WebView is required for AkaRead</string>
 
     <!-- App widget -->
     <string name="appwidget_updates_description">See your recently updated library entries</string>
@@ -1092,6 +1178,7 @@
     <string name="add_to_">Add to %1$s</string>
     <string name="added_to_">Added to %1$s</string>
     <string name="all">All</string>
+    <string name="all_enabled">All enabled</string>
     <string name="alphabetically">Alphabetically</string>
     <string name="always">Always</string>
     <string name="always_ask">Always ask</string>
@@ -1116,6 +1203,7 @@
     <string name="default_value">Default</string>
     <string name="delete">Delete</string>
     <string name="deleted_">Deleted: %1$s</string>
+    <string name="discord" translatable="false">Discord</string>
     <string name="display">Display</string>
     <string name="download_unread">Download unread</string>
     <string name="drag_handle">Drag handle</string>
@@ -1127,6 +1215,7 @@
     <string name="filter">Filter</string>
     <string name="forward">Forward</string>
     <string name="free">Free</string>
+    <string name="has_results">Has results</string>
     <string name="hide">Hide</string>
     <string name="ignore">Ignore</string>
     <string name="include_">Include: %s</string>
@@ -1172,6 +1261,7 @@
     <string name="picture_saved">Picture saved</string>
     <string name="pin">Pin</string>
     <string name="pinned">Pinned</string>
+    <string name="pinned_only">Pinned only</string>
     <string name="preview">Preview</string>
     <string name="previous">Previous</string>
     <string name="remove">Remove</string>

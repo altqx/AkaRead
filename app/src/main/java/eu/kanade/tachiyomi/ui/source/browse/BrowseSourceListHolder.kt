@@ -42,6 +42,7 @@ class BrowseSourceListHolder(
     override fun onSetValues(manga: Manga) {
         binding.title.text = manga.title
         binding.inLibraryBadge.badge.isVisible = manga.favorite
+        binding.duplicateInLibraryBadge.duplicateBadge.isVisible = isDuplicateInLibrary
 
         setImage(manga)
     }
@@ -61,7 +62,7 @@ class BrowseSourceListHolder(
                     .build()
             Coil.imageLoader(view.context).enqueue(request)
 
-            binding.coverThumbnail.alpha = if (manga.favorite) 0.34f else 1.0f
+            binding.coverThumbnail.alpha = if (manga.favorite || isDuplicateInLibrary) 0.34f else 1.0f
         }
     }
 }

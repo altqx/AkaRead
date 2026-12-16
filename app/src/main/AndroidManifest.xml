@@ -60,7 +60,7 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
-            <!-- Deep link to add repos -->
+            <!-- Legacy deep link to add extension store -->
             <intent-filter android:label="@string/action_add_repo">
                 <action android:name="android.intent.action.VIEW" />
 
@@ -69,6 +69,16 @@
 
                 <data android:scheme="tachiyomi" />
                 <data android:host="add-repo" />
+            </intent-filter>
+            <!-- Deep link to add extension store -->
+            <intent-filter android:label="@string/action_add_repo">
+                <action android:name="android.intent.action.VIEW" />
+
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+
+                <data android:scheme="mihon" />
+                <data android:host="extension-store" />
             </intent-filter>
             <meta-data android:name="android.app.searchable" android:resource="@xml/searchable"/>
         </activity>
@@ -95,6 +105,7 @@
             <meta-data android:name="android.app.searchable" android:resource="@xml/searchable"/>
         </activity>
         <activity android:name=".ui.reader.ReaderActivity"
+            android:configChanges="screenLayout|smallestScreenSize|screenSize"
             android:theme="@style/Theme.Splash"
             android:exported="true">
             <intent-filter>
@@ -196,6 +207,36 @@
                 <data
                     android:host="bangumi-auth"
                     android:scheme="tachiyomi" />
+            </intent-filter>
+        </activity>
+        <activity
+            android:name=".ui.setting.track.HikkaLoginActivity"
+            android:label="Hikka"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+
+                <data
+                    android:host="hikka-auth"
+                    android:scheme="tachiyomij2k" />
+            </intent-filter>
+        </activity>
+        <activity
+            android:name=".ui.setting.track.MangaBakaLoginActivity"
+            android:label="MangaBaka"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+
+                <data
+                    android:host="mangabaka-auth"
+                    android:scheme="tachiyomij2k" />
             </intent-filter>
         </activity>
 

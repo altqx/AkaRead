@@ -24,6 +24,12 @@ class LibraryBadge
     ) : MaterialCardView(context, attrs) {
         private lateinit var binding: UnreadDownloadBadgeBinding
 
+        companion object {
+            // resources.getIdentifier() is a slow string-based lookup; the lang->drawable mapping
+            // never changes at runtime, so cache it once instead of resolving it on every bind.
+            private val flagResCache = HashMap<String, Int>()
+        }
+
         override fun onFinishInflate() {
             super.onFinishInflate()
             binding = UnreadDownloadBadgeBinding.bind(this)
@@ -84,24 +90,7 @@ class LibraryBadge
             with(binding.langImage) {
                 isVisible = !lang.isNullOrBlank()
                 if (!lang.isNullOrBlank()) {
-                    val flagId =
-                        resources
-                            .getIdentifier(
-                                "ic_flag_${lang.replace("-", "_")}",
-                                "drawable",
-                                context.packageName,
-                            ).takeIf { it != 0 } ?: (
-                            if (lang.contains("-")) {
-                                resources
-                                    .getIdentifier(
-                                        "ic_flag_${lang.split("-").first()}",
-                                        "drawable",
-                                        context.packageName,
-                                    ).takeIf { it != 0 }
-                            } else {
-                                null
-                            }
-                        )
+                    val flagId = resolveFlagRes(lang).takeIf { it != 0 }
                     if (flagId != null) {
                         setImageResource(flagId)
                     } else {
@@ -181,12 +170,45 @@ class LibraryBadge
             setUnreadDownload(chapters ?: 0, 0, chapters != null, null, true)
         }
 
+        /** Returns the flag drawable res id for [lang], or 0 if none exists. */
+        private fun resolveFlagRes(lang: String): Int =
+            flagResCache.getOrPut(lang) {
+                resources
+                    .getIdentifier(
+                        "ic_flag_${lang.replace("-", "_")}",
+                        "drawable",
+                        context.packageName,
+                    ).takeIf { it != 0 }
+                    ?: if (lang.contains("-")) {
+                        resources.getIdentifier(
+                            "ic_flag_${lang.split("-").first()}",
+                            "drawable",
+                            context.packageName,
+                        )
+                    } else {
+                        0
+                    }
+            }
+
         fun setInLibrary(inLibrary: Boolean) {
             this.isVisible = inLibrary
             binding.unreadAngle.isVisible = false
             binding.unreadText.updatePaddingRelative(start = 5.dpToPx)
             binding.unreadText.isVisible = inLibrary
             binding.unreadText.text = resources.getText(R.string.in_library)
+            binding.unreadText.background =
+                MaterialShapeDrawable(makeShapeCorners(radius, radius)).apply {
+                    this.fillColor =
+                        ColorStateList.valueOf(context.getResourceColor(R.attr.colorSecondary))
+                }
+        }
+
+        fun setDuplicateInLibrary(duplicateInLibrary: Boolean) {
+            this.isVisible = duplicateInLibrary
+            binding.unreadAngle.isVisible = false
+            binding.unreadText.updatePaddingRelative(start = 5.dpToPx)
+            binding.unreadText.isVisible = duplicateInLibrary
+            binding.unreadText.text = resources.getText(R.string.duplicate_in_library)
             binding.unreadText.background =
                 MaterialShapeDrawable(makeShapeCorners(radius, radius)).apply {
                     this.fillColor =

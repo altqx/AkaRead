@@ -93,13 +93,10 @@ class LocalSource(
             }
 
         private fun getBaseDirectories(context: Context): List<File> {
-            val c = context.getString(R.string.app_name) + File.separator + "local"
-            val oldLibrary = "Tachiyomi" + File.separator + "local"
-            return DiskUtil
-                .getExternalStorages(context)
-                .map {
-                    listOf(File(it.absolutePath, c), File(it.absolutePath, oldLibrary))
-                }.flatten()
+            val folders = listOf(context.getString(R.string.app_name), "TachiyomiS97", "Tachiyomi")
+            return DiskUtil.getExternalStorages(context).flatMap { storage ->
+                folders.map { folder -> File(storage, "$folder/local") }
+            }
         }
     }
 

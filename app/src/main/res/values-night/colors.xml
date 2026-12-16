@@ -44,7 +44,6 @@
     <color name="divider">@color/md_white_1000_12</color>
     <color name="download">#0a7e07</color>
     <color name="holo_red">#cc4444</color>
-    <color name="splashIcon">@color/md_white_1000</color>
     <color name="downloadBadgeDayNight">@color/download_badge_light</color>
     <color name="downloadBadgeDayNightInverse">@color/pale_green</color>
     <color name="colorOnDownloadBadgeDayNight">@color/md_white_1000</color>

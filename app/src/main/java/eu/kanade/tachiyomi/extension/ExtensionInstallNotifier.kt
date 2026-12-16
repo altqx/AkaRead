@@ -1,11 +1,11 @@
 package eu.kanade.tachiyomi.extension
 
 import android.content.Context
-import android.graphics.BitmapFactory
 import androidx.core.content.ContextCompat
 import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.data.notification.NotificationReceiver
 import eu.kanade.tachiyomi.data.notification.Notifications
+import eu.kanade.tachiyomi.util.system.launcherIconBitmap
 import eu.kanade.tachiyomi.util.system.notificationBuilder
 import eu.kanade.tachiyomi.util.system.notificationManager
 
@@ -16,7 +16,7 @@ class ExtensionInstallNotifier(
      * Bitmap of the app for notifications.
      */
     private val notificationBitmap by lazy {
-        BitmapFactory.decodeResource(context.resources, R.mipmap.ic_launcher)
+        context.launcherIconBitmap()
     }
 
     /**

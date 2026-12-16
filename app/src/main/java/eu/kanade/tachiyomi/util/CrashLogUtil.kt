@@ -22,7 +22,7 @@ class CrashLogUtil(
 ) {
     private val notificationBuilder =
         context.notificationBuilder(Notifications.CHANNEL_CRASH_LOGS) {
-            setSmallIcon(R.drawable.ic_tachij2k_notification)
+            setSmallIcon(R.drawable.ic_akaread_notification)
         }
 
     fun dumpLogs() {

@@ -9,19 +9,26 @@ import eu.kanade.tachiyomi.extension.util.ExtensionLoader
 import eu.kanade.tachiyomi.network.GET
 import eu.kanade.tachiyomi.network.NetworkHelper
 import eu.kanade.tachiyomi.network.awaitSuccess
-import eu.kanade.tachiyomi.network.parseAs
 import eu.kanade.tachiyomi.util.system.withIOContext
-import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.protobuf.ProtoBuf
 import timber.log.Timber
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 import uy.kohesive.injekt.injectLazy
+import kotlin.coroutines.cancellation.CancellationException
 
 internal class ExtensionApi {
     private val json: Json by injectLazy()
+    private val protoBuf: ProtoBuf by injectLazy()
     private val networkService: NetworkHelper by injectLazy()
     private val preferences: PreferencesHelper by injectLazy()
+
+    private val reader by lazy {
+        ExtensionIndexReader(json, protoBuf) { url ->
+            networkService.client.newCall(GET(url)).awaitSuccess().use { it.body.bytes() }
+        }
+    }
 
     suspend fun findExtensions(): List<Extension.Available> {
         return withIOContext {
@@ -35,24 +42,34 @@ internal class ExtensionApi {
                 throw Exception()
             }
 
-            extensions
+            extensions.newestByPackage()
         }
     }
 
-    private suspend fun getExtensions(repoBaseUrl: String): List<Extension.Available> =
-        try {
-            val response =
-                networkService.client
-                    .newCall(GET("$repoBaseUrl/index.min.json"))
-                    .awaitSuccess()
+    suspend fun validateRepo(indexUrl: String): String = withIOContext { resolveExtensions(indexUrl).url }
 
-            with(json) {
-                response
-                    .parseAs<List<ExtensionJsonObject>>()
-                    .toExtensions(repoBaseUrl)
+    private suspend fun resolveExtensions(indexUrl: String): ExtensionIndex {
+        val index = reader.resolve(indexUrl)
+        index.metadata?.let { metadata ->
+            val pref = preferences.extensionRepoMetadata()
+            pref.set(pref.get() + (index.url to metadata))
+        }
+        return index
+    }
+
+    private suspend fun getExtensions(indexUrl: String): List<Extension.Available> =
+        try {
+            val index = resolveExtensions(indexUrl)
+            if (index.url != indexUrl) {
+                val pref = preferences.extensionRepos()
+                val repos = pref.get()
+                if (indexUrl in repos) pref.set(repos - indexUrl + index.url)
             }
-        } catch (e: Throwable) {
-            Timber.e(e, "Failed to get extensions from $repoBaseUrl")
+            index.extensions
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Timber.e(e, "Failed to get extensions from $indexUrl")
             emptyList()
         }
 
@@ -61,7 +78,7 @@ internal class ExtensionApi {
         prefetchedExtensions: List<Extension.Available>? = null,
     ): List<Extension.Available> =
         withIOContext {
-            val extensions = prefetchedExtensions ?: findExtensions()
+            val extensions = (prefetchedExtensions?.newestByPackage() ?: findExtensions()).associateBy { it.pkgName }
 
             val extensionManager: ExtensionManager = Injekt.get()
             val installedExtensions =
@@ -72,55 +89,21 @@ internal class ExtensionApi {
                         .map { it.extension }
                 }
 
-            val extensionsWithUpdate = mutableListOf<Extension.Available>()
-            for (installedExt in installedExtensions) {
-                val pkgName = installedExt.pkgName
-                val availableExt = extensions.find { it.pkgName == pkgName } ?: continue
-                val hasUpdatedVer = availableExt.versionCode > installedExt.versionCode
-                val hasUpdatedLib = availableExt.libVersion > installedExt.libVersion
-                val hasUpdate = hasUpdatedVer || hasUpdatedLib
-                if (hasUpdate) {
-                    extensionsWithUpdate.add(availableExt)
-                }
+            installedExtensions.mapNotNull { installed ->
+                extensions[installed.pkgName]?.takeIf { it.isUpdateFor(installed) }
             }
-
-            extensionsWithUpdate
         }
 
-    private fun List<ExtensionJsonObject>.toExtensions(repoUrl: String): List<Extension.Available> =
-        this
-            .filter {
-                val libVersion = it.extractLibVersion()
-                libVersion >= ExtensionLoader.LIB_VERSION_MIN && libVersion <= ExtensionLoader.LIB_VERSION_MAX
-            }.map {
-                Extension.Available(
-                    name = it.name.substringAfter("Tachiyomi: "),
-                    pkgName = it.pkg,
-                    versionName = it.version,
-                    versionCode = it.code,
-                    libVersion = it.extractLibVersion(),
-                    lang = it.lang,
-                    isNsfw = it.nsfw == 1,
-                    sources = it.sources ?: emptyList(),
-                    apkName = it.apk,
-                    iconUrl = "$repoUrl/icon/${it.pkg}.png",
-                    repoUrl = repoUrl,
-                )
-            }
-
-    fun getApkUrl(extension: ExtensionManager.ExtensionInfo): String = "${extension.repoUrl}/apk/${extension.apkName}"
-
-    private fun ExtensionJsonObject.extractLibVersion(): Double = version.substringBeforeLast('.').toDouble()
+    fun getApkUrl(extension: ExtensionManager.ExtensionInfo): String =
+        if (extension.apkName.startsWith("http")) {
+            extension.apkName
+        } else {
+            "${extension.repoUrl}/apk/${extension.apkName}"
+        }
 }
 
-@Serializable
-private data class ExtensionJsonObject(
-    val name: String,
-    val pkg: String,
-    val apk: String,
-    val lang: String,
-    val code: Long,
-    val version: String,
-    val nsfw: Int,
-    val sources: List<Extension.AvailableSource>?,
-)
+// Both background checks and the install screen must choose the same APK across repositories.
+internal fun List<Extension.Available>.newestByPackage(): List<Extension.Available> {
+    val order = compareBy(Extension.Available::versionCode, Extension.Available::libVersion)
+    return groupBy { it.pkgName }.values.map { it.maxWith(order) }
+}

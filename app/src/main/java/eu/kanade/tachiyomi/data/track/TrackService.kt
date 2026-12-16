@@ -30,6 +30,9 @@ abstract class TrackService(
     // Application and remote support for reading dates
     open val supportsReadingDates: Boolean = false
 
+    // Whether the remote service supports marking a tracked entry as private
+    open val supportsPrivateTracking: Boolean = false
+
     @DrawableRes
     abstract fun getLogo(): Int
 
@@ -75,7 +78,7 @@ abstract class TrackService(
     abstract suspend fun login(
         username: String,
         password: String,
-    ): Boolean
+    )
 
     open suspend fun removeFromService(track: Track): Boolean = false
 

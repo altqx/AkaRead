@@ -258,7 +258,7 @@
     <string name="untrusted_extension">Estensione non attendibile</string>
     <string name="untrusted_extension_message">Questa estensione è stata firmata con un certificato non attendibile e non è stata attivata.
 \n
-\nUn\'estensione maliziosa potrebbe leggere credenziali di accesso all\'interno di Tachiyomi, o eseguire codice dannoso.
+\nUn\'estensione maliziosa potrebbe leggere credenziali di accesso all\'interno di AkaRead, o eseguire codice dannoso.
 \n
 \nFidandoti di questo certificato accetti questi rischi.</string>
     <string name="version_">Versione: %1$s</string>
@@ -753,7 +753,7 @@
     <string name="beta">BETA</string>
     <string name="added_to_">Aggiunto a %1$s</string>
     <string name="add_to_">Aggiungi a %1$s</string>
-    <string name="webview_is_required">È necessaria l\'app WebView per Tachiyomi</string>
+    <string name="webview_is_required">È necessaria l\'app WebView per AkaRead</string>
     <string name="automatic_removal">Rimozione automatica</string>
     <string name="couldnt_download_low_space">Impossibile scaricare i capitoli a causa dello spazio di archiviazione insufficiente</string>
     <string name="whats_new_this_release">Cosa c\'è di nuovo in questa versione</string>
@@ -848,8 +848,8 @@
     <string name="hide_unread_badges">Nascondi badge non letti</string>
     <string name="open_random_series">Apri una serie casuale</string>
     <string name="show_number_of_items">Mostra il numero di oggetti</string>
-    <string name="external_storage_download_notice">TachiyomiS97 richiede accesso a tutti i file per scaricare i capitoli. Fai tap qui, poi fornisci l\'autorizzazione per \"Accesso a tutti i file.\"</string>
-    <string name="external_storage_permission_notice">TachiyomiS97 richiede accesso ai file per scaricare capitoli, creare backup automatici e leggere serie in locale.
+    <string name="external_storage_download_notice">AkaRead richiede accesso a tutti i file per scaricare i capitoli. Fai tap qui, poi fornisci l\'autorizzazione per \"Accesso a tutti i file.\"</string>
+    <string name="external_storage_permission_notice">AkaRead richiede accesso ai file per scaricare capitoli, creare backup automatici e leggere serie in locale.
 \n
 \nAlla prossima schermata, fornisci l\'autorizzazione per \"Accesso a tutti i file.\"</string>
     <string name="all_files_permission_required">Permessi per la gestione dei file richiesti</string>
@@ -951,7 +951,7 @@
     <string name="classic_blue">Blu classico</string>
     <string name="lime_time">Tempo di lime</string>
     <string name="every_3_days">Ogni 3 giorni</string>
-    <string name="download_queue_size_warning">Attenzione: grossi download di massa possono rallentare le fonti e/o bloccare tachiyomi. Tocca per saperne di più.</string>
+    <string name="download_queue_size_warning">Attenzione: grossi download di massa possono rallentare le fonti e/o bloccare AkaRead. Tocca per saperne di più.</string>
     <string name="save_chapters_as_cbz">Salva come archivio CBZ</string>
     <string name="publishing_finished">Pubblicazione terminata</string>
     <string name="enhanced_services">Servizi migliorati</string>

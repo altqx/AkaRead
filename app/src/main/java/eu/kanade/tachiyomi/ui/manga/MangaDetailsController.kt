@@ -118,6 +118,7 @@ import eu.kanade.tachiyomi.util.view.backgroundColor
 import eu.kanade.tachiyomi.util.view.copyToClipboard
 import eu.kanade.tachiyomi.util.view.findChild
 import eu.kanade.tachiyomi.util.view.getText
+import eu.kanade.tachiyomi.util.view.gradientBackgroundColor
 import eu.kanade.tachiyomi.util.view.isControllerVisible
 import eu.kanade.tachiyomi.util.view.previousController
 import eu.kanade.tachiyomi.util.view.requestFilePermissionsSafe
@@ -222,6 +223,8 @@ class MangaDetailsController :
     private var floatingActionMode: android.view.ActionMode? = null
 
     override fun getTitle(): String? = manga?.title
+
+    override fun getIncognitoSourceId(): Long? = manga?.source
 
     override fun createBinding(inflater: LayoutInflater) = MangaDetailsControllerBinding.inflate(inflater)
 
@@ -567,7 +570,7 @@ class MangaDetailsController :
                         animator.animatedValue as Float,
                     ),
                 )
-                activityBinding?.statusBar?.backgroundColor =
+                activityBinding?.statusBar?.gradientBackgroundColor =
                     if (toolbarIsColored) {
                         ColorUtils.blendARGB(
                             topColor,
@@ -581,7 +584,7 @@ class MangaDetailsController :
             cA.start()
         } else {
             activityBinding?.appBar?.setBackgroundColor(if (toolbarIsColored) scrollingColor else topColor)
-            activityBinding?.statusBar?.backgroundColor =
+            activityBinding?.statusBar?.gradientBackgroundColor =
                 if (toolbarIsColored) scrollingStatusColor else topColor
         }
     }
@@ -637,7 +640,7 @@ class MangaDetailsController :
         val scrollingColor = headerColor ?: activity!!.getResourceColor(R.attr.colorPrimaryVariant)
         val scrollingStatusColor =
             ColorUtils.setAlphaComponent(scrollingColor, (0.87f * 255).roundToInt())
-        activityBinding?.statusBar?.backgroundColor =
+        activityBinding?.statusBar?.gradientBackgroundColor =
             if (toolbarIsColored) scrollingStatusColor else topColor
         activityBinding?.appBar?.setBackgroundColor(
             if (toolbarIsColored) scrollingColor else topColor,
@@ -724,7 +727,7 @@ class MangaDetailsController :
                 if (router.backstack.last().controller !is FloatingSearchInterface) {
                     activityBinding?.appBar?.setBackgroundColor(colorSurface)
                 }
-                activityBinding?.statusBar?.backgroundColor =
+                activityBinding?.statusBar?.gradientBackgroundColor =
                     activity?.getColor(R.color.status_bar) ?: colorSurface
             }
         }
@@ -878,13 +881,9 @@ class MangaDetailsController :
             } else {
                 val rangeMode = rangeMode ?: return false
                 val startingPosition = startingRangeChapterPos ?: return false
-                var chapterList = listOf<ChapterItem>()
-                when {
-                    startingPosition > position ->
-                        chapterList = presenter.chapters.subList(position - 1, startingPosition)
-                    startingPosition <= position ->
-                        chapterList = presenter.chapters.subList(startingPosition - 1, position)
-                }
+                val rangeStart = minOf(startingPosition, position)
+                val rangeEnd = maxOf(startingPosition, position)
+                val chapterList = (rangeStart..rangeEnd).mapNotNull { adapter?.getItem(it) as? ChapterItem }
                 when (rangeMode) {
                     RangeMode.Download -> downloadChapters(chapterList)
                     RangeMode.RemoveDownload ->
@@ -1444,18 +1443,8 @@ class MangaDetailsController :
                     rangeMode = RangeMode.Download
                     return
                 }
-                R.id.download_unread -> {
-                    val chaptersDB = presenter.allChapters.sortedBy { it.chapter_number }
-                    val chapters = chaptersDB.filter { !it.read }.toMutableList()
-                    if (chapters.isEmpty() && chaptersDB.count() >= 2) {
-                        chapters.addAll(0, chaptersDB.takeLast(2))
-                    } else {
-                        val firstChapter = chapters.first()
-                        chapters.addAll(0, chaptersDB.filter { abs(it.chapter_number - firstChapter.chapter_number) <= 2 })
-                    }
-                    chapters.distinct()
-                }
-                R.id.download_all -> presenter.allChapters
+                R.id.download_unread -> presenter.chapters.filter { !it.read }
+                R.id.download_all -> presenter.chapters
                 else -> emptyList()
             }
         if (chaptersToDownload.isNotEmpty()) {

@@ -120,6 +120,11 @@ class SettingsAppearanceController : SettingsController() {
             preferenceCategory {
                 titleRes = R.string.details_page
                 switchPreference {
+                    bindTo(preferences.showChapterMissingWarnings())
+                    titleRes = R.string.show_missing_chapters
+                    summaryRes = R.string.show_missing_chapters_summary
+                }
+                switchPreference {
                     key = Keys.themeMangaDetails
                     titleRes = R.string.theme_buttons_based_on_cover
                     defaultValue = true

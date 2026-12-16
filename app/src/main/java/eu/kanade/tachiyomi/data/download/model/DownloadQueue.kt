@@ -1,49 +1,50 @@
 package eu.kanade.tachiyomi.data.download.model
 
-import com.jakewharton.rxrelay.PublishRelay
 import eu.kanade.tachiyomi.data.database.models.Chapter
 import eu.kanade.tachiyomi.data.database.models.Manga
 import eu.kanade.tachiyomi.data.download.DownloadStore
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.MainScope
-import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
-import rx.subjects.PublishSubject
 import java.util.concurrent.CopyOnWriteArrayList
 
 class DownloadQueue(
     private val store: DownloadStore,
     private val queue: MutableList<Download> = CopyOnWriteArrayList<Download>(),
 ) : List<Download> by queue {
-    private val statusSubject = PublishSubject.create<Download>()
+    private val _state = MutableStateFlow(emptyList<Download>())
 
-    private val updatedRelay = PublishRelay.create<Unit>()
+    /** Emits the queue's contents on every change, so the downloader can re-pick what to run. */
+    val state: StateFlow<List<Download>> = _state.asStateFlow()
 
     private val downloadListeners = mutableListOf<DownloadListener>()
 
-    private var scope = MainScope()
+    private val scope = MainScope()
+    private val pageObservers = mutableMapOf<Download, Job>()
 
     fun addAll(downloads: List<Download>) {
         downloads.forEach { download ->
-            download.setStatusSubject(statusSubject)
             download.setStatusCallback(::setPagesFor)
             download.status = Download.State.QUEUE
         }
         queue.addAll(downloads)
         store.addAll(downloads)
-        updatedRelay.call(Unit)
+        _state.value = queue.toList()
     }
 
     fun remove(download: Download) {
         val removed = queue.remove(download)
         store.remove(download)
-        download.setStatusSubject(null)
-        download.setStatusCallback(null)
+        detach(download)
         if (download.status == Download.State.DOWNLOADING || download.status == Download.State.QUEUE) {
             download.status = Download.State.NOT_DOWNLOADED
         }
         downloadListeners.forEach { it.updateDownload(download) }
         if (removed) {
-            updatedRelay.call(Unit)
+            _state.value = queue.toList()
         }
     }
 
@@ -68,8 +69,7 @@ class DownloadQueue(
 
     fun clear() {
         queue.forEach { download ->
-            download.setStatusSubject(null)
-            download.setStatusCallback(null)
+            detach(download)
             if (download.status == Download.State.DOWNLOADING || download.status == Download.State.QUEUE) {
                 download.status = Download.State.NOT_DOWNLOADED
             }
@@ -77,42 +77,32 @@ class DownloadQueue(
         }
         queue.clear()
         store.clear()
-        updatedRelay.call(Unit)
+        _state.value = queue.toList()
+    }
+
+    private fun detach(download: Download) {
+        download.setStatusCallback(null)
+        scope.launch { pageObservers.remove(download)?.cancel() }
     }
 
     private fun setPagesFor(download: Download) {
-        if (download.status == Download.State.DOWNLOADING) {
-            if (download.pages != null) {
-                for (page in download.pages!!) {
-                    scope.launch {
-                        page.statusFlow.collectLatest {
-                            callListeners(download)
+        scope.launch {
+            pageObservers.remove(download)?.cancel()
+            if (download.status == Download.State.DOWNLOADING && download in queue) {
+                pageObservers[download] =
+                    launch {
+                        for (page in download.pages.orEmpty()) {
+                            launch { page.statusFlow.collect { callListeners(download) } }
                         }
                     }
-                }
             }
-            callListeners(download)
-        } else if (download.status == Download.State.DOWNLOADED || download.status == Download.State.ERROR) {
-//            setPagesSubject(download.pages, null)
-            if (download.status == Download.State.ERROR) {
-                callListeners(download)
-            }
-        } else {
-            callListeners(download)
+            if (download.status != Download.State.DOWNLOADED) callListeners(download)
         }
     }
 
     private fun callListeners(download: Download) {
         downloadListeners.forEach { it.updateDownload(download) }
     }
-
-//    private fun setPagesSubject(pages: List<Page>?, subject: PublishSubject<Int>?) {
-//        if (pages != null) {
-//            for (page in pages) {
-//                page.setStatusSubject(subject)
-//            }
-//        }
-//    }
 
     fun addListener(listener: DownloadListener) {
         downloadListeners.add(listener)

@@ -8,6 +8,7 @@ import android.view.MenuInflater
 import android.view.MenuItem
 import android.view.View
 import android.view.ViewGroup
+import androidx.appcompat.widget.PopupMenu
 import androidx.core.view.WindowInsetsCompat.Type.ime
 import androidx.core.view.WindowInsetsCompat.Type.systemBars
 import androidx.core.view.isVisible
@@ -18,6 +19,7 @@ import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.bluelinelabs.conductor.ControllerChangeHandler
 import com.bluelinelabs.conductor.ControllerChangeType
+import com.google.android.material.behavior.HideViewOnScrollBehavior
 import com.google.android.material.snackbar.Snackbar
 import eu.davidea.flexibleadapter.FlexibleAdapter
 import eu.davidea.flexibleadapter.items.IFlexible
@@ -40,6 +42,14 @@ import eu.kanade.tachiyomi.ui.main.SearchActivity
 import eu.kanade.tachiyomi.ui.manga.MangaDetailsController
 import eu.kanade.tachiyomi.ui.source.BrowseController
 import eu.kanade.tachiyomi.ui.source.globalsearch.GlobalSearchController
+import eu.kanade.tachiyomi.ui.source.searchhistory.FilterApplyResult
+import eu.kanade.tachiyomi.ui.source.searchhistory.SaveSearchDialog
+import eu.kanade.tachiyomi.ui.source.searchhistory.SearchHistoryDelegate
+import eu.kanade.tachiyomi.ui.source.searchhistory.SearchHistoryEntry
+import eu.kanade.tachiyomi.ui.source.searchhistory.addToSearchHistory
+import eu.kanade.tachiyomi.ui.source.searchhistory.applicableTo
+import eu.kanade.tachiyomi.ui.source.searchhistory.applyTo
+import eu.kanade.tachiyomi.ui.source.searchhistory.diffFromDefault
 import eu.kanade.tachiyomi.ui.webview.WebViewActivity
 import eu.kanade.tachiyomi.util.addOrRemoveToFavorites
 import eu.kanade.tachiyomi.util.system.connectivityManager
@@ -60,9 +70,9 @@ import eu.kanade.tachiyomi.util.view.withFadeTransaction
 import eu.kanade.tachiyomi.widget.AutofitRecyclerView
 import eu.kanade.tachiyomi.widget.EmptyView
 import eu.kanade.tachiyomi.widget.LinearLayoutManagerAccurateOffset
+import kotlin.math.roundToInt
 import timber.log.Timber
 import uy.kohesive.injekt.injectLazy
-import kotlin.math.roundToInt
 
 /**
  * Controller to manage the catalogues available in the app.
@@ -120,6 +130,37 @@ open class BrowseSourceController(
      */
     private var recycler: RecyclerView? = null
 
+    // added last so it covers the floating popular/latest bar too
+    private val searchHistory =
+        SearchHistoryDelegate(
+            controller = this,
+            container = { binding.sourceLayout },
+            recycler = { recycler },
+            onApplyFilters = { entry ->
+                val previousFilters = presenter.sourceFilters
+                presenter.sourceFilters = presenter.source.getFilterList()
+                val strict = entry.sourceId == presenter.source.id
+                val result = entry.filters.applyTo(presenter.sourceFilters, strict = strict)
+                if (result == FilterApplyResult.NONE) {
+                    presenter.sourceFilters = previousFilters
+                } else {
+                    showProgressBar()
+                    adapter?.clear()
+                    presenter.setSourceFilter(presenter.sourceFilters)
+                    updatePopLatestIcons()
+                }
+                result
+            },
+            showFilterSnapshots = { presenter.sourceFilters.isNotEmpty() },
+            extraBottomPadding = {
+                val bar = binding.floatingBrowseBar
+                if (bar.isVisible) bar.height else 0
+            },
+            currentSourceId = { presenter.source.id },
+            // scrolling the history list can hide this the same way scrolling the results does
+            onHidden = { showFloatingBrowseBar() },
+        )
+
     /**
      * Endless loading item.
      */
@@ -143,7 +184,9 @@ open class BrowseSourceController(
 
     override fun getSearchTitle(): String? = if (presenter.sourceIsInitialized) searchTitle(presenter.source.name) else null
 
-    // disabling for now, one day maybe it will source icons will good
+    override fun getIncognitoSourceId(): Long? = if (presenter.sourceIsInitialized) presenter.source.id else args.getLong(SOURCE_ID_KEY)
+
+    // disabling for now, one day maybe when source icons look good
 //    override fun getBigIcon(): Drawable? {
 //        return presenter.source.icon()
 //    }
@@ -163,6 +206,7 @@ open class BrowseSourceController(
         // Initialize adapter, scroll listener and recycler views
         adapter = FlexibleAdapter(null, this)
         setupRecycler(view)
+        searchHistory.setUp()
 
         if (presenter.sourceFilters.isEmpty() && (presenter.source as? CatalogueSource)?.supportsLatest != true) {
             binding.floatingBrowseBar.isVisible = false
@@ -214,6 +258,7 @@ open class BrowseSourceController(
         adapter = null
         snack = null
         recycler = null
+        searchHistory.onDestroyView()
         super.onDestroyView(view)
     }
 
@@ -279,6 +324,7 @@ open class BrowseSourceController(
                     top = (bigToolbarHeight + insets.getInsets(systemBars()).top),
                     bottom = insets.getInsets(systemBars()).bottom,
                 )
+                searchHistory.updatePadding()
             },
         )
         binding.floatingBrowseBar.applyBottomAnimatedInsets(8.dpToPx)
@@ -311,8 +357,13 @@ open class BrowseSourceController(
             searchItem?.collapseActionView()
             searchView?.setQuery("", true)
         }
-        setOnQueryTextChangeListener(searchView, onlyOnSubmit = true, hideKbOnSubmit = true) {
-            searchWithQuery(it ?: "")
+        setOnQueryTextChangeListener(
+            searchView,
+            onlyOnSubmit = true,
+            hideKbOnSubmit = true,
+            onTextChange = { searchHistory.setVisible(it.isNullOrBlank()) },
+        ) {
+            searchWithQuery(it ?: "", save = !searchHistory.consumeSuppressSave())
             true
         }
         // Show next display mode
@@ -334,11 +385,16 @@ open class BrowseSourceController(
         }
     }
 
+    // manually set its visibility as coming from global search shouldn't make this show
+    override fun onActionViewExpand(item: MenuItem?) = searchHistory.setVisible(presenter.query.isBlank())
+
     override fun onActionViewCollapse(item: MenuItem?) {
+        searchHistory.setVisible(false)
         if (isBehindGlobalSearch) {
             router.popController(this)
         } else {
-            searchWithQuery("")
+            // just closing the search bar, not actually submitting an empty search - don't save it
+            searchWithQuery("", save = false)
         }
     }
 
@@ -371,6 +427,13 @@ open class BrowseSourceController(
         if (filterSheet != null) return
         val sheet = SourceFilterSheet(activity!!)
         filterSheet = sheet
+        sheet.setSavedSearchesVisible(
+            presenter.prefs
+                .savedSearches()
+                .get()
+                .applicableTo(presenter.source.id)
+                .isNotEmpty(),
+        )
         sheet.setFilters(presenter.filterItems)
         presenter.filtersChanged = false
         val oldFilters = mutableListOf<Any?>()
@@ -409,6 +472,13 @@ open class BrowseSourceController(
             }
             if (!matches) {
                 val allDefault = presenter.filtersMatchDefault()
+                if (!allDefault) {
+                    val diff = presenter.sourceFilters.diffFromDefault(presenter.source.getFilterList())
+                    presenter.prefs.addToSearchHistory(presenter.query, diff, presenter.source.id)
+                }
+                if (presenter.query.isBlank()) {
+                    searchHistory.setVisible(false)
+                }
                 showProgressBar()
                 adapter?.clear()
                 presenter.setSourceFilter(if (allDefault) FilterList() else presenter.sourceFilters)
@@ -421,6 +491,25 @@ open class BrowseSourceController(
             val newFilters = presenter.source.getFilterList()
             presenter.sourceFilters = newFilters
             sheet.setFilters(presenter.filterItems)
+        }
+        sheet.onSaveClicked = {
+            val diff = presenter.sourceFilters.diffFromDefault(presenter.source.getFilterList())
+            val draft = SearchHistoryEntry(id = 0L, query = presenter.query, filters = diff, sourceId = presenter.source.id)
+            SaveSearchDialog.show(
+                activity = activity!!,
+                entry = draft,
+                isExisting = false,
+                onSaved = {
+                    sheet.setSavedSearchesVisible(true)
+                    sheet.setFilters(presenter.filterItems)
+                },
+            )
+        }
+        sheet.onSavedSearchesClicked = {
+            if (activityBinding?.searchToolbar?.isSearchExpanded != true) {
+                activityBinding?.searchToolbar?.searchItem?.expandActionView()
+            }
+            searchHistory.setVisible(true)
         }
         sheet.setOnDismissListener {
             filterSheet = null
@@ -495,6 +584,13 @@ open class BrowseSourceController(
 
             adapter?.clear()
             presenter.restartPager("", filterList)
+            // a tag tapped from manga details restarts the pager directly, bypassing
+            // searchWithQuery - record it as a filter snapshot the same way the filter sheet does
+            presenter.prefs.addToSearchHistory(
+                "",
+                presenter.sourceFilters.diffFromDefault(presenter.source.getFilterList()),
+                presenter.source.id,
+            )
         } else {
             if (!useContains) {
                 searchGenres(genreNames, true)
@@ -544,6 +640,19 @@ open class BrowseSourceController(
             adapter?.notifyItemChanged(lastPosition, false)
             lastPosition = -1
         }
+        if (type.isEnter) {
+            showFloatingBrowseBar()
+        }
+    }
+
+    /**
+     * Un-hides the floating browse bar if scrolled out of view.
+     */
+    private fun showFloatingBrowseBar() {
+        val behavior = HideViewOnScrollBehavior.from(binding.floatingBrowseBar)
+        if (behavior.isScrolledOut) {
+            behavior.slideIn(binding.floatingBrowseBar)
+        }
     }
 
     /**
@@ -551,7 +660,19 @@ open class BrowseSourceController(
      *
      * @param newQuery the new query.
      */
-    private fun searchWithQuery(newQuery: String) {
+    private fun searchWithQuery(
+        newQuery: String,
+        save: Boolean = true,
+    ) {
+        if (save) {
+            // saved before the early return below, so re-searching the same thing still bumps it up
+            presenter.prefs.addToSearchHistory(
+                newQuery,
+                presenter.sourceFilters.diffFromDefault(presenter.source.getFilterList()),
+                presenter.source.id,
+            )
+        }
+        searchHistory.setVisible(false)
         // If text didn't change, do nothing
         if (presenter.query == newQuery) {
             return
@@ -741,22 +862,10 @@ open class BrowseSourceController(
 
     private fun updatePopLatestIcons() {
         val allDefault = presenter.filtersMatchDefault() && presenter.query.isBlank()
+        // popular/latest icons are state-list selectors keyed on isChecked (filled when checked,
+        // outline otherwise) - filter has no such pair, so it's left as a single static icon
         binding.latestGroup.isChecked = presenter.useLatest && allDefault
-        binding.latestGroup.setIconResource(
-            if (presenter.useLatest && allDefault) {
-                R.drawable.ic_new_releases_24dp
-            } else {
-                R.drawable.ic_new_releases_outline_24dp
-            },
-        )
         binding.popularGroup.isChecked = !presenter.useLatest && allDefault
-        binding.popularGroup.setIconResource(
-            if (!presenter.useLatest && allDefault) {
-                R.drawable.ic_heart_24dp
-            } else {
-                R.drawable.ic_heart_outline_24dp
-            },
-        )
         binding.filterGroup.isChecked = !allDefault
     }
 
@@ -787,6 +896,7 @@ open class BrowseSourceController(
         binding.progress.isVisible = true
         snack?.dismiss()
         snack = null
+        showFloatingBrowseBar()
     }
 
     /**

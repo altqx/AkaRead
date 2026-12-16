@@ -1,4 +1,3 @@
-import java.io.ByteArrayOutputStream
 import org.gradle.api.tasks.Copy
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
@@ -14,17 +13,10 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose") version AndroidVersions.kotlin // this version matches your Kotlin version
 }
 
-if (gradle.startParameter.taskRequests.toString().contains("Standard")) {
+val requestedTasks = gradle.startParameter.taskNames
+val buildingStandard = requestedTasks.any { it.contains("Standard") }
+if (buildingStandard) {
     apply<com.google.gms.googleservices.GoogleServicesPlugin>()
-}
-
-fun runCommand(command: String): String {
-    val byteOut = ByteArrayOutputStream()
-    project.exec {
-        commandLine = command.split(" ")
-        standardOutput = byteOut
-    }
-    return String(byteOut.toByteArray()).trim()
 }
 
 val supportedAbis = setOf("armeabi-v7a", "arm64-v8a", "x86", "x86_64")
@@ -71,7 +63,7 @@ android {
     buildTypes {
         getByName("debug") {
             applicationIdSuffix = ".s97.debug"
-	        versionNameSuffix = "-d${getCommitCount()}"
+            versionNameSuffix = "-d${getCommitCount()}"
         }
         getByName("release") {
             applicationIdSuffix = ".s97"
@@ -88,6 +80,7 @@ android {
     }
 
     buildFeatures {
+        buildConfig = true
         viewBinding = true
         compose = true
 
@@ -104,8 +97,10 @@ android {
             buildConfigField("Boolean", "INCLUDE_UPDATER", "true")
         }
         create("dev") {
-            androidResources.localeFilters.clear()
-            androidResources.localeFilters.add("en")
+            // The locale filter is shared across flavors. Keep translations in Standard builds.
+            if (!buildingStandard && requestedTasks.any { it.contains("Dev") }) {
+                androidResources.localeFilters.add("en")
+            }
         }
     }
 
@@ -120,6 +115,7 @@ android {
     }
 
     compileOptions {
+        isCoreLibraryDesugaringEnabled = true
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
@@ -133,13 +129,16 @@ android {
 }
 
 dependencies {
+    testImplementation("junit:junit:4.13.2")
+    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.5")
+
     // Compose
     implementation("androidx.activity:activity-compose:1.10.1")
     implementation("androidx.compose.foundation:foundation:1.8.0")
     implementation("androidx.compose.animation:animation:1.8.0")
     implementation("androidx.compose.ui:ui:1.8.0")
     implementation("androidx.compose.material:material:1.8.0")
-    implementation("androidx.compose.material3:material3:1.3.2")
+    implementation("androidx.compose.material3:material3:1.5.0-alpha25")
     implementation("com.google.android.material:compose-theme-adapter-3:1.1.1")
     implementation("androidx.compose.material:material-icons-extended:1.7.8")
     implementation("androidx.compose.ui:ui-tooling-preview:1.8.0")
@@ -148,15 +147,13 @@ dependencies {
     implementation("androidx.glance:glance-appwidget:1.1.1")
 
     // Modified dependencies
-    implementation("com.github.jays2kings:subsampling-scale-image-view:756849e") {
-        exclude(module = "image-decoder")
-    }
-    implementation("com.github.tachiyomiorg:image-decoder:7879b45")
+    implementation("com.github.jays2kings:subsampling-scale-image-view:7bb1a05")
+    implementation("com.github.mihonapp:image-decoder:e03b81e18a")
 
     // Android X libraries
     implementation("androidx.appcompat:appcompat:1.7.0")
     implementation("androidx.cardview:cardview:1.0.0")
-    implementation("com.google.android.material:material:1.14.0-alpha02")
+    implementation("com.google.android.material:material:1.14.0")
     implementation("androidx.webkit:webkit:1.13.0")
     implementation("androidx.recyclerview:recyclerview:1.4.0")
     implementation("androidx.preference:preference:1.2.1")
@@ -217,7 +214,7 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json-okio:${kotlinSerialization}")
 
     // JavaScript engine
-    implementation("app.cash.quickjs:quickjs-android:0.9.2")
+    implementation("com.github.zhanghai.quickjs-java:quickjs-android:547f5b1597")
 
     // Disk
     implementation("com.jakewharton:disklrucache:2.0.2")
@@ -235,7 +232,7 @@ dependencies {
 
     // Database
     implementation("androidx.sqlite:sqlite-ktx:2.5.0")
-    implementation("com.github.requery:sqlite-android:3.45.0")
+    implementation("com.github.requery:sqlite-android:3.49.0")
     implementation("com.github.inorichi.storio:storio-common:8be19de@aar")
     implementation("com.github.inorichi.storio:storio-sqlite:8be19de@aar")
 
@@ -264,8 +261,9 @@ dependencies {
     val fastAdapterVersion = "5.6.0"
     implementation("com.mikepenz:fastadapter:$fastAdapterVersion")
     implementation("com.mikepenz:fastadapter-extensions-binding:$fastAdapterVersion")
-    implementation("com.github.arkon.FlexibleAdapter:flexible-adapter:c8013533")
-    implementation("com.github.arkon.FlexibleAdapter:flexible-adapter-ui:c8013533")
+    val flexibleAdapterVersion = "3268efe4"
+    implementation("com.github.arkon.FlexibleAdapter:flexible-adapter:$flexibleAdapterVersion")
+    implementation("com.github.arkon.FlexibleAdapter:flexible-adapter-ui:$flexibleAdapterVersion")
     implementation("com.nightlynexus.viewstatepageradapter:viewstatepageradapter:1.1.0")
     implementation("com.github.mthli:Slice:v1.2")
     implementation("io.noties.markwon:core:4.6.2")

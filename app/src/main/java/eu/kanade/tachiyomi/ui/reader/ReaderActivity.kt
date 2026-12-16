@@ -17,7 +17,6 @@ import android.graphics.ColorMatrixColorFilter
 import android.graphics.Paint
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.LayerDrawable
-import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.text.TextUtils
@@ -25,6 +24,7 @@ import android.text.style.DynamicDrawableSpan
 import android.text.style.ImageSpan
 import android.view.Gravity
 import android.view.HapticFeedbackConstants
+import android.view.InputDevice
 import android.view.KeyEvent
 import android.view.Menu
 import android.view.MenuItem
@@ -34,16 +34,18 @@ import android.view.ViewGroup
 import android.view.Window
 import android.view.WindowManager
 import android.view.animation.AnimationUtils
+import android.widget.FrameLayout
+import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.activity.BackEventCompat
 import androidx.activity.OnBackPressedCallback
-import androidx.activity.addCallback
 import androidx.activity.viewModels
 import androidx.coordinatorlayout.widget.CoordinatorLayout
 import androidx.core.content.ContextCompat
 import androidx.core.graphics.ColorUtils
 import androidx.core.graphics.createBitmap
 import androidx.core.graphics.drawable.toDrawable
+import androidx.core.net.toUri
 import androidx.core.text.buildSpannedString
 import androidx.core.text.inSpans
 import androidx.core.transition.addListener
@@ -72,6 +74,7 @@ import com.davemorrissey.labs.subscaleview.SubsamplingScaleImageView
 import com.google.android.material.bottomsheet.BottomSheetBehavior
 import com.google.android.material.bottomsheet.BottomSheetDialog
 import com.google.android.material.slider.Slider
+import com.google.android.material.slider.SliderOrientation
 import com.google.android.material.snackbar.Snackbar
 import com.google.android.material.transition.platform.MaterialContainerTransform
 import com.google.android.material.transition.platform.MaterialContainerTransformSharedElementCallback
@@ -94,6 +97,7 @@ import eu.kanade.tachiyomi.ui.reader.ReaderViewModel.SetAsCoverResult.Success
 import eu.kanade.tachiyomi.ui.reader.model.ReaderChapter
 import eu.kanade.tachiyomi.ui.reader.model.ReaderPage
 import eu.kanade.tachiyomi.ui.reader.model.ViewerChapters
+import eu.kanade.tachiyomi.ui.reader.settings.FlashColor
 import eu.kanade.tachiyomi.ui.reader.settings.OrientationType
 import eu.kanade.tachiyomi.ui.reader.settings.PageLayout
 import eu.kanade.tachiyomi.ui.reader.settings.ReaderBottomButton
@@ -133,6 +137,7 @@ import eu.kanade.tachiyomi.util.system.withUIContext
 import eu.kanade.tachiyomi.util.view.collapse
 import eu.kanade.tachiyomi.util.view.compatToolTipText
 import eu.kanade.tachiyomi.util.view.doOnApplyWindowInsetsCompat
+import eu.kanade.tachiyomi.util.view.expand
 import eu.kanade.tachiyomi.util.view.hide
 import eu.kanade.tachiyomi.util.view.isCollapsed
 import eu.kanade.tachiyomi.util.view.isExpanded
@@ -162,6 +167,7 @@ import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.roundToInt
+import kotlin.time.Duration.Companion.seconds
 
 /**
  * Activity containing the reader of Tachiyomi. This activity is mostly a container of the
@@ -190,6 +196,9 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
     private var menuTemporarilyVisible = false
 
     private var coroutine: Job? = null
+
+    private var flashJob: Job? = null
+    private var flashTimesCalled = 0
 
     private var fromUrl = false
 
@@ -222,6 +231,8 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
     var manuallyShiftedPages = false
         private set
 
+    private var pendingVerticalSeekbarHeightUpdate = false
+
     val isSplitScreen: Boolean
         get() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && isInMultiWindowMode
 
@@ -230,6 +241,13 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
     private var backPressedCallback: OnBackPressedCallback? = null
 
     var isScrollingThroughPagesOrChapters = false
+
+    /**
+     * Whether the page seekbar's value is currently being changed by an active touch/mouse drag,
+     * as opposed to a gamepad/keyboard adjustment. Used to limit haptic feedback to a pointer
+     * drag, since that's the only one of these with a physical surface to actually feel it.
+     */
+    private var isPointerAdjustingSeekbar = false
     private var hingeGapSize = 0
         set(value) {
             field = value
@@ -280,6 +298,8 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
      * Called when the activity is created. Initializes the view model and configuration.
      */
     override fun onCreate(savedInstanceState: Bundle?) {
+        SubsamplingScaleImageView.setPreferredBitmapConfig(Bitmap.Config.ARGB_8888)
+
         // Setup shared element transitions
         if (intent.extras?.getString(TRANSITION_NAME) != null) {
             window.requestFeature(Window.FEATURE_ACTIVITY_TRANSITIONS)
@@ -370,6 +390,10 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
                         withUIContext {
                             setInitialChapterError(exception)
                         }
+                    } else {
+                        withUIContext {
+                            SecureActivityDelegate.setSecure(this@ReaderActivity, viewModel.manga?.source)
+                        }
                     }
                 }
             } else {
@@ -403,7 +427,7 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
         preferences
             .incognitoMode()
             .asImmediateFlowIn(lifecycleScope) {
-                SecureActivityDelegate.setSecure(this)
+                SecureActivityDelegate.setSecure(this, viewModel.manga?.source)
             }
         reEnableBackPressedCallBack()
 
@@ -591,9 +615,149 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
         with(binding.readerNav) {
             listOf(leftPageText, rightPageText).forEach {
                 it.updateLayoutParams<ViewGroup.MarginLayoutParams> {
-                    val isCurrent = (viewer is R2LPagerViewer).xor(it === leftPageText)
+                    val isCurrent = (viewer is R2LPagerViewer && !binding.readerNav.pageSeekbar.isVertical).xor(it === leftPageText)
                     width = if (isDoublePage && isCurrent) 48.spToPx else 32.spToPx
                 }
+            }
+        }
+    }
+
+    /**
+     * Re-evaluates whether the current manga's reading mode should use a vertical seekbar
+     * and applies the resulting layout to the nav bar.
+     */
+    private fun reapplyVerticalSeekbarLayout() {
+        updateNavBarOrientation(wantsVerticalSeekbar())
+    }
+
+    // Only flips orientation if the size-gated result actually differs from what's currently applied;
+    // otherwise just refreshes the height (cheap, already-debounced) to avoid requestLayout churn on
+    // every resize/inset tick when nothing about vertical-vs-horizontal actually needs to change.
+    private fun reapplyVerticalSeekbarLayoutIfSizeChanged() {
+        val vertical = wantsVerticalSeekbar()
+        if (vertical != binding.readerNav.pageSeekbar.isVertical) {
+            updateNavBarOrientation(vertical)
+        } else if (vertical) {
+            updateVerticalSeekbarHeight()
+        }
+    }
+
+    private fun wantsVerticalSeekbar(): Boolean {
+        val mangaViewer = ReadingModeType.fromPreference(viewModel.getMangaReadingMode())
+        val modeWantsVertical = mangaViewer.prefValue.toString() in preferences.readerVerticalSeekbarModes().get()
+        return modeWantsVertical && hasEnoughHeightForVerticalSeekbar()
+    }
+
+    // Split-screen/multi-window can shrink the reader well below a usable vertical-bar height; fall
+    // back to the horizontal bar in that case without touching the underlying preference.
+    private fun hasEnoughHeightForVerticalSeekbar(): Boolean {
+        val rootHeight = binding.root.height
+        if (rootHeight <= 0) return true
+        val insets = binding.root.rootWindowInsetsCompat?.ignoredSystemInsets
+        val availableHeight = rootHeight - (insets?.top ?: 0) - (insets?.bottom ?: 0)
+        return availableHeight > 300.dpToPx
+    }
+
+    @SuppressLint("RtlHardcoded")
+    private fun updateNavBarOrientation(vertical: Boolean) {
+        // R2L only flips left/right when horizontal (rotation already handles vertical's value direction); re-swap if this call changes that.
+        val flipChanged = viewer is R2LPagerViewer && binding.readerNav.pageSeekbar.isVertical != vertical
+        val orientation = if (vertical) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
+        val dockLeft = preferences.readerVerticalSeekbarDockLeft().get()
+        with(binding.readerNav) {
+            root.orientation = orientation
+            readerSeekbar.orientation = orientation
+            pageSeekbar.setOrientation(if (vertical) SliderOrientation.VERTICAL else SliderOrientation.HORIZONTAL)
+            pageSeekbar.scaleY = if (vertical) -1f else 1f
+            binding.readerNav.pageSeekbar.isRTL =
+                if (vertical) {
+                    dockLeft
+                } else {
+                    viewer is R2LPagerViewer
+                }
+            leftChapter.rotation = if (vertical) 90f else 0f
+            rightChapter.rotation = if (vertical) 90f else 0f
+
+            readerSeekbar.updateLayoutParams<LinearLayout.LayoutParams> {
+                if (vertical) {
+                    width = LinearLayout.LayoutParams.WRAP_CONTENT
+                    height = 0
+                } else {
+                    width = 0
+                    height = LinearLayout.LayoutParams.WRAP_CONTENT
+                }
+            }
+            pageSeekbar.updateLayoutParams<LinearLayout.LayoutParams> {
+                if (vertical) {
+                    width = 40.dpToPx
+                    height = 0
+                } else {
+                    width = 0
+                    height = 40.dpToPx
+                }
+            }
+        }
+
+        binding.navLayout.updateLayoutParams<CoordinatorLayout.LayoutParams> {
+            if (vertical) {
+                width = ViewGroup.LayoutParams.WRAP_CONTENT
+                height = ViewGroup.LayoutParams.WRAP_CONTENT
+                anchorGravity = Gravity.TOP or if (dockLeft) Gravity.LEFT else Gravity.RIGHT
+            } else {
+                width = ViewGroup.LayoutParams.MATCH_PARENT
+                height = ViewGroup.LayoutParams.WRAP_CONTENT
+                anchorGravity = Gravity.TOP
+            }
+        }
+        if (vertical) {
+            binding.readerNav.root.updatePaddingRelative(2.dpToPx, 12.dpToPx, 2.dpToPx, 12.dpToPx)
+        } else {
+            binding.readerNav.root.updatePaddingRelative(12.dpToPx, 6.dpToPx, 12.dpToPx, 6.dpToPx)
+        }
+        binding.readerNav.root.updateLayoutParams<FrameLayout.LayoutParams> {
+            width = if (vertical) FrameLayout.LayoutParams.WRAP_CONTENT else FrameLayout.LayoutParams.MATCH_PARENT
+            if (!vertical) height = FrameLayout.LayoutParams.WRAP_CONTENT
+        }
+        if (vertical) updateVerticalSeekbarHeight()
+
+        if (flipChanged) {
+            with(binding.readerNav) {
+                val alpha = leftChapter.alpha
+                leftChapter.alpha = rightChapter.alpha
+                rightChapter.alpha = alpha
+
+                val pageText = leftPageText.text
+                leftPageText.text = rightPageText.text
+                rightPageText.text = pageText
+
+                val tooltip = leftChapter.compatToolTipText
+                leftChapter.compatToolTipText = rightChapter.compatToolTipText
+                rightChapter.compatToolTipText = tooltip
+            }
+        }
+    }
+
+    // root's height may not be measured yet on first call; a persistent layout listener retries this later.
+    // The actual write is deferred to post{} (and coalesced via the pending flag) since mutating
+    // LayoutParams synchronously from a layout-change callback re-triggers a layout pass mid-layout.
+    private fun updateVerticalSeekbarHeight() {
+        if (!binding.readerNav.pageSeekbar.isVertical) return
+        if (pendingVerticalSeekbarHeightUpdate) return
+        pendingVerticalSeekbarHeightUpdate = true
+        binding.readerNav.root.post {
+            pendingVerticalSeekbarHeightUpdate = false
+            if (!binding.readerNav.pageSeekbar.isVertical) return@post
+            val rootHeight = binding.root.height
+            if (rootHeight <= 0) return@post
+            val heightPercent = preferences.readerVerticalSeekbarHeightPercent().get()
+            val availableHeight =
+                rootHeight - binding.appBar.height - (
+                    binding.chaptersSheet.root.sheetBehavior
+                        ?.peekHeight ?: 0
+                ) - 12.dpToPx
+            val newHeight = (availableHeight * heightPercent / 100).coerceAtLeast(0)
+            binding.readerNav.root.updateLayoutParams<FrameLayout.LayoutParams> {
+                if (height != newHeight) height = newHeight
             }
         }
     }
@@ -757,48 +921,112 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
      * Dispatches a key event. If the viewer doesn't handle it, call the default implementation.
      */
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        // Consume confirm buttons so they don't activate menu buttons while theyre hidden
+        if (!menuVisible && isConfirmKeyCode(event.keyCode)) {
+            return true
+        }
         val handled = viewer?.handleKeyEvent(event) ?: false
         return handled || super.dispatchKeyEvent(event)
     }
 
-    override fun onKeyUp(
+    override fun onKeyDown(
         keyCode: Int,
         event: KeyEvent?,
     ): Boolean {
+        // Each of these should only fire once per physical press, not on every auto-repeated
+        // ACTION_DOWN a held key/button generates - matching the old ACTION_UP-based firing,
+        // which has no repeat concept, only a single release.
+        val isInitialPress = event?.repeatCount == 0
         when (keyCode) {
             KeyEvent.KEYCODE_N -> {
-                if (viewer is R2LPagerViewer) {
-                    binding.readerNav.leftChapter.performClick()
-                } else {
-                    binding.readerNav.rightChapter.performClick()
+                if (isInitialPress) {
+                    if (viewer is R2LPagerViewer && !binding.readerNav.pageSeekbar.isVertical) {
+                        binding.readerNav.leftChapter.performClick()
+                    } else {
+                        binding.readerNav.rightChapter.performClick()
+                    }
                 }
                 return true
             }
             KeyEvent.KEYCODE_P -> {
-                if (viewer !is R2LPagerViewer) {
-                    binding.readerNav.leftChapter.performClick()
-                } else {
-                    binding.readerNav.rightChapter.performClick()
+                if (isInitialPress) {
+                    if (viewer !is R2LPagerViewer && !binding.readerNav.pageSeekbar.isVertical) {
+                        binding.readerNav.leftChapter.performClick()
+                    } else {
+                        binding.readerNav.rightChapter.performClick()
+                    }
                 }
                 return true
             }
             KeyEvent.KEYCODE_L -> {
-                binding.readerNav.leftChapter.performClick()
+                if (isInitialPress) binding.readerNav.leftChapter.performClick()
                 return true
             }
             KeyEvent.KEYCODE_R -> {
-                binding.readerNav.rightChapter.performClick()
+                if (isInitialPress) binding.readerNav.rightChapter.performClick()
                 return true
             }
             KeyEvent.KEYCODE_E -> {
-                viewer?.moveToNext()
+                if (isInitialPress) viewer?.moveToNext()
                 return true
             }
             KeyEvent.KEYCODE_Q -> {
-                viewer?.moveToPrevious()
+                if (isInitialPress) viewer?.moveToPrevious()
                 return true
             }
-            else -> return super.onKeyUp(keyCode, event)
+            KeyEvent.KEYCODE_BUTTON_START -> {
+                if (isInitialPress) toggleMenu()
+                return true
+            }
+            KeyEvent.KEYCODE_MENU -> {
+                if (isInitialPress && !event.isFromSource(InputDevice.SOURCE_GAMEPAD)) {
+                    toggleMenu()
+                }
+                return true
+            }
+            KeyEvent.KEYCODE_BUTTON_SELECT, KeyEvent.KEYCODE_C -> {
+                if (isInitialPress) toggleChapterList()
+                return true
+            }
+            KeyEvent.KEYCODE_BUTTON_B -> {
+                if (!isInitialPress) return true
+                if (viewer?.isAtEndOfReader() == true) {
+                    return false
+                }
+                if (binding.chaptersSheet.root.sheetBehavior
+                        .isExpanded() &&
+                    menuVisible
+                ) {
+                    binding.chaptersSheet.root.lastScale = binding.chaptersSheet.root.scaleX
+                    binding.chaptersSheet.root.sheetBehavior
+                        ?.collapse()
+                    binding.chaptersSheet.chaptersBottomSheet.focusFirstReaderBottomButton()
+                } else if (menuVisible) {
+                    hideMenu()
+                } else {
+                    return false
+                }
+                return true
+            }
+            else -> return super.onKeyDown(keyCode, event)
+        }
+    }
+
+    /**
+     * Shows the menu and expands the chapter list sheet, or collapses it if it's already
+     * expanded.
+     */
+    private fun toggleChapterList() {
+        with(binding.chaptersSheet.chaptersBottomSheet) {
+            if (sheetBehavior?.isExpanded() == false) {
+                if (!menuVisible) {
+                    toggleMenu()
+                }
+                sheetBehavior?.expand()
+                focusCurrentChapter()
+            } else {
+                toggleMenu()
+            }
         }
     }
 
@@ -932,6 +1160,26 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
                     .launchIn(scope)
             }
 
+        preferences
+            .readerVerticalSeekbarModes()
+            .asFlow()
+            .onEach { reapplyVerticalSeekbarLayout() }
+            .launchIn(scope)
+        preferences
+            .readerVerticalSeekbarDockLeft()
+            .asFlow()
+            .onEach { reapplyVerticalSeekbarLayout() }
+            .launchIn(scope)
+        preferences
+            .readerVerticalSeekbarHeightPercent()
+            .asFlow()
+            .onEach { reapplyVerticalSeekbarLayout() }
+            .launchIn(scope)
+        // appBar/chapters-sheet peek height only change alongside root's own height (insets, screen size), so only react to that.
+        binding.root.addOnLayoutChangeListener { _, _, top, _, bottom, _, oldTop, _, oldBottom ->
+            if (bottom - top != oldBottom - oldTop) reapplyVerticalSeekbarLayoutIfSizeChanged()
+        }
+
         binding.chaptersSheet.shiftPageButton.setOnClickListener {
             shiftDoublePages()
             manuallyShiftedPages = true
@@ -960,10 +1208,12 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
                         readerNavGestureDetector.lockVertical = false
                         readerNavGestureDetector.hasScrollHorizontal = true
                         isScrollingThroughPagesOrChapters = true
+                        isPointerAdjustingSeekbar = true
                     }
 
                     override fun onStopTrackingTouch(slider: Slider) {
                         isScrollingThroughPagesOrChapters = false
+                        isPointerAdjustingSeekbar = false
                     }
                 },
             )
@@ -996,10 +1246,16 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
         // Init listeners on bottom menu
         binding.readerNav.pageSeekbar.addOnChangeListener { _, value, fromUser ->
             if (viewer != null && fromUser) {
+                // setting isScrollingThroughPagesOrChapters here as well for d-pad navigation
+                // as it is also from the user
+                val wasScrollingThroughPagesOrChapters = isScrollingThroughPagesOrChapters
+                isScrollingThroughPagesOrChapters = true
                 val prevValue = (viewer as? PagerViewer)?.pager?.currentItem ?: -1
                 moveToPageIndex(value.roundToInt())
+                isScrollingThroughPagesOrChapters = wasScrollingThroughPagesOrChapters
                 val newValue = (viewer as? PagerViewer)?.pager?.currentItem ?: -1
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1 &&
+                    isPointerAdjustingSeekbar &&
                     ((prevValue > -1 && newValue != prevValue) || viewer !is PagerViewer)
                 ) {
                     binding.readerNav.pageSeekbar.performHapticFeedback(HapticFeedbackConstants.TEXT_HANDLE_MOVE)
@@ -1013,8 +1269,10 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
                 if (it.config.doublePages || it.config.splitPages) {
                     if (it.hasExtraPage(value.roundToInt(), viewModel.getCurrentChapter())) {
                         val invertDoublePage = (viewer as? PagerViewer)?.config?.invertDoublePages ?: false
-                        return@setLabelFormatter if (!binding.readerNav.pageSeekbar.isRTL
-                                .xor(invertDoublePage)
+                        return@setLabelFormatter if ((
+                                !binding.readerNav.pageSeekbar.isRTL ||
+                                    binding.readerNav.pageSeekbar.isVertical
+                            ).xor(invertDoublePage)
                         ) {
                             "$pageNumber-${pageNumber + 1}"
                         } else {
@@ -1039,7 +1297,7 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
         val peek = 50.dpToPx
         lastVis = window.decorView.rootWindowInsetsCompat?.isVisible(statusBars()) ?: false
         var firstPass = true
-        binding.readerLayout.doOnApplyWindowInsetsCompat { v, insets, _ ->
+        binding.readerLayout.doOnApplyWindowInsetsCompat { _, insets, _ ->
             setNavColor(insets)
             val systemInsets = insets.ignoredSystemInsets
             val currentOrientation = resources.configuration.orientation
@@ -1047,22 +1305,17 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
                 currentOrientation == Configuration.ORIENTATION_LANDSCAPE && preferences.landscapeCutoutBehavior().get() == 1
             val cutOutInsets = if (isLandscapeFully) insets.displayCutout else null
             val vis = insets.isVisible(statusBars())
-            val fullscreen = preferences.fullscreen().get() && !isSplitScreen
-            if (!isLandscapeFully) {
-                val cutoutInsets = insets.getInsetsIgnoringVisibility(displayCutout())
-                v.updatePadding(left = cutoutInsets.left, right = cutoutInsets.right)
-            } else {
-                v.updatePadding(left = 0, right = 0)
-            }
+            val fullscreen = preferences.fullscreen().get()
+            val systemCutoutInsets = insets.getInsetsIgnoringVisibility(displayCutout())
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                if (!firstPass && lastVis != vis && fullscreen) {
+                if (!firstPass && lastVis != vis && fullscreen && !isSplitScreen) {
                     onVisibilityChange(vis)
                 }
                 firstPass = false
                 lastVis = vis
             }
             wic.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_DEFAULT
-            if (!fullscreen && sheetManageNavColor) {
+            if (!(fullscreen && !isSplitScreen) && sheetManageNavColor) {
                 window.navigationBarColor = getResourceColor(R.attr.colorSurface)
             }
             binding.appBar.updateLayoutParams<ViewGroup.MarginLayoutParams> {
@@ -1095,24 +1348,42 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
             }
             binding.chaptersSheet.root.sheetBehavior
                 ?.peekHeight =
-                peek +
-                if (fullscreen) {
-                    insets.getBottomGestureInsets()
-                } else {
-                    val rootInsets = binding.root.rootWindowInsetsCompat ?: insets
-                    max(
-                        0,
-                        (rootInsets.getBottomGestureInsets()) -
-                            rootInsets.getInsetsIgnoringVisibility(systemBars()).bottom,
-                    )
-                }
+                peek + insets.getBottomGestureInsets()
             binding.chaptersSheet.chapterRecycler.updatePaddingRelative(bottom = systemInsets.bottom)
+            val noInsetForFullScreen = fullscreen && !isSplitScreen
+
+            val insetsToUse = if (!fullscreen) systemCutoutInsets else systemInsets
+            listOf(
+                binding.viewerContainer,
+                binding.navigationOverlay,
+                binding.colorOverlay,
+                binding.brightnessOverlay,
+                binding.flashOverlay,
+            ).forEach {
+                it.updateLayoutParams<CoordinatorLayout.LayoutParams> {
+                    if (!isLandscapeFully) {
+                        val cutoutInsets =
+                            insets.getInsetsIgnoringVisibility(displayCutout())
+                        leftMargin = cutoutInsets.left
+                        rightMargin = cutoutInsets.right
+                    } else {
+                        leftMargin = if (noInsetForFullScreen) 0 else insetsToUse.left
+                        rightMargin = if (noInsetForFullScreen) 0 else insetsToUse.right
+                    }
+                    topMargin = if (noInsetForFullScreen) 0 else insetsToUse.top
+                    bottomMargin = if (noInsetForFullScreen) 0 else insetsToUse.bottom
+                }
+            }
+            binding.pageNumber.updateLayoutParams<CoordinatorLayout.LayoutParams> {
+                bottomMargin = if (noInsetForFullScreen) 0 else systemInsets.bottom
+            }
             binding.viewerContainer.requestLayout()
+            reapplyVerticalSeekbarLayoutIfSizeChanged()
         }
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
             @Suppress("DEPRECATION")
             binding.readerLayout.setOnSystemUiVisibilityChangeListener {
-                if (preferences.fullscreen().get()) {
+                if (preferences.fullscreen().get() && !isSplitScreen) {
                     onVisibilityChange((it and View.SYSTEM_UI_FLAG_HIDE_NAVIGATION) == 0)
                 }
             }
@@ -1125,7 +1396,7 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
         }
         isScrollingThroughPagesOrChapters = true
         lifecycleScope.launch {
-            val getNextChapter = (viewer is R2LPagerViewer).xor(rightButton)
+            val getNextChapter = (viewer is R2LPagerViewer && !binding.readerNav.pageSeekbar.isVertical).xor(rightButton)
             val adjChapter = viewModel.adjacentChapter(getNextChapter)
             if (adjChapter != null) {
                 if (rightButton) {
@@ -1286,7 +1557,7 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
                     ?.collapse()
             }
         } else {
-            if (preferences.fullscreen().get()) {
+            if (preferences.fullscreen().get() && !isSplitScreen) {
                 wic.hide(systemBars())
                 wic.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_DEFAULT
             }
@@ -1371,7 +1642,7 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
         viewer = newViewer
         binding.viewerContainer.addView(newViewer.getView())
 
-        if (newViewer is R2LPagerViewer) {
+        if (newViewer is R2LPagerViewer && !binding.readerNav.pageSeekbar.isVertical) {
             binding.readerNav.leftChapter.compatToolTipText = getString(R.string.next_chapter)
             binding.readerNav.rightChapter.compatToolTipText = getString(R.string.previous_chapter)
         } else {
@@ -1398,7 +1669,15 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
 
         supportActionBar?.title = manga.title
 
-        binding.readerNav.pageSeekbar.isRTL = newViewer is R2LPagerViewer
+        binding.readerNav.pageSeekbar.isRTL =
+            if (binding.readerNav.pageSeekbar.isVertical) {
+                val params =
+                    binding.navLayout.layoutParams as CoordinatorLayout.LayoutParams
+                params.anchorGravity == Gravity.TOP or Gravity.END
+            } else {
+                newViewer is R2LPagerViewer
+            }
+        reapplyVerticalSeekbarLayout()
 
         binding.pleaseWait.isVisible = true
         binding.pleaseWait.startAnimation(AnimationUtils.loadAnimation(this, R.anim.fade_in_long))
@@ -1422,6 +1701,21 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
     override fun onResume() {
         super.onResume()
         viewModel.setReadStartTime()
+    }
+
+    override fun onMultiWindowModeChanged(
+        isInMultiWindowMode: Boolean,
+        newConfig: Configuration,
+    ) {
+        super.onMultiWindowModeChanged(isInMultiWindowMode, newConfig)
+        config?.setFullscreen()
+        if (isInMultiWindowMode) {
+            wic.show(systemBars())
+        } else if (!menuVisible && preferences.fullscreen().get()) {
+            wic.hide(systemBars())
+            wic.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_DEFAULT
+        }
+        binding.root.requestApplyInsets()
     }
 
     fun reloadChapters(
@@ -1506,9 +1800,9 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
         }
 
         if (viewerChapters.nextChapter == null && viewerChapters.prevChapter == null) {
-            binding.readerNav.leftChapter.isVisible = false
-            binding.readerNav.rightChapter.isVisible = false
-        } else if (viewer is R2LPagerViewer) {
+            binding.readerNav.startCell.isVisible = false
+            binding.readerNav.endCell.isVisible = false
+        } else if (viewer is R2LPagerViewer && !binding.readerNav.pageSeekbar.isVertical) {
             binding.readerNav.leftChapter.alpha = if (viewerChapters.nextChapter != null) 1f else 0.5f
             binding.readerNav.rightChapter.alpha = if (viewerChapters.prevChapter != null) 1f else 0.5f
         } else {
@@ -1567,6 +1861,8 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
      */
     private fun setProgressDialog(show: Boolean) {
         if (!show) {
+            binding.readerNav.startCell.isVisible = true
+            binding.readerNav.endCell.isVisible = true
             binding.readerNav.leftChapter.isVisible = true
             binding.readerNav.rightChapter.isVisible = true
 
@@ -1607,6 +1903,36 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
     }
 
     /**
+     * Briefly flashes the screen black/white to reduce ghosting on e-ink displays.
+     */
+    private fun flashPage() {
+        if (!preferences.flashOnPageChange().get()) return
+
+        val interval = preferences.flashPageInterval().get().coerceAtLeast(1)
+        val shouldFlash = flashTimesCalled % interval == 0
+        flashTimesCalled++
+        if (!shouldFlash) return
+
+        val durationHalf = preferences.flashDurationMillis().get() / 2L
+        val color = preferences.flashColor().get()
+
+        flashJob?.cancel()
+        flashJob =
+            scope.launch {
+                binding.flashOverlay.isVisible = true
+                binding.flashOverlay.setBackgroundColor(
+                    if (color == FlashColor.BLACK) Color.BLACK else Color.WHITE,
+                )
+                delay(durationHalf)
+                if (color == FlashColor.WHITE_BLACK) {
+                    binding.flashOverlay.setBackgroundColor(Color.BLACK)
+                }
+                delay(durationHalf)
+                binding.flashOverlay.isVisible = false
+            }
+    }
+
+    /**
      * Called from the viewer whenever a [page] is marked as active. It updates the values of the
      * bottom menu and delegates the change to the view model.
      */
@@ -1616,13 +1942,16 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
         hasExtraPage: Boolean,
     ) {
         viewModel.onPageSelected(page, hasExtraPage)
+        flashPage()
         val pages = page.chapter.pages ?: return
 
         val currentPage =
             if (hasExtraPage) {
                 val invertDoublePage = (viewer as? PagerViewer)?.config?.invertDoublePages ?: false
-                if (!binding.readerNav.pageSeekbar.isRTL
-                        .xor(invertDoublePage)
+                if ((
+                        !binding.readerNav.pageSeekbar.isRTL ||
+                            binding.readerNav.pageSeekbar.isVertical
+                    ).xor(invertDoublePage)
                 ) {
                     "${page.number}-${page.number + 1}"
                 } else {
@@ -1639,7 +1968,7 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
             }
         }
         binding.pageNumber.text = if (resources.isLTR) "$currentPage/$totalPages" else "$totalPages/$currentPage"
-        if (viewer is R2LPagerViewer) {
+        if (viewer is R2LPagerViewer && !binding.readerNav.pageSeekbar.isVertical) {
             binding.readerNav.rightPageText.text = currentPage
             binding.readerNav.leftPageText.text = totalPages
         } else {
@@ -1850,7 +2179,7 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
     override fun onProvideAssistContent(outContent: AssistContent) {
         super.onProvideAssistContent(outContent)
         val chapterUrl = viewModel.getChapterUrl() ?: return
-        outContent.webUri = Uri.parse(chapterUrl)
+        outContent.webUri = chapterUrl.toUri()
     }
 
     /**
@@ -1952,7 +2281,7 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
             menuTemporarilyVisible = true
             coroutine =
                 scope.launchUI {
-                    delay(2000)
+                    delay(2.seconds)
                     if (window.decorView.rootWindowInsetsCompat?.isVisible(statusBars()) == true) {
                         menuTemporarilyVisible = false
                         setMenuVisibility(false)
@@ -2091,9 +2420,7 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
                 .onEach { setCutoutMode() }
                 .launchIn(scope)
 
-            preferences.trueColor().asImmediateFlowIn(scope) { setTrueColor(it) }
-
-            preferences.fullscreen().asImmediateFlowIn(scope) { setFullscreen(it) }
+            preferences.fullscreen().asImmediateFlowIn(scope) { setFullscreen() }
 
             preferences.keepScreenOn().asImmediateFlowIn(scope) { setKeepScreenOn(it) }
 
@@ -2139,23 +2466,13 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
         }
 
         /**
-         * Sets the 32-bit color mode according to [enabled].
+         * Sets the fullscreen reading mode (immersive)
          */
-        private fun setTrueColor(enabled: Boolean) {
-            if (enabled) {
-                SubsamplingScaleImageView.setPreferredBitmapConfig(Bitmap.Config.ARGB_8888)
-            } else {
-                SubsamplingScaleImageView.setPreferredBitmapConfig(Bitmap.Config.RGB_565)
-            }
-        }
-
-        /**
-         * Sets the fullscreen reading mode (immersive) according to [enabled].
-         */
-        private fun setFullscreen(enabled: Boolean) {
-            WindowCompat.setDecorFitsSystemWindows(window, !enabled || isSplitScreen)
+        fun setFullscreen() {
+            WindowCompat.setDecorFitsSystemWindows(window, false)
             wic.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_DEFAULT
             binding.root.rootWindowInsetsCompat?.let { setNavColor(it) }
+            binding.root.requestApplyInsets()
         }
 
         /**
@@ -2292,3 +2609,10 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
         }
     }
 }
+
+private fun isConfirmKeyCode(keyCode: Int): Boolean =
+    keyCode == KeyEvent.KEYCODE_BUTTON_A ||
+        keyCode == KeyEvent.KEYCODE_DPAD_CENTER ||
+        keyCode == KeyEvent.KEYCODE_ENTER ||
+        keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER ||
+        keyCode == KeyEvent.KEYCODE_SPACE

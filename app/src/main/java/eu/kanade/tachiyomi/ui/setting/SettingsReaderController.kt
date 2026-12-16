@@ -9,6 +9,7 @@ import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.data.preference.PreferenceValues
 import eu.kanade.tachiyomi.data.preference.asImmediateFlow
 import eu.kanade.tachiyomi.data.preference.asImmediateFlowIn
+import eu.kanade.tachiyomi.ui.reader.settings.FlashColor
 import eu.kanade.tachiyomi.ui.reader.settings.OrientationType
 import eu.kanade.tachiyomi.ui.reader.settings.PageLayout
 import eu.kanade.tachiyomi.ui.reader.settings.ReaderBackgroundColor
@@ -61,22 +62,6 @@ class SettingsReaderController : SettingsController() {
                     key = Keys.enableTransitions
                     titleRes = R.string.animate_page_transitions
                     defaultValue = true
-                }
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                    switchPreference {
-                        key = Keys.trueColor
-                        titleRes = R.string.true_32bit_color
-                        summaryRes = R.string.reduces_banding_impacts_performance
-                        defaultValue = false
-                    }
-                }
-                intListPreference(activity) {
-                    key = Keys.preloadSize
-                    titleRes = R.string.page_preload_amount
-                    entryValues = listOf(4, 6, 8, 10, 12, 14, 16, 20)
-                    entries = entryValues.map { context.resources.getQuantityString(R.plurals.pages_plural, it, it) }
-                    defaultValue = 6
-                    summaryRes = R.string.amount_of_pages_to_preload
                 }
                 multiSelectListPreferenceMat(activity) {
                     key = Keys.readerBottomButtons
@@ -149,6 +134,47 @@ class SettingsReaderController : SettingsController() {
                         } else {
                             Build.VERSION.SDK_INT >= Build.VERSION_CODES.P
                         }
+                }
+            }
+
+            preferenceCategory {
+                titleRes = R.string.e_ink
+
+                switchPreference {
+                    bindTo(preferences.flashOnPageChange())
+                    titleRes = R.string.flash_page_on_change
+                    summaryRes = R.string.flash_page_on_change_summary
+                }
+                sliderPreference {
+                    bindTo(preferences.flashDurationMillis())
+                    titleRes = R.string.flash_duration
+                    entryValues = (100..1500 step 100).toList()
+                    valueFormatter = { "${it}ms" }
+                    visibleIf(preferences.flashOnPageChange()) { it }
+                }
+                sliderPreference {
+                    bindTo(preferences.flashPageInterval())
+                    titleRes = R.string.flash_page_interval
+                    entryValues = (1..10).toList()
+                    valueFormatter = { context.resources.getQuantityString(R.plurals.pages_plural, it, it) }
+                    visibleIf(preferences.flashOnPageChange()) { it }
+                }
+                listPreference(activity) {
+                    bindTo(preferences.flashColor())
+                    titleRes = R.string.flash_with
+                    entriesRes =
+                        arrayOf(
+                            R.string.flash_black,
+                            R.string.flash_white,
+                            R.string.flash_white_then_black,
+                        )
+                    entryValues =
+                        listOf(
+                            FlashColor.BLACK.name,
+                            FlashColor.WHITE.name,
+                            FlashColor.WHITE_BLACK.name,
+                        )
+                    visibleIf(preferences.flashOnPageChange()) { it }
                 }
             }
 
@@ -374,21 +400,11 @@ class SettingsReaderController : SettingsController() {
                     defaultValue = false
                 }
 
-                intListPreference(activity) {
-                    key = Keys.webtoonSidePadding
+                sliderPreference {
+                    bindTo(preferences.webtoonSidePadding())
                     titleRes = R.string.pref_webtoon_side_padding
-                    entriesRes =
-                        arrayOf(
-                            R.string.webtoon_side_padding_0,
-                            R.string.webtoon_side_padding_5,
-                            R.string.webtoon_side_padding_10,
-                            R.string.webtoon_side_padding_15,
-                            R.string.webtoon_side_padding_20,
-                            R.string.webtoon_side_padding_25,
-                            R.string.webtoon_side_padding_30,
-                        )
-                    entryValues = listOf(0, 5, 10, 15, 20, 25, 30)
-                    defaultValue = "0"
+                    entryValues = (0..30 step 5).toList()
+                    valueFormatter = { if (it == 0) context.getString(R.string.none) else "$it%" }
                 }
 
                 intListPreference(activity) {
@@ -427,6 +443,43 @@ class SettingsReaderController : SettingsController() {
                     defaultValue = false
 
                     preferences.readWithVolumeKeys().asImmediateFlow { isVisible = it }.launchIn(viewScope)
+                }
+                multiSelectListPreferenceMat(activity) {
+                    key = Keys.readerVerticalSeekbarModes
+                    titleRes = R.string.vertical_seekbar
+                    val modes = ReadingModeType.entries.filter { it != ReadingModeType.DEFAULT }
+                    entriesRes = modes.map { it.stringRes }.toTypedArray()
+                    entryValues = modes.map { it.prefValue.toString() }
+                    defaultValue = preferences.readerVerticalSeekbarModes().defaultValue.toList()
+                    noSelectionRes = R.string.none
+                }
+                sliderPreference {
+                    bindTo(preferences.readerVerticalSeekbarHeightPercent())
+                    titleRes = R.string.vertical_seekbar_height
+                    entryValues = (60..100 step 5).toList()
+                    valueFormatter = { "$it%" }
+                    preferences.readerVerticalSeekbarModes().asImmediateFlowIn(viewScope) { isVisible = it.isNotEmpty() }
+                }
+                twoButtonPreference {
+                    bindTo(preferences.readerVerticalSeekbarDockLeft())
+                    inverted = true
+                    forceDirection = true
+                    titleRes = R.string.vertical_seekbar_dock_left
+                    startTextRes = R.string.left
+                    endTextRes = R.string.right
+                    preferences.readerVerticalSeekbarModes().asImmediateFlowIn(viewScope) { isVisible = it.isNotEmpty() }
+                }
+            }
+
+            preferenceCategory {
+                titleRes = R.string.downloading
+
+                sliderPreference {
+                    bindTo(preferences.preloadSize())
+                    titleRes = R.string.page_preload_amount
+                    summaryRes = R.string.amount_of_pages_to_preload
+                    entryValues = (4..20 step 2).toList()
+                    valueFormatter = { context.resources.getQuantityString(R.plurals.pages_plural, it, it) }
                 }
             }
 

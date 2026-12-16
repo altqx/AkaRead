@@ -1,5 +1,6 @@
 package eu.kanade.tachiyomi.util.system
 
+import android.app.ActivityManager
 import android.app.ActivityOptions
 import android.app.LocaleManager
 import android.app.Notification
@@ -10,6 +11,7 @@ import android.content.pm.PackageManager
 import android.content.pm.ResolveInfo
 import android.content.res.Configuration
 import android.content.res.Resources
+import android.graphics.Bitmap
 import android.graphics.drawable.Drawable
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
@@ -33,6 +35,7 @@ import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import androidx.core.content.getSystemService
 import androidx.core.graphics.ColorUtils
+import androidx.core.graphics.drawable.toBitmap
 import androidx.core.net.toUri
 import androidx.work.CoroutineWorker
 import androidx.work.WorkInfo
@@ -172,6 +175,9 @@ val displayMaxHeightInPx: Int
  */
 val Context.animatorDurationScale: Float
     get() = Settings.Global.getFloat(this.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f)
+
+/** Load both legacy bitmaps and adaptive launcher drawables for large notification icons. */
+fun Context.launcherIconBitmap(): Bitmap = applicationInfo.loadIcon(packageManager).toBitmap()
 
 /**
  * Helper method to create a notification builder.
@@ -518,6 +524,20 @@ val Context.systemLangContext: Context
         configuration.setLocale(systemLocale)
         return createConfigurationContext(configuration)
     }
+
+/**
+ * Whether this app's process currently has a visible/foregrounded UI. Background activity
+ * launch restrictions block startActivity() calls made while this is false, so callers that
+ * might run from a background context (workers, broadcast receivers) should check this first
+ * and fall back to a user-initiated trigger (e.g. a notification tap) otherwise.
+ */
+fun Context.isAppInForeground(): Boolean {
+    val activityManager = getSystemService<ActivityManager>() ?: return false
+    val processName = packageName
+    return activityManager.runningAppProcesses.orEmpty().any {
+        it.processName == processName && it.importance == ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND
+    }
+}
 
 fun activityOptionsBackgroundOptions(always: Boolean = true): ActivityOptions? {
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {

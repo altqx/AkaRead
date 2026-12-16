@@ -9,6 +9,7 @@ import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.data.preference.PreferencesHelper
 import eu.kanade.tachiyomi.ui.manga.chapter.BaseChapterAdapter
 import eu.kanade.tachiyomi.ui.manga.chapter.ChapterItem
+import eu.kanade.tachiyomi.ui.manga.chapter.MissingChaptersItem
 import eu.kanade.tachiyomi.util.chapter.ChapterUtil
 import eu.kanade.tachiyomi.util.system.isLTR
 import uy.kohesive.injekt.injectLazy
@@ -47,7 +48,7 @@ class MangaDetailsAdapter(
     fun performFilter() {
         val s = getFilter(String::class.java)
         if (s.isNullOrBlank()) {
-            updateDataSet(items)
+            updateDataSet(insertMissingChapterItems(items))
         } else {
             updateDataSet(
                 items.filter {
@@ -56,6 +57,21 @@ class MangaDetailsAdapter(
                 },
             )
         }
+    }
+
+    private fun insertMissingChapterItems(chapters: List<ChapterItem>): List<IFlexible<*>> {
+        val gaps = presenter.missingChapters
+        if (gaps.isEmpty() || !preferences.showChapterMissingWarnings().get()) return chapters
+
+        val byPosition = gaps.associateBy { it.position }
+        val result = ArrayList<IFlexible<*>>(chapters.size + gaps.size)
+        for (position in 0..chapters.size) {
+            byPosition[position]?.let { gap ->
+                result.add(MissingChaptersItem("gap-${gap.start}-${gap.end}", gap.count, gap.start, gap.end))
+            }
+            chapters.getOrNull(position)?.let { result.add(it) }
+        }
+        return result
     }
 
     override fun onItemSwiped(
@@ -80,8 +96,11 @@ class MangaDetailsAdapter(
     }
 
     override fun onCreateBubbleText(position: Int): String {
-        val chapter =
-            getItem(position) as? ChapterItem ?: return recyclerView.context.getString(R.string.top)
+        val item = getItem(position)
+        if (item is MissingChaptersItem) {
+            return missingChaptersRangeText(item)
+        }
+        val chapter = item as? ChapterItem ?: return recyclerView.context.getString(R.string.top)
         return when (val scrollType = presenter.scrollType) {
             MangaDetailsPresenter.MULTIPLE_VOLUMES, MangaDetailsPresenter.MULTIPLE_SEASONS -> {
                 val volume = ChapterUtil.getGroupNumber(chapter)
@@ -105,6 +124,16 @@ class MangaDetailsAdapter(
                 )
             else -> getChapterName(chapter)
         }
+    }
+
+    private fun missingChaptersRangeText(item: MissingChaptersItem): String {
+        val range =
+            if (item.startChapter >= item.endChapter) {
+                item.startChapter.toString()
+            } else {
+                "${item.startChapter}-${item.endChapter}"
+            }
+        return recyclerView.context.getString(R.string.missing_chapters_range, range)
     }
 
     private fun getChapterName(item: ChapterItem): String =

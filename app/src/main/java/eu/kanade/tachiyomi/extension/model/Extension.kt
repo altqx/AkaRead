@@ -42,7 +42,11 @@ sealed class Extension {
         val iconUrl: String,
         val sources: List<AvailableSource>,
         val repoUrl: String,
-    ) : Extension()
+    ) : Extension() {
+        fun isUpdateFor(installed: Installed): Boolean =
+            versionCode > installed.versionCode ||
+                (versionCode == installed.versionCode && libVersion > installed.libVersion)
+    }
 
     @Serializable
     data class AvailableSource(

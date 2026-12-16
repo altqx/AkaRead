@@ -137,7 +137,7 @@ class ExtensionManager(
      * Finds the available extensions in the [api] and updates [availableExtensionsFlow].
      */
     suspend fun findAvailableExtensions() {
-        val extensions: List<Extension.Available> =
+        val availableExtensions =
             try {
                 api.findExtensions()
             } catch (e: Exception) {
@@ -145,12 +145,12 @@ class ExtensionManager(
                 withUIContext { context.toast(R.string.extension_api_error) }
                 emptyList()
             }
-        enableAdditionalSubLanguages(extensions)
+        enableAdditionalSubLanguages(availableExtensions)
 
-        _availableExtensionsFlow.value = extensions
-        updatedInstalledExtensionsStatuses(extensions)
+        _availableExtensionsFlow.value = availableExtensions
+        updatedInstalledExtensionsStatuses(availableExtensions)
         setupAvailableSourcesMap()
-        emitToInstaller("Finished/Available/${extensions.size}", (InstallStep.Done to null))
+        emitToInstaller("Finished/Available/${availableExtensions.size}", (InstallStep.Done to null))
     }
 
     /**
@@ -459,7 +459,7 @@ class ExtensionManager(
             availableExtension ?: availableExtensionsFlow.value.find { it.pkgName == pkgName }
                 ?: return false
 
-        return (availableExt.versionCode > versionCode || availableExt.libVersion > libVersion)
+        return availableExt.isUpdateFor(this)
     }
 
     @kotlinx.serialization.Serializable

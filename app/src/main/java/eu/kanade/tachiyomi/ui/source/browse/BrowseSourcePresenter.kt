@@ -26,6 +26,10 @@ import eu.kanade.tachiyomi.ui.source.filter.TextItem
 import eu.kanade.tachiyomi.ui.source.filter.TextSectionItem
 import eu.kanade.tachiyomi.ui.source.filter.TriStateItem
 import eu.kanade.tachiyomi.ui.source.filter.TriStateSectionItem
+import eu.kanade.tachiyomi.ui.source.searchhistory.FilterApplyResult
+import eu.kanade.tachiyomi.ui.source.searchhistory.SavedFilter
+import eu.kanade.tachiyomi.ui.source.searchhistory.applyTo
+import eu.kanade.tachiyomi.util.manga.duplicateLibraryMangaIds
 import eu.kanade.tachiyomi.util.system.launchIO
 import eu.kanade.tachiyomi.util.system.withUIContext
 import kotlinx.coroutines.Job
@@ -82,6 +86,9 @@ open class BrowseSourcePresenter(
      */
     var appliedFilters = FilterList()
 
+    private var initialFilters: List<SavedFilter> = emptyList()
+    private var initialFiltersSourceId: Long? = null
+
     /**
      * Pager containing a list of manga results.
      */
@@ -96,6 +103,14 @@ open class BrowseSourcePresenter(
     var query = searchQuery ?: ""
 
     private val oldFilters = mutableListOf<Any?>()
+
+    fun stageInitialFilters(
+        filters: List<SavedFilter>,
+        sourceId: Long?,
+    ) {
+        initialFilters = filters
+        initialFiltersSourceId = sourceId
+    }
 
     override fun onCreate() {
         super.onCreate()
@@ -118,7 +133,17 @@ open class BrowseSourcePresenter(
                 }
             }
             filtersChanged = false
-            restartPager()
+            // save the original filters above, then apply new ones if provided
+            val filterResult =
+                initialFilters
+                    .takeIf { it.isNotEmpty() }
+                    ?.applyTo(sourceFilters, strict = initialFiltersSourceId == sourceId)
+            if (filterResult != null && filterResult != FilterApplyResult.NONE) {
+                filtersChanged = true
+                restartPager(filters = sourceFilters)
+            } else {
+                restartPager()
+            }
         }
     }
 
@@ -126,13 +151,14 @@ open class BrowseSourcePresenter(
         for (i in sourceFilters.indices) {
             val filter = oldFilters.getOrNull(i)
             if (filter is List<*>) {
+                val group = sourceFilters.getOrNull(i) as? Filter.Group<*> ?: return false
                 for (j in filter.indices) {
-                    val state = ((sourceFilters[i] as Filter.Group<*>).state[j] as Filter<*>).state
+                    val state = (group.state.getOrNull(j) as? Filter<*>)?.state
                     if (filter[j] != state) {
                         return false
                     }
                 }
-            } else if (filter != sourceFilters[i].state) {
+            } else if (filter != sourceFilters.getOrNull(i)?.state) {
                 return false
             }
         }
@@ -184,9 +210,21 @@ open class BrowseSourcePresenter(
                                 return@onEach
                             }
                             initializeMangas(mangas)
+                            val duplicateIds =
+                                if (prefs.showDuplicateInLibraryItems().get()) {
+                                    db.duplicateLibraryMangaIds(mangas)
+                                } else {
+                                    emptySet()
+                                }
                             val items =
                                 mangas.map {
-                                    BrowseSourceItem(it, browseAsList, sourceListType, outlineCovers)
+                                    BrowseSourceItem(
+                                        it,
+                                        browseAsList,
+                                        sourceListType,
+                                        outlineCovers,
+                                        isDuplicateInLibrary = it.id in duplicateIds,
+                                    )
                                 }
                             this@BrowseSourcePresenter.items.addAll(items)
                             withUIContext { view?.onAddPage(page, items) }
@@ -277,7 +315,8 @@ open class BrowseSourcePresenter(
      */
     private suspend fun getMangaDetails(manga: Manga): Manga {
         try {
-            val networkManga = source.getMangaDetails(manga.copy())
+            val networkManga =
+                source.getMangaUpdate(manga.copy(), emptyList(), fetchDetails = true, fetchChapters = false).manga
             manga.copyFrom(networkManga)
             manga.initialized = true
             db.insertManga(manga).executeAsBlocking()

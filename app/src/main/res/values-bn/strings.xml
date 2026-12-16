@@ -584,7 +584,7 @@
     <string name="does_not_prevent_unofficial_nsfw">এটি অ্যাপের মধ্যে প্রাপ্তবয়স্কদের (18+) বিষয়বস্তু সারফেস করা থেকে অনানুষ্ঠানিক বা সম্ভাব্য ভুলভাবে পতাকাঙ্কিত এক্সটেনশানগুলিকে বাধা দেয় না।</string>
     <string name="log_out">প্রস্থান</string>
     <string name="log_out_from_">প্রস্থান করবেন %1$s থেকে\?</string>
-    <string name="webview_is_required">টাচিয়ামির জন্য ওয়েবভিউ প্রয়োজন</string>
+    <string name="webview_is_required">AkaRead-এর জন্য ওয়েবভিউ প্রয়োজন</string>
     <string name="exclude_">বাদ দিন: %s</string>
     <string name="doh">এইচটিটিপিএস এর উপর ডিএনএস</string>
     <string name="channel_errors">ত্রুটিসমূহ</string>
@@ -600,10 +600,10 @@
         <item quantity="other">ডাউনলোড করা %1$dটি অধ্যায় সরাবেন\?</item>
     </plurals>
     <string name="all_files_permission_required">ফাইল অনুমতি প্রয়োজন</string>
-    <string name="external_storage_permission_notice">TachiyomiS97-এর জন্য অধ্যায়গুলি ডাউনলোড করতে, স্বয়ংক্রিয় ব্যাকআপ তৈরি করতে এবং স্থানীয় সিরিজ পড়তে Android 11-এর সমস্ত ফাইল অ্যাক্সেস করতে হবে।
+    <string name="external_storage_permission_notice">AkaRead-এর জন্য অধ্যায়গুলি ডাউনলোড করতে, স্বয়ংক্রিয় ব্যাকআপ তৈরি করতে এবং স্থানীয় সিরিজ পড়তে Android 11-এর সমস্ত ফাইল অ্যাক্সেস করতে হবে।
 \n
 \nপরবর্তী স্ক্রিনে, \"সমস্ত ফাইল পরিচালনা করতে অ্যাক্সেসের অনুমতি দিন\" সক্ষম করুন।\"</string>
-    <string name="external_storage_download_notice">TachiyomiS97-এর অধ্যায়গুলি ডাউনলোড করার জন্য সমস্ত ফাইলে অ্যাক্সেস প্রয়োজন। এখানে আলতো চাপুন, তারপর \"সমস্ত ফাইল পরিচালনা করতে অ্যাক্সেসের অনুমতি দিন\" সক্ষম করুন৷\"</string>
+    <string name="external_storage_download_notice">AkaRead-এর অধ্যায়গুলি ডাউনলোড করার জন্য সমস্ত ফাইলে অ্যাক্সেস প্রয়োজন। এখানে আলতো চাপুন, তারপর \"সমস্ত ফাইল পরিচালনা করতে অ্যাক্সেসের অনুমতি দিন\" সক্ষম করুন৷\"</string>
     <string name="ext_installer_shizuku_unavailable_dialog">এক্সটেনশন ইনস্টলার হিসাবে Shizuku ব্যবহার করতে Shizuku ইনস্টল করুন এবং শুরু করুন।</string>
     <string name="ext_installer_shizuku_stopped">শিজুকু চলছে না</string>
     <string name="move_dynamic_to_bottom">সঙ্কুচিত ডায়নামিক বিভাগগুলিকে নীচে নিয়ে যাও</string>
@@ -891,7 +891,7 @@
     <string name="a_while_ago">কিছুক্ষণ আগে</string>
     <string name="show_updated_time">আপডেট করা সময় দেখাও</string>
     <string name="extension_updates_pending">এক্সটেনশন আপডেট মুলতুবি আছে</string>
-    <string name="download_queue_size_warning">সতর্কতা: বড় আকারের ডাউনলোডের ফলে উৎসগুলি মন্থর হয়ে যেতে পারে এবং/অথবা তাচিওমি ব্লক হয়ে যেতে পারে। আরও জানতে এখানে ট্যাপ করুন।</string>
+    <string name="download_queue_size_warning">সতর্কতা: বড় আকারের ডাউনলোডের ফলে উৎসগুলি মন্থর হয়ে যেতে পারে এবং/অথবা AkaRead ব্লক হয়ে যেতে পারে। আরও জানতে এখানে ট্যাপ করুন।</string>
     <string name="every_3_days">প্রতি ৩ দিন</string>
     <string name="classic_blue">ক্লাসিক নীল</string>
     <string name="tracking_info">ট্র্যাকিং সার্ভিসে অধ্যায়ের অগ্রগতি হালনাগাদের একমুখী পথ। স্বতন্ত্র মাঙ্গার ট্র্যকিং সেটাপের জন্য তাদের নিজস্ব ট্র্যাকিং বাটন ব্যবহার করুন।</string>
@@ -1002,7 +1002,7 @@
     <string name="navigate_pan">প্যানে নেভিগেট করুন</string>
     <string name="open_source_repo">ওপেন-সোর্স রিপো</string>
     <string name="action_add_repo">রিপো যুক্ত করুন</string>
-    <string name="action_add_repo_message">তাসিয়োমিতে আরও রিপো যোগ কর! URL শেষে \"index.min.json\" থাকা লাগবে</string>
+    <string name="action_add_repo_message">AkaRead-এ আরও রিপো যোগ কর! URL শেষে \"index.min.json\" থাকা লাগবে</string>
     <string name="extension_repos">এক্সটেনশান রিপো</string>
     <plurals name="num_repos">
         <item quantity="one">%dরিপো</item>

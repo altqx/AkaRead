@@ -3,10 +3,13 @@ package eu.kanade.tachiyomi.ui.manga
 import android.annotation.SuppressLint
 import android.content.res.ColorStateList
 import android.graphics.Bitmap
+import android.graphics.Color
 import android.graphics.RenderEffect
 import android.graphics.Shader
+import android.graphics.Typeface
 import android.graphics.drawable.BitmapDrawable
 import android.os.Build
+import android.text.style.StyleSpan
 import android.view.LayoutInflater
 import android.view.MotionEvent
 import android.view.View
@@ -17,6 +20,8 @@ import androidx.core.content.ContextCompat
 import androidx.core.graphics.ColorUtils
 import androidx.core.graphics.drawable.toDrawable
 import androidx.core.text.buildSpannedString
+import androidx.core.text.color
+import androidx.core.text.inSpans
 import androidx.core.text.scale
 import androidx.core.view.children
 import androidx.core.view.isInvisible
@@ -291,14 +296,39 @@ class MangaHeaderHolder(
     fun bindChapters() {
         val presenter = adapter.delegate.mangaPresenter()
         val count = presenter.chapters.size
+        val titleText = chaptersTitleText(count, presenter)
         if (binding != null) {
-            binding.chaptersTitle.text =
-                itemView.resources.getQuantityString(R.plurals.chapters_plural, count, count)
+            binding.chaptersTitle.text = titleText
             binding.filtersText.text = presenter.currentFilters()
         } else if (chapterBinding != null) {
-            chapterBinding.chaptersTitle.text =
-                itemView.resources.getQuantityString(R.plurals.chapters_plural, count, count)
+            chapterBinding.chaptersTitle.text = titleText
             chapterBinding.filtersText.text = presenter.currentFilters()
+        }
+    }
+
+    private fun chaptersTitleText(
+        count: Int,
+        presenter: MangaDetailsPresenter,
+    ): CharSequence {
+        val base = itemView.resources.getQuantityString(R.plurals.chapters_plural, count, count)
+        val missingCount = presenter.missingChapters.sumOf { it.count.toLong() }.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+        if (missingCount <= 0 || !adapter.preferences.showChapterMissingWarnings().get()) return base
+        return buildSpannedString {
+            append(base)
+            append(" ")
+            inSpans(StyleSpan(Typeface.NORMAL)) {
+                scale(0.75f) {
+                    color(itemView.context.getResourceColor(R.attr.colorError)) {
+                        append(
+                            "(" +
+                                itemView.context.getString(
+                                    R.string.missing_chapters_count,
+                                    missingCount,
+                                ) + ")",
+                        )
+                    }
+                }
+            }
         }
     }
 
@@ -311,8 +341,7 @@ class MangaHeaderHolder(
         if (binding == null) {
             if (chapterBinding != null) {
                 val count = presenter.chapters.size
-                chapterBinding.chaptersTitle.text =
-                    itemView.resources.getQuantityString(R.plurals.chapters_plural, count, count)
+                chapterBinding.chaptersTitle.text = chaptersTitleText(count, presenter)
                 chapterBinding.filtersText.text = presenter.currentFilters()
                 if (adapter.preferences.themeMangaDetails()) {
                     val accentColor = adapter.delegate.accentColor() ?: return
@@ -435,7 +464,7 @@ class MangaHeaderHolder(
         }
 
         val count = presenter.chapters.size
-        binding.chaptersTitle.text = itemView.resources.getQuantityString(R.plurals.chapters_plural, count, count)
+        binding.chaptersTitle.text = chaptersTitleText(count, presenter)
 
         binding.topView.updateLayoutParams<ConstraintLayout.LayoutParams> {
             height = adapter.delegate.topCoverHeight()
@@ -677,6 +706,17 @@ class MangaHeaderHolder(
             if (updateAll) {
                 setGenreTags(this, manga)
             }
+        }
+    }
+
+    /** Picks whichever of black/white has higher contrast against [background], guaranteeing WCAG AA-level legibility regardless of the cover's extracted accent hue. */
+    private fun contrastingTextColor(background: Int): Int {
+        try {
+            val whiteContrast = ColorUtils.calculateContrast(Color.WHITE, background)
+            val blackContrast = ColorUtils.calculateContrast(Color.BLACK, background)
+            return if (whiteContrast >= blackContrast) Color.WHITE else Color.BLACK
+        } catch (_: Exception) {
+            return itemView.context.getResourceColor(R.attr.colorOnPrimary)
         }
     }
 

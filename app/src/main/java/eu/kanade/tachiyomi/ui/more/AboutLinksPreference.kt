@@ -7,6 +7,7 @@ import android.widget.LinearLayout
 import androidx.preference.Preference
 import androidx.preference.PreferenceViewHolder
 import eu.kanade.tachiyomi.R
+import eu.kanade.tachiyomi.data.updater.GITHUB_URL
 import eu.kanade.tachiyomi.util.system.dpToPx
 import eu.kanade.tachiyomi.util.system.openInBrowser
 import eu.kanade.tachiyomi.util.view.checkHeightThen
@@ -57,7 +58,7 @@ class AboutLinksPreference
             }
             holder.findViewById(R.id.btn_github).apply {
                 compatToolTipText = (contentDescription.toString())
-                setOnClickListener { context.openInBrowser("https://github.com/saud-97/TachiyomiS97") }
+                setOnClickListener { context.openInBrowser(GITHUB_URL) }
             }
             holder.findViewById(R.id.btn_tachiyomi).apply {
                 compatToolTipText = (contentDescription.toString())

@@ -68,13 +68,17 @@ class GlobalSearchMangaHolder(
         }
     }
 
-    fun bind(manga: Manga) {
+    fun bind(
+        manga: Manga,
+        isDuplicateInLibrary: Boolean,
+    ) {
         binding.title.text = manga.title
         binding.favoriteButton.isVisible = manga.favorite
         applyUniformGridIfNeeded()
+        binding.duplicateInLibraryButton.isVisible = isDuplicateInLibrary
         setImage(manga)
         setChaptersCount(manga)
-        binding.itemImage.alpha = if (manga.favorite) 0.34f else 1.0f
+        binding.itemImage.alpha = if (manga.favorite || isDuplicateInLibrary) 0.34f else 1.0f
     }
 
     private fun applyUniformGridIfNeeded() {
@@ -119,6 +123,8 @@ class GlobalSearchMangaHolder(
     }
 
     fun setChaptersCount(manga: Manga) {
+        binding.subtitle.text = null
+        binding.unreadDownloadBadge.badgeView.setChapters(null)
         if (!preferences.fetchMangaChapters().get()) {
             return
         }

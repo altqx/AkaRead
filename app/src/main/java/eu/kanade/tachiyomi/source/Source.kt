@@ -1,12 +1,16 @@
 package eu.kanade.tachiyomi.source
 
 import android.graphics.drawable.Drawable
+import eu.kanade.tachiyomi.data.preference.PreferencesHelper
 import eu.kanade.tachiyomi.extension.ExtensionManager
 import eu.kanade.tachiyomi.source.model.Page
 import eu.kanade.tachiyomi.source.model.SChapter
 import eu.kanade.tachiyomi.source.model.SManga
+import eu.kanade.tachiyomi.source.model.SMangaUpdate
 import eu.kanade.tachiyomi.source.online.HttpSource
 import eu.kanade.tachiyomi.util.system.awaitSingle
+import kotlinx.coroutines.async
+import kotlinx.coroutines.supervisorScope
 import rx.Observable
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
@@ -59,6 +63,31 @@ interface Source {
     @Suppress("DEPRECATION")
     suspend fun getPageList(chapter: SChapter): List<Page> = fetchPageList(chapter).awaitSingle()
 
+    /**
+     * Fetches updated information for a manga.
+     *
+     * Depending on the provided flags, this may include updated manga metadata,
+     * available chapters, or both. If a value is not requested, the passed-in value
+     * is returned as-is.
+     *
+     * @since extensions-lib 1.6
+     * @param manga the manga to fetch updates for.
+     * @param chapters existing chapters of the manga.
+     * @param fetchDetails whether to fetch updated manga details.
+     * @param fetchChapters whether to fetch available chapters.
+     */
+    suspend fun getMangaUpdate(
+        manga: SManga,
+        chapters: List<SChapter>,
+        fetchDetails: Boolean,
+        fetchChapters: Boolean,
+    ): SMangaUpdate =
+        supervisorScope {
+            val asyncManga = if (fetchDetails) async { getMangaDetails(manga) } else null
+            val asyncChapters = if (fetchChapters) async { getChapterList(manga) } else null
+            SMangaUpdate(asyncManga?.await() ?: manga, asyncChapters?.await() ?: chapters)
+        }
+
     fun includeLangInName(
         enabledLanguages: Set<String>,
         extensionManager: ExtensionManager? = null,
@@ -100,3 +129,19 @@ fun Source.icon(): Drawable? = Injekt.get<ExtensionManager>().getAppIconForSourc
 fun Source.pkgName() = Injekt.get<ExtensionManager>().getPackageName(id)
 
 fun Source.preferenceKey(): String = "source_$id"
+
+fun Source.isIncognitoMode(): Boolean = isIncognitoModeForSource(id)
+
+/**
+ * Whether [sourceId] should be treated as incognito, either because global incognito mode
+ * is on or because the extension providing it has per-extension incognito mode enabled.
+ */
+fun isIncognitoModeForSource(
+    sourceId: Long?,
+    preferences: PreferencesHelper = Injekt.get(),
+): Boolean {
+    if (preferences.incognitoMode().get()) return true
+    if (sourceId == null) return false
+    val pkgName = Injekt.get<ExtensionManager>().getPackageName(sourceId) ?: return false
+    return pkgName in preferences.incognitoExtensions().get()
+}

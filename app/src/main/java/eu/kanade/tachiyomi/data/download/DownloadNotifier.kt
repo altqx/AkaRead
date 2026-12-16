@@ -3,7 +3,6 @@ package eu.kanade.tachiyomi.data.download
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
-import android.graphics.BitmapFactory
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import eu.kanade.tachiyomi.R
@@ -15,6 +14,7 @@ import eu.kanade.tachiyomi.data.notification.Notifications
 import eu.kanade.tachiyomi.data.preference.PreferencesHelper
 import eu.kanade.tachiyomi.util.chapter.ChapterUtil.Companion.preferredChapterName
 import eu.kanade.tachiyomi.util.lang.chop
+import eu.kanade.tachiyomi.util.system.launcherIconBitmap
 import eu.kanade.tachiyomi.util.system.localeContext
 import eu.kanade.tachiyomi.util.system.notificationBuilder
 import eu.kanade.tachiyomi.util.system.notificationManager
@@ -37,7 +37,7 @@ internal class DownloadNotifier(
     private val notification by lazy {
         NotificationCompat
             .Builder(context, Notifications.CHANNEL_DOWNLOADER)
-            .setLargeIcon(BitmapFactory.decodeResource(context.resources, R.mipmap.ic_launcher))
+            .setLargeIcon(context.launcherIconBitmap())
     }
 
     /**
@@ -67,6 +67,7 @@ internal class DownloadNotifier(
         context.notificationManager.cancel(Notifications.ID_DOWNLOAD_CHAPTER)
     }
 
+    @Synchronized
     fun setPlaceholder(download: Download?): NotificationCompat.Builder {
         val context = context.localeContext
         with(notification) {
@@ -115,6 +116,7 @@ internal class DownloadNotifier(
      *
      * @param download download object containing download information.
      */
+    @Synchronized
     fun onProgressChange(download: Download) {
         // Create notification
         with(notification) {
@@ -165,6 +167,7 @@ internal class DownloadNotifier(
     /**
      * Show notification when download is paused.
      */
+    @Synchronized
     fun onDownloadPaused() {
         val context = context.localeContext
         with(notification) {
@@ -202,6 +205,7 @@ internal class DownloadNotifier(
      *
      * @param reason the text to show.
      */
+    @Synchronized
     fun onWarning(reason: String) {
         val context = context.localeContext
         with(notification) {
@@ -258,6 +262,7 @@ internal class DownloadNotifier(
      * @param error string containing error information.
      * @param chapter string containing chapter title.
      */
+    @Synchronized
     fun onError(
         error: String? = null,
         chapter: String? = null,

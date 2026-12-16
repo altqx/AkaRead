@@ -9,10 +9,10 @@ import eu.kanade.tachiyomi.data.database.models.Chapter.Companion.copy
 import eu.kanade.tachiyomi.data.database.models.LibraryManga
 import eu.kanade.tachiyomi.data.database.models.Manga
 import eu.kanade.tachiyomi.data.database.models.MangaCategory
-import eu.kanade.tachiyomi.data.database.models.Track
 import eu.kanade.tachiyomi.data.download.DownloadManager
 import eu.kanade.tachiyomi.data.download.model.Download
 import eu.kanade.tachiyomi.data.download.model.DownloadQueue
+import eu.kanade.tachiyomi.data.library.CustomMangaManager
 import eu.kanade.tachiyomi.data.preference.DelayedLibrarySuggestionsJob
 import eu.kanade.tachiyomi.data.preference.PreferencesHelper
 import eu.kanade.tachiyomi.data.preference.minusAssign
@@ -48,6 +48,8 @@ import eu.kanade.tachiyomi.util.system.launchIO
 import eu.kanade.tachiyomi.util.system.launchUI
 import eu.kanade.tachiyomi.util.system.withUIContext
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
@@ -61,6 +63,19 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlin.random.Random
 
+data class BulkEditState(
+    val commonStatus: Int?,
+    val commonSeriesType: Int?,
+    val sharedTags: List<BulkSharedTag>,
+    val sourceSharedTags: List<BulkSharedTag>,
+)
+
+data class BulkSharedTag(
+    val name: String,
+    val isCustom: Boolean,
+    val removable: Boolean,
+)
+
 /**
  * Presenter of [LibraryController].
  */
@@ -72,6 +87,7 @@ class LibraryPresenter(
     private val downloadManager: DownloadManager = Injekt.get(),
     private val chapterFilter: ChapterFilter = Injekt.get(),
     private val trackManager: TrackManager = Injekt.get(),
+    private val customMangaManager: CustomMangaManager = Injekt.get(),
 ) : BaseCoroutinePresenter<LibraryController>(),
     DownloadQueue.DownloadListener {
     private val context = preferences.context
@@ -91,6 +107,15 @@ class LibraryPresenter(
 
     private var removeArticles: Boolean = preferences.removeArticles().get()
 
+    /** Job for the currently running [getLibrary] DB query, so a newer refresh can cancel a stale one. */
+    private var libraryJob: Job? = null
+
+    /** Job waiting on the download cache's first scan to redo the badge/filter pass. */
+    private var downloadBadgeJob: Job? = null
+
+    /** Job for the currently running sort/filter pass, so a newer request can cancel a stale one. */
+    private var sortFilterJob: Job? = null
+
     /** All categories of the library, in case they are hidden because of hide categories is on */
     var allCategories: List<Category> = emptyList()
         private set
@@ -101,7 +126,35 @@ class LibraryPresenter(
     var currentCategory = -1
         private set
     var allLibraryItems: List<LibraryItem> = emptyList()
-        private set
+        private set(value) {
+            field = value
+            availableSeriesTypesCache = null
+            presenterScope.launchIO {
+                earliestDateAddedCache =
+                    allLibraryItems
+                        .mapNotNull { it.manga.date_added.takeIf { added -> added > 0L } }
+                        .minOrNull()
+                availableSeriesTypesCache =
+                    allLibraryItems.map { it.manga.seriesType(context, sourceManager) }.distinct()
+            }
+        }
+
+    private var earliestDateAddedCache: Long? = null
+
+    val earliestDateAdded: Long?
+        get() {
+            return earliestDateAddedCache ?: allLibraryItems.mapNotNull { it.manga.date_added.takeIf { added -> added > 0L } }.minOrNull()
+        }
+
+    private var availableSeriesTypesCache: List<String>? = null
+
+    val availableSeriesTypes: List<String>
+        get() =
+            availableSeriesTypesCache ?: allLibraryItems
+                .map { it.manga.seriesType(context, sourceManager) }
+                .distinct()
+                .also { availableSeriesTypesCache = it }
+
     private var hiddenLibraryItems: List<LibraryItem> = emptyList()
     var forceShowAllCategories = false
     val showAllCategories
@@ -151,6 +204,34 @@ class LibraryPresenter(
             lastAllLibraryItems = null
         }
         getLibrary()
+        if (!downloadManager.isCacheInitialized) {
+            view?.setDownloadCacheScanning(true)
+            downloadBadgeJob =
+                presenterScope.launch {
+                    try {
+                        downloadManager.awaitDownloadCacheReady()
+                        // The scan can finish before the initial load does - a warm disk snapshot
+                        // makes awaitDownloadCacheReady() return almost immediately - and reading
+                        // allLibraryItems early would recompute from a stale or empty list.
+                        // Looped because a refresh landing while we wait swaps the job out.
+                        while (libraryJob?.isActive == true) {
+                            libraryJob?.join()
+                        }
+                        setDownloadCount(allLibraryItems)
+                        setDownloadCount(hiddenLibraryItems)
+                        var mangaMap = allLibraryItems
+                        mangaMap = applyFilters(mangaMap)
+                        mangaMap = applySort(mangaMap)
+                        sectionLibrary(mangaMap)
+                    } finally {
+                        // NonCancellable so the subtitle can't stay stuck mid-scan if this job is
+                        // superseded or the presenter goes away while it's still waiting.
+                        withContext(NonCancellable + Dispatchers.Main) {
+                            view?.setDownloadCacheScanning(false)
+                        }
+                    }
+                }
+        }
         if (preferences.showLibrarySearchSuggestions().isNotSet()) {
             DelayedLibrarySuggestionsJob.setupTask(context, true)
         } else if (preferences.showLibrarySearchSuggestions().get() &&
@@ -182,22 +263,31 @@ class LibraryPresenter(
             }
             categories = lastCategories ?: db.getCategories().executeAsBlocking().toMutableList()
         }
-        presenterScope.launch {
-            val (library, hiddenItems) = withContext(Dispatchers.IO) { getLibraryFromDB() }
-            setDownloadCount(library)
-            setUnreadBadge(library)
-            setSourceLanguage(library)
-            setDownloadCount(hiddenItems)
-            setUnreadBadge(hiddenItems)
-            setSourceLanguage(hiddenItems)
-            allLibraryItems = library
-            hiddenLibraryItems = hiddenItems
-            var mangaMap = library
-            mangaMap = applyFilters(mangaMap)
-            mangaMap = applySort(mangaMap)
-            val freshStart = libraryItems.isEmpty()
-            sectionLibrary(mangaMap, freshStart)
+        libraryJob?.cancel()
+        sortFilterJob?.cancel()
+        // Only supersede the pending badge refresh once the cache is actually ready - this load
+        // then already computes correct counts. While it's still cold that job is the only thing
+        // that will fix the badges, so it has to outlive the refresh.
+        if (downloadManager.isCacheInitialized) {
+            downloadBadgeJob?.cancel()
         }
+        libraryJob =
+            presenterScope.launch {
+                val (library, hiddenItems) = withContext(Dispatchers.IO) { getLibraryFromDB() }
+                setDownloadCount(library)
+                setUnreadBadge(library)
+                setSourceLanguage(library)
+                setDownloadCount(hiddenItems)
+                setUnreadBadge(hiddenItems)
+                setSourceLanguage(hiddenItems)
+                allLibraryItems = library
+                hiddenLibraryItems = hiddenItems
+                var mangaMap = library
+                mangaMap = applyFilters(mangaMap)
+                mangaMap = applySort(mangaMap)
+                val freshStart = libraryItems.isEmpty()
+                sectionLibrary(mangaMap, freshStart)
+            }
     }
 
     private fun reorderCategories(categories: List<Category>) {
@@ -245,7 +335,9 @@ class LibraryPresenter(
 
     fun getMangaInCategories(catId: Int?): List<LibraryManga>? {
         catId ?: return null
-        return allLibraryItems.filter { it.header.category.id == catId }.map { it.manga }
+        return (allLibraryItems + hiddenLibraryItems)
+            .filter { it.header.category.id == catId && !it.manga.isBlank() }
+            .map { it.manga }
     }
 
     private suspend fun sectionLibrary(
@@ -435,16 +527,20 @@ class LibraryPresenter(
             if (item.manga.source !in sources) return false
         }
         val trackingScore = customFilters.filterTrackingScore
-        if (trackingScore > 0 || trackingScore == -1) {
-            val tracks = db.getTracks(item.manga).executeAsBlocking()
-
-            val hasTrack =
-                loggedServices.any { service ->
-                    tracks.any { it.sync_id == service.id }
+        if (trackingScore >= 0) {
+            // item.manga.score is already 0 for untracked/unscored manga, matching
+            // filterTrackingScore's own 0-means-unscored convention - but a genuine low average
+            // (e.g. 0.4) would also round to 0 and become indistinguishable from "unscored", so
+            // real scores are floored at 1 the same way the old per-manga mean calculation did.
+            val scoreOutOf10 =
+                if (item.manga.score > 0f) {
+                    item.manga.score
+                        .roundToInt()
+                        .coerceIn(1, 10)
+                } else {
+                    0
                 }
-            if (trackingScore > 0 && !hasTrack) return false
-
-            if (getMeanScoreToInt(tracks) != trackingScore) return false
+            if (scoreOutOf10 != trackingScore) return false
         }
         if (!matchesFilterTracking(item, customFilters.filterTracked, filterTrackers)) return false
         val startingYear = customFilters.filterStartYear
@@ -468,17 +564,6 @@ class LibraryPresenter(
         return true
     }
 
-    /**
-     * Get mean score rounded to int of a single manga
-     */
-    private fun getMeanScoreToInt(tracks: List<Track>): Int {
-        val scoresList =
-            tracks
-                .filter { it.score > 0 }
-                .mapNotNull { it.get10PointScore() }
-        return if (scoresList.isEmpty()) -1 else scoresList.average().roundToInt().coerceIn(1..10)
-    }
-
     private fun LibraryManga.getStartYear(): Int {
         if (db.getChapters(id).executeAsBlocking().any { it.read }) {
             val chapters = db.getHistoryByMangaId(id!!).executeAsBlocking().filter { it.last_read > 0 }
@@ -487,14 +572,6 @@ class LibraryPresenter(
             return if (date <= 0L) -1 else cal.get(Calendar.YEAR)
         }
         return -1
-    }
-
-    /**
-     * Convert the score to a 10 point score
-     */
-    private fun Track.get10PointScore(): Float? {
-        val service = trackManager.getService(this.sync_id)
-        return service?.get10PointScore(this.score)
     }
 
     private fun matchesFilterTracking(
@@ -596,31 +673,75 @@ class LibraryPresenter(
             db.getLastFetchedManga().executeAsBlocking().associate { it.id!! to counter++ }
         }
 
+        // Category.mangaSort/mangaOrder are mutable and shared with the UI thread (e.g.
+        // sortCategory() mutates them directly while a background sort may still be reading
+        // them), so every category's sort mode is snapshotted once up front rather than read
+        // live from the comparator - reading live let the same sort see a category's mode
+        // flip mid-sort, which TimSort reports as "Comparison method violates its general
+        // contract!". Only categories with 2+ items ever reach the same-category comparator
+        // branch below, so this only touches the same categories the old inline check did.
+        data class CategorySortSnapshot(
+            val sortingMode: LibrarySort?,
+            val ascending: Boolean,
+            val orderIndex: Map<Long, Int>,
+            val isDynamic: Boolean,
+        )
+
+        val categorySnapshots =
+            itemList
+                .groupBy { it.header.category.id }
+                .values
+                .filter { it.size > 1 }
+                .associate { group ->
+                    val category = group.first().header.category
+                    if (category.mangaOrder.isEmpty() && category.mangaSort == null) {
+                        category.changeSortTo(preferences.librarySortingMode().get())
+                        if (category.id == 0) {
+                            preferences
+                                .defaultMangaOrder()
+                                .set(category.mangaSort.toString())
+                        } else if (!category.isDynamic) {
+                            db.insertCategory(category).executeAsBlocking()
+                        }
+                    }
+                    (category.id ?: 0) to
+                        CategorySortSnapshot(
+                            sortingMode = if (category.mangaSort != null) category.sortingMode() ?: LibrarySort.Title else null,
+                            ascending = category.isAscending(),
+                            orderIndex = category.mangaOrder.withIndex().associate { (index, id) -> id to index },
+                            isDynamic = category.isDynamic,
+                        )
+                }
+
+        val sortTitleCache = mutableMapOf<Long, String>()
+
+        fun sortAlphabetical(
+            i1: LibraryItem,
+            i2: LibraryItem,
+        ): Int {
+            fun sortTitle(item: LibraryItem) =
+                sortTitleCache.getOrPut(item.manga.id!!) {
+                    if (removeArticles) item.manga.title.removeArticles() else item.manga.title
+                }
+            return sortTitle(i1).compareTo(sortTitle(i2), true)
+        }
+
         val sortFn: (LibraryItem, LibraryItem) -> Int = { i1, i2 ->
             if (i1.header.category.id == i2.header.category.id) {
-                val category = i1.header.category
-                if (category.mangaOrder.isEmpty() && category.mangaSort == null) {
-                    category.changeSortTo(preferences.librarySortingMode().get())
-                    if (category.id == 0) {
-                        preferences
-                            .defaultMangaOrder()
-                            .set(category.mangaSort.toString())
-                    } else if (!category.isDynamic) {
-                        db.insertCategory(category).executeAsBlocking()
-                    }
-                }
+                val snapshot = categorySnapshots[i1.header.category.id ?: 0]
                 val compare =
                     when {
-                        category.mangaSort != null -> {
+                        snapshot == null -> 0
+                        snapshot.sortingMode != null -> {
                             var sort =
-                                when (category.sortingMode() ?: LibrarySort.Title) {
+                                when (snapshot.sortingMode) {
                                     LibrarySort.Title -> sortAlphabetical(i1, i2)
                                     LibrarySort.LatestChapter -> i2.manga.last_update.compareTo(i1.manga.last_update)
                                     LibrarySort.Unread ->
                                         when {
                                             i1.manga.unread == i2.manga.unread -> 0
-                                            i1.manga.unread == 0 -> if (category.isAscending()) 1 else -1
-                                            i2.manga.unread == 0 -> if (category.isAscending()) -1 else 1
+                                            i1.manga.unread == 0 -> if (snapshot.ascending) 1 else -1
+                                            i2.manga.unread == 0 -> if (snapshot.ascending) -1 else 1
                                             else -> i1.manga.unread.compareTo(i2.manga.unread)
                                         }
                                     LibrarySort.LastRead -> {
@@ -642,7 +763,7 @@ class LibraryPresenter(
                                     }
                                     LibrarySort.DateAdded -> i2.manga.date_added.compareTo(i1.manga.date_added)
                                     LibrarySort.DragAndDrop -> {
-                                        if (category.isDynamic) {
+                                        if (snapshot.isDynamic) {
                                             val category1 =
                                                 allCategories.find { i1.manga.category == it.id }?.order
                                                     ?: 0
@@ -656,13 +777,12 @@ class LibraryPresenter(
                                     }
                                     LibrarySort.Author -> sortAlphabetical(i1, i2)
                                 }
-                            if (!category.isAscending()) sort *= -1
+                            if (!snapshot.ascending) sort *= -1
                             sort
                         }
-                        category.mangaOrder.isNotEmpty() -> {
-                            val order = category.mangaOrder
-                            val index1 = order.indexOf(i1.manga.id!!)
-                            val index2 = order.indexOf(i2.manga.id!!)
+                        snapshot.orderIndex.isNotEmpty() -> {
+                            val index1 = snapshot.orderIndex[i1.manga.id!!] ?: -1
+                            val index2 = snapshot.orderIndex[i2.manga.id!!] ?: -1
                             when {
                                 index1 == index2 -> 0
                                 index1 == -1 -> -1
@@ -696,24 +816,6 @@ class LibraryPresenter(
         category.isAlone = categories.size <= 1
         return category
     }
-
-    /**
-     * Sort 2 manga by their title (and remove articles if need be)
-     *
-     * @param i1 the first manga
-     * @param i2 the second manga to compare
-     */
-    private fun sortAlphabetical(
-        i1: LibraryItem,
-        i2: LibraryItem,
-    ): Int =
-        if (removeArticles) {
-            i1.manga.title
-                .removeArticles()
-                .compareTo(i2.manga.title.removeArticles(), true)
-        } else {
-            i1.manga.title.compareTo(i2.manga.title, true)
-        }
 
     /**
      * Get the categories and all its manga from the database.
@@ -831,8 +933,9 @@ class LibraryPresenter(
 
                 items
             } else {
-                val (items, customCategories) = getCustomMangaItems(libraryManga)
+                val (items, customCategories, hiddenDynamicItems) = getCustomMangaItems(libraryManga)
                 this.categories = customCategories
+                hiddenItems.addAll(hiddenDynamicItems)
                 items
             }
 
@@ -841,9 +944,12 @@ class LibraryPresenter(
         return items to hiddenItems
     }
 
-    private fun getCustomMangaItems(libraryManga: List<LibraryManga>): Pair<
+    private fun getCustomMangaItems(
+        libraryManga: List<LibraryManga>,
+    ): Triple<
         List<LibraryItem>,
         List<Category>,
+        List<LibraryItem>,
     > {
         val tagItems: MutableMap<String, LibraryHeaderItem> = mutableMapOf()
 
@@ -997,6 +1103,7 @@ class LibraryPresenter(
         if (preferences.collapsedDynamicAtBottom().get()) {
             headers = headers.filterNot { it.isHidden } + headers.filter { it.isHidden }
         }
+        val hiddenItems = mutableListOf<LibraryItem>()
         headers.forEach { category ->
             val catId = category.id ?: return@forEach
             val headerItem =
@@ -1014,6 +1121,7 @@ class LibraryPresenter(
                         it.manga.title + "-" + it.manga.author
                     }
                 sectionedLibraryItems[catId] = mangaToRemove
+                hiddenItems.addAll(mangaToRemove)
                 items.removeAll { it.header.catId == catId }
                 if (headerItem != null) {
                     items.add(
@@ -1028,7 +1136,7 @@ class LibraryPresenter(
         }
 
         headers.forEachIndexed { index, category -> category.order = index }
-        return items to headers
+        return Triple(items, headers, hiddenItems)
     }
 
     private fun mapTrackingOrder(status: String): String {
@@ -1060,12 +1168,14 @@ class LibraryPresenter(
 
     /** Requests the library to be filtered. */
     fun requestFilterUpdate() {
-        presenterScope.launch {
-            var mangaMap = allLibraryItems
-            mangaMap = applyFilters(mangaMap)
-            mangaMap = applySort(mangaMap)
-            sectionLibrary(mangaMap)
-        }
+        sortFilterJob?.cancel()
+        sortFilterJob =
+            presenterScope.launch {
+                var mangaMap = allLibraryItems
+                mangaMap = applyFilters(mangaMap)
+                mangaMap = applySort(mangaMap)
+                sectionLibrary(mangaMap)
+            }
     }
 
     private fun requestBadgeUpdate(badgeUpdate: (List<LibraryItem>) -> Unit) {
@@ -1096,11 +1206,13 @@ class LibraryPresenter(
 
     /** Requests the library to be sorted. */
     private fun requestSortUpdate() {
-        presenterScope.launch {
-            var mangaMap = libraryItems
-            mangaMap = applySort(mangaMap)
-            sectionLibrary(mangaMap)
-        }
+        sortFilterJob?.cancel()
+        sortFilterJob =
+            presenterScope.launch {
+                var mangaMap = libraryItems
+                mangaMap = applySort(mangaMap)
+                sectionLibrary(mangaMap)
+            }
     }
 
     fun getMangaUrls(mangas: List<Manga>): List<String> {
@@ -1147,6 +1259,261 @@ class LibraryPresenter(
             }
         }
     }
+
+    fun getBulkEditState(mangaIds: List<Long>): BulkEditState {
+        val mangas = getBulkEditMangas(mangaIds, excludeLocal = true)
+        if (mangas.isEmpty()) {
+            return BulkEditState(null, null, emptyList(), emptyList())
+        }
+
+        val commonStatus = mangas.map { it.status }.distinct().singleOrNull()
+        val commonSeriesType =
+            mangas
+                .map { it.seriesType(sourceManager = sourceManager) }
+                .distinct()
+                .singleOrNull()
+
+        val sharedTagNames =
+            mangas
+                .first()
+                .getGenres()
+                .orEmpty()
+                .filter { tag ->
+                    mangas.drop(1).all { manga ->
+                        manga.getGenres().orEmpty().any { it.equals(tag, ignoreCase = true) }
+                    }
+                }.distinctBy { it.lowercase(Locale.ROOT) }
+
+        val sharedTags =
+            sharedTagNames.map { tag ->
+                val isCustom =
+                    mangas.all { manga ->
+                        customTagsForManga(manga).any { it.equals(tag, ignoreCase = true) }
+                    }
+                BulkSharedTag(
+                    name = tag,
+                    isCustom = isCustom,
+                    removable = true,
+                )
+            }
+        val sourceSharedTags =
+            mangas
+                .first()
+                .getOriginalGenres()
+                .orEmpty()
+                .filter { tag ->
+                    mangas.drop(1).all { manga ->
+                        manga.getOriginalGenres().orEmpty().any { it.equals(tag, ignoreCase = true) }
+                    }
+                }.distinctBy { it.lowercase(Locale.ROOT) }
+                .map { tag -> BulkSharedTag(tag, isCustom = false, removable = true) }
+
+        return BulkEditState(commonStatus, commonSeriesType, sharedTags, sourceSharedTags)
+    }
+
+    fun bulkEditManga(
+        mangaIds: List<Long>,
+        status: Int?,
+        resetStatus: Boolean,
+        seriesType: Int?,
+        resetSeriesType: Boolean,
+        resetTags: Boolean,
+        tagsToAdd: List<String>,
+        tagsToRemove: List<String>,
+    ) {
+        val mangas = getBulkEditMangas(mangaIds)
+        if (mangas.isEmpty()) return
+
+        val cleanAdds =
+            tagsToAdd
+                .map { it.trim() }
+                .filter { it.isNotBlank() }
+                .distinctBy { it.lowercase(Locale.ROOT) }
+        val cleanRemovals =
+            tagsToRemove
+                .map { it.trim() }
+                .filter { it.isNotBlank() }
+                .distinctBy { it.lowercase(Locale.ROOT) }
+
+        presenterScope.launchIO {
+            val updates =
+                mangas.mapNotNull { manga ->
+                    val existing = customMangaManager.getCustomInfo(manga)
+                    var genres = manga.getGenres().orEmpty()
+                    var genreChanged = false
+                    var changed = false
+
+                    if (resetTags) {
+                        val sourceGenres = manga.getOriginalGenres().orEmpty()
+                        if (!sameTags(genres, sourceGenres) || existing?.genre != null) {
+                            genres = sourceGenres
+                            genreChanged = true
+                            changed = true
+                        }
+                    }
+
+                    if (cleanRemovals.isNotEmpty()) {
+                        val nextGenres =
+                            genres.filterNot { current ->
+                                cleanRemovals.any { remove ->
+                                    remove.equals(current, ignoreCase = true)
+                                }
+                            }
+                        if (!sameTags(genres, nextGenres)) {
+                            genres = nextGenres
+                            genreChanged = true
+                            changed = true
+                        }
+                    }
+
+                    cleanAdds.forEach { tag ->
+                        if (genres.none { it.equals(tag, ignoreCase = true) }) {
+                            genres = genres + tag
+                            genreChanged = true
+                            changed = true
+                        }
+                    }
+
+                    if (resetSeriesType || seriesType != null) {
+                        val oldType = manga.seriesType(sourceManager = sourceManager)
+                        val targetType =
+                            if (resetSeriesType) {
+                                manga.seriesType(useOriginalTags = true, sourceManager = sourceManager)
+                            } else {
+                                seriesType!!
+                            }
+                        val nextGenres =
+                            if (resetSeriesType) {
+                                restoreDefaultSeriesType(manga, genres)
+                            } else {
+                                setSeriesType(manga, targetType, genres)
+                            }
+                        if (!sameTags(genres, nextGenres)) {
+                            genres = nextGenres
+                            genreChanged = true
+                            changed = true
+                        }
+                        if (oldType != targetType) {
+                            manga.viewer_flags = -1
+                            db.updateViewerFlags(manga).executeAsBlocking()
+                        }
+                    }
+
+                    val statusOverride =
+                        when {
+                            resetStatus -> null
+                            status != null -> status.takeUnless { it == manga.originalStatus }
+                            else -> existing?.status
+                        }
+                    if ((resetStatus || status != null) && statusOverride != existing?.status) {
+                        changed = true
+                    }
+
+                    if (!changed) return@mapNotNull null
+
+                    CustomMangaManager.MangaJson(
+                        id = manga.id,
+                        title = existing?.title,
+                        author = existing?.author,
+                        artist = existing?.artist,
+                        description = existing?.description,
+                        genre = if (genreChanged) customGenreOverride(manga, genres) else existing?.genre,
+                        status = statusOverride,
+                    )
+                }
+
+            if (updates.isNotEmpty()) {
+                customMangaManager.saveMangaInfo(updates)
+                withUIContext { updateManga() }
+            }
+        }
+    }
+
+    fun getBulkEditMangas(
+        mangaIds: List<Long>,
+        excludeLocal: Boolean = false,
+    ): List<Manga> {
+        val ids = mangaIds.toSet()
+        return allLibraryItems
+            .asSequence()
+            .map { it.manga }
+            .filter { it.id?.let(ids::contains) == true && (!excludeLocal || !it.isLocal()) }
+            .distinctBy { it.id }
+            .toList()
+    }
+
+    private fun customTagsForManga(manga: Manga): List<String> {
+        val customGenres =
+            customMangaManager
+                .getCustomInfo(manga)
+                ?.genre
+                ?.toList()
+                .orEmpty()
+        val originalGenres = manga.getOriginalGenres().orEmpty()
+        return customGenres.filter { custom ->
+            originalGenres.none { it.equals(custom, ignoreCase = true) }
+        }
+    }
+
+    private fun customGenreOverride(
+        manga: Manga,
+        genres: List<String>,
+    ): Array<String>? {
+        val originalGenres = manga.getOriginalGenres().orEmpty()
+        return genres
+            .takeUnless { sameTags(it, originalGenres) }
+            ?.toTypedArray()
+    }
+
+    private fun setSeriesType(
+        manga: Manga,
+        seriesType: Int,
+        genres: List<String>,
+    ): List<String> {
+        if (manga.seriesType(sourceManager = sourceManager) == seriesType) return genres
+        val tags = genres.toMutableList()
+        tags.removeAll { manga.isSeriesTag(it) }
+        when (seriesType) {
+            Manga.TYPE_MANGA -> tags.add("Manga")
+            Manga.TYPE_MANHUA -> tags.add("Manhua")
+            Manga.TYPE_MANHWA -> tags.add("Manhwa")
+            Manga.TYPE_COMIC -> tags.add("Comic")
+            Manga.TYPE_WEBTOON -> tags.add("Webtoon")
+        }
+        return tags
+    }
+
+    private fun restoreDefaultSeriesType(
+        manga: Manga,
+        genres: List<String>,
+    ): List<String> {
+        val originalGenres = manga.getOriginalGenres().orEmpty()
+        val currentNonSeriesTags = genres.filterNot { manga.isSeriesTag(it) }
+        val originalNonSeriesTags = originalGenres.filterNot { manga.isSeriesTag(it) }
+
+        // If series type is the only tag-level override, restore the exact source list so
+        // the custom genre override can be removed completely.
+        if (sameTags(currentNonSeriesTags, originalNonSeriesTags)) {
+            return originalGenres
+        }
+
+        val tags = currentNonSeriesTags.toMutableList()
+        originalGenres
+            .filter { manga.isSeriesTag(it) }
+            .forEach { originalTag ->
+                if (tags.none { it.equals(originalTag, ignoreCase = true) }) {
+                    tags += originalTag
+                }
+            }
+        return tags
+    }
+
+    private fun sameTags(
+        first: List<String>,
+        second: List<String>,
+    ): Boolean =
+        first.size == second.size &&
+            first.zip(second).all { (a, b) -> a.equals(b, ignoreCase = true) }
 
     /** Called when Library Service updates a manga, update the item as well */
     fun updateManga() {
@@ -1349,16 +1716,9 @@ class LibraryPresenter(
     fun downloadUnread(mangaList: List<Manga>) {
         presenterScope.launch {
             withContext(Dispatchers.IO) {
-                mangaList.forEach { manga ->
-                    val chaptersDB = db.getChapters(manga).executeAsBlocking().sortedBy { it.chapter_number }
-                    val chapters = chaptersDB.filter { !it.read }.toMutableList()
-                    if (chapters.isEmpty() && chaptersDB.count() >= 2) {
-                        chapters.addAll(0, chaptersDB.takeLast(2))
-                    } else {
-                        val firstChapter = chapters.first()
-                        chapters.addAll(0, chaptersDB.filter { abs(it.chapter_number - firstChapter.chapter_number) <= 2 })
-                    }
-                    downloadManager.downloadChapters(manga, chapters.distinct())
+                mangaList.forEach { list ->
+                    val chapters = chapterFilter.filterChapters(db.getChapters(list).executeAsBlocking(), list).filter { !it.read }
+                    downloadManager.downloadChapters(list, chapters)
                 }
             }
             if (preferences.downloadBadge().get()) {

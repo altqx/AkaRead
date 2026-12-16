@@ -4,7 +4,9 @@ import eu.kanade.tachiyomi.data.database.models.Chapter
 import eu.kanade.tachiyomi.data.database.models.Manga
 import eu.kanade.tachiyomi.source.model.Page
 import eu.kanade.tachiyomi.source.online.HttpSource
-import rx.subjects.PublishSubject
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlin.math.roundToInt
 
 class Download(
@@ -24,11 +26,17 @@ class Download(
     var status: State = State.default
         set(status) {
             field = status
-            statusSubject?.onNext(this)
+            _statusFlow.value = status
             statusCallback?.invoke(this)
         }
 
-    @Transient private var statusSubject: PublishSubject<Download>? = null
+    @Transient private val _statusFlow = MutableStateFlow(State.default)
+
+    /**
+     * Emits on every [status] change. The downloader watches this to notice an active download
+     * erroring, which frees up its source for the next chapter without the queue itself changing.
+     */
+    @Transient val statusFlow: StateFlow<State> = _statusFlow.asStateFlow()
 
     @Transient private var statusCallback: ((Download) -> Unit)? = null
 
@@ -44,10 +52,6 @@ class Download(
             return pages.map(Page::progress).average().roundToInt()
         }
 
-    fun setStatusSubject(subject: PublishSubject<Download>?) {
-        statusSubject = subject
-    }
-
     fun setStatusCallback(f: ((Download) -> Unit)?) {
         statusCallback = f
     }
@@ -59,6 +63,9 @@ class Download(
         DOWNLOADING,
         DOWNLOADED,
         ERROR,
+
+        /** Downloaded status not yet known - the download cache hasn't finished its initial scan. */
+        PENDING,
         ;
 
         companion object {

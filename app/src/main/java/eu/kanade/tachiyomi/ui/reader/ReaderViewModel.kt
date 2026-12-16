@@ -19,11 +19,13 @@ import eu.kanade.tachiyomi.data.download.DownloadProvider
 import eu.kanade.tachiyomi.data.download.model.Download
 import eu.kanade.tachiyomi.data.notification.NotificationReceiver
 import eu.kanade.tachiyomi.data.notification.Notifications
+import eu.kanade.tachiyomi.data.preference.MARK_DUPLICATE_CHAPTER_READ_EXISTING
 import eu.kanade.tachiyomi.data.preference.PreferencesHelper
 import eu.kanade.tachiyomi.data.track.TrackService
 import eu.kanade.tachiyomi.source.LocalSource
 import eu.kanade.tachiyomi.source.Source
 import eu.kanade.tachiyomi.source.SourceManager
+import eu.kanade.tachiyomi.source.isIncognitoModeForSource
 import eu.kanade.tachiyomi.source.model.Page
 import eu.kanade.tachiyomi.source.online.HttpSource
 import eu.kanade.tachiyomi.ui.manga.chapter.ChapterItem
@@ -510,7 +512,7 @@ class ReaderViewModel(
         // Save last page read and mark as read if needed
         selectedChapter.chapter.last_page_read = page.index
         selectedChapter.chapter.pages_left = pages.size - page.index
-        val shouldTrack = !preferences.incognitoMode().get() || hasTrackers
+        val shouldTrack = !isIncognitoModeForSource(manga?.source, preferences) || hasTrackers
         if (shouldTrack &&
             // For double pages, check if the second to last page is doubled up
             (
@@ -521,6 +523,7 @@ class ReaderViewModel(
             selectedChapter.chapter.read = true
             updateTrackChapterAfterReading(selectedChapter)
             deleteChapterIfNeeded(selectedChapter)
+            markDuplicateChaptersAsRead(selectedChapter)
         }
 
         if (selectedChapter != currentChapters.currChapter) {
@@ -621,6 +624,38 @@ class ReaderViewModel(
     }
 
     /**
+     * Marks other unread chapters sharing the same chapter number as [readerChapter] as read,
+     * if the user has enabled that behavior in the library settings.
+     */
+    private fun markDuplicateChaptersAsRead(readerChapter: ReaderChapter) {
+        val manga = manga ?: return
+        if (isIncognitoModeForSource(manga.source, preferences)) return
+        val markDuplicateAsRead =
+            preferences.markDuplicateReadChapterAsRead().get().contains(MARK_DUPLICATE_CHAPTER_READ_EXISTING)
+        if (!markDuplicateAsRead || !readerChapter.chapter.isRecognizedNumber) return
+
+        val chapterNumber = readerChapter.chapter.chapter_number
+        val duplicateUnreadChapters =
+            db
+                .getChapters(manga)
+                .executeAsBlocking()
+                .filter { chapter ->
+                    !chapter.read && chapter.isRecognizedNumber && chapter.chapter_number == chapterNumber
+                }
+        if (duplicateUnreadChapters.isEmpty()) return
+
+        duplicateUnreadChapters.forEach { it.read = true }
+        db.updateChaptersProgress(duplicateUnreadChapters).executeAsBlocking()
+
+        if (preferences.removeAfterReadSlots().get() != -1) {
+            val downloadedDuplicates = duplicateUnreadChapters.filter { downloadManager.isChapterDownloaded(it, manga) }
+            if (downloadedDuplicates.isNotEmpty()) {
+                downloadManager.enqueueDeleteChapters(downloadedDuplicates, manga)
+            }
+        }
+    }
+
+    /**
      * Called when reader chapter is changed in reader or when activity is paused.
      */
     private fun saveReadingProgress(readerChapter: ReaderChapter) {
@@ -641,7 +676,7 @@ class ReaderViewModel(
         db.getChapter(readerChapter.chapter.id!!).executeAsBlocking()?.let { dbChapter ->
             readerChapter.chapter.bookmark = dbChapter.bookmark
         }
-        if (!preferences.incognitoMode().get() || hasTrackers) {
+        if (!isIncognitoModeForSource(manga?.source, preferences) || hasTrackers) {
             db.updateChapterProgress(readerChapter.chapter).executeAsBlocking()
         }
     }
@@ -650,7 +685,7 @@ class ReaderViewModel(
      * Saves this [readerChapter] last read history.
      */
     private fun saveChapterHistory(readerChapter: ReaderChapter) {
-        if (!preferences.incognitoMode().get()) {
+        if (!isIncognitoModeForSource(manga?.source)) {
             val readAt = Date().time
             val sessionReadDuration = chapterReadStartTime?.let { readAt - it } ?: 0
             val oldTimeRead = db.getHistoryByChapterUrl(readerChapter.chapter.url).executeAsBlocking()?.time_read ?: 0
@@ -690,7 +725,12 @@ class ReaderViewModel(
             } catch (_: Exception) {
                 null
             }
-        return chapterUrl.takeIf { !it.isNullOrBlank() } ?: source.getChapterUrl(manga, chapter)
+        return chapterUrl.takeIf { !it.isNullOrBlank() }
+            ?: try {
+                source.getChapterUrl(manga, chapter)
+            } catch (_: Exception) {
+                null
+            }
     }
 
     fun getSource() = manga?.source?.let { sourceManager.getOrStub(it) } as? HttpSource

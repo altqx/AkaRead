@@ -1,7 +1,5 @@
-import java.util.Locale
-
 object AndroidVersions {
-    const val compileSdk = 36
+    const val compileSdk = 37
     const val minSdk = 23
     const val targetSdk = 36
     const val versionCode = 111
@@ -9,7 +7,6 @@ object AndroidVersions {
     const val ndk = "23.1.7779620"
     const val kotlin = "2.3.10"
 }
-
 
 object Plugins {
     const val androidApplication = "com.android.application"
@@ -28,7 +25,7 @@ data class PluginClass(val name: String, val version: String) {
 }
 
 fun isNonStable(version: String): Boolean {
-    val stableKeyword = listOf("RELEASE", "FINAL", "GA").any { version.toUpperCase(Locale.ROOT).contains(it) }
+    val stableKeyword = listOf("RELEASE", "FINAL", "GA").any { version.uppercase().contains(it) }
     val regex = "^[0-9,.v-]+(-r)?$".toRegex()
     val isStable = stableKeyword || regex.matches(version)
     return isStable.not()

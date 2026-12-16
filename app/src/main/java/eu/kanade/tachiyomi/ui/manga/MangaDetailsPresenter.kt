@@ -37,6 +37,8 @@ import eu.kanade.tachiyomi.ui.base.presenter.BaseCoroutinePresenter
 import eu.kanade.tachiyomi.ui.manga.chapter.ChapterItem
 import eu.kanade.tachiyomi.ui.manga.track.TrackItem
 import eu.kanade.tachiyomi.ui.manga.track.TrackingBottomSheet
+import eu.kanade.tachiyomi.ui.reader.viewer.ChapterGap
+import eu.kanade.tachiyomi.ui.reader.viewer.chapterGaps
 import eu.kanade.tachiyomi.ui.security.SecureActivityDelegate
 import eu.kanade.tachiyomi.util.chapter.ChapterFilter
 import eu.kanade.tachiyomi.util.chapter.ChapterSort
@@ -103,6 +105,9 @@ class MangaDetailsPresenter(
     var chapters: List<ChapterItem> = emptyList()
         private set
 
+    internal var missingChapters: List<ChapterGap> = emptyList()
+        private set
+
     var allChapters: List<ChapterItem> = emptyList()
         private set
 
@@ -146,6 +151,14 @@ class MangaDetailsPresenter(
             setTrackItems()
         }
         refreshTracking(false)
+        if (!downloadManager.isCacheInitialized) {
+            presenterScope.launch {
+                downloadManager.awaitDownloadCacheReady()
+                // The initial download filter may have run before the cache knew about any files.
+                getChapters()
+                withContext(Dispatchers.Main) { view?.updateChapters(chapters) }
+            }
+        }
     }
 
     override fun onDestroy() {
@@ -176,6 +189,12 @@ class MangaDetailsPresenter(
         // Store the last emission
         allChapters = chapters
         this.chapters = applyChapterFilters(chapters)
+        missingChapters =
+            if (preferences.showChapterMissingWarnings().get()) {
+                chapterGaps(this.chapters, allChapters.size, sortDescending())
+            } else {
+                emptyList()
+            }
     }
 
     private fun getHistory() {
@@ -191,13 +210,18 @@ class MangaDetailsPresenter(
      */
     private fun setDownloadedChapters(chapters: List<ChapterItem>) {
         for (chapter in chapters) {
-            if (downloadManager.isChapterDownloaded(chapter, manga)) {
-                chapter.status = Download.State.DOWNLOADED
-            } else if (downloadManager.hasQueue()) {
-                chapter.status = downloadManager.queue
-                    .find { it.chapter.id == chapter.id }
-                    ?.status ?: Download.State.default
-            }
+            chapter.status =
+                if (downloadManager.isChapterDownloaded(chapter, manga)) {
+                    Download.State.DOWNLOADED
+                } else if (downloadManager.hasQueue()) {
+                    downloadManager.queue
+                        .find { it.chapter.id == chapter.id }
+                        ?.status ?: Download.State.default
+                } else if (!downloadManager.isCacheInitialized) {
+                    Download.State.PENDING
+                } else {
+                    Download.State.NOT_DOWNLOADED
+                }
         }
     }
 
@@ -288,7 +312,7 @@ class MangaDetailsPresenter(
     fun hasDownloads(): Boolean = allChapters.any { it.isDownloaded }
 
     fun getUnreadChaptersSorted() =
-        allChapters
+        chapters
             .filter { !it.read && it.status == Download.State.NOT_DOWNLOADED }
             .distinctBy { it.name }
             .sortedWith(chapterSort.sortComparator(true))
@@ -358,29 +382,24 @@ class MangaDetailsPresenter(
         if (view?.isNotOnline() == true && !manga.isLocal()) return
         presenterScope.launch {
             isLoading = true
-            var mangaError: java.lang.Exception? = null
-            var chapterError: java.lang.Exception? = null
-            val chapters =
-                async(Dispatchers.IO) {
-                    try {
-                        source.getChapterList(manga)
-                    } catch (e: Exception) {
-                        chapterError = e
-                        emptyList()
-                    }
-                }
+            var error: java.lang.Exception? = null
             val thumbnailUrl = manga.thumbnail_url
-            val nManga =
-                async(Dispatchers.IO) {
+            val update =
+                withContext(Dispatchers.IO) {
                     try {
-                        source.getMangaDetails(manga.copy())
-                    } catch (e: java.lang.Exception) {
-                        mangaError = e
+                        source.getMangaUpdate(
+                            manga.copy(),
+                            emptyList(),
+                            fetchDetails = true,
+                            fetchChapters = true,
+                        )
+                    } catch (e: Exception) {
+                        error = e
                         null
                     }
                 }
 
-            val networkManga = nManga.await()
+            val networkManga = update?.manga
             if (networkManga != null) {
                 manga.copyFrom(networkManga)
                 manga.initialized = true
@@ -408,7 +427,7 @@ class MangaDetailsPresenter(
                     }
                 }
             }
-            val finChapters = chapters.await()
+            val finChapters = update?.chapters.orEmpty()
             if (finChapters.isNotEmpty()) {
                 val newChapters = syncChaptersWithSource(db, finChapters, manga, source)
                 if (newChapters.first.isNotEmpty()) {
@@ -438,24 +457,17 @@ class MangaDetailsPresenter(
                 getChapters()
             }
             isLoading = false
-            if (chapterError == null) {
+            if (error == null) {
                 withContext(Dispatchers.Main) {
                     view?.updateChapters(this@MangaDetailsPresenter.chapters)
                 }
-            }
-            if (chapterError != null) {
+            } else {
                 withContext(Dispatchers.Main) {
                     view?.showError(
-                        trimException(chapterError!!),
+                        trimException(error),
                     )
                 }
                 return@launch
-            } else if (mangaError != null) {
-                withContext(Dispatchers.Main) {
-                    view?.showError(
-                        trimException(mangaError!!),
-                    )
-                }
             }
             getHistory()
         }
@@ -471,7 +483,13 @@ class MangaDetailsPresenter(
         presenterScope.launch(Dispatchers.IO) {
             val chapters =
                 try {
-                    source.getChapterList(manga)
+                    source
+                        .getMangaUpdate(
+                            manga,
+                            emptyList(),
+                            fetchDetails = false,
+                            fetchChapters = true,
+                        ).chapters
                 } catch (e: Exception) {
                     withContext(Dispatchers.Main) { view?.showError(trimException(e)) }
                     return@launch
@@ -1133,6 +1151,15 @@ class MangaDetailsPresenter(
     ) {
         val track = item.track!!
         track.started_reading_date = date
+        updateRemote(track, item.service)
+    }
+
+    fun setPrivate(
+        item: TrackItem,
+        private: Boolean,
+    ) {
+        val track = item.track!!
+        track.private = private
         updateRemote(track, item.service)
     }
 

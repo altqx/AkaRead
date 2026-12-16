@@ -1,81 +1,61 @@
->[!WARNING]
-Development of TachiyomiS97 will be significantly reduced going forward due to the slower pace of development of TachiyomiJ2K, which this project is based on. I am now focusing development on a new Mihon-based fork called Taihon.
+# <img src=".github/readme-images/app-icon.png" width="48" height="48" alt=""> AkaRead
 
->[!IMPORTANT]
-I recommend migrating to Taihon, as it is already faster than TachiyomiS97.
-https://github.com/Saud-97/taihon
+AkaRead is an Android manga reader for local files and online sources. Keep series from different sources in one library, download chapters for offline reading, and pick up where you left off from **Recents**.
 
-# ![app icon](./.github/readme-images/app-icon.png) TachiyomiS97
-TachiyomiS97 is a modified version of [TachiyomiJ2K](https://github.com/jays2kings/tachiyomiJ2K) purely made  to increase speed and enhance user experience. Based on the original [Tachiyomi](https://github.com/tachiyomiorg/tachiyomi).
+AkaRead is a fork of [TachiyomiS97](https://github.com/Saud-97/TachiyomiS97), built on [TachiyomiJ2K](https://github.com/Jays2Kings/tachiyomiJ2K) and the original [Tachiyomi](https://github.com/tachiyomiorg/tachiyomi).
 
-![screenshots of app](./.github/readme-images/screens.gif)
-| Download                                                                                                                                                 |          ⭐                       |
-|-------------------------------------------------------------------------------------------------------------------------------------------------------------------|----------------------------------------|
-| [![release](https://img.shields.io/github/v/release/saud-97/tachiyomis97.svg?maxAge=3600&label=download)](https://github.com/saud-97/TachiyomiS97/releases)  | Give the project a star if you liked it 
+## Getting started
 
-## Unique Features
+AkaRead runs on Android 6.0 and later, including devices with 16 KB memory pages. Check [AkaRead releases](https://github.com/altqx/AkaRead/releases) for published APKs.
 
-New features only in this fork include:
-* Up to 5x times faster Global Updates
-* Up to 3x times faster Chapter Downloads
-* Allow manga read progress to sync cross-devices via trackers [Experimental]
-* Ability to view total chapter count and latest chapter numbers in Global Search
-* Auto download next unread chapters **while reading** instead of after reading
-* Added force bypass feature for cloudflare failures [Experimental - depends on source protection]
-* Added more back up intervals and increased max number of backups
-* Directly access a manga by URL via Global Search (only if the source is installed)
-* Silenced mass download and mass update warnings
-* Other minor tweaks under the hood
+- **Local files** — Put each series in its own folder under `AkaRead/local/` in shared storage, then open **Browse → Local source**. AkaRead also scans `TachiyomiS97/local/` and `Tachiyomi/local/`.
+- **Online sources** — Add a trusted repository in **Settings → Browse → Extension stores**, then install an extension from **Browse → Extensions**. Search across installed sources or paste a supported series URL into **Global Search**.
+- **Offline reading** — Apply chapter filters before using **All chapters** or **All unread chapters**. In **Settings → Downloads**, choose how many sources and pages can download at once. By default, two chapters per source share the page limit.
 
-## Features
+## Moving from TachiyomiS97
 
-Features of Tachiyomi include:
-* Online reading from a variety of sources
-* Local reading of downloaded content
-* A configurable reader with multiple viewers, reading directions and other settings.
-* [MyAnimeList](https://myanimelist.net/), [AniList](https://anilist.co/), [Kitsu](https://kitsu.io/explore/anime), [Shikimori](https://shikimori.one), and [Manga Updates](https://www.mangaupdates.com/) support
-* Categories to organize your library
-* Automatic light and dark themes
-* Schedule updating your library for new chapters
-* Create backups locally to read offline or to your desired cloud service
+AkaRead currently shares S97’s Android application ID. Android cannot install both release builds side by side. A build signed with a different key cannot update an existing installation in place.
 
-Plus TachiyomiJ2K features such as:
-* New Manga details screens, themed by their manga covers
-* Combine 2 pages while reading into a single one for a better tablet experience
-* An expanded toolbar for easier one handed use (with the option to reduce the size back down)
-* Floating searchbar to easily start a search in your library or while browsing
-* Library redesigned as a single list view: See categories listed in a vertical view, that can be collasped or expanded with a tap
-* Staggered Library grid
-* Drag & Drop Sorting in Library
-* Dynamic Categories: Group your library automatically by the tags, tracking status, source, and more
-* New Recents page: Providing quick access to newly added manga, new chapters, and to continue where you left on in a series
-* Stats Page
-* New Themes
-* Dynamic Shortcuts: open the latest chapter of what you were last reading right from your homescreen
-* [New material snackbar](.github/readme-images/material%20snackbar.png): Removing manga now auto deletes chapters and has an undo button in case you change your mind
-* Batch Auto-Source Migration (taken from [TachiyomiEH](https://github.com/NerdNumber9/TachiyomiEH))
-* [Share sheets upgrade for Android 10](.github/readme-images/share%20menu.png)
-* View all chapters right in the reader
-* A lot more Material Design You additions
-* Android 12 features such as automatic extension and app updates
+1. In S97, open **More → Settings → Backup and restore** and create a backup. Save a copy outside the app and keep a separate copy of your downloaded chapters.
+2. Restore the backup in AkaRead. Reinstall missing extensions and sign back in to your trackers.
+3. Check the download and backup locations. The defaults are now `AkaRead/downloads/` and `AkaRead/backup/`. To reuse existing downloads, select your old downloads folder in **Settings → Downloads**.
 
+## Find and organize series
 
-## License
+- **Browse** keeps recent searches. Tap the save icon beside a search to name it and keep its filters. Global Search can show pinned sources only or hide sources with no results.
+- **Library** supports field searches and comparisons. Try `unread>0`, `tag:"Slice of Life" -tag:Drama`, or `(score>=8 || score=0) unread>0`. Scores use a ten-point scale. `score=0` finds unrated titles.
+- **Bulk edit** lets you change status, series type, and tags for several online titles. Long-press a series, select the others, then choose Edit.
+- Enable **Show "Duplicate" badge** in **Settings → Browse** to flag titles already in your library from another source. In **Settings → Library**, choose whether to mark duplicate chapters as read when you finish a chapter or fetch another release.
 
-    Copyright 2015 Javier Tomás
+## Reading
 
-    Licensed under the Apache License, Version 2.0 (the "License");
-    you may not use this file except in compliance with the License.
-    You may obtain a copy of the License at
+- Use a paged or scrolling reader, change reading direction, or pair pages on a tablet. The tablet sidebar can collapse to leave more room for pages.
+- **Settings → Reader** includes vertical progress controls and an optional e-ink flash. Choose the flash color, duration, and page interval. With a controller, use the shoulder buttons to navigate, Start to toggle the menu, and Select to open chapters.
+- **Settings → Appearance → Show missing chapters** adds a count and dividers to the complete chapter list. Filtering out releases suppresses gap warnings.
+- Enable download ahead to queue more unread chapters while reading. The current and next chapters must already be downloaded.
 
-    http://www.apache.org/licenses/LICENSE-2.0
+## Tracking, privacy, and backups
 
-    Unless required by applicable law or agreed to in writing, software
-    distributed under the License is distributed on an "AS IS" BASIS,
-    WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-    See the License for the specific language governing permissions and
-    limitations under the License.
+- Track with MyAnimeList, AniList, Kitsu, MangaUpdates, Shikimori, Bangumi, MangaBaka, or Hikka. Two-way progress sync is experimental.
+- Turn on incognito mode in an extension’s details to pause reading history and recent searches for that extension. Linked trackers can still update progress. Use **Track privately** on AniList, Kitsu, Bangumi, or MangaBaka to control visibility on the service.
+- Automatic backups include repository settings and exclude tracker credentials. When making a manual backup, leave **Include sensitive settings** unchecked unless you intend to transfer credentials. Keep backups private and copy downloaded files separately.
 
-## Disclaimer
+See [the J2K port notes](docs/j2k-improvements.md) for compatibility details and verification.
 
-    The developer of this application does not have any affiliation with the content providers available.
+## Build from source
+
+Use Git, JDK 17, Android SDK Platform 37 (`platforms;android-37.0`), and Build Tools 36.0.0. Set `ANDROID_HOME` to your SDK directory or set `sdk.dir` in `local.properties`.
+
+```sh
+git clone https://github.com/altqx/AkaRead.git
+cd AkaRead
+./gradlew :app:testDevDebugUnitTest :app:assembleDevDebug -x formatKotlin
+```
+
+The development build uses English resources and disables the in-app updater. Find its APKs under `app/build/outputs/apk/dev/debug/`. To build with all translations and the updater, run `./gradlew :app:assembleStandardDebug -x formatKotlin` separately. The `-x formatKotlin` flag keeps the build from reformatting your checkout.
+
+## License and credits
+
+Copyright 2015 Javier Tomás. Licensed under the [Apache License 2.0](LICENSE).
+
+Thanks to the Tachiyomi, TachiyomiJ2K, and TachiyomiS97 contributors. AkaRead is independent of the content providers available through extensions.

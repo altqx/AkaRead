@@ -19,6 +19,7 @@ import eu.kanade.tachiyomi.data.updater.AppDownloadInstallJob
 import eu.kanade.tachiyomi.data.updater.AppUpdateChecker
 import eu.kanade.tachiyomi.data.updater.AppUpdateNotifier
 import eu.kanade.tachiyomi.data.updater.AppUpdateResult
+import eu.kanade.tachiyomi.data.updater.GITHUB_URL
 import eu.kanade.tachiyomi.data.updater.RELEASE_URL
 import eu.kanade.tachiyomi.ui.base.controller.DialogController
 import eu.kanade.tachiyomi.ui.setting.SettingsController
@@ -65,7 +66,7 @@ class AboutController : SettingsController() {
                         Intent(
                             Intent.ACTION_VIEW,
                             if (BuildConfig.DEBUG) {
-                                "https://github.com/saud-97/TachiyomiS97/commits"
+                                "$GITHUB_URL/commits"
                             } else {
                                 RELEASE_URL
                             }.toUri(),

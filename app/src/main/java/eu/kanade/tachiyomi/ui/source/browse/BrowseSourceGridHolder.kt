@@ -53,7 +53,11 @@ class BrowseSourceGridHolder(
         // Update the title of the manga.
         binding.title.text = manga.title
         binding.compactTitle.text = binding.title.text
-        binding.unreadDownloadBadge.root.setInLibrary(manga.favorite)
+        if (isDuplicateInLibrary) {
+            binding.unreadDownloadBadge.root.setDuplicateInLibrary(true)
+        } else {
+            binding.unreadDownloadBadge.root.setInLibrary(manga.favorite)
+        }
 
         // Update the cover.
         setImage(manga)
@@ -74,7 +78,7 @@ class BrowseSourceGridHolder(
                     .build()
             Coil.imageLoader(view.context).enqueue(request)
 
-            binding.coverThumbnail.alpha = if (manga.favorite) 0.34f else 1.0f
+            binding.coverThumbnail.alpha = if (manga.favorite || isDuplicateInLibrary) 0.34f else 1.0f
             binding.card.strokeColorStateList?.defaultColor?.let { color ->
                 binding.card.strokeColor = ColorUtils.setAlphaComponent(color, if (manga.favorite) 87 else 255)
             }
