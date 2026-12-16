@@ -14,7 +14,7 @@ AkaRead runs on Android 8.0 and later, including devices with 16 KB memory pages
 
 ## Moving from TachiyomiS97
 
-AkaRead currently shares S97’s Android application ID. Android cannot install both release builds side by side. A build signed with a different key cannot update an existing installation in place.
+AkaRead uses its own Android application ID (`app.akaread`), so it installs side by side with S97 instead of updating it in place. The two apps do not share data; migrate with a backup as below.
 
 1. In S97, open **More → Settings → Backup and restore** and create a backup. Save a copy outside the app and keep a separate copy of your downloaded chapters.
 2. Restore the backup in AkaRead. Reinstall missing extensions and sign back in to your trackers.
@@ -29,7 +29,7 @@ AkaRead currently shares S97’s Android application ID. Android cannot install 
 
 ## Reading
 
-- Use a paged or scrolling reader, change reading direction, or pair pages on a tablet. The tablet sidebar can collapse to leave more room for pages.
+- Use a paged or scrolling reader, change reading direction, or pair pages on a tablet. The tablet sidebar can collapse to leave more room for pages. Turn on **Show full controls on first tap** in **Settings → Reader** to show the top bar and bottom controls together with one tap.
 - **Settings → Reader** includes vertical progress controls and an optional e-ink flash. Choose the flash color, duration, and page interval. With a controller, use the shoulder buttons to navigate, Start to toggle the menu, and Select to open chapters.
 - **Settings → Appearance → Show missing chapters** adds a count and dividers to the complete chapter list. Filtering out releases suppresses gap warnings.
 - Enable download ahead to queue more unread chapters while reading. The current and next chapters must already be downloaded.

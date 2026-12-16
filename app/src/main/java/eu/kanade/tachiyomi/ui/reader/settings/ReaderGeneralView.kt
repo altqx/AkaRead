@@ -67,6 +67,7 @@ class ReaderGeneralView
             binding.fullscreen.bindToPreference(preferences.fullscreen())
             binding.keepscreen.bindToPreference(preferences.keepScreenOn())
             binding.alwaysShowChapterTransition.bindToPreference(preferences.alwaysShowChapterTransition())
+            binding.showFullMenuOnTap.bindToPreference(preferences.readerShowFullMenuOnTap())
 
             initFlashPreferences()
             initVerticalSeekbarPreferences()

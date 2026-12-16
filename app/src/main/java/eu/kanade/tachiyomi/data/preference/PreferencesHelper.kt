@@ -197,6 +197,8 @@ class PreferencesHelper(
 
     fun readWithLongTap() = flowPrefs.getBoolean(Keys.readWithLongTap, true)
 
+    fun readerShowFullMenuOnTap() = flowPrefs.getBoolean(Keys.readerShowFullMenuOnTap, false)
+
     fun readWithVolumeKeys() = flowPrefs.getBoolean(Keys.readWithVolumeKeys, false)
 
     fun readWithVolumeKeysInverted() = flowPrefs.getBoolean(Keys.readWithVolumeKeysInverted, false)

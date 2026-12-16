@@ -2110,6 +2110,10 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
      * viewer because each one implements its own touch and key events.
      */
     fun toggleMenu() {
+        if (!menuVisible && preferences.readerShowFullMenuOnTap().get()) {
+            setMenuVisibility(true)
+            return
+        }
         if (!binding.chaptersSheet.chaptersBottomSheet.sheetBehavior
                 .isCollapsed()
         ) {

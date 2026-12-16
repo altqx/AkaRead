@@ -453,6 +453,8 @@
     <string name="animate_page_transitions">Animate page transitions</string>
     <string name="enable_zoom_out">Enable zoom out</string>
     <string name="double_tap_anim_speed">Double tap animation speed</string>
+    <string name="show_full_menu_on_tap">Show full controls on first tap</string>
+    <string name="show_full_menu_on_tap_summary">One tap shows both the top bar and the bottom controls. When off, the first tap only shows the bottom controls and a second tap shows the top bar.</string>
     <string name="show_page_number">Show page number</string>
     <string name="page_preload_amount">Page preload amount</string>
     <string name="amount_of_pages_to_preload">The amount of pages to preload when reading. Higher values will result in a smoother reading experience, at the cost of higher cache and network usage.</string>

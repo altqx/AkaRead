@@ -61,6 +61,8 @@ object PreferenceKeys {
 
     const val readWithLongTap = "reader_long_tap"
 
+    const val readerShowFullMenuOnTap = "reader_show_full_menu_on_tap"
+
     const val readWithVolumeKeys = "reader_volume_keys"
 
     const val readWithVolumeKeysInverted = "reader_volume_keys_inverted"

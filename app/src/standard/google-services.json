@@ -9,7 +9,7 @@
       "client_info": {
         "mobilesdk_app_id": "1:596648504638:android:c97ee137fc08eb7788106f",
         "android_client_info": {
-          "package_name": "eu.kanade.tachiyomi.s97"
+          "package_name": "app.akaread"
         }
       },
       "oauth_client": [
@@ -38,7 +38,7 @@
       "client_info": {
         "mobilesdk_app_id": "1:596648504638:android:294c69c79bcedb5588106f",
         "android_client_info": {
-          "package_name": "eu.kanade.tachiyomi.s97.debug"
+          "package_name": "app.akaread.debug"
         }
       },
       "oauth_client": [

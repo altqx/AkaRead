@@ -63,6 +63,12 @@ class SettingsReaderController : SettingsController() {
                     titleRes = R.string.animate_page_transitions
                     defaultValue = true
                 }
+                switchPreference {
+                    key = Keys.readerShowFullMenuOnTap
+                    titleRes = R.string.show_full_menu_on_tap
+                    summaryRes = R.string.show_full_menu_on_tap_summary
+                    defaultValue = false
+                }
                 multiSelectListPreferenceMat(activity) {
                     key = Keys.readerBottomButtons
                     titleRes = R.string.display_buttons_bottom_reader

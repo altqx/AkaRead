@@ -87,6 +87,14 @@
             android:textColor="?attr/colorOnBackground" />
 
         <com.google.android.material.materialswitch.MaterialSwitch
+            android:id="@+id/show_full_menu_on_tap"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="@dimen/reader_settings_spacing"
+            android:text="@string/show_full_menu_on_tap"
+            android:textColor="?attr/colorOnBackground" />
+
+        <com.google.android.material.materialswitch.MaterialSwitch
             android:id="@+id/always_show_chapter_transition"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
