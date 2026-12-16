@@ -2,11 +2,11 @@
 
 AkaRead is an Android manga reader for local files and online sources. Keep series from different sources in one library, download chapters for offline reading, and pick up where you left off from **Recents**.
 
-AkaRead is a fork of [TachiyomiS97](https://github.com/Saud-97/TachiyomiS97), built on [TachiyomiJ2K](https://github.com/Jays2Kings/tachiyomiJ2K) and the original [Tachiyomi](https://github.com/tachiyomiorg/tachiyomi).
+AkaRead is a fork of [TachiyomiS97](https://github.com/Saud-97/TachiyomiS97), built on [TachiyomiJ2K](https://github.com/Jays2Kings/tachiyomiJ2K) and the original [Tachiyomi](https://github.com/tachiyomiorg/tachiyomi). It merges J2K upstream directly, so new J2K features arrive alongside S97's additions.
 
 ## Getting started
 
-AkaRead runs on Android 6.0 and later, including devices with 16 KB memory pages. Check [AkaRead releases](https://github.com/altqx/AkaRead/releases) for published APKs.
+AkaRead runs on Android 8.0 and later, including devices with 16 KB memory pages. The interface uses Material 3 Expressive. Check [AkaRead releases](https://github.com/altqx/AkaRead/releases) for published APKs.
 
 - **Local files** — Put each series in its own folder under `AkaRead/local/` in shared storage, then open **Browse → Local source**. AkaRead also scans `TachiyomiS97/local/` and `Tachiyomi/local/`.
 - **Online sources** — Add a trusted repository in **Settings → Browse → Extension stores**, then install an extension from **Browse → Extensions**. Search across installed sources or paste a supported series URL into **Global Search**.
@@ -40,11 +40,11 @@ AkaRead currently shares S97’s Android application ID. Android cannot install 
 - Turn on incognito mode in an extension’s details to pause reading history and recent searches for that extension. Linked trackers can still update progress. Use **Track privately** on AniList, Kitsu, Bangumi, or MangaBaka to control visibility on the service.
 - Automatic backups include repository settings and exclude tracker credentials. When making a manual backup, leave **Include sensitive settings** unchecked unless you intend to transfer credentials. Keep backups private and copy downloaded files separately.
 
-See [the J2K port notes](docs/j2k-improvements.md) for compatibility details and verification.
+See [the J2K tracking notes](docs/j2k-improvements.md) for how AkaRead follows J2K, what it keeps from S97, and verification.
 
 ## Build from source
 
-Use Git, JDK 17, Android SDK Platform 37 (`platforms;android-37.0`), and Build Tools 36.0.0. Set `ANDROID_HOME` to your SDK directory or set `sdk.dir` in `local.properties`.
+Use Git, JDK 17 or later, Android SDK Platform 37.2 (`platforms;android-37.2`), and Build Tools 37.0.0. Set `ANDROID_HOME` to your SDK directory or set `sdk.dir` in `local.properties`.
 
 ```sh
 git clone https://github.com/altqx/AkaRead.git
@@ -52,7 +52,7 @@ cd AkaRead
 ./gradlew :app:testDevDebugUnitTest :app:assembleDevDebug -x formatKotlin
 ```
 
-The development build uses English resources and disables the in-app updater. Find its APKs under `app/build/outputs/apk/dev/debug/`. To build with all translations and the updater, run `./gradlew :app:assembleStandardDebug -x formatKotlin` separately. The `-x formatKotlin` flag keeps the build from reformatting your checkout.
+The development build uses English resources and disables the in-app updater. Find its APKs under `app/build/outputs/apk/dev/debug/`. To build with all translations and the updater, run `./gradlew :app:assembleStandardDebug -x formatKotlin` as a separate command. Building the Standard and Dev variants in one invocation fails because the Dev variant has no `google-services.json`. The `-x formatKotlin` flag keeps the build from reformatting your checkout.
 
 ## License and credits
 

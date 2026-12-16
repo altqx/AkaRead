@@ -1,28 +1,54 @@
-# J2K improvements in AkaRead
+# Tracking J2K in AkaRead
 
-AkaRead started from TachiyomiS97. On 17 December 2026, we compared AkaRead `5e9d66ad0` with [J2K master](https://github.com/Jays2Kings/tachiyomiJ2K/commit/b83defe42) at `b83defe42`. J2K had 297 commits since the [shared base](https://github.com/Jays2Kings/tachiyomiJ2K/commit/ea19373c3). This fork selectively ports the following ten changes while retaining S97’s URL lookup, chapter counts, two-way tracking, and Android 6 support.
+AkaRead started from TachiyomiS97. On 17 December 2026 it merged [J2K master](https://github.com/Jays2Kings/tachiyomiJ2K/commit/b83defe42) (`b83defe42`, 297 commits past the [shared base](https://github.com/Jays2Kings/tachiyomiJ2K/commit/ea19373c3)) with a normal `git merge`. Earlier hand-ported J2K features were replaced by J2K's upstream code wherever the two overlapped.
 
-## Compatibility and storage
+## Updating from J2K
 
-1. **16 KB memory pages.** Updated the [image decoder and SQLite](https://github.com/Jays2Kings/tachiyomiJ2K/commit/ba05c74cb) and switched to a [compatible QuickJS build](https://github.com/Jays2Kings/tachiyomiJ2K/commit/45abeb7ee). The app compiles against SDK 37 and targets SDK 36. The minimum stays at API 23. Core library desugaring and positional regex groups keep the new search features usable on older Android versions.
-2. **Extension compatibility.** Supports [extension APIs through 1.6](https://github.com/Jays2Kings/tachiyomiJ2K/commit/d325db45c), series and chapter metadata, and [combined updates](https://github.com/Jays2Kings/tachiyomiJ2K/commit/aab42e876). Repositories can serve legacy JSON, a `repo.json` pointer, or a [Protobuf store](https://github.com/Jays2Kings/tachiyomiJ2K/commit/df5f996f8) with optional gzip compression. Older directory URLs are resolved automatically. Background checks and the installer [choose the newest compatible package](https://github.com/Jays2Kings/tachiyomiJ2K/commit/532486824) using the version code, then the API version.
-3. **Backup and restore.** Restores [scanlator exclusions](https://github.com/Jays2Kings/tachiyomiJ2K/commit/c94eb4170), extension metadata, and private tracking flags. You can select [repository settings](https://github.com/Jays2Kings/tachiyomiJ2K/commit/72f111806) separately from app and source preferences. Known settings from other forks are converted where possible. [Incompatible values](https://github.com/Jays2Kings/tachiyomiJ2K/commit/64593f513) fall back to their defaults. Automatic backups exclude private preferences, including tracker tokens.
-4. **Large libraries.** The version 17 to 20 migration adds metadata columns, private tracking, and [database indexes](https://github.com/Jays2Kings/tachiyomiJ2K/commit/c7db4bccf). Recents [loads chapters in batches](https://github.com/Jays2Kings/tachiyomiJ2K/commit/7dc9a8369). Library refreshes [cancel superseded work](https://github.com/Jays2Kings/tachiyomiJ2K/commit/43ce9039d) and [precompute sort values](https://github.com/Jays2Kings/tachiyomiJ2K/commit/a0f4ba820). The [download cache](https://github.com/Jays2Kings/tachiyomiJ2K/commit/db5f7f02a) scans in the background and reuses a recent snapshot for the same directory.
+```sh
+git fetch j2k
+git merge j2k/master
+```
 
-## Finding and reading manga
+Keep `kotlinter` on the same version as J2K. A newer ktlint reformats most J2K files and turns every future merge into a conflict. `network/OkHttpExtensions.kt` is excluded from formatting because that ktlint version can't parse Kotlin 2.5 context parameters yet.
 
-5. **Downloads.** Bulk download actions [respect chapter filters](https://github.com/Jays2Kings/tachiyomiJ2K/commit/c39720241). The [coroutine downloader](https://github.com/Jays2Kings/tachiyomiJ2K/commit/61fd2525f) supports [1–10 active sources and 1–15 pages per source](https://github.com/Jays2Kings/tachiyomiJ2K/commit/da4cee86a). S97’s default of two chapters per source is configurable. Both share the page limit. A failed chapter stays available for retry and frees its slot.
-6. **Reusable searches.** [Recent and named searches](https://github.com/Jays2Kings/tachiyomiJ2K/commit/a7e41f471) remember filter selections. Global Search matches compatible filters across sources and can [limit results to pinned sources or sources with matches](https://github.com/Jays2Kings/tachiyomiJ2K/commit/220ec81ec). Looking up chapter counts can trigger additional source requests.
-7. **Library management.** Combine [field filters](https://github.com/Jays2Kings/tachiyomiJ2K/commit/deeeee3b6) with comparisons and [tracker scores](https://github.com/Jays2Kings/tachiyomiJ2K/commit/b8252ffc2). For example, `author:"Nia" unread>0` selects unfinished series by author. Select multiple online series to [edit status, type, and tags](https://github.com/Jays2Kings/tachiyomiJ2K/commit/7eea215da) together.
-8. **Missing and duplicate chapters.** [Gap dividers and counts](https://github.com/Jays2Kings/tachiyomiJ2K/commit/e50cbb035) account for merged releases and disappear when filters hide chapters. Optional [duplicate badges](https://github.com/Jays2Kings/tachiyomiJ2K/commit/2e3a01c87) flag matches across sources. Title and URL differences can prevent a match. [Marking duplicate releases as read](https://github.com/Jays2Kings/tachiyomiJ2K/commit/bddd66c3d) is opt-in.
-9. **Privacy and tracking.** [Per-extension incognito mode](https://github.com/Jays2Kings/tachiyomiJ2K/commit/9f7ca1f7a) pauses local history. Linked trackers can still receive updates. [Private tracking](https://github.com/Jays2Kings/tachiyomiJ2K/commit/e64485043) is available for AniList, Kitsu, Bangumi, and MangaBaka. [MangaBaka and Hikka](https://github.com/Jays2Kings/tachiyomiJ2K/commit/8dde82467) join the existing services.
-10. **Reader controls.** Set the [e-ink flash interval, color, and duration](https://github.com/Jays2Kings/tachiyomiJ2K/commit/4109dc235), adjust the [vertical progress bar](https://github.com/Jays2Kings/tachiyomiJ2K/commit/c429be491), use a [gamepad](https://github.com/Jays2Kings/tachiyomiJ2K/commit/e874ad9e1), or collapse the [tablet sidebar](https://github.com/Jays2Kings/tachiyomiJ2K/commit/0aa5d6a91).
+## What AkaRead keeps on top of J2K
+
+- **Branding:** AkaRead name, the Bookmark launcher icon and splash, the notification icon, and an updater that reads `altqx/AkaRead` releases (`AkaRead-<abi>-v<version>.apk`).
+- **S97 downloads:** split tall images (on by default), two chapters at a time per source sharing the page limit, download-ahead while reading, a forced Cloudflare bypass retry, and error details in notifications.
+- **S97 library and search:** global search can show chapter counts (`fetchMangaChapters`), library search normalizes accents, and mass-update warnings stay disabled.
+- **S97 navigation:** long-press **Recents** to resume the last chapter, long-press **Browse** to open Global Search, and the Recents badge shows the download count.
+- **Tracking:** experimental two-way progress sync.
+- **Webview:** a menu action that clears cookies for the current site.
+- **Database:** the version 19 step skips `track.private` when an older migration already created it.
+
+## Platform and toolchain
+
+| Item | Version |
+| ---- | ------- |
+| minSdk / targetSdk / compileSdk | 26 / 37 / 37.2 |
+| Gradle / AGP / Kotlin | 9.9.4 / 9.5.3 / 2.5.0 |
+| Compose | BOM 2026.12.00 (UI 1.13.1, Material3 1.5.0) |
+
+- **Views:** the XML themes use J2K's `Material3Expressive` bases.
+- **Compose:** content uses `MaterialExpressiveTheme`, which applies the expressive motion scheme, with colors taken from the active app theme.
+
+Some libraries are deliberately held back:
+
+| Library | Held at | Reason |
+| ------- | ------- | ------ |
+| MPAndroidChart | 3.1.0 | 4.x is an incompatible Kotlin rewrite. |
+| Coil | 2.7.0 | Coil 3 moved to new packages. |
+| Conductor | 4.0.0-preview5 | Already newer than the stable 3.2.0. |
+| Git-pinned libraries (FlexibleAdapter, QuickJS, image-decoder, unifile, storio) | J2K's revisions | Kept on the same revisions as J2K. |
 
 ## Verification
 
-- JVM tests cover the search parser, saved filters, gap detection, backup serialization, source updates, repository formats, and queue selection. Run `./gradlew :app:testDevDebugUnitTest -x formatKotlin`.
-- Android 6 and Android 15 emulators exercised library search. The Android 15 emulator used 16 KB memory pages. A seeded version 17 database reached version 20 with its bookmark, reading progress, history, and score intact.
-- On Android 15, an offline API 1.6 test extension served five chapters from two groups. Filtering down to three chapters and failing one page produced two valid five-page CBZ archives. The failed chapter remained in the queue. Concurrent image requests peaked at the configured limit of five.
-- Additional checks covered bulk tag editing, recent and saved searches, missing chapters, local reading, simulated controller input, and tablet navigation.
+- **Unit tests:** `./gradlew :app:testDevDebugUnitTest` runs all 17 tests, and they pass.
+- **16 KB pages:** the Standard debug ARM64 APK passes zip alignment, and all seven 64-bit native libraries have ≥ 16 KB ELF alignment.
+- **Upgrade on an Android 15 emulator with 16 KB pages:** the new debug build was installed over the earlier AkaRead 1.7.5 debug build, keeping its database.
+  - Library, Recents history, bookmarks, the missing-chapter divider and reading position survived.
+  - The reader resumed at page 3 of 4.
+  - The Compose library filter sheet rendered with expressive connected toggle buttons.
+- **Release build:** the R8-minified Standard release build was smoke-tested on the same emulator.
 
-The offline extension test checks behavior under controlled conditions. Throughput on live services, tracker sign-in, and physical e-ink and gamepad behavior still need independent verification.
+Not yet checked: live extension sources, tracker sign-in, physical devices, and tablet layouts after the merge.
