@@ -22,6 +22,7 @@ import android.os.Bundle
 import android.text.TextUtils
 import android.text.style.DynamicDrawableSpan
 import android.text.style.ImageSpan
+import android.view.GestureDetector
 import android.view.Gravity
 import android.view.HapticFeedbackConstants
 import android.view.InputDevice
@@ -42,6 +43,7 @@ import androidx.activity.OnBackPressedCallback
 import androidx.activity.viewModels
 import androidx.coordinatorlayout.widget.CoordinatorLayout
 import androidx.core.content.ContextCompat
+import androidx.core.content.withStyledAttributes
 import androidx.core.graphics.ColorUtils
 import androidx.core.graphics.createBitmap
 import androidx.core.graphics.drawable.toDrawable
@@ -49,13 +51,14 @@ import androidx.core.net.toUri
 import androidx.core.text.buildSpannedString
 import androidx.core.text.inSpans
 import androidx.core.transition.addListener
-import androidx.core.view.GestureDetectorCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsCompat.Type.displayCutout
+import androidx.core.view.WindowInsetsCompat.Type.navigationBars
 import androidx.core.view.WindowInsetsCompat.Type.statusBars
 import androidx.core.view.WindowInsetsCompat.Type.systemBars
+import androidx.core.view.WindowInsetsCompat.Type.tappableElement
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.core.view.children
 import androidx.core.view.isInvisible
@@ -122,7 +125,6 @@ import eu.kanade.tachiyomi.util.system.getResourceColor
 import eu.kanade.tachiyomi.util.system.hasSideNavBar
 import eu.kanade.tachiyomi.util.system.ignoredSystemInsets
 import eu.kanade.tachiyomi.util.system.isBottomTappable
-import eu.kanade.tachiyomi.util.system.isInNightMode
 import eu.kanade.tachiyomi.util.system.isLTR
 import eu.kanade.tachiyomi.util.system.isTablet
 import eu.kanade.tachiyomi.util.system.launchIO
@@ -134,8 +136,8 @@ import eu.kanade.tachiyomi.util.system.rootWindowInsetsCompat
 import eu.kanade.tachiyomi.util.system.spToPx
 import eu.kanade.tachiyomi.util.system.toast
 import eu.kanade.tachiyomi.util.system.withUIContext
+import eu.kanade.tachiyomi.util.view.backgroundColor
 import eu.kanade.tachiyomi.util.view.collapse
-import eu.kanade.tachiyomi.util.view.compatToolTipText
 import eu.kanade.tachiyomi.util.view.doOnApplyWindowInsetsCompat
 import eu.kanade.tachiyomi.util.view.expand
 import eu.kanade.tachiyomi.util.view.hide
@@ -167,6 +169,7 @@ import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.roundToInt
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 
 /**
@@ -214,6 +217,8 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
 
     var sheetManageNavColor = false
 
+    private var themeLightStatusBars = false
+
     private val wic by lazy { WindowInsetsControllerCompat(window, binding.root) }
     private var lastVis = false
 
@@ -232,9 +237,6 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
         private set
 
     private var pendingVerticalSeekbarHeightUpdate = false
-
-    val isSplitScreen: Boolean
-        get() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && isInMultiWindowMode
 
     private var didTransitionFromChapter = false
     private var visibleChapterRange = longArrayOf()
@@ -301,7 +303,7 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
         SubsamplingScaleImageView.setPreferredBitmapConfig(Bitmap.Config.ARGB_8888)
 
         // Setup shared element transitions
-        if (intent.extras?.getString(TRANSITION_NAME) != null) {
+        if (savedInstanceState == null && intent.extras?.getString(TRANSITION_NAME) != null) {
             window.requestFeature(Window.FEATURE_ACTIVITY_TRANSITIONS)
             findViewById<View>(android.R.id.content)?.let { contentView ->
                 MainActivity.chapterIdToExitTo = 0L
@@ -319,14 +321,13 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
         super.onCreate(savedInstanceState)
         binding = ReaderActivityBinding.inflate(layoutInflater)
         setContentView(binding.root)
-        val a = obtainStyledAttributes(intArrayOf(android.R.attr.windowLightStatusBar))
-        val lightStatusBar = a.getBoolean(0, false)
-        a.recycle()
+        withStyledAttributes(null, intArrayOf(android.R.attr.windowLightStatusBar)) {
+            themeLightStatusBars = getBoolean(0, false)
+        }
         setCutoutMode()
 
-        wic.isAppearanceLightStatusBars = lightStatusBar
-        wic.isAppearanceLightNavigationBars = lightStatusBar
-
+        wic.isAppearanceLightStatusBars = themeLightStatusBars
+        wic.isAppearanceLightNavigationBars = themeLightStatusBars
         binding.appBar.setBackgroundColor(contextCompatColor(R.color.surface_alpha))
         ViewCompat.setBackgroundTintList(
             binding.readerNav.root,
@@ -730,9 +731,9 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
                 leftPageText.text = rightPageText.text
                 rightPageText.text = pageText
 
-                val tooltip = leftChapter.compatToolTipText
-                leftChapter.compatToolTipText = rightChapter.compatToolTipText
-                rightChapter.compatToolTipText = tooltip
+                val tooltip = leftChapter.tooltipText
+                leftChapter.tooltipText = rightChapter.tooltipText
+                rightChapter.tooltipText = tooltip
             }
         }
     }
@@ -755,7 +756,7 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
                     binding.chaptersSheet.root.sheetBehavior
                         ?.peekHeight ?: 0
                 ) - 12.dpToPx
-            val newHeight = (availableHeight * heightPercent / 100).coerceAtLeast(0)
+            val newHeight = (availableHeight * heightPercent / 100).coerceAtLeast(200.dpToPx)
             binding.readerNav.root.updateLayoutParams<FrameLayout.LayoutParams> {
                 if (height != newHeight) height = newHeight
             }
@@ -789,7 +790,7 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
                 drawable?.start()
                 lastCropRes = drawableRes
             }
-            compatToolTipText =
+            tooltipText =
                 getString(
                     if (enabled) {
                         R.string.remove_crop
@@ -832,24 +833,18 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
 
     private fun updateSums() {
         with(binding.chaptersSheet) {
-            var sum = 1f
-            listOf(
-                chaptersButton,
-                webviewButton,
-                readingMode,
-                rotationSheetButton,
-                cropBordersSheetButton,
-                doublePage,
-                shiftPageButton,
-            ).forEachIndexed { index, button ->
-//                if (button.isVisible && button.parent == null) {
-//                    buttonGroup.addView(button, index)
-//                } else if (!button.isVisible) {
-//                    buttonGroup.removeView(button)
-//                }
-                sum += if (button.isVisible) 1f else 0f
-            }
-            buttonGroup.weightSum = sum
+            val visibleButtons =
+                listOf(
+                    chaptersButton,
+                    webviewButton,
+                    readingMode,
+                    rotationSheetButton,
+                    cropBordersSheetButton,
+                    doublePage,
+                    shiftPageButton,
+                ).count { it.isVisible }
+            // Plus one for the always visible settings button
+            buttonGroup.weightSum = 1f + visibleButtons
         }
     }
 
@@ -1057,7 +1052,7 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
     /**
      * Initializes the reader menu. It sets up click listeners and the initial visibility.
      */
-    @SuppressLint("ClickableViewAccessibility")
+    @SuppressLint("ClickableViewAccessibility", "RtlHardcoded")
     private fun initializeMenu() {
         // Set binding.toolbar
         setSupportActionBar(binding.toolbar)
@@ -1067,7 +1062,6 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
                 200,
             )
         binding.appBar.setBackgroundColor(primaryColor)
-        window.statusBarColor = Color.TRANSPARENT
         supportActionBar?.setDisplayHomeAsUpEnabled(true)
         binding.toolbar.navigationIcon?.setTint(getResourceColor(R.attr.actionBarTintColor))
         binding.toolbar.setNavigationOnClickListener {
@@ -1111,7 +1105,7 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
             }
 
             with(rotationSheetButton) {
-                compatToolTipText = getString(R.string.rotation)
+                tooltipText = getString(R.string.rotation)
 
                 setOnClickListener {
                     popupMenu(
@@ -1200,7 +1194,7 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
             false
         }
         val readerNavGestureDetector = ReaderNavGestureDetector(this)
-        val gestureDetector = GestureDetectorCompat(this, readerNavGestureDetector)
+        val gestureDetector = GestureDetector(this, readerNavGestureDetector)
         with(binding.readerNav) {
             binding.readerNav.pageSeekbar.addOnSliderTouchListener(
                 object : Slider.OnSliderTouchListener {
@@ -1299,24 +1293,47 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
         var firstPass = true
         binding.readerLayout.doOnApplyWindowInsetsCompat { _, insets, _ ->
             setNavColor(insets)
-            val systemInsets = insets.ignoredSystemInsets
+            val systemInsets = insets.getInsetsIgnoringVisibility(systemBars())
             val currentOrientation = resources.configuration.orientation
             val isLandscapeFully =
-                currentOrientation == Configuration.ORIENTATION_LANDSCAPE && preferences.landscapeCutoutBehavior().get() == 1
-            val cutOutInsets = if (isLandscapeFully) insets.displayCutout else null
+                currentOrientation == Configuration.ORIENTATION_LANDSCAPE &&
+                    (preferences.landscapeCutoutBehavior().get() == 1 || Build.VERSION.SDK_INT < Build.VERSION_CODES.P)
             val vis = insets.isVisible(statusBars())
             val fullscreen = preferences.fullscreen().get()
-            val systemCutoutInsets = insets.getInsetsIgnoringVisibility(displayCutout())
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                if (!firstPass && lastVis != vis && fullscreen && !isSplitScreen) {
-                    onVisibilityChange(vis)
-                }
-                firstPass = false
-                lastVis = vis
+            val systemCutoutInsets = insets.getInsetsIgnoringVisibility(systemBars() or displayCutout())
+            val cutoutInsets = insets.getInsetsIgnoringVisibility(displayCutout())
+            if (!firstPass && lastVis != vis && fullscreen && !isInMultiWindowMode) {
+                onVisibilityChange(vis)
             }
+            firstPass = false
+            lastVis = vis
             wic.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_DEFAULT
-            if (!(fullscreen && !isSplitScreen) && sheetManageNavColor) {
-                window.navigationBarColor = getResourceColor(R.attr.colorSurface)
+            if (!(fullscreen && !isInMultiWindowMode) && sheetManageNavColor) {
+                binding.navBar.backgroundColor = if (!fullscreen) Color.TRANSPARENT else getResourceColor(R.attr.colorSurface)
+            }
+            binding.navBar.isVisible = insets.isVisible(navigationBars())
+            if (insets.hasSideNavBar()) {
+                if (!fullscreen) {
+                    wic.isAppearanceLightNavigationBars = themeLightStatusBars
+                }
+                val tappableElement = insets.getInsetsIgnoringVisibility(tappableElement())
+                val navOnLeft = tappableElement.left > tappableElement.right
+                binding.navBar.updateLayoutParams<CoordinatorLayout.LayoutParams> {
+                    val newGravity = if (navOnLeft) Gravity.LEFT else Gravity.RIGHT
+                    if (gravity != newGravity) {
+                        gravity = newGravity
+                        height = ViewGroup.LayoutParams.MATCH_PARENT
+                    }
+                    width = if (navOnLeft) tappableElement.left else tappableElement.right
+                }
+            } else {
+                binding.navBar.updateLayoutParams<CoordinatorLayout.LayoutParams> {
+                    if (gravity != Gravity.BOTTOM) {
+                        gravity = Gravity.BOTTOM
+                        width = ViewGroup.LayoutParams.MATCH_PARENT
+                    }
+                    height = insets.getInsetsIgnoringVisibility(tappableElement()).bottom
+                }
             }
             binding.appBar.updateLayoutParams<ViewGroup.MarginLayoutParams> {
                 leftMargin = systemInsets.left
@@ -1331,26 +1348,26 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
                 height = 280.dpToPx + systemInsets.bottom
             }
             binding.toolbar.updateLayoutParams<ViewGroup.MarginLayoutParams> {
-                leftMargin = cutOutInsets?.safeInsetLeft ?: 0
-                rightMargin = cutOutInsets?.safeInsetRight ?: 0
+                leftMargin = cutoutInsets.left
+                rightMargin = cutoutInsets.right
             }
             binding.chaptersSheet.topbarLayout.updatePadding(
-                left = cutOutInsets?.safeInsetLeft ?: 0,
-                right = cutOutInsets?.safeInsetRight ?: 0,
+                left = cutoutInsets.left,
+                right = cutoutInsets.right,
             )
             binding.chaptersSheet.chapterRecycler.updatePadding(
-                left = cutOutInsets?.safeInsetLeft ?: 0,
-                right = cutOutInsets?.safeInsetRight ?: 0,
+                left = cutoutInsets.left,
+                right = cutoutInsets.right,
             )
             binding.navLayout.updateLayoutParams<ViewGroup.MarginLayoutParams> {
-                leftMargin = 12.dpToPx + max(systemInsets.left, cutOutInsets?.safeInsetLeft ?: 0)
-                rightMargin = 12.dpToPx + max(systemInsets.right, cutOutInsets?.safeInsetRight ?: 0)
+                leftMargin = 12.dpToPx + systemCutoutInsets.left
+                rightMargin = 12.dpToPx + systemCutoutInsets.right
             }
             binding.chaptersSheet.root.sheetBehavior
                 ?.peekHeight =
                 peek + insets.getBottomGestureInsets()
             binding.chaptersSheet.chapterRecycler.updatePaddingRelative(bottom = systemInsets.bottom)
-            val noInsetForFullScreen = fullscreen && !isSplitScreen
+            val noInsetForFullScreen = fullscreen && !isInMultiWindowMode
 
             val insetsToUse = if (!fullscreen) systemCutoutInsets else systemInsets
             listOf(
@@ -1379,14 +1396,6 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
             }
             binding.viewerContainer.requestLayout()
             reapplyVerticalSeekbarLayoutIfSizeChanged()
-        }
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
-            @Suppress("DEPRECATION")
-            binding.readerLayout.setOnSystemUiVisibilityChangeListener {
-                if (preferences.fullscreen().get() && !isSplitScreen) {
-                    onVisibilityChange((it and View.SYSTEM_UI_FLAG_HIDE_NAVIGATION) == 0)
-                }
-            }
         }
     }
 
@@ -1432,35 +1441,26 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
     }
 
     fun setNavColor(insets: WindowInsetsCompat) {
+        // Status bar is always transparent; navigationBarColor is deprecated on API 35+ (edge-to-edge
+        // is enforced there and this setter is a no-op), kept only so pre-35 devices don't show the
+        // system's default opaque nav bar behind our transparent content. The actual nav bar scrim is
+        // drawn by binding.navBar instead, which works consistently across all API levels.
         sheetManageNavColor =
             when {
-                isSplitScreen -> {
-                    window.statusBarColor = getResourceColor(R.attr.colorPrimaryVariant)
-                    window.navigationBarColor = getResourceColor(R.attr.colorPrimaryVariant)
+                isInMultiWindowMode -> {
+                    binding.navBar.backgroundColor = getResourceColor(R.attr.colorSurfaceContainer)
                     false
                 }
-                Build.VERSION.SDK_INT < Build.VERSION_CODES.O_MR1 -> {
-                    // basically if in landscape on a phone
-                    // For lollipop, draw opaque nav bar
-                    window.navigationBarColor =
-                        when {
-                            insets.hasSideNavBar() -> Color.BLACK
-                            isInNightMode() -> {
-                                ColorUtils.setAlphaComponent(
-                                    getResourceColor(R.attr.colorPrimaryVariant),
-                                    179,
-                                )
-                            }
-                            else -> Color.argb(179, 0, 0, 0)
-                        }
-                    !insets.hasSideNavBar()
-                }
                 insets.isBottomTappable() -> {
-                    window.navigationBarColor = Color.TRANSPARENT
+                    binding.navBar.backgroundColor = Color.TRANSPARENT
                     false
                 }
                 insets.hasSideNavBar() -> {
-                    window.navigationBarColor = getResourceColor(R.attr.colorSurface)
+                    binding.navBar.backgroundColor =
+                        ColorUtils.setAlphaComponent(
+                            getResourceColor(R.attr.colorSurface),
+                            200,
+                        )
                     false
                 }
                 // if in portrait with 2/3 button mode, translucent nav bar
@@ -1529,6 +1529,8 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
             snackbar?.dismiss()
             wic.show(systemBars())
             binding.appBar.isVisible = true
+            wic.isAppearanceLightStatusBars = themeLightStatusBars
+            wic.isAppearanceLightNavigationBars = themeLightStatusBars
 
             if (binding.chaptersSheet.chaptersBottomSheet.sheetBehavior
                     .isExpanded()
@@ -1540,7 +1542,7 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
                     .isExpanded() &&
                 sheetManageNavColor
             ) {
-                window.navigationBarColor = Color.TRANSPARENT
+                binding.navBar.backgroundColor = Color.TRANSPARENT
             }
             if (animate && oldVisibility != menuVisible) {
                 if (!menuTemporarilyVisible) {
@@ -1557,9 +1559,12 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
                     ?.collapse()
             }
         } else {
-            if (preferences.fullscreen().get() && !isSplitScreen) {
+            if (preferences.fullscreen().get() && !isInMultiWindowMode) {
                 wic.hide(systemBars())
                 wic.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_DEFAULT
+            } else {
+                wic.isAppearanceLightStatusBars = false
+                wic.isAppearanceLightNavigationBars = window.decorView.rootWindowInsetsCompat?.hasSideNavBar() == true
             }
 
             if (animate && binding.appBar.isVisible) {
@@ -1610,7 +1615,7 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
                             when (mangaViewer) {
                                 ReadingModeType.RIGHT_TO_LEFT.flagValue -> R.string.right_to_left_viewer
                                 ReadingModeType.VERTICAL.flagValue -> R.string.vertical_viewer
-                                ReadingModeType.WEBTOON.flagValue -> R.string.webtoon_style
+                                ReadingModeType.WEBTOON.flagValue, ReadingModeType.CONTINUOUS_VERTICAL.flagValue -> R.string.long_strip
                                 else -> R.string.left_to_right_viewer
                             },
                         ).lowercase(Locale.getDefault()),
@@ -1643,11 +1648,11 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
         binding.viewerContainer.addView(newViewer.getView())
 
         if (newViewer is R2LPagerViewer && !binding.readerNav.pageSeekbar.isVertical) {
-            binding.readerNav.leftChapter.compatToolTipText = getString(R.string.next_chapter)
-            binding.readerNav.rightChapter.compatToolTipText = getString(R.string.previous_chapter)
+            binding.readerNav.leftChapter.tooltipText = getString(R.string.next_chapter)
+            binding.readerNav.rightChapter.tooltipText = getString(R.string.previous_chapter)
         } else {
-            binding.readerNav.leftChapter.compatToolTipText = getString(R.string.previous_chapter)
-            binding.readerNav.rightChapter.compatToolTipText = getString(R.string.next_chapter)
+            binding.readerNav.leftChapter.tooltipText = getString(R.string.previous_chapter)
+            binding.readerNav.rightChapter.tooltipText = getString(R.string.next_chapter)
         }
 
         if (newViewer is PagerViewer) {
@@ -1709,6 +1714,7 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
     ) {
         super.onMultiWindowModeChanged(isInMultiWindowMode, newConfig)
         config?.setFullscreen()
+        (viewer as? PagerViewer)?.refreshCutoutInsets()
         if (isInMultiWindowMode) {
             wic.show(systemBars())
         } else if (!menuVisible && preferences.fullscreen().get()) {
@@ -1833,7 +1839,7 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
         val list = listOfNotNull(getTitleTextView(), getSubtitleTextView())
         if (list.isNotEmpty()) {
             scope.launchUI {
-                delay(1000)
+                delay(1.seconds)
                 if (menuVisible) {
                     list.forEach { it.isSelected = true }
                 }
@@ -1874,7 +1880,7 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
             isLoading = true
         } else {
             scope.launchIO {
-                delay(100)
+                delay(100.milliseconds)
                 isLoading = false
             }
         }
@@ -2287,20 +2293,21 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
                         setMenuVisibility(false)
                     }
                 }
+            val fullscreen = preferences.fullscreen().get()
             if (sheetManageNavColor) {
-                window.navigationBarColor =
-                    ColorUtils.setAlphaComponent(
-                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1 || isInNightMode()) {
-                            getResourceColor(R.attr.colorSurface)
-                        } else {
-                            Color.BLACK
-                        },
-                        if (binding.root.rootWindowInsetsCompat?.hasSideNavBar() == true) {
-                            255
-                        } else {
-                            179
-                        },
-                    )
+                binding.navBar.backgroundColor =
+                    if (!fullscreen) {
+                        Color.TRANSPARENT
+                    } else {
+                        ColorUtils.setAlphaComponent(
+                            getResourceColor(R.attr.colorSurface),
+                            if (binding.root.rootWindowInsetsCompat?.hasSideNavBar() == true) {
+                                255
+                            } else {
+                                179
+                            },
+                        )
+                    }
             }
             binding.appBar.isVisible = true
             val toolbarAnimation = AnimationUtils.loadAnimation(this, R.anim.enter_from_top)
@@ -2316,26 +2323,9 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
         }
     }
 
-    /**
-     * Sets notch cutout mode to "NEVER", if mobile is in a landscape view
-     */
     private fun setCutoutMode() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            val currentOrientation = resources.configuration.orientation
-
-            val params = window.attributes
-            if (currentOrientation == Configuration.ORIENTATION_LANDSCAPE) {
-                binding.root.requestApplyInsets()
-                params.layoutInDisplayCutoutMode =
-                    if (preferences.landscapeCutoutBehavior().get() == 0) {
-                        WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_NEVER
-                    } else {
-                        WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
-                    }
-            } else {
-                params.layoutInDisplayCutoutMode =
-                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
-            }
+            binding.root.requestApplyInsets()
         }
     }
 
@@ -2407,7 +2397,7 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
                 .asFlow()
                 .drop(1)
                 .onEach {
-                    delay(250)
+                    delay(250.milliseconds)
                     setOrientation(viewModel.getMangaOrientationType())
                 }.launchIn(scope)
 
@@ -2494,7 +2484,7 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
                 preferences
                     .customBrightnessValue()
                     .asFlow()
-                    .sample(100)
+                    .sample(100.milliseconds)
                     .onEach { setCustomBrightnessValue(it) }
                     .launchIn(scope)
             } else {
@@ -2510,7 +2500,7 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
                 preferences
                     .colorFilterValue()
                     .asFlow()
-                    .sample(100)
+                    .sample(100.milliseconds)
                     .onEach { setColorFilterValue(it) }
                     .launchIn(scope)
             } else {

@@ -4,7 +4,6 @@ import android.animation.ObjectAnimator
 import android.animation.ValueAnimator
 import android.content.Context
 import android.graphics.Color
-import android.os.Build
 import android.util.AttributeSet
 import android.widget.FrameLayout
 import androidx.core.animation.doOnEnd
@@ -15,7 +14,9 @@ import androidx.vectordrawable.graphics.drawable.AnimatedVectorDrawableCompat
 import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.data.download.model.Download
 import eu.kanade.tachiyomi.databinding.DownloadButtonBinding
+import eu.kanade.tachiyomi.util.system.dpToPx
 import eu.kanade.tachiyomi.util.system.getResourceColor
+import kotlin.math.roundToInt
 
 class DownloadButton
     @JvmOverloads
@@ -23,7 +24,7 @@ class DownloadButton
         context: Context,
         attrs: AttributeSet? = null,
     ) : FrameLayout(context, attrs) {
-        var accentColor = context.getResourceColor(R.attr.colorSecondary)
+        var accentColor = context.getResourceColor(R.attr.colorPrimary)
             set(value) {
                 field = value
                 activeColor = ColorUtils.blendARGB(value, bgColor, 0.05f)
@@ -73,11 +74,27 @@ class DownloadButton
             binding = DownloadButtonBinding.bind(this)
         }
 
+        // Zeroing the wave stops its animator, which otherwise keeps running (and leaking this
+        // view's Activity) after detach - stop()/setVisible(false) don't touch it.
+        override fun onDetachedFromWindow() {
+            super.onDetachedFromWindow()
+            iconAnimation?.cancel()
+            isAnimating = false
+            binding.downloadProgress.waveSpeed = 0
+            binding.downloadProgress.waveAmplitude = 0
+            binding.downloadProgress.setWavelength(0)
+        }
+
         fun setDownloadStatus(
             state: Download.State,
             progress: Int = 0,
             animated: Boolean = false,
         ) {
+            if (binding.downloadProgress.waveSpeed == 0) {
+                binding.downloadProgress.waveSpeed = 7.dpToPx
+                binding.downloadProgress.waveAmplitude = (0.5f.dpToPx).roundToInt()
+                binding.downloadProgress.setWavelength(4.dpToPx)
+            }
             if (state != Download.State.DOWNLOADING) {
                 iconAnimation?.cancel()
                 binding.downloadIcon.alpha = 1f
@@ -128,11 +145,7 @@ class DownloadButton
 
                     binding.downloadBorder.setImageDrawable(borderCircle)
                     binding.downloadProgress.isIndeterminate = false
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-                        binding.downloadProgress.setProgress(progress, isAnimating)
-                    } else {
-                        binding.downloadProgress.progress = progress
-                    }
+                    binding.downloadProgress.setProgress(progress, isAnimating)
                     binding.downloadProgress.trackColor = progressBGColor
                     binding.downloadProgress.setIndicatorColor(downloadedColor)
                     binding.downloadIcon.drawable.setTint(disabledColor)

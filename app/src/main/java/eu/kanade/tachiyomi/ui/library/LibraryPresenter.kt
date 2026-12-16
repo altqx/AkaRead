@@ -59,7 +59,6 @@ import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 import java.util.concurrent.TimeUnit
-import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlin.random.Random
 
@@ -601,7 +600,6 @@ class LibraryPresenter(
                     if (service != null) {
                         val hasServiceTrack = tracks.any { it.sync_id == service.id }
                         if (!hasServiceTrack) return false
-                        if (filterTracked == STATE_EXCLUDE) return false
                     }
                 }
             } else if (filterTracked == STATE_EXCLUDE) {
@@ -1901,7 +1899,7 @@ class LibraryPresenter(
             val libraryManga = db.getFavoriteMangas().executeOnIO()
             libraryManga.forEach { manga ->
                 try {
-                    withUIContext { MangaCoverMetadata.setRatioAndColors(manga) }
+                    MangaCoverMetadata.setRatioAndColors(manga)
                 } catch (_: Exception) {
                 }
             }

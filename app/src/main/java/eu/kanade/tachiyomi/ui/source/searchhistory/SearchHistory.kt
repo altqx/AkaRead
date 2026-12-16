@@ -39,7 +39,7 @@ fun PreferencesHelper.addToSearchHistory(
     val entry = SearchHistoryEntry(System.currentTimeMillis(), trimmedQuery, filters, sourceId)
     // bump instead of duplicating only when it's a truly identical repeat - same query, same filters
     val history =
-        listOf(entry) + pref.get().filterNot { it.sourceId == sourceId && it.query.equals(trimmedQuery, true) && it.filters == filters }
+        listOf(entry) + pref.get().filterNot { it.query.equals(trimmedQuery, true) && it.filters == filters }
     pref.set(history.take(SEARCH_HISTORY_LIMIT))
 }
 

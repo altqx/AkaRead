@@ -28,7 +28,6 @@
     <string name="add">Tambah</string>
     <string name="edit_categories">Ubah urutan kategori</string>
     <string name="move_to_categories">Pindahkan ke kategori</string>
-    <string name="start">Mulai</string>
     <string name="stop">Berhenti</string>
     <string name="pause">Hentikan sementara</string>
     <string name="clear">Hapus</string>
@@ -65,15 +64,12 @@
     <string name="daily">Tiap hari</string>
     <string name="every_2_days">Tiap 2 hari</string>
     <string name="weekly">Tiap minggu</string>
-    <string name="categories_to_include_in_global_update">Kategori untuk disertakan dalam pembaruan global</string>
     <string name="all">Semua</string>
     <string name="library_update_restriction">Batasan pembaruan</string>
-    <string name="library_update_restriction_summary">Perbarui hanya jika kondisi dipenuhi</string>
     <string name="wifi">Wi-Fi</string>
     <string name="charging">Mengisi daya</string>
     <string name="app_theme">Tema aplikasi</string>
     <string name="dark">Tema gelap</string>
-    <string name="amoled_black">Tema AMOLED</string>
     <string name="language">Bahasa</string>
     <string name="system_default">Bawaan sistem</string>
     <string name="default_category">Kategori default</string>
@@ -90,9 +86,9 @@
     <string name="background_color">Warna latar</string>
     <string name="white">Putih</string>
     <string name="black">Hitam</string>
-    <string name="left_to_right_viewer">Kiri ke kanan</string>
-    <string name="right_to_left_viewer">Kanan ke kiri</string>
-    <string name="vertical_viewer">Tegak</string>
+    <string name="left_to_right_viewer">Berhalaman (kiri ke kanan)</string>
+    <string name="right_to_left_viewer">Berhalaman (kanan ke kiri)</string>
+    <string name="vertical_viewer">Berhalaman (vertikal)</string>
     <string name="webtoon">Webtoon</string>
     <string name="scale_type">Tipe skala</string>
     <string name="fit_screen">Pas layar</string>
@@ -108,7 +104,6 @@
     <string name="center">Tengah</string>
     <string name="rotation">Rotasi</string>
     <string name="free">Bebas</string>
-    <string name="lock">Kunci</string>
     <string name="red_initial">R</string>
     <string name="green_initial">G</string>
     <string name="blue_initial">B</string>
@@ -124,9 +119,7 @@
     <string name="fourth_to_last">Bab keempat dari terakhir</string>
     <string name="fifth_to_last">Bab kelima dari terakhir</string>
     <string name="download_new_chapters">Unduh bab baru</string>
-    <string name="categories_to_include_in_download">Kategori untuk disertakan dalam unduhan</string>
     <string name="services">Layanan</string>
-    <string name="backup">Cadangan</string>
     <string name="create_backup">Buat cadangan</string>
     <string name="can_be_used_to_restore">Bisa digunakan untuk memulihkan pustaka saat ini</string>
     <string name="restore_backup">Pulihkan cadangan</string>
@@ -203,7 +196,6 @@
     <string name="searching_for_updates">Mencari pembaruan…</string>
     <string name="download_complete">Mengunduh selesai</string>
     <string name="download_error">Kesalahan dalam mengunduh</string>
-    <string name="update_available">Tersedia versi yang lebih baru</string>
     <string name="cover_of_image">Sampul seri</string>
     <string name="no_recent_chapters">Tidak ada bab yang baru</string>
     <string name="no_recently_read_manga">Tidak ada seri yang barusan dibaca</string>
@@ -226,7 +218,6 @@
     <string name="installing">Memasang</string>
     <string name="installed">Terpasang</string>
     <string name="trust">Percaya</string>
-    <string name="untrusted">Tidak terpercaya</string>
     <string name="uninstall">Copot</string>
     <string name="untrusted_extension">Ekstensi tidak terpercaya</string>
     <string name="untrusted_extension_message">Ekstensi berbahaya dapat membaca kredensial login yang tersimpan atau mengeksekusi kode arbitrer.
@@ -257,7 +248,6 @@
     <string name="loading_pages">Memuat halaman…</string>
     <string name="failed_to_load_pages_">Gagal memuat halaman: %1$s</string>
     <string name="open_in_webview">Buka di sini</string>
-    <string name="true_32bit_color">Warna 32-bit</string>
     <string name="skip_read_chapters">Lewati bab yang sudah dibaca</string>
     <string name="color_filter_blend_mode">Mode saringan warna campur</string>
     <string name="overlay">Lapisan</string>
@@ -283,19 +273,13 @@
     <plurals name="extension_updates_available">
         <item quantity="other">Terdapat %d pembaruan ekstensi</item>
     </plurals>
-    <string name="reduces_banding_impacts_performance">Mengurangi banding, namun berdampak pada performa</string>
     <string name="skip_filtered_chapters">Lewati bab yang terfilter</string>
-    <string name="continuous_vertical">Vertikal terus-menerus</string>
+    <string name="continuous_vertical">Strip panjang dengan jarak</string>
     <string name="paged">Halaman</string>
     <string name="unpin">Hilangkan tanda</string>
     <string name="view_chapters">Lihat bab</string>
     <string name="always_show_chapter_transition">Selalu tampilkan transisi bab</string>
     <string name="pref_webtoon_side_padding">Pinggiran samping</string>
-    <string name="webtoon_side_padding_0">Tidak ada</string>
-    <string name="webtoon_side_padding_10">10%</string>
-    <string name="webtoon_side_padding_15">15%</string>
-    <string name="webtoon_side_padding_20">20%</string>
-    <string name="webtoon_side_padding_25">25%</string>
     <string name="chapters_">Bab %1$s</string>
     <string name="remove_from_library">Hapus dari pustaka</string>
     <string name="refresh_tracking">Segarkan pelacakan</string>
@@ -307,7 +291,6 @@
     <string name="requires_app_restart">Mulai ulang aplikasi untuk menerapkan pengaturan</string>
     <string name="disable_battery_optimization">Nonaktifkan optimisasi baterai</string>
     <string name="battery_optimization_disabled">Optimalisasi baterai sudah dimatikan</string>
-    <string name="pref_global_search">Pencarian Global</string>
     <string name="check_for_extension_updates">Periksa pembaruan ekstensi</string>
     <string name="website">Situs web</string>
     <string name="open_source_licenses">Lisensi terbuka</string>
@@ -337,7 +320,7 @@
     <string name="new_chapters">Bab baru</string>
     <string name="unknown_status">Status tak diketahui</string>
     <string name="manhwa">Manhwa</string>
-    <string name="add_to_library">Tambahkan ke pustaka</string>
+    <string name="add_to_library">Tambahkan ke perpustakaan</string>
     <string name="season_">Sesi %1$d</string>
     <string name="volume_">Volume %1$d</string>
     <string name="continue_reading">Melanjutkan membaca</string>
@@ -351,7 +334,6 @@
     <string name="smart_by_theme">Pintar (Berdasarkan tema)</string>
     <string name="smart_by_page">Pintar (berdasarkan halaman)</string>
     <string name="enable_zoom_out">Aktifkan zoom out</string>
-    <string name="webtoon_style">Gaya Webtoon</string>
     <string name="reading_">Membaca %1$s</string>
     <string name="set_as_default_for_all">Atur sebagai default untuk semuanya</string>
     <string name="extension_updates">Pembaruan ekstensi</string>
@@ -359,7 +341,7 @@
     <string name="source_hidden">Sumber tersembunyi</string>
     <string name="all_sources">Semua sumber</string>
     <string name="search_extensions">Cari ekstensi…</string>
-    <string name="in_library">Di Pustaka</string>
+    <string name="in_library">Di perpustakaan</string>
     <string name="reset_chapter_question">Atur ulang bab\?</string>
     <string name="search_recents">Cari yang terbaru…</string>
     <string name="view_all_updates">Lihat semua pembaharuan</string>
@@ -445,10 +427,7 @@
     <string name="select_starting_chapter">Pilih bab pemulai</string>
     <string name="source_not_installed">Sumber tidak terpasang</string>
     <string name="remember_this_choice">Ingat pilihan ini</string>
-    <string name="sort_by_chapter_number">Urutkan menurut nomor bab</string>
-    <string name="sort_by_source_s_order">Urutkan dari urutan sumber</string>
     <string name="hide_chapter_titles">Sembunyikan judul bab</string>
-    <string name="show_read_chapters">Tampilkan bab yang telah dibaca</string>
     <string name="show_unread_chapters">Tampilkan bab yang belum dibaca</string>
     <string name="show_downloaded_chapters">Tampilkan bab yang diunduh</string>
     <string name="show_bookmarked_chapters">Tampilkan bab yang dimarkahkan</string>
@@ -463,12 +442,10 @@
     <string name="previous_chapter">Bab sebelumnya</string>
     <string name="animate_page_transitions">Animasikan transisi halaman</string>
     <string name="default_reading_mode">Mode baca default</string>
-    <string name="no_chapters_error">Tidak ada bab yang ditemukan</string>
     <string name="badges">Penanda</string>
     <string name="source_migration_guide">Petunjuk migrasi</string>
     <string name="nsfw_sources">Sumber NSFW (18+)</string>
     <string name="does_not_prevent_unofficial_nsfw">Hal ini tidak mencegah ekstensi tidak resmi atau yang berpotensi salahnya label untuk menampilkan konten NSFW (18+) dalam aplikasi.</string>
-    <string name="whats_new">Apa yang baru</string>
     <string name="file_picker_error">Tidak ada aplikasi pemilih berkas yang ditemukan</string>
     <string name="nsfw_short">18+</string>
     <string name="may_contain_nsfw">Mungkin berisi konten 18+</string>
@@ -484,8 +461,6 @@
     <string name="locale">Daerah</string>
     <string name="automatic_backups">Pencadangan otomatis</string>
     <string name="invalid_backup_file">Berkas cadangan tidak valid</string>
-    <string name="invalid_backup_file_type">Tipe berkas cadangan tidak valid: %1$s
-\nHarusnya nama berkas berakhir dengan .proto.gz atau .json.</string>
     <string name="backup_has_no_manga">Cadangan tidak berisi entri apapun.</string>
     <string name="restore_missing_sources">Kehilangan sumber:</string>
     <string name="restore_missing_trackers">Pelacakan tidak tersinkronisasi di:</string>
@@ -527,8 +502,6 @@
 \nHapus unduhan\?</item>
     </plurals>
     <string name="shift_one_page_over">Geser satu halaman ke atas</string>
-    <string name="switch_to_single">Beralih ke satu halaman</string>
-    <string name="switch_to_double">Beralih ke dua halaman</string>
     <string name="single_page">Satu halaman</string>
     <string name="show_reset_history_button">Tampilkan tombol reset riwayat</string>
     <string name="unread_or_downloaded">Belum dibaca atau diunduh</string>
@@ -544,7 +517,6 @@
     <string name="reset_cover">Atur ulang sampul</string>
     <string name="reset_tags">Atur ulang tag</string>
     <string name="clear_tags">Bersihkan tag</string>
-    <string name="oldest_first">Terlama ke terbaru</string>
     <string name="show_download_button">Tampilkan tombol unduh</string>
     <string name="next">Selanjutnya</string>
     <string name="move_to_">Pindah ke %1$s</string>
@@ -629,7 +601,6 @@
     <string name="remove_tracking_from_">Juga hapus dari %1$s</string>
     <string name="remove_tracking">Hapus pelacakan dari aplikasi</string>
     <string name="not_tracked">Tidak dilacak</string>
-    <string name="newest_first">Terbaru ke terlama</string>
     <string name="all_but_bookmarked_chapters">Semua kecuali bab yang dimarkahkan</string>
     <string name="all_read_chapters">Semua bab yang telah dibaca</string>
     <string name="mark_all_chapters_as_unread">Tandai semua bab sebagai belum dibaca\?</string>
@@ -640,7 +611,7 @@
     <string name="automatic_orientation">Otomatis (berdasarkan orientasi)</string>
     <string name="automatic_can_still_switch">Ketika menggunakan tata letak halaman secara otomatis, Anda masih dapat menukar tata letak ketika sedang membaca tanpa menimpa pengaturan ini</string>
     <string name="page_layout">Tata letak halaman</string>
-    <string name="cutout_behavior_only_applies">Tingkah area potong hanya diterapkan pada mode tegak dengan beberapa jenis skala</string>
+    <string name="cutout_behavior_only_applies">Perilaku area cutout hanya berlaku dalam mode potret</string>
     <string name="ignore_cutout_areas">Abaikan area potong</string>
     <string name="start_past_cutout">Mulai potong terakhir</string>
     <string name="pad_cutout_areas">Area potong pad</string>
@@ -652,7 +623,7 @@
     <string name="locked_portrait">Terkunci tegak</string>
     <string name="double_pages">Halaman ganda</string>
     <string name="remove_crop">Hapus potong</string>
-    <string name="crop_borders_webtoon">Potong sisi (Webtoon)</string>
+    <string name="crop_borders_webtoon">Pangkas batas (Strip panjang)</string>
     <string name="crop_borders_paged">Potong sisi (Halaman)</string>
     <string name="invert_double_pages">Balikkan halaman ganda</string>
     <string name="amount_of_pages_to_preload">Jumlah dari halaman yang akan dimuat terlebih dahulu ketika membaca. Nilai lebih tinggi akan mengakibatkan sebuah pengalaman membaca yang lebih luwes, tetapi dengan pemakaian jaringan dan cache yang lebih besar.</string>
@@ -723,12 +694,10 @@
     <string name="only_enable_pinned_for_migration">Hanya aktifkan sumber yang disematkan untuk migrasi</string>
     <string name="match_enabled_sources">Cocokkan sumber yang diaktifkan</string>
     <string name="match_pinned_sources">Cocokkan sumber yang disematkan</string>
-    <string name="only_search_pinned_when">Hanya cari sumber yang disematkan</string>
     <string name="delete_all_covers__not_in_library_used_">Hapus semua cache sampul yang tidak ada di pustaka Anda
 \nSaat ini menggunakan: %1$s</string>
     <string name="clear_cached_covers_non_library">Bersihkan cache sampul yang tidak ada di pustaka</string>
-    <string name="delete_old_covers_in_library_used_">Hapus cache sampul-sampul lama dan tidak terpakai dari entri dalam pustaka Anda yang telah diperbarui.
-\nSaat ini menggunakan: %1$s</string>
+    <string name="delete_old_covers_in_library_used_">Hapus sampul tersimpan di cache yang lama dan tidak digunakan untuk entri di perpustakaan Anda yang telah diperbarui.\nSaat ini digunakan: %1$s</string>
     <string name="disable_if_issues_with_updating">Nonaktifkan ini jika Anda mengalami masalah dengan pembaruan dan pemulihan pustaka Anda</string>
     <string name="no_folders_to_cleanup">Tidak ada folder untuk dibersihkan</string>
     <string name="clean_read_downloads">Bersihkan yang telah dibaca</string>
@@ -736,7 +705,6 @@
     <string name="clean_up_downloaded_chapters">Bersihkan bab yang diunduh</string>
     <string name="doh">DNS di atas HTTPS</string>
     <string name="data_management">Manajemen Data</string>
-    <string name="not_logged_into_">Tidak masuk ke %1$s</string>
     <string name="restore_content_full">Data dari berkas cadangan akan dipulihkan.
 \n
 \nAnda akan perlu untuk memasang ekstensi apapun yang hilang dan masuk ke layanan lecak setelahnya untuk menggunakannya.</string>
@@ -749,7 +717,6 @@
     <string name="last_used_library_recents">Terakhir digunakan (Pustaka atau Terbaru)</string>
     <string name="white_theme">Putih Penuh</string>
     <string name="flat_lime">Jeruk Datar</string>
-    <string name="hot_pink">Pink Menyala</string>
     <string name="spring_blossom">Musim Semi</string>
     <string name="midnight_dusk">Senja Malam</string>
     <string name="pauses_reading_history">Riwayat membaca yang dijeda</string>
@@ -873,7 +840,6 @@
     <string name="download_queue_size_warning">Peringatan: mengunduh dalam jumlah besar bisa menyebabkan sumber menjadi lambat dan/atau memblokir AkaRead. Ketuk untuk mempelajari lebih lanjut.</string>
     <string name="every_3_days">Tiap 3 hari</string>
     <string name="save_chapters_as_cbz">Simpan sebagai arsip CBZ</string>
-    <string name="classic_blue">Biru Klasik</string>
     <string name="lime_time">Waktu Jeruk</string>
     <string name="publishing_finished">Penerbitan selesai</string>
     <string name="cancelled">Dibatalkan</string>
@@ -928,8 +894,6 @@
     <string name="language_badge">Penanda bahasa</string>
     <string name="show_">Tampilkan %1$s</string>
     <string name="must_view_details_before_migration">Detail halaman entri ini harus dilihat sebelum migrasi bisa dilakukan</string>
-    <string name="pref_update_only_completely_read_summary">Hanya perbarui seri jika tidak ada bab yang belum dibaca (sudah selesai dibaca)</string>
-    <string name="view_all">Tampilkan semua</string>
     <string name="update_tracking_after_reading">Perbarui pelacakan setelah dibaca</string>
     <string name="update_tracking_marked_read">Perbarui pelacakan setelah tandai telah dibaca</string>
     <string name="select_uninstalled_sources">Pilih sumber yang tidak terpasang</string>
@@ -937,7 +901,7 @@
 \nGeser untuk menghilangkan tip ini</string>
     <string name="most_entries">Entri terbanyak</string>
     <string name="backup_restore_invalid_uri">Kesalahan: URI kosong</string>
-    <string name="backup_info">Pencadangan otomatis sangat disarankan. Anda juga harus menyimpan duplikat di tempat lain.</string>
+    <string name="backup_info">Pencadangan otomatis sangat disarankan. Anda juga sebaiknya menyimpan salinan di tempat lain. Cadangan dapat berisi data sensitif, termasuk kata sandi yang tersimpan; berhati-hatilah jika membagikannya.</string>
     <string name="use_staggered_grid">Gunakan grid jatuh</string>
     <string name="zoom_double_page_spreads">Zoom pada halaman ganda</string>
     <plurals name="next_unread_chapters">
@@ -947,7 +911,6 @@
     <string name="download_ahead_info">Hanya berfungsi pada entri di perpustakaan dan jika bab saat ini ditambah yang berikutnya sudah diunduh</string>
     <string name="pref_manage_notifications">Kelola notifikasi</string>
     <string name="battery_not_low">Baterai tidak lemah</string>
-    <string name="faq_and_guides">Tanya Jawab dan Panduan</string>
     <string name="learn_why">Pelajarilah alasannya</string>
     <string name="secure_screen_summary">Sembunyikan konten aplikasi saat berpindah aplikasi dan blokir tangkapan layar</string>
     <string name="open_in_app">Buka di Aplikasi</string>
@@ -969,7 +932,6 @@
     <string name="tap_zones">Zona ketuk</string>
     <string name="lavender">Lavender</string>
     <string name="violet">Ungu</string>
-    <string name="webtoon_side_padding_5">5%</string>
     <string name="user_agent_string">String user-agent default</string>
     <string name="language_requires_app_restart">Beberapa bahasa mungkin memerlukan peluncuran ulang aplikasi untuk ditampilkan dengan benar</string>
     <string name="loader_rar5_error">Format RARv5 tidak didukung</string>
@@ -1060,4 +1022,104 @@
     </plurals>
     <string name="url_not_set_click_again">URL repositori belum diatur, silakan edit URL</string>
     <string name="open_source_repo">Repositori sumber terbuka</string>
+    <plurals name="num_sources">
+        <item quantity="other">%1$d sumber</item>
+    </plurals>
+    <plurals name="num_pages">
+        <item quantity="other">%1$d halaman</item>
+    </plurals>
+    <string name="library_search_filters">Tampilkan entri yang…</string>
+    <string name="library_optional_search_filters">Tampilkan entri yang secara opsional…</string>
+    <string name="search_operator_and">Sertakan</string>
+    <string name="search_operator_not">Kecualikan</string>
+    <string name="search_toggle_optional">Jadikan filter ini opsional</string>
+    <string name="search_exactly">Tepat</string>
+    <string name="search_between">Antara</string>
+    <string name="search_more_than">Lebih dari</string>
+    <string name="search_less_than">Kurang dari</string>
+    <string name="search_fewer_than">Lebih sedikit dari</string>
+    <string name="search_after">Setelah</string>
+    <string name="search_before">Sebelum</string>
+    <string name="pref_mark_duplicate_read_chapter_read">Tandai bab duplikat yang telah dibaca sebagai telah dibaca</string>
+    <string name="pref_mark_duplicate_read_chapter_read_existing">Setelah membaca bab</string>
+    <string name="pref_mark_duplicate_read_chapter_read_new">Setelah mengambil bab baru</string>
+    <string name="recent_searches">Pencarian terbaru</string>
+    <string name="saved_searches">Pencarian tersimpan</string>
+    <string name="show_on">Tampilkan pada</string>
+    <string name="only_x">Hanya %1$s</string>
+    <string name="clear_all">Hapus semua</string>
+    <string name="edit_search">Edit pencarian</string>
+    <string name="duplicate_in_library">Duplikat</string>
+    <string name="orphaned">Yatim</string>
+    <string name="extension_must_reinstall">Silakan hapus instalan, lalu instal ulang untuk memperbarui.</string>
+    <string name="error_repo_unreachable">Tidak dapat mengakses atau mengurai toko ini</string>
+    <string name="changing_will_reset_reading_mode_multiple">Mengubah ini akan mengatur ulang mode baca untuk seri-seri ini</string>
+    <string name="long_strip">Strip panjang</string>
+    <string name="e_ink">E-Ink</string>
+    <string name="flash_page_on_change">Kedip saat halaman berubah</string>
+    <string name="flash_page_on_change_summary">Mengurangi efek bayangan pada layar e-ink</string>
+    <string name="flash_duration">Durasi kedipan</string>
+    <string name="flash_page_interval">Kedip setiap</string>
+    <string name="flash_with">Kedip dengan</string>
+    <string name="flash_black">Hitam</string>
+    <string name="flash_white">Putih</string>
+    <string name="flash_white_then_black">Putih dan Hitam</string>
+    <string name="vertical_seekbar">Gunakan bilah progres vertikal untuk</string>
+    <string name="vertical_seekbar_dock_left">Posisi bilah vertikal</string>
+    <string name="vertical_seekbar_height">Tinggi bilah vertikal</string>
+    <plurals name="missing_chapters">
+        <item quantity="other">%d bab hilang</item>
+    </plurals>
+    <string name="missing_chapters_count">%d hilang</string>
+    <string name="missing_chapters_range">Bab yang hilang %1$s</string>
+    <plurals name="edit_x_series">
+        <item quantity="other">Edit %d seri</item>
+    </plurals>
+    <string name="shared_tags">Tag bersama</string>
+    <string name="source_default">Default sumber</string>
+    <string name="considering">Mempertimbangkan</string>
+    <string name="copy_link">Salin tautan</string>
+    <string name="link">Tautan</string>
+    <string name="track_privately">Lacak secara pribadi</string>
+    <string name="track_publicly">Lacak secara publik</string>
+    <string name="tracked_privately">Dilacak secara pribadi</string>
+    <string name="add_tracking_privately">Tambahkan pelacakan secara pribadi</string>
+    <string name="track_options">Opsi pelacakan</string>
+    <string name="pref_incognito_mode_extension_summary">Jeda riwayat membaca untuk ekstensi</string>
+    <string name="tokyo_light">Tokyo Terang</string>
+    <string name="tokyo_night">Tokyo Malam</string>
+    <string name="render_description_images">Render gambar dalam deskripsi</string>
+    <string name="render_description_images_summary">Tampilkan gambar yang disematkan dalam deskripsi berformat Markdown</string>
+    <string name="show_missing_chapters">Tampilkan bab yang hilang</string>
+    <string name="show_missing_chapters_summary">Tampilkan pemisah untuk bab yang hilang dalam daftar bab, serta subjudul di samping jumlah bab</string>
+    <string name="pref_firebase">Analitik dan log kerusakan</string>
+    <string name="firebase_summary">Mengirimkan log kerusakan dan analitik akan memungkinkan kami mengidentifikasi serta memperbaiki masalah, meningkatkan kinerja, dan membuat pembaruan mendatang lebih relevan dengan kebutuhan Anda</string>
+    <string name="enable_analytics">Izinkan analitik</string>
+    <string name="enable_analytics_summary">Kirim data penggunaan yang dianonimkan untuk membantu meningkatkan fitur aplikasi</string>
+    <string name="what_should_restore">Apa yang ingin Anda pulihkan?</string>
+    <string name="private_settings">Sertakan pengaturan sensitif (misalnya token login pelacak)</string>
+    <string name="share_crash_logs">Bagikan log kerusakan</string>
+    <string name="crash_screen_title">Ups!</string>
+    <string name="crash_screen_description">%s mengalami kesalahan yang tidak terduga. Anda dapat membagikan log kerusakan untuk membantu melacak masalah tersebut.</string>
+    <string name="crash_screen_restart_application">Mulai ulang aplikasi</string>
+    <string name="sources_to_search">Sumber untuk dicari</string>
+    <string name="search_history">Riwayat pencarian</string>
+    <string name="show_recent_searches">Tampilkan pencarian terbaru</string>
+    <string name="search_history_cleared">Riwayat pencarian telah dihapus</string>
+    <string name="search_removed">Istilah pencarian telah dihapus</string>
+    <string name="filters">Filter: (%1$s)</string>
+    <string name="some_filters_not_applied">Beberapa filter tidak dapat diterapkan</string>
+    <string name="no_filters_applied">Tidak ada filter yang dapat diterapkan</string>
+    <string name="show_duplicate_in_library_items">Tampilkan lencana \"Duplikat\"</string>
+    <string name="show_duplicate_in_library_items_summary">Tampilkan lencana \"Duplikat\" untuk entri yang sudah ada di perpustakaan dari ekstensi lain. Catatan: Beberapa duplikat mungkin tidak terdeteksi karena perbedaan nama atau URL.</string>
+    <string name="logging_in">Sedang masuk…</string>
+    <string name="finding_downloads">Mencari unduhan…</string>
+    <string name="concurrent_source_downloads">Unduhan sumber secara bersamaan</string>
+    <string name="concurrent_page_downloads">Unduhan halaman secara bersamaan</string>
+    <string name="concurrent_page_downloads_summary">Halaman yang diunduh secara bersamaan per sumber</string>
+    <string name="unread_chapters">Bab belum dibaca</string>
+    <string name="all_enabled">Semua yang diaktifkan</string>
+    <string name="has_results">Memiliki hasil</string>
+    <string name="pinned_only">Hanya yang disematkan</string>
+    <string name="replace">Ganti</string>
 </resources>

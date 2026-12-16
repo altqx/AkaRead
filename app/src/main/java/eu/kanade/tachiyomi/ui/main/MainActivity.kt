@@ -27,6 +27,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.Window
 import android.view.WindowManager
+import android.view.animation.AccelerateDecelerateInterpolator
 import android.view.animation.DecelerateInterpolator
 import android.widget.FrameLayout
 import androidx.activity.BackEventCompat
@@ -44,7 +45,6 @@ import androidx.core.content.getSystemService
 import androidx.core.graphics.ColorUtils
 import androidx.core.graphics.Insets
 import androidx.core.net.toUri
-import androidx.core.view.GestureDetectorCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -125,10 +125,8 @@ import eu.kanade.tachiyomi.util.system.end
 import eu.kanade.tachiyomi.util.system.executeOnIO
 import eu.kanade.tachiyomi.util.system.getResourceColor
 import eu.kanade.tachiyomi.util.system.hasSideNavBar
-import eu.kanade.tachiyomi.util.system.ignoredDisplayCutout
 import eu.kanade.tachiyomi.util.system.ignoredSystemInsets
 import eu.kanade.tachiyomi.util.system.isBottomTappable
-import eu.kanade.tachiyomi.util.system.isInNightMode
 import eu.kanade.tachiyomi.util.system.isLTR
 import eu.kanade.tachiyomi.util.system.isTablet
 import eu.kanade.tachiyomi.util.system.launchIO
@@ -151,11 +149,6 @@ import eu.kanade.tachiyomi.util.view.mainRecyclerView
 import eu.kanade.tachiyomi.util.view.snack
 import eu.kanade.tachiyomi.util.view.withFadeInTransaction
 import eu.kanade.tachiyomi.util.view.withFadeTransaction
-import java.util.Date
-import java.util.concurrent.TimeUnit
-import kotlin.math.abs
-import kotlin.math.min
-import kotlin.math.roundToLong
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.launchIn
@@ -166,10 +159,17 @@ import timber.log.Timber
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 import uy.kohesive.injekt.injectLazy
+import java.util.Date
+import java.util.concurrent.TimeUnit
+import kotlin.math.abs
+import kotlin.math.min
+import kotlin.math.roundToLong
+import kotlin.time.Duration.Companion.seconds
 
 @SuppressLint("ResourceType")
 open class MainActivity : BaseActivity<MainActivityBinding>() {
     protected lateinit var router: Router
+    private var recreatingForSettingsChange = false
 
     /** Set while [syncRecentsNavSelection] moves the checked item, so it isn't taken as a tap. */
     private var isSyncingNavSelection = false
@@ -179,7 +179,7 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
 
     protected val searchDrawable by lazy { contextCompatDrawable(R.drawable.ic_search_24dp) }
     protected val backDrawable by lazy { contextCompatDrawable(R.drawable.ic_arrow_back_24dp) }
-    private var gestureDetector: GestureDetectorCompat? = null
+    private var gestureDetector: GestureDetector? = null
 
     private var snackBar: Snackbar? = null
     private var extraViewForUndo: View? = null
@@ -233,7 +233,7 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
         this.snackBar = snackBar
         canDismissSnackBar = false
         launchUI {
-            delay(1000)
+            delay(1.seconds)
             if (this@MainActivity.snackBar == snackBar) {
                 canDismissSnackBar = true
             }
@@ -252,8 +252,14 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
     private var actionMode: ActionMode? = null
     private var backPressedCallback: OnBackPressedCallback? = null
     private val backCallback = {
-        pressingBack()
-        reEnableBackPressedCallBack()
+        // Predictive back can deliver a queued back-completed event after the
+        // activity has already started finishing/destroying, at which point
+        // Conductor's router no longer has a live host and pressingBack() ->
+        // router.handleBack() crashes with an NPE deep in Conductor internals.
+        if (!isFinishing && !isDestroyed) {
+            pressingBack()
+            reEnableBackPressedCallBack()
+        }
     }
 
     fun bigToolbarHeight(
@@ -282,6 +288,7 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
                         super.onMapSharedElements(names, sharedElements)
                         return
                     }
+                    if (names.isEmpty()) return
                     val recyclerView = mangaController.binding.recycler
                     val selectedViewHolder =
                         recyclerView.findViewHolderForItemId(chapterIdToExitTo) ?: return
@@ -291,6 +298,13 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
             },
         )
         window.sharedElementsUseOverlay = false
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O_MR1) {
+            // needed as the XML does not work for this
+            val wic = WindowInsetsControllerCompat(window, window.decorView)
+            val isLightMode = resources.getBoolean(R.bool.isLightMode)
+            wic.isAppearanceLightStatusBars = isLightMode
+            wic.isAppearanceLightNavigationBars = isLightMode
+        }
 
         super.onCreate(savedInstanceState)
         backPressedCallback =
@@ -395,13 +409,12 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
             finish()
             return
         }
-        gestureDetector = GestureDetectorCompat(this, GestureListener())
+        gestureDetector = GestureDetector(this, GestureListener())
         binding = MainActivityBinding.inflate(layoutInflater)
 
         setContentView(binding.root)
 
         binding.toolbar.overflowIcon?.setTint(getResourceColor(R.attr.actionBarTintColor))
-        binding.sideNav?.submenuDividersEnabled = true
         if (isTablet()) {
             binding.sideNav?.let { sideNav ->
                 val isPortrait = resources.configuration.orientation == Configuration.ORIENTATION_PORTRAIT
@@ -465,6 +478,23 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
             }
             true
         }
+        // Side nav's recents sub-items open their sheet on long press, like upstream J2K
+        for (id in listOf(
+            R.id.nav_summary,
+            R.id.nav_ungrouped,
+            R.id.nav_history,
+            R.id.nav_updates,
+        )) {
+            nav.getItemView(id)?.setOnLongClickListener {
+                nav.selectedItemId = R.id.nav_recents
+                nav.post {
+                    val controller =
+                        router.backstack.firstOrNull()?.controller as? BottomSheetController
+                    controller?.showSheet()
+                }
+                true
+            }
+        }
         nav.getItemView(R.id.nav_browse)?.setOnLongClickListener {
             if (nav.selectedItemId != R.id.nav_browse) {
                 nav.selectedItemId = R.id.nav_browse
@@ -483,12 +513,12 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
         supportActionBar?.setDisplayShowCustomEnabled(true)
 
         setNavBarColor(content.rootWindowInsetsCompat)
+        binding.statusBar.gradientBackgroundColor = getColor(R.color.status_bar)
         binding.appBar.mainActivity = this
         nav.isVisible = false
         content.doOnApplyWindowInsetsCompat { v, insets, _ ->
             setNavBarColor(insets)
             val systemInsets = insets.ignoredSystemInsets
-            cachedSystemInsets = systemInsets
             val horizontalInsets = insets.getInsetsIgnoringVisibility(systemBars() or displayCutout())
             val contextView = window?.decorView?.findViewById<View>(R.id.action_mode_bar)
             contextView?.updateLayoutParams<ViewGroup.MarginLayoutParams> {
@@ -505,6 +535,9 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
                 top = systemInsets.top,
             )
             binding.statusBar.updateLayoutParams<ViewGroup.MarginLayoutParams> {
+                height = systemInsets.top
+            }
+            binding.actionModeStatusBar.updateLayoutParams<ViewGroup.MarginLayoutParams> {
                 height = systemInsets.top
             }
             binding.navBar.updateLayoutParams<ViewGroup.MarginLayoutParams> {
@@ -524,11 +557,11 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
             binding.bottomView?.updateLayoutParams<ViewGroup.LayoutParams> {
                 height = systemInsets.bottom
             }
+            cachedSystemInsets = systemInsets
             (overflowDialog as? OverflowDialog)?.let {
-                val cutoutInsets = insets.ignoredDisplayCutout
                 it.binding.overflowCardView.updateLayoutParams<ViewGroup.MarginLayoutParams> {
-                    topMargin = toolbarHeight - 2.dpToPx + cutoutInsets.top
-                    marginEnd = 14.dpToPx + cutoutInsets.end(resources.isLTR)
+                    topMargin = toolbarHeight - 2.dpToPx + cachedSystemInsets.top
+                    marginEnd = 14.dpToPx + cachedSystemInsets.end(resources.isLTR)
                 }
             }
         }
@@ -993,10 +1026,8 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
             binding.cardFrame.isVisible = showSearchBar
         }
         val bgColor = binding.appBar.backgroundColor ?: Color.TRANSPARENT
-        if (changeBG && (if (solidBG) bgColor == Color.TRANSPARENT else false)) {
-            binding.appBar.setBackgroundColor(
-                if (show && !solidBG) Color.TRANSPARENT else getResourceColor(R.attr.colorSurface),
-            )
+        if (changeBG && solidBG && bgColor == Color.TRANSPARENT) {
+            binding.appBar.setBackgroundColor(getResourceColor(R.attr.colorSurface))
         }
         setupSearchTBMenu(binding.toolbar.menu)
         if (currentToolbar != binding.searchToolbar) {
@@ -1038,19 +1069,6 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
         if (insets == null) return
         binding.navBar.backgroundColor =
             when {
-                Build.VERSION.SDK_INT < Build.VERSION_CODES.O_MR1 -> {
-                    // basically if in landscape on a phone, solid black bar
-                    // otherwise translucent dark theme or black if light theme
-                    when {
-                        insets.hasSideNavBar() -> Color.BLACK
-                        isInNightMode() ->
-                            ColorUtils.setAlphaComponent(
-                                getResourceColor(R.attr.colorPrimaryVariant),
-                                179,
-                            )
-                        else -> Color.argb(179, 0, 0, 0)
-                    }
-                }
                 // if the android q+ device has gesture nav, transparent nav bar
                 // this is here in case some crazy with a notch uses landscape
                 insets.isBottomTappable() -> {
@@ -1058,28 +1076,43 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
                 }
                 // if in landscape with 2/3 button mode, fully opaque nav bar
                 insets.hasSideNavBar() -> {
-                    getResourceColor(R.attr.colorPrimaryVariant)
+                    getResourceColor(R.attr.colorSurfaceContainer)
                 }
                 // if in portrait with 2/3 button mode, translucent nav bar
                 else -> {
                     ColorUtils.setAlphaComponent(
-                        getResourceColor(R.attr.colorPrimaryVariant),
+                        getResourceColor(R.attr.colorSurfaceContainer),
                         179,
                     )
                 }
             }
-        window.navigationBarColor = Color.TRANSPARENT
-        window.statusBarColor = Color.TRANSPARENT
     }
 
     override fun startSupportActionMode(callback: ActionMode.Callback): ActionMode? {
-        binding.statusBar.gradientBackgroundColor = getResourceColor(R.attr.colorPrimaryVariant)
+        binding.actionModeStatusBar.backgroundColor = getResourceColor(R.attr.colorSurfaceContainer)
+        binding.actionModeStatusBar.animate().cancel()
+        binding.actionModeStatusBar.alpha = 0f
+        binding.actionModeStatusBar.isVisible = true
+        binding.actionModeStatusBar
+            .animate()
+            .alpha(1f)
+            .setDuration(ACTION_MODE_FADE_DURATION)
+            .setInterpolator(AccelerateDecelerateInterpolator())
+            .start()
         actionMode = super.startSupportActionMode(callback)
         reEnableBackPressedCallBack()
         return actionMode
     }
 
     override fun onSupportActionModeFinished(mode: ActionMode) {
+        binding.actionModeStatusBar.animate().cancel()
+        binding.actionModeStatusBar
+            .animate()
+            .alpha(0f)
+            .setDuration(ACTION_MODE_FADE_DURATION)
+            .setInterpolator(AccelerateDecelerateInterpolator())
+            .withEndAction { binding.actionModeStatusBar.isVisible = false }
+            .start()
         actionMode = null
         reEnableBackPressedCallBack()
         super.onSupportActionModeFinished(mode)
@@ -1136,13 +1169,13 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
                         recentsItem,
                         getString(R.string.manage_whats_downloading),
                         getString(R.string.visit_recents_for_download_queue),
-                    ).outerCircleColorInt(getResourceColor(R.attr.colorSecondary))
+                    ).outerCircleColorInt(getResourceColor(R.attr.colorPrimary))
                     .outerCircleAlpha(0.95f)
                     .titleTextSize(
                         20,
-                    ).titleTextColorInt(getResourceColor(R.attr.colorOnSecondary))
+                    ).titleTextColorInt(getResourceColor(R.attr.colorOnPrimary))
                     .descriptionTextSize(16)
-                    .descriptionTextColorInt(getResourceColor(R.attr.colorOnSecondary))
+                    .descriptionTextColorInt(getResourceColor(R.attr.colorOnPrimary))
                     .icon(contextCompatDrawable(R.drawable.ic_recent_read_32dp))
                     .targetCircleColor(android.R.color.white)
                     .targetRadius(45),
@@ -1329,7 +1362,7 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
                 val url =
                     try {
                         source.getMangaUrl(controller.presenter.manga)
-                    } catch (e: Exception) {
+                    } catch (_: Exception) {
                         return
                     }
                 outContent.webUri = url.toUri()
@@ -1340,6 +1373,22 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
             }
         }
     }
+
+    /**
+     * Conductor treats [Activity.recreate] the same as a real configuration change (the
+     * framework reports [isChangingConfigurations] as true during it either way), and only
+     * fully destroys its Controller backstack when that's false. That's correct for a genuine
+     * rotation, but when we trigger `recreate()` ourselves (e.g. from a settings change) it
+     * means the entire old Controller/view graph is retained instead of released, leaking one
+     * screen's worth of views per call. [recreateFully] forces the real-destroy path for those
+     * self-triggered recreates while leaving rotation handling untouched.
+     */
+    fun recreateFully() {
+        recreatingForSettingsChange = true
+        recreate()
+    }
+
+    override fun isChangingConfigurations(): Boolean = !recreatingForSettingsChange && super.isChangingConfigurations()
 
     override fun onDestroy() {
         super.onDestroy()
@@ -1379,6 +1428,7 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
         super.finish()
     }
 
+    @Suppress("DEPRECATION")
     protected open fun backPress() {
         val controller = router.backstack.lastOrNull()?.controller
         if (if (router.backstackSize == 1) controller?.handleBack() != true else !router.handleBack()) {
@@ -1420,12 +1470,6 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
 
     private fun goToStartingTab() {
         nav.selectedItemId = startingTab()
-    }
-
-    fun goToTab(
-        @IdRes id: Int,
-    ) {
-        nav.selectedItemId = id
     }
 
     private fun setRoot(
@@ -1894,6 +1938,9 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
     companion object {
         private const val SWIPE_THRESHOLD = 100
         private const val SWIPE_VELOCITY_THRESHOLD = 100
+
+        // Matches AppCompat's unset ViewPropertyAnimator default (ValueAnimator.DURATION) used to fade mActionModeView
+        private const val ACTION_MODE_FADE_DURATION = 300L
 
         const val MAIN_ACTIVITY = "eu.kanade.tachiyomi.ui.main.MainActivity"
 

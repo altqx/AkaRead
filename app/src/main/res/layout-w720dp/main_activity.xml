@@ -3,6 +3,7 @@
     xmlns:app="http://schemas.android.com/apk/res-auto"
     xmlns:tools="http://schemas.android.com/tools"
     android:id="@+id/main_content"
+    android:background="?background"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:orientation="vertical">
@@ -26,6 +27,14 @@
             android:src="@drawable/shape_gradient_start_shadow"
             android:importantForAccessibility="no" />
     </com.bluelinelabs.conductor.ChangeHandlerFrameLayout>
+
+    <View
+        android:id="@+id/status_bar"
+        android:layout_width="0dp"
+        app:layout_constraintStart_toEndOf="@id/side_nav"
+        app:layout_constraintTop_toTopOf="parent"
+        app:layout_constraintEnd_toEndOf="parent"
+        android:layout_height="0dp" />
 
     <eu.kanade.tachiyomi.ui.base.ExpandedAppBarLayout
         android:id="@+id/app_bar"
@@ -125,7 +134,7 @@
                 android:layout_width="0dp"
                 android:layout_weight="1"
                 android:layout_marginTop="4dp"
-                app:cardBackgroundColor="?colorPrimaryVariant"
+                app:cardBackgroundColor="?colorSurfaceContainer"
                 android:layout_marginBottom="4dp"
                 app:strokeWidth="0dp"
                 app:cardCornerRadius="24dp"
@@ -203,12 +212,14 @@
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/toolbar_filter_button"
-                android:layout_marginStart="6dp"
                 style="@style/Widget.Tachiyomi.Button.IconButton.ToolbarFilled"
                 android:layout_width="?mainActionBarSize"
-                android:layout_height="match_parent"
+                android:layout_marginStart="6dp"
                 android:contentDescription="@string/filter"
+                android:visibility="gone"
                 android:tooltipText="@string/search_filters"
+                tools:visibility="visible"
+                android:layout_height="match_parent"
                 app:icon="@drawable/ic_filter_alt_24dp" />
         </LinearLayout>
 
@@ -238,6 +249,7 @@
     <eu.kanade.tachiyomi.ui.base.SideNavView
         android:id="@+id/side_nav"
         app:elevation="0dp"
+        app:submenuDividersEnabled="true"
         android:layout_width="wrap_content"
         android:layout_height="0dp"
         app:layout_constraintBottom_toBottomOf="parent"
@@ -249,14 +261,13 @@
         app:menu="@menu/side_navigation" />
 
     <View
-        android:id="@+id/status_bar"
+        android:id="@+id/action_mode_status_bar"
         android:layout_width="0dp"
         android:visibility="gone"
         app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintTop_toTopOf="parent"
         app:layout_constraintEnd_toEndOf="parent"
         android:layout_height="0dp" />
-
 
     <View
         android:id="@+id/nav_bar"

@@ -8,7 +8,9 @@ import android.graphics.RenderEffect
 import android.graphics.Shader
 import android.graphics.Typeface
 import android.graphics.drawable.BitmapDrawable
+import android.graphics.drawable.Drawable
 import android.os.Build
+import android.text.method.LinkMovementMethod
 import android.text.style.StyleSpan
 import android.view.LayoutInflater
 import android.view.MotionEvent
@@ -36,6 +38,7 @@ import com.google.android.material.button.MaterialButtonGroup
 import com.google.android.material.chip.Chip
 import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.data.database.models.Manga
+import eu.kanade.tachiyomi.data.image.coil.LibraryMangaImageTarget
 import eu.kanade.tachiyomi.data.image.coil.loadManga
 import eu.kanade.tachiyomi.databinding.ChapterHeaderItemBinding
 import eu.kanade.tachiyomi.databinding.MangaHeaderItemBinding
@@ -44,8 +47,16 @@ import eu.kanade.tachiyomi.source.model.SManga
 import eu.kanade.tachiyomi.ui.base.holder.BaseFlexibleViewHolder
 import eu.kanade.tachiyomi.util.isLocal
 import eu.kanade.tachiyomi.util.system.getResourceColor
+import eu.kanade.tachiyomi.util.system.hueShiftedTo
 import eu.kanade.tachiyomi.util.system.isInNightMode
 import eu.kanade.tachiyomi.util.system.isLTR
+import eu.kanade.tachiyomi.util.view.backgroundColor
+import io.noties.markwon.Markwon
+import io.noties.markwon.SoftBreakAddsNewLinePlugin
+import io.noties.markwon.image.coil.CoilImagesPlugin
+import io.noties.markwon.linkify.LinkifyPlugin
+import kotlin.FloatArray
+import kotlin.math.abs
 
 @SuppressLint("ClickableViewAccessibility")
 class MangaHeaderHolder(
@@ -67,10 +78,24 @@ class MangaHeaderHolder(
             null
         }
 
+    // Captured once at inflation, before any tinting - the theme's own resolved text colors,
+    // used as the base that applyTextColorTint() hue-shifts from on every recolor.
+    private val baseTitleColor = binding?.title?.currentTextColor
+    private val baseAuthorColor = binding?.mangaAuthor?.currentTextColor
+    private val baseStatusColor = binding?.mangaStatus?.currentTextColor
+    private val baseSourceColor = binding?.mangaSource?.currentTextColor
+    private val baseSummaryLabelColor = binding?.mangaSummaryLabel?.currentTextColor
+    private val baseSummaryColor = binding?.mangaSummary?.currentTextColor
+    private val baseChaptersTitleColor = (binding?.chaptersTitle ?: chapterBinding?.chaptersTitle)?.currentTextColor
+    private val baseFiltersTextColor = (binding?.filtersText ?: chapterBinding?.filtersText)?.currentTextColor
+    private val baseWebviewIconColor = binding?.webviewButton?.iconTint?.defaultColor
+    private val baseShareIconColor = binding?.shareButton?.iconTint?.defaultColor
+
     private var showReadingButton = true
     private var showMoreButton = true
     var hadSelection = false
     private var canCollapse = true
+    private var forceFavoriteButtonResize = false
 
     init {
 
@@ -161,8 +186,13 @@ class MangaHeaderHolder(
                 true
             }
             mangaSummary.customSelectionActionModeCallback = adapter.delegate.customActionMode(mangaSummary)
+            mangaSummary.movementMethod = LinkMovementMethod.getInstance()
             applyBlur()
             mangaCover.setOnClickListener { adapter.delegate.zoomImageFromThumb(coverCard) }
+            mangaCover.setOnLongClickListener { view ->
+                adapter.delegate.showCoverContextMenu(view)
+                true
+            }
             trackButton.setOnClickListener { adapter.delegate.showTrackingSheet() }
             if (startExpanded) {
                 expandDesc()
@@ -229,7 +259,7 @@ class MangaHeaderHolder(
     private fun collapseDesc(animated: Boolean = false) {
         binding ?: return
         if (isTablet || !canCollapse) return
-        binding.moreButtonGroup.isVisible = !isTablet
+        binding.moreButtonGroup.isVisible = true
         if (animated) {
             androidx.transition.TransitionManager.endTransitions(adapter.controller.binding.recycler)
             val animVector =
@@ -262,7 +292,7 @@ class MangaHeaderHolder(
         binding.mangaSummary.isClickable = true
         binding.mangaSummary.maxLines = 3
         setDescription()
-        binding.mangaGenresTags.isVisible = isTablet
+        binding.mangaGenresTags.isVisible = false
         binding.lessButton.isVisible = false
         binding.title.maxLines = 4
         binding.mangaAuthor.maxLines = 2
@@ -270,6 +300,17 @@ class MangaHeaderHolder(
             adapter.delegate.updateScroll()
         }
     }
+
+    private fun markwon(): Markwon =
+        Markwon
+            .builder(itemView.context)
+            .usePlugin(LinkifyPlugin.create())
+            .usePlugin(SoftBreakAddsNewLinePlugin.create())
+            .apply {
+                if (adapter.preferences.renderDescriptionImages().get()) {
+                    usePlugin(CoilImagesPlugin.create(itemView.context))
+                }
+            }.build()
 
     private fun setDescription() {
         if (binding != null) {
@@ -281,15 +322,14 @@ class MangaHeaderHolder(
                 when {
                     desc.isNullOrBlank() -> itemView.context.getString(R.string.no_description)
                     binding.mangaSummary.maxLines != Int.MAX_VALUE ->
-                        desc.replace(
-                            Regex(
-                                "[\\r\\n\\s*]{2,}",
-                                setOf(RegexOption.MULTILINE),
-                            ),
-                            "\n",
-                        )
-                    else -> desc.trim()
+                        desc
+                            .replace(Regex("\\s+", setOf(RegexOption.MULTILINE)), " ")
+                            .trim()
+                    else -> markwon().toMarkdown(desc.trim())
                 }
+            // setTextIsSelectable() resets the movement method, so it must be re-applied
+            // after every text/selectable change or link taps fall through to the row click.
+            binding.mangaSummary.movementMethod = LinkMovementMethod.getInstance()
         }
     }
 
@@ -343,9 +383,9 @@ class MangaHeaderHolder(
                 val count = presenter.chapters.size
                 chapterBinding.chaptersTitle.text = chaptersTitleText(count, presenter)
                 chapterBinding.filtersText.text = presenter.currentFilters()
-                if (adapter.preferences.themeMangaDetails()) {
-                    val accentColor = adapter.delegate.accentColor() ?: return
-                    chapterBinding.filterButton.imageTintList = ColorStateList.valueOf(accentColor)
+                applyTextColorTint()
+                adapter.delegate.themeColors().accent?.let {
+                    chapterBinding.filterButton.imageTintList = ColorStateList.valueOf(it)
                 }
             }
             return
@@ -405,11 +445,19 @@ class MangaHeaderHolder(
                 )
             isChecked = !item.isLocked && manga.favorite
             adapter.delegate.setFavButtonPopup(this)
+            // MaterialButtonGroup locks the button's width on first pass, so resetting the width
+            // forces a readjustment
+            if (forceFavoriteButtonResize) {
+                forceFavoriteButtonResize = false
+                updateLayoutParams<ViewGroup.LayoutParams> { width = ViewGroup.LayoutParams.WRAP_CONTENT }
+            }
         }
         binding.trueBackdrop.setBackgroundColor(
-            adapter.delegate.coverColor()
+            adapter.delegate.themeColors().cover
                 ?: itemView.context.getResourceColor(R.attr.background),
         )
+        applyBackgroundTint(binding)
+        applyTextColorTint()
 
         val tracked = presenter.isTracked() && !item.isLocked
 
@@ -528,22 +576,23 @@ class MangaHeaderHolder(
                     .themeDarkAmoled()
                     .get()
             val baseTagColor = context.getResourceColor(R.attr.background)
+            val tagAccentColor = adapter.delegate.themeColors().accent
             val bgArray = FloatArray(3)
             val accentArray = FloatArray(3)
 
             ColorUtils.colorToHSL(baseTagColor, bgArray)
-            ColorUtils.colorToHSL(adapter.delegate.accentColor() ?: context.getResourceColor(R.attr.colorSecondary), accentArray)
+            ColorUtils.colorToHSL(tagAccentColor ?: context.getResourceColor(R.attr.colorPrimary), accentArray)
             val downloadedColor =
                 ColorUtils.setAlphaComponent(
                     ColorUtils.HSLToColor(
                         floatArrayOf(
-                            if (adapter.delegate.accentColor() != null) accentArray[0] else bgArray[0],
+                            if (tagAccentColor != null) accentArray[0] else bgArray[0],
                             bgArray[1],
                             (
                                 when {
                                     amoled && dark -> 0.1f
                                     dark -> 0.225f
-                                    else -> 0.85f
+                                    else -> if (abs(bgArray[2] - 0.85f) > 0.1f) 0.85f else 0.75f
                                 }
                             ),
                         ),
@@ -574,7 +623,7 @@ class MangaHeaderHolder(
                 )
             val colorStateList = ColorStateList(states, colors)
             if (manga.genre.isNullOrBlank().not()) {
-                (manga.getGenres() ?: emptyList()).map { genreText ->
+                (manga.getGenres() ?: emptyList()).forEach { genreText ->
                     val chip =
                         LayoutInflater.from(binding.root.context).inflate(
                             R.layout.genre_chip,
@@ -599,9 +648,15 @@ class MangaHeaderHolder(
         }
     }
 
+    /** Marks that the next bind() should force the favorite button to re-measure its width */
+    fun requestFavoriteButtonResize() {
+        forceFavoriteButtonResize = true
+    }
+
     fun clearDescFocus() {
         binding ?: return
         binding.mangaSummary.setTextIsSelectable(false)
+        binding.mangaSummary.movementMethod = LinkMovementMethod.getInstance()
         binding.mangaSummary.clearFocus()
     }
 
@@ -618,20 +673,50 @@ class MangaHeaderHolder(
         binding.trueBackdrop.setBackgroundColor(color)
     }
 
+    /** Shifts the header/chapter-list text colors' hue to match the accent color, keeping their own saturation/lightness */
+    private fun applyTextColorTint() {
+        val accent = adapter.delegate.themeColors().accent
+        binding?.let {
+            baseTitleColor?.let { c -> it.title.setTextColor(c.hueShiftedTo(accent)) }
+            baseAuthorColor?.let { c -> it.mangaAuthor.setTextColor(c.hueShiftedTo(accent)) }
+            baseStatusColor?.let { c -> it.mangaStatus.setTextColor(c.hueShiftedTo(accent)) }
+            baseSourceColor?.let { c -> it.mangaSource.setTextColor(c.hueShiftedTo(accent)) }
+            baseSummaryLabelColor?.let { c -> it.mangaSummaryLabel.setTextColor(c.hueShiftedTo(accent)) }
+            baseSummaryColor?.let { c -> it.mangaSummary.setTextColor(c.hueShiftedTo(accent)) }
+            baseChaptersTitleColor?.let { c -> it.chaptersTitle.setTextColor(c.hueShiftedTo(accent)) }
+            baseFiltersTextColor?.let { c -> it.filtersText.setTextColor(c.hueShiftedTo(accent)) }
+        }
+        chapterBinding?.let {
+            baseChaptersTitleColor?.let { c -> it.chaptersTitle.setTextColor(c.hueShiftedTo(accent)) }
+            baseFiltersTextColor?.let { c -> it.filtersText.setTextColor(c.hueShiftedTo(accent)) }
+        }
+    }
+
+    /** Tints the plain-background fill areas around the backdrop and "more" fade with the page's themed background */
+    private fun applyBackgroundTint(binding: MangaHeaderItemBinding) {
+        val bgColor =
+            adapter.delegate.themeColors().background
+                ?: itemView.context.getResourceColor(R.attr.background)
+        binding.backdropGradient.backgroundTintList = ColorStateList.valueOf(bgColor)
+        binding.backdropFill.setBackgroundColor(bgColor)
+        binding.moreBgGradient.backgroundTintList = ColorStateList.valueOf(bgColor)
+        binding.moreBgSolid.setBackgroundColor(bgColor)
+        binding.trueBackdrop.setBackgroundColor(bgColor)
+    }
+
     fun updateColors(updateAll: Boolean = true) {
-        val accentColor = adapter.delegate.accentColor() ?: return
+        val accentColor = adapter.delegate.themeColors().accent ?: return
         if (binding == null) {
             if (chapterBinding != null) {
                 chapterBinding.filterButton.imageTintList = ColorStateList.valueOf(accentColor)
+                applyTextColorTint()
             }
             return
         }
         val manga = adapter.presenter.manga
         with(binding) {
-            trueBackdrop.setBackgroundColor(
-                adapter.delegate.coverColor()
-                    ?: trueBackdrop.context.getResourceColor(R.attr.background),
-            )
+            applyTextColorTint()
+            applyBackgroundTint(binding)
             TextViewCompat.setCompoundDrawableTintList(
                 moreButton,
                 ColorStateList.valueOf(accentColor),
@@ -642,8 +727,6 @@ class MangaHeaderHolder(
                 ColorStateList.valueOf(accentColor),
             )
             lessButton.setTextColor(accentColor)
-            webviewButton.iconTint = ColorStateList.valueOf(accentColor)
-            shareButton.iconTint = ColorStateList.valueOf(accentColor)
 
             filterButton.imageTintList = ColorStateList.valueOf(accentColor)
 
@@ -670,35 +753,87 @@ class MangaHeaderHolder(
                         root.context.getResourceColor(R.attr.colorOnSurface),
                         97,
                     ),
-                    root.context.getResourceColor(android.R.attr.textColorPrimaryInverse),
+                    contrastingTextColor(accentColor),
                 )
             val overflowButton =
-                (buttonLayout as? MaterialButtonGroup)
-                    ?.children
-                    ?.first { it.tag == MaterialButtonGroup.OVERFLOW_BUTTON_TAG } as? MaterialButton
+                buttonLayout
+                    .children
+                    .first { it.tag == MaterialButtonGroup.OVERFLOW_BUTTON_TAG } as? MaterialButton
             overflowButton ?.iconTint = ColorStateList.valueOf(accentColor)
             startReadingButton.setTextColor(ColorStateList(states, textColors))
-            trackButton.iconTint = ColorStateList.valueOf(accentColor)
-            favoriteButton.iconTint = ColorStateList.valueOf(accentColor)
+            baseWebviewIconColor?.let { webviewButton.iconTint = ColorStateList.valueOf(it.hueShiftedTo(accentColor)) }
+            baseShareIconColor?.let { shareButton.iconTint = ColorStateList.valueOf(it.hueShiftedTo(accentColor)) }
+
             val checkedStates =
                 arrayOf(
                     intArrayOf(android.R.attr.state_checked),
                     intArrayOf(),
                 )
-            val checkedColors =
-                intArrayOf(
-                    root.context.getResourceColor(R.attr.colorOnBackground),
-                    accentColor,
+            val buttonOutlineColor =
+                contrastSafeOutlineColor(
+                    root.context.getResourceColor(R.attr.colorOutlineVariant).hueShiftedTo(accentColor),
+                    binding.backdropFill.backgroundColor ?: root.context.getResourceColor(R.attr.background),
+                )
+            // Checked favorite/track buttons already get a filled background, so the outline
+            // would be redundant there - only the icon-only buttons keep it in every state.
+            val checkableOutline = ColorStateList(checkedStates, intArrayOf(Color.TRANSPARENT, buttonOutlineColor))
+            val outlineColorList = ColorStateList.valueOf(buttonOutlineColor)
+            favoriteButton.strokeColor = checkableOutline
+            trackButton.strokeColor = checkableOutline
+            webviewButton.strokeColor = outlineColorList
+            shareButton.strokeColor = outlineColorList
+
+            val onBGHsl = FloatArray(3)
+            val accentHsl = FloatArray(3)
+            ColorUtils.colorToHSL(root.context.getResourceColor(R.attr.colorOnBackground), onBGHsl)
+            ColorUtils.colorToHSL(accentColor, accentHsl)
+
+            var checkedIconColor =
+                ColorUtils.HSLToColor(
+                    floatArrayOf(
+                        accentHsl[0],
+                        onBGHsl[1],
+                        onBGHsl[2],
+                    ),
+                )
+            val bgCheckedColor =
+                ColorUtils.setAlphaComponent(
+                    ColorUtils.blendARGB(
+                        accentColor,
+                        binding.backdropFill.backgroundColor ?: root.context.getResourceColor(R.attr.background),
+                        0.706f,
+                    ),
+                    255,
                 )
             val bgCheckedColors =
                 intArrayOf(
-                    ColorUtils.blendARGB(
-                        accentColor,
-                        root.context.getResourceColor(R.attr.background),
-                        0.706f,
-                    ),
-                    root.context.getResourceColor(R.attr.background),
+                    bgCheckedColor,
+                    Color.TRANSPARENT,
                 )
+            val checkedTextColors =
+                intArrayOf(
+                    contrastingTextColor(bgCheckedColor),
+                    root.context.getResourceColor(R.attr.colorOnBackground).hueShiftedTo(accentColor),
+                )
+            // Some themes have colorful text/icons by default with not good contrast
+            if (ColorUtils.calculateContrast(checkedIconColor, bgCheckedColor) < 5) {
+                val dark = root.context.isInNightMode()
+                checkedIconColor =
+                    ColorUtils.HSLToColor(
+                        floatArrayOf(
+                            accentHsl[0],
+                            onBGHsl[1],
+                            onBGHsl[2] + (0.25f * if (dark) 1 else -1),
+                        ),
+                    )
+            }
+            val checkedColors =
+                intArrayOf(
+                    checkedIconColor,
+                    root.context.getResourceColor(R.attr.colorOnSurfaceVariant).hueShiftedTo(accentColor),
+                )
+            trackButton.setTextColor(ColorStateList(checkedStates, checkedTextColors))
+            favoriteButton.setTextColor(ColorStateList(checkedStates, checkedTextColors))
             trackButton.iconTint = ColorStateList(checkedStates, checkedColors)
             favoriteButton.iconTint = ColorStateList(checkedStates, checkedColors)
             trackButton.backgroundTintList = ColorStateList(checkedStates, bgCheckedColors)
@@ -711,13 +846,27 @@ class MangaHeaderHolder(
 
     /** Picks whichever of black/white has higher contrast against [background], guaranteeing WCAG AA-level legibility regardless of the cover's extracted accent hue. */
     private fun contrastingTextColor(background: Int): Int {
-        try {
-            val whiteContrast = ColorUtils.calculateContrast(Color.WHITE, background)
-            val blackContrast = ColorUtils.calculateContrast(Color.BLACK, background)
-            return if (whiteContrast >= blackContrast) Color.WHITE else Color.BLACK
-        } catch (_: Exception) {
-            return itemView.context.getResourceColor(R.attr.colorOnPrimary)
-        }
+        val fullBackground = ColorUtils.setAlphaComponent(background, 255)
+        val whiteContrast = ColorUtils.calculateContrast(Color.WHITE, fullBackground)
+        val blackContrast = ColorUtils.calculateContrast(Color.BLACK, fullBackground)
+        return if (whiteContrast >= blackContrast) Color.WHITE else Color.BLACK
+    }
+
+    /**
+     * A themed [outline] hue-shifted to the accent, nudged away from [background]'s own lightness
+     * if that leaves too little contrast to read as a border (e.g. a highly saturated background).
+     */
+    private fun contrastSafeOutlineColor(
+        outline: Int,
+        background: Int,
+    ): Int {
+        if (ColorUtils.calculateContrast(outline, ColorUtils.setAlphaComponent(background, 255)) >= 1.2f) return outline
+        val bgHsl = FloatArray(3)
+        ColorUtils.colorToHSL(background, bgHsl)
+        val outlineHsl = FloatArray(3)
+        ColorUtils.colorToHSL(outline, outlineHsl)
+        outlineHsl[2] = (outlineHsl[2] + (0.25f * if (bgHsl[2] > 0.5f) -1 else 1)).coerceIn(0f, 1f)
+        return ColorUtils.HSLToColor(outlineHsl)
     }
 
     fun updateTracking() {
@@ -765,41 +914,50 @@ class MangaHeaderHolder(
         binding ?: return
         if (!manga.initialized) return
         val drawable = adapter.controller.binding.mangaCoverFull.drawable
+        // mangaCover and backdrop show the same cover, decoded once and applied to both together
+        // instead of two separate requests finishing at two separate, unsynced moments.
         binding.mangaCover.loadManga(
             manga,
             builder = {
                 placeholder(drawable)
                 error(drawable)
+                // The placeholder is this same cover already, so refreshing shouldn't fade into
+                // itself just because the memory cache entry it reads was invalidated
+                crossfade(false)
                 if (manga.favorite) networkCachePolicy(CachePolicy.READ_ONLY)
                 diskCachePolicy(CachePolicy.READ_ONLY)
-            },
-        )
-        binding.backdrop.loadManga(
-            manga,
-            builder = {
-                placeholder(drawable)
-                error(drawable)
-                if (manga.favorite) networkCachePolicy(CachePolicy.READ_ONLY)
-                diskCachePolicy(CachePolicy.READ_ONLY)
+                // A plain lambda target doesn't start Animatable results or observe the lifecycle
+                // to pause/resume them, so an animated cover needs the real target class for that.
                 target(
-                    onSuccess = {
-                        val bitmap = (it as? BitmapDrawable)?.bitmap
-                        if (bitmap == null) {
-                            binding.backdrop.setImageDrawable(it)
-                            return@target
+                    object : LibraryMangaImageTarget(binding.mangaCover, manga) {
+                        override fun onStart(placeholder: Drawable?) {
+                            super.onStart(placeholder)
+                            placeholder?.let { setBackdrop(it) }
                         }
-                        val yOffset = (bitmap.height / 2 * 0.33).toInt()
 
-                        binding.backdrop.setImageDrawable(
-                            Bitmap
-                                .createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height - yOffset)
-                                .toDrawable(itemView.resources),
-                        )
-                        applyBlur()
+                        override fun onSuccess(result: Drawable) {
+                            super.onSuccess(result)
+                            setBackdrop(result)
+                        }
                     },
                 )
             },
         )
+    }
+
+    private fun setBackdrop(drawable: Drawable) {
+        val bitmap = (drawable as? BitmapDrawable)?.bitmap
+        if (bitmap == null) {
+            binding?.backdrop?.setImageDrawable(drawable)
+            return
+        }
+        val yOffset = (bitmap.height / 2 * 0.33).toInt()
+        binding?.backdrop?.setImageDrawable(
+            Bitmap
+                .createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height - yOffset)
+                .toDrawable(itemView.resources),
+        )
+        applyBlur()
     }
 
     fun expand() {

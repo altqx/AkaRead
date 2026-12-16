@@ -133,8 +133,9 @@ class DbOpenCallback : SupportSQLiteOpenHelper.Callback(DATABASE_VERSION) {
             db.execSQL(MangaTable.addMemo)
             db.execSQL(ChapterTable.addMemo)
         }
-        // Earlier migrations already recreate the tracking table with the current schema.
-        if (oldVersion in 15..18) {
+        // Tracks created by the oldVersion < 15 rebuild already have this column (J2K's
+        // unconditional `oldVersion < 19` step fails with "duplicate column" there).
+        if (oldVersion < 19 && !db.hasColumn(TrackTable.TABLE, TrackTable.COL_PRIVATE)) {
             db.execSQL(TrackTable.addPrivate)
         }
         if (oldVersion < 20) {
@@ -150,6 +151,16 @@ class DbOpenCallback : SupportSQLiteOpenHelper.Callback(DATABASE_VERSION) {
             db.execSQL(HistoryTable.dropChapterIdIndexQuery)
         }
     }
+
+    private fun SupportSQLiteDatabase.hasColumn(
+        table: String,
+        column: String,
+    ): Boolean =
+        query("PRAGMA table_info($table)").use { cursor ->
+            val nameIndex = cursor.getColumnIndex("name")
+            generateSequence { if (cursor.moveToNext()) cursor.getString(nameIndex) else null }
+                .any { it == column }
+        }
 
     override fun onConfigure(db: SupportSQLiteDatabase) {
         db.setForeignKeyConstraintsEnabled(true)

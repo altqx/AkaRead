@@ -1,10 +1,13 @@
 package eu.kanade.tachiyomi.util.system
 
+import android.app.Activity
 import android.app.ActivityManager
 import android.app.ActivityOptions
+import android.app.Application
 import android.app.LocaleManager
 import android.app.Notification
 import android.app.NotificationManager
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -18,8 +21,11 @@ import android.net.NetworkCapabilities
 import android.net.Uri
 import android.net.wifi.WifiManager
 import android.os.Build
+import android.os.Bundle
 import android.os.PowerManager
 import android.provider.Settings
+import android.util.DisplayMetrics
+import android.util.TypedValue
 import android.view.View
 import android.widget.Toast
 import androidx.annotation.AttrRes
@@ -34,13 +40,11 @@ import androidx.browser.customtabs.CustomTabsService.ACTION_CUSTOM_TABS_CONNECTI
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import androidx.core.content.getSystemService
-import androidx.core.graphics.ColorUtils
 import androidx.core.graphics.drawable.toBitmap
 import androidx.core.net.toUri
 import androidx.work.CoroutineWorker
 import androidx.work.WorkInfo
 import androidx.work.WorkManager
-import com.hippo.unifile.UniFile
 import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.data.preference.PreferencesHelper
 import eu.kanade.tachiyomi.extension.util.ExtensionLoader
@@ -142,22 +146,65 @@ fun Context.contextCompatDrawable(
  * Converts to dp.
  */
 val Int.pxToDp: Int
-    get() = (this / Resources.getSystem().displayMetrics.density).toInt()
+    get() = (this / currentDisplayMetrics.density).toInt()
 
 val Float.pxToDp: Float
-    get() = (this / Resources.getSystem().displayMetrics.density)
+    get() = (this / currentDisplayMetrics.density)
 
 /**
  * Converts to px.
  */
 val Int.dpToPx: Int
-    get() = (this * Resources.getSystem().displayMetrics.density).toInt()
+    get() = (this * currentDisplayMetrics.density).toInt()
 
 val Int.spToPx: Int
-    get() = (this * Resources.getSystem().displayMetrics.scaledDensity).toInt()
+    get() = this.toFloat().spToPx.toInt()
 
 val Float.dpToPx: Float
-    get() = (this * Resources.getSystem().displayMetrics.density)
+    get() = (this * currentDisplayMetrics.density)
+
+val Float.spToPx: Float
+    get() = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, this, currentDisplayMetrics)
+
+/**
+ * Resources.getSystem() (used above until this was tracked) always reflects the phone's own
+ * default display, never whatever display the app window actually ends up on - so on a device
+ * where the app is moved to an external monitor with a different density, every dp/sp conversion
+ * above would silently use the wrong one. [registerCurrentActivityTracker] keeps this pointed at
+ * whichever activity is actually in the foreground instead.
+ */
+private var currentDisplayMetrics: DisplayMetrics = Resources.getSystem().displayMetrics
+
+/** Call once from Application.onCreate. */
+fun Application.registerCurrentActivityTracker() {
+    registerActivityLifecycleCallbacks(
+        object : Application.ActivityLifecycleCallbacks {
+            override fun onActivityCreated(
+                activity: Activity,
+                savedInstanceState: Bundle?,
+            ) {
+                currentDisplayMetrics = activity.resources.displayMetrics
+            }
+
+            override fun onActivityResumed(activity: Activity) {
+                currentDisplayMetrics = activity.resources.displayMetrics
+            }
+
+            override fun onActivityStarted(activity: Activity) {}
+
+            override fun onActivityPaused(activity: Activity) {}
+
+            override fun onActivityStopped(activity: Activity) {}
+
+            override fun onActivitySaveInstanceState(
+                activity: Activity,
+                outState: Bundle,
+            ) {}
+
+            override fun onActivityDestroyed(activity: Activity) {}
+        },
+    )
+}
 
 /** Converts to px and takes into account LTR/RTL layout */
 fun Float.dpToPxEnd(resources: Resources): Float = this * resources.displayMetrics.density * if (resources.isLTR) 1 else -1
@@ -166,6 +213,13 @@ val Resources.isLTR
     get() = configuration.layoutDirection == View.LAYOUT_DIRECTION_LTR
 
 fun Context.isTablet() = resources.configuration.smallestScreenWidthDp >= 600
+
+fun Context.isHighTextContrastEnabled(): Boolean =
+    try {
+        Settings.Secure.getInt(contentResolver, "high_text_contrast_enabled", 0) == 1
+    } catch (_: Exception) {
+        false
+    }
 
 val displayMaxHeightInPx: Int
     get() = Resources.getSystem().displayMetrics.let { max(it.heightPixels, it.widthPixels) }
@@ -193,7 +247,7 @@ fun Context.notificationBuilder(
     val builder =
         NotificationCompat
             .Builder(this, channelId)
-            .setColor(ContextCompat.getColor(this, R.color.secondaryTachiyomi))
+            .setColor(ContextCompat.getColor(this, R.color.primaryTachiyomi))
     if (block != null) {
         builder.block()
     }
@@ -233,7 +287,7 @@ fun Context.withOriginalWidth(): Context {
 }
 
 fun Context.extensionIntentForText(text: String): Intent? {
-    val intent = Intent(Intent.ACTION_VIEW, Uri.parse(text))
+    val intent = Intent(Intent.ACTION_VIEW, text.toUri())
     val info =
         packageManager
             .queryIntentActivitiesCompat(intent, PackageManager.MATCH_ALL)
@@ -250,13 +304,6 @@ fun Context.extensionIntentForText(text: String): Intent? {
 }
 
 fun Context.isLandscape(): Boolean = resources.configuration?.orientation == Configuration.ORIENTATION_LANDSCAPE
-
-/**
- * Gets document size of provided [Uri]
- *
- * @return document size of [uri] or null if size can't be obtained
- */
-fun Context.getUriSize(uri: Uri): Long? = UniFile.fromUri(this, uri).length().takeIf { it >= 0 }
 
 /**
  * Returns true if [packageName] is installed.
@@ -289,6 +336,30 @@ val Context.wifiManager: WifiManager
  */
 val Context.powerManager: PowerManager
     get() = getSystemService()!!
+
+/**
+ * Property to get the clipboard manager from the context.
+ */
+val Context.clipboardManager: ClipboardManager
+    get() = getSystemService()!!
+
+/**
+ * Returns true if the clipboard currently holds an image.
+ */
+fun Context.clipboardHasImage(): Boolean {
+    val description = clipboardManager.primaryClipDescription ?: return false
+    return description.hasMimeType("image/*")
+}
+
+/**
+ * Returns the uri of the image currently on the clipboard, if any.
+ */
+fun Context.getClipboardImageUri(): Uri? {
+    if (!clipboardHasImage()) return null
+    val clip = clipboardManager.primaryClip ?: return null
+    if (clip.itemCount == 0) return null
+    return clip.getItemAt(0).uri
+}
 
 /**
  * Returns true if device is connected to Wifi.
@@ -328,7 +399,7 @@ fun Context.openInBrowser(
                 .setDefaultColorSchemeParams(
                     CustomTabColorSchemeParams
                         .Builder()
-                        .setToolbarColor(toolbarColor ?: getResourceColor(R.attr.colorPrimaryVariant))
+                        .setToolbarColor(toolbarColor ?: getResourceColor(R.attr.colorSurfaceContainer))
                         .build(),
                 ).build()
         if (forceBrowser) {
@@ -367,7 +438,7 @@ fun Context.openInBrowser(
                     .setDefaultColorSchemeParams(
                         CustomTabColorSchemeParams
                             .Builder()
-                            .setToolbarColor(getResourceColor(R.attr.colorPrimaryVariant))
+                            .setToolbarColor(getResourceColor(R.attr.colorSurfaceContainer))
                             .build(),
                     ).build()
             if (forceBrowser) {
@@ -426,25 +497,13 @@ fun Context.appDelegateNightMode(): Int =
         AppCompatDelegate.MODE_NIGHT_NO
     }
 
-val Context.cardColor: Int
-    get() {
-        val cardContainer = getColor(R.color.card_container)
-        return if (isInNightMode()) {
-            val bgColor = getResourceColor(R.attr.background)
-            ColorUtils.blendARGB(cardContainer, bgColor, 0.25f)
-        } else {
-            cardContainer
-        }
-    }
-
 fun Context.isOnline(): Boolean {
     val networkCapabilities = connectivityManager.activeNetwork ?: return false
     val actNw = connectivityManager.getNetworkCapabilities(networkCapabilities) ?: return false
     val maxTransport =
         when {
             Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1 -> NetworkCapabilities.TRANSPORT_LOWPAN
-            Build.VERSION.SDK_INT >= Build.VERSION_CODES.O -> NetworkCapabilities.TRANSPORT_WIFI_AWARE
-            else -> NetworkCapabilities.TRANSPORT_VPN
+            else -> NetworkCapabilities.TRANSPORT_WIFI_AWARE
         }
     return (NetworkCapabilities.TRANSPORT_CELLULAR..maxTransport).any(actNw::hasTransport)
 }
@@ -457,13 +516,6 @@ fun Context.createFileInCacheDir(name: String): File {
     file.createNewFile()
     return file
 }
-
-fun Context.getApplicationIcon(pkgName: String): Drawable? =
-    try {
-        packageManager.getApplicationIcon(pkgName)
-    } catch (e: PackageManager.NameNotFoundException) {
-        null
-    }
 
 /** Context used for notifications as Appcompat app lang does not support notifications */
 val Context.localeContext: Context
@@ -512,14 +564,11 @@ val Context.systemLangContext: Context
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 getSystemService<LocaleManager>()?.systemLocales?.get(0)
             } else {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-                    Resources
-                        .getSystem()
-                        .configuration.locales
-                        .get(0)
-                } else {
-                    return this
-                } ?: Locale.getDefault()
+                Resources
+                    .getSystem()
+                    .configuration.locales
+                    .get(0)
+                    ?: Locale.getDefault()
             }
         configuration.setLocale(systemLocale)
         return createConfigurationContext(configuration)

@@ -14,8 +14,6 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.core.net.toUri
 import androidx.lifecycle.lifecycleScope
 import androidx.preference.PreferenceScreen
-import com.google.firebase.crashlytics.ktx.crashlytics
-import com.google.firebase.ktx.Firebase
 import eu.kanade.tachiyomi.BuildConfig
 import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.data.cache.ChapterCache
@@ -40,6 +38,7 @@ import eu.kanade.tachiyomi.network.PREF_DOH_GOOGLE
 import eu.kanade.tachiyomi.network.PREF_DOH_QUAD101
 import eu.kanade.tachiyomi.network.PREF_DOH_QUAD9
 import eu.kanade.tachiyomi.source.SourceManager
+import eu.kanade.tachiyomi.ui.main.MainActivity
 import eu.kanade.tachiyomi.ui.setting.database.ClearDatabaseController
 import eu.kanade.tachiyomi.ui.setting.debug.DebugController
 import eu.kanade.tachiyomi.util.CrashLogUtil
@@ -87,19 +86,7 @@ class SettingsAdvancedController : SettingsController() {
         screen.apply {
             titleRes = R.string.advanced
 
-            switchPreference {
-                key = "acra.enable"
-                titleRes = R.string.send_crash_report
-                summaryRes = R.string.helps_fix_bugs
-                defaultValue = true
-                onChange {
-                    try {
-                        Firebase.crashlytics.setCrashlyticsCollectionEnabled(it as Boolean)
-                    } catch (_: Exception) {
-                    }
-                    true
-                }
-            }
+            (activity as? MainActivity)?.showNotificationPermissionPrompt(true)
 
             preference {
                 key = "dump_crash_logs"
@@ -107,7 +94,10 @@ class SettingsAdvancedController : SettingsController() {
                 summaryRes = R.string.saves_error_logs
 
                 onClick {
-                    CrashLogUtil(context.localeContext).dumpLogs()
+                    // Off the main thread since dumping now waits for logcat to finish writing
+                    viewScope.launchIO {
+                        CrashLogUtil(context.localeContext).dumpLogs()
+                    }
                 }
             }
 

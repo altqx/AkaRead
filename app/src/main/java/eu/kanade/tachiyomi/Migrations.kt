@@ -261,7 +261,6 @@ object Migrations {
                     remove("trusted_signatures")
                 }
             }
-
             return true
         }
         return false

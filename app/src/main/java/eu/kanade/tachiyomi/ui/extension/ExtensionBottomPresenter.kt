@@ -13,9 +13,11 @@ import eu.kanade.tachiyomi.extension.model.InstalledExtensionsOrder
 import eu.kanade.tachiyomi.extension.util.ExtensionLoader
 import eu.kanade.tachiyomi.ui.migration.BaseMigrationPresenter
 import eu.kanade.tachiyomi.util.system.LocaleHelper
+import eu.kanade.tachiyomi.util.system.isOnline
 import eu.kanade.tachiyomi.util.system.launchUI
-import eu.kanade.tachiyomi.util.system.withUIContext
+import eu.kanade.tachiyomi.util.system.toast
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.launch
@@ -76,7 +78,7 @@ class ExtensionBottomPresenter :
                                     extensionManager.availableExtensionsFlow.value,
                                 ),
                             )
-                        withUIContext { view?.setExtensions(extensions) }
+                        withContext(NonCancellable + Dispatchers.Main) { view?.setExtensions(extensions) }
                         return@collect
                     }
                     val extension =
@@ -93,7 +95,7 @@ class ExtensionBottomPresenter :
                     }
                     val item = updateInstallStep(extension.extension, it.second.first, it.second.second)
                     if (item != null) {
-                        withUIContext { view?.downloadUpdate(item) }
+                        withContext(NonCancellable + Dispatchers.Main) { view?.downloadUpdate(item) }
                     }
                 }
         }
@@ -250,6 +252,11 @@ class ExtensionBottomPresenter :
     }
 
     fun installExtension(extension: Extension.Available) {
+        val context = view?.context
+        if (context?.isOnline() == false) {
+            context.toast(R.string.no_network_connection)
+            return
+        }
         presenterScope.launch {
             extensionManager
                 .installExtension(
@@ -266,7 +273,7 @@ class ExtensionBottomPresenter :
                     }
                     val item = updateInstallStep(extension, it.first, it.second)
                     if (item != null) {
-                        withUIContext { view?.downloadUpdate(item) }
+                        withContext(NonCancellable + Dispatchers.Main) { view?.downloadUpdate(item) }
                     }
                 }
         }

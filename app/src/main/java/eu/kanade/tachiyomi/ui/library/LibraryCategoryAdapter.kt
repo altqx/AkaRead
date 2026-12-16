@@ -1,6 +1,5 @@
 package eu.kanade.tachiyomi.ui.library
 
-import android.os.Build
 import android.view.HapticFeedbackConstants
 import android.view.View
 import eu.davidea.flexibleadapter.FlexibleAdapter
@@ -36,6 +35,9 @@ class LibraryCategoryAdapter(
     var showNumber = preferences.categoryNumberOfItems().get()
 
     var showOutline = preferences.outlineOnCovers().get()
+
+    /** Shared by every holder, rather than each of them resolving the same attrs. */
+    val colors by lazy { LibraryColors(recyclerView.context) }
 
     private var lastCategory = ""
 
@@ -185,17 +187,9 @@ class LibraryCategoryAdapter(
     }
 
     private fun getFirstChar(string: String): String {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-            val chars = string.codePoints().toArray().firstOrNull() ?: return ""
-            val char = Character.toChars(chars)
-            return String(char).uppercase(Locale.US)
-        } else {
-            return string
-                .toCharArray()
-                .firstOrNull()
-                ?.toString()
-                ?.uppercase(Locale.US) ?: ""
-        }
+        val chars = string.codePoints().toArray().firstOrNull() ?: return ""
+        val char = Character.toChars(chars)
+        return String(char).uppercase(Locale.US)
     }
 
     override fun onCreateBubbleText(position: Int): String {

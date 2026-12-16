@@ -106,6 +106,8 @@ object PreferenceKeys {
 
     const val lastUsedCategory = "last_used_category"
 
+    const val lastUsedCategoryAtTop = "last_used_category_at_top"
+
     const val catalogueAsList = "pref_display_catalogue_as_list"
 
     const val enabledLanguages = "source_languages"
@@ -231,9 +233,11 @@ object PreferenceKeys {
 
     const val showNsfwSource = "show_nsfw_source"
 
-    const val showChapterMissingWarnings = "show_chapter_missing_warnings"
-
     const val themeMangaDetails = "theme_manga_details"
+
+    const val renderDescriptionImages = "render_description_images"
+
+    const val showChapterMissingWarnings = "show_chapter_missing_warnings"
 
     const val incognitoMode = "incognito_mode"
 

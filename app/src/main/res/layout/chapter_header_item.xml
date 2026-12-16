@@ -5,7 +5,7 @@
     android:id="@+id/chapter_layout"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:background="@drawable/list_item_selector"
+    android:background="@drawable/transparent_item_selector"
     android:tooltipText="@string/sort_and_filter"
     app:layout_constraintEnd_toEndOf="parent"
     app:layout_constraintStart_toStartOf="parent"
@@ -36,7 +36,7 @@
         android:padding="5dp"
         android:src="@drawable/ic_filter_list_24dp"
         android:contentDescription="@string/sort_and_filter"
-        app:tint="?attr/colorSecondary"
+        app:tint="?attr/colorPrimary"
         app:layout_constraintBottom_toBottomOf="@id/chapters_title"
         app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintTop_toTopOf="@id/chapters_title" />

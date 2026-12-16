@@ -39,6 +39,7 @@
         app:layout_constraintBottom_toBottomOf="@+id/true_backdrop" />
 
     <View
+        android:id="@+id/backdrop_fill"
         android:layout_width="match_parent"
         android:layout_height="0dp"
         android:background="?attr/background"
@@ -163,12 +164,12 @@
         app:layout_constraintTop_toTopOf="@id/button_layout"
         app:constraint_referenced_ids="manga_source,cover_card" />
 
-    <LinearLayout
+    <com.google.android.material.button.MaterialButtonGroup
         android:id="@+id/button_layout"
         style="@style/Widget.Tachiyomi.MaterialButtonGroup"
         android:layout_width="0dp"
         android:layout_height="wrap_content"
-        app:overflowMode="none"
+        app:overflowMode="menu"
         android:spacing="4dp"
         android:layout_marginTop="4dp"
         android:orientation="horizontal"
@@ -217,7 +218,7 @@
             android:contentDescription="@string/share"
             app:icon="@drawable/ic_share_24dp"
             android:tooltipText="@string/share" />
-    </LinearLayout>
+    </com.google.android.material.button.MaterialButtonGroup>
 
     <com.google.android.material.textview.MaterialTextView
         android:id="@+id/manga_summary_label"
@@ -256,7 +257,7 @@
     <View
         android:id="@+id/more_bg_gradient"
         android:layout_width="60dp"
-        android:layout_height="16sp"
+        android:layout_height="18sp"
         android:background="@drawable/full_gradient"
         android:backgroundTint="?attr/background"
         app:layout_constraintBottom_toBottomOf="@id/manga_summary"
@@ -273,7 +274,7 @@
     <View
         android:id="@+id/more_bg_solid"
         android:layout_width="0dp"
-        android:layout_height="16sp"
+        android:layout_height="18sp"
         android:background="?attr/background"
         app:layout_constraintBottom_toBottomOf="@id/manga_summary"
         app:layout_constraintEnd_toEndOf="@id/more_button"
@@ -282,13 +283,13 @@
     <View
         android:id="@+id/more_guide"
         android:layout_width="1dp"
-        android:layout_height="15sp"
+        android:layout_height="14sp"
         app:layout_constraintEnd_toEndOf="@id/manga_summary"
         app:layout_constraintTop_toBottomOf="@id/manga_summary" />
 
     <com.google.android.material.button.MaterialButton
         android:id="@+id/more_button"
-        style="@style/Theme.Widget.Button.TextButton"
+        style="@style/Widget.Material3Expressive.Button.TextButton"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_marginEnd="12dp"
@@ -298,7 +299,7 @@
         android:paddingEnd="0dp"
         android:text="@string/more"
         android:textAlignment="viewEnd"
-        app:drawableTint="?colorSecondary"
+        app:drawableTint="?colorPrimary"
         app:layout_constraintBottom_toBottomOf="@id/more_guide"
         app:layout_constraintEnd_toEndOf="parent"
         app:rippleColor="@null" />
@@ -333,7 +334,7 @@
 
     <com.google.android.material.button.MaterialButton
         android:id="@+id/less_button"
-        style="@style/Theme.Widget.Button.TextButton"
+        style="@style/Widget.Material3Expressive.Button.TextButton"
         android:layout_width="0dp"
         android:layout_height="wrap_content"
         android:layout_marginStart="16dp"
@@ -343,7 +344,7 @@
         android:drawableEnd="@drawable/ic_expand_less_24dp"
         android:paddingStart="0dp"
         android:paddingEnd="0dp"
-        app:drawableTint="?colorSecondary"
+        app:drawableTint="?colorPrimary"
         android:visibility="gone"
         app:layout_constraintBottom_toTopOf="@id/start_reading_button"
         app:layout_constraintEnd_toEndOf="parent"
@@ -402,7 +403,7 @@
             android:padding="5dp"
             android:contentDescription="@string/sort_and_filter"
             android:src="@drawable/ic_filter_list_24dp"
-            app:tint="?attr/colorSecondary"
+            app:tint="?attr/colorPrimary"
             app:layout_constraintBottom_toBottomOf="@id/chapters_title"
             app:layout_constraintEnd_toEndOf="parent"
             app:layout_constraintTop_toTopOf="@id/chapters_title" />

@@ -18,6 +18,7 @@
 -keep,allowoptimization class uy.kohesive.injekt.** { public protected *; }
 -keep,allowoptimization class eu.davidea.flexibleadapter.** { public protected *; }
 -keep class io.requery.android.database.** { public protected *; }
+-keep,allowoptimization class com.squareup.zstd.** { public protected *; }
 
 # From extensions-lib
 -keep,allowoptimization class eu.kanade.tachiyomi.network.interceptor.RateLimitInterceptorKt { public protected *; }
@@ -61,7 +62,7 @@
     java.lang.Object readResolve();
 }
 
-# Optional window APIs supplied by device manufacturers.
+# Provided by the OEM at runtime when supported
 -dontwarn androidx.window.extensions.**
 -dontwarn androidx.window.sidecar.**
 
@@ -94,3 +95,9 @@
 # Firebase
 -keep class com.google.firebase.installations.** { *; }
 -keep interface com.google.firebase.installations.** { *; }
+
+# Methods called by Shizuku only
+-keepclassmembers class eu.kanade.tachiyomi.extension.shizuku.ShellInterface {
+    public <init>();
+    public void destroy();
+}

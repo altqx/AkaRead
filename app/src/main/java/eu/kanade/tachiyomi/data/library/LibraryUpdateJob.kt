@@ -75,7 +75,6 @@ import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 import java.io.File
 import java.lang.ref.WeakReference
-import java.util.Collections
 import java.util.Date
 import java.util.concurrent.CancellationException
 import java.util.concurrent.ConcurrentHashMap
@@ -115,7 +114,7 @@ class LibraryUpdateJob(
     private val skippedUpdates = mutableMapOf<Manga, String?>()
 
     // IDs of manga whose details were already refreshed alongside their chapter update
-    private val detailsRefreshedMangaIds = Collections.newSetFromMap(ConcurrentHashMap<Long, Boolean>())
+    private val detailsRefreshedMangaIds = ConcurrentHashMap.newKeySet<Long>()
 
     val count = AtomicInteger(0)
 
@@ -707,7 +706,7 @@ class LibraryUpdateJob(
         private const val WORK_NAME_AUTO = "LibraryUpdate-auto"
         private const val WORK_NAME_MANUAL = "LibraryUpdate-manual"
 
-        private const val ERROR_LOG_HELP_URL = "https://tachiyomi.org/help/guides/troubleshooting"
+        private const val ERROR_LOG_HELP_URL = "https://mihon.app/docs/guides/troubleshooting/"
 
         private const val MANGA_PER_SOURCE_QUEUE_WARNING_THRESHOLD = 60
 

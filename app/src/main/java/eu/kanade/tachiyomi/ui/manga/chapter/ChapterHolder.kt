@@ -9,7 +9,6 @@ import androidx.core.animation.doOnEnd
 import androidx.core.animation.doOnStart
 import androidx.core.graphics.ColorUtils
 import androidx.core.view.isVisible
-import androidx.core.widget.TextViewCompat
 import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.data.database.models.Manga
 import eu.kanade.tachiyomi.data.download.model.Download
@@ -18,7 +17,6 @@ import eu.kanade.tachiyomi.ui.manga.MangaDetailsAdapter
 import eu.kanade.tachiyomi.util.chapter.ChapterUtil
 import eu.kanade.tachiyomi.util.chapter.ChapterUtil.Companion.preferredChapterName
 import eu.kanade.tachiyomi.util.isLocal
-import eu.kanade.tachiyomi.util.system.cardColor
 import eu.kanade.tachiyomi.util.system.dpToPx
 import eu.kanade.tachiyomi.util.system.getResourceColor
 import eu.kanade.tachiyomi.util.view.makeContainerShape
@@ -32,7 +30,6 @@ class ChapterHolder(
     private var localSource = false
 
     init {
-        binding.chapterCard.setCardBackgroundColor(itemView.context.cardColor)
         binding.downloadButton.downloadButton.setOnLongClickListener {
             adapter.delegate.startDownloadRange(flexibleAdapterPosition)
             true
@@ -55,7 +52,8 @@ class ChapterHolder(
         binding.downloadButton.downloadButton.isVisible = !manga.isLocal() && !isLocked
         localSource = manga.isLocal()
 
-        ChapterUtil.setTextViewForChapter(binding.chapterTitle, item, hideStatus = isLocked)
+        val accent = adapter.delegate.themeColors().accent
+        ChapterUtil.setTextViewForChapter(binding.chapterTitle, item, hideStatus = isLocked, accent = accent)
 
         val statuses = mutableListOf<String>()
 
@@ -91,6 +89,7 @@ class ChapterHolder(
             item,
             showBookmark = false,
             hideStatus = isLocked,
+            accent = accent,
         )
         binding.chapterScanlator.text = statuses.joinToString(" • ")
 
@@ -158,10 +157,10 @@ class ChapterHolder(
         progress: Int,
         animated: Boolean = false,
     ) = with(binding.downloadButton.downloadButton) {
-        adapter.delegate.accentColor()?.let {
+        adapter.delegate.themeColors().accent?.let {
             binding.startView.setCardBackgroundColor(it)
 
-            val color = binding.chapterCard.context.cardColor
+            val color = binding.chapterCard.context.getResourceColor(R.attr.colorSurfaceContainerLowest)
             val bgArray = FloatArray(3)
             val accentArray = FloatArray(3)
             ColorUtils.colorToHSL(color, bgArray)
@@ -171,17 +170,14 @@ class ChapterHolder(
 
             binding.bookmark.imageTintList =
                 ColorStateList.valueOf(
-                    context.getResourceColor(android.R.attr.textColorPrimaryInverse),
+                    context.getResourceColor(R.attr.colorOnPrimary),
                 )
-            TextViewCompat.setCompoundDrawableTintList(
-                binding.chapterTitle,
-                ColorStateList.valueOf(it),
-            )
+            ChapterUtil.tintBookmarkDrawable(binding.chapterTitle, it)
             accentColor = it
         }
         if (locked) {
             isVisible = false
-            return
+            return@with
         }
         isVisible = !localSource
         setDownloadStatus(status, progress, animated)
@@ -191,7 +187,7 @@ class ChapterHolder(
         top: Boolean,
         bottom: Boolean,
     ) {
-        val shapeModel = binding.chapterCard.makeContainerShape(top, bottom)
+        val shapeModel = binding.chapterCard.makeContainerShape(top, bottom, clipContentTo = binding.frontView)
         binding.chapterCard.shapeAppearanceModel = shapeModel
         binding.startView.shapeAppearanceModel = shapeModel
         binding.endView.shapeAppearanceModel = shapeModel

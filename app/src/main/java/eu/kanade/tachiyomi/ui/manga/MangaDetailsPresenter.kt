@@ -1,12 +1,10 @@
 package eu.kanade.tachiyomi.ui.manga
 
 import android.app.Application
-import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Environment
 import coil.Coil
 import coil.imageLoader
-import coil.memory.MemoryCache
 import coil.request.CachePolicy
 import coil.request.ImageRequest
 import coil.request.SuccessResult
@@ -21,6 +19,7 @@ import eu.kanade.tachiyomi.data.database.models.Track
 import eu.kanade.tachiyomi.data.download.DownloadManager
 import eu.kanade.tachiyomi.data.download.model.Download
 import eu.kanade.tachiyomi.data.download.model.DownloadQueue
+import eu.kanade.tachiyomi.data.image.coil.removeCoverFromMemory
 import eu.kanade.tachiyomi.data.library.CustomMangaManager
 import eu.kanade.tachiyomi.data.library.LibraryUpdateJob
 import eu.kanade.tachiyomi.data.preference.PreferencesHelper
@@ -70,9 +69,6 @@ import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 import uy.kohesive.injekt.injectLazy
 import java.io.File
-import java.io.FileOutputStream
-import java.io.OutputStream
-import java.util.Date
 import java.util.Locale
 
 class MangaDetailsPresenter(
@@ -132,7 +128,7 @@ class MangaDetailsPresenter(
         downloadManager.addListener(this)
         LibraryUpdateJob.updateFlow
             .filter { it == manga.id }
-            .onEach(::onUpdateManga)
+            .onEach { fetchChapters() }
             .launchIn(presenterScope)
         tracks = db.getTracks(manga).executeAsBlocking()
         if (manga.isLocal()) {
@@ -419,8 +415,7 @@ class MangaDetailsPresenter(
                             .build()
 
                     if (Coil.imageLoader(preferences.context).execute(request) is SuccessResult) {
-                        preferences.context.imageLoader.memoryCache
-                            ?.remove(MemoryCache.Key(manga.key()))
+                        preferences.context.imageLoader.removeCoverFromMemory(manga)
                         withContext(Dispatchers.Main) {
                             view?.setPaletteColor()
                         }
@@ -742,21 +737,6 @@ class MangaDetailsPresenter(
         asyncUpdateMangaAndChapters()
     }
 
-    fun toggleFavorite(): Boolean {
-        manga.favorite = !manga.favorite
-
-        when (manga.favorite) {
-            true -> {
-                manga.date_added = Date().time
-            }
-            false -> manga.date_added = 0
-        }
-
-        db.insertManga(manga).executeAsBlocking()
-        view?.updateHeader()
-        return manga.favorite
-    }
-
     /**
      * Get user categories.
      *
@@ -773,8 +753,6 @@ class MangaDetailsPresenter(
         }
     }
 
-    private fun onUpdateManga(mangaId: Long?) = fetchChapters()
-
     fun shareManga() {
         val context = Injekt.get<Application>()
 
@@ -790,24 +768,6 @@ class MangaDetailsPresenter(
             } catch (_: java.lang.Exception) {
             }
         }
-    }
-
-    private fun saveImage(
-        cover: Bitmap,
-        directory: File,
-        manga: Manga,
-    ): File? {
-        directory.mkdirs()
-
-        // Build destination file.
-        val filename = DiskUtil.buildValidFilename("${manga.title} - Cover.jpg")
-
-        val destFile = File(directory, filename)
-        val stream: OutputStream = FileOutputStream(destFile)
-        cover.compress(Bitmap.CompressFormat.JPEG, 75, stream)
-        stream.flush()
-        stream.close()
-        return destFile
     }
 
     fun updateManga(
@@ -920,7 +880,7 @@ class MangaDetailsPresenter(
             val destDir = File(coverCache.context.cacheDir, "shared_image")
             val file = saveCover(destDir)
             file
-        } catch (e: Exception) {
+        } catch (_: Exception) {
             null
         }
 
@@ -944,7 +904,7 @@ class MangaDetailsPresenter(
             val file = saveCover(directory)
             DiskUtil.scanMedia(preferences.context, file)
             true
-        } catch (e: Exception) {
+        } catch (_: Exception) {
             false
         }
 

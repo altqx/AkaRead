@@ -1,7 +1,6 @@
 package eu.kanade.tachiyomi.data.track.mangabaka
 
 import android.net.Uri
-import android.util.Base64
 import androidx.core.net.toUri
 import eu.kanade.tachiyomi.BuildConfig
 import eu.kanade.tachiyomi.data.database.models.Track
@@ -35,6 +34,7 @@ import uy.kohesive.injekt.injectLazy
 import java.math.RoundingMode
 import java.security.SecureRandom
 import java.text.SimpleDateFormat
+import java.util.Base64
 import java.util.Locale
 
 class MangaBakaApi(
@@ -340,7 +340,10 @@ class MangaBakaApi(
             val bytes = ByteArray(16)
             SecureRandom().nextBytes(bytes)
             oauthStateParam =
-                Base64.encodeToString(bytes, Base64.URL_SAFE or Base64.NO_PADDING or Base64.NO_WRAP)
+                Base64
+                    .getUrlEncoder()
+                    .withoutPadding()
+                    .encodeToString(bytes)
 
             return oauthStateParam
         }

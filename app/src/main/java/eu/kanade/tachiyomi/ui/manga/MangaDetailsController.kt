@@ -10,6 +10,7 @@ import android.content.Intent
 import android.graphics.Color
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Icon
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.service.chooser.ChooserAction
@@ -42,6 +43,7 @@ import androidx.recyclerview.widget.ItemTouchHelper
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import coil.imageLoader
+import coil.request.CachePolicy
 import coil.request.ImageRequest
 import com.bluelinelabs.conductor.ControllerChangeHandler
 import com.bluelinelabs.conductor.ControllerChangeType
@@ -98,8 +100,11 @@ import eu.kanade.tachiyomi.util.moveCategories
 import eu.kanade.tachiyomi.util.storage.getUriCompat
 import eu.kanade.tachiyomi.util.system.activityOptionsBackgroundOptions
 import eu.kanade.tachiyomi.util.system.addCheckBoxPrompt
+import eu.kanade.tachiyomi.util.system.clipboardHasImage
+import eu.kanade.tachiyomi.util.system.clipboardManager
 import eu.kanade.tachiyomi.util.system.contextCompatColor
 import eu.kanade.tachiyomi.util.system.dpToPx
+import eu.kanade.tachiyomi.util.system.getClipboardImageUri
 import eu.kanade.tachiyomi.util.system.getResourceColor
 import eu.kanade.tachiyomi.util.system.ignoredSystemInsets
 import eu.kanade.tachiyomi.util.system.isInNightMode
@@ -113,6 +118,7 @@ import eu.kanade.tachiyomi.util.system.rootWindowInsetsCompat
 import eu.kanade.tachiyomi.util.system.setCustomTitleAndMessage
 import eu.kanade.tachiyomi.util.system.timeSpanFromNow
 import eu.kanade.tachiyomi.util.system.toast
+import eu.kanade.tachiyomi.util.view.GroupedRowDivider
 import eu.kanade.tachiyomi.util.view.activityBinding
 import eu.kanade.tachiyomi.util.view.backgroundColor
 import eu.kanade.tachiyomi.util.view.copyToClipboard
@@ -141,6 +147,7 @@ import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.roundToInt
+import kotlin.time.Duration.Companion.seconds
 
 class MangaDetailsController :
     BaseCoroutineController<MangaDetailsControllerBinding, MangaDetailsPresenter>,
@@ -193,9 +200,9 @@ class MangaDetailsController :
     private var source: Source? = null
     private var colorAnimator: ValueAnimator? = null
     override val presenter: MangaDetailsPresenter
-    private var coverColor: Int? = null
-    private var accentColor: Int? = null
+    private var themeColors = MangaDetailsColors()
     private var headerColor: Int? = null
+    private var chapterDivider: GroupedRowDivider? = null
     private var toolbarIsColored = false
     private var snack: Snackbar? = null
     val shouldLockIfNeeded: Boolean
@@ -207,6 +214,10 @@ class MangaDetailsController :
     var refreshTracker: Int? = null
     private var chapterPopupMenu: Pair<Int, PopupMenu>? = null
     private var isPushing = true
+
+    // Prevents the favorite button's drag-to-open popup from firing underneath
+    // the categories sheet when a long press opens it mid-gesture
+    private var blockFavoriteButtonDrag = false
 
     // Tablet Layout
     var isTablet = false
@@ -231,10 +242,11 @@ class MangaDetailsController :
     //region UI Methods
     override fun onViewCreated(view: View) {
         super.onViewCreated(view)
-        coverColor = null
+        themeColors = themeColors.copy(cover = null)
         fullCoverActive = false
         setAccentColorValue()
         setHeaderColorValue()
+        setBackgroundColorValue()
 
         setTabletMode(view)
         setRecycler(view)
@@ -257,7 +269,7 @@ class MangaDetailsController :
     private fun setAccentColorValue(colorToUse: Int? = null) {
         val context = view?.context ?: return
         setCoverColorValue(colorToUse)
-        accentColor =
+        val newAccentColor =
             if (presenter.preferences.themeMangaDetails()) {
                 (colorToUse ?: manga?.vibrantCoverColor)?.let {
                     val luminance = ColorUtils.calculateLuminance(it).toFloat()
@@ -265,8 +277,7 @@ class MangaDetailsController :
                         ColorUtils.blendARGB(
                             it,
                             context.contextCompatColor(R.color.colorOnDownloadBadgeDayNight),
-                            (if (!context.isInNightMode()) luminance else -(luminance - 1))
-                                .toFloat() * if (context.isInNightMode()) 0.33f else 0.5f,
+                            (if (!context.isInNightMode()) luminance else -(luminance - 1)) * if (context.isInNightMode()) 0.33f else 0.5f,
                         )
                     } else {
                         it
@@ -275,18 +286,20 @@ class MangaDetailsController :
             } else {
                 null
             }
+        themeColors = themeColors.copy(accent = newAccentColor)
+        chapterDivider?.accentColor = newAccentColor
     }
 
     private fun setCoverColorValue(colorToUse: Int? = null) {
         val context = view?.context ?: return
         val colorBack = context.getResourceColor(R.attr.background)
-        coverColor =
+        val newCoverColor =
             (
                 if (presenter.preferences.themeMangaDetails()) {
                     (colorToUse ?: manga?.vibrantCoverColor)
                 } else {
                     ColorUtils.blendARGB(
-                        context.getResourceColor(R.attr.colorSecondary),
+                        context.getResourceColor(R.attr.colorPrimary),
                         colorBack,
                         0.5f,
                     )
@@ -303,14 +316,15 @@ class MangaDetailsController :
                     if (lumWrongForTheme) 0.9f else 0.7f,
                 )
             }
+        themeColors = themeColors.copy(cover = newCoverColor)
     }
 
     private fun setRefreshStyle() {
         with(binding.swipeRefresh) {
-            if (presenter.preferences.themeMangaDetails() && accentColor != null && headerColor != null) {
+            if (presenter.preferences.themeMangaDetails() && themeColors.accent != null && headerColor != null) {
                 val newColor =
                     makeColorFrom(
-                        hueOf = accentColor!!,
+                        hueOf = themeColors.accent!!,
                         satAndLumOf = context.getResourceColor(R.attr.actionBarTintColor),
                     )
                 setColorSchemeColors(newColor)
@@ -327,20 +341,39 @@ class MangaDetailsController :
             if (presenter.preferences.themeMangaDetails()) {
                 (colorToUse ?: manga?.vibrantCoverColor)?.let { color ->
                     val newColor =
-                        makeColorFrom(color, context.getResourceColor(R.attr.colorPrimaryVariant))
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1 || context.isInNightMode()) {
-                        activityBinding?.navBar?.backgroundColor =
-                            ColorUtils.setAlphaComponent(
-                                newColor,
-                                Color.alpha(activityBinding?.navBar?.backgroundColor ?: Color.BLACK),
-                            )
-                    }
+                        makeColorFrom(color, context.getResourceColor(R.attr.colorSurfaceContainer))
+                    activityBinding?.navBar?.backgroundColor =
+                        ColorUtils.setAlphaComponent(
+                            newColor,
+                            Color.alpha(activityBinding?.navBar?.backgroundColor ?: Color.BLACK),
+                        )
                     newColor
                 }
             } else {
                 null
             }
         setRefreshStyle()
+    }
+
+    /** Shifts the page background's hue to match the cover's accent color, keeping its saturation/lightness */
+    private fun setBackgroundColorValue(colorToUse: Int? = null) {
+        val context = view?.context ?: return
+        val baseBackground = context.getResourceColor(R.attr.background)
+        val newBackgroundColor =
+            if (presenter.preferences.themeMangaDetails()) {
+                (colorToUse ?: manga?.vibrantCoverColor)?.let {
+                    makeColorFrom(hueOf = it, satAndLumOf = baseBackground)
+                }
+            } else {
+                null
+            }
+        themeColors = themeColors.copy(background = newBackgroundColor)
+        val newColor = newBackgroundColor ?: baseBackground
+        binding.root.setBackgroundColor(newColor)
+        binding.swipeRefresh.setBackgroundColor(newColor)
+        binding.recycler.setBackgroundColor(newColor)
+        binding.tabletRecycler.setBackgroundColor(newColor)
+        binding.tabletOverlay.setBackgroundColor(newColor)
     }
 
     @ColorInt
@@ -424,6 +457,7 @@ class MangaDetailsController :
         snack?.dismiss()
         adapter = null
         finishFloatingActionMode()
+        trackingBottomSheet?.dismiss()
         trackingBottomSheet = null
         super.onDestroyView(view)
     }
@@ -436,9 +470,10 @@ class MangaDetailsController :
         binding.recycler.adapter = adapter
         adapter?.isSwipeEnabled = true
         binding.recycler.layoutManager = LinearLayoutManagerAccurateOffset(view.context)
-        binding.recycler.addItemDecoration(
-            MangaDetailsDivider(view.context),
-        )
+        val divider = GroupedRowDivider(view.context, isGroupedRow = { it is ChapterHolder }, maskGapWithBackground = false)
+        divider.accentColor = themeColors.accent
+        chapterDivider = divider
+        binding.recycler.addItemDecoration(divider)
         binding.recycler.setHasFixedSize(true)
         val appbarHeight = activityBinding?.appBar?.attrToolbarHeight ?: 0
         val offset = 10.dpToPx
@@ -549,11 +584,12 @@ class MangaDetailsController :
         if (actionMode != null) {
             return
         }
-        val scrollingColor = headerColor ?: activity.getResourceColor(R.attr.colorPrimaryVariant)
+        val scrollingColor = headerColor ?: activity.getResourceColor(R.attr.colorSurfaceContainer)
         val topColor = ColorUtils.setAlphaComponent(scrollingColor, 0)
-        val scrollingStatusColor =
-            ColorUtils.setAlphaComponent(scrollingColor, (0.87f * 255).roundToInt())
+        val statusColor = themeColors.background ?: activity.getResourceColor(R.attr.background)
         colorAnimator?.cancel()
+        activityBinding?.statusBar?.gradientBackgroundColor =
+            if (toolbarIsColored) statusColor else Color.TRANSPARENT
         if (animate) {
             val cA =
                 ValueAnimator.ofFloat(
@@ -570,22 +606,10 @@ class MangaDetailsController :
                         animator.animatedValue as Float,
                     ),
                 )
-                activityBinding?.statusBar?.gradientBackgroundColor =
-                    if (toolbarIsColored) {
-                        ColorUtils.blendARGB(
-                            topColor,
-                            scrollingStatusColor,
-                            animator.animatedValue as Float,
-                        )
-                    } else {
-                        Color.TRANSPARENT
-                    }
             }
             cA.start()
         } else {
             activityBinding?.appBar?.setBackgroundColor(if (toolbarIsColored) scrollingColor else topColor)
-            activityBinding?.statusBar?.gradientBackgroundColor =
-                if (toolbarIsColored) scrollingStatusColor else topColor
         }
     }
 
@@ -598,6 +622,8 @@ class MangaDetailsController :
                 .Builder(view.context)
                 .data(presenter.manga)
                 .allowHardware(false)
+                // Decoded at full size for the palette, keep it out of the entry the grid reads
+                .memoryCachePolicy(CachePolicy.READ_ONLY)
                 .memoryCacheKey(presenter.manga.key())
                 .target(
                     onSuccess = { drawable ->
@@ -608,16 +634,18 @@ class MangaDetailsController :
                                 if (it == null) return@generate
                                 if (presenter.preferences.themeMangaDetails()) {
                                     launchUI {
-                                        view.context.getResourceColor(R.attr.colorSecondary)
+                                        view.context.getResourceColor(R.attr.colorPrimary)
                                         val vibrantColor = it.getBestColor() ?: return@launchUI
                                         manga?.vibrantCoverColor = vibrantColor
                                         setAccentColorValue(vibrantColor)
                                         setHeaderColorValue(vibrantColor)
+                                        setBackgroundColorValue(vibrantColor)
                                         setItemColors()
                                     }
                                 } else {
                                     setCoverColorValue()
-                                    coverColor?.let { color -> getHeader()?.setBackDrop(color) }
+                                    setBackgroundColorValue()
+                                    themeColors.background?.let { color -> getHeader()?.setBackDrop(color) }
                                 }
                             }
                         }
@@ -636,14 +664,12 @@ class MangaDetailsController :
     }
 
     private fun setStatusBarAndToolbar() {
-        val topColor = Color.TRANSPARENT
-        val scrollingColor = headerColor ?: activity!!.getResourceColor(R.attr.colorPrimaryVariant)
-        val scrollingStatusColor =
-            ColorUtils.setAlphaComponent(scrollingColor, (0.87f * 255).roundToInt())
+        val scrollingColor = headerColor ?: activity!!.getResourceColor(R.attr.colorSurfaceContainer)
+        val statusColor = themeColors.background ?: activity!!.getResourceColor(R.attr.background)
         activityBinding?.statusBar?.gradientBackgroundColor =
-            if (toolbarIsColored) scrollingStatusColor else topColor
+            if (toolbarIsColored) statusColor else Color.TRANSPARENT
         activityBinding?.appBar?.setBackgroundColor(
-            if (toolbarIsColored) scrollingColor else topColor,
+            if (toolbarIsColored) scrollingColor else Color.TRANSPARENT,
         )
     }
 
@@ -688,7 +714,7 @@ class MangaDetailsController :
         runBlocking {
             val itemAnimator = binding.recycler.itemAnimator
             val chapters =
-                withTimeoutOrNull(1000) { presenter.getChaptersNow() } ?: return@runBlocking
+                withTimeoutOrNull(1.seconds) { presenter.getChaptersNow() } ?: return@runBlocking
             binding.recycler.itemAnimator = null
             tabletAdapter?.notifyItemChanged(0)
             adapter?.setChapters(chapters)
@@ -711,6 +737,8 @@ class MangaDetailsController :
                 setStatusBarAndToolbar()
             }
         } else {
+            floatingActionMode?.finish()
+            floatingActionMode = null
             if (router.backstack.lastOrNull()?.controller is DialogController) {
                 return
             }
@@ -1194,14 +1222,7 @@ class MangaDetailsController :
 
     override fun onOptionsItemSelected(item: MenuItem): Boolean {
         when (item.itemId) {
-            R.id.action_edit -> {
-                editMangaDialog =
-                    EditMangaDialog(
-                        this,
-                        presenter.manga,
-                    )
-                editMangaDialog?.showDialog(router)
-            }
+            R.id.action_edit -> openEditMangaDialog()
             R.id.action_open_in_web_view -> openInWebView()
             R.id.action_refresh_tracking -> presenter.refreshTracking(true)
             R.id.action_migrate ->
@@ -1331,7 +1352,7 @@ class MangaDetailsController :
         val url =
             try {
                 source.getMangaUrl(presenter.manga)
-            } catch (e: Exception) {
+            } catch (_: Exception) {
                 return
             }
 
@@ -1443,7 +1464,17 @@ class MangaDetailsController :
                     rangeMode = RangeMode.Download
                     return
                 }
-                R.id.download_unread -> presenter.chapters.filter { !it.read }
+                R.id.download_unread -> {
+                    // Also queue the last 2 read chapters, for context before the first unread one
+                    val sorted = presenter.chapters.sortedBy { it.chapter_number }
+                    val unread = sorted.filter { !it.read }
+                    val firstUnread = unread.firstOrNull()
+                    if (firstUnread == null) {
+                        sorted.takeLast(2)
+                    } else {
+                        (sorted.filter { abs(it.chapter_number - firstUnread.chapter_number) <= 2 } + unread).distinct()
+                    }
+                }
                 R.id.download_all -> presenter.chapters
                 else -> emptyList()
             }
@@ -1468,9 +1499,7 @@ class MangaDetailsController :
     }
 
     //region Interface methods
-    override fun coverColor(): Int? = coverColor
-
-    override fun accentColor(): Int? = accentColor
+    override fun themeColors(): MangaDetailsColors = themeColors
 
     override fun topCoverHeight(): Int = headerHeight
 
@@ -1706,14 +1735,20 @@ class MangaDetailsController :
     override fun favoriteManga(longPress: Boolean) {
         if (needsToBeUnlocked()) return
         if (longPress) {
+            // The bottom sheet doesn't steal the ongoing touch stream from the button, so
+            // block the drag-to-open popup listener for the rest of this gesture to keep it
+            // from opening (and firing a menu action) underneath the sheet.
+            blockFavoriteButtonDrag = true
             showCategoriesSheet()
         } else {
             toggleMangaFavorite()
         }
     }
 
+    @SuppressLint("ClickableViewAccessibility")
     override fun setFavButtonPopup(popupView: View) {
         if (presenter.isLockedFromSearch) {
+            popupView.setOnTouchListener(null)
             return
         }
         val manga = presenter.manga
@@ -1722,7 +1757,17 @@ class MangaDetailsController :
             return
         }
         val popup = makeFavPopup(popupView, presenter.getCategories())
-        popupView.setOnTouchListener(popup?.dragToOpenListener)
+        val dragToOpenListener = popup?.dragToOpenListener
+        popupView.setOnTouchListener { v, event ->
+            if (event.actionMasked == MotionEvent.ACTION_DOWN) {
+                blockFavoriteButtonDrag = false
+            }
+            if (blockFavoriteButtonDrag) {
+                false
+            } else {
+                dragToOpenListener?.onTouch(v, event) ?: false
+            }
+        }
     }
 
     private fun makeFavPopup(
@@ -1751,6 +1796,7 @@ class MangaDetailsController :
     private fun showCategoriesSheet() {
         val adding = !presenter.manga.favorite
         presenter.manga.moveCategories(presenter.db, activity!!, adding) {
+            getHeader()?.requestFavoriteButtonResize()
             updateHeader()
             if (adding) {
                 showAddedSnack()
@@ -1771,13 +1817,17 @@ class MangaDetailsController :
                 presenter.sourceManager,
                 this,
                 onMangaAdded = { migrationInfo ->
-                    migrationInfo?.let {
+                    if (migrationInfo == null) {
+                        // null here means this came from the SetCategoriesSheet
+                        getHeader()?.requestFavoriteButtonResize()
+                    } else {
                         presenter.fetchChapters(andTracking = true)
                     }
                     updateHeader()
                     showAddedSnack()
                 },
                 onMangaMoved = {
+                    getHeader()?.requestFavoriteButtonResize()
                     updateHeader()
                     presenter.fetchChapters(andTracking = true)
                 },
@@ -1944,6 +1994,82 @@ class MangaDetailsController :
         }
     }
 
+    private fun openEditMangaDialog(): EditMangaDialog {
+        val dialog =
+            EditMangaDialog(
+                this,
+                presenter.manga,
+            )
+        editMangaDialog = dialog
+        dialog.showDialog(router)
+        return dialog
+    }
+
+    fun openEditMangaDialogAndPickCover() {
+        openEditMangaDialog()
+        changeCover()
+    }
+
+    fun openEditMangaDialogWithCover(uri: Uri) {
+        val dialog = openEditMangaDialog()
+        dialog.updateCover(uri)
+    }
+
+    override fun showCoverContextMenu(view: View) {
+        finishFloatingActionMode()
+        floatingActionMode =
+            view.startActionMode(
+                object : android.view.ActionMode.Callback {
+                    override fun onCreateActionMode(
+                        mode: android.view.ActionMode?,
+                        menu: Menu?,
+                    ): Boolean {
+                        menu?.add(0, MENU_COPY_COVER, 0, android.R.string.copy)
+                        if (manga?.favorite == true && view.context.clipboardHasImage()) {
+                            menu?.add(0, MENU_PASTE_COVER, 1, android.R.string.paste)
+                        }
+                        return true
+                    }
+
+                    override fun onPrepareActionMode(
+                        mode: android.view.ActionMode?,
+                        menu: Menu?,
+                    ): Boolean = false
+
+                    override fun onActionItemClicked(
+                        mode: android.view.ActionMode?,
+                        item: MenuItem?,
+                    ): Boolean {
+                        when (item?.itemId) {
+                            MENU_COPY_COVER -> copyCoverToClipboard()
+                            MENU_PASTE_COVER -> pasteCoverFromClipboard()
+                            else -> return false
+                        }
+                        mode?.finish()
+                        return true
+                    }
+
+                    override fun onDestroyActionMode(mode: android.view.ActionMode?) {
+                        floatingActionMode = null
+                    }
+                },
+                android.view.ActionMode.TYPE_FLOATING,
+            )
+    }
+
+    private fun copyCoverToClipboard() {
+        val context = view?.context ?: return
+        val cover = presenter.shareCover() ?: return
+        val uri = cover.getUriCompat(context)
+        context.clipboardManager.setPrimaryClip(ClipData.newUri(context.contentResolver, "Cover", uri))
+    }
+
+    private fun pasteCoverFromClipboard() {
+        val context = view?.context ?: return
+        val uri = context.getClipboardImageUri() ?: return
+        openEditMangaDialogWithCover(uri)
+    }
+
     override fun onActivityResult(
         requestCode: Int,
         resultCode: Int,
@@ -1987,6 +2113,9 @@ class MangaDetailsController :
 
         const val FROM_CATALOGUE_EXTRA = "from_catalogue"
         const val MANGA_EXTRA = "manga"
+
+        private const val MENU_COPY_COVER = 1
+        private const val MENU_PASTE_COVER = 2
 
         private enum class RangeMode {
             Download,

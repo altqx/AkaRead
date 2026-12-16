@@ -2,9 +2,9 @@ package eu.kanade.tachiyomi.ui.more
 
 import android.app.Dialog
 import android.content.res.ColorStateList
-import android.graphics.Color
 import android.view.ViewGroup
 import androidx.core.graphics.ColorUtils
+import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.core.view.updateLayoutParams
 import androidx.vectordrawable.graphics.drawable.AnimatedVectorDrawableCompat
@@ -18,10 +18,8 @@ import eu.kanade.tachiyomi.util.lang.withSubtitle
 import eu.kanade.tachiyomi.util.system.dpToPx
 import eu.kanade.tachiyomi.util.system.end
 import eu.kanade.tachiyomi.util.system.getResourceColor
-import eu.kanade.tachiyomi.util.system.ignoredDisplayCutout
 import eu.kanade.tachiyomi.util.system.isLTR
 import eu.kanade.tachiyomi.util.system.openInBrowser
-import eu.kanade.tachiyomi.util.system.rootWindowInsetsCompat
 import uy.kohesive.injekt.injectLazy
 
 class OverflowDialog(
@@ -37,7 +35,7 @@ class OverflowDialog(
             ColorStateList.valueOf(
                 ColorUtils.blendARGB(
                     activity.getResourceColor(R.attr.background),
-                    activity.getResourceColor(R.attr.colorSecondary),
+                    activity.getResourceColor(R.attr.colorPrimary),
                     0.075f,
                 ),
             )
@@ -113,23 +111,21 @@ class OverflowDialog(
             dismiss()
         }
 
-        val insets =
-            activity.window.decorView.rootWindowInsetsCompat!!
-                .ignoredDisplayCutout
+        val insets = activity.cachedSystemInsets
         binding.overflowCardView.updateLayoutParams<ViewGroup.MarginLayoutParams> {
             topMargin = activity.toolbarHeight - 2.dpToPx + insets.top
             marginEnd = 14.dpToPx + insets.end(context.resources.isLTR)
         }
         window?.let { window ->
-            window.navigationBarColor = Color.TRANSPARENT
-            window.decorView.fitsSystemWindows = true
+            window.decorView.fitsSystemWindows = false
             val wic = WindowInsetsControllerCompat(window, window.decorView)
+            WindowCompat.setDecorFitsSystemWindows(window, false)
             wic.isAppearanceLightStatusBars = false
             wic.isAppearanceLightNavigationBars = false
         }
     }
 
     private companion object {
-        private const val URL_HELP = "https://tachiyomi.org/docs/guides/troubleshooting/"
+        private const val URL_HELP = "https://mihon.app/docs/guides/troubleshooting/"
     }
 }

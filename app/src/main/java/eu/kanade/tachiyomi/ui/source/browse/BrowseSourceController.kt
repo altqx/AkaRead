@@ -2,6 +2,7 @@ package eu.kanade.tachiyomi.ui.source.browse
 
 import android.os.Build
 import android.os.Bundle
+import android.view.Gravity
 import android.view.LayoutInflater
 import android.view.Menu
 import android.view.MenuInflater
@@ -9,12 +10,10 @@ import android.view.MenuItem
 import android.view.View
 import android.view.ViewGroup
 import androidx.appcompat.widget.PopupMenu
-import androidx.core.view.WindowInsetsCompat.Type.ime
 import androidx.core.view.WindowInsetsCompat.Type.systemBars
 import androidx.core.view.isVisible
 import androidx.core.view.updateLayoutParams
 import androidx.core.view.updatePadding
-import androidx.recyclerview.widget.DividerItemDecoration
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.bluelinelabs.conductor.ControllerChangeHandler
@@ -56,6 +55,7 @@ import eu.kanade.tachiyomi.util.system.connectivityManager
 import eu.kanade.tachiyomi.util.system.dpToPx
 import eu.kanade.tachiyomi.util.system.openInBrowser
 import eu.kanade.tachiyomi.util.system.toast
+import eu.kanade.tachiyomi.util.view.GroupedRowDivider
 import eu.kanade.tachiyomi.util.view.activityBinding
 import eu.kanade.tachiyomi.util.view.applyBottomAnimatedInsets
 import eu.kanade.tachiyomi.util.view.fullAppBarHeight
@@ -70,9 +70,9 @@ import eu.kanade.tachiyomi.util.view.withFadeTransaction
 import eu.kanade.tachiyomi.widget.AutofitRecyclerView
 import eu.kanade.tachiyomi.widget.EmptyView
 import eu.kanade.tachiyomi.widget.LinearLayoutManagerAccurateOffset
-import kotlin.math.roundToInt
 import timber.log.Timber
 import uy.kohesive.injekt.injectLazy
+import kotlin.math.roundToInt
 
 /**
  * Controller to manage the catalogues available in the app.
@@ -203,17 +203,27 @@ open class BrowseSourceController(
     override fun onViewCreated(view: View) {
         super.onViewCreated(view)
 
+        if (!presenter.sourceIsInitialized) {
+            activity?.toast(R.string.source_not_installed)
+            if (activity is SearchActivity) {
+                activity?.finish()
+            } else {
+                router.popCurrentController()
+            }
+            return
+        }
+
         // Initialize adapter, scroll listener and recycler views
         adapter = FlexibleAdapter(null, this)
         setupRecycler(view)
         searchHistory.setUp()
 
-        if (presenter.sourceFilters.isEmpty() && (presenter.source as? CatalogueSource)?.supportsLatest != true) {
+        if (presenter.sourceFilters.isEmpty() && !presenter.source.supportsLatest) {
             binding.floatingBrowseBar.isVisible = false
         } else {
             binding.filterGroup.isVisible = presenter.sourceFilters.isNotEmpty()
             binding.latestGroup.isVisible =
-                (presenter.source as? CatalogueSource)?.supportsLatest == true
+                presenter.source.supportsLatest == true
         }
         binding.latestGroup.setOnClickListener {
             if (!presenter.useLatest || !presenter.filtersMatchDefault() || presenter.query.isNotBlank()) {
@@ -236,15 +246,6 @@ open class BrowseSourceController(
         activityBinding?.appBar?.y = 0f
         activityBinding?.appBar?.updateAppBarAfterY(recycler)
         activityBinding?.appBar?.lockYPos = true
-        if (!presenter.sourceIsInitialized) {
-            activity?.toast(R.string.source_not_installed)
-            if (activity is SearchActivity) {
-                activity?.finish()
-            } else {
-                router.popCurrentController()
-            }
-            return
-        }
         if (presenter.items.isNotEmpty()) {
             onAddPage(1, presenter.items)
         } else {
@@ -286,7 +287,7 @@ open class BrowseSourceController(
                     id = R.id.recycler
                     layoutManager = LinearLayoutManagerAccurateOffset(context)
                     layoutParams = RecyclerView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
-                    addItemDecoration(DividerItemDecoration(context, DividerItemDecoration.VERTICAL))
+                    addItemDecoration(GroupedRowDivider(context, isGroupedRow = { it is BrowseSourceListHolder }))
                 }
             } else {
                 (binding.catalogueView.inflate(R.layout.manga_recycler_autofit) as AutofitRecyclerView).apply {
@@ -307,15 +308,15 @@ open class BrowseSourceController(
         recycler.adapter = adapter
 
         binding.catalogueView.addView(recycler, 1)
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+            binding.floatingBrowseBar.updateLayoutParams<ViewGroup.MarginLayoutParams> {
+                bottomMargin = 8.dpToPx
+            }
+        }
         scrollViewWith(
             recycler,
             true,
             afterInsets = { insets ->
-                if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
-                    binding.floatingBrowseBar.updateLayoutParams<ViewGroup.MarginLayoutParams> {
-                        bottomMargin = insets.getInsets(systemBars() or ime()).bottom + 8.dpToPx
-                    }
-                }
                 val bigToolbarHeight = fullAppBarHeight ?: 0
                 binding.progress.updateLayoutParams<ViewGroup.MarginLayoutParams> {
                     topMargin = (bigToolbarHeight + insets.getInsets(systemBars()).top) / 2
@@ -928,12 +929,30 @@ open class BrowseSourceController(
      *
      * Adds the manga to the default category if none is set it shows a list of categories for the user to put the manga
      * in, the list consists of the default category plus the user's categories. The default category is preselected on
-     * new manga, and on already favorited manga the manga's categories are preselected.
+     * new manga. Already favorited manga instead show a menu to confirm removing it from the library.
      *
      * @param position the position of the element clicked.
      */
     override fun onItemLongClick(position: Int) {
         val manga = (adapter?.getItem(position) as? BrowseSourceItem?)?.manga ?: return
+        if (manga.favorite) {
+            val itemView = recycler?.findViewHolderForAdapterPosition(position)?.itemView ?: return
+            val popup = PopupMenu(itemView.context, itemView, Gravity.NO_GRAVITY)
+            popup.menu.add(0, R.id.action_remove_from_library, 0, R.string.remove_from_library)
+            popup.setOnMenuItemClickListener {
+                addOrRemoveFromFavorites(manga, position)
+                true
+            }
+            popup.show()
+        } else {
+            addOrRemoveFromFavorites(manga, position)
+        }
+    }
+
+    private fun addOrRemoveFromFavorites(
+        manga: Manga,
+        position: Int,
+    ) {
         val view = view ?: return
         val activity = activity ?: return
         snack?.dismiss()

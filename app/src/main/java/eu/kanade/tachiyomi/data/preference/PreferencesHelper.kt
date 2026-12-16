@@ -255,6 +255,9 @@ class PreferencesHelper(
 
     fun lastUsedCategory() = flowPrefs.getInt(Keys.lastUsedCategory, 0)
 
+    /** Whether [lastUsedCategory] was the first header actually rendered in the library the last time it was saved. */
+    fun lastUsedCategoryAtTop() = flowPrefs.getBoolean(Keys.lastUsedCategoryAtTop, true)
+
     fun lastUsedSources() = flowPrefs.getStringSet("last_used_sources", emptySet())
 
     fun lastVersionCode() = flowPrefs.getInt("last_version_code", 0)
@@ -566,9 +569,11 @@ class PreferencesHelper(
 
     fun showNsfwSources() = flowPrefs.getBoolean(Keys.showNsfwSource, true)
 
-    fun showChapterMissingWarnings() = flowPrefs.getBoolean(Keys.showChapterMissingWarnings, true)
-
     fun themeMangaDetails() = prefs.getBoolean(Keys.themeMangaDetails, true)
+
+    fun renderDescriptionImages() = flowPrefs.getBoolean(Keys.renderDescriptionImages, true)
+
+    fun showChapterMissingWarnings() = flowPrefs.getBoolean(Keys.showChapterMissingWarnings, true)
 
     fun useLargeToolbar() = flowPrefs.getBoolean("use_large_toolbar", true)
 

@@ -6,4 +6,5 @@
 .idea/
 *iml
 *.iml
-*/build.kotlin/
+*/build
+.kotlin

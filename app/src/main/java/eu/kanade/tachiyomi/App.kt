@@ -2,6 +2,7 @@ package eu.kanade.tachiyomi
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.app.ActivityManager
 import android.app.Application
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
@@ -21,6 +22,8 @@ import androidx.lifecycle.ProcessLifecycleOwner
 import androidx.lifecycle.lifecycleScope
 import androidx.multidex.MultiDex
 import eu.kanade.tachiyomi.appwidget.TachiyomiWidgetManager
+import eu.kanade.tachiyomi.crash.CrashActivity
+import eu.kanade.tachiyomi.crash.GlobalExceptionHandler
 import eu.kanade.tachiyomi.data.image.coil.CoilSetup
 import eu.kanade.tachiyomi.data.notification.Notifications
 import eu.kanade.tachiyomi.data.preference.PreferencesHelper
@@ -31,9 +34,11 @@ import eu.kanade.tachiyomi.ui.security.SecureActivityDelegate
 import eu.kanade.tachiyomi.ui.source.SourcePresenter
 import eu.kanade.tachiyomi.util.manga.MangaCoverMetadata
 import eu.kanade.tachiyomi.util.system.AuthenticatorUtil
+import eu.kanade.tachiyomi.util.system.WebViewUtil
 import eu.kanade.tachiyomi.util.system.launchIO
 import eu.kanade.tachiyomi.util.system.localeContext
 import eu.kanade.tachiyomi.util.system.notification
+import eu.kanade.tachiyomi.util.system.registerCurrentActivityTracker
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import org.conscrypt.Conscrypt
@@ -66,8 +71,23 @@ open class App :
 
         Injekt.importModule(AppModule(this))
 
-        CoilSetup(this)
         setupNotificationChannels()
+
+        if (isErrorHandlerProcess()) {
+            // CrashActivity runs in this process and only needs Injekt (for
+            // PreferencesHelper/theming) and notification channels (for CrashLogUtil).
+            // Everything below touches WorkManager-backed services (widgets) that aren't
+            // initialized outside the main process and would crash this process too. The
+            // handler below is skipped on purpose: pointing it at the activity hosted here
+            // would have a crashing CrashActivity relaunch itself in a loop.
+            return
+        }
+
+        GlobalExceptionHandler.initialize(applicationContext, CrashActivity::class.java)
+
+        registerCurrentActivityTracker()
+
+        CoilSetup(this)
 
         ProcessLifecycleOwner.get().lifecycle.addObserver(this)
 
@@ -142,6 +162,40 @@ open class App :
 
     protected open fun setupNotificationChannels() {
         Notifications.createChannels(this)
+    }
+
+    private fun isErrorHandlerProcess(): Boolean {
+        val processName =
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                getProcessName()
+            } else {
+                // runningAppProcesses can come back null/empty, which would leave this looking
+                // like the main process and run the full init the early return above avoids
+                val pid = android.os.Process.myPid()
+                val manager = getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
+                manager?.runningAppProcesses?.firstOrNull { it.pid == pid }?.processName
+            }
+        return processName?.endsWith(":error_handler") == true
+    }
+
+    override fun getPackageName(): String {
+        try {
+            // Override the value passed as X-Requested-With in WebView requests
+            // Check the calling thread's own stack, not just the main thread's, since
+            // getPackageName() can be invoked from background threads (e.g. widget updates)
+            // that have nothing to do with WebView/Chromium
+            val stackTrace = Thread.currentThread().stackTrace
+            val isChromiumCall =
+                stackTrace.any { trace ->
+                    trace.className.lowercase() in setOf("org.chromium.base.buildinfo", "org.chromium.base.apkinfo") &&
+                        trace.methodName.lowercase() in setOf("getall", "getpackagename", "<init>")
+                }
+
+            if (isChromiumCall) return WebViewUtil.spoofedPackageName(applicationContext)
+        } catch (_: Exception) {
+        }
+
+        return super.getPackageName()
     }
 
     private inner class DisableIncognitoReceiver : BroadcastReceiver() {

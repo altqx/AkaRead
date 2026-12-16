@@ -1,12 +1,32 @@
 package eu.kanade.tachiyomi.ui.library.search
 
 object LibrarySearchLexer {
-    // Named matcher groups require Android 8. Keep field, operator and value positional.
-    private val tokenPattern =
+    private val regex =
         Regex(
-            """\(|\)|-(?![\s,])|\|\||&&|""" +
-                """(?:([a-zA-Z_][a-zA-Z0-9_]*)(>=|<=|>|<|=|:))?""" +
-                """(?:"([^"]*)"|'([^']*)'|([^\s,()]+))""",
+            """
+            # Operators
+            (?<LParen> \( )|
+            (?<RParen> \) )|
+            (?<NOT> -(?![\s,]) )|
+            (?<OR> \|\| )|
+            (?<AND> && )|
+
+            # Comparison fields
+            (?<CompField> [a-zA-Z_][a-zA-Z0-9_]* )
+            (?<Comparator> >=|<=|>|<|= )
+            (?: " (?<CompValQuoted> [^"]* ) " | ' (?<CompValSingleQuoted> [^']* ) ' | (?<CompVal> [^\s,()]+ ))|
+
+            # Key-Value fields
+            (?<Field> [a-zA-Z_][a-zA-Z0-9_]* ) :
+            (?: " (?<FieldValQuoted> [^"]* ) " | ' (?<FieldValSingleQuoted> [^']* ) ' | (?<FieldVal> [^\s,()]+ ))|
+
+            # General catch-all
+            (?: " (?<GeneralQuoted> [^"]* ) " | ' (?<GeneralSingleQuoted> [^']* ) ' | (?<General> [^\s,()]+ ))|
+
+            # Separator
+            (?<Separator> [\s,]+ )
+            """.trimIndent(),
+            RegexOption.COMMENTS,
         )
 
     sealed interface Token {
@@ -36,25 +56,55 @@ object LibrarySearchLexer {
         ) : Token
     }
 
-    fun tokenize(input: String): List<Token> =
-        tokenPattern.findAll(input).map { token ->
-            when (token.value) {
-                "(" -> Token.LParen
-                ")" -> Token.RParen
-                "&&" -> Token.And
-                "||" -> Token.Or
-                "-" -> Token.Not
+    fun tokenize(input: String): List<Token> {
+        val tokens = mutableListOf<Token>()
+        val matches = regex.findAll(input)
+
+        for (match in matches) {
+            val groups = match.groups
+            when {
+                groups["Separator"] != null -> continue
+                groups["AND"] != null -> tokens.add(Token.And)
+                groups["OR"] != null -> tokens.add(Token.Or)
+                groups["NOT"] != null -> tokens.add(Token.Not)
+                groups["LParen"] != null -> tokens.add(Token.LParen)
+                groups["RParen"] != null -> tokens.add(Token.RParen)
+
+                groups["CompField"] != null -> {
+                    tokens.add(
+                        Token.CompField(
+                            field = groups["CompField"]!!.value,
+                            comparator = groups["Comparator"]!!.value,
+                            value =
+                                groups["CompValQuoted"]?.value
+                                    ?: groups["CompValSingleQuoted"]?.value
+                                    ?: groups["CompVal"]!!.value,
+                        ),
+                    )
+                }
+
+                groups["Field"] != null -> {
+                    tokens.add(
+                        Token.Field(
+                            field = groups["Field"]!!.value,
+                            value =
+                                groups["FieldValQuoted"]?.value
+                                    ?: groups["FieldValSingleQuoted"]?.value
+                                    ?: groups["FieldVal"]!!.value,
+                        ),
+                    )
+                }
+
                 else -> {
-                    val groups = token.groups
-                    val field = groups[1]?.value
-                    val operator = groups[2]?.value
-                    val value = groups[3]?.value ?: groups[4]?.value ?: groups[5]!!.value
-                    when {
-                        field == null || operator == null -> Token.General(value)
-                        operator == ":" -> Token.Field(field, value)
-                        else -> Token.CompField(field, operator, value)
-                    }
+                    val value =
+                        groups["GeneralQuoted"]?.value
+                            ?: groups["GeneralSingleQuoted"]?.value
+                            ?: groups["General"]!!.value
+                    tokens.add(Token.General(value))
                 }
             }
-        }.toList()
+        }
+
+        return tokens
+    }
 }

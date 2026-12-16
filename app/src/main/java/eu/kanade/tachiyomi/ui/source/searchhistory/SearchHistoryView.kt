@@ -1,7 +1,6 @@
 package eu.kanade.tachiyomi.ui.source.searchhistory
 
 import android.content.ClipData
-import android.content.ClipboardManager
 import android.content.Context
 import android.os.Build
 import android.util.AttributeSet
@@ -31,7 +30,7 @@ import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.data.preference.PreferencesHelper
 import eu.kanade.tachiyomi.databinding.SearchHistoryViewBinding
 import eu.kanade.tachiyomi.ui.main.MainActivity
-import eu.kanade.tachiyomi.source.isIncognitoModeForSource
+import eu.kanade.tachiyomi.util.system.clipboardManager
 import eu.kanade.tachiyomi.util.system.getResourceColor
 import eu.kanade.tachiyomi.util.view.GroupedRowDivider
 import eu.kanade.tachiyomi.util.view.snack
@@ -224,7 +223,7 @@ class SearchHistoryView
                 ).joinToString(", ")
             if (summary.isBlank()) return
             val label = context.getString(R.string.search)
-            context.getSystemService<ClipboardManager>()?.setPrimaryClip(ClipData.newPlainText(label, summary))
+            context.clipboardManager.setPrimaryClip(ClipData.newPlainText(label, summary))
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
                 snack(context.getString(R.string._copied_to_clipboard, label))
                     .moveAboveSafeAreas(context)
@@ -335,8 +334,7 @@ class SearchHistoryView
                 includeFilterSnapshots: Boolean = true,
                 sourceId: Long? = null,
             ): Boolean =
-                !isIncognitoModeForSource(sourceId, preferences) &&
-                    preferences.showBrowseSearchHistory().get() &&
+                preferences.showBrowseSearchHistory().get() &&
                     (
                         preferences.browseSearchHistory().get().any { includeFilterSnapshots || it.query.isNotBlank() } ||
                             preferences

@@ -14,6 +14,7 @@ import android.os.Parcelable
 import android.text.Editable
 import android.text.TextWatcher
 import android.util.TypedValue
+import android.view.GestureDetector
 import android.view.Gravity
 import android.view.LayoutInflater
 import android.view.Menu
@@ -27,13 +28,11 @@ import android.view.ViewTreeObserver
 import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
 import android.widget.ImageView
-import androidx.activity.ComponentActivity
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.view.ActionMode
 import androidx.coordinatorlayout.widget.CoordinatorLayout
 import androidx.core.animation.doOnEnd
-import androidx.core.view.GestureDetectorCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsAnimationCompat
 import androidx.core.view.WindowInsetsCompat
@@ -116,9 +115,9 @@ import eu.kanade.tachiyomi.util.system.launchUI
 import eu.kanade.tachiyomi.util.system.materialAlertDialog
 import eu.kanade.tachiyomi.util.system.openInBrowser
 import eu.kanade.tachiyomi.util.system.rootWindowInsetsCompat
+import eu.kanade.tachiyomi.util.view.GroupedRowDivider
 import eu.kanade.tachiyomi.util.view.activityBinding
 import eu.kanade.tachiyomi.util.view.collapse
-import eu.kanade.tachiyomi.util.view.compatToolTipText
 import eu.kanade.tachiyomi.util.view.expand
 import eu.kanade.tachiyomi.util.view.fullAppBarHeight
 import eu.kanade.tachiyomi.util.view.getItemView
@@ -150,6 +149,7 @@ import kotlin.math.max
 import kotlin.math.roundToInt
 import kotlin.random.Random
 import kotlin.random.nextInt
+import kotlin.time.Duration.Companion.milliseconds
 
 open class LibraryController(
     bundle: Bundle? = null,
@@ -173,6 +173,7 @@ open class LibraryController(
      */
     private var activeCategory: Int = preferences.lastUsedCategory().get()
     private var lastUsedCategory: Int = preferences.lastUsedCategory().get()
+    private var lastUsedCategoryAtTop: Boolean = preferences.lastUsedCategoryAtTop().get()
 
     private var justStarted = true
 
@@ -186,7 +187,7 @@ open class LibraryController(
     var singleCategory: Boolean = false
         private set
     var hopperAnimation: ValueAnimator? = null
-    var catGestureDetector: GestureDetectorCompat? = null
+    var catGestureDetector: GestureDetector? = null
 
     /**
      * Library search query.
@@ -374,8 +375,10 @@ open class LibraryController(
                 val savedCurrentCategory = getHeader(true)?.category ?: return
                 if (savedCurrentCategory.order != lastUsedCategory) {
                     lastUsedCategory = savedCurrentCategory.order
+                    lastUsedCategoryAtTop = isFirstCategory(savedCurrentCategory)
                     if (!isSubClass) {
                         preferences.lastUsedCategory().set(savedCurrentCategory.order)
+                        preferences.lastUsedCategoryAtTop().set(lastUsedCategoryAtTop)
                     }
                 }
             }
@@ -565,8 +568,8 @@ open class LibraryController(
                 .align(ViewTooltip.ALIGN.START)
                 .position(ViewTooltip.Position.TOP)
                 .text(R.string.tap_library_to_show_filters)
-                .textColor(activity.getResourceColor(R.attr.colorOnSecondary))
-                .color(activity.getResourceColor(R.attr.colorSecondary))
+                .textColor(activity.getResourceColor(R.attr.colorOnPrimary))
+                .color(activity.getResourceColor(R.attr.colorPrimary))
                 .textSize(TypedValue.COMPLEX_UNIT_SP, 15f)
                 .withShadow(false)
                 .corner(30)
@@ -653,6 +656,13 @@ open class LibraryController(
         setRecyclerLayout()
         binding.libraryGridRecycler.recycler.setHasFixedSize(true)
         binding.libraryGridRecycler.recycler.adapter = adapter
+        binding.libraryGridRecycler.recycler.addItemDecoration(
+            GroupedRowDivider(
+                view.context,
+                isGroupedRow = { it is LibraryListHolder },
+                isActive = { LibraryItem.libraryLayout == LibraryItem.LAYOUT_LIST },
+            ),
+        )
 
         adapter.fastScroller = binding.fastScroller
         binding.fastScroller.controller = this
@@ -685,7 +695,7 @@ open class LibraryController(
         // Debounce so a burst of updates (e.g. restoring a backup emits one per manga)
         // collapses into a single library refresh instead of one per manga.
         LibraryUpdateJob.updateFlow
-            .debounce(200L)
+            .debounce(200.milliseconds)
             .onEach(::onUpdateManga)
             .launchIn(viewScope)
 
@@ -714,7 +724,7 @@ open class LibraryController(
             )
 
         viewScope.launchUI {
-            delay(50)
+            delay(50.milliseconds)
             updateHopperY()
         }
         setSwipeRefresh()
@@ -730,10 +740,13 @@ open class LibraryController(
             if (justStarted) {
                 val activityBinding = activityBinding ?: return
                 val bigToolbarHeight = fullAppBarHeight ?: return
-                if (lastUsedCategory > 0) {
+                if (!lastUsedCategoryAtTop) {
                     activityBinding.appBar.y =
                         -bigToolbarHeight + activityBinding.cardFrame.height.toFloat()
                     activityBinding.appBar.useSearchToolbarForMenu(true)
+                } else {
+                    activityBinding.appBar.y = 0f
+                    activityBinding.appBar.updateAppBarAfterY(binding.libraryGridRecycler.recycler)
                 }
                 activityBinding.appBar.lockYPos = true
             }
@@ -840,7 +853,8 @@ open class LibraryController(
                 true
             }.show()
         }
-        catGestureDetector = GestureDetectorCompat(binding.root.context, LibraryCategoryGestureDetector(this))
+        catGestureDetector =
+            GestureDetector(binding.root.context, LibraryCategoryGestureDetector(this))
 
         binding.roundedCategoryHopper.categoryButton.setOnLongClickListener {
             when (preferences.hopperLongPressAction().get()) {
@@ -876,7 +890,7 @@ open class LibraryController(
         }
         hopperGravity = gravityPref
 
-        val gestureDetector = GestureDetectorCompat(binding.root.context, LibraryGestureDetector(this))
+        val gestureDetector = GestureDetector(binding.root.context, LibraryGestureDetector(this))
         with(binding.roundedCategoryHopper) {
             listOf(categoryHopperLayout, upCategory, downCategory, categoryButton).forEach {
                 it.setOnTouchListener { _, event ->
@@ -1027,6 +1041,10 @@ open class LibraryController(
         return null
     }
 
+    /** Whether [category] is the first header actually rendered in the current (filtered) adapter. */
+    private fun isFirstCategory(category: Category): Boolean =
+        (adapter.headerItems.firstOrNull() as? LibraryHeaderItem)?.category?.order == category.order
+
     private fun getVisibleHeader(): LibraryHeaderItem? {
         val fPosition = binding.libraryGridRecycler.recycler.findFirstVisibleItemPosition()
         when (val item = adapter.getItem(fPosition)) {
@@ -1106,6 +1124,8 @@ open class LibraryController(
     }
 
     private fun setPreferenceFlows() {
+        // They may have been changed by another controller while this view was gone
+        LibraryItem.updateDisplayPrefs()
         listOf(
             preferences.libraryLayout(),
             preferences.uniformGrid(),
@@ -1116,10 +1136,11 @@ open class LibraryController(
                 .asFlow()
                 .drop(1)
                 .onEach {
+                    LibraryItem.updateDisplayPrefs()
                     reattachAdapter()
                 }.launchIn(viewScope)
         }
-        preferences.hideStartReadingButton().register()
+        preferences.hideStartReadingButton().register { LibraryItem.updateDisplayPrefs() }
         preferences.outlineOnCovers().register { adapter.showOutline = it }
         preferences.categoryNumberOfItems().register { adapter.showNumber = it }
     }
@@ -1245,7 +1266,7 @@ open class LibraryController(
                 if (!hasActiveFilters) {
                     listOf(
                         EmptyView.Action(R.string.getting_started_guide) {
-                            activity?.openInBrowser("https://tachiyomi.org/docs/guides/getting-started#_2-adding-sources")
+                            activity?.openInBrowser("https://mihon.app/docs/guides/getting-started#adding-sources")
                         },
                     )
                 } else {
@@ -1261,7 +1282,7 @@ open class LibraryController(
                         android.R.integer.config_shortAnimTime,
                     ).toLong()
             viewScope.launchUI {
-                delay(time / 2)
+                delay((time / 2).milliseconds)
                 binding.libraryGridRecycler.recycler.translationX = 0f
             }
         }
@@ -1279,15 +1300,18 @@ open class LibraryController(
         }
         if (justStarted && freshStart && !isSubClass) {
             val activeC = activeCategory
+            val atTop = lastUsedCategoryAtTop
             scrollToHeader(activeCategory)
             binding.libraryGridRecycler.recycler.post {
                 if (isControllerVisible) {
                     activityBinding?.appBar?.y = 0f
                     activityBinding?.appBar?.updateAppBarAfterY(binding.libraryGridRecycler.recycler)
-                    if (activeC > 0) {
+                    if (!atTop) {
                         activityBinding?.appBar?.useSearchToolbarForMenu(true)
                     }
                 }
+                // Unlock only once the app bar has been snapped to its correct position
+                activityBinding?.appBar?.lockYPos = false
             }
 
             if (binding.libraryGridRecycler.recycler.manager is StaggeredGridLayoutManager && isControllerVisible) {
@@ -1298,7 +1322,7 @@ open class LibraryController(
                             scrollToHeader(activeC, false)
                             activityBinding?.appBar?.y = 0f
                             activityBinding?.appBar?.updateAppBarAfterY(binding.libraryGridRecycler.recycler)
-                            if (activeC > 0) {
+                            if (!atTop) {
                                 activityBinding?.appBar?.useSearchToolbarForMenu(true)
                             }
                         }
@@ -1306,16 +1330,15 @@ open class LibraryController(
                 binding.libraryGridRecycler.recycler.viewTreeObserver
                     .addOnGlobalLayoutListener(staggeredObserver)
                 viewScope.launchUI {
-                    delay(500)
+                    delay(500.milliseconds)
                     removeStaggeredObserver()
                     if (!isControllerVisible) return@launchUI
-                    if (activeC > 0) {
+                    if (!atTop) {
                         activityBinding?.appBar?.useSearchToolbarForMenu(true)
                     }
                 }
             }
-        }
-        if (isControllerVisible) {
+        } else if (isControllerVisible) {
             activityBinding?.appBar?.lockYPos = false
         }
         binding.libraryGridRecycler.recycler.post {
@@ -1420,7 +1443,7 @@ open class LibraryController(
         (activity as? MainActivity)?.apply {
             reEnableBackPressedCallBack()
             if (show && !binding.appBar.compactSearchMode && binding.appBar.useLargeToolbar) {
-                binding.appBar.compactSearchMode = binding.appBar.useLargeToolbar && show
+                binding.appBar.compactSearchMode = binding.appBar.useLargeToolbar
                 if (binding.appBar.compactSearchMode) {
                     setFloatingToolbar(true)
                     mainRecycler.requestApplyInsets()
@@ -1520,8 +1543,10 @@ open class LibraryController(
                 saveActiveCategory(it)
             }
             activeCategory = pos
+            lastUsedCategoryAtTop = index == 0
             if (!isSubClass) {
                 preferences.lastUsedCategory().set(pos)
+                preferences.lastUsedCategoryAtTop().set(lastUsedCategoryAtTop)
             }
             binding.libraryGridRecycler.recycler.post {
                 if (isControllerVisible) {
@@ -1554,7 +1579,7 @@ open class LibraryController(
         binding.libraryGridRecycler.recycler.scrollToPositionWithOffset(position, 0)
     }
 
-    fun search(query: String?): Boolean {
+    fun search(query: String?) {
         val isShowAllCategoriesSet = preferences.showAllCategories().get()
         if (!query.isNullOrBlank() && this.query.isBlank() && !isShowAllCategoriesSet) {
             presenter.forceShowAllCategories = preferences.showAllCategoriesWhenSearchingSingleCategory().get()
@@ -1584,13 +1609,12 @@ open class LibraryController(
             adapter.removeAllScrollableHeaders()
         }
         adapter.setFilter(this.query)
+        if (presenter.allLibraryItems.isEmpty()) return
         filterJob?.cancel()
-        if (presenter.allLibraryItems.isEmpty()) return true
         filterJob =
             viewScope.launchUI {
                 adapter.performFilterAsync()
             }
-        return true
     }
 
     @SuppressLint("NotifyDataSetChanged")
@@ -1617,7 +1641,7 @@ open class LibraryController(
                     adapter.mode = SelectableAdapter.Mode.MULTI
                 }
                 launchUI {
-                    delay(100)
+                    delay(100.milliseconds)
                     adapter.isLongPressDragEnabled = false
                 }
                 positions.forEach { position ->
@@ -1862,7 +1886,7 @@ open class LibraryController(
         val libraryItems =
             getSectionItems(adapter.getSectionHeader(position), item)
                 .filterIsInstance<LibraryItem>()
-        val mangaIds = libraryItems.mapNotNull { (it as? LibraryItem)?.manga?.id }
+        val mangaIds = libraryItems.mapNotNull { it.manga.id }
         if (newHeader?.category?.id == item.manga.category) {
             presenter.rearrangeCategory(item.manga.category, mangaIds)
         } else {
@@ -2007,7 +2031,7 @@ open class LibraryController(
                 adapter
                     .getSectionItems(item)
                     .filterIsInstance<LibraryItem>()
-            val mangaIds = libraryItems.mapNotNull { (it as? LibraryItem)?.manga?.id }
+            val mangaIds = libraryItems.mapNotNull { it.manga.id }
             presenter.rearrangeCategory(catId, mangaIds)
         } else {
             presenter.sortCategory(catId, sortBy)
@@ -2073,6 +2097,7 @@ open class LibraryController(
                         .isExpanded()
             )
 
+    @Deprecated("Deprecated in Java")
     override fun handleBack(): Boolean {
         if (binding.recyclerCover.isClickable) {
             showCategories(false)
@@ -2115,7 +2140,7 @@ open class LibraryController(
                 setImageResource(R.drawable.ic_show_all_categories_24dp)
                 background = context.getResourceDrawable(R.attr.selectableItemBackgroundBorderless)
                 imageTintList = ColorStateList.valueOf(context.getResourceColor(R.attr.actionBarTintColor))
-                compatToolTipText = resources?.getText(R.string.show_all_categories)
+                tooltipText = resources?.getText(R.string.show_all_categories)
             }
         }!!
 
@@ -2140,6 +2165,7 @@ open class LibraryController(
                 showCategories(false)
             }
             search(it)
+            true
         }
     }
 
@@ -2155,7 +2181,7 @@ open class LibraryController(
     }
 
     private fun openSearchFilterSheet() {
-        val activity = activity as? ComponentActivity ?: return
+        val activity = activity as? MainActivity ?: return
         val anchor = activityBinding?.toolbarFilterButton ?: return
         val dialog = ComposeAnchoredDialog(activity, anchor)
         dialog.setContent {

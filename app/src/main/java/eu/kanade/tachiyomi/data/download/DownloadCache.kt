@@ -33,7 +33,6 @@ import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 import uy.kohesive.injekt.injectLazy
 import java.io.File
-import java.util.Collections
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 
@@ -90,7 +89,7 @@ class DownloadCache(
      */
     private val mangaFiles = ConcurrentHashMap<Long, MutableSet<String>>()
 
-    private fun newFileSet(): MutableSet<String> = Collections.newSetFromMap(ConcurrentHashMap())
+    private fun newFileSet(): MutableSet<String> = ConcurrentHashMap.newKeySet()
 
     private val _isInitialized = MutableStateFlow(false)
 

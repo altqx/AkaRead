@@ -8,9 +8,7 @@ import eu.kanade.tachiyomi.databinding.SourceItemBinding
 import eu.kanade.tachiyomi.source.LocalSource
 import eu.kanade.tachiyomi.source.icon
 import eu.kanade.tachiyomi.ui.base.holder.BaseFlexibleViewHolder
-import eu.kanade.tachiyomi.util.system.cardColor
 import eu.kanade.tachiyomi.util.system.getResourceColor
-import eu.kanade.tachiyomi.util.view.compatToolTipText
 import eu.kanade.tachiyomi.util.view.makeContainerShape
 
 class SourceHolder(
@@ -20,7 +18,6 @@ class SourceHolder(
     val binding = SourceItemBinding.bind(view)
 
     init {
-        binding.sourceCard.setCardBackgroundColor(itemView.context.cardColor)
         binding.sourcePin.setOnClickListener {
             adapter.sourceListener.onPinClick(flexibleAdapterPosition)
         }
@@ -45,13 +42,13 @@ class SourceHolder(
                 ColorStateList.valueOf(
                     context.getResourceColor(
                         if (isPinned) {
-                            R.attr.colorSecondary
+                            R.attr.colorPrimary
                         } else {
                             android.R.attr.textColorSecondary
                         },
                     ),
                 )
-            compatToolTipText = context.getString(if (isPinned) R.string.unpin else R.string.pin)
+            tooltipText = context.getString(if (isPinned) R.string.unpin else R.string.pin)
             contentDescription = context.getString(if (isPinned) R.string.unpin else R.string.pin)
             setIconResource(
                 if (isPinned) {
@@ -72,6 +69,7 @@ class SourceHolder(
         }
 
         binding.sourceLatest.isVisible = source.supportsLatest
+        binding.sourceDivider.isVisible = source.supportsLatest
     }
 
     override fun getFrontView(): View = binding.sourceCard
@@ -84,7 +82,7 @@ class SourceHolder(
         top: Boolean,
         bottom: Boolean,
     ) {
-        val shapeModel = binding.sourceCard.makeContainerShape(top, bottom)
+        val shapeModel = binding.sourceCard.makeContainerShape(top, bottom, clipContentTo = binding.card)
         binding.sourceCard.shapeAppearanceModel = shapeModel
         binding.startView.shapeAppearanceModel = shapeModel
         binding.endView.shapeAppearanceModel = shapeModel

@@ -51,7 +51,6 @@ import eu.kanade.tachiyomi.util.system.toLocalCalendar
 import eu.kanade.tachiyomi.util.system.toUtcCalendar
 import eu.kanade.tachiyomi.util.system.withIOContext
 import eu.kanade.tachiyomi.util.view.backgroundColor
-import eu.kanade.tachiyomi.util.view.compatToolTipText
 import eu.kanade.tachiyomi.util.view.doOnApplyWindowInsetsCompat
 import eu.kanade.tachiyomi.util.view.isControllerVisible
 import eu.kanade.tachiyomi.util.view.liftAppbarWith
@@ -112,7 +111,7 @@ class StatsDetailsController :
             }
             chartLinearLayout?.statSort?.isVisible = false
 
-            statsClearButtonContainer.compatToolTipText = activity?.getString(R.string.clear_filters)
+            statsClearButtonContainer.tooltipText = activity?.getString(R.string.clear_filters)
             statsClearButtonContainer.setOnClickListener {
                 resetFilters()
                 searchView.clearFocus()
@@ -240,7 +239,7 @@ class StatsDetailsController :
         val activity = activity ?: return
         toolbarIsColored = isColor
         if (isControllerVisible) setTitle()
-        val scrollingColor = activity.getResourceColor(R.attr.colorPrimaryVariant)
+        val scrollingColor = activity.getResourceColor(R.attr.colorSurfaceContainer)
         val topColor = activity.getResourceColor(R.attr.colorSurface)
         colorAnimator?.cancel()
         val view = binding.filterConstraintLayout ?: binding.statsHorizontalScroll
@@ -248,7 +247,7 @@ class StatsDetailsController :
             ImageUtil.getPercentOfColor(
                 view.backgroundColor ?: Color.TRANSPARENT,
                 activity.getResourceColor(R.attr.colorSurface),
-                activity.getResourceColor(R.attr.colorPrimaryVariant),
+                activity.getResourceColor(R.attr.colorSurfaceContainer),
             )
         val cA =
             ValueAnimator.ofFloat(
@@ -591,7 +590,7 @@ class StatsDetailsController :
 
     fun Chip.setColors(sizeStat: Int) {
         val emptyTextColor = activity!!.getResourceColor(R.attr.colorOnBackground)
-        val filteredBackColor = activity!!.getResourceColor(R.attr.colorSecondary)
+        val filteredBackColor = activity!!.getResourceColor(R.attr.colorPrimary)
         val emptyBackColor = activity!!.getResourceColor(R.attr.colorSurface)
         val alwaysShowIcon = this == binding.chipStat
         val neverSelect = alwaysShowIcon || sizeStat == 0

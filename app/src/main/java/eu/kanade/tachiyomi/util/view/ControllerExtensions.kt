@@ -36,7 +36,6 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsCompat.Type.ime
 import androidx.core.view.WindowInsetsCompat.Type.systemBars
 import androidx.core.view.doOnLayout
-import androidx.core.view.isInvisible
 import androidx.core.view.isVisible
 import androidx.core.view.updateLayoutParams
 import androidx.core.view.updatePaddingRelative
@@ -80,7 +79,6 @@ import uy.kohesive.injekt.injectLazy
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.pow
-import kotlin.math.roundToInt
 import kotlin.random.Random
 
 fun Controller.setOnQueryTextChangeListener(
@@ -225,7 +223,7 @@ fun <T> Controller.liftAppbarWith(
             ImageUtil.getPercentOfColor(
                 activityBinding!!.appBar.backgroundColor ?: Color.TRANSPARENT,
                 activity!!.getResourceColor(R.attr.colorSurface),
-                activity!!.getResourceColor(R.attr.colorPrimaryVariant),
+                activity!!.getResourceColor(R.attr.colorSurfaceContainer),
             )
         if (floatingBar) {
             setAppBarBG(0f)
@@ -297,7 +295,8 @@ fun <T> Controller.liftAppbarWith(
                     activityBinding?.appBar?.setToolbarModeBy(this@liftAppbarWith)
                     activityBinding?.appBar?.useTabsInPreLayout = false
                     colorToolbar(isToolbarColored)
-                    activityBinding?.appBar?.updateAppBarAfterY(recycler)
+                    // since liftAppbarWith never drags the app bar, just pass null
+                    activityBinding?.appBar?.updateAppBarAfterY(null)
                 }
             }
         },
@@ -357,16 +356,7 @@ fun Controller.scrollViewWith(
     var fakeBottomNavView: View? = null
     if (!customPadding) {
         recycler.updatePaddingRelative(
-            top =
-                (
-                    activity
-                        ?.window
-                        ?.decorView
-                        ?.rootWindowInsetsCompat
-                        ?.getInsets(systemBars())
-                        ?.top
-                        ?: 0
-                ) + appBarHeight,
+            top = ((activity as? MainActivity)?.cachedSystemInsets?.top ?: 0) + appBarHeight,
         )
     }
     val atTopOfRecyclerView: () -> Boolean = f@{
@@ -416,7 +406,7 @@ fun Controller.scrollViewWith(
                 ImageUtil.getPercentOfColor(
                     activityBinding!!.appBar.backgroundColor ?: Color.TRANSPARENT,
                     activity!!.getResourceColor(R.attr.colorSurface),
-                    activity!!.getResourceColor(R.attr.colorPrimaryVariant),
+                    activity!!.getResourceColor(R.attr.colorSurfaceContainer),
                 )
             toolbarColorAnim = ValueAnimator.ofFloat(percent, isColored.toInt().toFloat())
             toolbarColorAnim?.addUpdateListener { valueAnimator ->
@@ -478,10 +468,6 @@ fun Controller.scrollViewWith(
                     activityBinding!!.appBar.doOnLayout {
                         if ((fullAppBarHeight ?: 0) > 0 && isControllerVisible) {
                             appBarHeight = fullAppBarHeight!!
-                            recycler.rootWindowInsets?.let { insets ->
-                                recycler.dispatchApplyWindowInsets(insets)
-                                activityBinding?.appBar?.updateAppBarAfterY(recycler)
-                            }
                         }
                     }
                 } else {
@@ -523,7 +509,7 @@ fun Controller.scrollViewWith(
                         (params as? FrameLayout.LayoutParams)?.gravity = Gravity.BOTTOM
                         fakeBottomNavView?.translationY = bottomNav.translationY
                         params?.width = MATCH_PARENT
-                        v.setBackgroundColor(v.context.getResourceColor(R.attr.colorPrimaryVariant))
+                        v.setBackgroundColor(v.context.getResourceColor(R.attr.colorSurfaceContainer))
                         v.layoutParams = params
                     }
                     toolbarColorAnim?.cancel()
@@ -819,7 +805,7 @@ fun Controller.setAppBarBG(
         (this as? FloatingSearchInterface)?.showFloatingBar() == true && !includeTabView
     if (!isControllerVisible) return
     if (floatingBar) {
-        (activityBinding?.cardView as? CardView)?.setCardBackgroundColor(context.getResourceColor(R.attr.colorPrimaryVariant))
+        (activityBinding?.cardView as? CardView)?.setCardBackgroundColor(context.getResourceColor(R.attr.colorSurfaceContainer))
         if (this !is SmallToolbarInterface &&
             activityBinding?.appBar?.useLargeToolbar == true &&
             activityBinding?.appBar?.compactSearchMode != true
@@ -835,31 +821,19 @@ fun Controller.setAppBarBG(
         } else {
             activityBinding?.appBar?.backgroundColor = Color.TRANSPARENT
         }
-        if (activityBinding?.appBar?.isInvisible != true) {
-            activity?.window?.statusBarColor =
-                context.getResourceColor(android.R.attr.statusBarColor)
-            activityBinding?.statusBar?.gradientBackgroundColor =
-                context.getResourceColor(android.R.attr.statusBarColor)
-        }
     } else {
         val color =
             ColorUtils.blendARGB(
                 context.getResourceColor(R.attr.colorSurface),
-                context.getResourceColor(R.attr.colorPrimaryVariant),
+                context.getResourceColor(R.attr.colorSurfaceContainer),
                 value,
             )
         activityBinding?.appBar?.setBackgroundColor(color)
-        if (activityBinding?.appBar?.isInvisible != true) {
-            activity?.window?.statusBarColor =
-                ColorUtils.setAlphaComponent(color, (0.87f * 255).roundToInt())
-            activityBinding?.statusBar?.gradientBackgroundColor =
-                ColorUtils.setAlphaComponent(color, (0.87f * 255).roundToInt())
-        }
         if ((this as? FloatingSearchInterface)?.showFloatingBar() == true) {
             val invColor =
                 ColorUtils.blendARGB(
                     context.getResourceColor(R.attr.colorSurface),
-                    context.getResourceColor(R.attr.colorPrimaryVariant),
+                    context.getResourceColor(R.attr.colorSurfaceContainer),
                     1 - value,
                 )
             (activityBinding?.cardView as? CardView)?.setCardBackgroundColor(

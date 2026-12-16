@@ -7,7 +7,6 @@ import eu.kanade.tachiyomi.network.interceptor.UncaughtExceptionInterceptor
 import eu.kanade.tachiyomi.network.interceptor.UserAgentInterceptor
 import okhttp3.Cache
 import okhttp3.OkHttpClient
-import okhttp3.brotli.BrotliInterceptor
 import uy.kohesive.injekt.injectLazy
 import java.io.File
 import java.util.concurrent.TimeUnit
@@ -37,7 +36,6 @@ class NetworkHelper(
                     .connectTimeout(30, TimeUnit.SECONDS)
                     .readTimeout(30, TimeUnit.SECONDS)
                     .callTimeout(2, TimeUnit.MINUTES)
-                    .addInterceptor(BrotliInterceptor)
                     .addInterceptor(UncaughtExceptionInterceptor())
                     .addInterceptor(userAgentInterceptor)
                     .apply {
@@ -67,15 +65,20 @@ class NetworkHelper(
             return builder
         }
 
-    val client by lazy { baseClientBuilder.cache(Cache(cacheDir, cacheSize)).build() }
-
-    @Suppress("UNUSED")
-    val cloudflareClient by lazy {
-        client
-            .newBuilder()
+    val client by lazy {
+        baseClientBuilder
+            .cache(Cache(cacheDir, cacheSize))
             .addInterceptor(cloudflareInterceptor)
             .build()
     }
+
+    /**
+     * @deprecated The regular client handles Cloudflare by default since extensions-lib 1.5
+     */
+    @Deprecated("The regular client handles Cloudflare by default")
+    @Suppress("UNUSED")
+    val cloudflareClient: OkHttpClient
+        get() = client
 
     val defaultUserAgent
         get() =
@@ -86,6 +89,7 @@ class NetworkHelper(
                 .trim()
 
     companion object {
-        const val DEFAULT_USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:109.0) Gecko/20100101 Firefox/118.0"
+        const val DEFAULT_USER_AGENT =
+            "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/149.0.0.0 Mobile Safari/537.36"
     }
 }

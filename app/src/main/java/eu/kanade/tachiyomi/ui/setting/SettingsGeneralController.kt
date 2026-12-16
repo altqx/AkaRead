@@ -15,6 +15,7 @@ import eu.kanade.tachiyomi.data.updater.AppDownloadInstallJob
 import eu.kanade.tachiyomi.util.lang.addBetaTag
 import eu.kanade.tachiyomi.util.lang.compareToCaseInsensitiveNaturalOrder
 import eu.kanade.tachiyomi.util.system.systemLangContext
+import java.util.Date
 import java.util.Locale
 import eu.kanade.tachiyomi.data.preference.PreferenceKeys as Keys
 
@@ -78,17 +79,15 @@ class SettingsGeneralController : SettingsController() {
                 summaryRes = R.string.pressing_back_to_start
                 defaultValue = true
             }
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                preference {
-                    key = "pref_manage_notifications"
-                    titleRes = R.string.pref_manage_notifications
-                    onClick {
-                        val intent =
-                            Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
-                                putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
-                            }
-                        startActivity(intent)
-                    }
+            preference {
+                key = "pref_manage_notifications"
+                titleRes = R.string.pref_manage_notifications
+                onClick {
+                    val intent =
+                        Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+                            putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+                        }
+                    startActivity(intent)
                 }
             }
 
@@ -135,105 +134,104 @@ class SettingsGeneralController : SettingsController() {
                 listPreference(activity) {
                     key = Keys.dateFormat
                     titleRes = R.string.date_format
-                    entryValues = listOf("", "MM/dd/yy", "dd/MM/yy", "yyyy-MM-dd")
+                    val now = Date()
+                    entryValues =
+                        listOf("", "MM/dd/yy", "dd/MM/yy", "yyyy-MM-dd", "dd MMM yyyy", "MMM dd, yyyy")
                     entries =
                         entryValues.map { value ->
-                            if (value == "") {
-                                context.getString(R.string.system_default)
-                            } else {
-                                value
-                            }
+                            val displayName =
+                                value.ifEmpty { context.getString(R.string.system_default) }
+                            val formattedDate = preferences.dateFormat(value).format(now)
+                            "$displayName ($formattedDate)"
                         }
                     defaultValue = ""
                 }
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-                    listPreference(activity) {
-                        key = "language"
-                        isPersistent = false
-                        title =
-                            context.getString(R.string.language).let {
-                                if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
-                                    it.addBetaTag(context)
-                                } else {
-                                    it
-                                }
+                listPreference(activity) {
+                    key = "language"
+                    isPersistent = false
+                    title =
+                        context.getString(R.string.language).let {
+                            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+                                it.addBetaTag(context)
+                            } else {
+                                it
                             }
-                        dialogTitleRes = R.string.language
-                        val locales = mutableListOf<String>()
-                        val availLocales = Locale.getAvailableLocales()
-                        resources?.getXml(R.xml.locales_config).use { parser ->
-                            parser ?: return@use
-                            while (parser.next() != XmlResourceParser.END_DOCUMENT) {
-                                if (parser.eventType == XmlResourceParser.START_TAG && parser.name == "locale") {
-                                    val locale =
-                                        parser.getAttributeValue(
-                                            "http://schemas.android.com/apk/res/android",
-                                            "name",
-                                        ) ?: continue
-                                    if (availLocales.contains(Locale.forLanguageTag(locale))) {
-                                        locales.add(locale)
-                                    }
+                        }
+                    dialogTitleRes = R.string.language
+                    val locales = mutableListOf<String>()
+                    val availLocales = Locale.getAvailableLocales()
+                    resources?.getXml(R.xml.locales_config).use { parser ->
+                        parser ?: return@use
+                        while (parser.next() != XmlResourceParser.END_DOCUMENT) {
+                            if (parser.eventType == XmlResourceParser.START_TAG && parser.name == "locale") {
+                                val locale =
+                                    parser.getAttributeValue(
+                                        "http://schemas.android.com/apk/res/android",
+                                        "name",
+                                    ) ?: continue
+                                if (availLocales.contains(Locale.forLanguageTag(locale))) {
+                                    locales.add(locale)
                                 }
                             }
                         }
-                        val localesMap =
-                            locales
-                                .associateBy { Locale.forLanguageTag(it) }
-                                .toSortedMap { locale1, locale2 ->
-                                    val l1 =
-                                        locale1
-                                            .getDisplayName(locale1)
-                                            .replaceFirstChar { it.uppercase(locale1) }
-                                    val l2 =
-                                        locale2
-                                            .getDisplayName(locale2)
-                                            .replaceFirstChar { it.uppercase(locale2) }
-                                    l1.compareToCaseInsensitiveNaturalOrder(l2)
-                                }
-                        val localArray = localesMap.keys.filterNotNull().toTypedArray()
-                        val localeList = LocaleListCompat.create(*localArray)
-                        val sysDef = context.systemLangContext.getString(R.string.system_default)
-                        entries = listOf(sysDef) +
-                            localesMap.keys.map { locale ->
-                                locale.getDisplayName(locale).replaceFirstChar { it.uppercase(locale) }
+                    }
+                    val localesMap =
+                        locales
+                            .associateBy { Locale.forLanguageTag(it) }
+                            .toSortedMap { locale1, locale2 ->
+                                val l1 =
+                                    locale1
+                                        .getDisplayName(locale1)
+                                        .replaceFirstChar { it.uppercase(locale1) }
+                                val l2 =
+                                    locale2
+                                        .getDisplayName(locale2)
+                                        .replaceFirstChar { it.uppercase(locale2) }
+                                l1.compareToCaseInsensitiveNaturalOrder(l2)
                             }
-                        entryValues = listOf("") + localesMap.values
-                        defaultValue = ""
-                        val locale =
-                            AppCompatDelegate
-                                .getApplicationLocales()
-                                .getFirstMatch(locales.toTypedArray())
-                        if (locale != null) {
-                            tempValue = localArray.indexOf(
-                                if (locales.contains(locale.toLanguageTag())) {
-                                    locale
-                                } else {
-                                    localeList.getFirstMatch(arrayOf(locale.toLanguageTag()))
-                                },
-                            ) + 1
-                            tempEntry =
-                                locale.getDisplayName(locale).replaceFirstChar { it.uppercase(locale) }
+                    val localArray = localesMap.keys.filterNotNull().toTypedArray()
+                    val localeList = LocaleListCompat.create(*localArray)
+                    val sysDef = context.systemLangContext.getString(R.string.system_default)
+                    entries = listOf(sysDef) +
+                        localesMap.keys.map { locale ->
+                            locale.getDisplayName(locale).replaceFirstChar { it.uppercase(locale) }
                         }
+                    entryValues = listOf("") + localesMap.values
+                    defaultValue = ""
+                    val locale =
+                        AppCompatDelegate
+                            .getApplicationLocales()
+                            .getFirstMatch(locales.toTypedArray())
+                    if (locale != null) {
+                        tempValue = localArray.indexOf(
+                            if (locales.contains(locale.toLanguageTag())) {
+                                locale
+                            } else {
+                                localeList.getFirstMatch(arrayOf(locale.toLanguageTag()))
+                            },
+                        ) + 1
+                        tempEntry =
+                            locale.getDisplayName(locale).replaceFirstChar { it.uppercase(locale) }
+                    }
 
-                        onChange {
-                            val value = it as String
-                            val appLocale: LocaleListCompat =
-                                if (value.isBlank()) {
-                                    preferences.appLanguage().delete()
-                                    LocaleListCompat.getEmptyLocaleList()
-                                } else {
-                                    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
-                                        preferences.appLanguage().set(value)
-                                    }
-                                    LocaleListCompat.forLanguageTags(value)
+                    onChange {
+                        val value = it as String
+                        val appLocale: LocaleListCompat =
+                            if (value.isBlank()) {
+                                preferences.appLanguage().delete()
+                                LocaleListCompat.getEmptyLocaleList()
+                            } else {
+                                if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+                                    preferences.appLanguage().set(value)
                                 }
-                            AppCompatDelegate.setApplicationLocales(appLocale)
-                            true
-                        }
+                                LocaleListCompat.forLanguageTags(value)
+                            }
+                        AppCompatDelegate.setApplicationLocales(appLocale)
+                        true
                     }
-                    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
-                        infoPreference(R.string.language_requires_app_restart)
-                    }
+                }
+                if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+                    infoPreference(R.string.language_requires_app_restart)
                 }
             }
         }

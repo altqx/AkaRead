@@ -94,7 +94,7 @@
             android:layout_marginStart="-1dp"
             android:layout_marginTop="-1dp"
             app:cardCornerRadius="10dp"
-            app:cardBackgroundColor="?attr/colorSecondary"
+            app:cardBackgroundColor="?attr/colorPrimary"
             app:layout_constraintTop_toTopOf="parent"
             app:layout_constraintStart_toStartOf="parent">
 
@@ -105,7 +105,7 @@
                 android:paddingStart="5dp"
                 android:paddingEnd="5dp"
                 android:textSize="13sp"
-                android:textColor="?attr/colorOnSecondary"
+                android:textColor="?attr/colorOnPrimary"
                 style="?textAppearanceCaption"
                 android:text="@string/in_library" />
 

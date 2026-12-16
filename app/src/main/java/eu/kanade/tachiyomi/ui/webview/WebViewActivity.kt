@@ -20,6 +20,7 @@ import eu.kanade.tachiyomi.util.system.WebViewClientCompat
 import eu.kanade.tachiyomi.util.system.extensionIntentForText
 import eu.kanade.tachiyomi.util.system.getResourceColor
 import eu.kanade.tachiyomi.util.system.openInBrowser
+import eu.kanade.tachiyomi.util.system.setUserAgent
 import eu.kanade.tachiyomi.util.system.toast
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import timber.log.Timber
@@ -27,8 +28,8 @@ import uy.kohesive.injekt.injectLazy
 
 open class WebViewActivity : BaseWebViewActivity() {
     private val sourceManager by injectLazy<SourceManager>()
+    private val network by injectLazy<NetworkHelper>()
     private var bundle: Bundle? = null
-    private val network: NetworkHelper by injectLazy()
 
     private var backPressedCallback: OnBackPressedCallback? = null
     private val backCallback = {
@@ -78,9 +79,7 @@ open class WebViewActivity : BaseWebViewActivity() {
                 }
             }
 
-            headers["user-agent"]?.let {
-                binding.webview.settings.userAgentString = it
-            }
+            binding.webview.setUserAgent(headers["user-agent"] ?: network.defaultUserAgent)
 
             binding.webview.webViewClient =
                 object : WebViewClientCompat() {

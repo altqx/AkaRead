@@ -54,6 +54,7 @@ import uy.kohesive.injekt.api.get
 import uy.kohesive.injekt.injectLazy
 import java.io.File
 import java.lang.ref.WeakReference
+import kotlin.time.Duration.Companion.seconds
 
 @OptIn(DelicateCoroutinesApi::class)
 class AppDownloadInstallJob(
@@ -79,10 +80,7 @@ class AppDownloadInstallJob(
         val idleRun = inputData.getBoolean(IDLE_RUN, false)
         val url: String
         if (idleRun) {
-            if (
-                Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
-                !context.packageManager.canRequestPackageInstalls()
-            ) {
+            if (!context.packageManager.canRequestPackageInstalls()) {
                 return Result.failure()
             }
             if (preferences.appShouldAutoUpdate() == ONLY_ON_UNMETERED &&
@@ -233,7 +231,7 @@ class AppDownloadInstallJob(
             withContext(Dispatchers.IO) {
                 data.close()
                 GlobalScope.launchUI {
-                    delay(5000)
+                    delay(5.seconds)
                     val hasNotification =
                         context.notificationManager
                             .activeNotifications

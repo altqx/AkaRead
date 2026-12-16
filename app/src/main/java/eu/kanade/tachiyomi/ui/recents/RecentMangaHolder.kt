@@ -3,9 +3,11 @@ package eu.kanade.tachiyomi.ui.recents
 import android.animation.LayoutTransition
 import android.annotation.SuppressLint
 import android.app.Activity
+import android.os.Build
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
+import android.view.ViewOutlineProvider
 import android.widget.ImageView
 import androidx.constraintlayout.widget.ConstraintLayout
 import androidx.core.view.children
@@ -30,11 +32,11 @@ import eu.kanade.tachiyomi.ui.manga.chapter.BaseChapterHolder
 import eu.kanade.tachiyomi.util.chapter.ChapterUtil
 import eu.kanade.tachiyomi.util.chapter.ChapterUtil.Companion.preferredChapterName
 import eu.kanade.tachiyomi.util.isLocal
-import eu.kanade.tachiyomi.util.system.cardColor
 import eu.kanade.tachiyomi.util.system.contextCompatColor
 import eu.kanade.tachiyomi.util.system.dpToPx
 import eu.kanade.tachiyomi.util.system.getResourceColor
 import eu.kanade.tachiyomi.util.system.timeSpanFromNow
+import eu.kanade.tachiyomi.util.view.clipToRoundedCorners
 import eu.kanade.tachiyomi.util.view.setAnimVectorCompat
 import eu.kanade.tachiyomi.util.view.setCards
 import java.util.Date
@@ -51,7 +53,6 @@ class RecentMangaHolder(
     private val isSmallUpdates get() = isUpdates && !adapter.showUpdatedTime
 
     init {
-        binding.recentCard.setCardBackgroundColor(itemView.context.cardColor)
         binding.cardLayout.setOnClickListener { adapter.delegate.onCoverClick(flexibleAdapterPosition) }
         binding.removeHistory.setOnClickListener { adapter.delegate.onRemoveHistoryClicked(flexibleAdapterPosition) }
         binding.showMoreChapters.setOnClickListener { _ ->
@@ -411,8 +412,16 @@ class RecentMangaHolder(
         subtitle.isVisible = false
         root.transitionName = null
         root.setOnClickListener(null)
+        root.shapeAppearanceModel =
+            root.shapeAppearanceModel
+                .toBuilder()
+                .setAllCorners(CornerFamily.ROUNDED, 0f)
+                .build()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            root.outlineProvider = ViewOutlineProvider.BACKGROUND
+        }
         if (chapter?.id == null) {
-            configureBlankView(item.mch.extraChapters.size - 20)
+            configureBlankView(item.mch.extraChapters.size - extraChapterMaxSize)
             return
         }
         textLayout.updateLayoutParams<ConstraintLayout.LayoutParams> {
@@ -578,7 +587,7 @@ class RecentMangaHolder(
         }
         val margins = if (enabled) 8.dpToPx else 0
         val bgColor by lazy { itemView.context.getResourceColor(R.attr.background) }
-        val cardColor by lazy { itemView.context.cardColor }
+        val cardColor by lazy { itemView.context.getResourceColor(R.attr.colorSurfaceContainerLowest) }
         cardList.forEach {
             it.updateLayoutParams<ViewGroup.MarginLayoutParams> {
                 marginStart = margins
@@ -602,6 +611,7 @@ class RecentMangaHolder(
         val subCornerRadius = itemView.resources.getDimension(R.dimen.container_sub_corner)
         val topRadius = if (top) mainCornerRadius else subCornerRadius
         val bottomRadius = if (bottom) mainCornerRadius else subCornerRadius
+        binding.mainView.clipToRoundedCorners(topRadius, if (hasSubChapters) 0f else bottomRadius)
         val shapeModel =
             binding.recentCard.shapeAppearanceModel
                 .toBuilder()
@@ -628,5 +638,6 @@ class RecentMangaHolder(
                     setBottomLeftCorner(CornerFamily.ROUNDED, bottomRadius)
                     setBottomRightCorner(CornerFamily.ROUNDED, bottomRadius)
                 }.build()
+        finalCard?.clipToRoundedCorners(0f, bottomRadius)
     }
 }

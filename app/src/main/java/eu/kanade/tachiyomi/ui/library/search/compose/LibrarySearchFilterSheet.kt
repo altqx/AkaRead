@@ -1,6 +1,7 @@
 package eu.kanade.tachiyomi.ui.library.search.compose
 
 import android.content.res.Configuration
+import android.view.ContextThemeWrapper
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
@@ -47,6 +48,7 @@ import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.material3.rememberDateRangePickerState
 import androidx.compose.material3.rememberTooltipState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -58,6 +60,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.SubcomposeLayout
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -656,6 +659,20 @@ private fun LibrarySearchFilterSheetContentNightPreview() {
     AppComposeTheme {
         Surface(color = MaterialTheme.colorScheme.surface) {
             LibrarySearchFilterSheetContent(showOptional = false)
+        }
+    }
+}
+
+@Preview(name = "Tokyo Night theme", showBackground = true)
+@Composable
+private fun LibrarySearchFilterSheetContentTokyoNightPreview() {
+    val context = LocalContext.current
+    val themedContext = remember(context) { ContextThemeWrapper(context, R.style.Theme_Tachiyomi_TokyoNight) }
+    CompositionLocalProvider(LocalContext provides themedContext) {
+        AppComposeTheme {
+            Surface(color = MaterialTheme.colorScheme.surface) {
+                LibrarySearchFilterSheetContent()
+            }
         }
     }
 }

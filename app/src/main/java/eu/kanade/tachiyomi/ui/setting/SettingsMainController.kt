@@ -30,7 +30,7 @@ class SettingsMainController :
         with(screen) {
             titleRes = R.string.settings
 
-            val tintColor = context.getResourceColor(R.attr.colorSecondary)
+            val tintColor = context.getResourceColor(R.attr.colorPrimary)
 
             preference {
                 iconRes = R.drawable.ic_tune_24dp
@@ -132,6 +132,6 @@ class SettingsMainController :
     }
 
     private companion object {
-        private const val URL_HELP = "https://tachiyomi.org/docs/guides/troubleshooting/"
+        private const val URL_HELP = "https://mihon.app/docs/guides/troubleshooting/"
     }
 }

@@ -11,7 +11,6 @@ import eu.kanade.tachiyomi.data.updater.GITHUB_URL
 import eu.kanade.tachiyomi.util.system.dpToPx
 import eu.kanade.tachiyomi.util.system.openInBrowser
 import eu.kanade.tachiyomi.util.view.checkHeightThen
-import eu.kanade.tachiyomi.util.view.compatToolTipText
 
 class AboutLinksPreference
     @JvmOverloads
@@ -37,32 +36,32 @@ class AboutLinksPreference
                 }
             }
             holder.findViewById(R.id.btn_website).apply {
-                compatToolTipText = (contentDescription.toString())
-                setOnClickListener { context.openInBrowser("https://tachiyomi.org") }
+                tooltipText = contentDescription
+                setOnClickListener { context.openInBrowser("https://mihon.app") }
             }
             holder.findViewById(R.id.btn_discord).apply {
-                compatToolTipText = (contentDescription.toString())
-                setOnClickListener { context.openInBrowser("https://discord.gg/tachiyomi") }
+                tooltipText = contentDescription
+                setOnClickListener { context.openInBrowser("https://discord.gg/mihon") }
             }
             holder.findViewById(R.id.btn_x).apply {
-                compatToolTipText = (contentDescription.toString())
-                setOnClickListener { context.openInBrowser("https://twitter.com/tachiyomiorg") }
+                tooltipText = contentDescription
+                setOnClickListener { context.openInBrowser("https://x.com/mihonapp") }
             }
             holder.findViewById(R.id.btn_facebook).apply {
-                compatToolTipText = (contentDescription.toString())
-                setOnClickListener { context.openInBrowser("https://facebook.com/tachiyomiorg") }
+                tooltipText = contentDescription
+                setOnClickListener { context.openInBrowser("https://facebook.com/mihonapp") }
             }
             holder.findViewById(R.id.btn_reddit).apply {
-                compatToolTipText = (contentDescription.toString())
-                setOnClickListener { context.openInBrowser("https://www.reddit.com/r/Tachiyomi") }
+                tooltipText = contentDescription
+                setOnClickListener { context.openInBrowser("https://www.reddit.com/r/mihonapp") }
             }
             holder.findViewById(R.id.btn_github).apply {
-                compatToolTipText = (contentDescription.toString())
+                tooltipText = contentDescription
                 setOnClickListener { context.openInBrowser(GITHUB_URL) }
             }
-            holder.findViewById(R.id.btn_tachiyomi).apply {
-                compatToolTipText = (contentDescription.toString())
-                setOnClickListener { context.openInBrowser("https://github.com/tachiyomiorg") }
+            holder.findViewById(R.id.btn_mihon).apply {
+                tooltipText = contentDescription
+                setOnClickListener { context.openInBrowser("https://github.com/mihonapp") }
             }
         }
     }

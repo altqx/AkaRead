@@ -27,6 +27,7 @@ import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.data.preference.PreferencesHelper
 import eu.kanade.tachiyomi.databinding.ThemeItemBinding
 import eu.kanade.tachiyomi.databinding.ThemesPreferenceBinding
+import eu.kanade.tachiyomi.ui.main.MainActivity
 import eu.kanade.tachiyomi.util.system.ThemeUtil
 import eu.kanade.tachiyomi.util.system.Themes
 import eu.kanade.tachiyomi.util.system.appDelegateNightMode
@@ -50,6 +51,7 @@ class ThemePreference
         private var selectExtensionDark: SelectExtension<ThemeItem>
         private val preferences: PreferencesHelper by injectLazy()
         var activity: Activity? = null
+        private var isRecreating = false
         var lastScrollPostionLight: Int? = null
         var lastScrollPostionDark: Int? = null
         lateinit var binding: ThemesPreferenceBinding
@@ -110,8 +112,9 @@ class ThemePreference
                         ) {
                             fastAdapterLight.notifyDataSetChanged()
                             fastAdapterDark.notifyDataSetChanged()
-                        } else {
-                            activity?.recreate()
+                        } else if (!isRecreating) {
+                            isRecreating = true
+                            (activity as? MainActivity)?.recreateFully() ?: activity?.recreate()
                         }
                     }
                 }
@@ -127,6 +130,7 @@ class ThemePreference
 
             binding.themeRecycler.adapter = fastAdapterLight
 
+            binding.themeRecycler.clearOnScrollListeners()
             binding.themeRecycler.addOnScrollListener(
                 object : RecyclerView.OnScrollListener() {
                     override fun onScrolled(
@@ -146,6 +150,7 @@ class ThemePreference
 
             binding.themeRecyclerDark.adapter = fastAdapterDark
 
+            binding.themeRecyclerDark.clearOnScrollListeners()
             binding.themeRecyclerDark.addOnScrollListener(
                 object : RecyclerView.OnScrollListener() {
                     override fun onScrolled(
@@ -266,20 +271,20 @@ class ThemePreference
                     configuration.uiMode = if (item.isDarkTheme) UI_MODE_NIGHT_YES else UI_MODE_NIGHT_NO
                     val themeContext = context.createConfigurationContext(configuration)
                     themeContext.setTheme(item.theme.styleRes)
-                    val primaryText = themeContext.getResourceColor(android.R.attr.textColorPrimary)
+                    val primaryText = themeContext.getResourceColor(R.attr.colorOnBackground)
                     val secondaryText = themeContext.getResourceColor(android.R.attr.textColorSecondary)
                     val background = themeContext.getResourceColor(R.attr.background)
-                    val colorSecondary = themeContext.getResourceColor(R.attr.colorSecondary)
+                    val colorPrimary = themeContext.getResourceColor(R.attr.colorPrimary)
                     val appBar = themeContext.getResourceColor(R.attr.colorSurface)
                     val appBarText = themeContext.getResourceColor(R.attr.actionBarTintColor)
-                    val bottomBar = themeContext.getResourceColor(R.attr.colorPrimaryVariant)
+                    val bottomBar = themeContext.getResourceColor(R.attr.colorSurfaceContainer)
                     val inactiveTab = themeContext.getResourceColor(R.attr.tabBarIconInactive)
                     val activeTab = themeContext.getResourceColor(R.attr.tabBarIconColor)
                     binding.themeToolbar.setBackgroundColor(appBar)
                     binding.themeAppBarText.imageTintList = ColorStateList.valueOf(appBarText)
                     binding.themeHeroImage.imageTintList = ColorStateList.valueOf(primaryText)
                     binding.themePrimaryText.imageTintList = ColorStateList.valueOf(primaryText)
-                    binding.themeAccentedButton.imageTintList = ColorStateList.valueOf(colorSecondary)
+                    binding.themeAccentedButton.imageTintList = ColorStateList.valueOf(colorPrimary)
                     binding.themeSecondaryText.imageTintList = ColorStateList.valueOf(secondaryText)
                     binding.themeSecondaryText2.imageTintList = ColorStateList.valueOf(secondaryText)
                     binding.themeBottomBar.setBackgroundColor(bottomBar)

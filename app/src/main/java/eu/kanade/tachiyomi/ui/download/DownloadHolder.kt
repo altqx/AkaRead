@@ -1,7 +1,6 @@
 package eu.kanade.tachiyomi.ui.download
 
 import android.animation.ValueAnimator
-import android.os.Build
 import android.view.View
 import androidx.appcompat.widget.PopupMenu
 import androidx.recyclerview.widget.ItemTouchHelper
@@ -31,6 +30,20 @@ class DownloadHolder(
     init {
         setDragHandleView(binding.reorder)
         binding.downloadMenu.setOnClickListener { it.post { showPopupMenu(it) } }
+        view.addOnAttachStateChangeListener(
+            object : View.OnAttachStateChangeListener {
+                override fun onViewAttachedToWindow(v: View) {}
+
+                override fun onViewDetachedFromWindow(v: View) {
+                    waveAnimation?.cancel()
+                    binding.downloadProgress.isIndeterminate = false
+                    binding.downloadProgress.setProgress(binding.downloadProgress.progress, false)
+                    binding.downloadProgress.progressDrawable?.jumpToCurrentState()
+                    binding.downloadProgress.indeterminateDrawable?.jumpToCurrentState()
+                    binding.downloadProgress.waveSpeed = 0
+                }
+            },
+        )
     }
 
     private lateinit var download: Download
@@ -55,6 +68,7 @@ class DownloadHolder(
         if (pages == null) {
             binding.downloadProgress.isIndeterminate = true
             binding.downloadProgress.setWavelength(0)
+            binding.downloadProgress.waveSpeed = 0
             binding.downloadProgress.progress = 0
             binding.downloadProgress.max = 1
             binding.downloadProgressText.text = ""
@@ -83,11 +97,7 @@ class DownloadHolder(
             binding.downloadProgress.isIndeterminate = false
             setWave(DownloadJob.isRunning(binding.downloadProgress.context), animate)
         }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-            binding.downloadProgress.setProgress(download.pageProgress, animate)
-        } else {
-            binding.downloadProgress.progress = download.pageProgress
-        }
+        binding.downloadProgress.setProgress(download.pageProgress, animate)
     }
 
     fun setWave(
@@ -101,6 +111,7 @@ class DownloadHolder(
                 0
             },
         )
+        binding.downloadProgress.waveSpeed = if (!binding.downloadProgress.isIndeterminate) 10.dpToPx else 0
         if (!animate) {
             binding.downloadProgress.waveAmplitude = if (!isRunning) 0 else 2.dpToPx
             return

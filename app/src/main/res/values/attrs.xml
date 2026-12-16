@@ -8,12 +8,12 @@
 
     <attr name="actionBarTintColor" format="color"/>
     <attr name="readerBackground" format="color"/>
-    <attr name="colorOnSecondary" format="color"/>
     <attr name="colorOnTertiary" format="color" tools:ignore="PrivateResource" />
     <attr name="colorTertiary" format="color" tools:ignore="PrivateResource" />
     <attr name="textAppearanceBodySecondary" format="reference"/>
     <attr name="tabBarIconColor" format="reference|integer"/>
     <attr name="tabBarIconInactive" format="reference|integer"/>
+    <attr name="tabBarTextColor" format="reference|integer"/>
     <attr name="mainActionBarSize" format="dimension"/>
     <attr name="tabHighlightBackground" format="color"/>
 
