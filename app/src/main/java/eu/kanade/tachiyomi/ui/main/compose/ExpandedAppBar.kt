@@ -136,6 +136,7 @@ fun ExpandedAppBar(
                         Text(
                             text = title,
                             style = MaterialTheme.typography.headlineLarge,
+                            color = MaterialTheme.colorScheme.onSurface,
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.padding(top = 8.dp),

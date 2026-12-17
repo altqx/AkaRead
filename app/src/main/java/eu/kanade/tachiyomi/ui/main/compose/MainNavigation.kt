@@ -113,7 +113,7 @@ fun MainBottomBar(
             MainTab.entries.forEach { tab ->
                 NavigationBarItem(
                     selected = selected == tab,
-                    onClick = {},
+                    onClick = { onSelect(tab) },
                     icon = {
                         BadgedBox(
                             badge = {
@@ -129,7 +129,7 @@ fun MainBottomBar(
                     label = { Text(stringResource(tab.labelRes)) },
                     modifier =
                         Modifier.combinedClickable(
-                            onClick = { onSelect(tab) },
+                            onClick = {},
                             onLongClick = {
                                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                                 onLongPress(tab)
@@ -182,7 +182,7 @@ fun MainSideRail(
             MainTab.entries.forEach { tab ->
                 NavigationRailItem(
                     selected = selected == tab,
-                    onClick = {},
+                    onClick = { onSelect(tab) },
                     icon = {
                         BadgedBox(
                             badge = {
@@ -199,7 +199,7 @@ fun MainSideRail(
                     alwaysShowLabel = false,
                     modifier =
                         Modifier.combinedClickable(
-                            onClick = { onSelect(tab) },
+                            onClick = {},
                             onLongClick = { longPress(tab) },
                         ),
                 )
