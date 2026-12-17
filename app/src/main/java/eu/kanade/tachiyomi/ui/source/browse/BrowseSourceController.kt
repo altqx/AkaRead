@@ -18,13 +18,13 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.doOnLayout
-import coil.request.ImageRequest
+import coil3.request.ImageRequest
 import com.bluelinelabs.conductor.ControllerChangeHandler
 import com.bluelinelabs.conductor.ControllerChangeType
 import com.google.android.material.snackbar.Snackbar
 import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.data.database.models.Manga
-import eu.kanade.tachiyomi.data.image.coil.MangaCoverFetcher
+import eu.kanade.tachiyomi.data.image.coil.useCustomCover
 import eu.kanade.tachiyomi.data.preference.PreferencesHelper
 import eu.kanade.tachiyomi.source.CatalogueSource
 import eu.kanade.tachiyomi.source.ConfigurableSource
@@ -786,7 +786,7 @@ open class BrowseSourceController(
             ImageRequest
                 .Builder(context)
                 .data(manga)
-                .setParameter(MangaCoverFetcher.useCustomCover, false)
+                .useCustomCover(false)
                 .build()
         coverRequestCache[id] = thumbnailUrl to request
         return request

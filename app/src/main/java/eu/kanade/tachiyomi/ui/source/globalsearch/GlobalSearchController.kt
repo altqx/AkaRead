@@ -16,14 +16,15 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.doOnLayout
 import androidx.recyclerview.widget.RecyclerView
-import coil.request.CachePolicy
-import coil.request.ImageRequest
+import coil3.request.CachePolicy
+import coil3.request.ImageRequest
+import coil3.request.crossfade
 import com.bluelinelabs.conductor.ControllerChangeHandler
 import com.bluelinelabs.conductor.ControllerChangeType
 import com.google.android.material.snackbar.Snackbar
 import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.data.database.models.Manga
-import eu.kanade.tachiyomi.data.image.coil.MangaCoverFetcher
+import eu.kanade.tachiyomi.data.image.coil.useCustomCover
 import eu.kanade.tachiyomi.data.preference.PreferencesHelper
 import eu.kanade.tachiyomi.presentation.browse.GlobalSearchMangaUi
 import eu.kanade.tachiyomi.presentation.browse.GlobalSearchSourceUi
@@ -540,7 +541,7 @@ open class GlobalSearchController(
                 .data(manga)
                 .memoryCachePolicy(CachePolicy.DISABLED)
                 .crossfade(false)
-                .setParameter(MangaCoverFetcher.useCustomCover, false)
+                .useCustomCover(false)
                 .build()
         coverRequestCache[id] = thumbnailUrl to request
         return request

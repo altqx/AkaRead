@@ -16,11 +16,11 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringArrayResource
 import androidx.core.graphics.drawable.toBitmap
-import coil.request.ImageRequest
+import coil3.request.ImageRequest
 import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.data.database.DatabaseHelper
 import eu.kanade.tachiyomi.data.database.models.Manga
-import eu.kanade.tachiyomi.data.image.coil.MangaCoverFetcher
+import eu.kanade.tachiyomi.data.image.coil.useCustomCover
 import eu.kanade.tachiyomi.extension.ExtensionManager
 import eu.kanade.tachiyomi.source.LocalSource
 import eu.kanade.tachiyomi.source.icon
@@ -163,7 +163,7 @@ class EditMangaDialog : ComposeDialogController {
                 ImageRequest
                     .Builder(context)
                     .data(manga)
-                    .setParameter(MangaCoverFetcher.useCustomCover, false)
+                    .useCustomCover(false)
                     .build()
             }
         val coverModel: Any? =

@@ -33,9 +33,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.graphics.ColorUtils
 import androidx.palette.graphics.Palette
-import coil.imageLoader
-import coil.request.CachePolicy
-import coil.request.ImageRequest
+import coil3.asDrawable
+import coil3.imageLoader
+import coil3.request.CachePolicy
+import coil3.request.ImageRequest
+import coil3.request.allowHardware
 import com.bluelinelabs.conductor.ControllerChangeHandler
 import com.bluelinelabs.conductor.ControllerChangeType
 import com.google.android.material.chip.Chip
@@ -505,7 +507,8 @@ class MangaDetailsController :
                 .memoryCachePolicy(CachePolicy.READ_ONLY)
                 .memoryCacheKey(presenter.manga.key())
                 .target(
-                    onSuccess = { drawable ->
+                    onSuccess = { image ->
+                        val drawable = image.asDrawable(view.context.resources)
                         val bitmap = (drawable as? BitmapDrawable)?.bitmap
                         if (bitmap != null) {
                             Palette.from(bitmap).generate {

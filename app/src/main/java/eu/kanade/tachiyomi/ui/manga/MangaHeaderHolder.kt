@@ -32,12 +32,18 @@ import androidx.core.view.updateLayoutParams
 import androidx.core.widget.TextViewCompat
 import androidx.transition.TransitionSet
 import androidx.vectordrawable.graphics.drawable.AnimatedVectorDrawableCompat
-import coil.request.CachePolicy
+import coil3.Image
+import coil3.asDrawable
+import coil3.request.CachePolicy
+import coil3.request.crossfade
+import coil3.request.error
+import coil3.request.placeholder
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.button.MaterialButtonGroup
 import com.google.android.material.chip.Chip
 import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.data.database.models.Manga
+import eu.kanade.tachiyomi.data.image.coil.Coil3ImagesPlugin
 import eu.kanade.tachiyomi.data.image.coil.LibraryMangaImageTarget
 import eu.kanade.tachiyomi.data.image.coil.loadManga
 import eu.kanade.tachiyomi.databinding.ChapterHeaderItemBinding
@@ -53,7 +59,6 @@ import eu.kanade.tachiyomi.util.system.isLTR
 import eu.kanade.tachiyomi.util.view.backgroundColor
 import io.noties.markwon.Markwon
 import io.noties.markwon.SoftBreakAddsNewLinePlugin
-import io.noties.markwon.image.coil.CoilImagesPlugin
 import io.noties.markwon.linkify.LinkifyPlugin
 import kotlin.FloatArray
 import kotlin.math.abs
@@ -308,7 +313,7 @@ class MangaHeaderHolder(
             .usePlugin(SoftBreakAddsNewLinePlugin.create())
             .apply {
                 if (adapter.preferences.renderDescriptionImages().get()) {
-                    usePlugin(CoilImagesPlugin.create(itemView.context))
+                    usePlugin(Coil3ImagesPlugin.create(itemView.context))
                 }
             }.build()
 
@@ -934,14 +939,14 @@ class MangaHeaderHolder(
                 // to pause/resume them, so an animated cover needs the real target class for that.
                 target(
                     object : LibraryMangaImageTarget(binding.mangaCover, manga) {
-                        override fun onStart(placeholder: Drawable?) {
+                        override fun onStart(placeholder: Image?) {
                             super.onStart(placeholder)
-                            placeholder?.let { setBackdrop(it) }
+                            placeholder?.let { setBackdrop(it.asDrawable(itemView.resources)) }
                         }
 
-                        override fun onSuccess(result: Drawable) {
+                        override fun onSuccess(result: Image) {
                             super.onSuccess(result)
-                            setBackdrop(result)
+                            setBackdrop(result.asDrawable(itemView.resources))
                         }
                     },
                 )
