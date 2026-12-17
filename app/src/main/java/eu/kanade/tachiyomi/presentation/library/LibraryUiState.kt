@@ -123,6 +123,9 @@ data class LibraryUiState(
     val isRefreshing: Boolean = false,
     val errorMessage: String? = null,
     val hasActiveFilters: Boolean = false,
+    val refreshEnabled: Boolean = true,
+    val globalSearchQuery: String? = null,
+    val scrollToTopToken: Int = 0,
 ) {
     val selectedCategory: CategoryUi?
         get() = categories.getOrNull(selectedCategoryIndex.coerceAtLeast(0))

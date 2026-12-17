@@ -17,9 +17,17 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.lazy.staggeredgrid.LazyVerticalStaggeredGrid
+import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridCells
+import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridItemSpan
+import androidx.compose.foundation.lazy.staggeredgrid.items
+import androidx.compose.foundation.lazy.staggeredgrid.rememberLazyStaggeredGridState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
@@ -42,6 +50,7 @@ import androidx.compose.material3.PrimaryScrollableTabRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -83,6 +92,9 @@ fun LibraryScreen(
     onItemLongClick: (MangaItemUi) -> Unit = {},
     onStartReadingClick: ((MangaItemUi) -> Unit)? = null,
     onSelectionAction: (LibrarySelectionAction) -> Unit = {},
+    onGlobalSearchClick: () -> Unit = {},
+    onPageScrollStateChanged: (categoryIndex: Int, isAtTop: Boolean, isScrolling: Boolean) -> Unit =
+        { _, _, _ -> },
 ) {
     val categories = state.categories
     val safeSelectedIndex =
@@ -141,11 +153,7 @@ fun LibraryScreen(
                 }
             }
 
-            PullToRefreshBox(
-                isRefreshing = state.isRefreshing,
-                onRefresh = onRefresh,
-                modifier = Modifier.weight(1f),
-            ) {
+            val contentBlock: @Composable () -> Unit = {
                 when {
                     state.errorMessage != null && !state.hasAnyItems ->
                         ErrorScreen(
@@ -174,9 +182,24 @@ fun LibraryScreen(
                                 onItemClick = onItemClick,
                                 onItemLongClick = onItemLongClick,
                                 onStartReadingClick = onStartReadingClick,
+                                onGlobalSearchClick = onGlobalSearchClick,
+                                onPageScrollStateChanged = onPageScrollStateChanged,
                             )
                         }
                     }
+                }
+            }
+            if (state.refreshEnabled) {
+                PullToRefreshBox(
+                    isRefreshing = state.isRefreshing,
+                    onRefresh = onRefresh,
+                    modifier = Modifier.weight(1f),
+                ) {
+                    contentBlock()
+                }
+            } else {
+                Box(modifier = Modifier.weight(1f)) {
+                    contentBlock()
                 }
             }
 
@@ -228,6 +251,23 @@ private fun CategoryCountPill(count: Int) {
     }
 }
 
+@Composable
+private fun GlobalSearchRow(
+    query: String,
+    onClick: () -> Unit,
+) {
+    TextButton(
+        onClick = onClick,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Text(
+            text = stringResource(R.string.search_globally, query),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun LibraryCategoryPage(
@@ -236,27 +276,35 @@ private fun LibraryCategoryPage(
     onItemClick: (MangaItemUi) -> Unit,
     onItemLongClick: (MangaItemUi) -> Unit,
     onStartReadingClick: ((MangaItemUi) -> Unit)?,
+    onGlobalSearchClick: () -> Unit,
+    onPageScrollStateChanged: (categoryIndex: Int, isAtTop: Boolean, isScrolling: Boolean) -> Unit,
 ) {
     val items = state.itemsFor(categoryIndex)
+    val globalSearchQuery = state.globalSearchQuery
     if (items.isEmpty()) {
-        Box(
-            modifier = Modifier.fillMaxSize(),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(
-                text =
-                    stringResource(
-                        if (state.hasActiveFilters) {
-                            R.string.no_matches_for_filters_short
-                        } else {
-                            R.string.category_is_empty
-                        },
-                    ),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.padding(horizontal = 24.dp),
-            )
+        Column(modifier = Modifier.fillMaxSize()) {
+            if (globalSearchQuery != null) {
+                GlobalSearchRow(query = globalSearchQuery, onClick = onGlobalSearchClick)
+            }
+            Box(
+                modifier = Modifier.fillMaxSize(),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text =
+                        stringResource(
+                            if (state.hasActiveFilters || globalSearchQuery != null) {
+                                R.string.no_matches_for_filters_short
+                            } else {
+                                R.string.category_is_empty
+                            },
+                        ),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.padding(horizontal = 24.dp),
+                )
+            }
         }
         return
     }
@@ -265,10 +313,28 @@ private fun LibraryCategoryPage(
     val selectionActive = state.selectionMode.isActive
 
     if (state.displayMode == LibraryDisplayMode.LIST) {
+        val listState = rememberLazyListState()
+        LaunchedEffect(listState) {
+            snapshotFlow {
+                (listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0) to
+                    listState.isScrollInProgress
+            }.collect { (atTop, scrolling) ->
+                onPageScrollStateChanged(categoryIndex, atTop, scrolling)
+            }
+        }
+        LaunchedEffect(state.scrollToTopToken) {
+            if (state.scrollToTopToken > 0) listState.animateScrollToItem(0)
+        }
         LazyColumn(
+            state = listState,
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
         ) {
+            if (globalSearchQuery != null) {
+                item(key = "global-search", contentType = "library-global-search") {
+                    GlobalSearchRow(query = globalSearchQuery, onClick = onGlobalSearchClick)
+                }
+            }
             itemsIndexed(
                 items = items,
                 key = { _, item -> item.id },
@@ -295,14 +361,84 @@ private fun LibraryCategoryPage(
                 )
             }
         }
+    } else if (state.useStaggeredGrid) {
+        val staggeredState = rememberLazyStaggeredGridState()
+        LaunchedEffect(staggeredState) {
+            snapshotFlow {
+                (staggeredState.firstVisibleItemIndex == 0 && staggeredState.firstVisibleItemScrollOffset == 0) to
+                    staggeredState.isScrollInProgress
+            }.collect { (atTop, scrolling) ->
+                onPageScrollStateChanged(categoryIndex, atTop, scrolling)
+            }
+        }
+        LaunchedEffect(state.scrollToTopToken) {
+            if (state.scrollToTopToken > 0) staggeredState.animateScrollToItem(0)
+        }
+        LazyVerticalStaggeredGrid(
+            columns = StaggeredGridCells.Adaptive(minSize = libraryGridMinCellSize(state.gridSize)),
+            state = staggeredState,
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalItemSpacing = 8.dp,
+        ) {
+            if (globalSearchQuery != null) {
+                item(
+                    key = "global-search",
+                    span = StaggeredGridItemSpan.FullLine,
+                    contentType = "library-global-search",
+                ) {
+                    GlobalSearchRow(query = globalSearchQuery, onClick = onGlobalSearchClick)
+                }
+            }
+            items(
+                items = items,
+                key = { it.id },
+                contentType = { "library-staggered-grid-${state.displayMode.name}" },
+            ) { item ->
+                LibraryMangaGridItem(
+                    item = item,
+                    displayMode = state.displayMode,
+                    badgeConfig = state.badgeConfig,
+                    outlineOnCovers = state.outlineOnCovers,
+                    hideStartReadingButton = state.hideStartReadingButton,
+                    selected = selectionActive && item.id in selectedIds,
+                    onClick = onItemClick,
+                    onLongClick = onItemLongClick,
+                    onStartReadingClick = onStartReadingClick,
+                )
+            }
+        }
     } else {
+        val gridState = rememberLazyGridState()
+        LaunchedEffect(gridState) {
+            snapshotFlow {
+                (gridState.firstVisibleItemIndex == 0 && gridState.firstVisibleItemScrollOffset == 0) to
+                    gridState.isScrollInProgress
+            }.collect { (atTop, scrolling) ->
+                onPageScrollStateChanged(categoryIndex, atTop, scrolling)
+            }
+        }
+        LaunchedEffect(state.scrollToTopToken) {
+            if (state.scrollToTopToken > 0) gridState.animateScrollToItem(0)
+        }
         LazyVerticalGrid(
+            state = gridState,
             columns = GridCells.Adaptive(minSize = libraryGridMinCellSize(state.gridSize)),
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(horizontal = 6.dp, vertical = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(4.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
+            if (globalSearchQuery != null) {
+                item(
+                    key = "global-search",
+                    span = { GridItemSpan(maxLineSpan) },
+                    contentType = "library-global-search",
+                ) {
+                    GlobalSearchRow(query = globalSearchQuery, onClick = onGlobalSearchClick)
+                }
+            }
             items(
                 items = items,
                 key = { it.id },

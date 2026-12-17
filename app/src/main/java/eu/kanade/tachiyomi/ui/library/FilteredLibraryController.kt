@@ -33,8 +33,6 @@ class FilteredLibraryController(
     var filterTags = emptyArray<String>()
         private set
 
-    // -1 means "off"; 0 means "find untracked/unscored manga" (matches LibraryManga.score's own
-    // 0-means-unscored convention); 1-10 is an exact target score.
     var filterTrackingScore: Int = -1
         private set
     var filterStartYear: Int = 0
@@ -47,6 +45,9 @@ class FilteredLibraryController(
     private var customTitle: String? = null
 
     override fun getTitle(): String? = customTitle ?: super.getTitle()
+
+    override val pullRefreshEnabled: Boolean
+        get() = false
 
     constructor(
         title: String,
@@ -84,7 +85,6 @@ class FilteredLibraryController(
         super.onViewCreated(view)
         binding.filterBottomSheet.root.sheetBehavior
             ?.hide()
-        binding.swipeRefresh.isEnabled = false
         queryText?.let { search(it) }
     }
 
@@ -96,7 +96,6 @@ class FilteredLibraryController(
         category: Int,
     ) {
         super.showCategories(show, closeSearch, category)
-        binding.swipeRefresh.isEnabled = false
     }
 
     override fun onActionStateChanged(
@@ -104,12 +103,10 @@ class FilteredLibraryController(
         actionState: Int,
     ) {
         super.onActionStateChanged(viewHolder, actionState)
-        binding.swipeRefresh.isEnabled = false
     }
 
     override fun onItemReleased(position: Int) {
         super.onItemReleased(position)
-        binding.swipeRefresh.isEnabled = false
     }
 
     override fun onCreateOptionsMenu(
@@ -152,8 +149,10 @@ class FilteredLibraryController(
         if (type == ControllerChangeType.POP_ENTER) {
             updateStatsPage()
         }
-        binding.filterBottomSheet.root.sheetBehavior
-            ?.hide()
+        if (isBindingInitialized) {
+            binding.filterBottomSheet.root.sheetBehavior
+                ?.hide()
+        }
     }
 
     override fun deleteMangasFromLibrary() {
