@@ -469,10 +469,9 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
 
         val coordinator =
             CoordinatorLayout(this).apply {
-                addView(
-                    containerHost,
-                    ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT),
-                )
+                // containerHost enters the hierarchy only via Compose's AndroidView in
+                // MainShellHost; adding it here too reparents it mid-attach and crashes
+                // dispatchAttachedToWindow with a null child.
                 addView(
                     composeView,
                     ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT),
