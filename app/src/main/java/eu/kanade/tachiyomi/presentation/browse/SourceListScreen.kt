@@ -1,0 +1,291 @@
+package eu.kanade.tachiyomi.presentation.browse
+
+import android.content.res.Configuration
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.dp
+import eu.kanade.tachiyomi.R
+import eu.kanade.tachiyomi.presentation.core.components.MangaCover
+import eu.kanade.tachiyomi.util.compose.AppComposeTheme
+
+data class BrowseSourceUi(
+    val id: Long,
+    val name: String,
+    val langCode: String = "",
+    val langDisplayName: String? = null,
+    val iconModel: Any? = null,
+    val isPinned: Boolean = false,
+    val supportsLatest: Boolean = false,
+)
+
+data class SourceLanguageSectionUi(
+    val langCode: String,
+    val title: String,
+    val sources: List<BrowseSourceUi>,
+)
+
+data class SourceListState(
+    val lastUsed: BrowseSourceUi? = null,
+    val pinned: List<BrowseSourceUi> = emptyList(),
+    val sections: List<SourceLanguageSectionUi> = emptyList(),
+    val isLoading: Boolean = false,
+    val query: String = "",
+    val emptyText: String? = null,
+)
+
+@Composable
+fun SourceListScreen(
+    state: SourceListState,
+    modifier: Modifier = Modifier,
+    onSourceClick: (BrowseSourceUi) -> Unit = {},
+    onPinClick: (BrowseSourceUi) -> Unit = {},
+    onLatestClick: (BrowseSourceUi) -> Unit = {},
+    onLanguageClick: (SourceLanguageSectionUi) -> Unit = {},
+    onQueryChange: ((String) -> Unit)? = null,
+) {
+    val isEmpty = state.lastUsed == null && state.pinned.isEmpty() && state.sections.all { it.sources.isEmpty() }
+
+    Column(modifier = modifier.fillMaxSize()) {
+        if (onQueryChange != null) {
+            OutlinedTextField(
+                value = state.query,
+                onValueChange = onQueryChange,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                placeholder = { Text(stringResource(R.string.global_search)) },
+                singleLine = true,
+            )
+        }
+        if (state.isLoading && !isEmpty) {
+            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+        }
+
+        if (state.isLoading && isEmpty) {
+            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                CircularProgressIndicator()
+            }
+            return@Column
+        }
+
+        if (isEmpty) {
+            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Text(
+                    text = state.emptyText ?: stringResource(R.string.no_results_found),
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            return@Column
+        }
+
+        LazyColumn(modifier = Modifier.fillMaxSize()) {
+            state.lastUsed?.let { lastUsed ->
+                item(key = "last_used_header", contentType = "header") {
+                    SourceSectionHeader(title = stringResource(R.string.last_used))
+                }
+                item(key = "last_used_${lastUsed.id}", contentType = "source") {
+                    BrowseSourceRow(
+                        source = lastUsed,
+                        onClick = { onSourceClick(lastUsed) },
+                        onPinClick = { onPinClick(lastUsed) },
+                        onLatestClick = { onLatestClick(lastUsed) },
+                    )
+                }
+            }
+
+            if (state.pinned.isNotEmpty()) {
+                item(key = "pinned_header", contentType = "header") {
+                    SourceSectionHeader(title = stringResource(R.string.pinned))
+                }
+                items(state.pinned, key = { "pinned_${it.id}" }, contentType = { "source" }) { source ->
+                    BrowseSourceRow(
+                        source = source,
+                        onClick = { onSourceClick(source) },
+                        onPinClick = { onPinClick(source) },
+                        onLatestClick = { onLatestClick(source) },
+                    )
+                }
+            }
+
+            state.sections.filter { it.sources.isNotEmpty() }.forEach { section ->
+                item(key = "lang_header_${section.langCode}", contentType = "header") {
+                    SourceSectionHeader(
+                        title = section.title,
+                        onClick = { onLanguageClick(section) },
+                    )
+                }
+                items(section.sources, key = { "${section.langCode}_${it.id}" }, contentType = { "source" }) { source ->
+                    BrowseSourceRow(
+                        source = source,
+                        onClick = { onSourceClick(source) },
+                        onPinClick = { onPinClick(source) },
+                        onLatestClick = { onLatestClick(source) },
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SourceSectionHeader(
+    title: String,
+    modifier: Modifier = Modifier,
+    onClick: (() -> Unit)? = null,
+) {
+    Column(
+        modifier =
+            modifier.fillMaxWidth().then(
+                if (onClick !=
+                    null
+                ) {
+                    Modifier.clickable(role = Role.Button, onClick = onClick)
+                } else {
+                    Modifier
+                },
+            ),
+    ) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.titleSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+        )
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+    }
+}
+
+@Composable
+fun BrowseSourceRow(
+    source: BrowseSourceUi,
+    onClick: () -> Unit,
+    onPinClick: () -> Unit,
+    onLatestClick: () -> Unit = {},
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onClick).padding(vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Spacer(modifier = Modifier.width(8.dp))
+        MangaCover(
+            model = source.iconModel,
+            modifier = Modifier.size(48.dp).clip(RoundedCornerShape(8.dp)),
+            contentDescription = null,
+        )
+        Spacer(modifier = Modifier.width(12.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = source.name,
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (!source.langDisplayName.isNullOrBlank()) {
+                Text(
+                    text = source.langDisplayName,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+        if (source.supportsLatest) {
+            TextButton(onClick = onLatestClick) {
+                Text(stringResource(R.string.latest))
+            }
+        }
+        IconButton(onClick = onPinClick) {
+            Icon(
+                painter = painterResource(if (source.isPinned) R.drawable.ic_pin_24dp else R.drawable.ic_pin_outline_24dp),
+                contentDescription = stringResource(if (source.isPinned) R.string.unpin else R.string.pin),
+                tint = if (source.isPinned) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+private fun previewSourceListState() =
+    SourceListState(
+        lastUsed = BrowseSourceUi(id = 1, name = "MangaDex (English)", langCode = "en", langDisplayName = "English", supportsLatest = true),
+        pinned =
+            listOf(
+                BrowseSourceUi(
+                    id = 1,
+                    name = "MangaDex (English)",
+                    langCode = "en",
+                    langDisplayName = "English",
+                    isPinned = true,
+                    supportsLatest = true,
+                ),
+                BrowseSourceUi(id = 2, name = "MangaHere (English)", langCode = "en", langDisplayName = "English", isPinned = true),
+            ),
+        sections =
+            listOf(
+                SourceLanguageSectionUi(
+                    langCode = "en",
+                    title = "English",
+                    sources =
+                        listOf(
+                            BrowseSourceUi(id = 1, name = "MangaDex", langCode = "en", isPinned = true, supportsLatest = true),
+                            BrowseSourceUi(id = 3, name = "Comix", langCode = "en"),
+                        ),
+                ),
+                SourceLanguageSectionUi(
+                    langCode = "ja",
+                    title = "Japanese",
+                    sources = listOf(BrowseSourceUi(id = 4, name = "Raw Senpai", langCode = "ja", langDisplayName = "Japanese")),
+                ),
+            ),
+    )
+
+@Preview(name = "SourceList", showBackground = true)
+@Composable
+private fun SourceListPreview() {
+    AppComposeTheme {
+        Surface(color = MaterialTheme.colorScheme.surface) {
+            SourceListScreen(state = previewSourceListState())
+        }
+    }
+}
+
+@Preview(name = "SourceList (Night)", uiMode = Configuration.UI_MODE_NIGHT_YES, showBackground = true)
+@Composable
+private fun SourceListNightPreview() {
+    AppComposeTheme {
+        Surface(color = MaterialTheme.colorScheme.surface) {
+            SourceListScreen(state = previewSourceListState())
+        }
+    }
+}
