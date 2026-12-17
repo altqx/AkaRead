@@ -3,7 +3,11 @@ package eu.kanade.tachiyomi.ui.setting
 import android.hardware.display.DisplayManager
 import android.os.Build
 import android.view.Display
+import androidx.appcompat.app.AlertDialog
+import androidx.appcompat.widget.AppCompatCheckedTextView
+import androidx.compose.runtime.Composable
 import androidx.core.content.getSystemService
+import androidx.core.view.children
 import androidx.preference.PreferenceScreen
 import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.data.preference.PreferenceValues
@@ -16,13 +20,31 @@ import eu.kanade.tachiyomi.ui.reader.settings.ReaderBackgroundColor
 import eu.kanade.tachiyomi.ui.reader.settings.ReaderBottomButton
 import eu.kanade.tachiyomi.ui.reader.settings.ReadingModeType
 import eu.kanade.tachiyomi.ui.reader.viewer.ViewerNavigation
+import eu.kanade.tachiyomi.ui.setting.compose.ComposeSettingsController
+import eu.kanade.tachiyomi.ui.setting.compose.readersettings.ReaderSettingsScreen
 import eu.kanade.tachiyomi.util.lang.addBetaTag
+import eu.kanade.tachiyomi.util.system.disableItems
 import eu.kanade.tachiyomi.util.system.isTablet
+import eu.kanade.tachiyomi.util.system.materialAlertDialog
 import eu.kanade.tachiyomi.util.view.activityBinding
 import kotlinx.coroutines.flow.launchIn
 import eu.kanade.tachiyomi.data.preference.PreferenceKeys as Keys
 
-class SettingsReaderController : SettingsController() {
+class SettingsReaderController : ComposeSettingsController() {
+    override val settingsTitleRes: Int = R.string.reader
+
+    @Composable
+    override fun ComposeContent() {
+        ReaderSettingsScreen(
+            preferences = preferences,
+            onIntListClick = ::showIntListDialog,
+            onStringListClick = ::showStringListDialog,
+            onMultiSelectClick = ::showMultiSelectListDialog,
+            contentPadding = contentPaddingValues(),
+        )
+    }
+
+    // Settings search indexes via setupPreferenceScreen; the Compose UI path never calls it.
     override fun setupPreferenceScreen(screen: PreferenceScreen) =
         screen.apply {
             titleRes = R.string.reader
@@ -504,4 +526,134 @@ class SettingsReaderController : SettingsController() {
                 }
             }
         }
+
+    private fun showIntListDialog(
+        title: String,
+        dialogTitle: String?,
+        entries: List<String>,
+        values: List<Int>,
+        current: Int,
+        onSelect: (Int) -> Unit,
+    ) {
+        val hostActivity = activity ?: applicationContext ?: return
+        hostActivity
+            .materialAlertDialog()
+            .apply {
+                setTitle(dialogTitle ?: title)
+                setNegativeButton(android.R.string.cancel, null)
+                setSingleChoiceItems(entries.toTypedArray(), values.indexOf(current)) { dialog, pos ->
+                    onSelect(values[pos])
+                    dialog.dismiss()
+                }
+            }.show()
+    }
+
+    private fun showStringListDialog(
+        title: String,
+        dialogTitle: String?,
+        entries: List<String>,
+        values: List<String>,
+        current: String,
+        onSelect: (String) -> Unit,
+    ) {
+        val hostActivity = activity ?: applicationContext ?: return
+        hostActivity
+            .materialAlertDialog()
+            .apply {
+                setTitle(dialogTitle ?: title)
+                setNegativeButton(android.R.string.cancel, null)
+                setSingleChoiceItems(entries.toTypedArray(), values.indexOf(current)) { dialog, pos ->
+                    onSelect(values[pos])
+                    dialog.dismiss()
+                }
+            }.show()
+    }
+
+    private fun showMultiSelectListDialog(
+        title: String,
+        entries: List<String>,
+        values: List<String>,
+        current: Set<String>,
+        allSelection: String?,
+        allIsAlwaysSelected: Boolean,
+        showAllLast: Boolean,
+        onSelect: (Set<String>) -> Unit,
+    ) {
+        val hostActivity = activity ?: applicationContext ?: return
+        val items =
+            if (allSelection != null) {
+                if (showAllLast) {
+                    entries + listOf(allSelection)
+                } else {
+                    listOf(allSelection) + entries
+                }
+            } else {
+                entries
+            }
+        val allPos = if (showAllLast) items.size - 1 else 0
+        val allValue = booleanArrayOf(current.isEmpty() || allIsAlwaysSelected)
+        val selected =
+            if (allSelection != null && !showAllLast) {
+                allValue
+            } else {
+                booleanArrayOf()
+            } +
+                values.map { it in current }.toBooleanArray() +
+                if (allSelection != null && showAllLast) {
+                    allValue
+                } else {
+                    booleanArrayOf()
+                }
+        val dialog =
+            hostActivity
+                .materialAlertDialog()
+                .apply {
+                    setTitle(title)
+                    setNegativeButton(android.R.string.cancel, null)
+                    setPositiveButton(android.R.string.ok) { _, _ ->
+                        val pos = mutableListOf<Int>()
+                        for (i in items.indices) {
+                            if (!(allSelection != null && i == allPos) && selected[i]) pos.add(i)
+                        }
+                        var value =
+                            pos
+                                .mapNotNull {
+                                    values.getOrNull(it - if (allSelection != null && !showAllLast) 1 else 0)
+                                }.toSet()
+                        if (allSelection != null && !allIsAlwaysSelected && selected[allPos]) {
+                            value = emptySet()
+                        }
+                        onSelect(value)
+                    }
+                    setMultiChoiceItems(items.toTypedArray(), selected) { dialog, pos, checked ->
+                        if (allSelection != null && pos == allPos) {
+                            val listView = (dialog as? AlertDialog)?.listView ?: return@setMultiChoiceItems
+                            listView.setItemChecked(pos, !checked)
+                            listView.children.forEach {
+                                val cText = (it as? AppCompatCheckedTextView)?.text ?: return@forEach
+                                val cItemIndex: Int = items.indexOf(cText)
+                                if (cItemIndex == allPos) {
+                                    it.setOnClickListener(null)
+                                    it.isEnabled = false
+                                    return@setMultiChoiceItems
+                                }
+                            }
+                            return@setMultiChoiceItems
+                        }
+                        selected[pos] = checked
+                        if (allSelection != null && !allIsAlwaysSelected) {
+                            if (checked) {
+                                selected[allPos] = false
+                            } else if (selected.none { it }) {
+                                selected[allPos] = true
+                            }
+                            (dialog as? AlertDialog)?.listView?.setItemChecked(allPos, selected[allPos])
+                        }
+                    }
+                }.create()
+        if (allSelection != null) {
+            dialog.setOnShowListener { dialog.disableItems(arrayOf(allSelection)) }
+        }
+        dialog.show()
+    }
 }

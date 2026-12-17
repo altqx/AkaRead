@@ -1,0 +1,476 @@
+package eu.kanade.tachiyomi.ui.setting.compose.advancedsettings
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import eu.kanade.tachiyomi.R
+import eu.kanade.tachiyomi.extension.util.ExtensionInstaller
+import eu.kanade.tachiyomi.network.PREF_DOH_360
+import eu.kanade.tachiyomi.network.PREF_DOH_ADGUARD
+import eu.kanade.tachiyomi.network.PREF_DOH_ALIDNS
+import eu.kanade.tachiyomi.network.PREF_DOH_CLOUDFLARE
+import eu.kanade.tachiyomi.network.PREF_DOH_CONTROLD
+import eu.kanade.tachiyomi.network.PREF_DOH_DNSPOD
+import eu.kanade.tachiyomi.network.PREF_DOH_GOOGLE
+import eu.kanade.tachiyomi.network.PREF_DOH_MULLVAD
+import eu.kanade.tachiyomi.network.PREF_DOH_NJALLA
+import eu.kanade.tachiyomi.network.PREF_DOH_QUAD101
+import eu.kanade.tachiyomi.network.PREF_DOH_QUAD9
+import eu.kanade.tachiyomi.network.PREF_DOH_SHECAN
+import eu.kanade.tachiyomi.ui.setting.compose.CategoryHeader
+import eu.kanade.tachiyomi.ui.setting.compose.ClickPreferenceRow
+import eu.kanade.tachiyomi.ui.setting.compose.ListPreferenceRow
+import eu.kanade.tachiyomi.ui.setting.compose.SwitchPreferenceRow
+import eu.kanade.tachiyomi.ui.setting.compose.TextPreferenceRow
+
+@Composable
+fun AdvancedSettingsScreen(
+    onDumpCrashLogsClick: () -> Unit,
+    onDebugInfoClick: () -> Unit,
+    showBatteryOptimization: Boolean,
+    onDisableBatteryOptimizationClick: () -> Unit,
+    onDontKillMyAppClick: () -> Unit,
+    chapterCacheSize: String,
+    onClearChapterCacheClick: () -> Unit,
+    onForceDownloadCacheRefreshClick: () -> Unit,
+    cleanCoversSize: String,
+    onCleanCachedCoversClick: () -> Unit,
+    nonLibraryCoversSize: String,
+    onClearNonLibraryCoversClick: () -> Unit,
+    onCleanDownloadedChaptersClick: () -> Unit,
+    onClearWebViewDataClick: () -> Unit,
+    onClearDatabaseClick: () -> Unit,
+    onClearCookiesClick: () -> Unit,
+    dohProvider: Int,
+    onDohProviderChange: (Int) -> Unit,
+    userAgent: String,
+    userAgentDefaultValue: String,
+    onUserAgentChange: (String) -> Boolean,
+    forceBypassCloudflare: Boolean,
+    onForceBypassCloudflareChange: (Boolean) -> Unit,
+    useFlareSolverr: Boolean,
+    onUseFlareSolverrChange: (Boolean) -> Boolean,
+    flareSolverrUrl: String,
+    onFlareSolverrUrlChange: (String) -> Boolean,
+    extensionInstaller: Int,
+    onExtensionInstallerChange: (Int) -> Unit,
+    showExtensionInstallerInfo: Boolean,
+    onRevokeTrustClick: () -> Unit,
+    onRefreshLibraryMetadataClick: () -> Unit,
+    onRefreshTrackingMetadataClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    contentPadding: PaddingValues = PaddingValues(),
+) {
+    var showDohDialog by remember { mutableStateOf(false) }
+    var showUserAgentDialog by remember { mutableStateOf(false) }
+    var showFlareSolverrUrlDialog by remember { mutableStateOf(false) }
+    var showExtensionInstallerDialog by remember { mutableStateOf(false) }
+
+    val dohOptions =
+        listOf(
+            -1 to stringResource(R.string.disabled),
+            PREF_DOH_CLOUDFLARE to stringResource(R.string.cloudflare),
+            PREF_DOH_GOOGLE to stringResource(R.string.google),
+            PREF_DOH_ADGUARD to stringResource(R.string.ad_guard),
+            PREF_DOH_QUAD9 to stringResource(R.string.quad9),
+            PREF_DOH_ALIDNS to stringResource(R.string.aliDNS),
+            PREF_DOH_DNSPOD to stringResource(R.string.dnsPod),
+            PREF_DOH_360 to stringResource(R.string.dns_360),
+            PREF_DOH_QUAD101 to stringResource(R.string.quad_101),
+            PREF_DOH_MULLVAD to stringResource(R.string.mullvad),
+            PREF_DOH_CONTROLD to stringResource(R.string.control_d),
+            PREF_DOH_NJALLA to stringResource(R.string.njalla),
+            PREF_DOH_SHECAN to stringResource(R.string.shecan),
+        )
+    val extensionInstallerOptions =
+        listOf(
+            ExtensionInstaller.PACKAGE_INSTALLER to stringResource(R.string.default_value),
+            ExtensionInstaller.SHIZUKU to stringResource(R.string.ext_installer_shizuku),
+            ExtensionInstaller.PRIVATE to stringResource(R.string.ext_installer_private),
+        )
+
+    LazyColumn(
+        modifier = modifier.fillMaxSize(),
+        contentPadding = contentPadding,
+    ) {
+        item(key = "dump_crash_logs") {
+            ClickPreferenceRow(
+                title = stringResource(R.string.dump_crash_logs),
+                summary = stringResource(R.string.saves_error_logs),
+                onClick = onDumpCrashLogsClick,
+            )
+        }
+        item(key = "debug_info") {
+            ClickPreferenceRow(
+                title = stringResource(R.string.pref_debug_info),
+                onClick = onDebugInfoClick,
+            )
+        }
+        item(key = "label_background_activity") {
+            CategoryHeader(title = stringResource(R.string.label_background_activity))
+        }
+        if (showBatteryOptimization) {
+            item(key = "disable_batt_opt") {
+                ClickPreferenceRow(
+                    title = stringResource(R.string.disable_battery_optimization),
+                    summary = stringResource(R.string.disable_if_issues_with_updating),
+                    onClick = onDisableBatteryOptimizationClick,
+                )
+            }
+        }
+        item(key = "pref_dont_kill_my_app") {
+            ClickPreferenceRow(
+                title = "Don't kill my app!",
+                summary = stringResource(R.string.about_dont_kill_my_app),
+                onClick = onDontKillMyAppClick,
+            )
+        }
+        item(key = "data_management") {
+            CategoryHeader(title = stringResource(R.string.data_management))
+        }
+        item(key = "pref_clear_cache_key") {
+            ClickPreferenceRow(
+                title = stringResource(R.string.clear_chapter_cache),
+                summary = stringResource(R.string.used_, chapterCacheSize),
+                onClick = onClearChapterCacheClick,
+            )
+        }
+        item(key = "force_download_cache_refresh") {
+            ClickPreferenceRow(
+                title = stringResource(R.string.force_download_cache_refresh),
+                summary = stringResource(R.string.force_download_cache_refresh_summary),
+                onClick = onForceDownloadCacheRefreshClick,
+            )
+        }
+        item(key = "clean_cached_covers") {
+            ClickPreferenceRow(
+                title = stringResource(R.string.clean_up_cached_covers),
+                summary = stringResource(R.string.delete_old_covers_in_library_used_, cleanCoversSize),
+                onClick = onCleanCachedCoversClick,
+            )
+        }
+        item(key = "clear_cached_not_library") {
+            ClickPreferenceRow(
+                title = stringResource(R.string.clear_cached_covers_non_library),
+                summary = stringResource(R.string.delete_all_covers__not_in_library_used_, nonLibraryCoversSize),
+                onClick = onClearNonLibraryCoversClick,
+            )
+        }
+        item(key = "clean_downloaded_chapters") {
+            ClickPreferenceRow(
+                title = stringResource(R.string.clean_up_downloaded_chapters),
+                summary = stringResource(R.string.delete_unused_chapters),
+                onClick = onCleanDownloadedChaptersClick,
+            )
+        }
+        item(key = "pref_clear_webview_data") {
+            ClickPreferenceRow(
+                title = stringResource(R.string.pref_clear_webview_data),
+                onClick = onClearWebViewDataClick,
+            )
+        }
+        item(key = "clear_database") {
+            ClickPreferenceRow(
+                title = stringResource(R.string.clear_database),
+                summary = stringResource(R.string.clear_database_summary),
+                onClick = onClearDatabaseClick,
+            )
+        }
+        item(key = "network") {
+            CategoryHeader(title = stringResource(R.string.network))
+        }
+        item(key = "clear_cookies") {
+            ClickPreferenceRow(
+                title = stringResource(R.string.clear_cookies),
+                onClick = onClearCookiesClick,
+            )
+        }
+        item(key = "doh_provider") {
+            ListPreferenceRow(
+                title = stringResource(R.string.doh),
+                summary = dohOptions.firstOrNull { it.first == dohProvider }?.second,
+                onClick = { showDohDialog = true },
+            )
+        }
+        item(key = "default_user_agent") {
+            TextPreferenceRow(
+                title = stringResource(R.string.user_agent_string),
+                value = userAgent,
+                onClick = { showUserAgentDialog = true },
+            )
+        }
+        item(key = "pref_force_bypass_cloudflare") {
+            SwitchPreferenceRow(
+                title = stringResource(R.string.force_bypass_cloudflare),
+                summary = stringResource(R.string.force_bypass_cloudflare_summary),
+                checked = forceBypassCloudflare,
+                onCheckedChange = onForceBypassCloudflareChange,
+            )
+        }
+        item(key = "__PRIVATE_use_flaresolverr") {
+            SwitchPreferenceRow(
+                title = stringResource(R.string.use_flaresolverr),
+                summary = stringResource(R.string.use_flaresolverr_summary),
+                checked = useFlareSolverr,
+                onCheckedChange = { enabled ->
+                    if (!onUseFlareSolverrChange(enabled)) {
+                        showFlareSolverrUrlDialog = true
+                    }
+                },
+            )
+        }
+        item(key = "__PRIVATE_flaresolverr_url") {
+            TextPreferenceRow(
+                title = stringResource(R.string.flaresolverr_url),
+                value = flareSolverrUrl,
+                onClick = { showFlareSolverrUrlDialog = true },
+            )
+        }
+        item(key = "extensions") {
+            CategoryHeader(title = stringResource(R.string.extensions))
+        }
+        item(key = "extension_installer") {
+            ListPreferenceRow(
+                title = stringResource(R.string.ext_installer_pref),
+                summary = extensionInstallerOptions.firstOrNull { it.first == extensionInstaller }?.second,
+                onClick = { showExtensionInstallerDialog = true },
+            )
+        }
+        if (showExtensionInstallerInfo) {
+            item(key = "ext_installer_summary") {
+                AdvancedInfoRow(summary = stringResource(R.string.ext_installer_summary))
+            }
+        }
+        item(key = "ext_revoke_trust") {
+            ClickPreferenceRow(
+                title = stringResource(R.string.ext_revoke_trust),
+                onClick = onRevokeTrustClick,
+            )
+        }
+        item(key = "library") {
+            CategoryHeader(title = stringResource(R.string.library))
+        }
+        item(key = "refresh_lib_meta") {
+            ClickPreferenceRow(
+                title = stringResource(R.string.refresh_library_metadata),
+                summary = stringResource(R.string.updates_covers_genres_desc),
+                onClick = onRefreshLibraryMetadataClick,
+            )
+        }
+        item(key = "refresh_teacking_meta") {
+            ClickPreferenceRow(
+                title = stringResource(R.string.refresh_tracking_metadata),
+                summary = stringResource(R.string.updates_tracking_details),
+                onClick = onRefreshTrackingMetadataClick,
+            )
+        }
+    }
+
+    if (showDohDialog) {
+        SingleChoiceDialog(
+            title = stringResource(R.string.doh),
+            options = dohOptions,
+            selectedValue = dohProvider,
+            onDismiss = { showDohDialog = false },
+            onSelect = { value ->
+                onDohProviderChange(value)
+                showDohDialog = false
+            },
+        )
+    }
+    if (showUserAgentDialog) {
+        EditTextPreferenceDialog(
+            title = stringResource(R.string.user_agent_string),
+            dialogSummary = null,
+            initialValue = userAgent,
+            onDismiss = { showUserAgentDialog = false },
+            onConfirm = onUserAgentChange,
+            onReset = { onUserAgentChange(userAgentDefaultValue) },
+        )
+    }
+    if (showFlareSolverrUrlDialog) {
+        EditTextPreferenceDialog(
+            title = stringResource(R.string.flaresolverr_url),
+            dialogSummary = stringResource(R.string.flaresolverr_url_hint),
+            initialValue = flareSolverrUrl,
+            onDismiss = { showFlareSolverrUrlDialog = false },
+            onConfirm = onFlareSolverrUrlChange,
+            onReset = { onFlareSolverrUrlChange("") },
+        )
+    }
+    if (showExtensionInstallerDialog) {
+        SingleChoiceDialog(
+            title = stringResource(R.string.ext_installer_pref),
+            options = extensionInstallerOptions,
+            selectedValue = extensionInstaller,
+            onDismiss = { showExtensionInstallerDialog = false },
+            onSelect = { value ->
+                onExtensionInstallerChange(value)
+                showExtensionInstallerDialog = false
+            },
+        )
+    }
+}
+
+@Composable
+private fun AdvancedInfoRow(summary: String) {
+    Row(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            painter = painterResource(R.drawable.ic_info_outline_24dp),
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(24.dp),
+        )
+        Spacer(modifier = Modifier.width(16.dp))
+        Text(
+            text = summary,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.weight(1f),
+        )
+    }
+}
+
+@Composable
+private fun SingleChoiceDialog(
+    title: String,
+    options: List<Pair<Int, String>>,
+    selectedValue: Int,
+    onDismiss: () -> Unit,
+    onSelect: (Int) -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = {
+            Column {
+                options.forEach { (value, label) ->
+                    Row(
+                        modifier =
+                            Modifier
+                                .fillMaxWidth()
+                                .clickable { onSelect(value) }
+                                .padding(vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        RadioButton(
+                            selected = value == selectedValue,
+                            onClick = { onSelect(value) },
+                        )
+                        Text(
+                            text = label,
+                            style = MaterialTheme.typography.bodyLarge,
+                            modifier = Modifier.padding(start = 8.dp),
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(android.R.string.cancel))
+            }
+        },
+    )
+}
+
+@Composable
+private fun EditTextPreferenceDialog(
+    title: String,
+    dialogSummary: String?,
+    initialValue: String,
+    onDismiss: () -> Unit,
+    onConfirm: (String) -> Boolean,
+    onReset: () -> Boolean,
+) {
+    var text by remember { mutableStateOf(initialValue) }
+    val focusRequester = remember { FocusRequester() }
+
+    LaunchedEffect(Unit) {
+        focusRequester.requestFocus()
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = {
+            Column {
+                if (dialogSummary != null) {
+                    Text(
+                        text = dialogSummary,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(bottom = 16.dp),
+                    )
+                }
+                OutlinedTextField(
+                    value = text,
+                    onValueChange = { text = it },
+                    singleLine = false,
+                    modifier = Modifier.focusRequester(focusRequester),
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = {
+                    if (onConfirm(text)) {
+                        onDismiss()
+                    }
+                },
+            ) {
+                Text(stringResource(android.R.string.ok))
+            }
+        },
+        dismissButton = {
+            Row {
+                TextButton(
+                    onClick = {
+                        if (onReset()) {
+                            onDismiss()
+                        }
+                    },
+                ) {
+                    Text(stringResource(R.string.reset))
+                }
+                TextButton(onClick = onDismiss) {
+                    Text(stringResource(android.R.string.cancel))
+                }
+            }
+        },
+    )
+}
