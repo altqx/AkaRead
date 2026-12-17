@@ -88,6 +88,14 @@ class SearchController(
         // Inflate menu.
         inflater.inflate(R.menu.catalogue_new_list, menu)
 
+        // The Compose-hosted GlobalSearchController expands the search bar from its own
+        // menu setup, which this override replaces; mirror that here.
+        val searchToolbar = activityBinding?.searchToolbar
+        if (presenter.query.isNotBlank() || !presenter.hasFilters) {
+            searchToolbar?.searchItem?.expandActionView()
+        }
+        searchToolbar?.searchView?.setQuery(presenter.query, false)
+
         setOnQueryTextChangeListener(activityBinding?.searchToolbar?.searchView, onlyOnSubmit = true, hideKbOnSubmit = true) {
             presenter.search(it ?: "")
             setTitle() // Update toolbar title
