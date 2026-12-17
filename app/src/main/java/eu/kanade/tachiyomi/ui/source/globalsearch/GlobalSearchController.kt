@@ -1,88 +1,99 @@
 package eu.kanade.tachiyomi.ui.source.globalsearch
 
+import android.content.Context
 import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.Menu
 import android.view.MenuInflater
 import android.view.MenuItem
 import android.view.View
-import androidx.core.view.WindowInsetsCompat.Type.systemBars
-import androidx.core.view.isVisible
-import androidx.core.view.updatePaddingRelative
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalDensity
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.doOnLayout
 import androidx.recyclerview.widget.RecyclerView
+import coil.request.CachePolicy
+import coil.request.ImageRequest
 import com.bluelinelabs.conductor.ControllerChangeHandler
 import com.bluelinelabs.conductor.ControllerChangeType
 import com.google.android.material.snackbar.Snackbar
 import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.data.database.models.Manga
+import eu.kanade.tachiyomi.data.image.coil.MangaCoverFetcher
 import eu.kanade.tachiyomi.data.preference.PreferencesHelper
-import eu.kanade.tachiyomi.databinding.SourceGlobalSearchControllerBinding
+import eu.kanade.tachiyomi.presentation.browse.GlobalSearchMangaUi
+import eu.kanade.tachiyomi.presentation.browse.GlobalSearchSourceUi
+import eu.kanade.tachiyomi.presentation.browse.GlobalSearchState
 import eu.kanade.tachiyomi.source.CatalogueSource
+import eu.kanade.tachiyomi.source.LocalSource
 import eu.kanade.tachiyomi.ui.base.controller.BaseCoroutineController
 import eu.kanade.tachiyomi.ui.main.MainActivity
 import eu.kanade.tachiyomi.ui.main.SearchActivity
 import eu.kanade.tachiyomi.ui.main.SearchControllerInterface
 import eu.kanade.tachiyomi.ui.manga.MangaDetailsController
+import eu.kanade.tachiyomi.ui.migration.SearchController
 import eu.kanade.tachiyomi.ui.source.browse.BrowseSourceController
+import eu.kanade.tachiyomi.ui.source.globalsearch.compose.ComposeViewBinding
+import eu.kanade.tachiyomi.ui.source.globalsearch.compose.GlobalSearchComposeScreen
+import eu.kanade.tachiyomi.ui.source.globalsearch.compose.createComposeViewBinding
+import eu.kanade.tachiyomi.ui.source.globalsearch.compose.setOwnersFrom
 import eu.kanade.tachiyomi.ui.source.searchhistory.FilterApplyResult
 import eu.kanade.tachiyomi.ui.source.searchhistory.SearchHistoryDelegate
 import eu.kanade.tachiyomi.ui.source.searchhistory.addToSearchHistory
 import eu.kanade.tachiyomi.util.addOrRemoveToFavorites
+import eu.kanade.tachiyomi.util.compose.AppComposeTheme
+import eu.kanade.tachiyomi.util.system.LocaleHelper
 import eu.kanade.tachiyomi.util.system.extensionIntentForText
-import eu.kanade.tachiyomi.util.system.rootWindowInsetsCompat
 import eu.kanade.tachiyomi.util.view.activityBinding
+import eu.kanade.tachiyomi.util.view.fullAppBarHeight
 import eu.kanade.tachiyomi.util.view.isControllerVisible
-import eu.kanade.tachiyomi.util.view.scrollViewWith
+import eu.kanade.tachiyomi.util.view.requestApplyInsetsWhenAttached
 import eu.kanade.tachiyomi.util.view.setOnQueryTextChangeListener
 import eu.kanade.tachiyomi.util.view.snack
-import eu.kanade.tachiyomi.util.view.toolbarHeight
 import eu.kanade.tachiyomi.util.view.withFadeTransaction
 import uy.kohesive.injekt.injectLazy
+import java.text.DecimalFormat
 
-/**
- * This controller shows and manages the different search result in global search.
- * This controller should only handle UI actions, IO actions should be done by [GlobalSearchPresenter]
- * [GlobalSearchCardAdapter.OnMangaClickListener] called when manga is clicked in global search
- */
 open class GlobalSearchController(
     protected val initialQuery: String? = null,
     val extensionFilter: String? = null,
     bundle: Bundle? = null,
-) : BaseCoroutineController<SourceGlobalSearchControllerBinding, GlobalSearchPresenter>(bundle),
+) : BaseCoroutineController<ComposeViewBinding, GlobalSearchPresenter>(bundle),
     SearchControllerInterface,
     GlobalSearchAdapter.OnTitleClickListener,
     GlobalSearchCardAdapter.OnMangaClickListener {
-    /**
-     * Preferences helper.
-     */
     private val preferences: PreferencesHelper by injectLazy()
 
-    /**
-     * Adapter containing search results grouped by lang.
-     */
     protected var adapter: GlobalSearchAdapter? = null
 
     private var customTitle: String? = null
 
-    /**
-     * Snackbar containing an error message when a request fails.
-     */
     private var snack: Snackbar? = null
     private var lastPosition: Int = -1
 
     private var showOnlyResults = false
     private var lastSearchResult: List<GlobalSearchItem> = emptyList()
 
-    /** Set when the bar is closed by the controller itself, so it isn't read as a back press. */
     private var suppressCollapseBack = false
 
     protected open val supportsSearchHistory: Boolean = true
 
+    private var uiState by mutableStateOf(GlobalSearchState())
+    private var topPaddingPx by mutableIntStateOf(0)
+    private var bottomPaddingPx by mutableIntStateOf(0)
+    private var coverContext: Context? = null
+    private val coverRequestCache = mutableMapOf<Long, Pair<String?, ImageRequest>>()
+    private val chapterInfoCache = mutableMapOf<Long, Pair<String?, Int>>()
+
     private val searchHistory =
         SearchHistoryDelegate(
             controller = this,
-            container = { binding.root },
-            recycler = { binding.recycler },
+            container = { binding.container },
+            recycler = { null },
             isEnabled = { supportsSearchHistory },
             requireSearchExpanded = false,
             onApplyFilters = { entry ->
@@ -90,29 +101,23 @@ open class GlobalSearchController(
                 if (entry.query.isBlank()) {
                     activityBinding?.searchToolbar?.searchView?.setQuery("", false)
                     presenter.search("", force = true)
-                    // there's nothing to type for these, so show the results instead of the bar
                     collapseSearchBar()
                     setTitle()
                 }
-                // each source reports what it could take on its own, so no need for snackbar
                 FilterApplyResult.ALL
             },
             showFilterSnapshots = { true },
-            // closing the search bar here navigates back, so [collapseSearchBar] does it instead
             collapseSearchOnSnapshot = false,
         )
 
-    override val mainRecycler: RecyclerView
-        get() = binding.recycler
+    override val mainRecycler: RecyclerView?
+        get() = null
 
-    /**
-     * Called when controller is initialized.
-     */
     init {
         setHasOptionsMenu(true)
     }
 
-    override fun createBinding(inflater: LayoutInflater) = SourceGlobalSearchControllerBinding.inflate(inflater)
+    override fun createBinding(inflater: LayoutInflater) = createComposeViewBinding(inflater.context)
 
     override fun getSearchTitle(): String? =
         customTitle ?: presenter.query.ifBlank { view?.context?.getString(R.string.label_global_search) }
@@ -120,7 +125,17 @@ open class GlobalSearchController(
     override val presenter = GlobalSearchPresenter(initialQuery, extensionFilter)
 
     override fun onTitleClick(position: Int) {
-        val source = (adapter?.getItem(position) as? GlobalSearchItem)?.source ?: return
+        val item =
+            (adapter?.getItem(position) as? GlobalSearchItem)
+                ?: lastSearchResult.getOrNull(position)
+                ?: return
+        handleSourceClick(item.source, position)
+    }
+
+    private fun handleSourceClick(
+        source: CatalogueSource,
+        position: Int,
+    ) {
         preferences.lastUsedCatalogueSource().set(source.id)
         val controller = BrowseSourceController(source, presenter.query)
         if (presenter.savedFilters.isNotEmpty()) {
@@ -130,26 +145,14 @@ open class GlobalSearchController(
         lastPosition = position
     }
 
-    /**
-     * Called when manga in global search is clicked, opens manga.
-     *
-     * @param manga clicked item containing manga information.
-     */
     override fun onMangaClick(manga: Manga) {
-        // Open MangaController.
-        lastPosition =
-            adapter?.currentItems?.indexOfFirst { (it as? GlobalSearchItem)?.source?.id == manga.source } ?: -1
+        lastPosition = lastSearchResult.indexOfFirst { it.source.id == manga.source }
         router.pushController(
             MangaDetailsController(manga, true, shouldLockIfNeeded = activity is SearchActivity)
                 .withFadeTransaction(),
         )
     }
 
-    /**
-     * Called when manga in global search is long clicked.
-     *
-     * @param position clicked item containing manga information.
-     */
     override fun onMangaLongClick(
         position: Int,
         adapter: GlobalSearchCardAdapter,
@@ -169,24 +172,18 @@ open class GlobalSearchController(
                 this,
                 onMangaAdded = { migrationInfo ->
                     migrationInfo?.let { (source, stillFaved) ->
-                        val index =
-                            this.adapter
-                                ?.currentItems
-                                ?.indexOfFirst { (it as? GlobalSearchItem)?.source?.id == source } ?: return@let
-                        val item = this.adapter?.getItem(index) as? GlobalSearchItem ?: return@let
-                        val oldMangaIndex =
-                            item.results?.indexOfFirst {
+                        val item =
+                            lastSearchResult.firstOrNull { it.source.id == source } ?: return@let
+                        val oldMangaItem =
+                            item.results?.firstOrNull {
                                 it.manga.title.equals(manga.title, ignoreCase = true)
                             } ?: return@let
-                        val oldMangaItem = item.results.getOrNull(oldMangaIndex)
-                        oldMangaItem?.manga?.favorite = stillFaved
-                        val holder = binding.recycler.findViewHolderForAdapterPosition(index) as? GlobalSearchHolder
-                        holder?.updateManga(oldMangaIndex)
+                        oldMangaItem.manga.favorite = stillFaved
                     }
-                    adapter.notifyItemChanged(position)
+                    rebuildUiState()
                     snack = view.snack(R.string.added_to_library)
                 },
-                onMangaMoved = { adapter.notifyItemChanged(position) },
+                onMangaMoved = { rebuildUiState() },
                 onMangaDeleted = { presenter.confirmDeletion(manga) },
             )
         if (snack?.duration == Snackbar.LENGTH_INDEFINITE) {
@@ -199,20 +196,12 @@ open class GlobalSearchController(
             customTitle == null ||
             extensionFilter == null
 
-    /**
-     * Adds items to the options menu.
-     *
-     * @param menu menu containing options.
-     * @param inflater used to load the menu XML.
-     */
     override fun onCreateOptionsMenu(
         menu: Menu,
         inflater: MenuInflater,
     ) {
-        // Inflate menu.
         inflater.inflate(R.menu.catalogue_new_list, menu)
 
-        // Initialize search menu
         activityBinding?.searchToolbar?.setQueryHint(view?.context?.getString(R.string.global_search), false)
         setUpSearchBar()
 
@@ -231,7 +220,7 @@ open class GlobalSearchController(
             }
             searchHistory.setVisible(false)
             presenter.search(it ?: "")
-            setTitle() // Update toolbar title
+            setTitle()
             true
         }
     }
@@ -248,13 +237,11 @@ open class GlobalSearchController(
             }
         }
         if (type == ControllerChangeType.POP_ENTER && lastPosition > -1) {
-            val holder = binding.recycler.findViewHolderForAdapterPosition(lastPosition) as? GlobalSearchHolder
-            holder?.updateAll()
+            rebuildUiState()
             lastPosition = -1
         }
     }
 
-    /** A filters-only search has nothing to type, so it opens with the bar closed over its results. */
     private fun shouldExpandSearch(): Boolean = presenter.query.isNotBlank() || !presenter.hasFilters
 
     private fun setUpSearchBar() {
@@ -270,7 +257,6 @@ open class GlobalSearchController(
         }
     }
 
-    /** Close the search bar without backing out */
     private fun collapseSearchBar() {
         val searchItem = activityBinding?.searchToolbar?.searchItem ?: return
         if (!searchItem.isActionViewExpanded) return
@@ -297,51 +283,111 @@ open class GlobalSearchController(
         }
     }
 
-    /**
-     * Called when the view is created
-     *
-     * @param view view of controller
-     */
     override fun onViewCreated(view: View) {
         super.onViewCreated(view)
-        adapter = GlobalSearchAdapter(this)
-
-        binding.recycler.updatePaddingRelative(
-            top =
-                (toolbarHeight ?: 0) +
-                    (
-                        activityBinding
-                            ?.root
-                            ?.rootWindowInsetsCompat
-                            ?.getInsets(systemBars())
-                            ?.top ?: 0
-                    ),
-        )
+        coverContext = activity ?: binding.composeView.context
+        binding.setOwnersFrom(activity ?: binding.composeView.context)
+        setupWindowInsets()
+        activityBinding?.appBar?.let {
+            it.y = 0f
+            it.lockYPos = false
+        }
 
         setupFilterHeader()
-
-        // Create recycler and set adapter.
-        binding.recycler.layoutManager = androidx.recyclerview.widget.LinearLayoutManager(view.context)
-        binding.recycler.adapter = adapter
         searchHistory.setUp()
-        scrollViewWith(
-            binding.recycler,
-            padBottom = true,
-            afterInsets = { searchHistory.updatePadding() },
-        )
+        updateHistoryPadding()
         if (extensionFilter != null) {
             customTitle = view.context?.getString(R.string.loading)
             setTitle()
         }
 
-        // try to handle the query as a manga URL
         applicationContext?.extensionIntentForText(presenter.query)?.let {
             startActivity(it)
         }
+
+        binding.composeView.setContent {
+            val density = LocalDensity.current
+            AppComposeTheme {
+                GlobalSearchComposeScreen(
+                    state = uiState,
+                    topPadding = with(density) { topPaddingPx.toDp() },
+                    bottomPadding = with(density) { bottomPaddingPx.toDp() },
+                    onMangaClick = { ui -> findManga(ui)?.let { onMangaClick(it) } },
+                    onMangaLongClick = { ui ->
+                        findManga(ui)?.let { manga ->
+                            val shim =
+                                GlobalSearchCardAdapter(this@GlobalSearchController).apply {
+                                    updateDataSet(listOf(GlobalSearchMangaItem(manga, ui.isDuplicateInLibrary)))
+                                }
+                            onMangaLongClick(0, shim)
+                        }
+                    },
+                    onSourceClick = { ui -> handleComposeSourceClick(ui) },
+                    onShowOnlyResultsChange = if (extensionFilter.isNullOrEmpty()) ::setHasResultsFilter else null,
+                    onPinnedOnlyChange = if (presenter.sourceFilterEnabled) ::setPinnedOnlyFilter else null,
+                )
+            }
+        }
+    }
+
+    private fun setupWindowInsets() {
+        val composeView = binding.composeView
+        ViewCompat.setOnApplyWindowInsetsListener(composeView) { _, insets ->
+            val systemInsets = insets.getInsets(WindowInsetsCompat.Type.systemBars())
+            topPaddingPx = systemInsets.top + (fullAppBarHeight ?: 0)
+            bottomPaddingPx =
+                insets
+                    .getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.ime())
+                    .bottom
+            updateHistoryPadding()
+            insets
+        }
+        composeView.requestApplyInsetsWhenAttached()
+        activityBinding?.appBar?.doOnLayout { composeView.requestApplyInsets() }
+    }
+
+    private fun updateHistoryPadding() {
+        if (!isBindingInitialized) return
+        val appBar = activityBinding?.appBar
+        val visibleAppBarHeight =
+            ((appBar?.height ?: 0) + (appBar?.translationY ?: 0f)).toInt().coerceAtLeast(0)
+        searchHistory.view?.setContentPadding(
+            top = visibleAppBarHeight.takeIf { it > 0 } ?: topPaddingPx,
+            bottom = bottomPaddingPx,
+        )
+    }
+
+    private fun handleComposeSourceClick(ui: GlobalSearchSourceUi) {
+        if (extensionFilter != null || this is SearchController) return
+        val index = lastSearchResult.indexOfFirst { it.source.id == ui.sourceId }
+        if (index < 0) return
+        val source = lastSearchResult[index].source
+        handleSourceClick(source, index)
+    }
+
+    private fun findManga(ui: GlobalSearchMangaUi): Manga? {
+        val byId =
+            ui.id?.let { id ->
+                lastSearchResult
+                    .asSequence()
+                    .flatMap { it.results.orEmpty() }
+                    .firstOrNull { it.manga.id == id }
+                    ?.manga
+            }
+        if (byId != null) return byId
+        return lastSearchResult
+            .asSequence()
+            .flatMap { it.results.orEmpty() }
+            .firstOrNull { it.manga.title == ui.title }
+            ?.manga
     }
 
     override fun onDestroyView(view: View) {
         adapter = null
+        snack = null
+        coverContext = null
+        coverRequestCache.clear()
+        chapterInfoCache.clear()
         searchHistory.onDestroyView()
         super.onDestroyView(view)
     }
@@ -362,12 +408,6 @@ open class GlobalSearchController(
         adapter?.onRestoreInstanceState(savedViewState)
     }
 
-    /**
-     * Returns the view holder for the given manga.
-     *
-     * @param source used to find holder containing source
-     * @return the holder of the manga or null if it's not bound.
-     */
     private fun getHolder(source: CatalogueSource): GlobalSearchHolder? {
         val adapter = adapter ?: return null
 
@@ -381,11 +421,6 @@ open class GlobalSearchController(
         return null
     }
 
-    /**
-     * Add search result to adapter.
-     *
-     * @param searchResult result of search.
-     */
     fun setItems(searchResult: List<GlobalSearchItem>) {
         if (extensionFilter != null) {
             val results = searchResult.firstOrNull()?.results
@@ -401,83 +436,135 @@ open class GlobalSearchController(
                 customTitle = null
                 setTitle()
                 activity?.invalidateOptionsMenu()
-                activityBinding?.appBar?.updateAppBarAfterY(binding.recycler)
+                activityBinding?.appBar?.updateAppBarAfterY(null)
             }
         }
         lastSearchResult = searchResult
-        adapter?.updateDataSet(applyResultsFilter(searchResult))
-        updateFooterAndEmptyState(searchResult)
+        rebuildUiState()
     }
 
-    /**
-     * Called from the presenter when a manga is initialized.
-     *
-     * @param manga the initialized manga.
-     */
     fun onMangaInitialized(
         source: CatalogueSource,
         manga: Manga,
     ) {
         getHolder(source)?.setImage(manga)
         getHolder(source)?.setChaptersCount(manga)
+        manga.id?.let { id ->
+            if (preferences.fetchMangaChapters().get()) {
+                val chapters = presenter.db.getChapters(manga).executeAsBlocking()
+                if (chapters.isNotEmpty()) {
+                    val latestChapter = chapters.maxOfOrNull { it.chapter_number } ?: -1f
+                    val context = activity ?: view?.context ?: coverContext
+                    val subtitle =
+                        context?.getString(
+                            R.string.latest_,
+                            if (latestChapter >= 0f) {
+                                DecimalFormat("#.#").format(latestChapter)
+                            } else {
+                                context.getString(R.string.unknown)
+                            },
+                        )
+                    chapterInfoCache[id] = subtitle to if (!manga.favorite) chapters.size else 0
+                } else {
+                    chapterInfoCache.remove(id)
+                }
+            }
+        }
+        rebuildUiState()
+    }
+
+    private fun rebuildUiState() {
+        val context = activity ?: view?.context ?: coverContext
+        val filtered = applyResultsFilter(lastSearchResult)
+        val loadingCount = lastSearchResult.count { it.results == null }
+        val showEmpty =
+            showOnlyResults &&
+                loadingCount == 0 &&
+                lastSearchResult.isNotEmpty() &&
+                filtered.isEmpty()
+        uiState =
+            GlobalSearchState(
+                query = presenter.query,
+                sources = filtered.map { item -> item.toUi(context) },
+                loadingFooterVisible = showOnlyResults && loadingCount > 0,
+                showOnlyResults = showOnlyResults,
+                pinnedOnly = preferences.onlySearchPinned().get(),
+                showSourceFilter = extensionFilter.isNullOrEmpty(),
+                emptyText = if (showEmpty) context?.getString(R.string.no_results_found) else "",
+            )
+    }
+
+    private fun GlobalSearchItem.toUi(context: Context?): GlobalSearchSourceUi {
+        val filterNote =
+            when {
+                filtersOnlySkipped -> null
+                filterResult == FilterApplyResult.SOME -> context?.getString(R.string.some_filters_not_applied)
+                filterResult == FilterApplyResult.NONE -> context?.getString(R.string.no_filters_applied)
+                else -> null
+            }
+        val langDisplayName =
+            LocaleHelper.getDisplayName(source.lang).takeIf { source !is LocalSource }
+        return GlobalSearchSourceUi(
+            sourceId = source.id,
+            sourceName = source.name,
+            langDisplayName = langDisplayName,
+            highlighted = highlighted,
+            filterNote = filterNote,
+            filtersOnlySkipped = filtersOnlySkipped,
+            results = results?.map { it.toUi() },
+        )
+    }
+
+    private fun GlobalSearchMangaItem.toUi(): GlobalSearchMangaUi {
+        val chapterInfo = manga.id?.let { chapterInfoCache[it] }
+        return GlobalSearchMangaUi(
+            id = manga.id,
+            title = manga.title,
+            coverModel = coverRequest(manga),
+            subtitle = chapterInfo?.first,
+            isFavorite = manga.favorite,
+            isDuplicateInLibrary = isDuplicateInLibrary,
+            unreadCount = chapterInfo?.second ?: 0,
+        )
+    }
+
+    private fun coverRequest(manga: Manga): Any? {
+        val context = coverContext ?: return manga
+        val id = manga.id ?: return manga
+        val thumbnailUrl = manga.thumbnail_url
+        val cached = coverRequestCache[id]
+        if (cached != null && cached.first == thumbnailUrl) return cached.second
+        val request =
+            ImageRequest
+                .Builder(context)
+                .data(manga)
+                .memoryCachePolicy(CachePolicy.DISABLED)
+                .crossfade(false)
+                .setParameter(MangaCoverFetcher.useCustomCover, false)
+                .build()
+        coverRequestCache[id] = thumbnailUrl to request
+        return request
     }
 
     private fun applyResultsFilter(searchResult: List<GlobalSearchItem>): List<GlobalSearchItem> =
         if (showOnlyResults) searchResult.filter { !it.results.isNullOrEmpty() } else searchResult
 
-    private fun updateFooterAndEmptyState(searchResult: List<GlobalSearchItem>) {
-        val loadingCount = searchResult.count { it.results == null }
-        // only touch the footer on an actual show/hide transition - removing and re-adding it on
-        // every source that finishes (even though its content never changes) makes RecyclerView's
-        // item animator fade it out and back in each time
-        val shouldShowFooter = showOnlyResults && loadingCount > 0
-        val footerShown = adapter?.scrollableFooters?.isNotEmpty() == true
-        if (shouldShowFooter && !footerShown) {
-            adapter?.addScrollableFooter(GlobalSearchLoadingFooterItem())
-        } else if (!shouldShowFooter && footerShown) {
-            adapter?.removeAllScrollableFooters()
-        }
-
-        val showEmpty =
-            showOnlyResults &&
-                loadingCount == 0 &&
-                searchResult.isNotEmpty() &&
-                applyResultsFilter(searchResult).isEmpty()
-        binding.emptyView.isVisible = showEmpty
-        if (showEmpty) {
-            binding.emptyView.show(R.drawable.ic_search_off_24dp, R.string.no_results_found)
-        }
-    }
-
     private fun setHasResultsFilter(enabled: Boolean) {
         showOnlyResults = enabled
         preferences.onlySearchWithResults().set(enabled)
-        adapter?.updateDataSet(applyResultsFilter(lastSearchResult))
-        updateFooterAndEmptyState(lastSearchResult)
+        rebuildUiState()
     }
 
     private fun setPinnedOnlyFilter(enabled: Boolean) {
         preferences.onlySearchPinned().set(enabled)
         presenter.refreshSourceFilter()
+        rebuildUiState()
     }
 
     private fun setupFilterHeader() {
-        // no header needed for extension intent search, since they shouldn't apply
         if (extensionFilter.isNullOrEmpty()) {
             showOnlyResults = preferences.onlySearchWithResults().get()
-            adapter?.addScrollableHeader(
-                GlobalSearchFilterHeaderItem(
-                    // sourcesToUse (e.g. migration search) bypasses the pinned/all filter entirely
-                    showPinnedButton = { presenter.sourceFilterEnabled },
-                    isPinnedOnly = { preferences.onlySearchPinned().get() },
-                    isHasResults = { showOnlyResults },
-                    onPinnedClick = ::setPinnedOnlyFilter,
-                    onHasResultsClick = ::setHasResultsFilter,
-                ),
-            )
         }
-        // in case items were already pushed by the presenter before this ran
-        adapter?.updateDataSet(applyResultsFilter(lastSearchResult))
-        updateFooterAndEmptyState(lastSearchResult)
+        rebuildUiState()
     }
 }
