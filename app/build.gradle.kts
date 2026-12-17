@@ -147,6 +147,13 @@ dependencies {
     implementation("com.google.accompanist:accompanist-webview:0.36.0")
     implementation("androidx.glance:glance-appwidget:1.2.0")
 
+    // Navigation 3 + predictive back + adaptive suite (shell flip)
+    implementation("androidx.navigation3:navigation3-runtime:1.2.2")
+    implementation("androidx.navigation3:navigation3-ui:1.2.2")
+    implementation("androidx.navigationevent:navigationevent-compose:1.2.0")
+    implementation("androidx.compose.material3:material3-adaptive-navigation-suite")
+    implementation("androidx.paging:paging-compose:3.5.3")
+
     // Modified dependencies
     implementation("com.github.jays2kings:subsampling-scale-image-view:7bb1a05")
     implementation("com.github.mihonapp:image-decoder:e03b81e18a")
@@ -183,6 +190,7 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-common:$lifecycleVersion")
     implementation("androidx.lifecycle:lifecycle-process:$lifecycleVersion")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:$lifecycleVersion")
+    implementation("androidx.lifecycle:lifecycle-viewmodel-navigation3:$lifecycleVersion")
 
     // ReactiveX
     implementation("io.reactivex:rxandroid:1.2.1")
@@ -254,6 +262,7 @@ dependencies {
     implementation("io.coil-kt:coil:$coilVersion")
     implementation("io.coil-kt:coil-gif:$coilVersion")
     implementation("io.coil-kt:coil-svg:$coilVersion")
+    implementation("io.coil-kt:coil-compose:$coilVersion")
 
     // Logging
     implementation("com.jakewharton.timber:timber:5.0.1")
