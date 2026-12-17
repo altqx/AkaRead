@@ -585,6 +585,8 @@ class PreferencesHelper(
 
     fun useLargeToolbar() = flowPrefs.getBoolean("use_large_toolbar", true)
 
+    fun blurBarsEnabled() = flowPrefs.getBoolean("blur_bars", false)
+
     fun dohProvider() = prefs.getInt(Keys.dohProvider, -1)
 
     private val userAgent by lazy { flowPrefs.getString("default_user_agent", WebViewUtil.getDefaultUserAgent()) }

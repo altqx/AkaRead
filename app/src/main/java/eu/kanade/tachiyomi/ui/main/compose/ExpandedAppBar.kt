@@ -34,6 +34,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
@@ -43,6 +44,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import dev.chrisbanes.haze.HazeState
 
 enum class AppBarMode { EXPANDED, COMPACT, SEARCH_ONLY }
 
@@ -68,6 +70,7 @@ fun ExpandedAppBar(
     useLargeToolbar: Boolean = true,
     incognitoVisible: Boolean = false,
     searchHint: String = "",
+    blurState: HazeState? = null,
     trailingActions: @Composable RowScope.() -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
@@ -80,7 +83,12 @@ fun ExpandedAppBar(
     val progress by animateFloatAsState(scrollProgress.coerceIn(0f, 1f), label = "appBarCollapse")
     val haptic = LocalHapticFeedback.current
 
-    Column(modifier.fillMaxWidth()) {
+    Column(
+        modifier =
+            modifier
+                .fillMaxWidth()
+                .blurBarBackground(blurState, MaterialTheme.colorScheme.surface.copy(alpha = 0.60f)),
+    ) {
         when (effectiveMode) {
             AppBarMode.SEARCH_ONLY -> {
                 SearchFieldRow(
@@ -91,6 +99,7 @@ fun ExpandedAppBar(
                     navigationIcon = navigationIcon,
                     onCollapse = onSearchCollapse,
                     trailingActions = trailingActions,
+                    blurState = blurState,
                 )
             }
             AppBarMode.COMPACT -> {
@@ -151,12 +160,14 @@ fun ExpandedAppBar(
                         navigationIcon = navigationIcon,
                         onCollapse = onSearchCollapse,
                         trailingActions = {},
+                        blurState = blurState,
                     )
                 } else {
                     SearchPill(
                         query = searchQuery,
                         hint = searchHint,
                         incognitoVisible = incognitoVisible,
+                        blurState = blurState,
                         onClick = onSearchExpand,
                         onLongPress = {
                             haptic.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -236,17 +247,25 @@ private fun SearchPill(
     query: String,
     hint: String,
     incognitoVisible: Boolean,
+    blurState: HazeState?,
     onClick: () -> Unit,
     onLongPress: () -> Unit,
 ) {
     Surface(
         shape = RoundedCornerShape(24.dp),
-        color = MaterialTheme.colorScheme.surfaceContainer,
+        color =
+            if (blurState != null) {
+                Color.Transparent
+            } else {
+                MaterialTheme.colorScheme.surfaceContainer
+            },
         modifier =
             Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp, vertical = 8.dp)
                 .height(52.dp)
+                .clip(RoundedCornerShape(24.dp))
+                .blurBarBackground(blurState, MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.55f))
                 .combinedClickable(onClick = onClick, onLongClick = onLongPress),
     ) {
         Row(
@@ -284,6 +303,7 @@ private fun SearchFieldRow(
     navigationIcon: ImageVector?,
     onCollapse: () -> Unit,
     trailingActions: @Composable RowScope.() -> Unit,
+    blurState: HazeState? = null,
 ) {
     val focusRequester = remember { FocusRequester() }
     LaunchedEffect(Unit) { focusRequester.requestFocus() }
@@ -294,8 +314,18 @@ private fun SearchFieldRow(
         NavIconButton(onNavigationClick, navigationIcon)
         Surface(
             shape = RoundedCornerShape(24.dp),
-            color = MaterialTheme.colorScheme.surfaceContainer,
-            modifier = Modifier.weight(1f).padding(vertical = 4.dp),
+            color =
+                if (blurState != null) {
+                    Color.Transparent
+                } else {
+                    MaterialTheme.colorScheme.surfaceContainer
+                },
+            modifier =
+                Modifier
+                    .weight(1f)
+                    .padding(vertical = 4.dp)
+                    .clip(RoundedCornerShape(24.dp))
+                    .blurBarBackground(blurState, MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.55f)),
         ) {
             TextField(
                 value = query,

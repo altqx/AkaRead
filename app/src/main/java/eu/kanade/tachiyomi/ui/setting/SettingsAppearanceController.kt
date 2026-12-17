@@ -58,6 +58,7 @@ class SettingsAppearanceController : ComposeSettingsController() {
         val showChapterMissingWarnings by preferences.showChapterMissingWarnings().collectAsState()
         val renderDescriptionImages by preferences.renderDescriptionImages().collectAsState()
         val hideBottomNavOnScroll by preferences.hideBottomNavOnScroll().collectAsState()
+        val blurBarsEnabled by preferences.blurBarsEnabled().collectAsState()
         val sideNavIconAlignment by preferences.sideNavIconAlignment().collectAsState()
         val sideNavMode by preferences.sideNavMode().collectAsState()
         var themeMangaDetails by remember { mutableStateOf(preferences.themeMangaDetails()) }
@@ -84,6 +85,7 @@ class SettingsAppearanceController : ComposeSettingsController() {
             themeMangaDetails = themeMangaDetails,
             renderDescriptionImages = renderDescriptionImages,
             hideBottomNavOnScroll = hideBottomNavOnScroll,
+            blurBarsEnabled = blurBarsEnabled,
             showSideNavIconAlignment = showSideNavIconAlignment,
             sideNavIconAlignment = sideNavIconAlignment,
             sideNavMode = sideNavMode,
@@ -101,6 +103,7 @@ class SettingsAppearanceController : ComposeSettingsController() {
             },
             onRenderDescriptionImagesChange = { preferences.renderDescriptionImages().set(it) },
             onHideBottomNavOnScrollChange = { preferences.hideBottomNavOnScroll().set(it) },
+            onBlurBarsEnabledChange = { preferences.blurBarsEnabled().set(it) },
             onSideNavIconAlignmentChange = { preferences.sideNavIconAlignment().set(it) },
             onSideNavModeChange = { value ->
                 preferences.sideNavMode().set(value)
@@ -328,6 +331,13 @@ class SettingsAppearanceController : ComposeSettingsController() {
                     titleRes = R.string.hide_bottom_nav
                     summaryRes = R.string.hides_on_scroll
                     defaultValue = true
+                }
+
+                switchPreference {
+                    bindTo(preferences.blurBarsEnabled())
+                    titleRes = R.string.pref_blur_bars
+                    summaryRes = R.string.pref_blur_bars_summary
+                    defaultValue = false
                 }
 
                 intListPreference(activity) {

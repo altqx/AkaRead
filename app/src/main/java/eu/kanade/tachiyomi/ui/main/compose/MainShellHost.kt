@@ -44,10 +44,13 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.graphics.drawable.toBitmap
+import dev.chrisbanes.haze.ExperimentalHazeApi
+import dev.chrisbanes.haze.rememberHazeState
 import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.ui.main.MainActivity
 import kotlinx.coroutines.delay
 
+@OptIn(ExperimentalHazeApi::class)
 @Composable
 fun MainShellHost(
     activity: MainActivity,
@@ -97,13 +100,17 @@ fun MainShellHost(
     val statusTop = with(density) { WindowInsets.statusBars.getTop(density).toDp() }
     var appBarHeightPx by remember { mutableIntStateOf(0) }
 
+    val blurBarsEnabled = rememberBlurBarsEnabled()
+    val hazeState = rememberHazeState()
+    val blurState = if (blurBarsEnabled) hazeState else null
+
     Box(Modifier.fillMaxSize()) {
         AndroidView(
             factory = {
                 (containerHost.parent as? ViewGroup)?.removeView(containerHost)
                 containerHost
             },
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier.fillMaxSize().blurBarSource(blurState),
         )
 
         if (state.actionModeActive) {
@@ -161,7 +168,7 @@ fun MainShellHost(
                     Modifier
                         .windowInsetsPadding(WindowInsets.statusBars)
                         .then(
-                            if (state.appBarSolid) {
+                            if (state.appBarSolid && blurState == null) {
                                 Modifier.background(MaterialTheme.colorScheme.surface)
                             } else {
                                 Modifier
@@ -188,6 +195,7 @@ fun MainShellHost(
                         useLargeToolbar = state.useLargeToolbar,
                         incognitoVisible = state.incognitoVisible,
                         searchHint = state.searchHint.ifEmpty { state.searchTitleText.orEmpty() },
+                        blurState = blurState,
                         trailingActions = {
                             state.menuItems.forEach { item ->
                                 ShellMenuIconButton(item) { activity.dispatchShellMenuItem(item.id) }
@@ -232,6 +240,7 @@ fun MainShellHost(
                     onSettingsClick = { activity.showSettings() },
                     onToggleExpanded = { activity.onSideRailToggle() },
                     onLongPress = { activity.onMainTabLongPress(it) },
+                    blurState = blurState,
                     modifier =
                         Modifier
                             .align(Alignment.CenterStart)
@@ -246,6 +255,7 @@ fun MainShellHost(
                 onSelect = { activity.onMainTabSelected(it) },
                 onLongPress = { activity.onMainTabLongPress(it) },
                 visible = state.bottomNavVisible,
+                blurState = blurState,
                 modifier = Modifier.align(Alignment.BottomCenter),
             )
         }

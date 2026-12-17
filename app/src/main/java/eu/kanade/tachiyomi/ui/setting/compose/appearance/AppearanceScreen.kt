@@ -52,6 +52,7 @@ fun AppearanceScreen(
     themeMangaDetails: Boolean,
     renderDescriptionImages: Boolean,
     hideBottomNavOnScroll: Boolean,
+    blurBarsEnabled: Boolean,
     showSideNavIconAlignment: Boolean,
     sideNavIconAlignment: Int,
     sideNavMode: Int,
@@ -64,6 +65,7 @@ fun AppearanceScreen(
     onThemeMangaDetailsChange: (Boolean) -> Unit,
     onRenderDescriptionImagesChange: (Boolean) -> Unit,
     onHideBottomNavOnScrollChange: (Boolean) -> Unit,
+    onBlurBarsEnabledChange: (Boolean) -> Unit,
     onSideNavIconAlignmentChange: (Int) -> Unit,
     onSideNavModeChange: (Int) -> Unit,
     modifier: Modifier = Modifier,
@@ -172,6 +174,14 @@ fun AppearanceScreen(
                     summary = stringResource(R.string.hides_on_scroll),
                     checked = hideBottomNavOnScroll,
                     onCheckedChange = onHideBottomNavOnScrollChange,
+                )
+            }
+            item(key = "blur_bars") {
+                SwitchPreferenceRow(
+                    title = stringResource(R.string.pref_blur_bars),
+                    summary = stringResource(R.string.pref_blur_bars_summary),
+                    checked = blurBarsEnabled,
+                    onCheckedChange = onBlurBarsEnabledChange,
                 )
             }
             if (showSideNavIconAlignment) {

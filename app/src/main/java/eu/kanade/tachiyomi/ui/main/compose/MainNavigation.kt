@@ -34,6 +34,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarDefaults
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
@@ -51,6 +52,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import dev.chrisbanes.haze.HazeState
 import eu.kanade.tachiyomi.R
 
 enum class MainTab(
@@ -85,6 +87,7 @@ fun MainBottomBar(
     onSelect: (MainTab) -> Unit,
     onLongPress: (MainTab) -> Unit = {},
     visible: Boolean = true,
+    blurState: HazeState? = null,
     modifier: Modifier = Modifier,
 ) {
     val haptic = LocalHapticFeedback.current
@@ -94,7 +97,19 @@ fun MainBottomBar(
         exit = fadeOut() + slideOutVertically { it },
         modifier = modifier,
     ) {
-        NavigationBar {
+        NavigationBar(
+            containerColor =
+                if (blurState != null) {
+                    Color.Transparent
+                } else {
+                    NavigationBarDefaults.containerColor
+                },
+            modifier =
+                Modifier.blurBarBackground(
+                    blurState,
+                    MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.60f),
+                ),
+        ) {
             MainTab.entries.forEach { tab ->
                 NavigationBarItem(
                     selected = selected == tab,
@@ -137,6 +152,7 @@ fun MainSideRail(
     onSettingsClick: () -> Unit = {},
     onToggleExpanded: () -> Unit = {},
     onLongPress: (MainTab) -> Unit = {},
+    blurState: HazeState? = null,
     modifier: Modifier = Modifier,
 ) {
     val haptic = LocalHapticFeedback.current
@@ -146,7 +162,17 @@ fun MainSideRail(
     }
     if (!expanded) {
         NavigationRail(
-            modifier = modifier,
+            containerColor =
+                if (blurState != null) {
+                    Color.Transparent
+                } else {
+                    MaterialTheme.colorScheme.surfaceContainer
+                },
+            modifier =
+                modifier.blurBarBackground(
+                    blurState,
+                    MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.60f),
+                ),
             header = {
                 IconButton(onClick = onToggleExpanded) {
                     Icon(Icons.Filled.ChevronRight, contentDescription = null)
@@ -185,8 +211,16 @@ fun MainSideRail(
                 modifier
                     .width(264.dp)
                     .fillMaxHeight()
-                    .background(MaterialTheme.colorScheme.surfaceContainer)
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                    .background(
+                        if (blurState != null) {
+                            Color.Transparent
+                        } else {
+                            MaterialTheme.colorScheme.surfaceContainer
+                        },
+                    ).blurBarBackground(
+                        blurState,
+                        MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.60f),
+                    ).padding(horizontal = 12.dp, vertical = 8.dp),
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
