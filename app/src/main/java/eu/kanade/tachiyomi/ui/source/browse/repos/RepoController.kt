@@ -3,29 +3,39 @@ package eu.kanade.tachiyomi.ui.source.browse.repos
 import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.View
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalDensity
 import androidx.core.net.toUri
-import androidx.recyclerview.widget.LinearLayoutManager
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.doOnLayout
 import com.google.android.material.snackbar.BaseTransientBottomBar
 import com.google.android.material.snackbar.Snackbar
 import eu.davidea.flexibleadapter.FlexibleAdapter
 import eu.kanade.tachiyomi.R
-import eu.kanade.tachiyomi.databinding.CategoriesControllerBinding
 import eu.kanade.tachiyomi.ui.base.SmallToolbarInterface
 import eu.kanade.tachiyomi.ui.base.controller.BaseController
 import eu.kanade.tachiyomi.ui.main.MainActivity
+import eu.kanade.tachiyomi.ui.source.browse.repos.compose.ComposeViewBinding
+import eu.kanade.tachiyomi.ui.source.browse.repos.compose.RepoItemUi
+import eu.kanade.tachiyomi.ui.source.browse.repos.compose.RepoScreen
+import eu.kanade.tachiyomi.ui.source.browse.repos.compose.createComposeViewBinding
+import eu.kanade.tachiyomi.ui.source.browse.repos.compose.setOwnersFrom
+import eu.kanade.tachiyomi.util.compose.AppComposeTheme
 import eu.kanade.tachiyomi.util.system.isOnline
-import eu.kanade.tachiyomi.util.system.materialAlertDialog
 import eu.kanade.tachiyomi.util.system.openInBrowser
 import eu.kanade.tachiyomi.util.system.toast
-import eu.kanade.tachiyomi.util.view.liftAppbarWith
+import eu.kanade.tachiyomi.util.view.activityBinding
+import eu.kanade.tachiyomi.util.view.fullAppBarHeight
+import eu.kanade.tachiyomi.util.view.requestApplyInsetsWhenAttached
 import eu.kanade.tachiyomi.util.view.snack
 
-/**
- * Controller to manage the repos for the user's extensions.
- */
 class RepoController(
     bundle: Bundle? = null,
-) : BaseController<CategoriesControllerBinding>(bundle),
+) : BaseController<ComposeViewBinding>(bundle),
     FlexibleAdapter.OnItemClickListener,
     SmallToolbarInterface,
     RepoAdapter.RepoItemListener {
@@ -35,64 +45,73 @@ class RepoController(
         },
     )
 
-    /**
-     * URL to prefill into the "create repo" row once the list is first shown, awaiting the
-     * user's confirmation rather than being added automatically.
-     */
     private var pendingRepoUrl: String? = bundle?.getString(REPO_URL)
 
-    /**
-     * Adapter containing repo items.
-     */
-    private var adapter: RepoAdapter? = null
-
-    /**
-     * Undo helper used for restoring a deleted repo.
-     */
+    private var repoItems by mutableStateOf<List<RepoItemUi>>(emptyList())
+    private var editingRepo by mutableStateOf<String?>(null)
+    private var loadingRepo by mutableStateOf<String?>(null)
+    private var createPrefill by mutableStateOf<String?>(null)
+    private var pendingDeleteItem by mutableStateOf<RepoItemUi?>(null)
+    private var deletedItem: RepoItemUi? = null
+    private var deletedIndex = -1
     private var snack: Snackbar? = null
+    private var topPaddingPx by mutableIntStateOf(0)
+    private var bottomPaddingPx by mutableIntStateOf(0)
 
-    /**
-     * Creates the presenter for this controller. Not to be manually called.
-     */
     private val presenter = RepoPresenter(this)
 
-    /**
-     * Returns the toolbar title to show when this controller is attached.
-     */
     override fun getTitle(): String? = resources?.getString(R.string.extension_repos)
 
-    override fun createBinding(inflater: LayoutInflater) = CategoriesControllerBinding.inflate(inflater)
+    override fun createBinding(inflater: LayoutInflater) = createComposeViewBinding(inflater.context)
 
-    /**
-     * Called after view inflation. Used to initialize the view.
-     *
-     * @param view The view of this controller.
-     */
     override fun onViewCreated(view: View) {
         super.onViewCreated(view)
-        liftAppbarWith(binding.recycler, true)
-
-        adapter = RepoAdapter(this@RepoController)
-        binding.recycler.layoutManager = LinearLayoutManager(view.context)
-        binding.recycler.setHasFixedSize(true)
-        binding.recycler.adapter = adapter
-        adapter?.isPermanentDelete = false
-
+        activity?.let { binding.setOwnersFrom(it) }
+        setupWindowInsets()
+        binding.composeView.setContent {
+            val density = LocalDensity.current
+            AppComposeTheme {
+                RepoScreen(
+                    repos = repoItems,
+                    editingRepo = editingRepo,
+                    loadingRepo = loadingRepo,
+                    createPrefill = createPrefill,
+                    pendingDeleteItem = pendingDeleteItem,
+                    topPadding = with(density) { topPaddingPx.toDp() },
+                    bottomPadding = with(density) { bottomPaddingPx.toDp() },
+                    onStartEditing = ::startEditing,
+                    onSubmitEditing = ::submitRepoEdit,
+                    onWebsiteClick = ::openWebsite,
+                    onDiscordClick = ::openDiscord,
+                    onDeleteRequest = ::onItemDelete,
+                    onDeleteConfirm = ::confirmPendingDeletion,
+                    onDeleteDismiss = { pendingDeleteItem = null },
+                )
+            }
+        }
         presenter.getRepos()
     }
 
-    /**
-     * Called when the view is being destroyed. Used to release references and remove callbacks.
-     *
-     * @param view The view of this controller.
-     */
+    private fun setupWindowInsets() {
+        val composeView = binding.composeView
+        ViewCompat.setOnApplyWindowInsetsListener(composeView) { _, insets ->
+            val systemInsets = insets.getInsets(WindowInsetsCompat.Type.systemBars())
+            topPaddingPx = systemInsets.top + (fullAppBarHeight ?: 0)
+            bottomPaddingPx =
+                insets
+                    .getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.ime())
+                    .bottom
+            insets
+        }
+        composeView.requestApplyInsetsWhenAttached()
+        activityBinding?.appBar?.doOnLayout { composeView.requestApplyInsets() }
+    }
+
     override fun onDestroyView(view: View) {
-        // Manually call callback to delete repos if required
         snack?.dismiss()
         view.clearFocus()
         confirmDelete()
         snack = null
-        adapter = null
         super.onDestroyView(view)
     }
 
@@ -102,44 +121,72 @@ class RepoController(
         return super.handleBack()
     }
 
-    /**
-     * Called from the presenter when the repos are updated.
-     *
-     */
     fun updateRepos() {
-        val repoAdapter = adapter
-        repoAdapter?.updateDataSet(presenter.getReposWithCreate())
-        repoAdapter?.addItem(0, InfoRepoMessage())
+        repoItems =
+            presenter.getReposWithCreate().map { item ->
+                val isCreate = item.repo == RepoPresenter.CREATE_REPO_ITEM
+                RepoItemUi(
+                    repo = item.repo,
+                    title =
+                        if (isCreate) {
+                            ""
+                        } else {
+                            item.metadata?.name?.takeIf { it.isNotBlank() } ?: item.repo
+                        },
+                    metadataName = item.metadata?.name,
+                    discordUrl = item.metadata?.discordUrl,
+                    isCreate = isCreate,
+                )
+            }
+        loadingRepo = null
 
-        val url = pendingRepoUrl ?: return
-        pendingRepoUrl = null
-        if (repoAdapter == null) return
-        val createPosition =
-            (0 until repoAdapter.itemCount)
-                .firstOrNull { (repoAdapter.getItem(it) as? RepoItem)?.repo == RepoPresenter.CREATE_REPO_ITEM }
-        if (createPosition != null) {
-            repoAdapter.pendingUrl = url
-            repoAdapter.resetEditing(createPosition)
+        val url = pendingRepoUrl
+        if (url != null) {
+            pendingRepoUrl = null
+            createPrefill = url
+            editingRepo = RepoPresenter.CREATE_REPO_ITEM
+        } else {
+            createPrefill = null
+            editingRepo = null
         }
     }
 
-    /**
-     * Called when an item in the list is clicked.
-     *
-     * @param position The position of the clicked item.
-     * @return true if this click should enable selection mode.
-     */
-    override fun onItemClick(
-        view: View?,
-        position: Int,
+    private fun startEditing(item: RepoItemUi) {
+        editingRepo = item.repo
+        if (!item.isCreate) {
+            createPrefill = null
+        }
+    }
+
+    private fun submitRepoEdit(
+        item: RepoItemUi,
+        newName: String,
     ): Boolean {
-        adapter?.resetEditing(position)
+        if (loadingRepo == item.repo) return false
+        if (newName.isBlank()) {
+            activity?.toast(R.string.repo_cannot_be_blank)
+            return false
+        }
+        if (!presenter.isValidRepoFormat(newName)) {
+            onRepoInvalidNameError()
+            return false
+        }
+
+        val oldRepo = item.repo.takeIf { it != RepoPresenter.CREATE_REPO_ITEM }
+        loadingRepo = item.repo
+        presenter.createOrRenameRepo(oldRepo, newName) { success ->
+            loadingRepo = null
+            if (success) {
+                editingRepo = null
+                createPrefill = null
+                updateRepos()
+            }
+        }
         return true
     }
 
-    override fun onLogoClick(position: Int) {
-        val repo = (adapter?.getItem(position) as? RepoItem)?.repo ?: return
-        val repoUrl = presenter.getRepoUrl(repo)
+    private fun openWebsite(item: RepoItemUi) {
+        val repoUrl = presenter.getRepoUrl(item.repo)
         if (isNotOnline()) return
 
         if (repoUrl.isBlank()) {
@@ -149,9 +196,8 @@ class RepoController(
         }
     }
 
-    override fun onDiscordClick(position: Int) {
-        val repo = (adapter?.getItem(position) as? RepoItem)?.repo ?: return
-        val discordUrl = presenter.getDiscordUrl(repo) ?: return
+    private fun openDiscord(item: RepoItemUi) {
+        val discordUrl = presenter.getDiscordUrl(item.repo) ?: return
         if (isNotOnline()) return
 
         activity?.openInBrowser(discordUrl.toUri())
@@ -165,53 +211,61 @@ class RepoController(
         return false
     }
 
+    override fun onItemClick(
+        view: View?,
+        position: Int,
+    ): Boolean {
+        repoItems.getOrNull(position)?.let { startEditing(it) }
+        return true
+    }
+
+    override fun onLogoClick(position: Int) {
+        repoItems.getOrNull(position)?.let { openWebsite(it) }
+    }
+
+    override fun onDiscordClick(position: Int) {
+        repoItems.getOrNull(position)?.let { openDiscord(it) }
+    }
+
     override fun onRepoRename(
         position: Int,
         newName: String,
     ) {
-        val item = adapter?.getItem(position) as? RepoItem ?: return
-        if (newName.isBlank()) {
-            activity?.toast(R.string.repo_cannot_be_blank)
-            return
-        }
-        if (!presenter.isValidRepoFormat(newName)) {
-            onRepoInvalidNameError()
-            return
-        }
-
-        val oldRepo = item.repo.takeIf { it != RepoPresenter.CREATE_REPO_ITEM }
-        adapter?.setLoading(position, true)
-        presenter.createOrRenameRepo(oldRepo, newName) { success ->
-            if (success) {
-                updateRepos()
-            } else {
-                adapter?.setLoading(position, false)
-            }
-        }
+        repoItems.getOrNull(position)?.let { submitRepoEdit(it, newName) }
     }
 
     override fun onItemDelete(position: Int) {
-        activity!!
-            .materialAlertDialog()
-            .setTitle(R.string.confirm_repo_deletion)
-            .setMessage(
-                activity!!.getString(
-                    R.string.delete_repo_confirmation,
-                    (adapter!!.getItem(position) as RepoItem).let { it.metadata?.name ?: it.repo },
-                ),
-            ).setPositiveButton(R.string.delete) { _, _ ->
-                deleteRepo(position)
-            }.setNegativeButton(android.R.string.cancel, null)
-            .show()
+        repoItems.getOrNull(position)?.let { onItemDelete(it) }
     }
 
-    private fun deleteRepo(position: Int) {
-        adapter?.removeItem(position)
+    private fun onItemDelete(item: RepoItemUi) {
+        pendingDeleteItem = item
+    }
+
+    private fun confirmPendingDeletion() {
+        val item = pendingDeleteItem ?: return
+        pendingDeleteItem = null
+        deleteRepo(item)
+    }
+
+    private fun deleteRepo(item: RepoItemUi) {
+        confirmDelete()
+        val index = repoItems.indexOfFirst { it.repo == item.repo }
+        if (index < 0) return
+        deletedItem = item
+        deletedIndex = index
+        if (editingRepo == item.repo) {
+            editingRepo = null
+        }
+        if (item.isCreate) {
+            createPrefill = null
+        }
+        repoItems = repoItems.toMutableList().apply { removeAt(index) }
         snack =
             view?.snack(R.string.snack_repo_deleted, Snackbar.LENGTH_INDEFINITE) {
                 var undoing = false
                 setAction(R.string.undo) {
-                    adapter?.restoreDeletedItems()
+                    restoreDeletedItem()
                     undoing = true
                 }
                 addCallback(
@@ -229,30 +283,34 @@ class RepoController(
         (activity as? MainActivity)?.setUndoSnackBar(snack)
     }
 
-    fun confirmDelete() {
-        val adapter = adapter ?: return
-        presenter.deleteRepo(adapter.deletedItems.map { (it as RepoItem).repo }.firstOrNull())
-        adapter.confirmDeletion()
-        snack = null
+    private fun restoreDeletedItem() {
+        val item = deletedItem ?: return
+        val index = deletedIndex.coerceIn(0, repoItems.size)
+        deletedItem = null
+        deletedIndex = -1
+        repoItems = repoItems.toMutableList().apply { add(index, item) }
     }
 
-    /**
-     * Called from the presenter when a repo already exists.
-     */
+    fun confirmDelete() {
+        val item =
+            deletedItem ?: run {
+                snack = null
+                return
+            }
+        deletedItem = null
+        deletedIndex = -1
+        snack = null
+        presenter.deleteRepo(item.repo)
+    }
+
     fun onRepoExistsError() {
         activity?.toast(R.string.error_repo_exists)
     }
 
-    /**
-     * Called from the presenter when a invalid repo is made
-     */
     fun onRepoInvalidNameError() {
         activity?.toast(R.string.invalid_repo_name)
     }
 
-    /**
-     * Called from the presenter when a repo couldn't be reached or parsed.
-     */
     fun onRepoUnreachableError() {
         activity?.toast(R.string.error_repo_unreachable)
     }

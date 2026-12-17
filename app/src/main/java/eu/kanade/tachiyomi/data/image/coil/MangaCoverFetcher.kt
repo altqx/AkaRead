@@ -2,16 +2,19 @@ package eu.kanade.tachiyomi.data.image.coil
 
 import android.graphics.BitmapFactory
 import android.webkit.MimeTypeMap
-import coil.ImageLoader
-import coil.decode.DataSource
-import coil.decode.ImageSource
-import coil.disk.DiskCache
-import coil.fetch.FetchResult
-import coil.fetch.Fetcher
-import coil.fetch.SourceResult
-import coil.network.HttpException
-import coil.request.Options
-import coil.request.Parameters
+import coil3.Extras
+import coil3.ImageLoader
+import coil3.decode.DataSource
+import coil3.decode.ImageSource
+import coil3.disk.DiskCache
+import coil3.fetch.FetchResult
+import coil3.fetch.Fetcher
+import coil3.fetch.SourceFetchResult
+import coil3.getOrDefault
+import coil3.network.NetworkHeaders
+import coil3.network.httpHeaders
+import coil3.request.ImageRequest
+import coil3.request.Options
 import eu.kanade.tachiyomi.data.cache.CoverCache
 import eu.kanade.tachiyomi.data.database.models.Manga
 import eu.kanade.tachiyomi.network.await
@@ -21,6 +24,7 @@ import eu.kanade.tachiyomi.util.manga.MangaCoverMetadata
 import eu.kanade.tachiyomi.util.system.ImageUtil
 import okhttp3.CacheControl
 import okhttp3.Call
+import okhttp3.Headers
 import okhttp3.Request
 import okhttp3.Response
 import okhttp3.internal.closeQuietly
@@ -34,6 +38,7 @@ import timber.log.Timber
 import uy.kohesive.injekt.api.get
 import uy.kohesive.injekt.injectLazy
 import java.io.File
+import java.io.IOException
 import java.net.HttpURLConnection
 import java.util.Date
 
@@ -69,7 +74,7 @@ class MangaCoverFetcher(
         val diskRead = options.diskCachePolicy.readEnabled
         val networkRead = options.networkCachePolicy.readEnabled
         val shouldFetchRemotely = networkRead && !diskRead
-        val useCustomCover = options.parameters.value(useCustomCover) ?: true
+        val useCustomCover = options.extras.getOrDefault(useCustomCoverKey)
         // Use custom cover if exists
         if (!shouldFetchRemotely) {
             val customCoverFile by lazy { coverCache.getCustomCoverFile(manga) }
@@ -95,7 +100,7 @@ class MangaCoverFetcher(
         }
         var snapshot = readFromDiskCache()
         if (snapshot != null && !isDecodableImage(snapshot.data)) {
-            snapshot.closeQuietly()
+            runCatching { snapshot.close() }
             snapshot = null
             diskCacheKey?.let { diskCacheLazy.value.remove(it) }
             cachedCopyWasCorrupt = true
@@ -113,7 +118,7 @@ class MangaCoverFetcher(
 
                 // Read from snapshot
                 setRatioAndColorsInScope(manga)
-                return SourceResult(
+                return SourceFetchResult(
                     source = snapshot.toImageSource(),
                     mimeType = "image/*",
                     dataSource = DataSource.DISK,
@@ -138,7 +143,7 @@ class MangaCoverFetcher(
                 // Read from disk cache
                 snapshot = writeToDiskCache(snapshot, response)
                 if (snapshot != null) {
-                    return SourceResult(
+                    return SourceFetchResult(
                         source = snapshot.toImageSource(),
                         mimeType = "image/*",
                         dataSource = DataSource.NETWORK,
@@ -146,8 +151,8 @@ class MangaCoverFetcher(
                 }
 
                 // Read from response if cache is unused or unusable
-                return SourceResult(
-                    source = ImageSource(source = responseBody.source(), context = options.context),
+                return SourceFetchResult(
+                    source = ImageSource(source = responseBody.source(), fileSystem = options.fileSystem),
                     mimeType = "image/*",
                     dataSource = if (response.cacheResponse != null) DataSource.DISK else DataSource.NETWORK,
                 )
@@ -156,7 +161,7 @@ class MangaCoverFetcher(
                 throw e
             }
         } catch (e: Exception) {
-            snapshot?.closeQuietly()
+            runCatching { snapshot?.close() }
             throw e
         }
     }
@@ -166,7 +171,7 @@ class MangaCoverFetcher(
         val response = client.newCall(newRequest()).await()
         if (!response.isSuccessful && response.code != HttpURLConnection.HTTP_NOT_MODIFIED) {
             response.body?.closeQuietly()
-            throw HttpException(response)
+            throw IOException(response.message)
         }
         return response
     }
@@ -176,9 +181,7 @@ class MangaCoverFetcher(
             Request
                 .Builder()
                 .url(url)
-                .headers(sourceLazy.value?.headers ?: options.headers)
-                // Support attaching custom data to the network request.
-                .tag(Parameters::class.java, options.parameters)
+                .headers(sourceLazy.value?.headers ?: options.httpHeaders.toOkHttpHeaders())
 
         val diskRead = options.diskCachePolicy.readEnabled
         val networkRead = options.networkCachePolicy.readEnabled
@@ -258,27 +261,27 @@ class MangaCoverFetcher(
     }
 
     private fun readFromDiskCache(): DiskCache.Snapshot? =
-        if (options.diskCachePolicy.readEnabled) diskCacheLazy.value[diskCacheKey!!] else null
+        if (options.diskCachePolicy.readEnabled) diskCacheLazy.value.openSnapshot(diskCacheKey!!) else null
 
     private fun writeToDiskCache(
         snapshot: DiskCache.Snapshot?,
         response: Response,
     ): DiskCache.Snapshot? {
         if (!options.diskCachePolicy.writeEnabled) {
-            snapshot?.closeQuietly()
+            runCatching { snapshot?.close() }
             return null
         }
         val editor =
             if (snapshot != null) {
-                snapshot.closeAndEdit()
+                snapshot.closeAndOpenEditor()
             } else {
-                diskCacheLazy.value.edit(diskCacheKey!!)
+                diskCacheLazy.value.openEditor(diskCacheKey!!)
             } ?: return null
         try {
             diskCacheLazy.value.fileSystem.write(editor.data) {
                 response.body!!.source().readAll(this)
             }
-            return editor.commitAndGet()
+            return editor.commitAndOpenSnapshot()
         } catch (e: Exception) {
             try {
                 editor.abort()
@@ -318,7 +321,19 @@ class MangaCoverFetcher(
         }
     }
 
-    private fun DiskCache.Snapshot.toImageSource(): ImageSource = ImageSource(file = data, diskCacheKey = diskCacheKey, closeable = this)
+    private fun DiskCache.Snapshot.toImageSource(): ImageSource =
+        ImageSource(file = data, fileSystem = diskCacheLazy.value.fileSystem, diskCacheKey = diskCacheKey, closeable = this)
+
+    private fun NetworkHeaders.toOkHttpHeaders(): Headers =
+        Headers
+            .Builder()
+            .apply {
+                for ((key, values) in asMap()) {
+                    for (value in values) {
+                        addUnsafeNonAscii(key, value)
+                    }
+                }
+            }.build()
 
     private fun setRatioAndColorsInScope(
         manga: Manga,
@@ -345,8 +360,8 @@ class MangaCoverFetcher(
     }
 
     private fun fileLoader(file: File): FetchResult =
-        SourceResult(
-            source = ImageSource(file = file.toOkioPath(), diskCacheKey = diskCacheKey),
+        SourceFetchResult(
+            source = ImageSource(file = file.toOkioPath(), fileSystem = options.fileSystem, diskCacheKey = diskCacheKey),
             mimeType = "image/*",
             dataSource = DataSource.DISK,
         )
@@ -382,7 +397,7 @@ class MangaCoverFetcher(
     }
 
     companion object {
-        const val useCustomCover = "use_custom_cover"
+        val useCustomCoverKey = Extras.Key(true)
 
         private val CACHE_CONTROL_FORCE_NETWORK_NO_CACHE =
             CacheControl
@@ -398,3 +413,8 @@ class MangaCoverFetcher(
                 .build()
     }
 }
+
+fun ImageRequest.Builder.useCustomCover(value: Boolean) =
+    apply {
+        extras[MangaCoverFetcher.useCustomCoverKey] = value
+    }

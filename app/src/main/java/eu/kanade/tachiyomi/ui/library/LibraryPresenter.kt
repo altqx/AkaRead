@@ -122,6 +122,10 @@ class LibraryPresenter(
     /** List of all manga to update the */
     var libraryItems: List<LibraryItem> = emptyList()
     private var sectionedLibraryItems: MutableMap<Int, List<LibraryItem>> = mutableMapOf()
+
+    /** Sectioned items by category id, for the Compose library pager. */
+    val sectionedItems: Map<Int, List<LibraryItem>>
+        get() = sectionedLibraryItems
     var currentCategory = -1
         private set
     var allLibraryItems: List<LibraryItem> = emptyList()

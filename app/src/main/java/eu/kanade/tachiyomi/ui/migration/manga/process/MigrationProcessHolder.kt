@@ -5,14 +5,14 @@ import androidx.appcompat.widget.PopupMenu
 import androidx.constraintlayout.widget.ConstraintLayout
 import androidx.core.view.isInvisible
 import androidx.core.view.isVisible
-import coil.Coil
-import coil.dispose
-import coil.request.ImageRequest
+import coil3.dispose
+import coil3.imageLoader
+import coil3.request.ImageRequest
 import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.data.database.DatabaseHelper
 import eu.kanade.tachiyomi.data.database.models.Manga
 import eu.kanade.tachiyomi.data.image.coil.CoverViewTarget
-import eu.kanade.tachiyomi.data.image.coil.MangaCoverFetcher
+import eu.kanade.tachiyomi.data.image.coil.useCustomCover
 import eu.kanade.tachiyomi.databinding.MangaGridItemBinding
 import eu.kanade.tachiyomi.databinding.MigrationProcessItemBinding
 import eu.kanade.tachiyomi.source.Source
@@ -174,9 +174,9 @@ class MigrationProcessHolder(
                 .Builder(view.context)
                 .data(manga)
                 .target(CoverViewTarget(coverThumbnail, progress))
-                .setParameter(MangaCoverFetcher.useCustomCover, false)
+                .useCustomCover(false)
                 .build()
-        Coil.imageLoader(view.context).enqueue(request)
+        view.context.imageLoader.enqueue(request)
 
         compactTitle.isVisible = true
         gradient.isVisible = true

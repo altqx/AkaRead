@@ -1,7 +1,14 @@
 package eu.kanade.tachiyomi.ui.setting
 
+import androidx.biometric.BiometricPrompt
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.platform.LocalContext
 import androidx.fragment.app.FragmentActivity
+import androidx.preference.PreferenceManager
 import androidx.preference.PreferenceScreen
+import com.fredporciuncula.flow.preferences.FlowSharedPreferences
 import com.google.firebase.Firebase
 import com.google.firebase.analytics.analytics
 import com.google.firebase.crashlytics.crashlytics
@@ -10,9 +17,71 @@ import eu.kanade.tachiyomi.data.preference.PreferenceKeys
 import eu.kanade.tachiyomi.data.preference.PreferenceValues
 import eu.kanade.tachiyomi.data.preference.asImmediateFlowIn
 import eu.kanade.tachiyomi.ui.security.SecureActivityDelegate
+import eu.kanade.tachiyomi.ui.setting.compose.ComposeSettingsController
+import eu.kanade.tachiyomi.ui.setting.compose.collectAsState
+import eu.kanade.tachiyomi.ui.setting.compose.securitysettings.SecuritySettingsScreen
+import eu.kanade.tachiyomi.util.system.AuthenticatorUtil
 import eu.kanade.tachiyomi.util.system.AuthenticatorUtil.isAuthenticationSupported
+import eu.kanade.tachiyomi.util.system.AuthenticatorUtil.startAuthentication
+import eu.kanade.tachiyomi.util.system.toast
 
-class SettingsSecurityController : SettingsController() {
+class SettingsSecurityController : ComposeSettingsController() {
+    override val settingsTitleRes: Int = R.string.security
+
+    @Composable
+    override fun ComposeContent() {
+        val context = LocalContext.current
+        val flowPrefs =
+            remember {
+                FlowSharedPreferences(PreferenceManager.getDefaultSharedPreferences(context))
+            }
+        val hideNotificationContentPref =
+            remember { flowPrefs.getBoolean(PreferenceKeys.hideNotificationContent, false) }
+        val crashReportPref = remember { flowPrefs.getBoolean("acra.enable", true) }
+        val analyticsPref = remember { flowPrefs.getBoolean("enable_analytics", true) }
+
+        val useBiometrics by preferences.useBiometrics().collectAsState()
+        val lockAfter by preferences.lockAfter().collectAsState()
+        val hideNotificationContent by hideNotificationContentPref.collectAsState()
+        val secureScreenMode by preferences.secureScreen().collectAsState()
+        val crashReportEnabled by crashReportPref.collectAsState()
+        val analyticsEnabled by analyticsPref.collectAsState()
+        val authenticationSupported = remember(context) { context.isAuthenticationSupported() }
+
+        SecuritySettingsScreen(
+            isAuthenticationSupported = authenticationSupported,
+            useBiometrics = useBiometrics,
+            onUseBiometricsChange = ::onUseBiometricsChange,
+            lockAfter = lockAfter,
+            onLockAfterChange = { preferences.lockAfter().set(it) },
+            hideNotificationContent = hideNotificationContent,
+            onHideNotificationContentChange = { hideNotificationContentPref.set(it) },
+            secureScreenMode = secureScreenMode,
+            onSecureScreenModeChange = { mode ->
+                preferences.secureScreen().set(mode)
+                SecureActivityDelegate.setSecure(activity)
+            },
+            crashReportEnabled = crashReportEnabled,
+            onCrashReportChange = { enabled ->
+                crashReportPref.set(enabled)
+                try {
+                    Firebase.crashlytics.setCrashlyticsCollectionEnabled(enabled)
+                } catch (_: Exception) {
+                }
+            },
+            analyticsEnabled = analyticsEnabled,
+            onAnalyticsChange = { enabled ->
+                analyticsPref.set(enabled)
+                try {
+                    Firebase.analytics.setAnalyticsCollectionEnabled(enabled)
+                } catch (_: Exception) {
+                }
+            },
+            contentPadding = contentPaddingValues(),
+        )
+    }
+
+    // Settings search indexes via setupPreferenceScreen; the Compose UI path never calls it.
     override fun setupPreferenceScreen(screen: PreferenceScreen) =
         screen.apply {
             titleRes = R.string.security
@@ -111,4 +180,33 @@ class SettingsSecurityController : SettingsController() {
                 infoPreference(R.string.firebase_summary)
             }
         }
+
+    private fun onUseBiometricsChange(newValue: Boolean) {
+        val fragmentActivity = activity as? FragmentActivity
+        val context = activity ?: applicationContext
+        if (fragmentActivity != null && context != null && context.isAuthenticationSupported()) {
+            fragmentActivity.startAuthentication(
+                fragmentActivity.getString(R.string.lock_with_biometrics),
+                null,
+                false,
+                callback =
+                    object : AuthenticatorUtil.AuthenticationCallback() {
+                        override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
+                            super.onAuthenticationSucceeded(result)
+                            preferences.useBiometrics().set(newValue)
+                        }
+
+                        override fun onAuthenticationError(
+                            errorCode: Int,
+                            errString: CharSequence,
+                        ) {
+                            super.onAuthenticationError(errorCode, errString)
+                            fragmentActivity.toast(errString.toString())
+                        }
+                    },
+            )
+        } else {
+            preferences.useBiometrics().set(newValue)
+        }
+    }
 }

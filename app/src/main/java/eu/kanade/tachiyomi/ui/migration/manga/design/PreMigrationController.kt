@@ -6,109 +6,153 @@ import android.view.Menu
 import android.view.MenuInflater
 import android.view.MenuItem
 import android.view.View
-import android.view.ViewGroup
 import android.widget.FrameLayout
-import androidx.core.view.WindowInsetsCompat.Type.systemBars
-import androidx.core.view.marginBottom
-import androidx.core.view.updateLayoutParams
-import androidx.core.view.updatePaddingRelative
-import androidx.recyclerview.widget.LinearLayoutManager
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalDensity
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.doOnLayout
 import com.bluelinelabs.conductor.Router
 import com.google.android.material.bottomsheet.BottomSheetBehavior
 import com.google.android.material.bottomsheet.BottomSheetDialog
-import eu.davidea.flexibleadapter.FlexibleAdapter
 import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.data.preference.PreferencesHelper
-import eu.kanade.tachiyomi.databinding.PreMigrationControllerBinding
+import eu.kanade.tachiyomi.extension.ExtensionManager
 import eu.kanade.tachiyomi.source.SourceManager
 import eu.kanade.tachiyomi.source.online.HttpSource
 import eu.kanade.tachiyomi.ui.base.SmallToolbarInterface
 import eu.kanade.tachiyomi.ui.base.controller.BaseController
+import eu.kanade.tachiyomi.ui.migration.compose.ComposeViewBinding
+import eu.kanade.tachiyomi.ui.migration.compose.createComposeViewBinding
+import eu.kanade.tachiyomi.ui.migration.compose.setOwnersFrom
+import eu.kanade.tachiyomi.ui.migration.manga.design.compose.PreMigrationScreen
+import eu.kanade.tachiyomi.ui.migration.manga.design.compose.PreMigrationSourceUi
+import eu.kanade.tachiyomi.ui.migration.manga.design.compose.PreMigrationUiState
 import eu.kanade.tachiyomi.ui.migration.manga.process.MigrationListController
 import eu.kanade.tachiyomi.ui.migration.manga.process.MigrationProcedureConfig
-import eu.kanade.tachiyomi.util.view.doOnApplyWindowInsetsCompat
+import eu.kanade.tachiyomi.util.compose.AppComposeTheme
+import eu.kanade.tachiyomi.util.view.activityBinding
 import eu.kanade.tachiyomi.util.view.expand
-import eu.kanade.tachiyomi.util.view.liftAppbarWith
+import eu.kanade.tachiyomi.util.view.fullAppBarHeight
+import eu.kanade.tachiyomi.util.view.requestApplyInsetsWhenAttached
 import eu.kanade.tachiyomi.util.view.withFadeTransaction
+import uy.kohesive.injekt.api.get
 import uy.kohesive.injekt.injectLazy
 
 class PreMigrationController(
     bundle: Bundle? = null,
-) : BaseController<PreMigrationControllerBinding>(bundle),
-    FlexibleAdapter.OnItemClickListener,
+) : BaseController<ComposeViewBinding>(bundle),
     SmallToolbarInterface,
     StartMigrationListener {
     private val sourceManager: SourceManager by injectLazy()
     private val prefs: PreferencesHelper by injectLazy()
+    private val extensionManager: ExtensionManager by injectLazy()
 
-    private var adapter: MigrationSourceAdapter? = null
+    private var items: MutableList<MigrationSourceItem>? = null
+    private var pendingRestore: List<MigrationSourceItem.ParcelableSI>? = null
 
     private val config: LongArray = args.getLongArray(MANGA_IDS_EXTRA) ?: LongArray(0)
 
-    private var showingOptions = false
-
     private var dialog: BottomSheetDialog? = null
+
+    private var uiState by mutableStateOf(PreMigrationUiState())
+    private var topPaddingPx by mutableIntStateOf(0)
+    private var bottomPaddingPx by mutableIntStateOf(0)
 
     override fun getTitle() = view?.context?.getString(R.string.select_sources)
 
-    override fun createBinding(inflater: LayoutInflater) = PreMigrationControllerBinding.inflate(inflater)
+    override fun createBinding(inflater: LayoutInflater) = createComposeViewBinding(inflater.context)
 
     override fun onViewCreated(view: View) {
         super.onViewCreated(view)
-        liftAppbarWith(binding.recycler)
-
-        val ourAdapter =
-            adapter ?: MigrationSourceAdapter(
-                getEnabledSources().map { MigrationSourceItem(it, isEnabled(it.id.toString())) },
-                this,
-            )
-        adapter = ourAdapter
-        binding.recycler.layoutManager = LinearLayoutManager(view.context)
-        binding.recycler.setHasFixedSize(true)
-        binding.recycler.adapter = ourAdapter
-        ourAdapter.itemTouchHelperCallback = null // Reset adapter touch adapter to fix drag after rotation
-        ourAdapter.isHandleDragEnabled = true
+        binding.setOwnersFrom(activity ?: binding.composeView.context)
+        setupWindowInsets()
         dialog = null
-        val fabBaseMarginBottom = binding.fab.marginBottom
-        binding.recycler.doOnApplyWindowInsetsCompat { v, insets, _ ->
-
-            binding.fab.updateLayoutParams<ViewGroup.MarginLayoutParams> {
-                bottomMargin = fabBaseMarginBottom + insets.getInsets(systemBars()).bottom
-            }
-            v.post {
-                // offset the binding.recycler by the binding.fab's inset + some inset on top
-                v.updatePaddingRelative(
-                    bottom =
-                        insets.getInsets(systemBars()).bottom + binding.fab.marginBottom +
-                            (binding.fab.height),
+        ensureItems()
+        rebuildUiState()
+        binding.composeView.setContent {
+            val density = LocalDensity.current
+            AppComposeTheme {
+                PreMigrationScreen(
+                    state = uiState,
+                    topPadding = with(density) { topPaddingPx.toDp() },
+                    bottomPadding = with(density) { bottomPaddingPx.toDp() },
+                    onToggle = { index -> toggleItem(index) },
+                    onMoveUp = { index -> moveItem(index, -1) },
+                    onMoveDown = { index -> moveItem(index, 1) },
+                    onMigrateClick = { showOptionsDialog() },
                 )
             }
         }
+    }
 
-        binding.fab.setOnClickListener {
-            if (dialog?.isShowing != true) {
-                dialog = MigrationBottomSheetDialog(activity!!, this)
-                dialog?.show()
-                val bottomSheet =
-                    dialog?.findViewById<FrameLayout>(
-                        com.google.android.material.R.id.design_bottom_sheet,
-                    )
-                if (bottomSheet != null) {
-                    val behavior: BottomSheetBehavior<*> = BottomSheetBehavior.from(bottomSheet)
-                    behavior.expand()
-                    behavior.skipCollapsed = true
-                }
+    private fun setupWindowInsets() {
+        val composeView = binding.composeView
+        ViewCompat.setOnApplyWindowInsetsListener(composeView) { _, insets ->
+            val systemInsets = insets.getInsets(WindowInsetsCompat.Type.systemBars())
+            topPaddingPx = systemInsets.top + (fullAppBarHeight ?: 0)
+            bottomPaddingPx = systemInsets.bottom
+            insets
+        }
+        composeView.requestApplyInsetsWhenAttached()
+        activityBinding?.appBar?.doOnLayout {
+            composeView.requestApplyInsets()
+        }
+    }
+
+    private fun ensureItems() {
+        if (items != null) return
+        val restored =
+            pendingRestore?.mapNotNull { MigrationSourceItem.fromParcelable(sourceManager, it) }
+        items =
+            if (!restored.isNullOrEmpty()) {
+                restored.toMutableList()
+            } else {
+                getEnabledSources().map { MigrationSourceItem(it, isEnabled(it.id.toString())) }.toMutableList()
+            }
+        pendingRestore = null
+    }
+
+    private fun rebuildUiState() {
+        val languages = prefs.enabledLanguages().get()
+        uiState =
+            PreMigrationUiState(
+                sources =
+                    items.orEmpty().map { item ->
+                        PreMigrationSourceUi(
+                            source = item.source,
+                            enabled = item.sourceEnabled,
+                            displayName = item.source.nameBasedOnEnabledLanguages(languages, extensionManager),
+                        )
+                    },
+            )
+    }
+
+    private fun showOptionsDialog() {
+        val activity = activity ?: return
+        if (dialog?.isShowing != true) {
+            dialog = MigrationBottomSheetDialog(activity, this)
+            dialog?.show()
+            val bottomSheet =
+                dialog?.findViewById<FrameLayout>(
+                    com.google.android.material.R.id.design_bottom_sheet,
+                )
+            if (bottomSheet != null) {
+                val behavior: BottomSheetBehavior<*> = BottomSheetBehavior.from(bottomSheet)
+                behavior.expand()
+                behavior.skipCollapsed = true
             }
         }
     }
 
     override fun startMigration(extraParam: String?) {
         val listOfSources =
-            adapter
-                ?.items
-                ?.filter {
-                    it.sourceEnabled
-                }?.joinToString("/") { it.source.id.toString() } ?: ""
+            items
+                ?.filter { it.sourceEnabled }
+                ?.joinToString("/") { it.source.id.toString() } ?: ""
         prefs.migrationSources().set(listOfSources)
 
         router.replaceTopController(
@@ -125,31 +169,45 @@ class PreMigrationController(
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
-        adapter?.onSaveInstanceState(outState)
+        outState.putParcelableArrayList(
+            SELECTED_SOURCES_KEY,
+            ArrayList(items.orEmpty().map { it.asParcelable() }),
+        )
     }
 
-    // TODO Still incorrect, why is this called before onViewCreated?
     override fun onRestoreInstanceState(savedInstanceState: Bundle) {
         super.onRestoreInstanceState(savedInstanceState)
-        adapter?.onRestoreInstanceState(savedInstanceState)
-    }
-
-    override fun onItemClick(
-        view: View,
-        position: Int,
-    ): Boolean {
-        adapter?.getItem(position)?.let {
-            it.sourceEnabled = !it.sourceEnabled
+        @Suppress("DEPRECATION")
+        pendingRestore =
+            savedInstanceState.getParcelableArrayList(SELECTED_SOURCES_KEY)
+        if (items != null) {
+            val restored =
+                pendingRestore?.mapNotNull { MigrationSourceItem.fromParcelable(sourceManager, it) }
+            if (!restored.isNullOrEmpty()) items = restored.toMutableList()
+            pendingRestore = null
+            rebuildUiState()
         }
-        adapter?.notifyItemChanged(position)
-        return false
     }
 
-    /**
-     * Returns a list of enabled sources ordered by language and name.
-     *
-     * @return list containing enabled sources.
-     */
+    private fun toggleItem(position: Int) {
+        val list = items ?: return
+        if (position !in list.indices) return
+        list[position].sourceEnabled = !list[position].sourceEnabled
+        rebuildUiState()
+    }
+
+    private fun moveItem(
+        position: Int,
+        delta: Int,
+    ) {
+        val list = items ?: return
+        val target = position + delta
+        if (position !in list.indices || target !in list.indices) return
+        val item = list.removeAt(position)
+        list.add(target, item)
+        rebuildUiState()
+    }
+
     private fun getEnabledSources(): List<HttpSource> {
         val languages = prefs.enabledLanguages().get()
         val sourcesSaved = prefs.migrationSources().get().split("/")
@@ -191,10 +249,10 @@ class PreMigrationController(
     override fun onOptionsItemSelected(item: MenuItem): Boolean {
         when (item.itemId) {
             R.id.action_select_all, R.id.action_select_none -> {
-                adapter?.currentItems?.forEach {
+                items?.forEach {
                     it.sourceEnabled = item.itemId == R.id.action_select_all
                 }
-                adapter?.notifyDataSetChanged()
+                rebuildUiState()
             }
             R.id.action_match_enabled, R.id.action_match_pinned -> {
                 val enabledSources =
@@ -203,8 +261,8 @@ class PreMigrationController(
                     } else {
                         prefs.pinnedCatalogues().get().mapNotNull { it.toLongOrNull() }
                     }
-                val items = adapter?.currentItems?.toList() ?: return true
-                items.forEach {
+                val current = items?.toList() ?: return true
+                current.forEach {
                     it.sourceEnabled =
                         if (item.itemId == R.id.action_match_enabled) {
                             it.source.id !in enabledSources
@@ -212,8 +270,9 @@ class PreMigrationController(
                             it.source.id in enabledSources
                         }
                 }
-                val sortedItems = items.sortedBy { it.source.name }.sortedBy { !it.sourceEnabled }
-                adapter?.updateDataSet(sortedItems)
+                val sortedItems = current.sortedBy { it.source.name }.sortedBy { !it.sourceEnabled }
+                items = sortedItems.toMutableList()
+                rebuildUiState()
             }
             else -> return super.onOptionsItemSelected(item)
         }
@@ -222,6 +281,7 @@ class PreMigrationController(
 
     companion object {
         private const val MANGA_IDS_EXTRA = "manga_ids"
+        private const val SELECTED_SOURCES_KEY = "selected_sources"
 
         fun navigateToMigration(
             skipPre: Boolean,

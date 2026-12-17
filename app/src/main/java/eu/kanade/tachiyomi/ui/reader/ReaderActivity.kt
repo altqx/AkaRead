@@ -41,6 +41,8 @@ import android.widget.TextView
 import androidx.activity.BackEventCompat
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.viewModels
+import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.coordinatorlayout.widget.CoordinatorLayout
 import androidx.core.content.ContextCompat
 import androidx.core.content.withStyledAttributes
@@ -89,6 +91,10 @@ import eu.kanade.tachiyomi.data.preference.asImmediateFlowIn
 import eu.kanade.tachiyomi.data.preference.toggle
 import eu.kanade.tachiyomi.data.track.TrackService
 import eu.kanade.tachiyomi.databinding.ReaderActivityBinding
+import eu.kanade.tachiyomi.presentation.reader.ReaderBottomButtonId
+import eu.kanade.tachiyomi.presentation.reader.ReaderBottomButtonUi
+import eu.kanade.tachiyomi.presentation.reader.ReaderSettingsState
+import eu.kanade.tachiyomi.presentation.reader.ReaderSettingsTab
 import eu.kanade.tachiyomi.source.model.Page
 import eu.kanade.tachiyomi.ui.base.MaterialMenuSheet
 import eu.kanade.tachiyomi.ui.base.activity.BaseActivity
@@ -97,6 +103,9 @@ import eu.kanade.tachiyomi.ui.main.SearchActivity
 import eu.kanade.tachiyomi.ui.reader.ReaderViewModel.SetAsCoverResult.AddToLibraryFirst
 import eu.kanade.tachiyomi.ui.reader.ReaderViewModel.SetAsCoverResult.Error
 import eu.kanade.tachiyomi.ui.reader.ReaderViewModel.SetAsCoverResult.Success
+import eu.kanade.tachiyomi.ui.reader.compose.ReaderChromeHandlers
+import eu.kanade.tachiyomi.ui.reader.compose.ReaderComposeChromeRoot
+import eu.kanade.tachiyomi.ui.reader.compose.ReaderComposeChromeState
 import eu.kanade.tachiyomi.ui.reader.model.ReaderChapter
 import eu.kanade.tachiyomi.ui.reader.model.ReaderPage
 import eu.kanade.tachiyomi.ui.reader.model.ViewerChapters
@@ -105,7 +114,6 @@ import eu.kanade.tachiyomi.ui.reader.settings.OrientationType
 import eu.kanade.tachiyomi.ui.reader.settings.PageLayout
 import eu.kanade.tachiyomi.ui.reader.settings.ReaderBottomButton
 import eu.kanade.tachiyomi.ui.reader.settings.ReadingModeType
-import eu.kanade.tachiyomi.ui.reader.settings.TabbedReaderSettingsSheet
 import eu.kanade.tachiyomi.ui.reader.viewer.BaseViewer
 import eu.kanade.tachiyomi.ui.reader.viewer.pager.L2RPagerViewer
 import eu.kanade.tachiyomi.ui.reader.viewer.pager.PagerViewer
@@ -115,6 +123,7 @@ import eu.kanade.tachiyomi.ui.reader.viewer.webtoon.WebtoonViewer
 import eu.kanade.tachiyomi.ui.security.SecureActivityDelegate
 import eu.kanade.tachiyomi.ui.webview.WebViewActivity
 import eu.kanade.tachiyomi.util.chapter.ChapterUtil.Companion.preferredChapterName
+import eu.kanade.tachiyomi.util.compose.AppComposeTheme
 import eu.kanade.tachiyomi.util.storage.getUriCompat
 import eu.kanade.tachiyomi.util.system.ThemeUtil
 import eu.kanade.tachiyomi.util.system.contextCompatColor
@@ -145,11 +154,10 @@ import eu.kanade.tachiyomi.util.view.isCollapsed
 import eu.kanade.tachiyomi.util.view.isExpanded
 import eu.kanade.tachiyomi.util.view.popupMenu
 import eu.kanade.tachiyomi.util.view.snack
-import eu.kanade.tachiyomi.widget.doOnEnd
-import eu.kanade.tachiyomi.widget.doOnStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.filterNotNull
@@ -255,6 +263,10 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
             field = value
             (viewer as? PagerViewer)?.config?.hingeGapSize = value
         }
+
+    private val composeChromeState = ReaderComposeChromeState()
+    private var composeChromeView: ComposeView? = null
+    private var needsReaderRecreateOnSettingsDismiss = false
 
     companion object {
         const val SHIFT_DOUBLE_PAGES = "shiftingDoublePages"
@@ -590,6 +602,7 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
             layerDrawable.findDrawableByLayerId(R.id.layer_full_width).alpha = if (!isDoublePage) 255 else 0
             layerDrawable.findDrawableByLayerId(R.id.layer_one_item).alpha = if (isDoublePage) 255 else 0
         }
+        syncComposeBottomButtons()
         return super.onPrepareOptionsMenu(menu)
     }
 
@@ -829,6 +842,7 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
             ?.isVisible =
             ((viewer as? PagerViewer)?.config?.doublePages ?: false) &&
             !canShowSplitAtBottom()
+        syncComposeBottomButtons()
     }
 
     private fun updateSums() {
@@ -845,6 +859,74 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
                 ).count { it.isVisible }
             // Plus one for the always visible settings button
             buttonGroup.weightSum = 1f + visibleButtons
+        }
+    }
+
+    private fun syncComposeBottomButtons() {
+        val enabledButtons = preferences.readerBottomButtons().get()
+        val pagerViewer = viewer as? PagerViewer
+        composeChromeState.bottomButtons =
+            ReaderBottomButtonUi
+                .fromPrefValues(enabledButtons)
+                .filter { button ->
+                    when (button.id) {
+                        ReaderBottomButtonId.PageLayout -> pagerViewer != null
+                        ReaderBottomButtonId.ShiftDoublePage ->
+                            (pagerViewer?.config?.doublePages ?: false) && canShowSplitAtBottom()
+                        ReaderBottomButtonId.CropBordersPaged -> pagerViewer != null
+                        ReaderBottomButtonId.CropBordersWebtoon -> pagerViewer == null
+                        else -> true
+                    }
+                }.map { button ->
+                    when (button.id) {
+                        ReaderBottomButtonId.PageLayout -> button.copy(iconRes = composePageLayoutIconRes())
+                        ReaderBottomButtonId.ReadingMode ->
+                            button.copy(
+                                iconRes =
+                                    ReadingModeType
+                                        .fromPreference(
+                                            viewModel.state.value.manga
+                                                ?.readingModeType ?: 0,
+                                        ).iconRes,
+                            )
+                        ReaderBottomButtonId.Rotation ->
+                            button.copy(
+                                iconRes =
+                                    OrientationType
+                                        .fromPreference(
+                                            viewModel.manga?.orientationType
+                                                ?: preferences.defaultOrientationType().get(),
+                                        ).iconRes,
+                            )
+                        ReaderBottomButtonId.ShiftDoublePage -> button.copy(iconRes = composeShiftDoublePageIconRes())
+                        else -> button
+                    }
+                } + ReaderBottomButtonId.DisplayOptions.toUi()
+        composeChromeState.showShiftInTopBar =
+            (pagerViewer?.config?.doublePages ?: false) &&
+            !canShowSplitAtBottom()
+        composeChromeState.shiftTopIconRes = composeShiftDoublePageIconRes()
+    }
+
+    private fun composePageLayoutIconRes(): Int {
+        val pageLayout = preferences.pageLayout().get()
+        val pagerViewer = viewer as? PagerViewer ?: return R.drawable.ic_single_page_24dp
+        val isDoublePage =
+            pageLayout == PageLayout.DOUBLE_PAGES.value ||
+                (pageLayout == PageLayout.AUTOMATIC.value && pagerViewer.config.doublePages)
+        return when {
+            isDoublePage -> R.drawable.ic_book_open_variant_24dp
+            pagerViewer.config.splitPages -> R.drawable.ic_book_open_split_24dp
+            else -> R.drawable.ic_single_page_24dp
+        }
+    }
+
+    private fun composeShiftDoublePageIconRes(): Int {
+        val config = (viewer as? PagerViewer)?.config ?: return R.drawable.ic_page_next_outline_24dp
+        return if ((!config.shiftDoublePage).xor(viewer is R2LPagerViewer)) {
+            R.drawable.ic_page_previous_outline_24dp
+        } else {
+            R.drawable.ic_page_next_outline_24dp
         }
     }
 
@@ -1089,16 +1171,7 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
 
         with(binding.chaptersSheet) {
             with(doublePage) {
-                setOnClickListener {
-                    if (preferences.pageLayout().get() == PageLayout.AUTOMATIC.value) {
-                        (viewer as? PagerViewer)?.config?.let { config ->
-                            config.doublePages = !config.doublePages
-                            reloadChapters(config.doublePages, true)
-                        }
-                    } else {
-                        showPageLayoutMenu()
-                    }
-                }
+                setOnClickListener { onPageLayoutButtonClick() }
                 setOnLongClickListener {
                     showPageLayoutMenu()
                     true
@@ -1119,20 +1192,7 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
             with(rotationSheetButton) {
                 tooltipText = getString(R.string.rotation)
 
-                setOnClickListener {
-                    popupMenu(
-                        items = OrientationType.entries.map { it.flagValue to it.stringRes },
-                        selectedItemId =
-                            viewModel.manga?.orientationType
-                                ?: preferences.defaultOrientationType().get(),
-                    ) {
-                        val newOrientation = OrientationType.fromPreference(itemId)
-
-                        viewModel.setMangaOrientationType(newOrientation.flagValue)
-
-                        updateOrientationShortcut(newOrientation.flagValue)
-                    }
-                }
+                setOnClickListener { showRotationPopup() }
             }
 
             webviewButton.setOnClickListener {
@@ -1140,22 +1200,15 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
             }
 
             displayOptions.setOnClickListener {
-                TabbedReaderSettingsSheet(this@ReaderActivity).show()
+                openComposeSettings(ReaderSettingsTab.General)
             }
 
             displayOptions.setOnLongClickListener {
-                TabbedReaderSettingsSheet(this@ReaderActivity, true).show()
+                openComposeSettings(ReaderSettingsTab.Filter)
                 true
             }
 
-            readingMode.setOnClickListener { readingMode ->
-                readingMode.popupMenu(
-                    items = ReadingModeType.entries.map { it.flagValue to it.stringRes },
-                    selectedItemId = viewModel.manga?.readingModeType,
-                ) {
-                    viewModel.setMangaReadingMode(itemId)
-                }
-            }
+            readingMode.setOnClickListener { showReadingModePopup() }
         }
 
         listOf(preferences.cropBorders(), preferences.cropBordersWebtoon())
@@ -1398,6 +1451,502 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
             binding.viewerContainer.requestLayout()
             reapplyVerticalSeekbarLayoutIfSizeChanged()
         }
+        setupComposeChrome()
+    }
+
+    private fun setupComposeChrome() {
+        binding.appBar.isVisible = false
+        binding.navLayout.isVisible = false
+        binding.chaptersSheet.buttonGroup.isInvisible = true
+
+        val composeView =
+            ComposeView(this).apply {
+                layoutParams =
+                    CoordinatorLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                    )
+                setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnDetachedFromWindow)
+            }
+        composeChromeView = composeView
+        val brightnessIndex = binding.root.indexOfChild(binding.brightnessOverlay)
+        if (brightnessIndex >= 0) {
+            binding.root.addView(composeView, brightnessIndex)
+        } else {
+            binding.root.addView(composeView)
+        }
+        composeView.setContent {
+            AppComposeTheme {
+                ReaderComposeChromeRoot(composeChromeState, buildReaderChromeHandlers())
+            }
+        }
+
+        binding.chaptersSheet.root.sheetBehavior?.addBottomSheetCallback(
+            object : BottomSheetBehavior.BottomSheetCallback() {
+                override fun onSlide(
+                    bottomSheet: View,
+                    slideOffset: Float,
+                ) {
+                }
+
+                override fun onStateChanged(
+                    bottomSheet: View,
+                    newState: Int,
+                ) {
+                    when (newState) {
+                        BottomSheetBehavior.STATE_EXPANDED -> {
+                            composeChromeState.bottomBarVisible = false
+                            binding.chaptersSheet.buttonGroup.isVisible = true
+                        }
+                        BottomSheetBehavior.STATE_COLLAPSED -> {
+                            binding.chaptersSheet.buttonGroup.isInvisible = true
+                            composeChromeState.bottomBarVisible = menuVisible
+                        }
+                        BottomSheetBehavior.STATE_HIDDEN -> {
+                            composeChromeState.bottomBarVisible = false
+                        }
+                    }
+                }
+            },
+        )
+
+        listOf<Flow<*>>(
+            preferences.colorFilter().asFlow(),
+            preferences.colorFilterMode().asFlow(),
+            preferences.colorFilterValue().asFlow(),
+            preferences.customBrightness().asFlow(),
+            preferences.customBrightnessValue().asFlow(),
+            preferences.grayscale().asFlow(),
+            preferences.invertedColors().asFlow(),
+            preferences.showPageNumber().asFlow(),
+            preferences.fullscreen().asFlow(),
+            preferences.keepScreenOn().asFlow(),
+            preferences.readerShowFullMenuOnTap().asFlow(),
+            preferences.alwaysShowChapterTransition().asFlow(),
+            preferences.flashOnPageChange().asFlow(),
+            preferences.flashDurationMillis().asFlow(),
+            preferences.flashPageInterval().asFlow(),
+            preferences.flashColor().asFlow(),
+            preferences.cropBorders().asFlow(),
+            preferences.cropBordersWebtoon().asFlow(),
+            preferences.pageTransitions().asFlow(),
+            preferences.invertDoublePages().asFlow(),
+            preferences.webtoonInvertDoublePages().asFlow(),
+            preferences.navigationModePager().asFlow(),
+            preferences.navigationModeWebtoon().asFlow(),
+            preferences.pagerNavInverted().asFlow(),
+            preferences.webtoonNavInverted().asFlow(),
+            preferences.readerTheme().asFlow(),
+            preferences.imageScaleType().asFlow(),
+            preferences.zoomStart().asFlow(),
+            preferences.landscapeZoom().asFlow(),
+            preferences.navigateToPan().asFlow(),
+            preferences.pageLayout().asFlow(),
+            preferences.pagerCutoutBehavior().asFlow(),
+            preferences.landscapeCutoutBehavior().asFlow(),
+            preferences.webtoonSidePadding().asFlow(),
+            preferences.webtoonEnableZoomOut().asFlow(),
+            preferences.webtoonPageLayout().asFlow(),
+        ).forEach { flow ->
+            flow.onEach { syncComposeSettingsState() }.launchIn(scope)
+        }
+        syncComposeBottomButtons()
+        syncComposeSettingsState()
+    }
+
+    private fun buildReaderChromeHandlers(): ReaderChromeHandlers =
+        ReaderChromeHandlers(
+            onBack = { popToMain() },
+            onTitleClick = {
+                viewModel.manga?.id?.let { id ->
+                    val intent = SearchActivity.openMangaIntent(this, id)
+                    startActivity(intent)
+                }
+            },
+            onBottomButton = { onComposeBottomButton(it) },
+            onShiftDoublePageTop = {
+                shiftDoublePages()
+                manuallyShiftedPages = true
+            },
+            onSeekProgressChange = { onComposeSeekProgressChange(it) },
+            onSeekProgressFinished = { onComposeSeekFinished() },
+            onPreviousChapter = { loadAdjacentChapterCompose(false) },
+            onNextChapter = { loadAdjacentChapterCompose(true) },
+            onSettingsDismiss = {
+                composeChromeState.settingsVisible = false
+                composeChromeState.filterPreviewOn = false
+                applyCustomBrightnessFromPrefs()
+                if (needsReaderRecreateOnSettingsDismiss) {
+                    needsReaderRecreateOnSettingsDismiss = false
+                    recreate()
+                }
+            },
+            onSettingsTabSelected = { tab ->
+                composeChromeState.selectedSettingsTab = tab
+                if (tab == ReaderSettingsTab.Filter) {
+                    composeChromeState.filterPreviewOn = true
+                }
+                applyCustomBrightnessFromPrefs()
+            },
+            onPreviewToggle = {
+                composeChromeState.filterPreviewOn = !composeChromeState.filterPreviewOn
+                applyCustomBrightnessFromPrefs()
+            },
+            onCustomBrightnessEnabledChange = {
+                preferences.customBrightness().set(it)
+                syncComposeSettingsState()
+            },
+            onBrightnessChange = {
+                preferences.customBrightnessValue().set(it.roundToInt())
+                syncComposeSettingsState()
+            },
+            onColorFilterEnabledChange = {
+                preferences.colorFilter().set(it)
+                syncComposeSettingsState()
+            },
+            onColorFilterModeChange = {
+                preferences.colorFilterMode().set(it)
+                syncComposeSettingsState()
+            },
+            onRedChange = {
+                setColorFilterChannel(0x00FF0000L, 16, (it * 255f).roundToInt())
+                syncComposeSettingsState()
+            },
+            onGreenChange = {
+                setColorFilterChannel(0x0000FF00L, 8, (it * 255f).roundToInt())
+                syncComposeSettingsState()
+            },
+            onBlueChange = {
+                setColorFilterChannel(0x000000FFL, 0, (it * 255f).roundToInt())
+                syncComposeSettingsState()
+            },
+            onAlphaChange = {
+                setColorFilterChannel(0xFF000000L, 24, (it * 255f).roundToInt())
+                syncComposeSettingsState()
+            },
+            onGrayscaleChange = {
+                preferences.grayscale().set(it)
+                syncComposeSettingsState()
+            },
+            onInvertedChange = {
+                preferences.invertedColors().set(it)
+                syncComposeSettingsState()
+            },
+            onShowPageNumberChange = {
+                preferences.showPageNumber().set(it)
+                syncComposeSettingsState()
+            },
+            onFullscreenChange = {
+                preferences.fullscreen().set(it)
+                syncComposeSettingsState()
+            },
+            onKeepScreenOnChange = {
+                preferences.keepScreenOn().set(it)
+                syncComposeSettingsState()
+            },
+            onShowFullMenuOnTapChange = {
+                preferences.readerShowFullMenuOnTap().set(it)
+                syncComposeSettingsState()
+            },
+            onAlwaysShowChapterTransitionChange = {
+                preferences.alwaysShowChapterTransition().set(it)
+                syncComposeSettingsState()
+            },
+            onFlashEnabledChange = {
+                preferences.flashOnPageChange().set(it)
+                syncComposeSettingsState()
+            },
+            onFlashDurationChange = {
+                preferences.flashDurationMillis().set(it)
+                syncComposeSettingsState()
+            },
+            onFlashIntervalChange = {
+                preferences.flashPageInterval().set(it)
+                syncComposeSettingsState()
+            },
+            onFlashColorChange = {
+                preferences.flashColor().set(it)
+                syncComposeSettingsState()
+            },
+            onCropBordersChange = {
+                preferences.cropBorders().set(it)
+                syncComposeSettingsState()
+            },
+            onCropBordersWebtoonChange = { enabled ->
+                if ((viewer as? WebtoonViewer)?.hasMargins == true) {
+                    preferences.cropBorders().set(enabled)
+                } else {
+                    preferences.cropBordersWebtoon().set(enabled)
+                }
+                syncComposeSettingsState()
+            },
+            onPageTransitionsChange = {
+                preferences.pageTransitions().set(it)
+                syncComposeSettingsState()
+            },
+            onInvertDoublePagesChange = { enabled ->
+                if (composeChromeState.settingsState.isWebtoon) {
+                    preferences.webtoonInvertDoublePages().set(enabled)
+                } else {
+                    preferences.invertDoublePages().set(enabled)
+                }
+                syncComposeSettingsState()
+            },
+            onNavigationModePagerChange = {
+                preferences.navigationModePager().set(it)
+                syncComposeSettingsState()
+            },
+            onNavigationModeWebtoonChange = {
+                preferences.navigationModeWebtoon().set(it)
+                syncComposeSettingsState()
+            },
+            onPagerNavInvertedChange = {
+                preferences.pagerNavInverted().set(it)
+                syncComposeSettingsState()
+            },
+            onWebtoonNavInvertedChange = {
+                preferences.webtoonNavInverted().set(it)
+                syncComposeSettingsState()
+            },
+            onReadingModeChange = {
+                viewModel.setMangaReadingMode(ReadingModeType.fromSpinner(it).flagValue)
+                syncComposeSettingsState()
+            },
+            onOrientationChange = {
+                val newOrientation = OrientationType.fromSpinner(it)
+                viewModel.setMangaOrientationType(newOrientation.flagValue)
+                updateOrientationShortcut(newOrientation.flagValue)
+                syncComposeBottomButtons()
+                syncComposeSettingsState()
+            },
+            onBackgroundColorChange = {
+                preferences.readerTheme().set(it)
+                syncComposeSettingsState()
+            },
+            onImageScaleTypeChange = {
+                preferences.imageScaleType().set(it)
+                syncComposeSettingsState()
+            },
+            onZoomStartChange = {
+                preferences.zoomStart().set(it)
+                syncComposeSettingsState()
+            },
+            onLandscapeZoomChange = {
+                preferences.landscapeZoom().set(it)
+                syncComposeSettingsState()
+            },
+            onNavigateToPanChange = {
+                preferences.navigateToPan().set(it)
+                syncComposeSettingsState()
+            },
+            onPageLayoutChange = {
+                preferences.pageLayout().set(it)
+                setBottomNavButtons(it)
+                syncComposeBottomButtons()
+                syncComposeSettingsState()
+            },
+            onPagerCutoutChange = {
+                preferences.pagerCutoutBehavior().set(it)
+                syncComposeSettingsState()
+            },
+            onLandscapeCutoutChange = {
+                preferences.landscapeCutoutBehavior().set(it)
+                needsReaderRecreateOnSettingsDismiss = true
+                syncComposeSettingsState()
+            },
+            onWebtoonSidePaddingChange = {
+                preferences.webtoonSidePadding().set(it)
+                syncComposeSettingsState()
+            },
+            onWebtoonEnableZoomOutChange = {
+                preferences.webtoonEnableZoomOut().set(it)
+                syncComposeSettingsState()
+            },
+            onWebtoonPageLayoutChange = {
+                preferences.webtoonPageLayout().set(it)
+                syncComposeSettingsState()
+            },
+        )
+
+    private fun openComposeSettings(tab: ReaderSettingsTab) {
+        syncComposeSettingsState()
+        composeChromeState.selectedSettingsTab = tab
+        if (tab == ReaderSettingsTab.Filter) {
+            composeChromeState.filterPreviewOn = true
+        }
+        composeChromeState.settingsVisible = true
+        applyCustomBrightnessFromPrefs()
+    }
+
+    private fun applyCustomBrightnessFromPrefs() {
+        val enabled = preferences.customBrightness().get()
+        val value = preferences.customBrightnessValue().get()
+        if (!enabled) {
+            window.attributes =
+                window.attributes.apply {
+                    screenBrightness = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+                }
+            binding.brightnessOverlay.isVisible = false
+            return
+        }
+        val readerBrightness =
+            when {
+                value > 0 -> value / 100f
+                value < 0 -> 0.01f
+                else -> WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+            }
+        window.attributes = window.attributes.apply { screenBrightness = readerBrightness }
+        if (value < 0) {
+            binding.brightnessOverlay.isVisible = true
+            val alpha = (abs(value) * 2.56).toInt()
+            binding.brightnessOverlay.setBackgroundColor(Color.argb(alpha, 0, 0, 0))
+        } else {
+            binding.brightnessOverlay.isVisible = false
+        }
+    }
+
+    private fun syncComposeSettingsState() {
+        val mangaViewer = viewModel.getMangaReadingMode()
+        val isWebtoon = ReadingModeType.isWebtoonType(mangaViewer)
+        val hasMargins =
+            (viewer as? WebtoonViewer)?.hasMargins == true ||
+                mangaViewer == ReadingModeType.CONTINUOUS_VERTICAL.flagValue
+        val color = preferences.colorFilterValue().get()
+        composeChromeState.settingsState =
+            ReaderSettingsState(
+                brightness = preferences.customBrightnessValue().get().toFloat(),
+                customBrightnessEnabled = preferences.customBrightness().get(),
+                colorFilterEnabled = preferences.colorFilter().get(),
+                colorFilterMode = preferences.colorFilterMode().get(),
+                red = (color shr 16 and 0xFF) / 255f,
+                green = (color shr 8 and 0xFF) / 255f,
+                blue = (color and 0xFF) / 255f,
+                alpha = (color shr 24 and 0xFF) / 255f,
+                grayscale = preferences.grayscale().get(),
+                inverted = preferences.invertedColors().get(),
+                showPageNumber = preferences.showPageNumber().get(),
+                fullscreen = preferences.fullscreen().get(),
+                keepScreenOn = preferences.keepScreenOn().get(),
+                showFullMenuOnTap = preferences.readerShowFullMenuOnTap().get(),
+                alwaysShowChapterTransition = preferences.alwaysShowChapterTransition().get(),
+                flashEnabled = preferences.flashOnPageChange().get(),
+                flashDurationMillis = preferences.flashDurationMillis().get(),
+                flashInterval = preferences.flashPageInterval().get(),
+                flashColor = preferences.flashColor().get(),
+                cropBorders = preferences.cropBorders().get(),
+                cropBordersWebtoon =
+                    if (hasMargins) {
+                        preferences.cropBorders().get()
+                    } else {
+                        preferences.cropBordersWebtoon().get()
+                    },
+                pageTransitions = preferences.pageTransitions().get(),
+                invertDoublePages =
+                    if (isWebtoon) {
+                        preferences.webtoonInvertDoublePages().get()
+                    } else {
+                        preferences.invertDoublePages().get()
+                    },
+                navigationModePager = preferences.navigationModePager().get(),
+                navigationModeWebtoon = preferences.navigationModeWebtoon().get(),
+                pagerNavInverted = preferences.pagerNavInverted().get(),
+                webtoonNavInverted = preferences.webtoonNavInverted().get(),
+                isWebtoon = isWebtoon,
+                readingMode = ReadingModeType.fromPreference(mangaViewer).prefValue,
+                orientation = OrientationType.fromPreference(viewModel.getMangaOrientationType()).prefValue,
+                backgroundColor = preferences.readerTheme().get(),
+                imageScaleType = preferences.imageScaleType().get(),
+                zoomStart = preferences.zoomStart().get(),
+                landscapeZoom = preferences.landscapeZoom().get(),
+                navigateToPan = preferences.navigateToPan().get(),
+                pageLayout = preferences.pageLayout().get(),
+                pagerCutoutBehavior = preferences.pagerCutoutBehavior().get(),
+                landscapeCutoutBehavior = preferences.landscapeCutoutBehavior().get(),
+                webtoonSidePadding = preferences.webtoonSidePadding().get(),
+                webtoonEnableZoomOut = preferences.webtoonEnableZoomOut().get(),
+                webtoonPageLayout = preferences.webtoonPageLayout().get(),
+            )
+    }
+
+    private fun setColorFilterChannel(
+        mask: Long,
+        bitShift: Int,
+        value: Int,
+    ) {
+        val currentColor = preferences.colorFilterValue().get()
+        val updatedColor = (value shl bitShift) or (currentColor and mask.inv().toInt())
+        preferences.colorFilterValue().set(updatedColor)
+    }
+
+    private fun onComposeBottomButton(id: ReaderBottomButtonId) {
+        when (id) {
+            ReaderBottomButtonId.ViewChapters -> binding.chaptersSheet.chaptersButton.performClick()
+            ReaderBottomButtonId.WebView -> binding.chaptersSheet.webviewButton.performClick()
+            ReaderBottomButtonId.ReadingMode -> showReadingModePopup()
+            ReaderBottomButtonId.Rotation -> showRotationPopup()
+            ReaderBottomButtonId.CropBordersPaged,
+            ReaderBottomButtonId.CropBordersWebtoon,
+            -> binding.chaptersSheet.cropBordersSheetButton.performClick()
+            ReaderBottomButtonId.PageLayout -> onPageLayoutButtonClick()
+            ReaderBottomButtonId.ShiftDoublePage -> binding.chaptersSheet.shiftPageButton.performClick()
+            ReaderBottomButtonId.DisplayOptions -> openComposeSettings(ReaderSettingsTab.General)
+        }
+    }
+
+    private fun showReadingModePopup() {
+        binding.chaptersSheet.readingMode.popupMenu(
+            items = ReadingModeType.entries.map { it.flagValue to it.stringRes },
+            selectedItemId = viewModel.manga?.readingModeType,
+        ) {
+            viewModel.setMangaReadingMode(itemId)
+        }
+    }
+
+    private fun showRotationPopup() {
+        binding.chaptersSheet.rotationSheetButton.popupMenu(
+            items = OrientationType.entries.map { it.flagValue to it.stringRes },
+            selectedItemId =
+                viewModel.manga?.orientationType
+                    ?: preferences.defaultOrientationType().get(),
+        ) {
+            val newOrientation = OrientationType.fromPreference(itemId)
+            viewModel.setMangaOrientationType(newOrientation.flagValue)
+            updateOrientationShortcut(newOrientation.flagValue)
+            syncComposeBottomButtons()
+        }
+    }
+
+    private fun onPageLayoutButtonClick() {
+        if (preferences.pageLayout().get() == PageLayout.AUTOMATIC.value) {
+            (viewer as? PagerViewer)?.config?.let { config ->
+                config.doublePages = !config.doublePages
+                reloadChapters(config.doublePages, true)
+            }
+        } else {
+            showPageLayoutMenu()
+        }
+    }
+
+    private fun onComposeSeekProgressChange(progress: Float) {
+        val lastIndex = (composeChromeState.seekTotalPages - 1).coerceAtLeast(0)
+        val valueTo = max(lastIndex.toFloat(), 1f)
+        val index = (progress * valueTo).roundToInt().coerceIn(0, lastIndex)
+        if (index == composeChromeState.lastSeekIndex) return
+        val previousIndex = composeChromeState.lastSeekIndex
+        composeChromeState.lastSeekIndex = index
+        isScrollingThroughPagesOrChapters = true
+        moveToPageIndex(index)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1 && previousIndex >= 0) {
+            composeChromeView?.performHapticFeedback(HapticFeedbackConstants.TEXT_HANDLE_MOVE)
+        }
+    }
+
+    private fun onComposeSeekFinished() {
+        isScrollingThroughPagesOrChapters = false
+    }
+
+    private fun loadAdjacentChapterCompose(next: Boolean) {
+        loadAdjacentChapter((viewer is R2LPagerViewer).xor(next))
     }
 
     private fun loadAdjacentChapter(rightButton: Boolean) {
@@ -1416,6 +1965,9 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
                     binding.readerNav.leftChapter.isInvisible = true
                     binding.readerNav.leftProgress.isVisible = true
                 }
+                composeChromeState.isPreviousLoading = !getNextChapter
+                composeChromeState.isNextLoading = getNextChapter
+                composeChromeState.isLoadingAdjacent = true
                 loadChapter(adjChapter)
             } else {
                 toast(
@@ -1529,9 +2081,12 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
         if (visible) {
             snackbar?.dismiss()
             wic.show(systemBars())
-            binding.appBar.isVisible = true
             wic.isAppearanceLightStatusBars = themeLightStatusBars
             wic.isAppearanceLightNavigationBars = themeLightStatusBars
+            composeChromeState.topBarVisible = true
+            composeChromeState.bottomBarVisible =
+                !binding.chaptersSheet.chaptersBottomSheet.sheetBehavior
+                    .isExpanded()
 
             if (binding.chaptersSheet.chaptersBottomSheet.sheetBehavior
                     .isExpanded()
@@ -1547,20 +2102,16 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
             }
             if (animate && oldVisibility != menuVisible) {
                 if (!menuTemporarilyVisible) {
-                    val toolbarAnimation = AnimationUtils.loadAnimation(this, R.anim.enter_from_top)
-                    toolbarAnimation.doOnStart {
-                        window.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS)
-                    }
-                    toolbarAnimation.doOnEnd { delayTitleScroll() }
-                    binding.appBar.startAnimation(toolbarAnimation)
-                } else {
-                    delayTitleScroll()
+                    window.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS)
                 }
+                delayTitleScroll()
                 binding.chaptersSheet.chaptersBottomSheet.sheetBehavior
                     ?.collapse()
             }
         } else {
             binding.touchView.isVisible = false
+            composeChromeState.topBarVisible = false
+            composeChromeState.bottomBarVisible = false
             if (preferences.fullscreen().get() && !isInMultiWindowMode) {
                 wic.hide(systemBars())
                 wic.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_DEFAULT
@@ -1569,19 +2120,13 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
                 wic.isAppearanceLightNavigationBars = window.decorView.rootWindowInsetsCompat?.hasSideNavBar() == true
             }
 
-            if (animate && binding.appBar.isVisible) {
-                val toolbarAnimation = AnimationUtils.loadAnimation(this, R.anim.exit_to_top)
-                toolbarAnimation.doOnEnd {
-                    binding.appBar.isVisible = false
-                    stopTitleScroll()
-                }
-                binding.appBar.startAnimation(toolbarAnimation)
+            if (animate && oldVisibility) {
                 binding.chaptersSheet.chaptersBottomSheet.sheetBehavior
                     ?.isHideable = true
                 binding.chaptersSheet.chaptersBottomSheet.sheetBehavior
                     ?.hide()
+                stopTitleScroll()
             } else if (!animate) {
-                binding.appBar.isVisible = false
                 stopTitleScroll()
             }
         }
@@ -1675,6 +2220,9 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
         )
 
         supportActionBar?.title = manga.title
+        composeChromeState.title = manga.title
+        composeChromeState.subtitle = binding.toolbar.subtitle?.toString()
+        composeChromeState.lastSeekIndex = -1
 
         binding.readerNav.pageSeekbar.isRTL =
             if (binding.readerNav.pageSeekbar.isVertical) {
@@ -1697,6 +2245,7 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
                     ?.readingModeType ?: 0,
             )
         binding.chaptersSheet.readingMode.setIconResource(viewerMode.iconRes)
+        syncComposeSettingsState()
         startPostponedEnterTransition()
     }
 
@@ -1795,6 +2344,14 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
         val chapter = viewerChapters.currChapter.chapter
         binding.toolbar.subtitle =
             chapter.preferredChapterName(this, viewModel.manga!!, preferences)
+        composeChromeState.title = binding.toolbar.title?.toString() ?: viewModel.manga!!.title
+        composeChromeState.subtitle = binding.toolbar.subtitle?.toString()
+        composeChromeState.hasMultiplePages = currentChapterPageCount > 1
+        composeChromeState.seekTotalPages = currentChapterPageCount
+        composeChromeState.lastSeekIndex = -1
+        if (currentChapterPageCount <= 1) {
+            composeChromeState.seekProgress = 0f
+        }
 
         listOfNotNull(getTitleTextView(), getSubtitleTextView()).forEach { textView ->
             textView.ellipsize = TextUtils.TruncateAt.MARQUEE
@@ -1868,6 +2425,7 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
      * other cases are handled with chapter transitions on the viewers and chapter preloading.
      */
     private fun setProgressDialog(show: Boolean) {
+        composeChromeState.isLoadingAdjacent = show
         if (!show) {
             binding.readerNav.startCell.isVisible = true
             binding.readerNav.endCell.isVisible = true
@@ -1876,6 +2434,8 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
 
             binding.readerNav.leftProgress.isVisible = false
             binding.readerNav.rightProgress.isVisible = false
+            composeChromeState.isPreviousLoading = false
+            composeChromeState.isNextLoading = false
             binding.chaptersSheet.root.resetChapter()
         }
         if (show) {
@@ -1991,6 +2551,31 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
         val progress = page.index + if (hasExtraPage) 1 else 0
         // For a double page, show the last 2 pages as if it was the final part of the seekbar
         binding.readerNav.pageSeekbar.value = (if (progress == pages.lastIndex) progress else page.index).toFloat()
+
+        val composeValueTo = max(pages.lastIndex.toFloat(), 1f)
+        val composeValue = if (progress == pages.lastIndex) progress else page.index
+        composeChromeState.seekTotalPages = pages.size
+        composeChromeState.seekProgress = composeValue.toFloat() / composeValueTo
+        composeChromeState.lastSeekIndex = page.index
+        val effectiveR2L = viewer is R2LPagerViewer
+        val composeCurrentPage =
+            if (hasExtraPage) {
+                val invertDoublePage = (viewer as? PagerViewer)?.config?.invertDoublePages ?: false
+                if ((!effectiveR2L).xor(invertDoublePage)) {
+                    "${page.number}-${page.number + 1}"
+                } else {
+                    "${page.number + 1}-${page.number}"
+                }
+            } else {
+                "${page.number}${if (page.firstHalf == false) "*" else ""}"
+            }
+        if (effectiveR2L) {
+            composeChromeState.rightPageText = composeCurrentPage
+            composeChromeState.leftPageText = totalPages
+        } else {
+            composeChromeState.leftPageText = composeCurrentPage
+            composeChromeState.rightPageText = totalPages
+        }
     }
 
     /**
@@ -2296,7 +2881,7 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
     }
 
     private fun onVisibilityChange(visible: Boolean) {
-        if (visible && !menuTemporarilyVisible && !menuVisible && !binding.appBar.isVisible) {
+        if (visible && !menuTemporarilyVisible && !menuVisible && !composeChromeState.topBarVisible) {
             menuTemporarilyVisible = true
             coroutine =
                 scope.launchUI {
@@ -2322,12 +2907,8 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
                         )
                     }
             }
-            binding.appBar.isVisible = true
-            val toolbarAnimation = AnimationUtils.loadAnimation(this, R.anim.enter_from_top)
-            toolbarAnimation.doOnStart {
-                window.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS)
-            }
-            binding.appBar.startAnimation(toolbarAnimation)
+            composeChromeState.topBarVisible = true
+            window.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS)
         } else if (!visible && (menuTemporarilyVisible || menuVisible)) {
             if (menuTemporarilyVisible && !menuVisible) {
                 setMenuVisibility(false)

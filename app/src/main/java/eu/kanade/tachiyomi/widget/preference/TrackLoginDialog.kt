@@ -1,28 +1,42 @@
 package eu.kanade.tachiyomi.widget.preference
 
 import android.os.Bundle
-import android.text.InputType
-import android.view.View
 import androidx.annotation.StringRes
-import androidx.core.view.isVisible
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
+import com.bluelinelabs.conductor.ControllerChangeHandler
+import com.bluelinelabs.conductor.ControllerChangeType
 import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.data.track.TrackManager
 import eu.kanade.tachiyomi.data.track.TrackService
 import eu.kanade.tachiyomi.data.track.kitsu.Kitsu
+import eu.kanade.tachiyomi.ui.base.controller.compose.ComposeDialogController
 import eu.kanade.tachiyomi.util.system.toast
 import eu.kanade.tachiyomi.util.system.withIOContext
+import eu.kanade.tachiyomi.widget.preference.compose.TrackLoginDialogContent
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import timber.log.Timber
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 
 class TrackLoginDialog(
-    @StringRes usernameLabelRes: Int? = null,
+    @StringRes private val usernameLabelRes: Int? = null,
     bundle: Bundle? = null,
-) : LoginDialogPreference(usernameLabelRes, bundle) {
+) : ComposeDialogController(bundle) {
     private val service = Injekt.get<TrackManager>().getService(args.getInt("key"))!!
 
-    override var canLogout = true
+    var canLogout = true
+
+    val scope = CoroutineScope(Job() + Dispatchers.Main)
+
+    private var isLoggingIn by mutableStateOf(false)
 
     constructor(
         service: TrackService,
@@ -30,62 +44,63 @@ class TrackLoginDialog(
     ) :
         this(usernameLabelRes, Bundle().apply { putInt("key", service.id) })
 
-    override fun setCredentialsOnView(view: View) =
-        with(view) {
-            val serviceName = context.getString(service.nameRes())
-            binding.dialogTitle.text = context.getString(R.string.log_in_to_, serviceName)
-            if (service is Kitsu) {
-                binding.username.inputType =
-                    InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS
-            }
-            binding.username.setText(service.getUsername())
-            binding.password.setText(service.getPassword())
+    @Composable
+    override fun DialogContent() {
+        val context = LocalContext.current
+        TrackLoginDialogContent(
+            serviceName = context.getString(service.nameRes()),
+            usernameLabelRes = usernameLabelRes,
+            initialUsername = service.getUsername(),
+            initialPassword = service.getPassword(),
+            isEmailKeyboard = service is Kitsu,
+            isLoggingIn = isLoggingIn,
+            onLoginClick = { user, pass -> checkLogin(user, pass) },
+        )
+    }
+
+    private fun checkLogin(
+        user: String,
+        pass: String,
+    ) {
+        val hostActivity = activity ?: return
+        if (user.isBlank() || pass.isBlank()) {
+            hostActivity.toast(R.string.username_must_not_be_blank)
+            return
         }
 
-    override fun checkLogin() {
-        v?.apply {
-            binding.login.isEnabled = false
-            binding.loginProgress.show()
-            if (binding.username.text.isNullOrBlank() || binding.password.text.isNullOrBlank()) {
+        setShowingDialogCancelable(false)
+        isLoggingIn = true
+        scope.launch {
+            try {
+                withIOContext { service.login(user, pass) }
+                isLoggingIn = false
+                dismissShowingDialog()
+                hostActivity.toast(R.string.successfully_logged_in)
+            } catch (error: Exception) {
+                Timber.e(error)
                 errorResult()
-                context.toast(R.string.username_must_not_be_blank)
-                return
-            }
-
-            dialog?.setCancelable(false)
-            dialog?.setCanceledOnTouchOutside(false)
-            val user = binding.username.text.toString()
-            val pass = binding.password.text.toString()
-            scope.launch {
-                try {
-                    binding.login.text = activity!!.getText(R.string.logging_in)
-                    withIOContext { service.login(user, pass) }
-                    binding.loginProgress.isVisible = false
-                    binding.loginProgress.hide()
-                    dialog?.dismiss()
-                    context.toast(R.string.successfully_logged_in)
-                } catch (error: Exception) {
-                    Timber.e(error)
-                    errorResult()
-                    error.message?.let { context.toast(it) }
-                }
+                hostActivity.toast(error.message)
             }
         }
     }
 
     private fun errorResult() {
-        v?.apply {
-            dialog?.setCancelable(true)
-            dialog?.setCanceledOnTouchOutside(true)
-            binding.loginProgress.hide()
-            binding.loginProgress.isVisible = false
-            binding.login.isEnabled = true
-            binding.login.text = activity!!.getText(R.string.log_in)
+        setShowingDialogCancelable(true)
+        isLoggingIn = false
+    }
+
+    override fun onChangeStarted(
+        handler: ControllerChangeHandler,
+        type: ControllerChangeType,
+    ) {
+        super.onChangeStarted(handler, type)
+        if (!type.isEnter) {
+            onDialogClosed()
         }
     }
 
-    override fun onDialogClosed() {
-        super.onDialogClosed()
+    fun onDialogClosed() {
+        scope.cancel()
         (targetController as? Listener)?.trackLoginDialogClosed(service)
     }
 

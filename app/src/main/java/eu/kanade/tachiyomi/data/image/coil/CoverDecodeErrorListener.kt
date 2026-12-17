@@ -1,15 +1,15 @@
 package eu.kanade.tachiyomi.data.image.coil
 
-import coil.EventListener
-import coil.decode.DecodeResult
-import coil.decode.Decoder
-import coil.disk.DiskCache
-import coil.fetch.FetchResult
-import coil.fetch.Fetcher
-import coil.fetch.SourceResult
-import coil.request.ErrorResult
-import coil.request.ImageRequest
-import coil.request.Options
+import coil3.EventListener
+import coil3.decode.DecodeResult
+import coil3.decode.Decoder
+import coil3.disk.DiskCache
+import coil3.fetch.FetchResult
+import coil3.fetch.Fetcher
+import coil3.fetch.SourceFetchResult
+import coil3.request.ErrorResult
+import coil3.request.ImageRequest
+import coil3.request.Options
 import eu.kanade.tachiyomi.data.cache.CoverCache
 import eu.kanade.tachiyomi.data.database.models.Manga
 import eu.kanade.tachiyomi.util.system.launchIO
@@ -29,7 +29,7 @@ import uy.kohesive.injekt.injectLazy
  */
 class CoverDecodeErrorListener(
     private val diskCacheLazy: Lazy<DiskCache>,
-) : EventListener {
+) : EventListener() {
     private val coverCache: CoverCache by injectLazy()
 
     private var fetchedFile: Path? = null
@@ -42,7 +42,7 @@ class CoverDecodeErrorListener(
         options: Options,
         result: FetchResult?,
     ) {
-        val source = (result as? SourceResult)?.source ?: return
+        val source = (result as? SourceFetchResult)?.source ?: return
         fetchedFile = runCatching { source.fileOrNull() }.getOrNull()
         diskCacheKey = (request.data as? Manga)?.let { MangaCoverKeyer().key(it, options) }
         decoding = true

@@ -2,7 +2,10 @@ package eu.kanade.tachiyomi.ui.extension.details
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
+import android.provider.Settings
 import android.util.TypedValue
 import android.view.ContextThemeWrapper
 import android.view.LayoutInflater
@@ -10,6 +13,14 @@ import android.view.Menu
 import android.view.MenuInflater
 import android.view.MenuItem
 import android.view.View
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalDensity
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.doOnLayout
 import androidx.preference.DialogPreference
 import androidx.preference.EditTextPreference
 import androidx.preference.ListPreference
@@ -20,13 +31,13 @@ import androidx.preference.PreferenceManager
 import androidx.preference.PreferenceScreen
 import androidx.preference.SwitchPreferenceCompat
 import androidx.recyclerview.widget.ConcatAdapter
+import androidx.recyclerview.widget.RecyclerView
 import com.google.android.material.snackbar.Snackbar
 import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.data.preference.PreferencesHelper
 import eu.kanade.tachiyomi.data.preference.SharedPreferencesDataStore
 import eu.kanade.tachiyomi.data.preference.minusAssign
 import eu.kanade.tachiyomi.data.preference.plusAssign
-import eu.kanade.tachiyomi.databinding.ExtensionDetailControllerBinding
 import eu.kanade.tachiyomi.extension.model.Extension
 import eu.kanade.tachiyomi.network.NetworkHelper
 import eu.kanade.tachiyomi.source.ConfigurableSource
@@ -35,14 +46,25 @@ import eu.kanade.tachiyomi.source.online.HttpSource
 import eu.kanade.tachiyomi.source.preferenceKey
 import eu.kanade.tachiyomi.source.sourcePreferences
 import eu.kanade.tachiyomi.ui.base.controller.BaseCoroutineController
+import eu.kanade.tachiyomi.ui.extension.details.compose.ComposeViewBinding
+import eu.kanade.tachiyomi.ui.extension.details.compose.ExtensionDetailsHeaderUiState
+import eu.kanade.tachiyomi.ui.extension.details.compose.ExtensionDetailsScreen
+import eu.kanade.tachiyomi.ui.extension.details.compose.createComposeViewBinding
+import eu.kanade.tachiyomi.ui.extension.details.compose.setOwnersFrom
+import eu.kanade.tachiyomi.ui.extension.getApplicationIcon
 import eu.kanade.tachiyomi.ui.setting.DSL
 import eu.kanade.tachiyomi.ui.setting.defaultValue
 import eu.kanade.tachiyomi.ui.setting.iconRes
 import eu.kanade.tachiyomi.ui.setting.iconTint
 import eu.kanade.tachiyomi.ui.setting.onChange
+import eu.kanade.tachiyomi.ui.webview.WebViewActivity
+import eu.kanade.tachiyomi.util.compose.AppComposeTheme
 import eu.kanade.tachiyomi.util.system.LocaleHelper
 import eu.kanade.tachiyomi.util.system.getResourceColor
+import eu.kanade.tachiyomi.util.view.activityBinding
+import eu.kanade.tachiyomi.util.view.fullAppBarHeight
 import eu.kanade.tachiyomi.util.view.openInBrowser
+import eu.kanade.tachiyomi.util.view.requestApplyInsetsWhenAttached
 import eu.kanade.tachiyomi.util.view.scrollViewWith
 import eu.kanade.tachiyomi.util.view.snack
 import eu.kanade.tachiyomi.widget.LinearLayoutManagerAccurateOffset
@@ -61,12 +83,21 @@ import uy.kohesive.injekt.injectLazy
 @SuppressLint("RestrictedApi")
 class ExtensionDetailsController(
     bundle: Bundle? = null,
-) : BaseCoroutineController<ExtensionDetailControllerBinding, ExtensionDetailsPresenter>(bundle),
+) : BaseCoroutineController<ComposeViewBinding, ExtensionDetailsPresenter>(bundle),
     PreferenceManager.OnDisplayPreferenceDialogListener,
     DialogPreference.TargetFragment {
     private var lastOpenPreferencePosition: Int? = null
 
     private var preferenceScreen: PreferenceScreen? = null
+
+    private var prefsRecyclerView: RecyclerView? = null
+
+    private var headerState by mutableStateOf<ExtensionDetailsHeaderUiState?>(null)
+    private var showHeader by mutableStateOf(false)
+    private var showUninstallDialog by mutableStateOf(false)
+    private var topPaddingPx by mutableIntStateOf(0)
+    private var bottomPaddingPx by mutableIntStateOf(0)
+    private var webViewSource: HttpSource? = null
 
     private val preferences: PreferencesHelper = Injekt.get()
     private val network: NetworkHelper by injectLazy()
@@ -89,8 +120,7 @@ class ExtensionDetailsController(
         },
     )
 
-    override fun createBinding(inflater: LayoutInflater) =
-        ExtensionDetailControllerBinding.inflate(inflater.cloneInContext(getPreferenceThemeContext()))
+    override fun createBinding(inflater: LayoutInflater) = createComposeViewBinding(inflater.context)
 
     override val presenter = ExtensionDetailsPresenter(args.getString(PKGNAME_KEY)!!)
 
@@ -104,9 +134,22 @@ class ExtensionDetailsController(
     @SuppressLint("PrivateResource")
     override fun onViewCreated(view: View) {
         super.onViewCreated(view)
-        scrollViewWith(binding.extensionPrefsRecycler, padBottom = true)
+        activity?.let { binding.setOwnersFrom(it) }
+        setupWindowInsets()
 
-        val extension = presenter.extension ?: return
+        val extension = presenter.extension
+        if (extension == null) {
+            prefsRecyclerView =
+                RecyclerView(view.context).apply {
+                    clipToPadding = false
+                }
+            headerState = null
+            showHeader = false
+            webViewSource = null
+            setComposeContent()
+            return
+        }
+
         val context = view.context
 
         val themedContext by lazy { getPreferenceThemeContext() }
@@ -149,34 +192,131 @@ class ExtensionDetailsController(
 
         manager.setPreferences(screen)
 
-        binding.extensionPrefsRecycler.layoutManager = LinearLayoutManagerAccurateOffset(context)
         val concatAdapterConfig =
             ConcatAdapter.Config
                 .Builder()
                 .setStableIdMode(ConcatAdapter.Config.StableIdMode.ISOLATED_STABLE_IDS)
                 .build()
         screen.setShouldUseGeneratedIds(true)
-        if (singleSource != null) {
-            binding.extensionPrefsRecycler.adapter =
-                ConcatAdapter(
-                    concatAdapterConfig,
-                    PreferenceGroupAdapter(screen),
-                )
-        } else {
-            val extHeaderAdapter = ExtensionDetailsHeaderAdapter(presenter)
-            extHeaderAdapter.setHasStableIds(true)
-            binding.extensionPrefsRecycler.adapter =
-                ConcatAdapter(
-                    concatAdapterConfig,
-                    extHeaderAdapter,
-                    PreferenceGroupAdapter(screen),
-                )
+        val recycler =
+            RecyclerView(themedContext).apply {
+                clipToPadding = false
+                layoutManager = LinearLayoutManagerAccurateOffset(context)
+                adapter =
+                    ConcatAdapter(
+                        concatAdapterConfig,
+                        PreferenceGroupAdapter(screen),
+                    )
+                addItemDecoration(ExtensionSettingsDividerItemDecoration(context))
+            }
+        prefsRecyclerView = recycler
+        scrollViewWith(recycler, customPadding = true)
+
+        webViewSource =
+            extension.sources
+                .filterIsInstance<HttpSource>()
+                .firstOrNull { it.baseUrl.isNotBlank() }
+        showHeader = singleSource == null
+        headerState =
+            ExtensionDetailsHeaderUiState(
+                name = extension.name,
+                pkgName = extension.pkgName,
+                versionName = extension.versionName,
+                langDisplayName = LocaleHelper.getSourceDisplayName(extension.lang, context),
+                isNsfw = extension.isNsfw,
+                isObsolete = extension.isObsolete,
+                isShared = extension.isShared,
+                icon = extension.getApplicationIcon(context) ?: getFallbackIcon(context),
+                showWebViewButton = webViewSource != null,
+            )
+
+        setComposeContent()
+    }
+
+    private fun setComposeContent() {
+        if (prefsRecyclerView == null) {
+            prefsRecyclerView =
+                RecyclerView(binding.composeView.context).apply {
+                    clipToPadding = false
+                }
         }
-        binding.extensionPrefsRecycler.addItemDecoration(ExtensionSettingsDividerItemDecoration(context))
+        val recyclerView = prefsRecyclerView!!
+        binding.composeView.setContent {
+            val density = LocalDensity.current
+            AppComposeTheme {
+                ExtensionDetailsScreen(
+                    headerState = headerState,
+                    showHeader = showHeader,
+                    showUninstallDialog = showUninstallDialog,
+                    prefsView = recyclerView,
+                    topPadding = with(density) { topPaddingPx.toDp() },
+                    bottomPadding = with(density) { bottomPaddingPx.toDp() },
+                    onUninstallClick = ::onUninstallClick,
+                    onUninstallConfirm = ::onUninstallConfirm,
+                    onUninstallDismiss = { showUninstallDialog = false },
+                    onAppInfoClick = ::openAppInfo,
+                    onWebViewClick = ::openWebView,
+                )
+            }
+        }
+    }
+
+    private fun setupWindowInsets() {
+        val composeView = binding.composeView
+        ViewCompat.setOnApplyWindowInsetsListener(composeView) { _, insets ->
+            val systemInsets = insets.getInsets(WindowInsetsCompat.Type.systemBars())
+            topPaddingPx = systemInsets.top + (fullAppBarHeight ?: 0)
+            bottomPaddingPx =
+                insets
+                    .getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.ime())
+                    .bottom
+            insets
+        }
+        composeView.requestApplyInsetsWhenAttached()
+        activityBinding?.appBar?.doOnLayout { composeView.requestApplyInsets() }
+    }
+
+    private fun getFallbackIcon(context: Context) =
+        try {
+            context.packageManager.getApplicationIcon(context.packageName)
+        } catch (e: Exception) {
+            null
+        }
+
+    private fun onUninstallClick() {
+        val extension = presenter.extension ?: return
+        if (extension.isShared) {
+            presenter.uninstallExtension()
+        } else {
+            showUninstallDialog = true
+        }
+    }
+
+    private fun onUninstallConfirm() {
+        showUninstallDialog = false
+        presenter.uninstallExtension()
+    }
+
+    private fun openAppInfo() {
+        val context = activity ?: return
+        val intent =
+            Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                data = Uri.fromParts("package", presenter.pkgName, null)
+            }
+        context.startActivity(intent)
+    }
+
+    private fun openWebView() {
+        val source = webViewSource ?: return
+        val context = activity ?: return
+        context.startActivity(
+            WebViewActivity.newIntent(context, source.baseUrl, source.id, source.name),
+        )
     }
 
     override fun onDestroyView(view: View) {
         preferenceScreen = null
+        prefsRecyclerView = null
         super.onDestroyView(view)
     }
 
@@ -225,7 +365,7 @@ class ExtensionDetailsController(
 
         Timber.d("Cleared $cleared cookies for: ${urls.joinToString()}")
         val context = view?.context ?: return
-        binding.coordinator.snack(context.getString(R.string.cookies_cleared))
+        binding.composeView.snack(context.getString(R.string.cookies_cleared))
     }
 
     private fun openRepo() {
@@ -335,7 +475,7 @@ class ExtensionDetailsController(
                         prefs.forEach { it.isVisible = checked }
                         true
                     } else {
-                        binding.coordinator.snack(
+                        binding.composeView.snack(
                             context.getString(
                                 R.string._must_be_enabled_first,
                                 title,

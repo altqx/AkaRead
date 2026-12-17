@@ -9,84 +9,118 @@ import android.view.View
 import android.view.ViewGroup
 import android.webkit.WebChromeClient
 import android.webkit.WebView
-import android.widget.LinearLayout
+import androidx.compose.material3.MaterialExpressiveTheme
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.core.graphics.ColorUtils
-import androidx.core.graphics.Insets
 import androidx.core.net.toUri
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
-import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsCompat.Type.displayCutout
 import androidx.core.view.WindowInsetsCompat.Type.systemBars
 import androidx.core.view.WindowInsetsControllerCompat
-import androidx.core.view.isInvisible
-import androidx.core.view.isVisible
-import androidx.core.view.marginBottom
 import androidx.core.view.updateLayoutParams
-import androidx.core.view.updatePadding
 import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.setViewTreeLifecycleOwner
+import androidx.lifecycle.setViewTreeViewModelStoreOwner
+import androidx.savedstate.setViewTreeSavedStateRegistryOwner
+import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
 import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.data.preference.asImmediateFlowIn
-import eu.kanade.tachiyomi.databinding.WebviewActivityBinding
 import eu.kanade.tachiyomi.ui.base.activity.BaseActivity
 import eu.kanade.tachiyomi.ui.security.SecureActivityDelegate
+import eu.kanade.tachiyomi.ui.webview.compose.WebViewComposeBinding
+import eu.kanade.tachiyomi.ui.webview.compose.WebViewScreen
+import eu.kanade.tachiyomi.util.compose.toComposeColorScheme
 import eu.kanade.tachiyomi.util.system.getPrefTheme
 import eu.kanade.tachiyomi.util.system.getResourceColor
 import eu.kanade.tachiyomi.util.system.isInNightMode
 import eu.kanade.tachiyomi.util.system.setDefaultSettings
-import eu.kanade.tachiyomi.util.view.backgroundColor
 import eu.kanade.tachiyomi.util.view.setStyle
 
-open class BaseWebViewActivity : BaseActivity<WebviewActivityBinding>() {
+open class BaseWebViewActivity : BaseActivity<WebViewComposeBinding>() {
     private var bundle: Bundle? = null
+
+    protected val webView: WebView
+        get() = binding.webView
+
+    protected var pageTitle by mutableStateOf<String?>(null)
+    protected var pageUrl by mutableStateOf<String?>(null)
+    protected var progressVisible by mutableStateOf(false)
+    protected var progressIndeterminate by mutableStateOf(false)
+    protected var webProgress by mutableIntStateOf(0)
+    protected var swipeRefreshEnabled by mutableStateOf(false)
+    protected var swipeRefreshing by mutableStateOf(false)
+    protected var canGoBack by mutableStateOf(false)
+    protected var canGoForward by mutableStateOf(false)
+    protected var showReturnToSource by mutableStateOf(false)
+    protected var showOpenInApp by mutableStateOf(false)
+
+    private var themeVersion by mutableIntStateOf(0)
+    private var contentStartPaddingPx by mutableIntStateOf(0)
+    private var contentEndPaddingPx by mutableIntStateOf(0)
+    private var contentBottomPaddingPx by mutableIntStateOf(0)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        binding = WebviewActivityBinding.inflate(layoutInflater)
         delegate.localNightMode = preferences.nightMode().get()
-        setContentView(binding.root)
-        setSupportActionBar(binding.toolbar)
-        supportActionBar?.setDisplayHomeAsUpEnabled(true)
-        binding.toolbar.setNavigationOnClickListener {
-            onBackPressedDispatcher.onBackPressed()
-        }
-        val tintColor = getResourceColor(R.attr.actionBarTintColor)
-        binding.toolbar.navigationIcon?.setTint(tintColor)
-        binding.toolbar.navigationIcon?.setTint(tintColor)
-        binding.toolbar.overflowIcon?.mutate()
-        binding.toolbar.overflowIcon?.setTint(tintColor)
-
-        val container: ViewGroup = findViewById(R.id.web_view_layout)
-        val content: LinearLayout = binding.webLinearLayout
         WindowCompat.setDecorFitsSystemWindows(window, false)
 
-        ViewCompat.setOnApplyWindowInsetsListener(container) { v, insets ->
-            val contextView = window?.decorView?.findViewById<View>(R.id.action_mode_bar)
-            contextView?.updateLayoutParams<ViewGroup.MarginLayoutParams> {
-                leftMargin = insets.getInsets(systemBars() or displayCutout()).left
-                rightMargin = insets.getInsets(systemBars() or displayCutout()).right
+        val webView =
+            WebView(this).apply {
+                isNestedScrollingEnabled = true
             }
-            // Consume any horizontal insets and pad all content in. There's not much we can do
-            // with horizontal insets
-            v.updatePadding(
-                left = insets.getInsets(systemBars() or displayCutout()).left,
-                right = insets.getInsets(systemBars() or displayCutout()).right,
-            )
-            WindowInsetsCompat
-                .Builder(insets)
-                .setInsets(
-                    systemBars(),
-                    Insets.of(
-                        0,
-                        insets.getInsets(systemBars()).top,
-                        0,
-                        insets.getInsets(systemBars()).bottom,
+        val swipeRefreshLayout =
+            SwipeRefreshLayout(this).apply {
+                setStyle()
+                isEnabled = false
+                setOnRefreshListener {
+                    refreshPage()
+                }
+                addView(
+                    webView,
+                    ViewGroup.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.MATCH_PARENT,
                     ),
-                ).build()
-        }
-        binding.swipeRefresh.setStyle()
-        binding.swipeRefresh.setOnRefreshListener {
-            refreshPage()
+                )
+            }
+        val composeView =
+            ComposeView(this).apply {
+                setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnDetachedFromWindow)
+                setViewTreeLifecycleOwner(this@BaseWebViewActivity)
+                setViewTreeViewModelStoreOwner(this@BaseWebViewActivity)
+                setViewTreeSavedStateRegistryOwner(this@BaseWebViewActivity)
+                layoutParams =
+                    ViewGroup.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                    )
+            }
+        binding = WebViewComposeBinding(composeView, webView, swipeRefreshLayout)
+        setContentView(composeView)
+
+        ViewCompat.setOnApplyWindowInsetsListener(composeView) { _, insets ->
+            val contextView = window?.decorView?.findViewById<View>(R.id.action_mode_bar)
+            val barInsets = insets.getInsets(systemBars() or displayCutout())
+            contextView?.updateLayoutParams<ViewGroup.MarginLayoutParams> {
+                leftMargin = barInsets.left
+                rightMargin = barInsets.right
+            }
+            contentStartPaddingPx = barInsets.left
+            contentEndPaddingPx = barInsets.right
+            contentBottomPaddingPx = insets.getInsets(systemBars()).bottom
+            if (!isInNightMode()) {
+                WindowInsetsControllerCompat(window, composeView).isAppearanceLightNavigationBars = true
+            }
+            insets
         }
 
         window.statusBarColor =
@@ -95,39 +129,24 @@ open class BaseWebViewActivity : BaseActivity<WebviewActivityBinding>() {
                 255,
             )
 
-        ViewCompat.setOnApplyWindowInsetsListener(content) { v, insets ->
-            v.setPadding(
-                insets.getInsets(systemBars()).left,
-                insets.getInsets(systemBars()).top,
-                insets.getInsets(systemBars()).right,
-                0,
-            )
-            if (!isInNightMode()) {
-                WindowInsetsControllerCompat(window, content).isAppearanceLightNavigationBars = true
-            }
-            insets
-        }
-
-        binding.swipeRefresh.isEnabled = false
-
         if (bundle == null) {
-            binding.webview.setDefaultSettings()
-            binding.webview.webChromeClient =
+            webView.setDefaultSettings()
+            webView.webChromeClient =
                 object : WebChromeClient() {
                     override fun onProgressChanged(
                         view: WebView?,
                         newProgress: Int,
                     ) {
-                        binding.progressBar.isVisible = true
+                        progressVisible = true
                         if (newProgress == 0) {
-                            binding.progressBar.isIndeterminate = true
+                            progressIndeterminate = true
                         } else {
-                            binding.progressBar.isIndeterminate = false
-                            binding.progressBar.progress = newProgress
+                            progressIndeterminate = false
+                            webProgress = newProgress
                         }
                         if (newProgress == 100) {
-                            binding.progressBar.isInvisible = true
-                            invalidateOptionsMenu()
+                            progressVisible = false
+                            refreshWebViewChrome()
                         }
                         super.onProgressChanged(view, newProgress)
                     }
@@ -138,20 +157,46 @@ open class BaseWebViewActivity : BaseActivity<WebviewActivityBinding>() {
                     ) {
                         super.onReceivedTitle(view, title)
                         this@BaseWebViewActivity.title = title
-                        binding.toolbar.subtitle = binding.webview.url
+                        pageTitle = title
+                        pageUrl = webView.url
                     }
                 }
-            val marginB = binding.webview.marginBottom
-            ViewCompat.setOnApplyWindowInsetsListener(binding.swipeRefresh) { v, insets ->
-                val bottomInset = insets.getInsets(systemBars()).bottom
-                v.updateLayoutParams<ViewGroup.MarginLayoutParams> {
-                    bottomMargin = marginB + bottomInset
-                }
-                insets
-            }
         } else {
             bundle?.let {
-                binding.webview.restoreState(it)
+                webView.restoreState(it)
+            }
+        }
+
+        composeView.setContent {
+            val context = LocalContext.current
+            val density = LocalDensity.current
+            val colorScheme = remember(context, themeVersion) { context.toComposeColorScheme() }
+            MaterialExpressiveTheme(colorScheme = colorScheme) {
+                WebViewScreen(
+                    title = pageTitle,
+                    subtitle = pageUrl,
+                    progressVisible = progressVisible,
+                    progressIndeterminate = progressIndeterminate,
+                    progress = webProgress / 100f,
+                    swipeRefreshLayout = swipeRefreshLayout,
+                    swipeRefreshEnabled = swipeRefreshEnabled,
+                    swipeRefreshing = swipeRefreshing,
+                    canGoBack = canGoBack,
+                    canGoForward = canGoForward,
+                    showReturnToSource = showReturnToSource,
+                    showOpenInApp = showOpenInApp,
+                    contentStartPadding = with(density) { contentStartPaddingPx.toDp() },
+                    contentEndPadding = with(density) { contentEndPaddingPx.toDp() },
+                    contentBottomPadding = with(density) { contentBottomPaddingPx.toDp() },
+                    onNavigationClick = ::onToolbarNavigationClick,
+                    onBackClick = ::onWebBackClick,
+                    onForwardClick = ::onWebForwardClick,
+                    onReturnToSourceClick = ::onReturnToSourceClick,
+                    onOpenInAppClick = ::onOpenInAppClick,
+                    onShareClick = ::onShareWebpageClick,
+                    onOpenInBrowserClick = ::onOpenInBrowserClick,
+                    onClearCookiesClick = ::onClearCookiesClick,
+                )
             }
         }
 
@@ -162,14 +207,38 @@ open class BaseWebViewActivity : BaseActivity<WebviewActivityBinding>() {
             }
     }
 
+    protected open fun onToolbarNavigationClick() {
+        onBackPressedDispatcher.onBackPressed()
+    }
+
+    protected open fun onWebBackClick() {
+        webView.goBack()
+    }
+
+    protected open fun onWebForwardClick() {
+        webView.goForward()
+    }
+
+    protected open fun onReturnToSourceClick() = Unit
+
+    protected open fun onOpenInAppClick() = Unit
+
+    protected open fun onShareWebpageClick() = Unit
+
+    protected open fun onOpenInBrowserClick() = Unit
+
+    protected open fun onClearCookiesClick() = Unit
+
+    protected open fun refreshWebViewChrome() = Unit
+
     override fun onProvideAssistContent(outContent: AssistContent?) {
         super.onProvideAssistContent(outContent)
-        binding.webview.url?.let { outContent?.webUri = it.toUri() }
+        webView.url?.let { outContent?.webUri = it.toUri() }
     }
 
     private fun refreshPage() {
-        binding.swipeRefresh.isRefreshing = true
-        binding.webview.reload()
+        swipeRefreshing = true
+        webView.reload()
     }
 
     @SuppressLint("ResourceType")
@@ -188,35 +257,7 @@ open class BaseWebViewActivity : BaseActivity<WebviewActivityBinding>() {
         wic.isAppearanceLightStatusBars = themeValue.data == -1
         wic.isAppearanceLightNavigationBars = themeValue.data == -1
 
-        val attrs =
-            theme.obtainStyledAttributes(
-                intArrayOf(
-                    R.attr.colorSurface,
-                    R.attr.actionBarTintColor,
-                    R.attr.colorSurfaceContainer,
-                ),
-            )
-        val colorSurface = attrs.getColor(0, 0)
-        val actionBarTintColor = attrs.getColor(1, 0)
-        val colorSurfaceContainer = attrs.getColor(2, 0)
-        attrs.recycle()
-
-        binding.toolbar.setBackgroundColor(colorSurface)
-        binding.toolbar.popupTheme =
-            if (lightMode) {
-                R.style.ThemeOverlay_Material3
-            } else {
-                R.style.ThemeOverlay_Material3_Dark
-            }
-        binding.toolbar.setNavigationIconTint(actionBarTintColor)
-        binding.toolbar.overflowIcon?.mutate()
-        binding.toolbar.setTitleTextColor(actionBarTintColor)
-        binding.toolbar.overflowIcon?.setTint(actionBarTintColor)
-        binding.swipeRefresh.setColorSchemeColors(actionBarTintColor)
-        binding.swipeRefresh.setProgressBackgroundColorSchemeColor(colorSurfaceContainer)
-        binding.webLinearLayout.backgroundColor = colorSurface
-        binding.root.backgroundColor = colorSurface
-
+        themeVersion++
         WindowCompat.setDecorFitsSystemWindows(window, false)
     }
 }

@@ -1,0 +1,597 @@
+package eu.kanade.tachiyomi.presentation.browse
+
+import android.content.res.Configuration
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material3.Badge
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.PrimaryTabRow
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Tab
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.dp
+import eu.kanade.tachiyomi.R
+import eu.kanade.tachiyomi.presentation.core.components.MangaCover
+import eu.kanade.tachiyomi.util.compose.AppComposeTheme
+import java.util.Locale
+
+enum class ExtensionsSheetTab {
+    INSTALLED,
+    AVAILABLE,
+}
+
+enum class ExtensionKindUi {
+    INSTALLED,
+    AVAILABLE,
+    UNTRUSTED,
+}
+
+enum class ExtensionInstallStepUi {
+    PENDING,
+    DOWNLOADING,
+    LOADING,
+    INSTALLING,
+    INSTALLED,
+    ERROR,
+    DONE,
+}
+
+data class ExtensionItemUi(
+    val pkgName: String,
+    val name: String,
+    val versionName: String,
+    val langDisplayName: String? = null,
+    val iconModel: Any? = null,
+    val kind: ExtensionKindUi,
+    val hasUpdate: Boolean = false,
+    val isObsolete: Boolean = false,
+    val isNsfw: Boolean = false,
+    val installStep: ExtensionInstallStepUi? = null,
+    val installProgress: Float? = null,
+    val showWebViewButton: Boolean = false,
+    val updatedText: String? = null,
+)
+
+data class ExtensionSectionUi(
+    val title: String,
+    val items: List<ExtensionItemUi>,
+)
+
+data class ExtensionsSheetState(
+    val installed: List<ExtensionItemUi> = emptyList(),
+    val availableSections: List<ExtensionSectionUi> = emptyList(),
+    val selectedTab: ExtensionsSheetTab = ExtensionsSheetTab.INSTALLED,
+    val updateCount: Int = 0,
+    val availableBadgeCount: Int? = null,
+    val installedTabTitle: String? = null,
+    val availableTabTitle: String? = null,
+    val query: String = "",
+    val isLoading: Boolean = false,
+    val installPrivately: Boolean = false,
+)
+
+@Composable
+fun ExtensionsSheetContent(
+    state: ExtensionsSheetState,
+    modifier: Modifier = Modifier,
+    onTabSelected: (ExtensionsSheetTab) -> Unit = {},
+    onExtensionClick: (ExtensionItemUi) -> Unit = {},
+    onActionButtonClick: (ExtensionItemUi) -> Unit = {},
+    onInstallClick: (ExtensionItemUi) -> Unit = {},
+    onUntrustedClick: (ExtensionItemUi) -> Unit = {},
+    onCancelClick: (ExtensionItemUi) -> Unit = {},
+    onWebViewClick: (ExtensionItemUi) -> Unit = {},
+    onUpdateAllClick: () -> Unit = {},
+    onQueryChange: ((String) -> Unit)? = null,
+    onLongPress: (ExtensionItemUi) -> Unit = {},
+) {
+    Column(modifier = modifier.fillMaxWidth()) {
+        PrimaryTabRow(selectedTabIndex = state.selectedTab.ordinal) {
+            Tab(
+                selected = state.selectedTab == ExtensionsSheetTab.INSTALLED,
+                onClick = { onTabSelected(ExtensionsSheetTab.INSTALLED) },
+            ) {
+                Row(
+                    modifier = Modifier.padding(vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Text(state.installedTabTitle ?: stringResource(R.string.installed))
+                    if (state.updateCount > 0) {
+                        Badge { Text(state.updateCount.toString()) }
+                    }
+                }
+            }
+            Tab(
+                selected = state.selectedTab == ExtensionsSheetTab.AVAILABLE,
+                onClick = { onTabSelected(ExtensionsSheetTab.AVAILABLE) },
+            ) {
+                Row(
+                    modifier = Modifier.padding(vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Text(state.availableTabTitle ?: stringResource(R.string.extensions))
+                    val availableCount = state.availableBadgeCount
+                    if (availableCount != null && availableCount > 0) {
+                        Badge { Text(availableCount.toString()) }
+                    }
+                }
+            }
+        }
+
+        if (onQueryChange != null) {
+            OutlinedTextField(
+                value = state.query,
+                onValueChange = onQueryChange,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                placeholder = { Text(stringResource(R.string.search_extensions)) },
+                singleLine = true,
+            )
+        }
+
+        if (state.isLoading) {
+            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+        }
+
+        when (state.selectedTab) {
+            ExtensionsSheetTab.INSTALLED ->
+                InstalledExtensionsList(
+                    state = state,
+                    onExtensionClick = onExtensionClick,
+                    onActionButtonClick = onActionButtonClick,
+                    onInstallClick = onInstallClick,
+                    onUntrustedClick = onUntrustedClick,
+                    onCancelClick = onCancelClick,
+                    onWebViewClick = onWebViewClick,
+                    onUpdateAllClick = onUpdateAllClick,
+                    onLongPress = onLongPress,
+                )
+            ExtensionsSheetTab.AVAILABLE ->
+                AvailableExtensionsList(
+                    state = state,
+                    onExtensionClick = onExtensionClick,
+                    onActionButtonClick = onActionButtonClick,
+                    onInstallClick = onInstallClick,
+                    onUntrustedClick = onUntrustedClick,
+                    onCancelClick = onCancelClick,
+                    onWebViewClick = onWebViewClick,
+                    onLongPress = onLongPress,
+                )
+        }
+    }
+}
+
+@Composable
+private fun InstalledExtensionsList(
+    state: ExtensionsSheetState,
+    onExtensionClick: (ExtensionItemUi) -> Unit,
+    onActionButtonClick: (ExtensionItemUi) -> Unit,
+    onInstallClick: (ExtensionItemUi) -> Unit,
+    onUntrustedClick: (ExtensionItemUi) -> Unit,
+    onCancelClick: (ExtensionItemUi) -> Unit,
+    onWebViewClick: (ExtensionItemUi) -> Unit,
+    onUpdateAllClick: () -> Unit,
+    onLongPress: (ExtensionItemUi) -> Unit,
+) {
+    val updates = state.installed.filter { it.kind == ExtensionKindUi.INSTALLED && it.hasUpdate }
+    val installed = state.installed.filter { it.kind == ExtensionKindUi.INSTALLED && !it.hasUpdate }
+    val untrusted = state.installed.filter { it.kind == ExtensionKindUi.UNTRUSTED }
+    val canUpdateAll = updates.any { it.installStep == null || it.installStep == ExtensionInstallStepUi.ERROR }
+
+    LazyColumn(modifier = Modifier.fillMaxSize()) {
+        if (updates.isNotEmpty()) {
+            item(key = "updates_header", contentType = "header") {
+                ExtensionSectionHeader(
+                    title = pluralStringResource(R.plurals._updates_pending, updates.size, updates.size),
+                    actionText = stringResource(R.string.update_all),
+                    actionEnabled = canUpdateAll,
+                    onActionClick = onUpdateAllClick,
+                )
+            }
+            items(updates, key = { it.pkgName }, contentType = { "extension" }) { item ->
+                ExtensionRow(
+                    item = item,
+                    state = state,
+                    onExtensionClick = onExtensionClick,
+                    onActionButtonClick = onActionButtonClick,
+                    onInstallClick = onInstallClick,
+                    onUntrustedClick = onUntrustedClick,
+                    onCancelClick = onCancelClick,
+                    onWebViewClick = onWebViewClick,
+                    onLongPress = onLongPress,
+                )
+            }
+        }
+
+        if (installed.isNotEmpty() || untrusted.isNotEmpty()) {
+            item(key = "installed_header", contentType = "header") {
+                ExtensionSectionHeader(title = stringResource(R.string.installed))
+            }
+            items(installed, key = { it.pkgName }, contentType = { "extension" }) { item ->
+                ExtensionRow(
+                    item = item,
+                    state = state,
+                    onExtensionClick = onExtensionClick,
+                    onActionButtonClick = onActionButtonClick,
+                    onInstallClick = onInstallClick,
+                    onUntrustedClick = onUntrustedClick,
+                    onCancelClick = onCancelClick,
+                    onWebViewClick = onWebViewClick,
+                    onLongPress = onLongPress,
+                )
+            }
+            items(untrusted, key = { it.pkgName }, contentType = { "extension" }) { item ->
+                ExtensionRow(
+                    item = item,
+                    state = state,
+                    onExtensionClick = onExtensionClick,
+                    onActionButtonClick = onActionButtonClick,
+                    onInstallClick = onInstallClick,
+                    onUntrustedClick = onUntrustedClick,
+                    onCancelClick = onCancelClick,
+                    onWebViewClick = onWebViewClick,
+                    onLongPress = onLongPress,
+                )
+            }
+        }
+
+        if (state.installed.isEmpty() && !state.isLoading) {
+            item(key = "installed_empty", contentType = "empty") {
+                ExtensionsEmptyText()
+            }
+        }
+    }
+}
+
+@Composable
+private fun AvailableExtensionsList(
+    state: ExtensionsSheetState,
+    onExtensionClick: (ExtensionItemUi) -> Unit,
+    onActionButtonClick: (ExtensionItemUi) -> Unit,
+    onInstallClick: (ExtensionItemUi) -> Unit,
+    onUntrustedClick: (ExtensionItemUi) -> Unit,
+    onCancelClick: (ExtensionItemUi) -> Unit,
+    onWebViewClick: (ExtensionItemUi) -> Unit,
+    onLongPress: (ExtensionItemUi) -> Unit,
+) {
+    LazyColumn(modifier = Modifier.fillMaxSize()) {
+        state.availableSections.filter { it.items.isNotEmpty() }.forEach { section ->
+            item(key = "available_header_${section.title}", contentType = "header") {
+                ExtensionSectionHeader(title = section.title)
+            }
+            items(section.items, key = { it.pkgName }, contentType = { "extension" }) { item ->
+                ExtensionRow(
+                    item = item,
+                    state = state,
+                    onExtensionClick = onExtensionClick,
+                    onActionButtonClick = onActionButtonClick,
+                    onInstallClick = onInstallClick,
+                    onUntrustedClick = onUntrustedClick,
+                    onCancelClick = onCancelClick,
+                    onWebViewClick = onWebViewClick,
+                    onLongPress = onLongPress,
+                )
+            }
+        }
+
+        if (state.availableSections.all { it.items.isEmpty() }) {
+            item(key = "available_empty", contentType = "empty") {
+                if (state.isLoading) {
+                    Box(modifier = Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) {
+                        CircularProgressIndicator()
+                    }
+                } else {
+                    ExtensionsEmptyText()
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ExtensionsEmptyText() {
+    Text(
+        text = stringResource(R.string.no_results_found),
+        style = MaterialTheme.typography.bodyLarge,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(32.dp),
+    )
+}
+
+@Composable
+private fun ExtensionSectionHeader(
+    title: String,
+    modifier: Modifier = Modifier,
+    actionText: String? = null,
+    actionEnabled: Boolean = true,
+    onActionClick: () -> Unit = {},
+) {
+    Column(modifier = modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.weight(1f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (actionText != null) {
+                TextButton(onClick = onActionClick, enabled = actionEnabled) {
+                    Text(actionText)
+                }
+            }
+        }
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun ExtensionRow(
+    item: ExtensionItemUi,
+    state: ExtensionsSheetState,
+    onExtensionClick: (ExtensionItemUi) -> Unit,
+    onActionButtonClick: (ExtensionItemUi) -> Unit,
+    onInstallClick: (ExtensionItemUi) -> Unit,
+    onUntrustedClick: (ExtensionItemUi) -> Unit,
+    onCancelClick: (ExtensionItemUi) -> Unit,
+    onWebViewClick: (ExtensionItemUi) -> Unit,
+    modifier: Modifier = Modifier,
+    onLongPress: (ExtensionItemUi) -> Unit = {},
+) {
+    val warningText =
+        when {
+            item.isObsolete -> stringResource(R.string.orphaned).uppercase(Locale.ROOT)
+            item.isNsfw -> stringResource(R.string.nsfw_short).uppercase(Locale.ROOT)
+            else -> null
+        }
+    val subtitleParts =
+        buildList {
+            if (item.updatedText == null && item.kind != ExtensionKindUi.UNTRUSTED && !item.langDisplayName.isNullOrBlank()) {
+                add(item.langDisplayName)
+            }
+            add(item.versionName)
+            item.updatedText?.let { add(it) }
+        }
+
+    Column(modifier = modifier.fillMaxWidth()) {
+        Row(
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .combinedClickable(
+                        onClick = { if (item.kind == ExtensionKindUi.UNTRUSTED) onUntrustedClick(item) else onExtensionClick(item) },
+                        onLongClick = { onLongPress(item) },
+                    ).padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (item.kind == ExtensionKindUi.UNTRUSTED) {
+                Icon(
+                    painter = painterResource(R.drawable.ic_app_untrusted_24dp),
+                    contentDescription = stringResource(R.string.untrusted_extension),
+                    tint = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.size(48.dp).padding(12.dp),
+                )
+            } else {
+                MangaCover(
+                    model = item.iconModel,
+                    modifier = Modifier.size(48.dp).clip(RoundedCornerShape(8.dp)),
+                    contentDescription = null,
+                )
+            }
+            Spacer(modifier = Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = item.name,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = subtitleParts.joinToString(" • "),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                    if (warningText != null) {
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(
+                            text = warningText,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                            maxLines = 1,
+                        )
+                    }
+                }
+            }
+            Spacer(modifier = Modifier.width(4.dp))
+            if (item.showWebViewButton &&
+                item.kind == ExtensionKindUi.AVAILABLE &&
+                item.installProgress == null &&
+                item.installStep != ExtensionInstallStepUi.DONE
+            ) {
+                IconButton(onClick = { onWebViewClick(item) }) {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_open_in_webview_24dp),
+                        contentDescription = stringResource(R.string.open_in_webview),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+            ExtensionActionButton(
+                item = item,
+                installPrivately = state.installPrivately,
+                onActionButtonClick = { onActionButtonClick(item) },
+                onInstallClick = { onInstallClick(item) },
+                onUntrustedClick = { onUntrustedClick(item) },
+            )
+            if (item.installProgress != null) {
+                IconButton(onClick = { onCancelClick(item) }) {
+                    Icon(
+                        imageVector = Icons.Filled.Close,
+                        contentDescription = stringResource(R.string.cancel),
+                        tint = MaterialTheme.colorScheme.primary,
+                    )
+                }
+            }
+        }
+        if (item.installProgress != null) {
+            LinearProgressIndicator(
+                progress = { item.installProgress.coerceIn(0f, 1f) },
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp).height(2.dp),
+            )
+        }
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+    }
+}
+
+@Composable
+private fun ExtensionActionButton(
+    item: ExtensionItemUi,
+    installPrivately: Boolean,
+    onActionButtonClick: () -> Unit,
+    onInstallClick: () -> Unit,
+    onUntrustedClick: () -> Unit,
+) {
+    when (item.installStep) {
+        ExtensionInstallStepUi.DONE -> Unit
+        ExtensionInstallStepUi.PENDING -> DisabledStepButton(stringResource(R.string.pending))
+        ExtensionInstallStepUi.DOWNLOADING -> DisabledStepButton(stringResource(R.string.downloading))
+        ExtensionInstallStepUi.LOADING -> DisabledStepButton(stringResource(R.string.loading))
+        ExtensionInstallStepUi.INSTALLING -> DisabledStepButton(stringResource(R.string.installing))
+        ExtensionInstallStepUi.INSTALLED -> DisabledStepButton(stringResource(R.string.installed))
+        ExtensionInstallStepUi.ERROR -> TextButton(onClick = onActionButtonClick) { Text(stringResource(R.string.retry)) }
+        null ->
+            when (item.kind) {
+                ExtensionKindUi.INSTALLED -> {
+                    if (item.hasUpdate) {
+                        Button(onClick = onActionButtonClick) { Text(stringResource(R.string.update)) }
+                    } else {
+                        TextButton(onClick = onActionButtonClick) { Text(stringResource(R.string.settings)) }
+                    }
+                }
+                ExtensionKindUi.UNTRUSTED -> OutlinedButton(onClick = onUntrustedClick) { Text(stringResource(R.string.trust)) }
+                ExtensionKindUi.AVAILABLE ->
+                    OutlinedButton(onClick = onInstallClick) {
+                        Text(stringResource(if (installPrivately) R.string.add else R.string.install))
+                    }
+            }
+    }
+}
+
+@Composable
+private fun DisabledStepButton(text: String) {
+    TextButton(onClick = {}, enabled = false) { Text(text) }
+}
+
+private fun previewExtensionsState() =
+    ExtensionsSheetState(
+        installed =
+            listOf(
+                ExtensionItemUi(
+                    pkgName = "eu.kanade.tachiyomi.extension.en.example",
+                    name = "Example Source",
+                    versionName = "1.4.2",
+                    langDisplayName = "English",
+                    kind = ExtensionKindUi.INSTALLED,
+                    hasUpdate = true,
+                ),
+                ExtensionItemUi(
+                    pkgName = "eu.kanade.tachiyomi.extension.ja.raw",
+                    name = "Raw Senpai",
+                    versionName = "0.9.0",
+                    langDisplayName = "Japanese",
+                    kind = ExtensionKindUi.INSTALLED,
+                    updatedText = "Updated 3 days ago",
+                ),
+                ExtensionItemUi(
+                    pkgName = "eu.kanade.tachiyomi.extension.unknown",
+                    name = "Unknown Ext",
+                    versionName = "13",
+                    kind = ExtensionKindUi.UNTRUSTED,
+                ),
+            ),
+        availableSections =
+            listOf(
+                ExtensionSectionUi(
+                    title = "English",
+                    items =
+                        listOf(
+                            ExtensionItemUi(
+                                pkgName = "eu.kanade.tachiyomi.extension.en.available",
+                                name = "Available Source",
+                                versionName = "1.0.0",
+                                langDisplayName = "English",
+                                kind = ExtensionKindUi.AVAILABLE,
+                                showWebViewButton = true,
+                            ),
+                        ),
+                ),
+            ),
+        selectedTab = ExtensionsSheetTab.INSTALLED,
+        updateCount = 1,
+        availableTabTitle = "Available",
+    )
+
+@Preview(name = "ExtensionsSheet", showBackground = true)
+@Composable
+private fun ExtensionsSheetPreview() {
+    AppComposeTheme {
+        Surface(color = MaterialTheme.colorScheme.surface) {
+            ExtensionsSheetContent(state = previewExtensionsState())
+        }
+    }
+}
+
+@Preview(name = "ExtensionsSheet (Night)", uiMode = Configuration.UI_MODE_NIGHT_YES, showBackground = true)
+@Composable
+private fun ExtensionsSheetNightPreview() {
+    AppComposeTheme {
+        Surface(color = MaterialTheme.colorScheme.surface) {
+            ExtensionsSheetContent(state = previewExtensionsState(), modifier = Modifier.fillMaxWidth())
+        }
+    }
+}

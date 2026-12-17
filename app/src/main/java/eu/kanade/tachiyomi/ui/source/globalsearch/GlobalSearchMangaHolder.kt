@@ -7,17 +7,19 @@ import android.widget.ImageView
 import androidx.constraintlayout.widget.ConstraintLayout
 import androidx.core.view.isVisible
 import androidx.core.view.updateLayoutParams
-import coil.Coil
-import coil.dispose
-import coil.request.CachePolicy
-import coil.request.ImageRequest
+import coil3.dispose
+import coil3.imageLoader
+import coil3.request.CachePolicy
+import coil3.request.ImageRequest
+import coil3.request.crossfade
+import coil3.request.placeholder
 import com.google.android.material.animation.AnimationUtils.lerp
 import com.google.android.material.shape.CornerFamily
 import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.data.database.DatabaseHelper
 import eu.kanade.tachiyomi.data.database.models.Manga
 import eu.kanade.tachiyomi.data.image.coil.CoverViewTarget
-import eu.kanade.tachiyomi.data.image.coil.MangaCoverFetcher
+import eu.kanade.tachiyomi.data.image.coil.useCustomCover
 import eu.kanade.tachiyomi.data.preference.PreferencesHelper
 import eu.kanade.tachiyomi.databinding.SourceGlobalSearchControllerCardItemBinding
 import eu.kanade.tachiyomi.ui.base.holder.BaseFlexibleViewHolder
@@ -115,10 +117,10 @@ class GlobalSearchMangaHolder(
                     .placeholder(android.R.color.transparent)
                     .memoryCachePolicy(CachePolicy.DISABLED)
                     .target(CoverViewTarget(binding.itemImage, binding.progress))
-                    .setParameter(MangaCoverFetcher.useCustomCover, false)
+                    .useCustomCover(false)
                     .crossfade(false)
                     .build()
-            Coil.imageLoader(itemView.context).enqueue(request)
+            itemView.context.imageLoader.enqueue(request)
         }
     }
 

@@ -1,6 +1,5 @@
 package eu.kanade.tachiyomi.ui.manga.track
 
-import android.animation.LayoutTransition
 import android.content.Context
 import android.graphics.Typeface
 import android.os.Bundle
@@ -11,24 +10,31 @@ import android.view.Gravity
 import android.view.KeyEvent
 import android.view.LayoutInflater
 import android.view.View
-import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
+import android.widget.FrameLayout
 import android.widget.TextView
+import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.widget.PopupMenu
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.constraintlayout.widget.ConstraintLayout
 import androidx.core.net.toUri
 import androidx.core.view.isVisible
 import androidx.core.view.updateLayoutParams
-import androidx.recyclerview.widget.LinearLayoutManager
-import androidx.recyclerview.widget.RecyclerView
+import androidx.lifecycle.setViewTreeLifecycleOwner
+import androidx.lifecycle.setViewTreeViewModelStoreOwner
+import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import androidx.transition.TransitionManager
 import com.google.android.material.datepicker.MaterialDatePicker
-import com.mikepenz.fastadapter.FastAdapter
-import com.mikepenz.fastadapter.adapters.ItemAdapter
-import com.mikepenz.fastadapter.listeners.addClickListener
 import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.data.track.EnhancedTrackService
 import eu.kanade.tachiyomi.data.track.TrackService
@@ -38,7 +44,10 @@ import eu.kanade.tachiyomi.databinding.TrackScoreDialogBinding
 import eu.kanade.tachiyomi.databinding.TrackingBottomSheetBinding
 import eu.kanade.tachiyomi.ui.main.MainActivity
 import eu.kanade.tachiyomi.ui.manga.MangaDetailsController
-import eu.kanade.tachiyomi.ui.manga.TrackerSearchDivider
+import eu.kanade.tachiyomi.ui.manga.track.compose.TrackOverflowAction
+import eu.kanade.tachiyomi.ui.manga.track.compose.TrackingSearchResultsContent
+import eu.kanade.tachiyomi.ui.manga.track.compose.TrackingSheetListContent
+import eu.kanade.tachiyomi.util.compose.AppComposeTheme
 import eu.kanade.tachiyomi.util.lang.indexesOf
 import eu.kanade.tachiyomi.util.system.addCheckBoxPrompt
 import eu.kanade.tachiyomi.util.system.dpToPx
@@ -66,11 +75,12 @@ class TrackingBottomSheet(
     val activity = controller.activity!!
 
     val presenter = controller.presenter
-    private var searchingItem: TrackItem? = null
+    private var searchingItem by mutableStateOf<TrackItem?>(null)
 
-    private var adapter: TrackAdapter? = null
-    private val searchItemAdapter = ItemAdapter<TrackSearchItem>()
-    private val searchAdapter = FastAdapter.with(searchItemAdapter)
+    private var trackItems by mutableStateOf<List<TrackItem>>(presenter.trackList)
+    private var progressingServiceIds by mutableStateOf<Set<Int>>(emptySet())
+    private var searchResults by mutableStateOf<List<TrackSearch>>(emptyList())
+    private var searchSupportsPrivate by mutableStateOf(false)
     private var searchPrivately = false
     private var suggestedStartDate: Long? = null
     private var suggestedFinishDate: Long? = null
@@ -79,8 +89,6 @@ class TrackingBottomSheet(
     }
 
     override fun createBinding(inflater: LayoutInflater) = TrackingBottomSheetBinding.inflate(inflater)
-
-    override var recyclerView: RecyclerView? = binding.trackRecycler
 
     private val backCallback =
         object : OnBackPressedCallback(enabled = false) {
@@ -102,23 +110,7 @@ class TrackingBottomSheet(
             onBackPressedDispatcher.onBackPressed()
         }
 
-        binding.trackSearchRecycler.adapter = adapter
-
-        searchAdapter.onClickListener = { _, _, _, position ->
-            trackItem(position)
-            true
-        }
         onBackPressedDispatcher.addCallback(backCallback)
-
-        searchAdapter.addClickListener<TrackSearchItem.ViewHolder, TrackSearchItem>({ it.binding.linkButton }) { _, _, _, item ->
-            activity.openInBrowser(item.trackSearch.tracking_url)
-        }
-
-        searchAdapter.addClickListener<TrackSearchItem.ViewHolder, TrackSearchItem>(
-            { it.binding.addPrivatelyButton },
-        ) { _, position, _, _ ->
-            trackItem(position, private = true)
-        }
 
         binding.trackSearch.setOnEditorActionListener { _, actionId, keyEvent ->
             if (actionId == EditorInfo.IME_ACTION_DONE ||
@@ -147,56 +139,140 @@ class TrackingBottomSheet(
             }
         }
 
+        installTrackListCompose()
+        installSearchResultsCompose()
+
         controller.viewScope.launchIO {
             suggestedStartDate = presenter.getSuggestedDate(ReadingDate.Start)
             suggestedFinishDate = presenter.getSuggestedDate(ReadingDate.Finish)
         }
     }
 
+    private fun installCompose(
+        container: FrameLayout,
+        content: @Composable () -> Unit,
+    ) {
+        val composeView = ComposeView(activity)
+        composeView.setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnDetachedFromWindow)
+        composeView.layoutParams =
+            android.view.ViewGroup.LayoutParams(
+                android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+                android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+            )
+        (activity as? ComponentActivity)?.let { componentActivity ->
+            binding.root.setViewTreeLifecycleOwner(componentActivity)
+            binding.root.setViewTreeViewModelStoreOwner(componentActivity)
+            binding.root.setViewTreeSavedStateRegistryOwner(componentActivity)
+            composeView.setViewTreeLifecycleOwner(componentActivity)
+            composeView.setViewTreeViewModelStoreOwner(componentActivity)
+            composeView.setViewTreeSavedStateRegistryOwner(componentActivity)
+        }
+        container.addView(composeView)
+        composeView.setContent {
+            AppComposeTheme {
+                Surface(color = MaterialTheme.colorScheme.surface) {
+                    content()
+                }
+            }
+        }
+    }
+
+    private fun installTrackListCompose() {
+        installCompose(binding.trackRecycler) {
+            TrackingSheetListContent(
+                items = trackItems,
+                progressingServiceIds = progressingServiceIds,
+                dateFormat = dateFormat,
+                suggestedDateLabel = { item, type -> getSuggestedDate(item, type, suggestedFor(type)) },
+                onLogoClick = { item -> onLogoClick(positionOf(item)) },
+                onTitleClick = { item -> onTitleClick(positionOf(item)) },
+                onTitleLongClick = { item -> onTitleLongClick(positionOf(item)) },
+                onStatusClick = { item -> onStatusClick(positionOf(item)) },
+                onChaptersClick = { item -> onChaptersClick(positionOf(item)) },
+                onScoreClick = { item -> onScoreClick(positionOf(item)) },
+                onStartDateClick = { item -> onStartDateClickItem(item) },
+                onFinishDateClick = { item -> onFinishDateClickItem(item) },
+                onAddPrivatelyClick = { item -> onAddPrivatelyClick(positionOf(item)) },
+                onOverflowAction = { item, action ->
+                    val position = positionOf(item)
+                    when (action) {
+                        TrackOverflowAction.OPEN_IN_BROWSER -> onOpenInBrowserClick(position)
+                        TrackOverflowAction.COPY_LINK -> onCopyLinkClick(position)
+                        TrackOverflowAction.TOGGLE_PRIVATE -> onTogglePrivateClick(position)
+                        TrackOverflowAction.REMOVE -> onRemoveClick(position)
+                    }
+                },
+                onDateEditClick = { item, type -> showDatePicker(item, type, suggestedFor(type)) },
+                onDateUseSuggestedClick = { item, type ->
+                    suggestedFor(type)?.let { setReadingDate(item, type, it) }
+                },
+                onDateRemoveClick = { item, type -> setReadingDate(item, type, -1L) },
+            )
+        }
+    }
+
+    private fun installSearchResultsCompose() {
+        installCompose(binding.trackSearchRecycler) {
+            TrackingSearchResultsContent(
+                results = searchResults,
+                supportsPrivateTracking = searchSupportsPrivate,
+                selectedTrackingUrl = searchingItem?.track?.tracking_url,
+                onResultClick = { result -> trackItem(result) },
+                onLinkClick = { result -> activity.openInBrowser(result.tracking_url) },
+                onAddPrivatelyClick = { result -> trackItem(result, private = true) },
+            )
+        }
+    }
+
+    private fun suggestedFor(type: ReadingDate): Long? =
+        when (type) {
+            ReadingDate.Start -> suggestedStartDate
+            ReadingDate.Finish -> suggestedFinishDate
+        }
+
+    private fun positionOf(item: TrackItem): Int = trackItems.indexOfFirst { it.service.id == item.service.id }
+
+    private fun itemAt(position: Int): TrackItem? = trackItems.getOrNull(position)
+
+    private fun setProgress(
+        service: TrackService?,
+        enabled: Boolean,
+    ) {
+        val serviceId = service?.id ?: return
+        progressingServiceIds =
+            if (enabled) {
+                progressingServiceIds + serviceId
+            } else {
+                progressingServiceIds - serviceId
+            }
+    }
+
     override fun onStart() {
         super.onStart()
         sheetBehavior.skipCollapsed = true
-        val lTransition = LayoutTransition()
+        val lTransition = android.animation.LayoutTransition()
         lTransition.setAnimateParentHierarchy(false)
         binding.root.layoutTransition = lTransition
     }
 
-    /**
-     * Called when the sheet is created. It initializes the listeners and values of the preferences.
-     */
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        adapter = TrackAdapter(this)
-        binding.trackRecycler.layoutManager = LinearLayoutManager(context)
-        binding.trackRecycler.adapter = adapter
         binding.trackRecycler.setOnApplyWindowInsetsListener(RecyclerWindowInsetsListener)
         binding.textInputLayout.setOnApplyWindowInsetsListener(RecyclerWindowInsetsListener)
-
-        binding.trackSearchRecycler.layoutManager = LinearLayoutManager(activity)
-        binding.trackSearchRecycler.adapter = searchAdapter
-        binding.trackSearchRecycler.setHasFixedSize(false)
-        binding.trackSearchRecycler.addItemDecoration(TrackerSearchDivider(activity, 16.dpToPx))
-        binding.trackSearchRecycler.itemAnimator = null
-
-        adapter?.items = presenter.trackList
     }
 
     fun onNextTrackersUpdate(trackers: List<TrackItem>) {
         onRefreshDone()
-        adapter?.items = trackers
+        trackItems = trackers
         controller.refreshTracker()
     }
 
     fun onRefreshDone() {
-        for (i in adapter!!.items.indices) {
-            (binding.trackRecycler.findViewHolderForAdapterPosition(i) as? TrackHolder)?.setProgress(false)
-        }
+        progressingServiceIds = emptySet()
     }
 
     fun onRefreshError(error: Throwable) {
-        for (i in adapter!!.items.indices) {
-            (binding.trackRecycler.findViewHolderForAdapterPosition(i) as? TrackHolder)?.setProgress(false)
-        }
+        progressingServiceIds = emptySet()
         activity.toast(error.message)
     }
 
@@ -209,7 +285,7 @@ class TrackingBottomSheet(
     }
 
     private fun openInBrowser(position: Int) {
-        val track = adapter?.getItem(position)?.track ?: return
+        val track = itemAt(position)?.track ?: return
         if (controller.isNotOnline()) {
             dismiss()
             return
@@ -222,13 +298,13 @@ class TrackingBottomSheet(
     }
 
     override fun onCopyLinkClick(position: Int) {
-        val track = adapter?.getItem(position)?.track ?: return
+        val track = itemAt(position)?.track ?: return
         if (track.tracking_url.isBlank()) return
         controller.copyContentToClipboard(track.tracking_url, R.string.link, true)
     }
 
     override fun onTogglePrivateClick(position: Int) {
-        val item = adapter?.getItem(position) ?: return
+        val item = itemAt(position) ?: return
         val track = item.track ?: return
         if (controller.isNotOnline()) {
             dismiss()
@@ -239,7 +315,7 @@ class TrackingBottomSheet(
     }
 
     override fun onAddPrivatelyClick(position: Int) {
-        val item = adapter?.getItem(position) ?: return
+        val item = itemAt(position) ?: return
         if (controller.isNotOnline()) {
             dismiss()
             return
@@ -249,7 +325,7 @@ class TrackingBottomSheet(
     }
 
     override fun onTitleClick(position: Int) {
-        val item = adapter?.getItem(position) ?: return
+        val item = itemAt(position) ?: return
         if (controller.isNotOnline()) {
             dismiss()
             return
@@ -282,7 +358,7 @@ class TrackingBottomSheet(
     }
 
     override fun onTitleLongClick(position: Int) {
-        val title = adapter?.getItem(position)?.track?.title ?: return
+        val title = itemAt(position)?.track?.title ?: return
         controller.copyContentToClipboard(title, R.string.title, true)
     }
 
@@ -293,7 +369,7 @@ class TrackingBottomSheet(
                 .addTransition(androidx.transition.ChangeBounds())
                 .addTransition(androidx.transition.Fade())
         transition.duration = duration
-        val mainView = binding.root.parent as ViewGroup
+        val mainView = binding.root.parent as android.view.ViewGroup
         TransitionManager.endTransitions(mainView)
         TransitionManager.beginDelayedTransition(mainView, transition)
     }
@@ -312,8 +388,7 @@ class TrackingBottomSheet(
 
     private fun hideSearchView() {
         startTransition()
-        searchItemAdapter.clear()
-        searchAdapter.notifyAdapterDataSetChanged()
+        searchResults = emptyList()
         sheetBehavior.isDraggable = true
         binding.trackRecycler.isVisible = true
         binding.trackSearchConstraintLayout.isVisible = false
@@ -345,14 +420,8 @@ class TrackingBottomSheet(
         startTransition()
         binding.searchProgress.visibility = View.GONE
         binding.trackSearchRecycler.visibility = View.VISIBLE
-        val supportsPrivateTracking = searchingItem?.service?.supportsPrivateTracking ?: false
-        searchItemAdapter.set(
-            results.map {
-                TrackSearchItem(it, supportsPrivateTracking).apply {
-                    isSelected = it.tracking_url == searchingItem?.track?.tracking_url
-                }
-            },
-        )
+        searchSupportsPrivate = searchingItem?.service?.supportsPrivateTracking ?: false
+        searchResults = results
         if (results.isEmpty()) {
             setMiddleTrackView(binding.searchEmptyView.id)
             binding.searchEmptyView.show(
@@ -363,7 +432,7 @@ class TrackingBottomSheet(
             setMiddleTrackView(binding.trackSearchRecycler.id)
             binding.searchEmptyView.hide()
             if (results.size == 1 && searchingItem?.track == null) {
-                trackItem(0)
+                trackItem(results[0])
             }
         }
         binding.trackSearchRecycler.isVisible = !binding.searchEmptyView.isVisible
@@ -375,7 +444,7 @@ class TrackingBottomSheet(
         setMiddleTrackView(binding.searchEmptyView.id)
         binding.searchProgress.isVisible = false
         binding.trackSearchRecycler.isVisible = false
-        searchItemAdapter.clear()
+        searchResults = emptyList()
         binding.searchEmptyView.show(
             R.drawable.ic_search_off_24dp,
             error.message ?: "",
@@ -383,11 +452,10 @@ class TrackingBottomSheet(
     }
 
     private fun trackItem(
-        position: Int,
+        selectedItem: TrackSearch,
         private: Boolean = searchPrivately,
     ) {
         val searchingItem = searchingItem
-        val selectedItem = searchItemAdapter.getAdapterItem(position).trackSearch
         selectedItem.private = private
         if (searchingItem != null) {
             if (searchingItem.track != null &&
@@ -444,7 +512,7 @@ class TrackingBottomSheet(
     }
 
     override fun onStatusClick(position: Int) {
-        val item = adapter?.getItem(position) ?: return
+        val item = itemAt(position) ?: return
         if (item.track == null) return
         if (controller.isNotOnline()) {
             dismiss()
@@ -469,7 +537,7 @@ class TrackingBottomSheet(
     }
 
     override fun onRemoveClick(position: Int) {
-        val item = adapter?.getItem(position) ?: return
+        val item = itemAt(position) ?: return
         if (item.track == null) return
 
         val dialog =
@@ -508,7 +576,7 @@ class TrackingBottomSheet(
     }
 
     override fun onChaptersClick(position: Int) {
-        val item = adapter?.getItem(position) ?: return
+        val item = itemAt(position) ?: return
         if (item.track == null) return
         if (controller.isNotOnline()) {
             dismiss()
@@ -523,27 +591,24 @@ class TrackingBottomSheet(
                 .setView(binding.root)
                 .setNegativeButton(android.R.string.cancel, null)
                 .setPositiveButton(android.R.string.ok) { _, _ ->
-                    // Remove focus to update selected number
                     val np = binding.chaptersPicker
                     np.clearFocus()
                     setChaptersRead(item, np.value)
                 }
 
         val np = binding.chaptersPicker
-        // Set initial value
         np.value = item.track.last_chapter_read.toInt()
         if (item.track.total_chapters > 0) {
             np.wrapSelectorWheel = true
             np.maxValue = item.track.total_chapters
         } else {
-            // Don't allow to go from 0 to 9999
             np.wrapSelectorWheel = false
         }
         dialog.show()
     }
 
     override fun onScoreClick(position: Int) {
-        val item = adapter?.getItem(position) ?: return
+        val item = itemAt(position) ?: return
         if (item.track == null) return
         if (controller.isNotOnline()) {
             dismiss()
@@ -569,7 +634,6 @@ class TrackingBottomSheet(
         np.maxValue = scores.size - 1
         np.displayedValues = scores
 
-        // Set initial value
         val displayedScore = item.service.displayScore(item.track)
         if (displayedScore != "-") {
             val index = scores.indexOf(displayedScore)
@@ -583,7 +647,7 @@ class TrackingBottomSheet(
         view: View,
         position: Int,
     ) {
-        val item = adapter?.getItem(position) ?: return
+        val item = itemAt(position) ?: return
         if (item.track == null) return
 
         showMenuPicker(view, item, ReadingDate.Start, suggestedStartDate)
@@ -593,10 +657,30 @@ class TrackingBottomSheet(
         view: View,
         position: Int,
     ) {
-        val item = adapter?.getItem(position) ?: return
+        val item = itemAt(position) ?: return
         if (item.track == null) return
 
         showMenuPicker(view, item, ReadingDate.Finish, suggestedFinishDate)
+    }
+
+    private fun onStartDateClickItem(item: TrackItem) {
+        if (item.track == null) return
+        val date = item.track.started_reading_date
+        if (date <= 0L) {
+            showDatePicker(item, ReadingDate.Start, suggestedStartDate)
+        } else {
+            showMenuPicker(binding.trackRecycler, item, ReadingDate.Start, suggestedStartDate)
+        }
+    }
+
+    private fun onFinishDateClickItem(item: TrackItem) {
+        if (item.track == null) return
+        val date = item.track.finished_reading_date
+        if (date <= 0L) {
+            showDatePicker(item, ReadingDate.Finish, suggestedFinishDate)
+        } else {
+            showMenuPicker(binding.trackRecycler, item, ReadingDate.Finish, suggestedFinishDate)
+        }
     }
 
     private fun showMenuPicker(
@@ -706,9 +790,8 @@ class TrackingBottomSheet(
         trackItem: TrackItem,
         readingDate: ReadingDate,
         suggestedDate: Long?,
-    ): Calendar? {
-        // Today if no date is set, otherwise the already set date
-        return Calendar
+    ): Calendar? =
+        Calendar
             .getInstance()
             .apply {
                 suggestedDate?.let {
@@ -726,7 +809,6 @@ class TrackingBottomSheet(
                 }
             }.timeInMillis
             .toUtcCalendar()
-    }
 
     fun setStatus(
         item: TrackItem,
@@ -741,14 +823,13 @@ class TrackingBottomSheet(
     }
 
     fun refreshItem(index: Int) {
-        (binding.trackRecycler.findViewHolderForAdapterPosition(index) as? TrackHolder)?.setProgress(true)
+        val item = itemAt(index) ?: return
+        setProgress(item.service, true)
     }
 
     private fun refreshTrack(item: TrackService?) {
-        val index = adapter?.indexOf(item) ?: -1
-        if (index > -1) {
-            (binding.trackRecycler.findViewHolderForAdapterPosition(index) as? TrackHolder)
-                ?.setProgress(true)
+        if (trackItems.any { it.service.id == item?.id }) {
+            setProgress(item, true)
         }
     }
 

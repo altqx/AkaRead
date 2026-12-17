@@ -1,0 +1,100 @@
+package eu.kanade.tachiyomi.ui.recents.compose
+
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
+import eu.kanade.tachiyomi.presentation.recents.DownloadUiState
+import eu.kanade.tachiyomi.presentation.recents.RecentChapterUiState
+import eu.kanade.tachiyomi.presentation.recents.RecentsScreen
+import eu.kanade.tachiyomi.presentation.recents.RecentsSectionUiState
+import eu.kanade.tachiyomi.presentation.recents.RecentsUiState
+import eu.kanade.tachiyomi.presentation.recents.RecentsViewTab
+
+@Composable
+fun RecentsComposeHost(
+    state: RecentsUiState,
+    topPaddingPx: Int,
+    bottomPaddingPx: Int,
+    scrollToTopToken: Int,
+    onItemClick: (RecentChapterUiState) -> Unit,
+    onItemLongClick: (RecentChapterUiState) -> Unit,
+    onCoverClick: (RecentChapterUiState) -> Unit,
+    onDownloadClick: (RecentChapterUiState) -> Unit,
+    onRemoveHistoryClick: (RecentChapterUiState) -> Unit,
+    onToggleExtraChapters: (RecentChapterUiState) -> Unit,
+    onSubChapterClick: (RecentChapterUiState) -> Unit,
+    onSubChapterLongClick: (RecentChapterUiState) -> Unit,
+    onSectionFooterClick: (RecentsSectionUiState) -> Unit,
+    onTabSelected: (RecentsViewTab) -> Unit,
+    onRefresh: () -> Unit,
+    onDismissDownloadsSheet: () -> Unit,
+    onPauseDownloads: () -> Unit,
+    onResumeDownloads: () -> Unit,
+    onCancelDownload: (DownloadUiState) -> Unit,
+    onLoadMore: () -> Unit,
+    onSwipeMarkRead: ((RecentChapterUiState) -> Unit)? = null,
+    onClearQueueClick: (() -> Unit)? = null,
+    onForceBypassClick: (() -> Unit)? = null,
+    forceBypassEnabled: Boolean = false,
+    onMoveDownloadToTop: ((DownloadUiState) -> Unit)? = null,
+    onMoveDownloadToBottom: ((DownloadUiState) -> Unit)? = null,
+) {
+    val listState = rememberLazyListState()
+
+    LaunchedEffect(listState) {
+        snapshotFlow {
+            val info = listState.layoutInfo
+            (info.visibleItemsInfo.lastOrNull()?.index ?: -1) to info.totalItemsCount
+        }.collect { (index, count) ->
+            if (count > 0 && index >= count - 6) {
+                onLoadMore()
+            }
+        }
+    }
+
+    LaunchedEffect(scrollToTopToken) {
+        if (scrollToTopToken > 0 && listState.layoutInfo.totalItemsCount > 0) {
+            listState.animateScrollToItem(0)
+        }
+    }
+
+    val density = LocalDensity.current
+    RecentsScreen(
+        state = state,
+        modifier =
+            Modifier
+                .fillMaxSize()
+                .padding(
+                    top = with(density) { topPaddingPx.toDp() },
+                    bottom = with(density) { bottomPaddingPx.toDp() },
+                ),
+        onItemClick = onItemClick,
+        onItemLongClick = onItemLongClick,
+        onCoverClick = onCoverClick,
+        onDownloadClick = onDownloadClick,
+        onRemoveHistoryClick = onRemoveHistoryClick,
+        onToggleExtraChapters = onToggleExtraChapters,
+        onSubChapterClick = onSubChapterClick,
+        onSubChapterLongClick = onSubChapterLongClick,
+        onSectionFooterClick = onSectionFooterClick,
+        onTabSelected = onTabSelected,
+        onRefresh = onRefresh,
+        onDismissDownloadsSheet = onDismissDownloadsSheet,
+        onPauseDownloads = onPauseDownloads,
+        onResumeDownloads = onResumeDownloads,
+        onCancelDownload = onCancelDownload,
+        showTabs = false,
+        listState = listState,
+        onSwipeMarkRead = onSwipeMarkRead,
+        onClearQueueClick = onClearQueueClick,
+        onForceBypassClick = onForceBypassClick,
+        forceBypassEnabled = forceBypassEnabled,
+        onMoveDownloadToTop = onMoveDownloadToTop,
+        onMoveDownloadToBottom = onMoveDownloadToBottom,
+    )
+}

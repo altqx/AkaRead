@@ -7,21 +7,27 @@ import android.util.AttributeSet
 import android.view.View
 import android.view.ViewParent
 import android.widget.LinearLayout
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.core.graphics.ColorUtils
 import androidx.core.view.children
 import androidx.core.view.isInvisible
 import androidx.core.view.isVisible
 import androidx.lifecycle.lifecycleScope
-import androidx.recyclerview.widget.LinearLayoutManager
-import androidx.recyclerview.widget.RecyclerView
 import com.google.android.material.bottomsheet.BottomSheetBehavior
 import com.mikepenz.fastadapter.FastAdapter
-import com.mikepenz.fastadapter.adapters.ItemAdapter
-import com.mikepenz.fastadapter.listeners.ClickEventHook
 import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.databinding.ReaderChaptersSheetBinding
 import eu.kanade.tachiyomi.ui.reader.ReaderActivity
 import eu.kanade.tachiyomi.ui.reader.ReaderViewModel
+import eu.kanade.tachiyomi.ui.reader.chapter.compose.ReaderChapterSheetContent
+import eu.kanade.tachiyomi.util.compose.AppComposeTheme
 import eu.kanade.tachiyomi.util.system.dpToPx
 import eu.kanade.tachiyomi.util.system.getResourceColor
 import eu.kanade.tachiyomi.util.system.launchUI
@@ -30,6 +36,7 @@ import eu.kanade.tachiyomi.util.view.collapse
 import eu.kanade.tachiyomi.util.view.expand
 import eu.kanade.tachiyomi.util.view.isCollapsed
 import eu.kanade.tachiyomi.util.view.isExpanded
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.max
@@ -45,12 +52,17 @@ class ReaderChapterSheet
         var sheetBehavior: BottomSheetBehavior<View>? = null
         lateinit var viewModel: ReaderViewModel
         var adapter: FastAdapter<ReaderChapterItem>? = null
-        private val itemAdapter = ItemAdapter<ReaderChapterItem>()
         var selectedChapterId = -1L
 
         var loadingPos = 0
         lateinit var binding: ReaderChaptersSheetBinding
         var lastScale = 1f
+
+        private val listState = LazyListState()
+        private var chapterItems by mutableStateOf<List<ReaderChapterItem>>(emptyList())
+        private var loadingChapterId by mutableStateOf(-1L)
+        private val currentItemFocusRequester = FocusRequester()
+        private var scrollScope: CoroutineScope? = null
 
         override fun onFinishInflate() {
             super.onFinishInflate()
@@ -59,6 +71,7 @@ class ReaderChapterSheet
 
         fun setup(activity: ReaderActivity) {
             viewModel = activity.viewModel
+            scrollScope = activity.lifecycleScope
             val fullPrimary = activity.getResourceColor(R.attr.colorSurface)
             val primary = ColorUtils.setAlphaComponent(fullPrimary, 200)
             val navPrimary =
@@ -75,7 +88,6 @@ class ReaderChapterSheet
                 }
             }
 
-            // Listener to show/hide the chapter sheet just be going down on a d-pad/arrow keys
             viewTreeObserver.addOnGlobalFocusChangeListener { _, newFocus ->
                 if (!activity.menuVisible || newFocus == null || isInTouchMode) return@addOnGlobalFocusChangeListener
                 if (sheetBehavior?.state == BottomSheetBehavior.STATE_SETTLING ||
@@ -104,6 +116,55 @@ class ReaderChapterSheet
                 val canShowNav = (viewModel.getCurrentChapter()?.pages?.size ?: 1) > 1
                 if (canShowNav) {
                     activity.binding.readerNav.root.isVisible = sheetBehavior.isCollapsed()
+                }
+            }
+
+            binding.chapterRecycler.setViewCompositionStrategy(
+                ViewCompositionStrategy.DisposeOnDetachedFromWindow,
+            )
+            binding.chapterRecycler.setContent {
+                AppComposeTheme {
+                    LaunchedEffect(listState) {
+                        snapshotFlow {
+                            listState.isScrollInProgress to listState.canScrollBackward
+                        }.collect { (inProgress, canScrollBackward) ->
+                            sheetBehavior?.isDraggable = if (!inProgress) true else !canScrollBackward
+                        }
+                    }
+                    ReaderChapterSheetContent(
+                        chapters = chapterItems,
+                        listState = listState,
+                        loadingChapterId = loadingChapterId,
+                        onChapterClick = { item, position ->
+                            if (sheetBehavior.isExpanded() && !activity.isLoading) {
+                                if (item.chapter.id != viewModel.getCurrentChapter()?.chapter?.id) {
+                                    activity.binding.readerNav.leftChapter.isInvisible = true
+                                    activity.binding.readerNav.rightChapter.isInvisible = true
+                                    activity.isScrollingThroughPagesOrChapters = true
+                                    loadingPos = position
+                                    loadingChapterId = item.chapter.id ?: -1L
+                                    activity.lifecycleScope.launch {
+                                        activity.loadChapter(item.chapter)
+                                    }
+                                }
+                            }
+                        },
+                        onChapterLongClick = { item ->
+                            if (sheetBehavior.isExpanded() && !activity.isLoading) {
+                                if (item.chapter.id != viewModel.getCurrentChapter()?.chapter?.id) {
+                                    viewModel.toggleRead(item.chapter)
+                                    refreshList()
+                                }
+                            }
+                        },
+                        onBookmarkClick = { item ->
+                            if (!activity.isLoading && sheetBehavior.isExpanded()) {
+                                viewModel.toggleBookmark(item.chapter)
+                                refreshList()
+                            }
+                        },
+                        currentItemFocusRequester = currentItemFocusRequester,
+                    )
                 }
             }
 
@@ -161,11 +222,7 @@ class ReaderChapterSheet
                             activity.binding.touchView.isVisible = true
                             binding.chapterRecycler.isInvisible = false
                             binding.chapterRecycler.alpha = 1f
-                            (binding.chapterRecycler.layoutManager as LinearLayoutManager).scrollToPositionWithOffset(
-                                adapter?.getPosition(viewModel.getCurrentChapter()?.chapter?.id ?: 0L)
-                                    ?: 0,
-                                binding.chapterRecycler.height / 2 - 30.dpToPx,
-                            )
+                            scrollToCurrentChapter()
                             if (canShowNav) {
                                 activity.binding.readerNav.root.isInvisible = true
                             }
@@ -212,69 +269,6 @@ class ReaderChapterSheet
                 },
             )
 
-            adapter = FastAdapter.with(itemAdapter)
-            binding.chapterRecycler.adapter = adapter
-            adapter?.onLongClickListener = { _, _, item, _ ->
-
-                if (!sheetBehavior.isExpanded() || activity.isLoading) {
-                    false
-                } else {
-                    if (item.chapter.id != viewModel.getCurrentChapter()?.chapter?.id) {
-                        viewModel.toggleRead(item.chapter)
-                        refreshList()
-                    }
-                    true
-                }
-            }
-
-            adapter?.onClickListener = { _, _, item, position ->
-                if (!sheetBehavior.isExpanded() || activity.isLoading) {
-                    false
-                } else {
-                    if (item.chapter.id != viewModel.getCurrentChapter()?.chapter?.id) {
-                        activity.binding.readerNav.leftChapter.isInvisible = true
-                        activity.binding.readerNav.rightChapter.isInvisible = true
-                        activity.isScrollingThroughPagesOrChapters = true
-
-                        loadingPos = position
-                        val itemView =
-                            (
-                                binding.chapterRecycler.findViewHolderForAdapterPosition(
-                                    position,
-                                ) as? ReaderChapterItem.ViewHolder
-                            )?.binding
-                        itemView?.bookmarkImage?.isVisible = false
-                        itemView?.progress?.isVisible = true
-                        activity.lifecycleScope.launch {
-                            activity.loadChapter(item.chapter)
-                        }
-                    }
-                    true
-                }
-            }
-            adapter?.addEventHook(
-                object : ClickEventHook<ReaderChapterItem>() {
-                    override fun onBind(viewHolder: RecyclerView.ViewHolder): View? =
-                        if (viewHolder is ReaderChapterItem.ViewHolder) {
-                            viewHolder.binding.bookmarkButton
-                        } else {
-                            null
-                        }
-
-                    override fun onClick(
-                        v: View,
-                        position: Int,
-                        fastAdapter: FastAdapter<ReaderChapterItem>,
-                        item: ReaderChapterItem,
-                    ) {
-                        if (!activity.isLoading && sheetBehavior.isExpanded()) {
-                            viewModel.toggleBookmark(item.chapter)
-                            refreshList()
-                        }
-                    }
-                },
-            )
-
             backgroundTintList =
                 ColorStateList.valueOf(
                     if (!sheetBehavior.isExpanded()) {
@@ -284,42 +278,20 @@ class ReaderChapterSheet
                     },
                 )
 
-            binding.chapterRecycler.addOnScrollListener(
-                object : RecyclerView.OnScrollListener() {
-                    override fun onScrollStateChanged(
-                        recyclerView: RecyclerView,
-                        newState: Int,
-                    ) {
-                        super.onScrollStateChanged(recyclerView, newState)
-                        if (newState == RecyclerView.SCROLL_STATE_IDLE ||
-                            newState == RecyclerView.SCROLL_STATE_SETTLING
-                        ) {
-                            sheetBehavior?.isDraggable = true
-                        } else {
-                            sheetBehavior?.isDraggable = !recyclerView.canScrollVertically(-1)
-                        }
-                    }
-                },
-            )
-
-            binding.chapterRecycler.layoutManager = LinearLayoutManager(context)
             refreshList()
         }
 
         fun resetChapter() {
-            val itemView = (binding.chapterRecycler.findViewHolderForAdapterPosition(loadingPos) as? ReaderChapterItem.ViewHolder)?.binding
-            itemView?.bookmarkImage?.isVisible = true
-            itemView?.progress?.isVisible = false
+            loadingChapterId = -1L
         }
 
         fun focusCurrentChapter() {
             if (isInTouchMode) return
-            val position = adapter?.getPosition(viewModel.getCurrentChapter()?.chapter?.id ?: 0L) ?: 0
             binding.chapterRecycler.post {
-                binding.chapterRecycler
-                    .findViewHolderForAdapterPosition(position)
-                    ?.itemView
-                    ?.requestFocus()
+                try {
+                    currentItemFocusRequester.requestFocus()
+                } catch (_: Exception) {
+                }
             }
         }
 
@@ -334,13 +306,21 @@ class ReaderChapterSheet
                 val chapters = viewModel.getChapters()
 
                 selectedChapterId = chapters.find { it.isCurrent }?.chapter?.id ?: -1L
-                itemAdapter.clear()
-                itemAdapter.add(chapters)
+                chapterItems = chapters
 
-                (binding.chapterRecycler.layoutManager as LinearLayoutManager).scrollToPositionWithOffset(
-                    adapter?.getPosition(viewModel.getCurrentChapter()?.chapter?.id ?: 0L) ?: 0,
-                    binding.chapterRecycler.height / 2 - 30.dpToPx,
-                )
+                scrollToCurrentChapter(chapters)
+            }
+        }
+
+        private fun scrollToCurrentChapter(chapters: List<ReaderChapterItem> = chapterItems) {
+            if (chapters.isEmpty()) return
+            val currentId = viewModel.getCurrentChapter()?.chapter?.id ?: 0L
+            val position = chapters.indexOfFirst { it.chapter.id == currentId }.takeIf { it >= 0 } ?: 0
+            val offset = -(binding.chapterRecycler.height / 2 - 30.dpToPx)
+            scrollScope?.launch {
+                listState.scrollToItem(position, offset)
+            } ?: launchUI {
+                listState.scrollToItem(position, offset)
             }
         }
 
@@ -371,9 +351,6 @@ class ReaderChapterSheet
             ) / 100
     }
 
-/**
- * Whether this view is [ancestor] itself, or nested somewhere underneath it.
- */
 private fun View.isOrDescendantOf(ancestor: View): Boolean {
     if (this === ancestor) return true
     var current: ViewParent? = parent

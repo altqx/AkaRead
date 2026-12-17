@@ -20,39 +20,29 @@ import android.view.MenuInflater
 import android.view.MenuItem
 import android.view.MotionEvent
 import android.view.View
-import android.view.ViewGroup
 import android.view.inputmethod.InputMethodManager
-import android.widget.ImageView
 import android.widget.TextView
 import androidx.annotation.ColorInt
-import androidx.annotation.FloatRange
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.view.ActionMode
 import androidx.appcompat.widget.PopupMenu
 import androidx.appcompat.widget.SearchView
-import androidx.constraintlayout.widget.ConstraintLayout
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.core.graphics.ColorUtils
-import androidx.core.view.WindowInsetsCompat
-import androidx.core.view.WindowInsetsCompat.Type.systemBars
-import androidx.core.view.children
-import androidx.core.view.isVisible
-import androidx.core.view.updateLayoutParams
-import androidx.core.view.updatePaddingRelative
 import androidx.palette.graphics.Palette
-import androidx.recyclerview.widget.ItemTouchHelper
-import androidx.recyclerview.widget.LinearLayoutManager
-import androidx.recyclerview.widget.RecyclerView
-import coil.imageLoader
-import coil.request.CachePolicy
-import coil.request.ImageRequest
+import coil3.asDrawable
+import coil3.imageLoader
+import coil3.request.CachePolicy
+import coil3.request.ImageRequest
+import coil3.request.allowHardware
 import com.bluelinelabs.conductor.ControllerChangeHandler
 import com.bluelinelabs.conductor.ControllerChangeType
 import com.google.android.material.chip.Chip
-import com.google.android.material.chip.ChipGroup
 import com.google.android.material.snackbar.BaseTransientBottomBar
 import com.google.android.material.snackbar.Snackbar
-import eu.davidea.flexibleadapter.FlexibleAdapter
-import eu.davidea.flexibleadapter.SelectableAdapter
 import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.data.database.DatabaseHelper
 import eu.kanade.tachiyomi.data.database.models.Category
@@ -63,7 +53,9 @@ import eu.kanade.tachiyomi.data.download.model.Download
 import eu.kanade.tachiyomi.data.image.coil.getBestColor
 import eu.kanade.tachiyomi.data.notification.NotificationReceiver
 import eu.kanade.tachiyomi.data.track.model.TrackSearch
-import eu.kanade.tachiyomi.databinding.MangaDetailsControllerBinding
+import eu.kanade.tachiyomi.presentation.manga.ChapterUiState
+import eu.kanade.tachiyomi.presentation.manga.MangaDetailsHeaderUiState
+import eu.kanade.tachiyomi.presentation.manga.MangaDetailsUiState
 import eu.kanade.tachiyomi.source.CatalogueSource
 import eu.kanade.tachiyomi.source.Source
 import eu.kanade.tachiyomi.source.SourceManager
@@ -73,16 +65,19 @@ import eu.kanade.tachiyomi.ui.base.MaterialMenuSheet
 import eu.kanade.tachiyomi.ui.base.SmallToolbarInterface
 import eu.kanade.tachiyomi.ui.base.controller.BaseCoroutineController
 import eu.kanade.tachiyomi.ui.base.controller.DialogController
-import eu.kanade.tachiyomi.ui.base.holder.BaseFlexibleViewHolder
 import eu.kanade.tachiyomi.ui.library.FilteredLibraryController
 import eu.kanade.tachiyomi.ui.library.LibraryController
 import eu.kanade.tachiyomi.ui.main.FloatingSearchInterface
 import eu.kanade.tachiyomi.ui.main.HingeSupportedController
 import eu.kanade.tachiyomi.ui.main.MainActivity
 import eu.kanade.tachiyomi.ui.main.SearchActivity
-import eu.kanade.tachiyomi.ui.manga.chapter.ChapterHolder
 import eu.kanade.tachiyomi.ui.manga.chapter.ChapterItem
 import eu.kanade.tachiyomi.ui.manga.chapter.ChaptersSortBottomSheet
+import eu.kanade.tachiyomi.ui.manga.compose.MangaDetailsBinding
+import eu.kanade.tachiyomi.ui.manga.compose.MangaDetailsComposeHost
+import eu.kanade.tachiyomi.ui.manga.compose.MangaDetailsUiMapper
+import eu.kanade.tachiyomi.ui.manga.compose.createMangaDetailsBinding
+import eu.kanade.tachiyomi.ui.manga.compose.setOwnersFrom
 import eu.kanade.tachiyomi.ui.manga.track.TrackItem
 import eu.kanade.tachiyomi.ui.manga.track.TrackingBottomSheet
 import eu.kanade.tachiyomi.ui.migration.manga.design.PreMigrationController
@@ -95,6 +90,7 @@ import eu.kanade.tachiyomi.ui.source.globalsearch.GlobalSearchController
 import eu.kanade.tachiyomi.ui.webview.WebViewActivity
 import eu.kanade.tachiyomi.util.addOrRemoveToFavorites
 import eu.kanade.tachiyomi.util.chapter.updateTrackChapterMarkedAsRead
+import eu.kanade.tachiyomi.util.compose.AppComposeTheme
 import eu.kanade.tachiyomi.util.isLocal
 import eu.kanade.tachiyomi.util.moveCategories
 import eu.kanade.tachiyomi.util.storage.getUriCompat
@@ -118,24 +114,20 @@ import eu.kanade.tachiyomi.util.system.rootWindowInsetsCompat
 import eu.kanade.tachiyomi.util.system.setCustomTitleAndMessage
 import eu.kanade.tachiyomi.util.system.timeSpanFromNow
 import eu.kanade.tachiyomi.util.system.toast
-import eu.kanade.tachiyomi.util.view.GroupedRowDivider
 import eu.kanade.tachiyomi.util.view.activityBinding
 import eu.kanade.tachiyomi.util.view.backgroundColor
 import eu.kanade.tachiyomi.util.view.copyToClipboard
-import eu.kanade.tachiyomi.util.view.findChild
+import eu.kanade.tachiyomi.util.view.doOnApplyWindowInsetsCompat
 import eu.kanade.tachiyomi.util.view.getText
 import eu.kanade.tachiyomi.util.view.gradientBackgroundColor
 import eu.kanade.tachiyomi.util.view.isControllerVisible
 import eu.kanade.tachiyomi.util.view.previousController
 import eu.kanade.tachiyomi.util.view.requestFilePermissionsSafe
-import eu.kanade.tachiyomi.util.view.scrollViewWith
 import eu.kanade.tachiyomi.util.view.setOnQueryTextChangeListener
-import eu.kanade.tachiyomi.util.view.setStyle
 import eu.kanade.tachiyomi.util.view.setTextColorAlpha
 import eu.kanade.tachiyomi.util.view.snack
 import eu.kanade.tachiyomi.util.view.toolbarHeight
 import eu.kanade.tachiyomi.util.view.withFadeTransaction
-import eu.kanade.tachiyomi.widget.LinearLayoutManagerAccurateOffset
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
 import timber.log.Timber
@@ -145,19 +137,15 @@ import java.io.File
 import java.io.IOException
 import java.util.Locale
 import kotlin.math.abs
-import kotlin.math.max
 import kotlin.math.roundToInt
 import kotlin.time.Duration.Companion.seconds
 
 class MangaDetailsController :
-    BaseCoroutineController<MangaDetailsControllerBinding, MangaDetailsPresenter>,
-    FlexibleAdapter.OnItemClickListener,
-    FlexibleAdapter.OnItemLongClickListener,
+    BaseCoroutineController<MangaDetailsBinding, MangaDetailsPresenter>,
     ActionMode.Callback,
     MangaDetailsAdapter.MangaDetailsInterface,
     SmallToolbarInterface,
-    HingeSupportedController,
-    FlexibleAdapter.OnItemMoveListener {
+    HingeSupportedController {
     constructor(
         manga: Manga?,
         fromCatalogue: Boolean = false,
@@ -202,7 +190,6 @@ class MangaDetailsController :
     override val presenter: MangaDetailsPresenter
     private var themeColors = MangaDetailsColors()
     private var headerColor: Int? = null
-    private var chapterDivider: GroupedRowDivider? = null
     private var toolbarIsColored = false
     private var snack: Snackbar? = null
     val shouldLockIfNeeded: Boolean
@@ -215,17 +202,11 @@ class MangaDetailsController :
     private var chapterPopupMenu: Pair<Int, PopupMenu>? = null
     private var isPushing = true
 
-    // Prevents the favorite button's drag-to-open popup from firing underneath
-    // the categories sheet when a long press opens it mid-gesture
     private var blockFavoriteButtonDrag = false
 
-    // Tablet Layout
     var isTablet = false
-    private var tabletAdapter: MangaDetailsAdapter? = null
 
     private var query = ""
-    private var adapter: MangaDetailsAdapter? = null
-
     private var actionMode: ActionMode? = null
 
     private var headerHeight = 0
@@ -233,32 +214,85 @@ class MangaDetailsController :
     var returningFromReader = false
     private var floatingActionMode: android.view.ActionMode? = null
 
+    private val listState = LazyListState()
+    private var uiState by mutableStateOf<MangaDetailsUiState?>(null)
+    private var descriptionExpanded by mutableStateOf(false)
+    private var refreshing by mutableStateOf(false)
+    private var errorMessage: String? = null
+    private var scrollOffsetPx = 0f
+    private var collapsedProgress = 0f
+    private var topPaddingPx by mutableStateOf(0)
+    private var bottomPaddingPx by mutableStateOf(0)
+    private var hingeGapPx by mutableStateOf(0)
+    private var backgroundArgb by mutableStateOf<Int?>(null)
+
     override fun getTitle(): String? = manga?.title
 
     override fun getIncognitoSourceId(): Long? = manga?.source
 
-    override fun createBinding(inflater: LayoutInflater) = MangaDetailsControllerBinding.inflate(inflater)
+    override fun createBinding(inflater: LayoutInflater) = createMangaDetailsBinding(inflater.context)
 
-    //region UI Methods
     override fun onViewCreated(view: View) {
         super.onViewCreated(view)
+        activity?.let { binding.setOwnersFrom(it) }
         themeColors = themeColors.copy(cover = null)
         fullCoverActive = false
+        descriptionExpanded = presenter.headerItem.startExpanded
         setAccentColorValue()
         setHeaderColorValue()
         setBackgroundColorValue()
-
         setTabletMode(view)
-        setRecycler(view)
+        setupInsets(view)
         setPaletteColor()
-        adapter?.fastScroller = binding.fastScroller
-        binding.fastScroller.addOnScrollStateChangeListener {
-            activityBinding?.appBar?.y = 0f
+
+        rebuildUiState()
+        binding.composeView.setContent {
+            AppComposeTheme {
+                MangaDetailsComposeHost(
+                    state =
+                        uiState ?: MangaDetailsUiState(
+                            header = MangaDetailsHeaderUiState(coverModel = null, title = ""),
+                            isLoading = true,
+                        ),
+                    listState = listState,
+                    topPaddingPx = topPaddingPx,
+                    bottomPaddingPx = bottomPaddingPx,
+                    hingeStartPaddingPx = if (isTablet) hingeGapPx else 0,
+                    backgroundArgb = backgroundArgb,
+                    onChapterClick = { onChapterClick(it) },
+                    onChapterDownloadClick = { onChapterDownloadClick(it) },
+                    onChapterLongClick = { onChapterLongClick(it) },
+                    onCoverClick = { zoomImageFromThumb(binding.composeView) },
+                    onFavoriteClick = { favoriteManga(false) },
+                    onFavoriteLongClick = { favoriteManga(true) },
+                    onTrackClick = { showTrackingSheet() },
+                    onShareClick = { prepareToShareManga() },
+                    onEditClick = { openEditMangaDialog() },
+                    onWebViewClick = { openInWebView() },
+                    onStartReadingClick = { readNextChapter(binding.composeView) },
+                    onChapterFilterClick = { showChapterFilter() },
+                    onToggleDescription = {
+                        descriptionExpanded = !descriptionExpanded
+                        rebuildUiState()
+                    },
+                    onTagClick = { showTagPopup(it) },
+                    onRefresh = {
+                        refreshing = true
+                        rebuildUiState()
+                        presenter.refreshAll()
+                    },
+                    onScroll = { offsetPx, progress, isColored -> onListScrolled(offsetPx, progress, isColored) },
+                    onChapterSwipeMarkRead = { chapter ->
+                        chapterItemById(chapter.id)?.let { toggleReadChapter(it) }
+                    },
+                    onChapterSwipeBookmark = { chapter ->
+                        chapterItemById(chapter.id)?.let { bookmarkChapter(it) }
+                    },
+                )
+            }
         }
 
         presenter.onFirstLoad()
-        binding.swipeRefresh.isRefreshing = presenter.isLoading
-        binding.swipeRefresh.setOnRefreshListener { presenter.refreshAll() }
         updateToolbarTitleAlpha()
         if (presenter.preferences.themeMangaDetails()) {
             setItemColors()
@@ -287,7 +321,6 @@ class MangaDetailsController :
                 null
             }
         themeColors = themeColors.copy(accent = newAccentColor)
-        chapterDivider?.accentColor = newAccentColor
     }
 
     private fun setCoverColorValue(colorToUse: Int? = null) {
@@ -305,7 +338,6 @@ class MangaDetailsController :
                     )
                 }
             )?.let {
-                // this makes the color more consistent regardless of theme
                 val dominant = it
                 val domLum = ColorUtils.calculateLuminance(dominant)
                 val lumWrongForTheme =
@@ -317,22 +349,6 @@ class MangaDetailsController :
                 )
             }
         themeColors = themeColors.copy(cover = newCoverColor)
-    }
-
-    private fun setRefreshStyle() {
-        with(binding.swipeRefresh) {
-            if (presenter.preferences.themeMangaDetails() && themeColors.accent != null && headerColor != null) {
-                val newColor =
-                    makeColorFrom(
-                        hueOf = themeColors.accent!!,
-                        satAndLumOf = context.getResourceColor(R.attr.actionBarTintColor),
-                    )
-                setColorSchemeColors(newColor)
-                setProgressBackgroundColorSchemeColor(headerColor!!)
-            } else {
-                setStyle()
-            }
-        }
     }
 
     private fun setHeaderColorValue(colorToUse: Int? = null) {
@@ -352,10 +368,8 @@ class MangaDetailsController :
             } else {
                 null
             }
-        setRefreshStyle()
     }
 
-    /** Shifts the page background's hue to match the cover's accent color, keeping its saturation/lightness */
     private fun setBackgroundColorValue(colorToUse: Int? = null) {
         val context = view?.context ?: return
         val baseBackground = context.getResourceColor(R.attr.background)
@@ -368,12 +382,12 @@ class MangaDetailsController :
                 null
             }
         themeColors = themeColors.copy(background = newBackgroundColor)
+        backgroundArgb = newBackgroundColor
         val newColor = newBackgroundColor ?: baseBackground
-        binding.root.setBackgroundColor(newColor)
-        binding.swipeRefresh.setBackgroundColor(newColor)
-        binding.recycler.setBackgroundColor(newColor)
-        binding.tabletRecycler.setBackgroundColor(newColor)
-        binding.tabletOverlay.setBackgroundColor(newColor)
+        if (isBindingInitialized) {
+            binding.composeView.setBackgroundColor(newColor)
+            binding.swipeRefresh.setBackgroundColor(newColor)
+        }
     }
 
     @ColorInt
@@ -395,148 +409,50 @@ class MangaDetailsController :
     }
 
     private fun setItemColors() {
-        getHeader()?.updateColors()
-        if ((adapter?.itemCount ?: 0) > 1) {
-            if (isTablet) {
-                val chapterHolder = binding.recycler.findViewHolderForAdapterPosition(0) as? MangaHeaderHolder
-                chapterHolder?.updateColors()
-            }
-            (presenter.chapters).forEach { chapter ->
-                val chapterHolder =
-                    binding.recycler.findViewHolderForItemId(chapter.id!!) as? ChapterHolder
-                        ?: return@forEach
-                chapterHolder.notifyStatus(
-                    chapter.status,
-                    isLocked(),
-                    chapter.progress,
-                )
-            }
-        }
+        rebuildUiState()
     }
 
-    /** Check if device is tablet, and use a second recycler to hold the details header if so */
     private fun setTabletMode(view: View) {
         isTablet = view.context.isTablet() && view.context.isLandscape()
-        binding.tabletOverlay.isVisible = isTablet
-        binding.tabletRecycler.isVisible = isTablet
-        binding.tabletDivider.isVisible = isTablet
         if (isTablet) {
-            binding.tabletRecycler.itemAnimator = null
-            binding.recycler.updateLayoutParams<ViewGroup.LayoutParams> { width = 0 }
-            tabletAdapter = MangaDetailsAdapter(this)
-            binding.tabletRecycler.adapter = tabletAdapter
-            binding.tabletRecycler.layoutManager = LinearLayoutManager(view.context)
             updateForHinge()
         }
     }
 
     override fun updateForHinge() {
         if (isTablet) {
-            val hingeGapSize = (activity as? MainActivity)?.hingeGapSize?.takeIf { it > 0 }
-            if (hingeGapSize != null) {
-                binding.tabletDivider.updateLayoutParams<ViewGroup.LayoutParams> {
-                    width = hingeGapSize
-                }
-                binding.tabletRecycler.updateLayoutParams<ConstraintLayout.LayoutParams> {
-                    matchConstraintPercentWidth = 1f
-                    width = 0
-                    matchConstraintDefaultWidth =
-                        ConstraintLayout.LayoutParams.MATCH_CONSTRAINT_SPREAD
-                }
-                val swipeCircle = binding.swipeRefresh.findChild<ImageView>()
-                swipeCircle?.translationX =
-                    (activity!!.window.decorView.width / 2 + hingeGapSize) /
-                    2f
-            } else {
-                binding.tabletRecycler.updateLayoutParams<ConstraintLayout.LayoutParams> { matchConstraintPercentWidth = 0.4f }
-            }
+            hingeGapPx = (activity as? MainActivity)?.hingeGapSize?.takeIf { it > 0 } ?: 0
         }
     }
 
     override fun onDestroyView(view: View) {
         snack?.dismiss()
-        adapter = null
         finishFloatingActionMode()
         trackingBottomSheet?.dismiss()
         trackingBottomSheet = null
         super.onDestroyView(view)
     }
 
-    /** Set adapter, insets, and scroll listener for recycler view */
-    @SuppressLint("ClickableViewAccessibility")
-    private fun setRecycler(view: View) {
-        adapter = MangaDetailsAdapter(this)
-
-        binding.recycler.adapter = adapter
-        adapter?.isSwipeEnabled = true
-        binding.recycler.layoutManager = LinearLayoutManagerAccurateOffset(view.context)
-        val divider = GroupedRowDivider(view.context, isGroupedRow = { it is ChapterHolder }, maskGapWithBackground = false)
-        divider.accentColor = themeColors.accent
-        chapterDivider = divider
-        binding.recycler.addItemDecoration(divider)
-        binding.recycler.setHasFixedSize(true)
+    private fun setupInsets(view: View) {
         val appbarHeight = activityBinding?.appBar?.attrToolbarHeight ?: 0
-        val offset = 10.dpToPx
-        binding.swipeRefresh.setDistanceToTriggerSync(70.dpToPx)
-
-        if (isTablet) {
+        val initialTop =
+            view.rootWindowInsetsCompat?.ignoredSystemInsets?.top
+                ?: activityBinding
+                    ?.root
+                    ?.rootWindowInsetsCompat
+                    ?.ignoredSystemInsets
+                    ?.top
+        if (initialTop != null) {
             val tHeight = toolbarHeight.takeIf { (it ?: 0) > 0 } ?: appbarHeight
-            val insetsCompat =
-                view.rootWindowInsetsCompat ?: activityBinding?.root?.rootWindowInsetsCompat
-            headerHeight = tHeight + (insetsCompat?.getInsets(systemBars())?.top ?: 0)
-            binding.recycler.updatePaddingRelative(top = headerHeight + 4.dpToPx)
+            headerHeight = tHeight + initialTop
+            topPaddingPx = headerHeight
         }
-        scrollViewWith(
-            binding.recycler,
-            padBottom = true,
-            customPadding = true,
-            swipeRefreshLayout = binding.swipeRefresh,
-            afterInsets = { insets ->
-                setInsets(insets, appbarHeight, offset)
-            },
-            liftOnScroll = {
-                colorToolbar(it)
-            },
-        )
-        binding.recycler.addOnScrollListener(
-            object : RecyclerView.OnScrollListener() {
-                override fun onScrolled(
-                    recyclerView: RecyclerView,
-                    dx: Int,
-                    dy: Int,
-                ) {
-                    super.onScrolled(recyclerView, dx, dy)
-                    if (!isTablet) {
-                        updateToolbarTitleAlpha(isScrollingDown = dy > 0 && !binding.root.context.isTablet())
-                        val atTop = !recyclerView.canScrollVertically(-1)
-                        val tY = getHeader()?.binding?.backdrop?.translationY ?: 0f
-                        getHeader()?.binding?.backdrop?.translationY = max(0f, tY + dy * 0.25f)
-                        if (atTop) getHeader()?.binding?.backdrop?.translationY = 0f
-                    }
-                }
-
-                override fun onScrollStateChanged(
-                    recyclerView: RecyclerView,
-                    newState: Int,
-                ) {
-                    val atTop = !recyclerView.canScrollVertically(-1)
-                    updateToolbarTitleAlpha()
-                    if (atTop) getHeader()?.binding?.backdrop?.translationY = 0f
-                }
-            },
-        )
-
-        binding.touchView.setOnTouchListener { _, event ->
-            if (event.action == MotionEvent.ACTION_DOWN) {
-                finishFloatingActionMode()
-                val hingeGapSize = (activity as? MainActivity)?.hingeGapSize?.takeIf { it > 0 }
-                if (hingeGapSize != null) {
-                    val swipeCircle = binding.swipeRefresh.findChild<ImageView>()
-                    swipeCircle?.translationX = (binding.root.width / 2 + hingeGapSize) / 2 *
-                        (if (event.x > binding.root.width / 2) 1 else -1).toFloat()
-                }
-            }
-            false
+        view.doOnApplyWindowInsetsCompat { _, insets, _ ->
+            val systemInsets = insets.ignoredSystemInsets
+            val tHeight = toolbarHeight.takeIf { (it ?: 0) > 0 } ?: appbarHeight
+            headerHeight = tHeight + systemInsets.top
+            topPaddingPx = headerHeight
+            bottomPaddingPx = systemInsets.bottom + 2.dpToPx
         }
     }
 
@@ -546,33 +462,6 @@ class MangaDetailsController :
         floatingActionMode = null
     }
 
-    private fun setInsets(
-        insets: WindowInsetsCompat,
-        appbarHeight: Int,
-        offset: Int,
-    ) {
-        val systemInsets = insets.ignoredSystemInsets
-        binding.recycler.updatePaddingRelative(bottom = systemInsets.bottom + 2.dpToPx)
-        binding.tabletRecycler.updatePaddingRelative(bottom = systemInsets.bottom)
-        val tHeight = toolbarHeight.takeIf { (it ?: 0) > 0 } ?: appbarHeight
-        headerHeight = tHeight + systemInsets.top
-        binding.swipeRefresh.setProgressViewOffset(false, (-40).dpToPx, headerHeight + offset)
-        if (isTablet) {
-            binding.tabletOverlay.updateLayoutParams<ViewGroup.LayoutParams> {
-                height = headerHeight
-            }
-            // 4dp extra to line up chapter header and manga header
-            binding.recycler.updatePaddingRelative(top = headerHeight + 4.dpToPx)
-        }
-        getHeader()?.setTopHeight(headerHeight)
-        binding.fastScroller.updateLayoutParams<ViewGroup.MarginLayoutParams> {
-            topMargin = headerHeight
-            bottomMargin = systemInsets.bottom
-        }
-        binding.fastScroller.scrollOffset = headerHeight
-    }
-
-    /** Set the toolbar to fully transparent or colored and translucent */
     private fun colorToolbar(
         isColor: Boolean,
         animate: Boolean = true,
@@ -597,7 +486,7 @@ class MangaDetailsController :
                     if (toolbarIsColored) 1f else 0f,
                 )
             colorAnimator = cA
-            colorAnimator?.duration = 250 // milliseconds
+            colorAnimator?.duration = 250
             colorAnimator?.addUpdateListener { animator ->
                 activityBinding?.appBar?.setBackgroundColor(
                     ColorUtils.blendARGB(
@@ -613,7 +502,6 @@ class MangaDetailsController :
         }
     }
 
-    /** Get the color of the manga cover*/
     fun setPaletteColor() {
         val view = view ?: return
 
@@ -622,13 +510,12 @@ class MangaDetailsController :
                 .Builder(view.context)
                 .data(presenter.manga)
                 .allowHardware(false)
-                // Decoded at full size for the palette, keep it out of the entry the grid reads
                 .memoryCachePolicy(CachePolicy.READ_ONLY)
                 .memoryCacheKey(presenter.manga.key())
                 .target(
-                    onSuccess = { drawable ->
+                    onSuccess = { image ->
+                        val drawable = image.asDrawable(view.context.resources)
                         val bitmap = (drawable as? BitmapDrawable)?.bitmap
-                        // Generate the Palette on a background thread.
                         if (bitmap != null) {
                             Palette.from(bitmap).generate {
                                 if (it == null) return@generate
@@ -645,12 +532,14 @@ class MangaDetailsController :
                                 } else {
                                     setCoverColorValue()
                                     setBackgroundColorValue()
-                                    themeColors.background?.let { color -> getHeader()?.setBackDrop(color) }
+                                    rebuildUiState()
                                 }
                             }
                         }
-                        binding.mangaCoverFull.setImageDrawable(drawable)
-                        getHeader()?.updateCover(manga!!)
+                        if (isBindingInitialized) {
+                            binding.mangaCoverFull.setImageDrawable(drawable)
+                        }
+                        rebuildUiState()
                     },
                     onError = {
                         val file = presenter.coverCache.getCoverFile(manga!!)
@@ -673,12 +562,9 @@ class MangaDetailsController :
         )
     }
 
-    //endregion
-
-    //region Lifecycle methods
     override fun onActivityResumed(activity: Activity) {
         super.onActivityResumed(activity)
-        if (adapter != null && !isPushing) {
+        if (isBindingInitialized && !isPushing) {
             presenter.isLockedFromSearch =
                 shouldLockIfNeeded &&
                 SecureActivityDelegate.shouldBeLocked()
@@ -690,7 +576,6 @@ class MangaDetailsController :
                 presenter.refreshTracking(trackIndex = refreshTracker)
                 refreshTracker = null
             }
-            // fetch cover again in case the user set a new cover while reading
             setPaletteColor()
         }
         if (isControllerVisible) {
@@ -712,14 +597,8 @@ class MangaDetailsController :
         if (!returningFromReader) return
         returningFromReader = false
         runBlocking {
-            val itemAnimator = binding.recycler.itemAnimator
-            val chapters =
-                withTimeoutOrNull(1.seconds) { presenter.getChaptersNow() } ?: return@runBlocking
-            binding.recycler.itemAnimator = null
-            tabletAdapter?.notifyItemChanged(0)
-            adapter?.setChapters(chapters)
-            addMangaHeader()
-            binding.recycler.itemAnimator = itemAnimator
+            withTimeoutOrNull(1.seconds) { presenter.getChaptersNow() } ?: return@runBlocking
+            rebuildUiState()
         }
     }
 
@@ -732,7 +611,10 @@ class MangaDetailsController :
         if (type.isEnter) {
             if (isControllerVisible) {
                 activityBinding?.appBar?.y = 0f
-                activityBinding?.appBar?.updateAppBarAfterY(binding.recycler)
+                activityBinding?.appBar?.hideBigView(true, setTitleAlpha = false)
+                activityBinding?.appBar?.setToolbarModeBy(this)
+                activityBinding?.appBar?.useTabsInPreLayout = false
+                activityBinding?.appBar?.updateAppBarAfterY(null)
                 updateToolbarTitleAlpha(0f)
                 setStatusBarAndToolbar()
             }
@@ -744,7 +626,6 @@ class MangaDetailsController :
             }
             colorAnimator?.cancel()
 
-            getHeader()?.clearDescFocus()
             val colorSurface =
                 activity?.getResourceColor(
                     R.attr.colorSurface,
@@ -768,13 +649,13 @@ class MangaDetailsController :
         super.onChangeEnded(changeHandler, type)
         isPushing = false
         if (type == ControllerChangeType.PUSH_ENTER) {
-            binding.swipeRefresh.isRefreshing = presenter.isLoading
+            refreshing = presenter.isLoading
+            rebuildUiState()
         }
         if (!type.isEnter) {
             activityBinding?.root?.clearFocus()
         }
     }
-    //endregion
 
     fun isNotOnline(showSnackbar: Boolean = true): Boolean {
         if (activity == null || !activity!!.isOnline()) {
@@ -785,8 +666,10 @@ class MangaDetailsController :
     }
 
     fun showError(message: String) {
-        binding.swipeRefresh.isRefreshing = presenter.isLoading
+        errorMessage = message
+        refreshing = presenter.isLoading
         view?.snack(message)
+        rebuildUiState()
     }
 
     fun showChaptersRemovedPopup(deletedChapters: List<ChapterItem>) {
@@ -832,115 +715,190 @@ class MangaDetailsController :
     }
 
     fun setRefresh(enabled: Boolean) {
-        binding.swipeRefresh.isRefreshing = enabled
+        refreshing = enabled
+        rebuildUiState()
     }
 
-    //region Recycler methods
     fun updateChapterDownload(download: Download) {
-        getHolder(download.chapter)?.notifyStatus(
-            download.status,
-            presenter.isLockedFromSearch,
-            download.progress,
-            true,
-        )
+        val current = uiState ?: return
+        val item = presenter.chapters.firstOrNull { it.id == download.chapter.id } ?: return
+        val checked = item.id != null && item.id == visibleChapterItems().getOrNull(startingRangeChapterPos ?: -1)?.id
+        val (downloadState, downloadProgress) = MangaDetailsUiMapper.downloadStateFor(item, checked)
+        uiState =
+            current.copy(
+                chapters =
+                    current.chapters.map { chapter ->
+                        if (chapter.id == item.id) {
+                            chapter.copy(downloadState = downloadState, downloadProgress = downloadProgress)
+                        } else {
+                            chapter
+                        }
+                    },
+            )
     }
-
-    private fun getHolder(chapter: Chapter): ChapterHolder? = binding.recycler.findViewHolderForItemId(chapter.id!!) as? ChapterHolder
-
-    private fun getHeader(): MangaHeaderHolder? =
-        if (isTablet) {
-            binding.tabletRecycler.findViewHolderForAdapterPosition(0) as? MangaHeaderHolder
-        } else {
-            binding.recycler.findViewHolderForAdapterPosition(0) as? MangaHeaderHolder
-        }
 
     fun updateHeader() {
-        binding.swipeRefresh.isRefreshing = presenter.isLoading
-        adapter?.setChapters(presenter.chapters)
-        tabletAdapter?.notifyItemChanged(0)
-        addMangaHeader()
+        refreshing = presenter.isLoading
+        rebuildUiState()
         updateMenuVisibility(activityBinding?.toolbar?.menu)
     }
 
     fun updateChapters(chapters: List<ChapterItem>) {
         view ?: return
-        binding.swipeRefresh.isRefreshing = presenter.isLoading
+        refreshing = presenter.isLoading
+        errorMessage = null
         if (presenter.chapters.isEmpty() && fromCatalogue && !presenter.hasRequested) {
-            launchUI { binding.swipeRefresh.isRefreshing = true }
+            refreshing = true
+            rebuildUiState()
             presenter.fetchChaptersFromSource()
         }
-        tabletAdapter?.notifyItemChanged(0)
-        adapter?.setChapters(chapters)
-        addMangaHeader()
-        colorToolbar(binding.recycler.canScrollVertically(-1))
+        rebuildUiState()
+        colorToolbar(listState.canScrollBackward)
         updateMenuVisibility(activityBinding?.toolbar?.menu)
     }
 
-    private fun addMangaHeader() {
-        if (tabletAdapter?.scrollableHeaders?.isEmpty() == true) {
-            tabletAdapter?.removeAllScrollableHeaders()
-            tabletAdapter?.addScrollableHeader(presenter.headerItem)
-            adapter?.removeAllScrollableHeaders()
-            adapter?.addScrollableHeader(presenter.tabletChapterHeaderItem!!)
-        } else if (!isTablet && adapter?.scrollableHeaders?.isEmpty() == true) {
-            adapter?.removeAllScrollableHeaders()
-            adapter?.addScrollableHeader(presenter.headerItem)
-        }
-    }
+    fun refreshAdapter() = rebuildUiState()
 
-    @SuppressLint("NotifyDataSetChanged")
-    fun refreshAdapter() = adapter?.notifyDataSetChanged()
-
-    override fun onItemClick(
-        view: View?,
-        position: Int,
-    ): Boolean {
-        val chapterItem = (adapter?.getItem(position) as? ChapterItem) ?: return false
-        val chapter = chapterItem.chapter
-        if (actionMode != null) {
-            if (startingRangeChapterPos == null) {
-                adapter?.addSelection(position)
-                (binding.recycler.findViewHolderForAdapterPosition(position) as? BaseFlexibleViewHolder)
-                    ?.toggleActivation()
-                (binding.recycler.findViewHolderForAdapterPosition(position) as? ChapterHolder)
-                    ?.notifyStatus(Download.State.CHECKED, false, 0)
-                startingRangeChapterPos = position
-                actionMode?.invalidate()
+    private fun rebuildUiState() {
+        val context =
+            if (isBindingInitialized) {
+                binding.composeView.context
             } else {
-                val rangeMode = rangeMode ?: return false
-                val startingPosition = startingRangeChapterPos ?: return false
-                val rangeStart = minOf(startingPosition, position)
-                val rangeEnd = maxOf(startingPosition, position)
-                val chapterList = (rangeStart..rangeEnd).mapNotNull { adapter?.getItem(it) as? ChapterItem }
-                when (rangeMode) {
-                    RangeMode.Download -> downloadChapters(chapterList)
-                    RangeMode.RemoveDownload ->
-                        massDeleteChapters(
-                            chapterList.filter { it.status != Download.State.NOT_DOWNLOADED },
-                            false,
-                        )
-                    RangeMode.Read -> markAsRead(chapterList)
-                    RangeMode.Unread -> markAsUnread(chapterList)
-                }
-                presenter.fetchChapters(false)
-                adapter?.removeSelection(startingPosition)
-                (binding.recycler.findViewHolderForAdapterPosition(startingPosition) as? BaseFlexibleViewHolder)
-                    ?.toggleActivation()
-                startingRangeChapterPos = null
-                this.rangeMode = null
-                destroyActionModeIfNeeded()
+                view?.context ?: return
             }
-            return false
-        }
-        // openChapter(chapter, view)
-        openChapter(chapter)
-
-        return false
+        val visible = visibleChapterItems()
+        val selectedId = startingRangeChapterPos?.let { visible.getOrNull(it)?.id }
+        uiState =
+            MangaDetailsUiMapper.build(
+                context = context,
+                presenter = presenter,
+                accentArgb = if (presenter.preferences.themeMangaDetails()) themeColors.accent else null,
+                selectedChapterId = selectedId,
+                query = query,
+                descriptionExpanded = descriptionExpanded,
+                isRefreshing = refreshing,
+                errorMessage = errorMessage,
+                scrollOffsetPx = scrollOffsetPx,
+                collapsedProgress = collapsedProgress,
+            )
     }
 
-    override fun onItemLongClick(position: Int) {
-        val adapter = adapter ?: return
-        val item = (adapter.getItem(position) as? ChapterItem) ?: return
+    private fun visibleChapterItems(): List<ChapterItem> = MangaDetailsUiMapper.visibleChapters(presenter, query)
+
+    private fun chapterItemById(id: Long): ChapterItem? = presenter.chapters.firstOrNull { it.id == id }
+
+    private fun chapterItemAtCompatPosition(position: Int): ChapterItem? =
+        visibleChapterItems().getOrNull(position - 1)
+            ?: presenter.chapters.getOrNull(position - 1)
+            ?: visibleChapterItems().getOrNull(position)
+
+    private fun onListScrolled(
+        offsetPx: Float,
+        progress: Float,
+        isColored: Boolean,
+    ) {
+        scrollOffsetPx = offsetPx
+        collapsedProgress = progress
+        val current = uiState
+        if (current != null && (current.scrollOffsetPx != offsetPx || current.collapsedProgress != progress)) {
+            uiState = current.copy(scrollOffsetPx = offsetPx, collapsedProgress = progress)
+        }
+        colorToolbar(isColored)
+        updateToolbarTitleAlpha(progress)
+    }
+
+    private fun onChapterClick(chapter: ChapterUiState) {
+        val item = chapterItemById(chapter.id) ?: return
+        if (actionMode != null) {
+            handleChapterClickInActionMode(item)
+            return
+        }
+        openChapter(item.chapter)
+    }
+
+    private fun onChapterDownloadClick(chapter: ChapterUiState) {
+        val item = chapterItemById(chapter.id) ?: return
+        if (actionMode != null) {
+            handleChapterClickInActionMode(item)
+            return
+        }
+        when (item.status) {
+            Download.State.PENDING -> showPendingDownloadPopup(item)
+            Download.State.NOT_DOWNLOADED, Download.State.ERROR -> downloadChapter(item)
+            else -> showDownloadPopup(item)
+        }
+    }
+
+    private fun showPendingDownloadPopup(item: ChapterItem) {
+        if (!isBindingInitialized) return
+        val anchor = binding.composeView
+        val popup = PopupMenu(anchor.context, anchor)
+        popup.menu.add(anchor.context.getString(R.string.finding_downloads)).isEnabled = false
+        chapterPopupMenu = (visibleChapterItems().indexOfFirst { it.id == item.id }) to popup
+        popup.show()
+    }
+
+    private fun showDownloadPopup(item: ChapterItem) {
+        if (!isBindingInitialized) return
+        val anchor = binding.composeView
+        val popup = PopupMenu(anchor.context, anchor)
+        popup.menuInflater.inflate(R.menu.chapter_download, popup.menu)
+        popup.menu.findItem(R.id.action_start)?.isVisible = item.status == Download.State.QUEUE
+        if (item.status != Download.State.DOWNLOADED) {
+            popup.menu.findItem(R.id.action_delete)?.title =
+                anchor.context.getString(R.string.cancel)
+        }
+        popup.setOnMenuItemClickListener { menuItem ->
+            when (menuItem.itemId) {
+                R.id.action_delete -> presenter.deleteChapter(item)
+                R.id.action_start -> presenter.startDownloadingNow(item.chapter)
+            }
+            true
+        }
+        chapterPopupMenu = (visibleChapterItems().indexOfFirst { it.id == item.id }) to popup
+        popup.show()
+    }
+
+    private fun handleChapterClickInActionMode(item: ChapterItem) {
+        val visible = visibleChapterItems()
+        val position = visible.indexOfFirst { it.id == item.id }
+        if (position == -1) return
+        if (startingRangeChapterPos == null) {
+            startingRangeChapterPos = position
+            actionMode?.invalidate()
+            rebuildUiState()
+            return
+        }
+        val mode = rangeMode ?: return
+        val startingPosition = startingRangeChapterPos ?: return
+        val rangeStart = minOf(startingPosition, position)
+        val rangeEnd = maxOf(startingPosition, position)
+        val chapterList = (rangeStart..rangeEnd).mapNotNull { visible.getOrNull(it) }
+        when (mode) {
+            RangeMode.Download -> downloadChapters(chapterList)
+            RangeMode.RemoveDownload ->
+                massDeleteChapters(
+                    chapterList.filter { it.status != Download.State.NOT_DOWNLOADED },
+                    false,
+                )
+            RangeMode.Read -> markAsRead(chapterList)
+            RangeMode.Unread -> markAsUnread(chapterList)
+        }
+        presenter.fetchChapters(false)
+        startingRangeChapterPos = null
+        rangeMode = null
+        destroyActionModeIfNeeded()
+        rebuildUiState()
+    }
+
+    private fun onChapterLongClick(chapter: ChapterUiState) {
+        val item = chapterItemById(chapter.id) ?: return
+        if (actionMode != null) {
+            handleChapterClickInActionMode(item)
+            return
+        }
+        val activity = activity ?: return
+        val visiblePosition = visibleChapterItems().indexOfFirst { it.id == item.id }
         val descending = presenter.sortDescending()
         val items =
             mutableListOf(
@@ -977,15 +935,15 @@ class MangaDetailsController :
         }
         val lastRead =
             presenter.allHistory.find { it.chapter_id == item.id }?.let {
-                activity?.timeSpanFromNow(R.string.read_, it.last_read) + "\n"
+                activity.timeSpanFromNow(R.string.read_, it.last_read) + "\n"
             }
         val menuSheet =
-            MaterialMenuSheet(activity!!, items, item.name, subtitle = lastRead) { _, itemPos ->
+            MaterialMenuSheet(activity, items, item.name, subtitle = lastRead) { _, itemPos ->
                 when (itemPos) {
                     0 -> markPreviousAs(item, true)
                     1 -> markPreviousAs(item, false)
-                    2 -> startReadRange(position, RangeMode.Read)
-                    3 -> startReadRange(position, RangeMode.Unread)
+                    2 -> if (visiblePosition >= 0) startReadRange(visiblePosition, RangeMode.Read)
+                    3 -> if (visiblePosition >= 0) startReadRange(visiblePosition, RangeMode.Unread)
                     4 -> openChapterInWebView(item)
                 }
                 true
@@ -993,38 +951,16 @@ class MangaDetailsController :
         menuSheet.show()
     }
 
-    override fun onActionStateChanged(
-        viewHolder: RecyclerView.ViewHolder?,
-        actionState: Int,
-    ) {
-        binding.swipeRefresh.isEnabled = actionState != ItemTouchHelper.ACTION_STATE_SWIPE
-    }
-
-    override fun onItemMove(
-        fromPosition: Int,
-        toPosition: Int,
-    ) {
-    }
-
-    override fun shouldMoveItem(
-        fromPosition: Int,
-        toPosition: Int,
-    ): Boolean = true
-    //endregion
-
     fun dismissPopup(position: Int) {
-        if (chapterPopupMenu != null && chapterPopupMenu?.first == position) {
-            chapterPopupMenu?.second?.dismiss()
-            chapterPopupMenu = null
-        }
+        chapterPopupMenu?.second?.dismiss()
+        chapterPopupMenu = null
     }
 
     private fun markPreviousAs(
         chapter: ChapterItem,
         read: Boolean,
     ) {
-        val adapter = adapter ?: return
-        val chapters = if (presenter.sortDescending()) adapter.items.reversed() else adapter.items
+        val chapters = if (presenter.sortDescending()) presenter.chapters.reversed() else presenter.chapters
         val chapterPos = chapters.indexOf(chapter)
         if (chapterPos != -1) {
             if (read) {
@@ -1036,7 +972,11 @@ class MangaDetailsController :
     }
 
     fun bookmarkChapter(position: Int) {
-        val item = adapter?.getItem(position) as? ChapterItem ?: return
+        val item = chapterItemAtCompatPosition(position) ?: return
+        bookmarkChapter(item)
+    }
+
+    fun bookmarkChapter(item: ChapterItem) {
         val bookmarked = item.bookmark
         bookmarkChapters(listOf(item), !bookmarked)
         snack?.dismiss()
@@ -1057,9 +997,13 @@ class MangaDetailsController :
     }
 
     fun toggleReadChapter(position: Int) {
+        val item = chapterItemAtCompatPosition(position) ?: return
+        toggleReadChapter(item)
+    }
+
+    fun toggleReadChapter(item: ChapterItem) {
         val preferences = presenter.preferences
         val db = presenter.db
-        val item = adapter?.getItem(position) as? ChapterItem ?: return
         val chapter = item.chapter
         val lastRead = chapter.last_page_read
         val pagesLeft = chapter.pages_left
@@ -1117,51 +1061,29 @@ class MangaDetailsController :
         presenter.markChaptersRead(chapters, false)
     }
 
-    private fun openChapter(
-        chapter: Chapter,
-        sharedElement: View? = null,
-    ) {
+    private fun openChapter(chapter: Chapter) {
         (activity as? AppCompatActivity)?.apply {
-            if (sharedElement != null) {
-                val (intent, bundle) =
-                    ReaderActivity
-                        .newIntentWithTransitionOptions(this, manga!!, chapter, sharedElement)
-                val firstPos = (binding.recycler.layoutManager as LinearLayoutManager).findFirstVisibleItemPosition()
-                val lastPos = (binding.recycler.layoutManager as LinearLayoutManager).findLastVisibleItemPosition()
-                val chapterRange =
-                    if (firstPos > -1 && lastPos > -1) {
-                        (firstPos..lastPos)
-                            .mapNotNull {
-                                (adapter?.getItem(it) as? ChapterItem)?.chapter?.id
-                            }.toLongArray()
-                    } else {
-                        longArrayOf()
-                    }
-                returningFromReader = true
-                intent.putExtra(ReaderActivity.VISIBLE_CHAPTERS, chapterRange)
-                startActivity(intent, bundle)
-            } else {
-                startActivity(ReaderActivity.newIntent(this, manga!!, chapter))
-            }
+            startActivity(ReaderActivity.newIntent(this, presenter.manga, chapter))
         }
     }
 
-    //region action bar menu methods
     override fun onCreateOptionsMenu(
         menu: Menu,
         inflater: MenuInflater,
     ) {
         inflater.inflate(R.menu.manga_details, menu)
-        colorToolbar(binding.recycler.canScrollVertically(-1))
+        colorToolbar(listState.canScrollBackward)
         updateMenuVisibility(menu)
-        menu.findItem(R.id.action_migrate).title =
-            view?.context?.getString(
-                R.string.migrate_,
-                presenter.manga.seriesType(view!!.context),
-            )
-        menu.findItem(R.id.download_next).title =
+        view?.context?.let { context ->
+            menu.findItem(R.id.action_migrate)?.title =
+                context.getString(
+                    R.string.migrate_,
+                    presenter.manga.seriesType(context),
+                )
+        }
+        menu.findItem(R.id.download_next)?.title =
             view?.resources?.getQuantityString(R.plurals.next_unread_chapters, 1, 1)
-        menu.findItem(R.id.download_next_5).title =
+        menu.findItem(R.id.download_next_5)?.title =
             view?.resources?.getQuantityString(R.plurals.next_unread_chapters, 5, 5)
 
         val searchItem = menu.findItem(R.id.action_search)
@@ -1182,16 +1104,7 @@ class MangaDetailsController :
     private fun setSearchViewListener(searchView: SearchView?) {
         setOnQueryTextChangeListener(searchView) {
             query = it ?: ""
-            if (!isTablet) {
-                if (query.isNotEmpty()) {
-                    getHeader()?.collapse()
-                } else {
-                    getHeader()?.expand()
-                }
-            }
-
-            adapter?.setFilter(query)
-            adapter?.performFilter()
+            rebuildUiState()
             true
         }
     }
@@ -1260,7 +1173,6 @@ class MangaDetailsController :
         }
         return true
     }
-    //endregion
 
     fun saveCover() {
         if (presenter.saveCover()) {
@@ -1429,26 +1341,17 @@ class MangaDetailsController :
             .show()
     }
 
-    private fun updateToolbarTitleAlpha(
-        @FloatRange(from = 0.0, to = 1.0) alpha: Float? = null,
-        isScrollingDown: Boolean = false,
-    ) {
-        if ((!isControllerVisible && alpha == null) || isScrollingDown) return
-        val scrolledList = binding.recycler
+    private fun updateToolbarTitleAlpha(alpha: Float? = null) {
+        if (!isControllerVisible && alpha == null) return
+        if (isTablet) return
         val toolbarTextView = activityBinding?.toolbar?.toolbarTitle ?: return
         val tbAlpha =
             when {
-                isTablet -> 0f
-                // Specific alpha provided
                 alpha != null -> alpha
-
-                // First item isn't in view, full opacity
-                ((scrolledList.layoutManager as LinearLayoutManager).findFirstVisibleItemPosition() > 0) -> 1f
-                ((scrolledList.layoutManager as LinearLayoutManager).findFirstCompletelyVisibleItemPosition() == 0) -> 0f
-
-                // Based on scroll amount when first item is in view
+                listState.firstVisibleItemIndex > 0 -> 1f
+                listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0 -> 0f
                 else ->
-                    (scrolledList.computeVerticalScrollOffset() - (20.dpToPx))
+                    (listState.firstVisibleItemScrollOffset - 20.dpToPx)
                         .coerceIn(0, 255) / 255f
             }
         toolbarTextView.setTextColorAlpha((tbAlpha * 255).roundToInt())
@@ -1465,7 +1368,6 @@ class MangaDetailsController :
                     return
                 }
                 R.id.download_unread -> {
-                    // Also queue the last 2 read chapters, for context before the first unread one
                     val sorted = presenter.chapters.sortedBy { it.chapter_number }
                     val unread = sorted.filter { !it.read }
                     val firstUnread = unread.firstOrNull()
@@ -1483,13 +1385,6 @@ class MangaDetailsController :
         }
     }
 
-    private fun isLocked(): Boolean {
-        if (presenter.isLockedFromSearch) {
-            return SecureActivityDelegate.shouldBeLocked()
-        }
-        return false
-    }
-
     private fun needsToBeUnlocked(): Boolean {
         if (presenter.isLockedFromSearch) {
             SecureActivityDelegate.promptLockIfNeeded(activity)
@@ -1498,21 +1393,19 @@ class MangaDetailsController :
         return false
     }
 
-    //region Interface methods
     override fun themeColors(): MangaDetailsColors = themeColors
 
     override fun topCoverHeight(): Int = headerHeight
 
     override fun startDownloadNow(position: Int) {
-        val chapter = (adapter?.getItem(position) as? ChapterItem) ?: return
-        presenter.startDownloadingNow(chapter)
+        val chapter = chapterItemAtCompatPosition(position) ?: return
+        presenter.startDownloadingNow(chapter.chapter)
     }
 
-    // In case the recycler is at the bottom and collapsing the header makes it unscrollable
     override fun updateScroll() {
         updateToolbarTitleAlpha()
-        if (!binding.recycler.canScrollVertically(-1)) {
-            getHeader()?.binding?.backdrop?.translationY = 0f
+        val atTop = listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0
+        if (atTop) {
             activityBinding?.appBar?.y = 0f
             colorToolbar(isColor = false, animate = false)
         }
@@ -1556,15 +1449,19 @@ class MangaDetailsController :
     }
 
     override fun startDownloadRange(position: Int) {
+        val chapterItem = chapterItemAtCompatPosition(position) ?: return
+        startDownloadRange(chapterItem)
+    }
+
+    private fun startDownloadRange(chapterItem: ChapterItem) {
         createActionModeIfNeeded()
-        val chapterItem = (adapter?.getItem(position) as? ChapterItem) ?: return
         rangeMode =
             if (chapterItem.status in listOf(Download.State.NOT_DOWNLOADED, Download.State.ERROR)) {
                 RangeMode.Download
             } else {
                 RangeMode.RemoveDownload
             }
-        onItemClick(null, position)
+        handleChapterClickInActionMode(chapterItem)
     }
 
     private fun startReadRange(
@@ -1573,7 +1470,8 @@ class MangaDetailsController :
     ) {
         createActionModeIfNeeded()
         rangeMode = mode
-        onItemClick(null, position)
+        val item = visibleChapterItems().getOrNull(position) ?: return
+        handleChapterClickInActionMode(item)
     }
 
     override fun readNextChapter(readingButton: View) {
@@ -1583,7 +1481,6 @@ class MangaDetailsController :
         }
         val item = presenter.getNextUnreadChapter()
         if (item != null) {
-// 	        openChapter(item.chapter, readingButton)
             openChapter(item.chapter)
         } else if (snack == null ||
             snack?.getText() != view?.context?.getString(R.string.next_chapter_not_found)
@@ -1606,10 +1503,14 @@ class MangaDetailsController :
     }
 
     override fun downloadChapter(position: Int) {
+        val chapter = chapterItemAtCompatPosition(position) ?: return
+        downloadChapter(chapter)
+    }
+
+    private fun downloadChapter(chapter: ChapterItem) {
         val view = view ?: return
-        val chapter = (adapter?.getItem(position) as? ChapterItem) ?: return
         if (actionMode != null) {
-            onItemClick(null, position)
+            handleChapterClickInActionMode(chapter)
             return
         }
         if (chapter.status != Download.State.NOT_DOWNLOADED && chapter.status != Download.State.ERROR) {
@@ -1714,15 +1615,59 @@ class MangaDetailsController :
     }
 
     fun showFloatingActionModeForAllTags() {
-        val chipGroup = getHeader()?.binding?.mangaGenresTags ?: return
-        finishFloatingActionMode()
-        val actionModeCallback = FloatingMangaDetailsAllActionModeCallback(chipGroup)
-        val chips = chipGroup.children.mapNotNull { it as? Chip }
-        chips.forEach {
-            it.isActivated = true
+        val tags = presenter.manga.getGenres().orEmpty()
+        if (tags.isEmpty()) return
+        showTagPopup(tags.joinToString(", "), tags)
+    }
+
+    private fun showTagPopup(
+        text: String,
+        allTags: List<String>? = null,
+    ) {
+        if (!isBindingInitialized) return
+        val anchor = binding.composeView
+        val context = anchor.context
+        val popup = PopupMenu(context, anchor)
+        popup.menuInflater.inflate(R.menu.manga_details_tag, popup.menu)
+        popup.menu.findItem(R.id.action_copy)?.isVisible = true
+        val sourceItem = popup.menu.findItem(R.id.action_source_search)
+        sourceItem?.isVisible = presenter.source is CatalogueSource
+        sourceItem?.title = context.getString(R.string.search_, presenter.source.name)
+        if (allTags != null) {
+            sourceItem?.icon = presenter.source.icon()
         }
-        floatingActionMode =
-            chipGroup.startActionMode(actionModeCallback, android.view.ActionMode.TYPE_FLOATING)
+        val localItem = popup.menu.findItem(R.id.action_local_search)
+        localItem?.isVisible = previousController !is FilteredLibraryController
+        localItem?.title =
+            context.getString(
+                R.string.search_,
+                context.getString(R.string.library).lowercase(Locale.getDefault()),
+            )
+        popup.menu.findItem(R.id.action_global_search)?.isVisible = allTags == null
+        popup.menu.findItem(R.id.action_select_all_tags)?.isVisible = allTags == null
+        popup.setOnMenuItemClickListener { menuItem ->
+            when (menuItem.itemId) {
+                R.id.action_copy ->
+                    copyContentToClipboard(allTags?.joinToString(", ") ?: text, null)
+                R.id.action_local_search ->
+                    if (allTags != null) {
+                        localSearch(allTags)
+                    } else {
+                        localSearch(text, true)
+                    }
+                R.id.action_source_search ->
+                    if (allTags != null) {
+                        sourceSearch(allTags)
+                    } else {
+                        sourceSearch(text)
+                    }
+                R.id.action_global_search -> globalSearch(text)
+                R.id.action_select_all_tags -> showFloatingActionModeForAllTags()
+                else -> return@setOnMenuItemClickListener false
+            }
+            true
+        }
+        popup.show()
     }
 
     override fun customActionMode(view: TextView): android.view.ActionMode.Callback =
@@ -1735,9 +1680,6 @@ class MangaDetailsController :
     override fun favoriteManga(longPress: Boolean) {
         if (needsToBeUnlocked()) return
         if (longPress) {
-            // The bottom sheet doesn't steal the ongoing touch stream from the button, so
-            // block the drag-to-open popup listener for the rest of this gesture to keep it
-            // from opening (and firing a menu action) underneath the sheet.
             blockFavoriteButtonDrag = true
             showCategoriesSheet()
         } else {
@@ -1781,7 +1723,6 @@ class MangaDetailsController :
             popup.menu.add(0, 0, 1, R.string.edit_categories)
         }
 
-        // Set a listener so we are notified if a menu item is clicked
         popup.setOnMenuItemClickListener { menuItem ->
             if (menuItem.itemId == 0) {
                 showCategoriesSheet()
@@ -1794,9 +1735,9 @@ class MangaDetailsController :
     }
 
     private fun showCategoriesSheet() {
+        val activity = activity ?: return
         val adding = !presenter.manga.favorite
-        presenter.manga.moveCategories(presenter.db, activity!!, adding) {
-            getHeader()?.requestFavoriteButtonResize()
+        presenter.manga.moveCategories(presenter.db, activity, adding) {
             updateHeader()
             if (adding) {
                 showAddedSnack()
@@ -1818,8 +1759,7 @@ class MangaDetailsController :
                 this,
                 onMangaAdded = { migrationInfo ->
                     if (migrationInfo == null) {
-                        // null here means this came from the SetCategoriesSheet
-                        getHeader()?.requestFavoriteButtonResize()
+                        rebuildUiState()
                     } else {
                         presenter.fetchChapters(andTracking = true)
                     }
@@ -1827,15 +1767,13 @@ class MangaDetailsController :
                     showAddedSnack()
                 },
                 onMangaMoved = {
-                    getHeader()?.requestFavoriteButtonResize()
                     updateHeader()
                     presenter.fetchChapters(andTracking = true)
                 },
                 onMangaDeleted = { presenter.confirmDeletion() },
             )
         if (snack?.duration == Snackbar.LENGTH_INDEFINITE) {
-            val favButton = getHeader()?.binding?.favoriteButton
-            (activity as? MainActivity)?.setUndoSnackBar(snack, favButton)
+            (activity as? MainActivity)?.setUndoSnackBar(snack)
         }
     }
 
@@ -1847,12 +1785,6 @@ class MangaDetailsController :
 
     override fun mangaPresenter(): MangaDetailsPresenter = presenter
 
-    /**
-     * Copies a string to clipboard
-     *
-     * @param content the actual text to copy to the board
-     * @param label Label to show to the user describing the content
-     */
     override fun copyContentToClipboard(
         content: String,
         label: Int,
@@ -1863,12 +1795,6 @@ class MangaDetailsController :
         copyContentToClipboard(content, contentType, useToast)
     }
 
-    /**
-     * Copies a string to clipboard
-     *
-     * @param content the actual text to copy to the board
-     * @param label Label to show to the user describing the content
-     */
     override fun copyContentToClipboard(
         content: String,
         label: String?,
@@ -1883,11 +1809,10 @@ class MangaDetailsController :
             TrackingBottomSheet(this)
         trackingBottomSheet?.show()
     }
-    //endregion
 
-    //region Tracking methods
     fun refreshTracking(trackings: List<TrackItem>) {
         trackingBottomSheet?.onNextTrackersUpdate(trackings)
+        rebuildUiState()
     }
 
     fun onTrackSearchResults(results: List<TrackSearch>) {
@@ -1895,11 +1820,12 @@ class MangaDetailsController :
     }
 
     fun refreshTracker() {
-        getHeader()?.updateTracking()
+        rebuildUiState()
     }
 
     fun trackRefreshDone() {
         trackingBottomSheet?.onRefreshDone()
+        rebuildUiState()
     }
 
     fun trackRefreshError(error: Exception) {
@@ -1910,9 +1836,7 @@ class MangaDetailsController :
     fun trackSearchError(error: Exception) {
         trackingBottomSheet?.onSearchResultsError(error)
     }
-    //endregion
 
-    //region Action mode methods
     private fun createActionModeIfNeeded() {
         if (actionMode == null) {
             actionMode = (activity as AppCompatActivity).startSupportActionMode(this)
@@ -1921,15 +1845,9 @@ class MangaDetailsController :
                 activity?.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
                     ?: return
             imm.hideSoftInputFromWindow(view.windowToken, 0)
-            if (adapter?.mode != SelectableAdapter.Mode.MULTI) {
-                adapter?.mode = SelectableAdapter.Mode.MULTI
-            }
         }
     }
 
-    /**
-     * Destroys the action mode.
-     */
     private fun destroyActionModeIfNeeded() {
         actionMode?.finish()
     }
@@ -1962,21 +1880,11 @@ class MangaDetailsController :
     override fun onDestroyActionMode(mode: ActionMode?) {
         actionMode = null
         setStatusBarAndToolbar()
-        if (startingRangeChapterPos != null && rangeMode == RangeMode.Download) {
-            val item = adapter?.getItem(startingRangeChapterPos!!) as? ChapterItem
-            (binding.recycler.findViewHolderForAdapterPosition(startingRangeChapterPos!!) as? ChapterHolder)?.notifyStatus(
-                item?.status ?: Download.State.NOT_DOWNLOADED,
-                false,
-                0,
-            )
-        }
         rangeMode = null
         startingRangeChapterPos = null
-        adapter?.mode = SelectableAdapter.Mode.IDLE
-        adapter?.clearSelection()
+        rebuildUiState()
         return
     }
-    //endregion
 
     fun changeCover() {
         if (manga?.favorite == true) {
@@ -2094,6 +2002,7 @@ class MangaDetailsController :
 
     override fun zoomImageFromThumb(thumbView: View) {
         if (fullCoverActive) return
+        if (!isBindingInitialized) return
         val drawable = binding.mangaCoverFull.drawable ?: return
         fullCoverActive = true
         drawable.alpha = 255
@@ -2250,58 +2159,6 @@ class MangaDetailsController :
             }
             if (textView is Chip) {
                 textView.isActivated = false
-            }
-        }
-    }
-
-    inner class FloatingMangaDetailsAllActionModeCallback(
-        chipGroup: ChipGroup,
-    ) : android.view.ActionMode.Callback {
-        private val chips = chipGroup.children.mapNotNull { it as? Chip }
-
-        override fun onCreateActionMode(
-            mode: android.view.ActionMode?,
-            menu: Menu?,
-        ): Boolean {
-            mode?.menuInflater?.inflate(R.menu.manga_details_tag, menu)
-            menu?.findItem(R.id.action_copy)?.isVisible = true
-            menu?.findItem(R.id.action_global_search)?.isVisible = false
-            menu?.findItem(R.id.action_select_all_tags)?.isVisible = false
-            val sourceMenuItem = menu?.findItem(R.id.action_source_search)
-            sourceMenuItem?.isVisible = presenter.source is CatalogueSource
-            val context = view?.context ?: return false
-            sourceMenuItem?.title = context.getString(R.string.search_, presenter.source.name)
-            val localItem = menu?.findItem(R.id.action_local_search) ?: return true
-            localItem.isVisible = previousController !is FilteredLibraryController
-            val library = context.getString(R.string.library).lowercase(Locale.getDefault())
-            localItem.title = context.getString(R.string.search_, library)
-            return true
-        }
-
-        override fun onPrepareActionMode(
-            mode: android.view.ActionMode?,
-            menu: Menu?,
-        ): Boolean = false
-
-        override fun onActionItemClicked(
-            mode: android.view.ActionMode?,
-            item: MenuItem?,
-        ): Boolean {
-            val tags by lazy { chips.map { it.text.toString() }.toList() }
-            when (item?.itemId) {
-                R.id.action_copy -> copyContentToClipboard(tags.joinToString(", "), null)
-                R.id.action_local_search -> localSearch(tags)
-                R.id.action_source_search -> sourceSearch(tags)
-                else -> return false
-            }
-            mode?.finish()
-            return true
-        }
-
-        override fun onDestroyActionMode(mode: android.view.ActionMode?) {
-            floatingActionMode = null
-            chips.forEach {
-                it.isActivated = false
             }
         }
     }

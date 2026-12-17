@@ -4,13 +4,22 @@ import android.app.Activity
 import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.View
+import android.view.ViewGroup
+import androidx.activity.ComponentActivity
+import androidx.compose.foundation.ScrollState
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.constraintlayout.widget.ConstraintLayout
 import androidx.core.view.updateLayoutParams
 import androidx.core.view.updatePaddingRelative
-import androidx.recyclerview.widget.LinearLayoutManager
-import androidx.recyclerview.widget.RecyclerView
-import com.mikepenz.fastadapter.FastAdapter
-import com.mikepenz.fastadapter.adapters.ItemAdapter
+import androidx.lifecycle.setViewTreeLifecycleOwner
+import androidx.lifecycle.setViewTreeViewModelStoreOwner
+import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.data.database.DatabaseHelper
 import eu.kanade.tachiyomi.data.database.models.Category
@@ -18,7 +27,10 @@ import eu.kanade.tachiyomi.data.database.models.Manga
 import eu.kanade.tachiyomi.data.database.models.MangaCategory
 import eu.kanade.tachiyomi.databinding.SetCategoriesSheetBinding
 import eu.kanade.tachiyomi.ui.category.ManageCategoryDialog
+import eu.kanade.tachiyomi.ui.category.addtolibrary.compose.CategorySelection
+import eu.kanade.tachiyomi.ui.category.addtolibrary.compose.SetCategoriesSheetContent
 import eu.kanade.tachiyomi.ui.main.MainActivity
+import eu.kanade.tachiyomi.util.compose.AppComposeTheme
 import eu.kanade.tachiyomi.util.system.dpToPx
 import eu.kanade.tachiyomi.util.view.checkHeightThen
 import eu.kanade.tachiyomi.util.view.expand
@@ -27,7 +39,6 @@ import eu.kanade.tachiyomi.widget.TriStateCheckBox
 import uy.kohesive.injekt.injectLazy
 import java.util.Date
 import java.util.Locale
-import kotlin.math.max
 
 class SetCategoriesSheet(
     private val activity: Activity,
@@ -60,11 +71,7 @@ class SetCategoriesSheet(
         onMangaAdded,
     )
 
-    private val fastAdapter: FastAdapter<AddCategoryItem>
-    private val itemAdapter = ItemAdapter<AddCategoryItem>()
-
     private val db: DatabaseHelper by injectLazy()
-    override var recyclerView: RecyclerView? = binding.categoryRecyclerView
 
     private val preCheckedCategories =
         categories.mapIndexedNotNull { index, category ->
@@ -76,17 +83,29 @@ class SetCategoriesSheet(
         }
     private val selectedCategories = preIndeterminateCategories + preCheckedCategories
 
-    private val selectedItems: Set<AddCategoryItem>
-        get() = itemAdapter.adapterItems.filter { it.isSelected }.toSet()
+    private var selections by mutableStateOf(
+        categories.mapIndexed { index, category ->
+            CategorySelection(
+                category = category,
+                state = preselected[index],
+                skipInversed = preselected[index] != TriStateCheckBox.State.IGNORE,
+            )
+        },
+    )
 
-    private val checkedItems: Set<AddCategoryItem>
-        get() = itemAdapter.adapterItems.filter { it.state == TriStateCheckBox.State.CHECKED }.toSet()
+    private val listScrollState = ScrollState(0)
 
-    private val indeterminateItems: Set<AddCategoryItem>
-        get() = itemAdapter.adapterItems.filter { it.state == TriStateCheckBox.State.IGNORE }.toSet()
+    private val selectedItems: List<Category>
+        get() = selections.filter { it.state != TriStateCheckBox.State.UNCHECKED }.map { it.category }
 
-    private val uncheckedItems: Set<AddCategoryItem>
-        get() = itemAdapter.adapterItems.filter { !it.isSelected }.toSet()
+    private val checkedItems: List<Category>
+        get() = selections.filter { it.state == TriStateCheckBox.State.CHECKED }.map { it.category }
+
+    private val indeterminateItems: List<Category>
+        get() = selections.filter { it.state == TriStateCheckBox.State.IGNORE }.map { it.category }
+
+    private val uncheckedItems: List<Category>
+        get() = selections.filter { it.state == TriStateCheckBox.State.UNCHECKED }.map { it.category }
 
     override fun createBinding(inflater: LayoutInflater) = SetCategoriesSheetBinding.inflate(inflater)
 
@@ -114,66 +133,89 @@ class SetCategoriesSheet(
             }
         }
 
-        fastAdapter = FastAdapter.with(itemAdapter)
-        fastAdapter.setHasStableIds(true)
-        binding.categoryRecyclerView.layoutManager = LinearLayoutManager(context)
-        binding.categoryRecyclerView.adapter = fastAdapter
-        itemAdapter.set(
-            categories.mapIndexed { index, category ->
-                AddCategoryItem(category).apply {
-                    skipInversed = preselected[index] != TriStateCheckBox.State.IGNORE
-                    state = preselected[index]
-                }
-            },
-        )
-        setCategoriesButtons()
-        fastAdapter.onClickListener = onClickListener@{ view, _, item, _ ->
-            val checkBox = view as? TriStateCheckBox ?: return@onClickListener true
-            checkBox.goToNextStep()
-            item.state = checkBox.state
-            setCategoriesButtons()
-            true
+        val composeView = ComposeView(activity)
+        composeView.setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnDetachedFromWindow)
+        composeView.layoutParams =
+            ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+            )
+        (activity as? ComponentActivity)?.let { componentActivity ->
+            binding.root.setViewTreeLifecycleOwner(componentActivity)
+            binding.root.setViewTreeViewModelStoreOwner(componentActivity)
+            binding.root.setViewTreeSavedStateRegistryOwner(componentActivity)
+            composeView.setViewTreeLifecycleOwner(componentActivity)
+            composeView.setViewTreeViewModelStoreOwner(componentActivity)
+            composeView.setViewTreeSavedStateRegistryOwner(componentActivity)
         }
+        binding.categoryRecyclerView.addView(composeView)
+        composeView.setContent {
+            AppComposeTheme {
+                Surface(color = MaterialTheme.colorScheme.surface) {
+                    SetCategoriesSheetContent(
+                        selections = selections,
+                        scrollState = listScrollState,
+                        firstSelectedIndex =
+                            selections
+                                .indexOfFirst {
+                                    it.state != TriStateCheckBox.State.UNCHECKED
+                                }.coerceAtLeast(0),
+                        onStateChange = { category, state -> onSelectionStateChange(category, state) },
+                    )
+                }
+            }
+        }
+        setCategoriesButtons()
+    }
+
+    private fun onSelectionStateChange(
+        category: Category,
+        state: TriStateCheckBox.State,
+    ) {
+        selections =
+            selections.map { selection ->
+                if (selection.category == category) {
+                    selection.copy(state = state)
+                } else {
+                    selection
+                }
+            }
+        setCategoriesButtons()
     }
 
     private fun setCategoriesButtons() {
         val addingMore =
             checkedItems.isNotEmpty() &&
                 selectedCategories.isNotEmpty() &&
-                selectedItems
-                    .map { it.category }
-                    .containsAll(selectedCategories) &&
+                selectedItems.containsAll(selectedCategories) &&
                 checkedItems.size > preCheckedCategories.size
         val nothingChanged =
-            itemAdapter.adapterItems
+            selections
                 .map { it.state }
                 .toTypedArray()
                 .contentEquals(preselected)
         val removing =
             selectedItems.isNotEmpty() &&
                 (
-                    // Check that selected items has the previous delta items
                     (
-                        selectedCategories.containsAll(indeterminateItems.map { it.category }) &&
+                        selectedCategories.containsAll(indeterminateItems) &&
                             preIndeterminateCategories.size > indeterminateItems.size
                     ) ||
-                        // or check that checked items has the previous checked items
                         (
-                            preCheckedCategories.containsAll(checkedItems.map { it.category }) &&
+                            preCheckedCategories.containsAll(checkedItems) &&
                                 preCheckedCategories.size > checkedItems.size
                         )
                 ) &&
-                // Additional checks in case a delta item is now fully checked
                 preCheckedCategories.size >= checkedItems.size &&
                 preIndeterminateCategories.size >= indeterminateItems.size
 
         val items =
             when {
-                addingToLibrary -> checkedItems.map { it.category }
-                addingMore -> checkedItems.map { it.category }.subtract(preCheckedCategories.toSet())
-                removing -> selectedCategories.subtract(selectedItems.map { it.category }.toSet())
-                nothingChanged -> selectedItems.map { it.category }
-                else -> checkedItems.map { it.category }
+                addingToLibrary -> checkedItems
+                addingMore -> checkedItems.subtract(preCheckedCategories.toSet())
+                removing -> selectedCategories.subtract(selectedItems.toSet())
+                nothingChanged -> selectedItems
+                else -> checkedItems
             }
         binding.addToCategoriesButton.text =
             context.getString(
@@ -202,9 +244,6 @@ class SetCategoriesSheet(
         sheetBehavior.skipCollapsed = true
         updateStickyFooterPosition()
         binding.root.post {
-            binding.categoryRecyclerView.scrollToPosition(
-                max(0, itemAdapter.adapterItems.indexOf(selectedItems.firstOrNull())),
-            )
             updateStickyFooterPosition()
         }
     }
@@ -224,16 +263,16 @@ class SetCategoriesSheet(
         binding.newCategoryButton.setOnClickListener {
             ManageCategoryDialog(null) {
                 categories = db.getCategories().executeAsBlocking()
-                val map = itemAdapter.adapterItems.associate { it.category.id to it.state }
-                itemAdapter.set(
+                val map = selections.associate { it.category.id to it.state }
+                selections =
                     categories.mapIndexed { index, category ->
-                        AddCategoryItem(category).apply {
+                        CategorySelection(
+                            category = category,
                             skipInversed =
-                                preselected.getOrElse(index) { TriStateCheckBox.State.UNCHECKED } != TriStateCheckBox.State.IGNORE
-                            state = map[category.id] ?: TriStateCheckBox.State.CHECKED
-                        }
-                    },
-                )
+                                preselected.getOrElse(index) { TriStateCheckBox.State.UNCHECKED } != TriStateCheckBox.State.IGNORE,
+                            state = map[category.id] ?: TriStateCheckBox.State.CHECKED,
+                        )
+                    }
                 setCategoriesButtons()
             }.show(activity)
         }
@@ -254,8 +293,8 @@ class SetCategoriesSheet(
             db.insertManga(manga).executeAsBlocking()
         }
 
-        val addCategories = checkedItems.map(AddCategoryItem::category)
-        val removeCategories = uncheckedItems.map(AddCategoryItem::category)
+        val addCategories = checkedItems
+        val removeCategories = uncheckedItems
         val mangaCategories =
             listManga
                 .map { manga ->

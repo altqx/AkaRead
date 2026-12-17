@@ -1,0 +1,359 @@
+package eu.kanade.tachiyomi.ui.category.compose
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.changedToDown
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import eu.kanade.tachiyomi.R
+import eu.kanade.tachiyomi.ui.category.CategoryItem
+import eu.kanade.tachiyomi.ui.category.CategoryPresenter.Companion.CREATE_CATEGORY_ORDER
+import java.util.Locale
+import kotlin.math.roundToInt
+
+private val categoryRowHeight = 56.dp
+
+@Composable
+fun CategoryScreen(
+    items: List<CategoryItem>,
+    editingCategoryId: Int?,
+    pendingDeleteItem: CategoryItem?,
+    topPadding: Dp,
+    bottomPadding: Dp,
+    onStartEditing: (CategoryItem) -> Unit,
+    onSubmitEditing: (CategoryItem, String) -> Boolean,
+    onDeleteRequest: (CategoryItem) -> Unit,
+    onDeleteConfirm: () -> Unit,
+    onDeleteDismiss: () -> Unit,
+    onMove: (fromPosition: Int, toPosition: Int) -> Unit,
+    onDragFinished: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    var draggingId by remember { mutableStateOf<Int?>(null) }
+    var dragOffsetY by remember { mutableFloatStateOf(0f) }
+    var suppressNextClick by remember { mutableStateOf(false) }
+    val itemHeightPx = with(LocalDensity.current) { categoryRowHeight.toPx() }
+
+    LazyColumn(
+        modifier = modifier.fillMaxSize(),
+        contentPadding = PaddingValues(top = topPadding, bottom = bottomPadding),
+    ) {
+        items(items, key = { it.category.id ?: Int.MIN_VALUE }) { item ->
+            val updatedItems by rememberUpdatedState(items)
+            val isCreate = item.category.order == CREATE_CATEGORY_ORDER
+            val isEditing = editingCategoryId != null && item.category.id == editingCategoryId
+            val isDraggable = !isCreate && !isEditing
+            var rowModifier =
+                Modifier
+                    .fillMaxWidth()
+                    .pointerInput(item.category.id) {
+                        awaitPointerEventScope {
+                            while (true) {
+                                val event = awaitPointerEvent(PointerEventPass.Initial)
+                                if (event.changes.any { it.changedToDown() }) {
+                                    suppressNextClick = false
+                                }
+                            }
+                        }
+                    }
+            if (isDraggable) {
+                val dragY =
+                    if (draggingId == item.category.id && item.category.id != null) {
+                        dragOffsetY
+                    } else {
+                        0f
+                    }
+                rowModifier =
+                    rowModifier
+                        .offset(y = with(LocalDensity.current) { dragY.toDp() })
+                        .pointerInput(item.category.id) {
+                            detectDragGesturesAfterLongPress(
+                                onDragStart = {
+                                    draggingId = item.category.id
+                                    dragOffsetY = 0f
+                                },
+                                onDragEnd = {
+                                    if (draggingId == item.category.id) {
+                                        draggingId = null
+                                        dragOffsetY = 0f
+                                        suppressNextClick = true
+                                        onDragFinished()
+                                    }
+                                },
+                                onDragCancel = {
+                                    draggingId = null
+                                    dragOffsetY = 0f
+                                    suppressNextClick = true
+                                },
+                                onDrag = { change, dragAmount ->
+                                    change.consume()
+                                    if (draggingId == item.category.id) {
+                                        dragOffsetY += dragAmount.y
+                                        val currentItems = updatedItems
+                                        val currentIndex =
+                                            currentItems.indexOfFirst { it.category.id == item.category.id }
+                                        if (currentIndex >= 0 && itemHeightPx > 0f) {
+                                            val targetIndex =
+                                                (currentIndex + (dragOffsetY / itemHeightPx).roundToInt())
+                                                    .coerceIn(1, currentItems.lastIndex)
+                                            if (targetIndex != currentIndex) {
+                                                onMove(currentIndex, targetIndex)
+                                                dragOffsetY -= (targetIndex - currentIndex) * itemHeightPx
+                                            }
+                                        }
+                                    }
+                                },
+                            )
+                        }
+            }
+            CategoryRow(
+                item = item,
+                isEditing = isEditing,
+                isDragged = draggingId == item.category.id && item.category.id != null,
+                modifier = rowModifier,
+                onClick = {
+                    if (suppressNextClick) {
+                        suppressNextClick = false
+                    } else {
+                        onStartEditing(item)
+                    }
+                },
+                onSubmit = { onSubmitEditing(item, it) },
+                onDeleteRequest = { onDeleteRequest(item) },
+            )
+        }
+    }
+    if (pendingDeleteItem != null) {
+        AlertDialog(
+            onDismissRequest = onDeleteDismiss,
+            title = { Text(text = stringResource(R.string.confirm_category_deletion)) },
+            text = { Text(text = stringResource(R.string.confirm_category_deletion_message)) },
+            confirmButton = {
+                TextButton(onClick = onDeleteConfirm) {
+                    Text(text = stringResource(R.string.delete))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = onDeleteDismiss) {
+                    Text(text = stringResource(android.R.string.cancel))
+                }
+            },
+        )
+    }
+}
+
+@Composable
+private fun CategoryRow(
+    item: CategoryItem,
+    isEditing: Boolean,
+    isDragged: Boolean,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+    onSubmit: (String) -> Boolean,
+    onDeleteRequest: () -> Unit,
+) {
+    val isCreate = item.category.order == CREATE_CATEGORY_ORDER
+    val title =
+        remember(item.category.id, item.category.name) {
+            item.category.name.replaceFirstChar { it.titlecase(Locale.getDefault()) }
+        }
+    var editValue by remember(item.category.id, isEditing) {
+        mutableStateOf(
+            TextFieldValue(
+                text = if (isCreate) "" else title,
+                selection = TextRange(0, if (isCreate) 0 else title.length),
+            ),
+        )
+    }
+    val focusRequester = remember { FocusRequester() }
+    val keyboardController = LocalSoftwareKeyboardController.current
+    LaunchedEffect(isEditing) {
+        if (isEditing) {
+            focusRequester.requestFocus()
+        }
+    }
+    val submit = {
+        onSubmit(editValue.text)
+        keyboardController?.hide()
+    }
+    Row(
+        modifier =
+            modifier
+                .fillMaxWidth()
+                .height(categoryRowHeight)
+                .background(
+                    if (isDragged) {
+                        MaterialTheme.colorScheme.surfaceContainerHigh
+                    } else {
+                        MaterialTheme.colorScheme.surface
+                    },
+                ).clickable(enabled = !isEditing, onClick = onClick)
+                .padding(horizontal = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            modifier = Modifier.width(54.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            when {
+                isEditing && !isCreate -> {
+                    IconButton(
+                        onClick = {
+                            keyboardController?.hide()
+                            onDeleteRequest()
+                        },
+                    ) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_delete_24dp),
+                            contentDescription = null,
+                            modifier = Modifier.size(24.dp),
+                        )
+                    }
+                }
+                isCreate -> {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_add_24dp),
+                        contentDescription = null,
+                        modifier = Modifier.size(24.dp),
+                        tint = MaterialTheme.colorScheme.onSurface,
+                    )
+                }
+                else -> {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_drag_handle_24dp),
+                        contentDescription = null,
+                        modifier = Modifier.size(24.dp),
+                        tint = MaterialTheme.colorScheme.onSurface,
+                    )
+                }
+            }
+        }
+        if (!isCreate) {
+            Icon(
+                painter = painterResource(R.drawable.ic_label_outline_24dp),
+                contentDescription = null,
+                modifier =
+                    Modifier
+                        .padding(end = 6.dp)
+                        .size(24.dp),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        if (isEditing) {
+            BasicTextField(
+                value = editValue,
+                onValueChange = { editValue = it },
+                modifier =
+                    Modifier
+                        .weight(1f)
+                        .focusRequester(focusRequester),
+                singleLine = true,
+                textStyle =
+                    MaterialTheme.typography.bodyLarge.copy(
+                        color = MaterialTheme.colorScheme.onSurface,
+                    ),
+                keyboardOptions =
+                    KeyboardOptions(
+                        capitalization = KeyboardCapitalization.Sentences,
+                        keyboardType = KeyboardType.Text,
+                        imeAction = ImeAction.Done,
+                    ),
+                keyboardActions = KeyboardActions(onDone = { submit() }),
+                cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                decorationBox = { innerTextField ->
+                    Box {
+                        if (editValue.text.isEmpty()) {
+                            Text(
+                                text = if (isCreate) title else stringResource(R.string.category),
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                            )
+                        }
+                        innerTextField()
+                    }
+                },
+            )
+        } else {
+            Text(
+                text = title,
+                modifier = Modifier.weight(1f),
+                style = MaterialTheme.typography.bodyLarge,
+                color =
+                    if (isCreate) {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    } else {
+                        MaterialTheme.colorScheme.onSurface
+                    },
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        if (isEditing) {
+            IconButton(onClick = { submit?.invoke() }) {
+                Icon(
+                    painter = painterResource(R.drawable.ic_check_24dp),
+                    contentDescription = null,
+                    modifier = Modifier.size(24.dp),
+                    tint = MaterialTheme.colorScheme.primary,
+                )
+            }
+        } else if (!isCreate) {
+            IconButton(onClick = onClick) {
+                Icon(
+                    painter = painterResource(R.drawable.ic_edit_24dp),
+                    contentDescription = null,
+                    modifier = Modifier.size(24.dp),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+    }
+}

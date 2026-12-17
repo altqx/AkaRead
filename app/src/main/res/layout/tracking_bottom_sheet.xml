@@ -8,15 +8,10 @@
     android:background="@drawable/bottom_sheet_rounded_background"
     android:layout_height="match_parent">
 
-    <androidx.recyclerview.widget.RecyclerView
+    <FrameLayout
         android:id="@+id/track_recycler"
         android:layout_width="match_parent"
-        android:layout_height="match_parent"
-        android:paddingTop="5dp"
-        android:clipToPadding="false"
-        tools:visibility="visible"
-        tools:itemCount="3"
-        tools:listitem="@layout/track_item" />
+        android:layout_height="match_parent" />
 
     <androidx.constraintlayout.widget.ConstraintLayout
         android:id="@+id/track_search_constraint_layout"
@@ -122,24 +117,18 @@
                 android:visibility="invisible"
                 tools:visibility="invisible" />
 
-            <androidx.recyclerview.widget.RecyclerView
+            <FrameLayout
                 android:id="@+id/track_search_recycler"
                 android:layout_width="match_parent"
                 android:layout_height="match_parent"
                 app:layout_constraintHeight_max="1500dp"
-                android:nestedScrollingEnabled="false"
-                android:clipToPadding="false"
                 android:layout_marginTop="4dp"
                 android:layout_marginBottom="4dp"
-                android:scrollbars="none"
                 android:visibility="invisible"
-                tools:itemCount="50"
                 app:layout_constraintStart_toStartOf="parent"
                 app:layout_constraintEnd_toEndOf="parent"
                 app:layout_constraintTop_toTopOf="parent"
-                app:layout_constraintBottom_toBottomOf="parent"
-                tools:listitem="@layout/track_search_item"
-                tools:visibility="visible" />
+                app:layout_constraintBottom_toBottomOf="parent" />
 
             <eu.kanade.tachiyomi.widget.EmptyView
                 android:id="@+id/search_empty_view"

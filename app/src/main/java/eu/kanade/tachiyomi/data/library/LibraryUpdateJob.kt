@@ -16,9 +16,9 @@ import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import androidx.work.WorkQuery
 import androidx.work.WorkerParameters
-import coil.Coil
-import coil.request.CachePolicy
-import coil.request.ImageRequest
+import coil3.imageLoader
+import coil3.request.CachePolicy
+import coil3.request.ImageRequest
 import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.data.cache.CoverCache
 import eu.kanade.tachiyomi.data.database.DatabaseHelper
@@ -316,7 +316,7 @@ class LibraryUpdateJob(
                     .data(manga)
                     .memoryCachePolicy(CachePolicy.DISABLED)
                     .build()
-            Coil.imageLoader(context).execute(request)
+            context.imageLoader.execute(request)
         } else {
             val request =
                 ImageRequest
@@ -325,7 +325,7 @@ class LibraryUpdateJob(
                     .memoryCachePolicy(CachePolicy.DISABLED)
                     .diskCachePolicy(CachePolicy.WRITE_ONLY)
                     .build()
-            Coil.imageLoader(context).execute(request)
+            context.imageLoader.execute(request)
         }
         db.insertManga(manga).executeAsBlocking()
     }

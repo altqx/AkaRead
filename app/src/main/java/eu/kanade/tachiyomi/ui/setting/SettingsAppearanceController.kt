@@ -1,17 +1,33 @@
 package eu.kanade.tachiyomi.ui.setting
 
 import android.annotation.SuppressLint
-import android.os.Bundle
-import android.view.View
+import android.content.Context
 import androidx.appcompat.app.AppCompatDelegate
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
+import androidx.core.content.edit
 import androidx.core.view.doOnNextLayout
 import androidx.core.view.isVisible
+import androidx.preference.PreferenceManager
 import androidx.preference.PreferenceScreen
+import com.google.android.material.color.DynamicColors
 import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.data.preference.asImmediateFlow
 import eu.kanade.tachiyomi.data.preference.asImmediateFlowIn
 import eu.kanade.tachiyomi.ui.main.MainActivity
+import eu.kanade.tachiyomi.ui.setting.compose.ComposeSettingsController
+import eu.kanade.tachiyomi.ui.setting.compose.appearance.AppearanceScreen
+import eu.kanade.tachiyomi.ui.setting.compose.appearance.darkThemesForPicker
+import eu.kanade.tachiyomi.ui.setting.compose.appearance.isThemeSelected
+import eu.kanade.tachiyomi.ui.setting.compose.appearance.lightThemesForPicker
+import eu.kanade.tachiyomi.ui.setting.compose.collectAsState
 import eu.kanade.tachiyomi.util.system.SideNavMode
+import eu.kanade.tachiyomi.util.system.ThemeUtil
+import eu.kanade.tachiyomi.util.system.Themes
 import eu.kanade.tachiyomi.util.system.appDelegateNightMode
 import eu.kanade.tachiyomi.util.system.dpToPx
 import eu.kanade.tachiyomi.util.system.getPrefTheme
@@ -22,11 +38,174 @@ import kotlinx.coroutines.flow.launchIn
 import kotlin.math.max
 import eu.kanade.tachiyomi.data.preference.PreferenceKeys as Keys
 
-class SettingsAppearanceController : SettingsController() {
+class SettingsAppearanceController : ComposeSettingsController() {
     var lastThemeXLight: Int? = null
     var lastThemeXDark: Int? = null
     var themePreference: ThemePreference? = null
 
+    override val settingsTitleRes: Int = R.string.appearance
+
+    private var isThemeRecreating = false
+
+    @Composable
+    override fun ComposeContent() {
+        val context = LocalContext.current
+        val nightMode by preferences.nightMode().collectAsState()
+        val lightTheme by preferences.lightTheme().collectAsState()
+        val darkTheme by preferences.darkTheme().collectAsState()
+        val themeDarkAmoled by preferences.themeDarkAmoled().collectAsState()
+        val useLargeToolbar by preferences.useLargeToolbar().collectAsState()
+        val showChapterMissingWarnings by preferences.showChapterMissingWarnings().collectAsState()
+        val renderDescriptionImages by preferences.renderDescriptionImages().collectAsState()
+        val hideBottomNavOnScroll by preferences.hideBottomNavOnScroll().collectAsState()
+        val blurBarsEnabled by preferences.blurBarsEnabled().collectAsState()
+        val sideNavIconAlignment by preferences.sideNavIconAlignment().collectAsState()
+        val sideNavMode by preferences.sideNavMode().collectAsState()
+        var themeMangaDetails by remember { mutableStateOf(preferences.themeMangaDetails()) }
+        val supportsDynamic = remember { DynamicColors.isDynamicColorAvailable() }
+        val showSideNavIconAlignment =
+            remember(context) {
+                max(
+                    context.resources.displayMetrics.widthPixels,
+                    context.resources.displayMetrics.heightPixels,
+                ) >= 720.dpToPx
+            }
+
+        AppearanceScreen(
+            lightThemes = lightThemesForPicker(supportsDynamic),
+            darkThemes = darkThemesForPicker(supportsDynamic),
+            lightTheme = lightTheme,
+            darkTheme = darkTheme,
+            nightMode = nightMode,
+            followSystemTheme = nightMode == AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM,
+            themeDarkAmoled = themeDarkAmoled,
+            systemInDarkTheme = context.isInNightMode(),
+            useLargeToolbar = useLargeToolbar,
+            showChapterMissingWarnings = showChapterMissingWarnings,
+            themeMangaDetails = themeMangaDetails,
+            renderDescriptionImages = renderDescriptionImages,
+            hideBottomNavOnScroll = hideBottomNavOnScroll,
+            blurBarsEnabled = blurBarsEnabled,
+            showSideNavIconAlignment = showSideNavIconAlignment,
+            sideNavIconAlignment = sideNavIconAlignment,
+            sideNavMode = sideNavMode,
+            onLightThemeClick = { onThemeClicked(it, isDarkList = false, context) },
+            onDarkThemeClick = { onThemeClicked(it, isDarkList = true, context) },
+            onFollowSystemThemeChange = { onFollowSystemChange(it, context) },
+            onThemeDarkAmoledChange = { onThemeDarkAmoledChange(it, context) },
+            onUseLargeToolbarChange = ::onUseLargeToolbarChange,
+            onShowChapterMissingWarningsChange = { preferences.showChapterMissingWarnings().set(it) },
+            onThemeMangaDetailsChange = { value ->
+                themeMangaDetails = value
+                PreferenceManager.getDefaultSharedPreferences(context).edit {
+                    putBoolean(Keys.themeMangaDetails, value)
+                }
+            },
+            onRenderDescriptionImagesChange = { preferences.renderDescriptionImages().set(it) },
+            onHideBottomNavOnScrollChange = { preferences.hideBottomNavOnScroll().set(it) },
+            onBlurBarsEnabledChange = { preferences.blurBarsEnabled().set(it) },
+            onSideNavIconAlignmentChange = { preferences.sideNavIconAlignment().set(it) },
+            onSideNavModeChange = { value ->
+                preferences.sideNavMode().set(value)
+                recreateActivity()
+            },
+            contentPadding = contentPaddingValues(),
+        )
+    }
+
+    private fun recreateActivity() {
+        (activity as? MainActivity)?.recreateFully() ?: activity?.recreate()
+    }
+
+    private fun onFollowSystemChange(
+        enabled: Boolean,
+        context: Context,
+    ) {
+        if (enabled) {
+            preferences.nightMode().set(AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM)
+            recreateActivity()
+        } else {
+            preferences.nightMode().set(context.appDelegateNightMode())
+        }
+    }
+
+    private fun onThemeDarkAmoledChange(
+        value: Boolean,
+        context: Context,
+    ) {
+        preferences.themeDarkAmoled().set(value)
+        if (context.isInNightMode()) {
+            recreateActivity()
+        }
+    }
+
+    private fun onThemeClicked(
+        theme: Themes,
+        isDarkList: Boolean,
+        context: Context,
+    ) {
+        val listNightMode =
+            if (isDarkList) AppCompatDelegate.MODE_NIGHT_YES else AppCompatDelegate.MODE_NIGHT_NO
+        val selected =
+            !isThemeSelected(
+                theme,
+                isDarkList,
+                currentLightTheme(),
+                currentDarkTheme(),
+                preferences.nightMode().get(),
+            )
+        if (isDarkList) {
+            preferences.darkTheme().set(theme)
+        } else {
+            preferences.lightTheme().set(theme)
+        }
+        if (!selected) {
+            preferences.nightMode().set(listNightMode)
+        } else if (preferences.nightMode().get() != AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM) {
+            preferences.nightMode().set(listNightMode)
+        }
+        val notifyOnly =
+            (
+                preferences.nightMode().get() == AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM &&
+                    listNightMode != context.appDelegateNightMode()
+            ) ||
+                (!selected && listNightMode == context.appDelegateNightMode())
+        // MUST KILL: notify-only path is a no-op in Compose; flow collection recomputes chips
+        if (!notifyOnly && !isThemeRecreating) {
+            isThemeRecreating = true
+            recreateActivity()
+        }
+    }
+
+    private fun currentLightTheme(): Themes =
+        try {
+            preferences.lightTheme().get()
+        } catch (_: Exception) {
+            ThemeUtil.convertNewThemes(preferences.context)
+            preferences.lightTheme().get()
+        }
+
+    private fun currentDarkTheme(): Themes =
+        try {
+            preferences.darkTheme().get()
+        } catch (_: Exception) {
+            ThemeUtil.convertNewThemes(preferences.context)
+            preferences.darkTheme().get()
+        }
+
+    private fun onUseLargeToolbarChange(useLarge: Boolean) {
+        activityBinding?.appBar?.setToolbarModeBy(this@SettingsAppearanceController, !useLarge)
+        activityBinding?.appBar?.hideBigView(!useLarge, !useLarge)
+        activityBinding?.toolbar?.alpha = 1f
+        activityBinding?.toolbar?.translationY = 0f
+        activityBinding?.toolbar?.isVisible = true
+        activityBinding?.appBar?.doOnNextLayout {
+            view?.requestApplyInsets()
+        }
+        preferences.useLargeToolbar().set(useLarge)
+    }
+
+    // Settings search indexes via setupPreferenceScreen; the Compose UI path never calls it.
     @SuppressLint("NotifyDataSetChanged")
     override fun setupPreferenceScreen(screen: PreferenceScreen) =
         screen.apply {
@@ -154,6 +333,13 @@ class SettingsAppearanceController : SettingsController() {
                     defaultValue = true
                 }
 
+                switchPreference {
+                    bindTo(preferences.blurBarsEnabled())
+                    titleRes = R.string.pref_blur_bars
+                    summaryRes = R.string.pref_blur_bars_summary
+                    defaultValue = false
+                }
+
                 intListPreference(activity) {
                     key = Keys.sideNavIconAlignment
                     titleRes = R.string.side_nav_icon_alignment
@@ -183,29 +369,4 @@ class SettingsAppearanceController : SettingsController() {
                 infoPreference(R.string.by_default_side_nav_info)
             }
         }
-
-    override fun onDestroyView(view: View) {
-        super.onDestroyView(view)
-        themePreference = null
-    }
-
-    override fun onSaveViewState(
-        view: View,
-        outState: Bundle,
-    ) {
-        outState.putInt(::lastThemeXLight.name, themePreference?.lastScrollPostionLight ?: 0)
-        outState.putInt(::lastThemeXDark.name, themePreference?.lastScrollPostionDark ?: 0)
-        super.onSaveInstanceState(outState)
-    }
-
-    override fun onRestoreViewState(
-        view: View,
-        savedViewState: Bundle,
-    ) {
-        super.onRestoreViewState(view, savedViewState)
-        lastThemeXLight = savedViewState.getInt(::lastThemeXLight.name)
-        lastThemeXDark = savedViewState.getInt(::lastThemeXDark.name)
-        themePreference?.lastScrollPostionLight = lastThemeXLight
-        themePreference?.lastScrollPostionDark = lastThemeXDark
-    }
 }

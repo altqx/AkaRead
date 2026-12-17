@@ -1,28 +1,44 @@
 package eu.kanade.tachiyomi.ui.recents.options
 
 import android.view.View
-import android.view.View.inflate
+import androidx.activity.ComponentActivity
 import androidx.annotation.IntRange
-import androidx.core.view.isVisible
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.unit.dp
+import com.google.android.material.bottomsheet.BottomSheetBehavior
 import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.ui.recents.RecentsController
-import eu.kanade.tachiyomi.widget.TabbedBottomSheetDialog
+import eu.kanade.tachiyomi.ui.recents.options.compose.RecentsOptionsSheetContent
+import eu.kanade.tachiyomi.util.system.materialAlertDialog
+import eu.kanade.tachiyomi.util.view.expand
+import eu.kanade.tachiyomi.widget.ComposeBottomSheetDialog
 
 class TabbedRecentsOptionsSheet(
     val controller: RecentsController,
     @IntRange(from = 0, to = 2) startingTab: Int,
-) : TabbedBottomSheetDialog(controller.activity!!) {
-    private val generalView = inflate(controller.activity!!, R.layout.recents_general_view, null) as RecentsGeneralView
-    private val historyView = inflate(controller.activity!!, R.layout.recents_history_view, null) as RecentsHistoryView
-    private val updatesView = inflate(controller.activity!!, R.layout.recents_updates_view, null) as RecentsUpdatesView
-
+) : ComposeBottomSheetDialog(controller.activity!! as ComponentActivity) {
     init {
-        binding.menu.isVisible = false
-        generalView.controller = controller
-        historyView.controller = controller
-        updatesView.controller = controller
+        setContent {
+            Box(modifier = Modifier.clip(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp))) {
+                RecentsOptionsSheetContent(
+                    preferences = controller.presenter.preferences,
+                    presenter = controller.presenter,
+                    startingTabIndex = startingTab,
+                    onClearHistoryClick = ::showClearHistoryDialog,
+                )
+            }
+        }
+    }
 
-        binding.tabs.getTabAt(startingTab)?.select()
+    override fun onStart() {
+        super.onStart()
+        sheetBehavior()?.let { behavior ->
+            behavior.skipCollapsed = true
+            behavior.expand()
+        }
     }
 
     override fun dismiss() {
@@ -30,17 +46,18 @@ class TabbedRecentsOptionsSheet(
         controller.displaySheet = null
     }
 
-    override fun getTabViews(): List<View> =
-        listOf(
-            generalView,
-            historyView,
-            updatesView,
-        )
+    private fun showClearHistoryDialog() {
+        context
+            .materialAlertDialog()
+            ?.setMessage(R.string.clear_history_confirmation)
+            ?.setPositiveButton(R.string.clear) { _, _ ->
+                controller.presenter.deleteAllHistory()
+            }?.setNegativeButton(android.R.string.cancel, null)
+            ?.show()
+    }
 
-    override fun getTabTitles(): List<Int> =
-        listOf(
-            R.string.general,
-            R.string.history,
-            R.string.updates,
-        )
+    private fun sheetBehavior(): BottomSheetBehavior<View>? {
+        val sheet = findViewById<View>(com.google.android.material.R.id.design_bottom_sheet) ?: return null
+        return BottomSheetBehavior.from(sheet)
+    }
 }

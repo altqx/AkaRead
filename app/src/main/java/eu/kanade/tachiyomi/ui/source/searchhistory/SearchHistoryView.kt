@@ -2,37 +2,41 @@ package eu.kanade.tachiyomi.ui.source.searchhistory
 
 import android.content.ClipData
 import android.content.Context
+import android.content.ContextWrapper
 import android.os.Build
 import android.util.AttributeSet
-import android.view.Gravity
 import android.view.LayoutInflater
-import android.view.View
 import android.view.ViewGroup
 import android.view.ViewPropertyAnimator
-import android.view.inputmethod.InputMethodManager
 import android.widget.LinearLayout
-import androidx.appcompat.widget.PopupMenu
-import androidx.core.content.getSystemService
+import androidx.activity.ComponentActivity
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.material3.Surface
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.doOnNextLayout
 import androidx.core.view.isVisible
 import androidx.core.view.updateLayoutParams
-import androidx.core.view.updatePaddingRelative
-import androidx.recyclerview.widget.ItemTouchHelper
-import androidx.recyclerview.widget.LinearLayoutManager
-import androidx.recyclerview.widget.RecyclerView
+import androidx.lifecycle.setViewTreeLifecycleOwner
+import androidx.lifecycle.setViewTreeViewModelStoreOwner
+import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import com.google.android.material.snackbar.Snackbar
-import com.mikepenz.fastadapter.FastAdapter
-import com.mikepenz.fastadapter.GenericItem
-import com.mikepenz.fastadapter.adapters.ItemAdapter
 import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.data.preference.PreferencesHelper
 import eu.kanade.tachiyomi.databinding.SearchHistoryViewBinding
 import eu.kanade.tachiyomi.ui.main.MainActivity
+import eu.kanade.tachiyomi.ui.source.searchhistory.compose.SearchHistoryContent
+import eu.kanade.tachiyomi.util.compose.AppComposeTheme
 import eu.kanade.tachiyomi.util.system.clipboardManager
 import eu.kanade.tachiyomi.util.system.getResourceColor
-import eu.kanade.tachiyomi.util.view.GroupedRowDivider
 import eu.kanade.tachiyomi.util.view.snack
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -40,6 +44,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.launchIn
+import kotlinx.coroutines.launch
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 import uy.kohesive.injekt.injectLazy
@@ -52,16 +57,16 @@ class SearchHistoryView
     ) : LinearLayout(context, attrs) {
         private val preferences: PreferencesHelper by injectLazy()
         private val binding: SearchHistoryViewBinding
-        private val savedHeaderAdapter = ItemAdapter<GenericItem>()
-        private val savedItemsAdapter = ItemAdapter<GenericItem>()
-        private val recentHeaderAdapter = ItemAdapter<GenericItem>()
-        private val recentItemsAdapter = ItemAdapter<GenericItem>()
-        private val fastAdapter: FastAdapter<GenericItem> =
-            FastAdapter.with(listOf(savedHeaderAdapter, savedItemsAdapter, recentHeaderAdapter, recentItemsAdapter))
         private var scope: CoroutineScope? = null
         private var visibilityAnimator: ViewPropertyAnimator? = null
         private var lastHistory: List<SearchHistoryEntry> = emptyList()
         private var lastSaved: List<SearchHistoryEntry> = emptyList()
+
+        private var shownSaved by mutableStateOf<List<SearchHistoryEntry>>(emptyList())
+        private var shownHistory by mutableStateOf<List<SearchHistoryEntry>>(emptyList())
+        private var contentTopPaddingPx by mutableIntStateOf(0)
+        private var contentBottomPaddingPx by mutableIntStateOf(0)
+        private val listState = LazyListState()
 
         /** Tracks the target shown/hidden state immediately, unlike [isVisible] when animated */
         var historyShown = false
@@ -79,54 +84,62 @@ class SearchHistoryView
             orientation = VERTICAL
             setBackgroundColor(context.getResourceColor(R.attr.background))
             binding = SearchHistoryViewBinding.inflate(LayoutInflater.from(context), this)
-            binding.recycler.layoutManager = LinearLayoutManager(context)
-            binding.recycler.adapter = fastAdapter
-            binding.recycler.addItemDecoration(
-                GroupedRowDivider(
-                    context,
-                    isGroupedRow = { it is SearchRowItem.ViewHolder },
-                ),
-            )
-            fastAdapter.onClickListener = { _, _, item, _ ->
-                if (item is SearchRowItem) {
-                    val entry = item.entry
-                    if (entry.name == null) {
-                        // move to top - a saved search isn't reordered by use
-                        preferences.addToSearchHistory(entry.query, entry.filters, entry.sourceId)
-                    }
-                    onQueryClicked(entry)
-                }
-                true
-            }
-            fastAdapter.onLongClickListener = { view, _, item, _ ->
-                if (item is SearchRowItem) {
-                    showRowPopup(view, item.entry)
-                    true
-                } else {
-                    false
-                }
-            }
 
-            val swipeCallback =
-                SwipeDeleteCallback { position ->
-                    (fastAdapter.getItem(position) as? SearchRowItem)?.entry?.let { deleteEntry(it) }
-                }
-            ItemTouchHelper(swipeCallback).attachToRecyclerView(binding.recycler)
-
-            binding.recycler.addOnScrollListener(
-                object : RecyclerView.OnScrollListener() {
-                    override fun onScrollStateChanged(
-                        recyclerView: RecyclerView,
-                        newState: Int,
-                    ) {
-                        if (newState == RecyclerView.SCROLL_STATE_DRAGGING) {
-                            context
-                                .getSystemService<InputMethodManager>()
-                                ?.hideSoftInputFromWindow(windowToken, 0)
-                        }
+            val composeView = ComposeView(context)
+            composeView.setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnDetachedFromWindow)
+            composeView.layoutParams =
+                ViewGroup.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                )
+            findComponentActivity(context)?.let { componentActivity ->
+                setViewTreeLifecycleOwner(componentActivity)
+                setViewTreeViewModelStoreOwner(componentActivity)
+                setViewTreeSavedStateRegistryOwner(componentActivity)
+                composeView.setViewTreeLifecycleOwner(componentActivity)
+                composeView.setViewTreeViewModelStoreOwner(componentActivity)
+                composeView.setViewTreeSavedStateRegistryOwner(componentActivity)
+            }
+            binding.recycler.addView(composeView)
+            composeView.setContent {
+                val density = LocalDensity.current
+                AppComposeTheme {
+                    Surface(color = Color.Transparent) {
+                        SearchHistoryContent(
+                            savedEntries = shownSaved,
+                            recentEntries = shownHistory,
+                            savedCollapsed = savedSearchesCollapsed,
+                            topPadding = with(density) { contentTopPaddingPx.toDp() },
+                            bottomPadding = with(density) { contentBottomPaddingPx.toDp() },
+                            listState = listState,
+                            onEntryClick = { entry -> onEntryClicked(entry) },
+                            onFillClick = { query -> onQueryFilled(query) },
+                            onTrailingClick = { entry ->
+                                if (entry.name != null) {
+                                    onEditSavedSearch(entry)
+                                } else {
+                                    onSaveHistoryEntry(entry)
+                                }
+                            },
+                            onDeleteClick = { entry -> deleteEntry(entry) },
+                            onCopyClick = { entry -> copySummary(entry.query, entry.filters) },
+                            onClearAllClick = { preferences.clearSearchHistory() },
+                            onToggleSavedCollapsed = {
+                                savedSearchesCollapsed = !savedSearchesCollapsed
+                            },
+                        )
                     }
-                },
-            )
+                }
+            }
+        }
+
+        private fun findComponentActivity(initialContext: Context): ComponentActivity? {
+            var current: Context? = initialContext
+            while (current is ContextWrapper) {
+                if (current is ComponentActivity) return current
+                current = current.baseContext
+            }
+            return current as? ComponentActivity
         }
 
         override fun onAttachedToWindow() {
@@ -157,8 +170,6 @@ class SearchHistoryView
                 if (isLaidOut) {
                     fadeIn()
                 } else {
-                    // freshly added to the hierarchy - animating before its first layout pass
-                    // just snaps straight to the end value instead of visibly fading in
                     doOnNextLayout { if (historyShown) fadeIn() }
                 }
             } else {
@@ -187,29 +198,19 @@ class SearchHistoryView
             top: Int,
             bottom: Int,
         ) {
-            binding.recycler.updatePaddingRelative(top = top, bottom = bottom)
+            contentTopPaddingPx = top
+            contentBottomPaddingPx = bottom
         }
 
-        fun scrollToTop() = binding.recycler.scrollToPosition(0)
+        fun scrollToTop() {
+            scope?.launch { listState.scrollToItem(0) }
+        }
 
-        private fun showRowPopup(
-            anchor: View,
-            entry: SearchHistoryEntry,
-        ) {
-            val isSaved = entry.name != null
-            val popup = PopupMenu(anchor.context, anchor, Gravity.NO_GRAVITY)
-            popup.menu.add(0, 0, 0, if (isSaved) R.string.edit else R.string.save)
-            popup.menu.add(0, 1, 1, R.string.copy_value)
-            popup.menu.add(0, 2, 2, R.string.remove)
-            popup.setOnMenuItemClickListener { menuItem ->
-                when (menuItem.itemId) {
-                    0 -> if (isSaved) onEditSavedSearch(entry) else onSaveHistoryEntry(entry)
-                    1 -> copySummary(entry.query, entry.filters)
-                    else -> deleteEntry(entry)
-                }
-                true
+        private fun onEntryClicked(entry: SearchHistoryEntry) {
+            if (entry.name == null) {
+                preferences.addToSearchHistory(entry.query, entry.filters, entry.sourceId)
             }
-            popup.show()
+            onQueryClicked(entry)
         }
 
         private fun copySummary(
@@ -243,7 +244,6 @@ class SearchHistoryView
             (context as? MainActivity)?.setUndoSnackBar(undoSnack)
         }
 
-        /** Same filtering [setHistory] applies to the saved section, kept in one place since both it and [refreshSavedItems] need it. */
         private fun computeShownSaved(): List<SearchHistoryEntry> =
             lastSaved
                 .applicableTo(currentSourceId)
@@ -251,83 +251,25 @@ class SearchHistoryView
                 .distinctBy { it.id }
                 .sortedBy { it.name?.lowercase() ?: "" }
 
-        private fun buildRowItems(
-            entries: List<SearchHistoryEntry>,
-            onTrailingClicked: (SearchHistoryEntry) -> Unit,
-        ): List<GenericItem> =
-            entries.mapIndexed { index, entry ->
-                SearchRowItem(
-                    entry = entry,
-                    isTopOfGroup = index == 0,
-                    isBottomOfGroup = index == entries.lastIndex,
-                    onFillClicked = { onQueryFilled(it) },
-                    onTrailingClicked = onTrailingClicked,
-                )
-            }
-
-        /**
-         * Rebuilds only [savedItemsAdapter] - used for the collapse/expand toggle so it doesn't
-         * also re-set the header (which would replay its own item-level animation on top of the
-         * chevron's) or the unrelated recent-searches adapters.
-         */
-        private fun refreshSavedItems() {
-            val shownSaved = computeShownSaved()
-            savedItemsAdapter.set(
-                if (savedSearchesCollapsed) emptyList() else buildRowItems(shownSaved, onEditSavedSearch),
-            )
-        }
-
         private fun setHistory(
             history: List<SearchHistoryEntry>,
             saved: List<SearchHistoryEntry>,
         ) {
             lastHistory = history
             lastSaved = saved
-            val shownHistory =
+            val nextHistory =
                 (if (showFilterSnapshots) history else history.filter { it.query.isNotBlank() })
                     .distinctBy { it.id }
-            val shownSaved = computeShownSaved()
-
-            savedHeaderAdapter.set(
-                if (shownSaved.isEmpty()) {
-                    emptyList()
-                } else {
-                    listOf(
-                        SearchHistorySectionHeaderItem(
-                            R.string.saved_searches,
-                            collapsible = true,
-                            collapsed = savedSearchesCollapsed,
-                            onToggleCollapsed = {
-                                savedSearchesCollapsed = !savedSearchesCollapsed
-                                refreshSavedItems()
-                                savedSearchesCollapsed
-                            },
-                        ),
-                    )
-                },
-            )
-            refreshSavedItems()
-            recentHeaderAdapter.set(
-                if (shownHistory.isEmpty()) {
-                    emptyList()
-                } else {
-                    listOf(
-                        SearchHistorySectionHeaderItem(
-                            R.string.recent_searches,
-                            showClearAll = true,
-                            onClearAll = { preferences.clearSearchHistory() },
-                        ),
-                    )
-                },
-            )
-            recentItemsAdapter.set(buildRowItems(shownHistory, onSaveHistoryEntry))
-            if (shownHistory.isEmpty() && shownSaved.isEmpty() && isVisible) {
+            val nextSaved = computeShownSaved()
+            shownHistory = nextHistory
+            shownSaved = nextSaved
+            if (nextHistory.isEmpty() && nextSaved.isEmpty() && isVisible) {
                 onHistoryEmptied()
             }
         }
 
         companion object {
-            private var savedSearchesCollapsed = false
+            private var savedSearchesCollapsed by mutableStateOf(false)
 
             fun hasHistory(
                 preferences: PreferencesHelper = Injekt.get(),
