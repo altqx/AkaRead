@@ -5,51 +5,85 @@ import android.view.Menu
 import android.view.MenuInflater
 import android.view.MenuItem
 import android.view.View
-import androidx.recyclerview.widget.LinearLayoutManager
-import com.mikepenz.fastadapter.FastAdapter
-import com.mikepenz.fastadapter.adapters.ItemAdapter
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalDensity
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.doOnLayout
 import eu.kanade.tachiyomi.R
-import eu.kanade.tachiyomi.databinding.SubDebugControllerBinding
 import eu.kanade.tachiyomi.ui.base.controller.BaseCoroutineController
+import eu.kanade.tachiyomi.ui.more.stats.compose.ComposeViewBinding
+import eu.kanade.tachiyomi.ui.more.stats.compose.createComposeViewBinding
+import eu.kanade.tachiyomi.ui.more.stats.compose.setOwnersFrom
+import eu.kanade.tachiyomi.ui.setting.debug.compose.WorkerInfoScreen
+import eu.kanade.tachiyomi.util.compose.AppComposeTheme
 import eu.kanade.tachiyomi.util.system.launchUI
+import eu.kanade.tachiyomi.util.view.activityBinding
 import eu.kanade.tachiyomi.util.view.copyToClipboard
-import eu.kanade.tachiyomi.util.view.scrollViewWith
-import kotlinx.coroutines.flow.collectLatest
-import kotlinx.coroutines.flow.merge
+import eu.kanade.tachiyomi.util.view.fullAppBarHeight
+import eu.kanade.tachiyomi.util.view.requestApplyInsetsWhenAttached
 
-class WorkerInfoController : BaseCoroutineController<SubDebugControllerBinding, WorkerInfoPresenter>() {
+class WorkerInfoController : BaseCoroutineController<ComposeViewBinding, WorkerInfoPresenter>() {
     companion object {
         const val title = "Worker info"
     }
 
     override var presenter = WorkerInfoPresenter()
 
-    private val itemAdapter = ItemAdapter<DebugInfoItem>()
-    private val fastAdapter = FastAdapter.with(itemAdapter)
+    private var enqueuedText by mutableStateOf("")
+    private var finishedText by mutableStateOf("")
+    private var runningText by mutableStateOf("")
+    private var topPaddingPx by mutableIntStateOf(0)
+    private var bottomPaddingPx by mutableIntStateOf(0)
 
     override fun getTitle() = title
 
-    override fun createBinding(inflater: LayoutInflater) = SubDebugControllerBinding.inflate(inflater)
+    override fun createBinding(inflater: LayoutInflater) = createComposeViewBinding(inflater.context)
 
     override fun onViewCreated(view: View) {
         super.onViewCreated(view)
-        scrollViewWith(binding.recycler, padBottom = true)
-
-        fastAdapter.setHasStableIds(true)
-        binding.recycler.layoutManager = LinearLayoutManager(view.context)
-        binding.recycler.adapter = fastAdapter
-        binding.recycler.itemAnimator = null
+        activity?.let { binding.setOwnersFrom(it) }
+        setupWindowInsets()
         viewScope.launchUI {
-            merge(presenter.enqueued, presenter.finished, presenter.running).collectLatest {
-                itemAdapter.clear()
-                itemAdapter.add(DebugInfoItem("Enqueued", true))
-                itemAdapter.add(DebugInfoItem(presenter.enqueued.value, false))
-                itemAdapter.add(DebugInfoItem("Finished", true))
-                itemAdapter.add(DebugInfoItem(presenter.finished.value, false))
-                itemAdapter.add(DebugInfoItem("Running", true))
-                itemAdapter.add(DebugInfoItem(presenter.running.value, false))
+            presenter.enqueued.collect { enqueuedText = it }
+        }
+        viewScope.launchUI {
+            presenter.finished.collect { finishedText = it }
+        }
+        viewScope.launchUI {
+            presenter.running.collect { runningText = it }
+        }
+        binding.composeView.setContent {
+            val density = LocalDensity.current
+            AppComposeTheme {
+                WorkerInfoScreen(
+                    enqueued = enqueuedText,
+                    finished = finishedText,
+                    running = runningText,
+                    contentPadding =
+                        PaddingValues(
+                            top = with(density) { topPaddingPx.toDp() },
+                            bottom = with(density) { bottomPaddingPx.toDp() },
+                        ),
+                )
             }
         }
+    }
+
+    private fun setupWindowInsets() {
+        val composeView = binding.composeView
+        ViewCompat.setOnApplyWindowInsetsListener(composeView) { _, insets ->
+            val systemInsets = insets.getInsets(WindowInsetsCompat.Type.systemBars())
+            topPaddingPx = systemInsets.top + (fullAppBarHeight ?: 0)
+            bottomPaddingPx = systemInsets.bottom
+            insets
+        }
+        composeView.requestApplyInsetsWhenAttached()
+        activityBinding?.appBar?.doOnLayout { composeView.requestApplyInsets() }
     }
 
     override fun onCreateOptionsMenu(

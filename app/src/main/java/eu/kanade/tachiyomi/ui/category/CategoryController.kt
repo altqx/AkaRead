@@ -3,85 +3,98 @@ package eu.kanade.tachiyomi.ui.category
 import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.View
-import androidx.recyclerview.widget.LinearLayoutManager
-import androidx.recyclerview.widget.RecyclerView
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalDensity
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.doOnLayout
 import com.google.android.material.snackbar.BaseTransientBottomBar
 import com.google.android.material.snackbar.Snackbar
-import eu.davidea.flexibleadapter.FlexibleAdapter
 import eu.kanade.tachiyomi.R
-import eu.kanade.tachiyomi.databinding.CategoriesControllerBinding
 import eu.kanade.tachiyomi.ui.base.SmallToolbarInterface
 import eu.kanade.tachiyomi.ui.base.controller.BaseController
 import eu.kanade.tachiyomi.ui.category.CategoryPresenter.Companion.CREATE_CATEGORY_ORDER
+import eu.kanade.tachiyomi.ui.category.compose.CategoryScreen
 import eu.kanade.tachiyomi.ui.main.MainActivity
-import eu.kanade.tachiyomi.util.system.materialAlertDialog
+import eu.kanade.tachiyomi.ui.more.stats.compose.ComposeViewBinding
+import eu.kanade.tachiyomi.ui.more.stats.compose.createComposeViewBinding
+import eu.kanade.tachiyomi.ui.more.stats.compose.setOwnersFrom
+import eu.kanade.tachiyomi.util.compose.AppComposeTheme
 import eu.kanade.tachiyomi.util.system.toast
-import eu.kanade.tachiyomi.util.view.liftAppbarWith
+import eu.kanade.tachiyomi.util.view.activityBinding
+import eu.kanade.tachiyomi.util.view.fullAppBarHeight
+import eu.kanade.tachiyomi.util.view.requestApplyInsetsWhenAttached
 import eu.kanade.tachiyomi.util.view.snack
 
-/**
- * Controller to manage the categories for the users' library.
- */
 class CategoryController(
     bundle: Bundle? = null,
-) : BaseController<CategoriesControllerBinding>(bundle),
-    FlexibleAdapter.OnItemClickListener,
-    FlexibleAdapter.OnItemMoveListener,
+) : BaseController<ComposeViewBinding>(bundle),
     SmallToolbarInterface,
     CategoryAdapter.CategoryItemListener {
-    /**
-     * Adapter containing category items.
-     */
-    private var adapter: CategoryAdapter? = null
-
-    /**
-     * Undo helper used for restoring a deleted category.
-     */
+    private var categoryItems by mutableStateOf<List<CategoryItem>>(emptyList())
+    private var editingCategoryId by mutableStateOf<Int?>(null)
+    private var pendingDeleteItem by mutableStateOf<CategoryItem?>(null)
+    private var deletedItem: CategoryItem? = null
+    private var deletedIndex = -1
     private var snack: Snackbar? = null
+    private var topPaddingPx by mutableIntStateOf(0)
+    private var bottomPaddingPx by mutableIntStateOf(0)
 
-    /**
-     * Creates the presenter for this controller. Not to be manually called.
-     */
     private val presenter = CategoryPresenter(this)
 
-    /**
-     * Returns the toolbar title to show when this controller is attached.
-     */
     override fun getTitle(): String? = resources?.getString(R.string.edit_categories)
 
-    override fun createBinding(inflater: LayoutInflater) = CategoriesControllerBinding.inflate(inflater)
+    override fun createBinding(inflater: LayoutInflater) = createComposeViewBinding(inflater.context)
 
-    /**
-     * Called after view inflation. Used to initialize the view.
-     *
-     * @param view The view of this controller.
-     */
     override fun onViewCreated(view: View) {
         super.onViewCreated(view)
-        liftAppbarWith(binding.recycler, true, changeMarginsInstead = true)
-
-        adapter = CategoryAdapter(this@CategoryController)
-        binding.recycler.layoutManager = LinearLayoutManager(view.context)
-        binding.recycler.setHasFixedSize(true)
-        binding.recycler.adapter = adapter
-        adapter?.isHandleDragEnabled = true
-        adapter?.isPermanentDelete = false
-
+        activity?.let { binding.setOwnersFrom(it) }
+        setupWindowInsets()
+        binding.composeView.setContent {
+            val density = LocalDensity.current
+            AppComposeTheme {
+                CategoryScreen(
+                    items = categoryItems,
+                    editingCategoryId = editingCategoryId,
+                    pendingDeleteItem = pendingDeleteItem,
+                    topPadding = with(density) { topPaddingPx.toDp() },
+                    bottomPadding = with(density) { bottomPaddingPx.toDp() },
+                    onStartEditing = ::startEditing,
+                    onSubmitEditing = ::onCategoryRename,
+                    onDeleteRequest = ::onItemDelete,
+                    onDeleteConfirm = ::confirmCategoryDeletion,
+                    onDeleteDismiss = { pendingDeleteItem = null },
+                    onMove = ::moveCategory,
+                    onDragFinished = ::onCategoriesDragFinished,
+                )
+            }
+        }
         presenter.getCategories()
     }
 
-    /**
-     * Called when the view is being destroyed. Used to release references and remove callbacks.
-     *
-     * @param view The view of this controller.
-     */
+    private fun setupWindowInsets() {
+        val composeView = binding.composeView
+        ViewCompat.setOnApplyWindowInsetsListener(composeView) { _, insets ->
+            val systemInsets = insets.getInsets(WindowInsetsCompat.Type.systemBars())
+            topPaddingPx = systemInsets.top + (fullAppBarHeight ?: 0)
+            bottomPaddingPx =
+                insets
+                    .getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.ime())
+                    .bottom
+            insets
+        }
+        composeView.requestApplyInsetsWhenAttached()
+        activityBinding?.appBar?.doOnLayout { composeView.requestApplyInsets() }
+    }
+
     override fun onDestroyView(view: View) {
-        // Manually call callback to delete categories if required
         snack?.dismiss()
         view.clearFocus()
         confirmDelete()
         snack = null
-        adapter = null
         super.onDestroyView(view)
     }
 
@@ -91,63 +104,76 @@ class CategoryController(
         return super.handleBack()
     }
 
-    /**
-     * Called from the presenter when the categories are updated.
-     *
-     * @param categories The new list of categories to display.
-     */
     fun setCategories(categories: List<CategoryItem>) {
-        adapter?.updateDataSet(categories)
+        categoryItems = categories
+        editingCategoryId = null
     }
 
-    /**
-     * Called when an item in the list is clicked.
-     *
-     * @param position The position of the clicked item.
-     * @return true if this click should enable selection mode.
-     */
-    override fun onItemClick(
-        view: View?,
-        position: Int,
+    private fun startEditing(item: CategoryItem) {
+        editingCategoryId = item.category.id
+    }
+
+    fun onCategoryRename(
+        item: CategoryItem,
+        newName: String,
     ): Boolean {
-        adapter?.resetEditing(position)
-        return true
+        if (newName.isBlank()) {
+            activity?.toast(R.string.category_cannot_be_blank)
+            return false
+        }
+        val category = item.category
+        val success =
+            if (category.order == CREATE_CATEGORY_ORDER) {
+                presenter.createCategory(newName)
+            } else {
+                presenter.renameCategory(category, newName)
+            }
+        if (success) {
+            editingCategoryId = null
+        }
+        return success
     }
 
     override fun onCategoryRename(
         position: Int,
         newName: String,
     ): Boolean {
-        val category = adapter?.getItem(position)?.category ?: return false
-        if (newName.isBlank()) {
-            activity?.toast(R.string.category_cannot_be_blank)
-            return false
-        }
-        if (category.order == CREATE_CATEGORY_ORDER) {
-            return (presenter.createCategory(newName))
-        }
-        return (presenter.renameCategory(category, newName))
+        val item = categoryItems.getOrNull(position) ?: return false
+        return onCategoryRename(item, newName)
+    }
+
+    override fun onItemReleased(position: Int) {
+        onCategoriesDragFinished()
     }
 
     override fun onItemDelete(position: Int) {
-        activity!!
-            .materialAlertDialog()
-            .setTitle(R.string.confirm_category_deletion)
-            .setMessage(R.string.confirm_category_deletion_message)
-            .setPositiveButton(R.string.delete) { _, _ ->
-                deleteCategory(position)
-            }.setNegativeButton(android.R.string.cancel, null)
-            .show()
+        categoryItems.getOrNull(position)?.let { onItemDelete(it) }
     }
 
-    private fun deleteCategory(position: Int) {
+    private fun onItemDelete(item: CategoryItem) {
+        pendingDeleteItem = item
+    }
+
+    private fun confirmCategoryDeletion() {
+        val item = pendingDeleteItem ?: return
+        pendingDeleteItem = null
+        deleteCategory(item)
+    }
+
+    private fun deleteCategory(item: CategoryItem) {
         confirmDelete()
-        adapter?.removeItem(position)
+        val index = categoryItems.indexOfFirst { it.category.id == item.category.id }
+        if (index < 0) return
+        val currentItem = categoryItems[index]
+        deletedItem = currentItem
+        deletedIndex = index
+        editingCategoryId = null
+        categoryItems = categoryItems.toMutableList().apply { removeAt(index) }
         snack =
             view?.snack(R.string.category_deleted, Snackbar.LENGTH_INDEFINITE) {
                 var undoing = false
                 setAction(R.string.undo) {
-                    adapter?.restoreDeletedItems()
+                    restoreDeletedItem()
                     undoing = true
                 }
                 addCallback(
@@ -165,42 +191,43 @@ class CategoryController(
         (activity as? MainActivity)?.setUndoSnackBar(snack)
     }
 
-    /**
-     * Called when an item is released from a drag.
-     *
-     * @param position The position of the released item.
-     */
-    override fun onItemReleased(position: Int) {
-        val adapter = adapter ?: return
-        val categories = (0 until adapter.itemCount).mapNotNull { adapter.getItem(it)?.category }
-        presenter.reorderCategories(categories)
+    private fun restoreDeletedItem() {
+        val item = deletedItem ?: return
+        val index = deletedIndex.coerceIn(0, categoryItems.size)
+        deletedItem = null
+        deletedIndex = -1
+        categoryItems = categoryItems.toMutableList().apply { add(index, item) }
+    }
+
+    private fun moveCategory(
+        fromPosition: Int,
+        toPosition: Int,
+    ) {
+        if (fromPosition == toPosition) return
+        if (fromPosition !in categoryItems.indices || toPosition !in categoryItems.indices) return
+        categoryItems =
+            categoryItems.toMutableList().apply {
+                val item = removeAt(fromPosition)
+                add(toPosition, item)
+            }
+    }
+
+    private fun onCategoriesDragFinished() {
+        presenter.reorderCategories(categoryItems.map { it.category })
     }
 
     fun confirmDelete() {
-        val adapter = adapter ?: return
-        presenter.deleteCategory(adapter.deletedItems.map { it.category }.firstOrNull())
-        adapter.confirmDeletion()
+        val item =
+            deletedItem ?: run {
+                snack = null
+                return
+            }
+        deletedItem = null
+        deletedIndex = -1
         snack = null
+        presenter.deleteCategory(item.category)
     }
 
-    override fun onActionStateChanged(
-        viewHolder: RecyclerView.ViewHolder?,
-        actionState: Int,
-    ) {}
-
-    override fun onItemMove(
-        fromPosition: Int,
-        toPosition: Int,
-    ) {}
-
-    override fun shouldMoveItem(
-        fromPosition: Int,
-        toPosition: Int,
-    ): Boolean = toPosition > 0
-
-    /**
-     * Called from the presenter when a category with the given name already exists.
-     */
     fun onCategoryExistsError() {
         activity?.toast(R.string.category_with_name_exists)
     }

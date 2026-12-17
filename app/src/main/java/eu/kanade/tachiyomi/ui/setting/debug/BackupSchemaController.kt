@@ -5,37 +5,70 @@ import android.view.Menu
 import android.view.MenuInflater
 import android.view.MenuItem
 import android.view.View
-import androidx.recyclerview.widget.LinearLayoutManager
-import com.mikepenz.fastadapter.FastAdapter
-import com.mikepenz.fastadapter.adapters.ItemAdapter
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalDensity
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.doOnLayout
 import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.data.backup.models.Backup
-import eu.kanade.tachiyomi.databinding.SubDebugControllerBinding
 import eu.kanade.tachiyomi.ui.base.controller.BaseController
+import eu.kanade.tachiyomi.ui.more.stats.compose.ComposeViewBinding
+import eu.kanade.tachiyomi.ui.more.stats.compose.createComposeViewBinding
+import eu.kanade.tachiyomi.ui.more.stats.compose.setOwnersFrom
+import eu.kanade.tachiyomi.ui.setting.debug.compose.BackupSchemaScreen
+import eu.kanade.tachiyomi.util.compose.AppComposeTheme
+import eu.kanade.tachiyomi.util.view.activityBinding
 import eu.kanade.tachiyomi.util.view.copyToClipboard
-import eu.kanade.tachiyomi.util.view.scrollViewWith
+import eu.kanade.tachiyomi.util.view.fullAppBarHeight
+import eu.kanade.tachiyomi.util.view.requestApplyInsetsWhenAttached
 import kotlinx.serialization.protobuf.schema.ProtoBufSchemaGenerator
 
-class BackupSchemaController : BaseController<SubDebugControllerBinding>() {
+class BackupSchemaController : BaseController<ComposeViewBinding>() {
     companion object {
         const val title = "Backup file schema"
     }
 
-    private val itemAdapter = ItemAdapter<DebugInfoItem>()
-    private val fastAdapter = FastAdapter.with(itemAdapter)
     private val schema = ProtoBufSchemaGenerator.generateSchemaText(Backup.serializer().descriptor)
+    private var topPaddingPx by mutableIntStateOf(0)
+    private var bottomPaddingPx by mutableIntStateOf(0)
 
     override fun getTitle() = title
 
-    override fun createBinding(inflater: LayoutInflater) = SubDebugControllerBinding.inflate(inflater)
+    override fun createBinding(inflater: LayoutInflater) = createComposeViewBinding(inflater.context)
 
     override fun onViewCreated(view: View) {
         super.onViewCreated(view)
-        scrollViewWith(binding.recycler, padBottom = true)
-        fastAdapter.setHasStableIds(true)
-        binding.recycler.layoutManager = LinearLayoutManager(view.context)
-        binding.recycler.adapter = fastAdapter
-        itemAdapter.add(DebugInfoItem(schema, false))
+        activity?.let { binding.setOwnersFrom(it) }
+        setupWindowInsets()
+        binding.composeView.setContent {
+            val density = LocalDensity.current
+            AppComposeTheme {
+                BackupSchemaScreen(
+                    schema = schema,
+                    contentPadding =
+                        PaddingValues(
+                            top = with(density) { topPaddingPx.toDp() },
+                            bottom = with(density) { bottomPaddingPx.toDp() },
+                        ),
+                )
+            }
+        }
+    }
+
+    private fun setupWindowInsets() {
+        val composeView = binding.composeView
+        ViewCompat.setOnApplyWindowInsetsListener(composeView) { _, insets ->
+            val systemInsets = insets.getInsets(WindowInsetsCompat.Type.systemBars())
+            topPaddingPx = systemInsets.top + (fullAppBarHeight ?: 0)
+            bottomPaddingPx = systemInsets.bottom
+            insets
+        }
+        composeView.requestApplyInsetsWhenAttached()
+        activityBinding?.appBar?.doOnLayout { composeView.requestApplyInsets() }
     }
 
     override fun onCreateOptionsMenu(
