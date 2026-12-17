@@ -1,47 +1,81 @@
 # <img src=".github/readme-images/app-icon.png" width="48" height="48" alt=""> AkaRead
 
-AkaRead is an Android manga reader for local files and online sources. Keep series from different sources in one library, download chapters for offline reading, and pick up where you left off from **Recents**.
+AkaRead is an Android manga reader based on [TachiyomiJ2K](https://github.com/Jays2Kings/tachiyomiJ2K). If you follow the same series on two sites, you can compare their latest chapters in Global Search and tell the copies apart by their source icons in your library.
 
-AkaRead is a fork of [TachiyomiS97](https://github.com/Saud-97/TachiyomiS97), built on [TachiyomiJ2K](https://github.com/Jays2Kings/tachiyomiJ2K) and the original [Tachiyomi](https://github.com/tachiyomiorg/tachiyomi). It merges J2K upstream directly, so new J2K features arrive alongside S97's additions.
+[Download AkaRead](https://github.com/altqx/AkaRead/releases) · Android 8.0 or later · [Build from source](#build-from-source)
+
+## What AkaRead adds to TachiyomiJ2K
+
+| Feature | [TachiyomiJ2K](https://github.com/Jays2Kings/tachiyomiJ2K/commit/b83defe42b2ac9f460667bda3a42fdd9d12e767e) (`b83defe42`) | AkaRead |
+| --- | --- | --- |
+| Long-press **Recents** | Opens the download queue when available | Reopens the last chapter you read |
+| Long-press **Browse** | Opens the extensions panel | Opens Global Search |
+| Global Search | Shows covers, titles, and library status | Can show the latest chapter number. Titles outside your library also get a chapter count. |
+| Library badges | Unread chapters, downloads, and language | Adds the source icon in both grid and list views |
+| Chapter downloads | One chapter at a time per source | Two by default, sharing the same page limit. The Recents badge shows the queue size. |
+| Chapter files | Saves images in folders or CBZ archives | Also writes `ComicInfo.xml` by default and reads it back for local series |
+| Automatic backups | Up to 5 copies, as often as every 6 hours | Up to 12 copies, as often as every hour |
+| WebView | Back and forward navigation | Jump back to the source after a redirect or clear cookies for just the current site |
+| Cloudflare verification | Starts verification on any 403 or 503 from a Cloudflare site | Checks for the challenge header first; requests to the same host share one check |
+| DNS-over-HTTPS | 8 providers | 12 providers, including Mullvad, Control D, Njalla, and Shecan |
+| Remote verification | Uses WebView | Optional self-hosted FlareSolverr server, with WebView fallback |
+
+### In the reader
+
+- Long-press another chapter in the reader's chapter list to mark it read or unread without leaving your page.
+- Turn on **Settings → Reader → Show full controls on first tap** to bring up the top bar and bottom controls together.
+- **Settings → Appearance → Show missing chapters** marks gaps in the full chapter list. Switch to unread chapters only and the warnings disappear, so chapters you've finished won't look missing.
+
+### In your library
+
+You'll find **Source badges** under **Library → Display → Badges**. For chapter counts in Global Search, enable **Show manga chapters count on search results** in **Settings → Browse**. It's off by default because AkaRead has to fetch a chapter list for each result.
+
+Library search treats straight and curly apostrophes alike, so typing `King's` also finds `King’s`.
+
+If you update your progress on a tracking site, AkaRead can mark those chapters as read in your library. Turn on experimental two-way sync in **Settings → Tracking**.
+
+### Fixes
+
+AkaRead [fixes a startup freeze with private extensions and a crash when refreshing grouped libraries](https://github.com/altqx/AkaRead/commit/57d540f64169098ebf8cf219e6e47605bbe842f0). It also retries broken cover downloads and refreshes outdated cover links as you browse or search.
+
+### Network
+
+J2K starts verification when a site using Cloudflare returns a 403 or 503 error. AkaRead checks for Cloudflare's challenge header first. Several requests to the same site can share one check, and retrying leaves your other login cookies intact.
+
+**Settings → Advanced → Network** offers 12 DNS-over-HTTPS providers, including Mullvad, Control D, Njalla, and Shecan.
+
+#### Optional FlareSolverr server
+
+Enter a trusted [FlareSolverr](https://github.com/FlareSolverr/FlareSolverr) server URL in **Settings → Advanced → Network**. A base URL or one ending in `/v1` works. Saving the first address turns on **Use FlareSolverr**. Switch it off to keep the address for later, or reset the field to remove it. Both settings stay on this device.
+
+For a Cloudflare check, AkaRead sends FlareSolverr only the site's scheme, host, and port. It leaves out page paths, search terms, login cookies, and request bodies. Cloudflare may require the server and your device to share a public IP address. If verification fails, AkaRead tries WebView.
 
 ## Getting started
 
-AkaRead runs on Android 8.0 and later, including devices with 16 KB memory pages. The interface uses Material 3 Expressive. Check [AkaRead releases](https://github.com/altqx/AkaRead/releases) for published APKs.
+AkaRead installs alongside TachiyomiJ2K under its own app ID (`app.akaread`). It supports devices with 16 KB memory pages and uses Material 3 Expressive.
 
-- **Local files** — Put each series in its own folder under `AkaRead/local/` in shared storage, then open **Browse → Local source**. AkaRead also scans `TachiyomiS97/local/` and `Tachiyomi/local/`.
-- **Online sources** — Add a trusted repository in **Settings → Browse → Extension stores**, then install an extension from **Browse → Extensions**. Search across installed sources or paste a supported series URL into **Global Search**.
-- **Offline reading** — Apply chapter filters before using **All chapters** or **All unread chapters**. In **Settings → Downloads**, choose how many sources and pages can download at once. By default, two chapters per source share the page limit.
+- For online sources, add a trusted repository in **Settings → Browse → Extension stores**, then install an extension from **Browse → Extensions**. You can paste a supported series URL into Global Search.
+- For local files, put each series in its own folder under `AkaRead/local/` in shared storage. Open **Browse → Local source**. AkaRead also scans `TachiyomiS97/local/` and `Tachiyomi/local/`.
+- In **Settings → Downloads**, set the limits for sources and pages, switch back to one chapter per source, or turn off **Save ComicInfo.xml with chapters**. The file stores series and chapter details for other readers and comic managers.
 
-## Moving from TachiyomiS97
+<details>
+<summary>Library, reader, and backup tips</summary>
 
-AkaRead uses its own Android application ID (`app.akaread`), so it installs side by side with S97 instead of updating it in place. The two apps do not share data; migrate with a backup as below.
+Browse keeps recent searches. Tap the save icon beside a search to name it and keep its filters. Global Search can search pinned sources only or hide sources with no results.
 
-1. In S97, open **More → Settings → Backup and restore** and create a backup. Save a copy outside the app and keep a separate copy of your downloaded chapters.
-2. Restore the backup in AkaRead. Reinstall missing extensions and sign back in to your trackers.
-3. Check the download and backup locations. The defaults are now `AkaRead/downloads/` and `AkaRead/backup/`. To reuse existing downloads, select your old downloads folder in **Settings → Downloads**.
+In the library, try `unread>0`, `tag:"Slice of Life" -tag:Drama`, or `(score>=8 || score=0) unread>0`. Scores use a ten-point scale. `score=0` finds unrated titles. To edit status, series type, or tags in bulk, long-press an online title, select the others, then choose **Edit**.
 
-## Find and organize series
+Enable **Show "Duplicate" badge** in **Settings → Browse** to flag titles already in your library from another source. In **Settings → Library**, choose whether to mark duplicate chapters as read when you finish a chapter or fetch another release.
 
-- **Browse** keeps recent searches. Tap the save icon beside a search to name it and keep its filters. Global Search can show pinned sources only or hide sources with no results.
-- **Library** supports field searches and comparisons. Try `unread>0`, `tag:"Slice of Life" -tag:Drama`, or `(score>=8 || score=0) unread>0`. Scores use a ten-point scale. `score=0` finds unrated titles.
-- **Bulk edit** lets you change status, series type, and tags for several online titles. Long-press a series, select the others, then choose Edit.
-- Enable **Show "Duplicate" badge** in **Settings → Browse** to flag titles already in your library from another source. In **Settings → Library**, choose whether to mark duplicate chapters as read when you finish a chapter or fetch another release.
+Choose paged or scrolling mode, change reading direction, or pair pages on a tablet. You can collapse the tablet sidebar for more room. **Settings → Reader** includes vertical progress controls and an optional e-ink flash with adjustable color, duration, and page interval. On a controller, use the shoulder buttons to navigate, Start to toggle the menu, and Select to open chapters.
 
-## Reading
+Apply chapter filters before choosing **All chapters** or **All unread chapters**. Download ahead queues more unread chapters as you read a series in your library. The current and next chapters must already be downloaded.
 
-- Use a paged or scrolling reader, change reading direction, or pair pages on a tablet. The tablet sidebar can collapse to leave more room for pages. Turn on **Show full controls on first tap** in **Settings → Reader** to show the top bar and bottom controls together with one tap.
-- **Settings → Reader** includes vertical progress controls and an optional e-ink flash. Choose the flash color, duration, and page interval. With a controller, use the shoulder buttons to navigate, Start to toggle the menu, and Select to open chapters.
-- **Settings → Appearance → Show missing chapters** adds a count and dividers to the complete chapter list. Filtering out releases suppresses gap warnings.
-- Enable download ahead to queue more unread chapters while reading. The current and next chapters must already be downloaded.
-- Downloads include a **ComicInfo.xml** with series and chapter details for other apps and comic managers. Toggle it in **Settings → Downloads → Save ComicInfo.xml with chapters**.
+AkaRead supports MyAnimeList, AniList, Kitsu, MangaUpdates, Shikimori, Bangumi, MangaBaka, and Hikka. Incognito mode in an extension's details pauses reading history and recent searches for that extension. Linked trackers can still update progress. Use **Track privately** on AniList, Kitsu, Bangumi, or MangaBaka to control visibility on the service.
 
-## Tracking, privacy, and backups
+Automatic backups include repository settings and exclude tracker credentials. For manual backups, leave **Include sensitive settings** unchecked unless you intend to transfer credentials. Keep backups private and copy downloaded files separately.
 
-- Track with MyAnimeList, AniList, Kitsu, MangaUpdates, Shikimori, Bangumi, MangaBaka, or Hikka. Two-way progress sync is experimental.
-- Turn on incognito mode in an extension’s details to pause reading history and recent searches for that extension. Linked trackers can still update progress. Use **Track privately** on AniList, Kitsu, Bangumi, or MangaBaka to control visibility on the service.
-- Automatic backups include repository settings and exclude tracker credentials. When making a manual backup, leave **Include sensitive settings** unchecked unless you intend to transfer credentials. Keep backups private and copy downloaded files separately.
-
-See [the J2K tracking notes](docs/j2k-improvements.md) for how AkaRead follows J2K, what it keeps from S97, and verification.
+</details>
 
 ## Build from source
 
@@ -53,10 +87,16 @@ cd AkaRead
 ./gradlew :app:testDevDebugUnitTest :app:assembleDevDebug -x formatKotlin
 ```
 
-The development build uses English resources and disables the in-app updater. Find its APKs under `app/build/outputs/apk/dev/debug/`. To build with all translations and the updater, run `./gradlew :app:assembleStandardDebug -x formatKotlin` as a separate command. Building the Standard and Dev variants in one invocation fails because the Dev variant has no `google-services.json`. The `-x formatKotlin` flag keeps the build from reformatting your checkout.
+The development build uses English resources and disables the in-app updater. Find its APKs under `app/build/outputs/apk/dev/debug/`. The `-x formatKotlin` flag keeps the build from reformatting your checkout.
+
+For all translations and the updater, run `./gradlew :app:assembleStandardDebug -x formatKotlin` separately. Building Standard and Dev together fails because Dev has no `google-services.json`.
+
+See the [J2K tracking notes](docs/j2k-improvements.md) for the merge workflow, toolchain versions, and verification.
 
 ## License and credits
 
 Copyright 2015 Javier Tomás. Licensed under the [Apache License 2.0](LICENSE).
 
-Thanks to the Tachiyomi, TachiyomiJ2K, and TachiyomiS97 contributors. AkaRead is independent of the content providers available through extensions.
+AkaRead started as a fork of [TachiyomiS97](https://github.com/Saud-97/TachiyomiS97) and merges changes directly from TachiyomiJ2K. Thanks to the contributors to both projects, the original [Tachiyomi](https://github.com/tachiyomiorg/tachiyomi), and [Mihon](https://github.com/mihonapp/mihon), whose networking and WebView code AkaRead adapts.
+
+AkaRead is independent of the content providers available through extensions.
