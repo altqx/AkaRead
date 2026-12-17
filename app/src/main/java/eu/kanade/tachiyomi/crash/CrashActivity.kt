@@ -3,50 +3,87 @@ package eu.kanade.tachiyomi.crash
 import android.content.Intent
 import android.os.Bundle
 import android.view.ViewGroup
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.ViewCompositionStrategy
+import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat.Type.displayCutout
 import androidx.core.view.WindowInsetsCompat.Type.systemBars
-import androidx.core.view.updateLayoutParams
-import androidx.core.view.updatePadding
 import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.setViewTreeLifecycleOwner
+import androidx.lifecycle.setViewTreeViewModelStoreOwner
+import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import eu.kanade.tachiyomi.R
-import eu.kanade.tachiyomi.databinding.CrashActivityBinding
+import eu.kanade.tachiyomi.crash.compose.CrashComposeBinding
+import eu.kanade.tachiyomi.crash.compose.CrashScreen
 import eu.kanade.tachiyomi.ui.base.activity.BaseActivity
 import eu.kanade.tachiyomi.ui.main.MainActivity
 import eu.kanade.tachiyomi.util.CrashLogUtil
+import eu.kanade.tachiyomi.util.compose.AppComposeTheme
 import eu.kanade.tachiyomi.util.system.launchIO
-import eu.kanade.tachiyomi.util.view.doOnApplyWindowInsetsCompat
 
-class CrashActivity : BaseActivity<CrashActivityBinding>() {
+class CrashActivity : BaseActivity<CrashComposeBinding>() {
+    private var startPaddingPx by mutableIntStateOf(0)
+    private var topPaddingPx by mutableIntStateOf(0)
+    private var endPaddingPx by mutableIntStateOf(0)
+    private var bottomPaddingPx by mutableIntStateOf(0)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        binding = CrashActivityBinding.inflate(layoutInflater)
-        setContentView(binding.root)
+
+        val composeView =
+            ComposeView(this).apply {
+                setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnDetachedFromWindow)
+                setViewTreeLifecycleOwner(this@CrashActivity)
+                setViewTreeViewModelStoreOwner(this@CrashActivity)
+                setViewTreeSavedStateRegistryOwner(this@CrashActivity)
+                layoutParams =
+                    ViewGroup.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                    )
+            }
+        binding = CrashComposeBinding(composeView)
+        setContentView(composeView)
 
         WindowCompat.setDecorFitsSystemWindows(window, false)
-        binding.root.doOnApplyWindowInsetsCompat { v, insets, _ ->
+        ViewCompat.setOnApplyWindowInsetsListener(composeView) { _, insets ->
             val bars = insets.getInsets(systemBars() or displayCutout())
-            binding.scrollView.updatePadding(left = bars.left, top = bars.top, right = bars.right)
-            binding.buttonContainer.updateLayoutParams<ViewGroup.MarginLayoutParams> {
-                leftMargin = bars.left
-                rightMargin = bars.right
-                bottomMargin = bars.bottom
-            }
+            startPaddingPx = bars.left
+            topPaddingPx = bars.top
+            endPaddingPx = bars.right
+            bottomPaddingPx = bars.bottom
+            insets
         }
 
         val stackTrace = GlobalExceptionHandler.getStackTraceFromIntent(intent)
+        val subtitle = getString(R.string.crash_screen_description, getString(R.string.app_name))
 
-        binding.crashSubtitle.text = getString(R.string.crash_screen_description, getString(R.string.app_name))
-        binding.crashStackTrace.text = stackTrace.orEmpty()
-
-        binding.btnShareCrashLogs.setOnClickListener {
-            lifecycleScope.launchIO {
-                CrashLogUtil(this@CrashActivity).shareLogs(stackTrace)
+        composeView.setContent {
+            val density = LocalDensity.current
+            AppComposeTheme {
+                CrashScreen(
+                    subtitle = subtitle,
+                    stackTrace = stackTrace.orEmpty(),
+                    startPadding = with(density) { startPaddingPx.toDp() },
+                    topPadding = with(density) { topPaddingPx.toDp() },
+                    endPadding = with(density) { endPaddingPx.toDp() },
+                    bottomPadding = with(density) { bottomPaddingPx.toDp() },
+                    onShareClick = {
+                        lifecycleScope.launchIO {
+                            CrashLogUtil(this@CrashActivity).shareLogs(stackTrace)
+                        }
+                    },
+                    onRestartClick = {
+                        finishAffinity()
+                        startActivity(Intent(this@CrashActivity, MainActivity::class.java))
+                    },
+                )
             }
-        }
-        binding.btnRestart.setOnClickListener {
-            finishAffinity()
-            startActivity(Intent(this, MainActivity::class.java))
         }
     }
 }

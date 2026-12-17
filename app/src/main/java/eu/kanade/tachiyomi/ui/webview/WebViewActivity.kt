@@ -5,8 +5,6 @@ import android.content.Intent
 import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.os.Bundle
-import android.view.Menu
-import android.view.MenuItem
 import android.view.ViewGroup
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebResourceRequest
@@ -14,14 +12,11 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.addCallback
-import androidx.core.graphics.ColorUtils
-import androidx.core.view.isVisible
 import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.network.NetworkHelper
 import eu.kanade.tachiyomi.source.SourceManager
 import eu.kanade.tachiyomi.source.online.HttpSource
 import eu.kanade.tachiyomi.util.system.extensionIntentForText
-import eu.kanade.tachiyomi.util.system.getResourceColor
 import eu.kanade.tachiyomi.util.system.openInBrowser
 import eu.kanade.tachiyomi.util.system.setUserAgent
 import eu.kanade.tachiyomi.util.system.toWebViewHeaders
@@ -42,7 +37,7 @@ open class WebViewActivity : BaseWebViewActivity() {
 
     private var backPressedCallback: OnBackPressedCallback? = null
     private val backCallback = {
-        if (binding.webview.canGoBack()) binding.webview.goBack()
+        if (webView.canGoBack()) webView.goBack()
         reEnableBackPressedCallBack()
     }
 
@@ -68,15 +63,13 @@ open class WebViewActivity : BaseWebViewActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        title = intent.extras?.getString(TITLE_KEY)
+        val initialTitle = intent.extras?.getString(TITLE_KEY)
+        title = initialTitle
+        pageTitle = initialTitle
 
-        binding.swipeRefresh.isEnabled = false
+        swipeRefreshEnabled = false
 
         backPressedCallback = onBackPressedDispatcher.addCallback { backCallback() }
-        binding.toolbar.setNavigationOnClickListener {
-            backPressedCallback?.isEnabled = false
-            onBackPressedDispatcher.onBackPressed()
-        }
         if (bundle == null) {
             val url = intent.extras!!.getString(URL_KEY) ?: return
             originalOrigin = url.toHttpUrlOrNull()?.webViewOrigin()
@@ -89,9 +82,9 @@ open class WebViewActivity : BaseWebViewActivity() {
                 }
             }
 
-            binding.webview.setUserAgent(webViewHeaders["user-agent"] ?: network.defaultUserAgent)
+            webView.setUserAgent(webViewHeaders["user-agent"] ?: network.defaultUserAgent)
 
-            binding.webview.webViewClient =
+            webView.webViewClient =
                 object : WebViewClient() {
                     override fun shouldOverrideUrlLoading(
                         view: WebView,
@@ -121,9 +114,10 @@ open class WebViewActivity : BaseWebViewActivity() {
                         url: String?,
                     ) {
                         super.onPageFinished(view, url)
-                        invalidateOptionsMenu()
-                        binding.swipeRefresh.isEnabled = true
-                        binding.swipeRefresh.isRefreshing = false
+                        pageUrl = url
+                        swipeRefreshEnabled = true
+                        swipeRefreshing = false
+                        refreshWebViewChrome()
                     }
 
                     override fun onPageStarted(
@@ -133,9 +127,10 @@ open class WebViewActivity : BaseWebViewActivity() {
                     ) {
                         super.onPageStarted(view, url, favicon)
                         updateLastSourceUrl(url)
-                        binding.progressBar.isIndeterminate = true
-                        binding.progressBar.isVisible = true
-                        invalidateOptionsMenu()
+                        pageUrl = url
+                        progressIndeterminate = true
+                        progressVisible = true
+                        refreshWebViewChrome()
                     }
 
                     override fun onPageCommitVisible(
@@ -143,7 +138,7 @@ open class WebViewActivity : BaseWebViewActivity() {
                         url: String?,
                     ) {
                         super.onPageCommitVisible(view, url)
-                        binding.webview.scrollTo(0, 0)
+                        view?.scrollTo(0, 0)
                     }
 
                     override fun doUpdateVisitedHistory(
@@ -153,31 +148,63 @@ open class WebViewActivity : BaseWebViewActivity() {
                     ) {
                         super.doUpdateVisitedHistory(view, url, isReload)
                         updateLastSourceUrl(url)
+                        pageUrl = url
                         if (!isReload) {
-                            invalidateOptionsMenu()
+                            refreshWebViewChrome()
                         }
                     }
                 }
 
-            binding.webview.loadUrl(url, webViewHeaders)
+            webView.loadUrl(url, webViewHeaders)
         }
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
-        invalidateOptionsMenu()
+        refreshWebViewChrome()
     }
 
-    /**
-     * Called when the options menu of the toolbar is being created. It adds our custom menu.
-     */
-    override fun onCreateOptionsMenu(menu: Menu): Boolean {
-        menuInflater.inflate(R.menu.webview, menu)
-        return true
+    override fun onToolbarNavigationClick() {
+        backPressedCallback?.isEnabled = false
+        onBackPressedDispatcher.onBackPressed()
+    }
+
+    override fun onReturnToSourceClick() {
+        returnToSource()
+    }
+
+    override fun onOpenInAppClick() {
+        openUrlInApp()
+    }
+
+    override fun onShareWebpageClick() {
+        shareWebpage()
+    }
+
+    override fun onOpenInBrowserClick() {
+        openInBrowser()
+    }
+
+    override fun onClearCookiesClick() {
+        clearCookies()
+    }
+
+    override fun refreshWebViewChrome() {
+        canGoBack = webView.canGoBack()
+        canGoForward = webView.canGoForward()
+        showReturnToSource =
+            lastSourceUrl != null &&
+            webView.url != null &&
+            !isSourceOrigin(webView.url)
+        showOpenInApp =
+            webView.canGoBack() &&
+            (webView.url?.let { extensionIntentForText(it) != null } ?: false)
+        webView.url?.let { pageUrl = it }
+        reEnableBackPressedCallBack()
     }
 
     private fun reEnableBackPressedCallBack() {
-        backPressedCallback?.isEnabled = binding.webview.canGoBack()
+        backPressedCallback?.isEnabled = webView.canGoBack()
     }
 
     private fun isSourceOrigin(url: String?): Boolean = originalOrigin != null && url?.toHttpUrlOrNull()?.webViewOrigin() == originalOrigin
@@ -189,55 +216,11 @@ open class WebViewActivity : BaseWebViewActivity() {
     }
 
     private fun returnToSource() {
-        lastSourceUrl?.let { binding.webview.loadUrl(it, webViewHeaders) }
-    }
-
-    override fun onPrepareOptionsMenu(menu: Menu): Boolean {
-        val backItem = binding.toolbar.menu.findItem(R.id.action_web_back)
-        val forwardItem = binding.toolbar.menu.findItem(R.id.action_web_forward)
-        val returnToSourceItem = binding.toolbar.menu.findItem(R.id.action_return_to_source)
-        backItem?.isEnabled = binding.webview.canGoBack()
-        forwardItem?.isEnabled = binding.webview.canGoForward()
-        val hasHistory = binding.webview.canGoBack() || binding.webview.canGoForward()
-        backItem?.isVisible = hasHistory
-        forwardItem?.isVisible = hasHistory
-        returnToSourceItem?.isVisible =
-            lastSourceUrl != null &&
-            binding.webview.url != null &&
-            !isSourceOrigin(binding.webview.url)
-        val tintColor = getResourceColor(R.attr.actionBarTintColor)
-        val translucentWhite = ColorUtils.setAlphaComponent(tintColor, 127)
-        backItem.icon?.setTint(if (binding.webview.canGoBack()) tintColor else translucentWhite)
-        forwardItem?.icon?.setTint(if (binding.webview.canGoForward()) tintColor else translucentWhite)
-        val extensionCanOpenUrl =
-            binding.webview.canGoBack() &&
-                binding.webview.url?.let { extensionIntentForText(it) != null } ?: false
-        binding.toolbar.menu
-            .findItem(R.id.action_open_in_app)
-            ?.isVisible = extensionCanOpenUrl
-        reEnableBackPressedCallBack()
-        return super.onPrepareOptionsMenu(menu)
-    }
-
-    /**
-     * Called when an item of the options menu was clicked. Used to handle clicks on our menu
-     * entries.
-     */
-    override fun onOptionsItemSelected(item: MenuItem): Boolean {
-        when (item.itemId) {
-            R.id.action_web_back -> binding.webview.goBack()
-            R.id.action_return_to_source -> returnToSource()
-            R.id.action_web_forward -> binding.webview.goForward()
-            R.id.action_web_share -> shareWebpage()
-            R.id.action_web_browser -> openInBrowser()
-            R.id.action_open_in_app -> openUrlInApp()
-            R.id.action_web_clear_cookies -> clearCookies()
-        }
-        return super.onOptionsItemSelected(item)
+        lastSourceUrl?.let { webView.loadUrl(it, webViewHeaders) }
     }
 
     private fun clearCookies() {
-        val url = binding.webview.url ?: return
+        val url = webView.url ?: return
         try {
             val cleared = network.cookieJar.remove(url.toHttpUrl())
             toast("Cleared $cleared cookies for: $url")
@@ -248,7 +231,7 @@ open class WebViewActivity : BaseWebViewActivity() {
     }
 
     private fun openUrlInApp() {
-        val url = binding.webview.url ?: return
+        val url = webView.url ?: return
         extensionIntentForText(url)?.let { startActivity(it) }
     }
 
@@ -257,7 +240,7 @@ open class WebViewActivity : BaseWebViewActivity() {
             val intent =
                 Intent(Intent.ACTION_SEND).apply {
                     type = "text/plain"
-                    putExtra(Intent.EXTRA_TEXT, binding.webview.url)
+                    putExtra(Intent.EXTRA_TEXT, webView.url)
                 }
             startActivity(Intent.createChooser(intent, getString(R.string.share)))
         } catch (e: Exception) {
@@ -266,6 +249,6 @@ open class WebViewActivity : BaseWebViewActivity() {
     }
 
     private fun openInBrowser() {
-        binding.webview.url?.let { openInBrowser(it, forceBrowser = true, fullBrowser = true) }
+        webView.url?.let { openInBrowser(it, forceBrowser = true, fullBrowser = true) }
     }
 }
