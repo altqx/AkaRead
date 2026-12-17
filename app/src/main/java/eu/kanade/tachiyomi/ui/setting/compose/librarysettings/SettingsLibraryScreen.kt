@@ -1,11 +1,15 @@
 package eu.kanade.tachiyomi.ui.setting.compose.librarysettings
 
 import android.content.Context
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -25,6 +29,7 @@ import eu.kanade.tachiyomi.ui.setting.compose.ClickPreferenceRow
 import eu.kanade.tachiyomi.ui.setting.compose.ListPreferenceRow
 import eu.kanade.tachiyomi.ui.setting.compose.SwitchPreferenceRow
 import eu.kanade.tachiyomi.ui.setting.compose.collectAsState
+import eu.kanade.tachiyomi.ui.setting.compose.rememberScrollToKeyEffect
 import eu.kanade.tachiyomi.util.system.materialAlertDialog
 import eu.kanade.tachiyomi.util.system.setTriStateItems
 import eu.kanade.tachiyomi.widget.TriStateCheckBox
@@ -107,15 +112,46 @@ fun SettingsLibraryScreen(
     val triStateEntries = categories.map { it.name }
     val triStateEntryValues = categories.map { it.id.toString() }
 
+    val listState = rememberLazyListState()
+    val keyToIndex =
+        remember(libraryUpdateInterval) {
+            buildMap {
+                var index = 0
+                put("category_general", index++)
+                put(Keys.removeArticles, index++)
+                put(Keys.showLibrarySearchSuggestions, index++)
+                put("library_display_options", index++)
+                put("mark_duplicate_read_chapter_read", index++)
+                put("category_categories", index++)
+                put("edit_categories", index++)
+                put(Keys.defaultCategory, index++)
+                put("category_global_updates", index++)
+                put(Keys.libraryUpdateInterval, index++)
+                if (libraryUpdateInterval > 0) {
+                    put("library_update_restriction", index++)
+                }
+                put("library_update_manga_restriction", index++)
+                put("library_update_categories", index++)
+                put(Keys.refreshCoversToo, index++)
+            }
+        }
+    val highlightedKey = rememberScrollToKeyEffect(listState, keyToIndex)
+    val highlightedBackground = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f)
+
     LazyColumn(
+        state = listState,
         modifier = modifier.fillMaxSize(),
         contentPadding = contentPadding,
     ) {
         item(key = "category_general") {
-            CategoryHeader(title = stringResource(R.string.general))
+            CategoryHeader(
+                modifier = if (highlightedKey == "category_general") Modifier.background(highlightedBackground) else Modifier,
+                title = stringResource(R.string.general),
+            )
         }
         item(key = Keys.removeArticles) {
             SwitchPreferenceRow(
+                modifier = if (highlightedKey == Keys.removeArticles) Modifier.background(highlightedBackground) else Modifier,
                 title = stringResource(R.string.sort_by_ignoring_articles),
                 summary = stringResource(R.string.when_sorting_ignore_articles),
                 checked = removeArticles,
@@ -124,6 +160,14 @@ fun SettingsLibraryScreen(
         }
         item(key = Keys.showLibrarySearchSuggestions) {
             SwitchPreferenceRow(
+                modifier =
+                    if (highlightedKey ==
+                        Keys.showLibrarySearchSuggestions
+                    ) {
+                        Modifier.background(highlightedBackground)
+                    } else {
+                        Modifier
+                    },
                 title = stringResource(R.string.search_suggestions),
                 summary = stringResource(R.string.search_tips_show_periodically),
                 checked = showSearchSuggestions,
@@ -135,6 +179,7 @@ fun SettingsLibraryScreen(
         }
         item(key = "library_display_options") {
             ClickPreferenceRow(
+                modifier = if (highlightedKey == "library_display_options") Modifier.background(highlightedBackground) else Modifier,
                 title = stringResource(R.string.display_options),
                 summary = stringResource(R.string.can_be_found_in_library_filters),
                 onClick = onDisplayOptionsClick,
@@ -142,6 +187,14 @@ fun SettingsLibraryScreen(
         }
         item(key = "mark_duplicate_read_chapter_read") {
             ListPreferenceRow(
+                modifier =
+                    if (highlightedKey ==
+                        "mark_duplicate_read_chapter_read"
+                    ) {
+                        Modifier.background(highlightedBackground)
+                    } else {
+                        Modifier
+                    },
                 title = stringResource(R.string.pref_mark_duplicate_read_chapter_read),
                 summary =
                     multiSelectionSummary(
@@ -163,10 +216,14 @@ fun SettingsLibraryScreen(
             )
         }
         item(key = "category_categories") {
-            CategoryHeader(title = stringResource(R.string.categories))
+            CategoryHeader(
+                modifier = if (highlightedKey == "category_categories") Modifier.background(highlightedBackground) else Modifier,
+                title = stringResource(R.string.categories),
+            )
         }
         item(key = "edit_categories") {
             ClickPreferenceRow(
+                modifier = if (highlightedKey == "edit_categories") Modifier.background(highlightedBackground) else Modifier,
                 title =
                     stringResource(
                         if (dbCategories.isNotEmpty()) R.string.edit_categories else R.string.add_categories,
@@ -186,6 +243,7 @@ fun SettingsLibraryScreen(
         }
         item(key = Keys.defaultCategory) {
             ListPreferenceRow(
+                modifier = if (highlightedKey == Keys.defaultCategory) Modifier.background(highlightedBackground) else Modifier,
                 title = stringResource(R.string.default_category),
                 summary = categoryName(defaultCategory),
                 onClick = {
@@ -201,10 +259,14 @@ fun SettingsLibraryScreen(
             )
         }
         item(key = "category_global_updates") {
-            CategoryHeader(title = stringResource(R.string.global_updates))
+            CategoryHeader(
+                modifier = if (highlightedKey == "category_global_updates") Modifier.background(highlightedBackground) else Modifier,
+                title = stringResource(R.string.global_updates),
+            )
         }
         item(key = Keys.libraryUpdateInterval) {
             ListPreferenceRow(
+                modifier = if (highlightedKey == Keys.libraryUpdateInterval) Modifier.background(highlightedBackground) else Modifier,
                 title = stringResource(R.string.library_update_frequency),
                 summary =
                     updateIntervalSelectedIndex
@@ -228,6 +290,7 @@ fun SettingsLibraryScreen(
         if (libraryUpdateInterval > 0) {
             item(key = "library_update_restriction") {
                 ListPreferenceRow(
+                    modifier = if (highlightedKey == "library_update_restriction") Modifier.background(highlightedBackground) else Modifier,
                     title = stringResource(R.string.library_update_restriction),
                     summary =
                         context.getString(
@@ -257,6 +320,14 @@ fun SettingsLibraryScreen(
         }
         item(key = "library_update_manga_restriction") {
             ListPreferenceRow(
+                modifier =
+                    if (highlightedKey ==
+                        "library_update_manga_restriction"
+                    ) {
+                        Modifier.background(highlightedBackground)
+                    } else {
+                        Modifier
+                    },
                 title = stringResource(R.string.pref_library_update_manga_restriction),
                 summary =
                     multiSelectionSummary(
@@ -279,6 +350,7 @@ fun SettingsLibraryScreen(
         }
         item(key = "library_update_categories") {
             ListPreferenceRow(
+                modifier = if (highlightedKey == "library_update_categories") Modifier.background(highlightedBackground) else Modifier,
                 title = stringResource(R.string.categories),
                 summary =
                     triStateSummary(
@@ -305,6 +377,7 @@ fun SettingsLibraryScreen(
         }
         item(key = Keys.refreshCoversToo) {
             SwitchPreferenceRow(
+                modifier = if (highlightedKey == Keys.refreshCoversToo) Modifier.background(highlightedBackground) else Modifier,
                 title = stringResource(R.string.auto_refresh_covers),
                 summary = stringResource(R.string.auto_refresh_covers_summary),
                 checked = refreshCoversToo,

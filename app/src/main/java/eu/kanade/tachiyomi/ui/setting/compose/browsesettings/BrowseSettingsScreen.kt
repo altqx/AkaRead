@@ -1,5 +1,6 @@
 package eu.kanade.tachiyomi.ui.setting.compose.browsesettings
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
@@ -11,6 +12,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -44,6 +46,7 @@ import eu.kanade.tachiyomi.ui.setting.compose.ListPreferenceRow
 import eu.kanade.tachiyomi.ui.setting.compose.SwitchPreferenceRow
 import eu.kanade.tachiyomi.ui.setting.compose.collectAsState
 import eu.kanade.tachiyomi.ui.setting.compose.downloads.IntListDialog
+import eu.kanade.tachiyomi.ui.setting.compose.rememberScrollToKeyEffect
 
 @Composable
 fun BrowseSettingsScreen(
@@ -97,12 +100,56 @@ fun BrowseSettingsScreen(
 
     var showAutoUpdateDialog by remember { mutableStateOf(false) }
 
+    val listState = rememberLazyListState()
+    val keyToIndex =
+        remember(canAutoInstallUpdates, automaticExtUpdates, extensionInstaller, browseSearchHistory, skipPreMigrationIncluded) {
+            buildMap {
+                var index = 0
+                put("browse_hide_in_library_items", index++)
+                put("browse_show_duplicate_in_library_items", index++)
+                put(PreferenceKeys.expandSourceMangaDescription, index++)
+                put("category_extensions", index++)
+                put(PreferenceKeys.automaticExtUpdates, index++)
+                put("pref_edit_extension_repos", index++)
+                if (canAutoInstallUpdates && automaticExtUpdates) {
+                    put(PreferenceKeys.autoUpdateExtensions, index++)
+                    if (extensionInstaller != ExtensionInstaller.SHIZUKU) {
+                        put("some_extensions_may_not_update", index++)
+                    }
+                    put("notify_ext_updated", index++)
+                }
+                put("category_label_global_search", index++)
+                put(PreferenceKeys.onlySearchPinned, index++)
+                put(PreferenceKeys.fetchMangaChapters, index++)
+                put("category_search_history", index++)
+                put(PreferenceKeys.showBrowseSearchHistory, index++)
+                if (browseSearchHistory.isNotEmpty()) {
+                    put("pref_clear_search_history", index++)
+                }
+                put("category_migration", index++)
+                put("source_migration", index++)
+                if (skipPreMigrationIncluded) {
+                    put(PreferenceKeys.skipPreMigration, index++)
+                }
+                put("match_pinned_sources", index++)
+                put("match_enabled_sources", index++)
+                put("you_can_migrate_in_library", index++)
+                put("category_nsfw_sources", index++)
+                put(PreferenceKeys.showNsfwSource, index++)
+                put("does_not_prevent_unofficial_nsfw", index++)
+            }
+        }
+    val highlightedKey = rememberScrollToKeyEffect(listState, keyToIndex)
+    val highlightedBackground = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f)
+
     LazyColumn(
+        state = listState,
         modifier = modifier.fillMaxSize(),
         contentPadding = contentPadding,
     ) {
         item(key = "browse_hide_in_library_items") {
             SwitchPreferenceRow(
+                modifier = if (highlightedKey == "browse_hide_in_library_items") Modifier.background(highlightedBackground) else Modifier,
                 title = stringResource(R.string.hide_in_library_items),
                 checked = hideInLibraryItems,
                 onCheckedChange = { preferences.hideInLibraryItems().set(it) },
@@ -110,6 +157,14 @@ fun BrowseSettingsScreen(
         }
         item(key = "browse_show_duplicate_in_library_items") {
             SwitchPreferenceRow(
+                modifier =
+                    if (highlightedKey ==
+                        "browse_show_duplicate_in_library_items"
+                    ) {
+                        Modifier.background(highlightedBackground)
+                    } else {
+                        Modifier
+                    },
                 title = stringResource(R.string.show_duplicate_in_library_items),
                 summary = stringResource(R.string.show_duplicate_in_library_items_summary),
                 checked = showDuplicateInLibraryItems,
@@ -118,6 +173,14 @@ fun BrowseSettingsScreen(
         }
         item(key = PreferenceKeys.expandSourceMangaDescription) {
             SwitchPreferenceRow(
+                modifier =
+                    if (highlightedKey ==
+                        PreferenceKeys.expandSourceMangaDescription
+                    ) {
+                        Modifier.background(highlightedBackground)
+                    } else {
+                        Modifier
+                    },
                 title = stringResource(R.string.expand_source_manga_description),
                 summary = stringResource(R.string.expand_source_manga_description_summary),
                 checked = expandSourceMangaDescription,
@@ -126,10 +189,21 @@ fun BrowseSettingsScreen(
         }
 
         item(key = "category_extensions") {
-            CategoryHeader(title = stringResource(R.string.extensions))
+            CategoryHeader(
+                modifier = if (highlightedKey == "category_extensions") Modifier.background(highlightedBackground) else Modifier,
+                title = stringResource(R.string.extensions),
+            )
         }
         item(key = PreferenceKeys.automaticExtUpdates) {
             SwitchPreferenceRow(
+                modifier =
+                    if (highlightedKey ==
+                        PreferenceKeys.automaticExtUpdates
+                    ) {
+                        Modifier.background(highlightedBackground)
+                    } else {
+                        Modifier
+                    },
                 title = stringResource(R.string.check_for_extension_updates),
                 checked = automaticExtUpdates,
                 onCheckedChange = { value ->
@@ -141,6 +215,7 @@ fun BrowseSettingsScreen(
         item(key = "pref_edit_extension_repos") {
             val repoCount = extensionRepos.count()
             ClickPreferenceRow(
+                modifier = if (highlightedKey == "pref_edit_extension_repos") Modifier.background(highlightedBackground) else Modifier,
                 title = stringResource(R.string.extension_repos),
                 summary = if (repoCount > 0) pluralStringResource(R.plurals.num_repos, repoCount, repoCount) else null,
                 onClick = onExtensionReposClick,
@@ -149,6 +224,14 @@ fun BrowseSettingsScreen(
         if (canAutoInstallUpdates && automaticExtUpdates) {
             item(key = PreferenceKeys.autoUpdateExtensions) {
                 ListPreferenceRow(
+                    modifier =
+                        if (highlightedKey ==
+                            PreferenceKeys.autoUpdateExtensions
+                        ) {
+                            Modifier.background(highlightedBackground)
+                        } else {
+                            Modifier
+                        },
                     title = stringResource(R.string.auto_update_extensions),
                     summary = autoUpdateEntries.getOrNull(autoUpdateValues.indexOf(autoUpdateExtensions)) ?: "",
                     onClick = { showAutoUpdateDialog = true },
@@ -156,11 +239,22 @@ fun BrowseSettingsScreen(
             }
             if (extensionInstaller != ExtensionInstaller.SHIZUKU) {
                 item(key = "some_extensions_may_not_update") {
-                    InfoPreferenceRow(text = stringResource(R.string.some_extensions_may_not_update))
+                    InfoPreferenceRow(
+                        modifier =
+                            if (highlightedKey ==
+                                "some_extensions_may_not_update"
+                            ) {
+                                Modifier.background(highlightedBackground)
+                            } else {
+                                Modifier
+                            },
+                        text = stringResource(R.string.some_extensions_may_not_update),
+                    )
                 }
             }
             item(key = "notify_ext_updated") {
                 NotifyExtUpdatedRow(
+                    modifier = if (highlightedKey == "notify_ext_updated") Modifier.background(highlightedBackground) else Modifier,
                     title = stringResource(R.string.notify_extension_updated),
                     checked = notifyExtUpdatedChecked,
                     onClick = onNotifyExtUpdatedClick,
@@ -169,10 +263,14 @@ fun BrowseSettingsScreen(
         }
 
         item(key = "category_label_global_search") {
-            CategoryHeader(title = stringResource(R.string.label_global_search))
+            CategoryHeader(
+                modifier = if (highlightedKey == "category_label_global_search") Modifier.background(highlightedBackground) else Modifier,
+                title = stringResource(R.string.label_global_search),
+            )
         }
         item(key = PreferenceKeys.onlySearchPinned) {
             TwoButtonPreferenceRow(
+                modifier = if (highlightedKey == PreferenceKeys.onlySearchPinned) Modifier.background(highlightedBackground) else Modifier,
                 title = stringResource(R.string.sources_to_search),
                 startText = stringResource(R.string.all_enabled),
                 endText = stringResource(R.string.pinned_only),
@@ -182,6 +280,14 @@ fun BrowseSettingsScreen(
         }
         item(key = PreferenceKeys.fetchMangaChapters) {
             SwitchPreferenceRow(
+                modifier =
+                    if (highlightedKey ==
+                        PreferenceKeys.fetchMangaChapters
+                    ) {
+                        Modifier.background(highlightedBackground)
+                    } else {
+                        Modifier
+                    },
                 title = stringResource(R.string.fetch_manga_chapters),
                 summary = stringResource(R.string.fetch_manga_chapters_summary),
                 checked = fetchMangaChapters,
@@ -190,10 +296,21 @@ fun BrowseSettingsScreen(
         }
 
         item(key = "category_search_history") {
-            CategoryHeader(title = stringResource(R.string.search_history))
+            CategoryHeader(
+                modifier = if (highlightedKey == "category_search_history") Modifier.background(highlightedBackground) else Modifier,
+                title = stringResource(R.string.search_history),
+            )
         }
         item(key = PreferenceKeys.showBrowseSearchHistory) {
             SwitchPreferenceRow(
+                modifier =
+                    if (highlightedKey ==
+                        PreferenceKeys.showBrowseSearchHistory
+                    ) {
+                        Modifier.background(highlightedBackground)
+                    } else {
+                        Modifier
+                    },
                 title = stringResource(R.string.show_recent_searches),
                 checked = showBrowseSearchHistory,
                 onCheckedChange = { preferences.showBrowseSearchHistory().set(it) },
@@ -202,6 +319,7 @@ fun BrowseSettingsScreen(
         if (browseSearchHistory.isNotEmpty()) {
             item(key = "pref_clear_search_history") {
                 ClickPreferenceRow(
+                    modifier = if (highlightedKey == "pref_clear_search_history") Modifier.background(highlightedBackground) else Modifier,
                     title = stringResource(R.string.clear_history),
                     onClick = onClearSearchHistoryClick,
                 )
@@ -209,10 +327,14 @@ fun BrowseSettingsScreen(
         }
 
         item(key = "category_migration") {
-            CategoryHeader(title = stringResource(R.string.migration))
+            CategoryHeader(
+                modifier = if (highlightedKey == "category_migration") Modifier.background(highlightedBackground) else Modifier,
+                title = stringResource(R.string.migration),
+            )
         }
         item(key = "source_migration") {
             ClickPreferenceRow(
+                modifier = if (highlightedKey == "source_migration") Modifier.background(highlightedBackground) else Modifier,
                 title = stringResource(R.string.source_migration),
                 onClick = onSourceMigrationClick,
             )
@@ -220,6 +342,14 @@ fun BrowseSettingsScreen(
         if (skipPreMigrationIncluded) {
             item(key = PreferenceKeys.skipPreMigration) {
                 SwitchPreferenceRow(
+                    modifier =
+                        if (highlightedKey ==
+                            PreferenceKeys.skipPreMigration
+                        ) {
+                            Modifier.background(highlightedBackground)
+                        } else {
+                            Modifier
+                        },
                     title = stringResource(R.string.skip_pre_migration),
                     summary = stringResource(R.string.use_last_saved_migration_preferences),
                     checked = skipPreMigration,
@@ -229,6 +359,7 @@ fun BrowseSettingsScreen(
         }
         item(key = "match_pinned_sources") {
             ClickPreferenceRow(
+                modifier = if (highlightedKey == "match_pinned_sources") Modifier.background(highlightedBackground) else Modifier,
                 title = stringResource(R.string.match_pinned_sources),
                 summary = stringResource(R.string.only_enable_pinned_for_migration),
                 onClick = onMatchPinnedSourcesClick,
@@ -236,20 +367,28 @@ fun BrowseSettingsScreen(
         }
         item(key = "match_enabled_sources") {
             ClickPreferenceRow(
+                modifier = if (highlightedKey == "match_enabled_sources") Modifier.background(highlightedBackground) else Modifier,
                 title = stringResource(R.string.match_enabled_sources),
                 summary = stringResource(R.string.only_enable_enabled_for_migration),
                 onClick = onMatchEnabledSourcesClick,
             )
         }
         item(key = "you_can_migrate_in_library") {
-            InfoPreferenceRow(text = stringResource(R.string.you_can_migrate_in_library))
+            InfoPreferenceRow(
+                modifier = if (highlightedKey == "you_can_migrate_in_library") Modifier.background(highlightedBackground) else Modifier,
+                text = stringResource(R.string.you_can_migrate_in_library),
+            )
         }
 
         item(key = "category_nsfw_sources") {
-            CategoryHeader(title = stringResource(R.string.nsfw_sources))
+            CategoryHeader(
+                modifier = if (highlightedKey == "category_nsfw_sources") Modifier.background(highlightedBackground) else Modifier,
+                title = stringResource(R.string.nsfw_sources),
+            )
         }
         item(key = PreferenceKeys.showNsfwSource) {
             SwitchPreferenceRow(
+                modifier = if (highlightedKey == PreferenceKeys.showNsfwSource) Modifier.background(highlightedBackground) else Modifier,
                 title = stringResource(R.string.show_in_sources_and_extensions),
                 summary = stringResource(R.string.requires_app_restart),
                 checked = showNsfwSources,
@@ -257,7 +396,17 @@ fun BrowseSettingsScreen(
             )
         }
         item(key = "does_not_prevent_unofficial_nsfw") {
-            InfoPreferenceRow(text = stringResource(R.string.does_not_prevent_unofficial_nsfw))
+            InfoPreferenceRow(
+                modifier =
+                    if (highlightedKey ==
+                        "does_not_prevent_unofficial_nsfw"
+                    ) {
+                        Modifier.background(highlightedBackground)
+                    } else {
+                        Modifier
+                    },
+                text = stringResource(R.string.does_not_prevent_unofficial_nsfw),
+            )
         }
     }
 

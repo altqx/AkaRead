@@ -4,6 +4,7 @@ import android.hardware.display.DisplayManager
 import android.os.Build
 import android.view.Display
 import android.view.View
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -14,6 +15,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -55,6 +57,7 @@ import eu.kanade.tachiyomi.ui.setting.compose.CategoryHeader
 import eu.kanade.tachiyomi.ui.setting.compose.ListPreferenceRow
 import eu.kanade.tachiyomi.ui.setting.compose.SwitchPreferenceRow
 import eu.kanade.tachiyomi.ui.setting.compose.collectAsState
+import eu.kanade.tachiyomi.ui.setting.compose.rememberScrollToKeyEffect
 import eu.kanade.tachiyomi.util.lang.addBetaTag
 import eu.kanade.tachiyomi.util.system.isTablet
 import kotlin.math.roundToInt
@@ -345,16 +348,112 @@ fun ReaderSettingsScreen(
 
     val pageLayoutTitle = stringResource(R.string.page_layout).addBetaTag(context).toString()
 
+    val listState = rememberLazyListState()
+    val keyToIndex =
+        remember(
+            showLandscapeCutout,
+            flashOnPageChange,
+            showPagerCutout,
+            imageScaleType,
+            pageLayout,
+            readWithVolumeKeys,
+            readerVerticalSeekbarModes,
+        ) {
+            buildMap {
+                var index = 0
+                put("category_general", index++)
+                put(Keys.defaultReadingMode, index++)
+                put(Keys.doubleTapAnimationSpeed, index++)
+                put(Keys.enableTransitions, index++)
+                put(Keys.readerShowFullMenuOnTap, index++)
+                put(Keys.readerBottomButtons, index++)
+                put("info_certain_buttons_can_be_found", index++)
+                put("category_display", index++)
+                put(Keys.defaultOrientationType, index++)
+                put(Keys.readerTheme, index++)
+                put(Keys.fullscreen, index++)
+                put(Keys.keepScreenOn, index++)
+                put(Keys.showPageNumber, index++)
+                if (showLandscapeCutout) {
+                    put("landscape_cutout_behavior", index++)
+                }
+                put("category_e_ink", index++)
+                put(Keys.flashOnPageChange, index++)
+                if (flashOnPageChange) {
+                    put(Keys.flashDurationMillis, index++)
+                    put(Keys.flashPageInterval, index++)
+                    put(Keys.flashColor, index++)
+                }
+                put("category_reading", index++)
+                put(Keys.skipRead, index++)
+                put(Keys.skipFiltered, index++)
+                put("skip_dupe", index++)
+                put(Keys.alwaysShowChapterTransition, index++)
+                put("category_paged", index++)
+                put(Keys.navigationModePager, index++)
+                put(Keys.pagerNavInverted, index++)
+                put(Keys.imageScaleType, index++)
+                if (showPagerCutout) {
+                    put(Keys.pagerCutoutBehavior, index++)
+                }
+                if (imageScaleType == 1) {
+                    put("landscape_zoom", index++)
+                }
+                put(Keys.zoomStart, index++)
+                put(Keys.cropBorders, index++)
+                put("navigate_pan", index++)
+                put(Keys.pageLayout, index++)
+                if (pageLayout == PageLayout.AUTOMATIC.value) {
+                    put("info_automatic_can_still_switch", index++)
+                    put(Keys.automaticSplitsPage, index++)
+                }
+                if (pageLayout != PageLayout.SINGLE_PAGE.value) {
+                    put(Keys.invertDoublePages, index++)
+                }
+                put("category_long_strip", index++)
+                put(Keys.navigationModeWebtoon, index++)
+                put(Keys.webtoonNavInverted, index++)
+                put("reader_hide_threshold", index++)
+                put(Keys.cropBordersWebtoon, index++)
+                put(Keys.webtoonSidePadding, index++)
+                put(Keys.webtoonPageLayout, index++)
+                put(Keys.webtoonInvertDoublePages, index++)
+                put(Keys.webtoonEnableZoomOut, index++)
+                put("category_navigation", index++)
+                put(Keys.readWithVolumeKeys, index++)
+                if (readWithVolumeKeys) {
+                    put(Keys.readWithVolumeKeysInverted, index++)
+                }
+                put(Keys.readerVerticalSeekbarModes, index++)
+                if (readerVerticalSeekbarModes.isNotEmpty()) {
+                    put(Keys.readerVerticalSeekbarHeightPercent, index++)
+                    put(Keys.readerVerticalSeekbarDockLeft, index++)
+                }
+                put("category_downloading", index++)
+                put(Keys.preloadSize, index++)
+                put("category_actions", index++)
+                put(Keys.readWithLongTap, index++)
+                put("create_folder_per_manga", index++)
+            }
+        }
+    val highlightedKey = rememberScrollToKeyEffect(listState, keyToIndex)
+    val highlightedBackground = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f)
+
     LazyColumn(
+        state = listState,
         modifier = modifier.fillMaxSize(),
         contentPadding = contentPadding,
     ) {
         item(key = "category_general") {
-            CategoryHeader(title = stringResource(R.string.general))
+            CategoryHeader(
+                modifier = if (highlightedKey == "category_general") Modifier.background(highlightedBackground) else Modifier,
+                title = stringResource(R.string.general),
+            )
         }
         item(key = Keys.defaultReadingMode) {
             val title = stringResource(R.string.default_reading_mode)
             ListPreferenceRow(
+                modifier = if (highlightedKey == Keys.defaultReadingMode) Modifier.background(highlightedBackground) else Modifier,
                 title = title,
                 summary = summaryFor(readingModeValues, readingModeEntries, defaultReadingMode),
                 onClick = {
@@ -371,6 +470,7 @@ fun ReaderSettingsScreen(
         item(key = Keys.doubleTapAnimationSpeed) {
             val title = stringResource(R.string.double_tap_anim_speed)
             ListPreferenceRow(
+                modifier = if (highlightedKey == Keys.doubleTapAnimationSpeed) Modifier.background(highlightedBackground) else Modifier,
                 title = title,
                 summary = summaryFor(doubleTapValues, doubleTapEntries, doubleTapAnimSpeed),
                 onClick = {
@@ -386,6 +486,7 @@ fun ReaderSettingsScreen(
         }
         item(key = Keys.enableTransitions) {
             SwitchPreferenceRow(
+                modifier = if (highlightedKey == Keys.enableTransitions) Modifier.background(highlightedBackground) else Modifier,
                 title = stringResource(R.string.animate_page_transitions),
                 checked = pageTransitions,
                 onCheckedChange = { pageTransitionsPref.set(it) },
@@ -393,6 +494,7 @@ fun ReaderSettingsScreen(
         }
         item(key = Keys.readerShowFullMenuOnTap) {
             SwitchPreferenceRow(
+                modifier = if (highlightedKey == Keys.readerShowFullMenuOnTap) Modifier.background(highlightedBackground) else Modifier,
                 title = stringResource(R.string.show_full_menu_on_tap),
                 summary = stringResource(R.string.show_full_menu_on_tap_summary),
                 checked = readerShowFullMenuOnTap,
@@ -403,6 +505,7 @@ fun ReaderSettingsScreen(
             val title = stringResource(R.string.display_buttons_bottom_reader)
             val allSelection = stringResource(R.string.display_options)
             ListPreferenceRow(
+                modifier = if (highlightedKey == Keys.readerBottomButtons) Modifier.background(highlightedBackground) else Modifier,
                 title = title,
                 summary =
                     multiSummary(
@@ -425,15 +528,29 @@ fun ReaderSettingsScreen(
             )
         }
         item(key = "info_certain_buttons_can_be_found") {
-            ReaderInfoRow(text = stringResource(R.string.certain_buttons_can_be_found))
+            ReaderInfoRow(
+                modifier =
+                    if (highlightedKey ==
+                        "info_certain_buttons_can_be_found"
+                    ) {
+                        Modifier.background(highlightedBackground)
+                    } else {
+                        Modifier
+                    },
+                text = stringResource(R.string.certain_buttons_can_be_found),
+            )
         }
 
         item(key = "category_display") {
-            CategoryHeader(title = stringResource(R.string.display))
+            CategoryHeader(
+                modifier = if (highlightedKey == "category_display") Modifier.background(highlightedBackground) else Modifier,
+                title = stringResource(R.string.display),
+            )
         }
         item(key = Keys.defaultOrientationType) {
             val title = stringResource(R.string.default_orientation)
             ListPreferenceRow(
+                modifier = if (highlightedKey == Keys.defaultOrientationType) Modifier.background(highlightedBackground) else Modifier,
                 title = title,
                 summary = summaryFor(orientationValues, orientationEntries, defaultOrientationType),
                 onClick = {
@@ -450,6 +567,7 @@ fun ReaderSettingsScreen(
         item(key = Keys.readerTheme) {
             val title = stringResource(R.string.background_color)
             ListPreferenceRow(
+                modifier = if (highlightedKey == Keys.readerTheme) Modifier.background(highlightedBackground) else Modifier,
                 title = title,
                 summary = summaryFor(readerThemeValues, readerThemeEntries, readerTheme),
                 onClick = {
@@ -465,6 +583,7 @@ fun ReaderSettingsScreen(
         }
         item(key = Keys.fullscreen) {
             SwitchPreferenceRow(
+                modifier = if (highlightedKey == Keys.fullscreen) Modifier.background(highlightedBackground) else Modifier,
                 title = stringResource(R.string.fullscreen),
                 checked = fullscreen,
                 onCheckedChange = { fullscreenPref.set(it) },
@@ -472,6 +591,7 @@ fun ReaderSettingsScreen(
         }
         item(key = Keys.keepScreenOn) {
             SwitchPreferenceRow(
+                modifier = if (highlightedKey == Keys.keepScreenOn) Modifier.background(highlightedBackground) else Modifier,
                 title = stringResource(R.string.keep_screen_on),
                 checked = keepScreenOn,
                 onCheckedChange = { keepScreenOnPref.set(it) },
@@ -479,6 +599,7 @@ fun ReaderSettingsScreen(
         }
         item(key = Keys.showPageNumber) {
             SwitchPreferenceRow(
+                modifier = if (highlightedKey == Keys.showPageNumber) Modifier.background(highlightedBackground) else Modifier,
                 title = stringResource(R.string.show_page_number),
                 checked = showPageNumber,
                 onCheckedChange = { showPageNumberPref.set(it) },
@@ -489,6 +610,7 @@ fun ReaderSettingsScreen(
                 val title =
                     "${stringResource(R.string.cutout_area_behavior)} (${stringResource(R.string.landscape)})"
                 ListPreferenceRow(
+                    modifier = if (highlightedKey == "landscape_cutout_behavior") Modifier.background(highlightedBackground) else Modifier,
                     title = title,
                     summary = summaryFor(landscapeCutoutValues, landscapeCutoutEntries, landscapeCutoutBehavior),
                     onClick = {
@@ -505,10 +627,14 @@ fun ReaderSettingsScreen(
         }
 
         item(key = "category_e_ink") {
-            CategoryHeader(title = stringResource(R.string.e_ink))
+            CategoryHeader(
+                modifier = if (highlightedKey == "category_e_ink") Modifier.background(highlightedBackground) else Modifier,
+                title = stringResource(R.string.e_ink),
+            )
         }
         item(key = Keys.flashOnPageChange) {
             SwitchPreferenceRow(
+                modifier = if (highlightedKey == Keys.flashOnPageChange) Modifier.background(highlightedBackground) else Modifier,
                 title = stringResource(R.string.flash_page_on_change),
                 summary = stringResource(R.string.flash_page_on_change_summary),
                 checked = flashOnPageChange,
@@ -518,6 +644,7 @@ fun ReaderSettingsScreen(
         if (flashOnPageChange) {
             item(key = Keys.flashDurationMillis) {
                 ReaderSliderPreferenceRow(
+                    modifier = if (highlightedKey == Keys.flashDurationMillis) Modifier.background(highlightedBackground) else Modifier,
                     title = stringResource(R.string.flash_duration),
                     value = flashDurationMillis,
                     entryValues = (100..1500 step 100).toList(),
@@ -527,6 +654,7 @@ fun ReaderSettingsScreen(
             }
             item(key = Keys.flashPageInterval) {
                 ReaderSliderPreferenceRow(
+                    modifier = if (highlightedKey == Keys.flashPageInterval) Modifier.background(highlightedBackground) else Modifier,
                     title = stringResource(R.string.flash_page_interval),
                     value = flashPageInterval,
                     entryValues = (1..10).toList(),
@@ -537,6 +665,7 @@ fun ReaderSettingsScreen(
             item(key = Keys.flashColor) {
                 val title = stringResource(R.string.flash_with)
                 ListPreferenceRow(
+                    modifier = if (highlightedKey == Keys.flashColor) Modifier.background(highlightedBackground) else Modifier,
                     title = title,
                     summary = summaryFor(flashColorValues, flashColorEntries, flashColor.name),
                     onClick = {
@@ -553,10 +682,14 @@ fun ReaderSettingsScreen(
         }
 
         item(key = "category_reading") {
-            CategoryHeader(title = stringResource(R.string.reading))
+            CategoryHeader(
+                modifier = if (highlightedKey == "category_reading") Modifier.background(highlightedBackground) else Modifier,
+                title = stringResource(R.string.reading),
+            )
         }
         item(key = Keys.skipRead) {
             SwitchPreferenceRow(
+                modifier = if (highlightedKey == Keys.skipRead) Modifier.background(highlightedBackground) else Modifier,
                 title = stringResource(R.string.skip_read_chapters),
                 checked = skipRead,
                 onCheckedChange = { skipReadPref.set(it) },
@@ -564,6 +697,7 @@ fun ReaderSettingsScreen(
         }
         item(key = Keys.skipFiltered) {
             SwitchPreferenceRow(
+                modifier = if (highlightedKey == Keys.skipFiltered) Modifier.background(highlightedBackground) else Modifier,
                 title = stringResource(R.string.skip_filtered_chapters),
                 checked = skipFiltered,
                 onCheckedChange = { skipFilteredPref.set(it) },
@@ -571,6 +705,7 @@ fun ReaderSettingsScreen(
         }
         item(key = "skip_dupe") {
             SwitchPreferenceRow(
+                modifier = if (highlightedKey == "skip_dupe") Modifier.background(highlightedBackground) else Modifier,
                 title = stringResource(R.string.skip_dupe_chapters),
                 checked = skipDupe,
                 onCheckedChange = { skipDupePref.set(it) },
@@ -578,6 +713,7 @@ fun ReaderSettingsScreen(
         }
         item(key = Keys.alwaysShowChapterTransition) {
             SwitchPreferenceRow(
+                modifier = if (highlightedKey == Keys.alwaysShowChapterTransition) Modifier.background(highlightedBackground) else Modifier,
                 title = stringResource(R.string.always_show_chapter_transition),
                 summary = stringResource(R.string.if_disabled_transition_will_skip),
                 checked = alwaysShowChapterTransition,
@@ -586,11 +722,15 @@ fun ReaderSettingsScreen(
         }
 
         item(key = "category_paged") {
-            CategoryHeader(title = stringResource(R.string.paged))
+            CategoryHeader(
+                modifier = if (highlightedKey == "category_paged") Modifier.background(highlightedBackground) else Modifier,
+                title = stringResource(R.string.paged),
+            )
         }
         item(key = Keys.navigationModePager) {
             val title = stringResource(R.string.tap_zones)
             ListPreferenceRow(
+                modifier = if (highlightedKey == Keys.navigationModePager) Modifier.background(highlightedBackground) else Modifier,
                 title = title,
                 summary = summaryFor(readerNavValues, readerNavEntries, navigationModePager),
                 onClick = {
@@ -607,6 +747,7 @@ fun ReaderSettingsScreen(
         item(key = Keys.pagerNavInverted) {
             val title = stringResource(R.string.invert_tapping)
             ListPreferenceRow(
+                modifier = if (highlightedKey == Keys.pagerNavInverted) Modifier.background(highlightedBackground) else Modifier,
                 title = title,
                 summary = summaryFor(tappingInvertValues, tappingInvertEntries, pagerNavInverted.name),
                 onClick = {
@@ -623,6 +764,7 @@ fun ReaderSettingsScreen(
         item(key = Keys.imageScaleType) {
             val title = stringResource(R.string.scale_type)
             ListPreferenceRow(
+                modifier = if (highlightedKey == Keys.imageScaleType) Modifier.background(highlightedBackground) else Modifier,
                 title = title,
                 summary = summaryFor(imageScaleValues, imageScaleEntries, imageScaleType),
                 onClick = {
@@ -640,6 +782,7 @@ fun ReaderSettingsScreen(
             item(key = Keys.pagerCutoutBehavior) {
                 val title = stringResource(R.string.cutout_area_behavior)
                 ListPreferenceRow(
+                    modifier = if (highlightedKey == Keys.pagerCutoutBehavior) Modifier.background(highlightedBackground) else Modifier,
                     title = title,
                     summary = stringResource(R.string.cutout_behavior_only_applies),
                     onClick = {
@@ -657,6 +800,7 @@ fun ReaderSettingsScreen(
         if (imageScaleType == 1) {
             item(key = "landscape_zoom") {
                 SwitchPreferenceRow(
+                    modifier = if (highlightedKey == "landscape_zoom") Modifier.background(highlightedBackground) else Modifier,
                     title = stringResource(R.string.zoom_double_page_spreads),
                     checked = landscapeZoom,
                     onCheckedChange = { landscapeZoomPref.set(it) },
@@ -666,6 +810,7 @@ fun ReaderSettingsScreen(
         item(key = Keys.zoomStart) {
             val title = stringResource(R.string.zoom_start_position)
             ListPreferenceRow(
+                modifier = if (highlightedKey == Keys.zoomStart) Modifier.background(highlightedBackground) else Modifier,
                 title = title,
                 summary = summaryFor(zoomStartValues, zoomStartEntries, zoomStart),
                 onClick = {
@@ -681,6 +826,7 @@ fun ReaderSettingsScreen(
         }
         item(key = Keys.cropBorders) {
             SwitchPreferenceRow(
+                modifier = if (highlightedKey == Keys.cropBorders) Modifier.background(highlightedBackground) else Modifier,
                 title = stringResource(R.string.crop_borders),
                 checked = cropBorders,
                 onCheckedChange = { cropBordersPref.set(it) },
@@ -688,6 +834,7 @@ fun ReaderSettingsScreen(
         }
         item(key = "navigate_pan") {
             SwitchPreferenceRow(
+                modifier = if (highlightedKey == "navigate_pan") Modifier.background(highlightedBackground) else Modifier,
                 title = stringResource(R.string.navigate_pan),
                 checked = navigateToPan,
                 onCheckedChange = { navigateToPanPref.set(it) },
@@ -696,6 +843,7 @@ fun ReaderSettingsScreen(
         item(key = Keys.pageLayout) {
             val dialogTitle = stringResource(R.string.page_layout)
             ListPreferenceRow(
+                modifier = if (highlightedKey == Keys.pageLayout) Modifier.background(highlightedBackground) else Modifier,
                 title = pageLayoutTitle,
                 summary = summaryFor(pageLayoutValues, pageLayoutEntries, pageLayout),
                 onClick = {
@@ -711,10 +859,21 @@ fun ReaderSettingsScreen(
         }
         if (pageLayout == PageLayout.AUTOMATIC.value) {
             item(key = "info_automatic_can_still_switch") {
-                ReaderInfoRow(text = stringResource(R.string.automatic_can_still_switch))
+                ReaderInfoRow(
+                    modifier =
+                        if (highlightedKey ==
+                            "info_automatic_can_still_switch"
+                        ) {
+                            Modifier.background(highlightedBackground)
+                        } else {
+                            Modifier
+                        },
+                    text = stringResource(R.string.automatic_can_still_switch),
+                )
             }
             item(key = Keys.automaticSplitsPage) {
                 SwitchPreferenceRow(
+                    modifier = if (highlightedKey == Keys.automaticSplitsPage) Modifier.background(highlightedBackground) else Modifier,
                     title = stringResource(R.string.split_double_pages_portrait),
                     checked = automaticSplitsPage,
                     onCheckedChange = { automaticSplitsPagePref.set(it) },
@@ -724,6 +883,7 @@ fun ReaderSettingsScreen(
         if (pageLayout != PageLayout.SINGLE_PAGE.value) {
             item(key = Keys.invertDoublePages) {
                 SwitchPreferenceRow(
+                    modifier = if (highlightedKey == Keys.invertDoublePages) Modifier.background(highlightedBackground) else Modifier,
                     title = stringResource(R.string.invert_double_pages),
                     checked = invertDoublePages,
                     onCheckedChange = { invertDoublePagesPref.set(it) },
@@ -732,11 +892,15 @@ fun ReaderSettingsScreen(
         }
 
         item(key = "category_long_strip") {
-            CategoryHeader(title = stringResource(R.string.long_strip))
+            CategoryHeader(
+                modifier = if (highlightedKey == "category_long_strip") Modifier.background(highlightedBackground) else Modifier,
+                title = stringResource(R.string.long_strip),
+            )
         }
         item(key = Keys.navigationModeWebtoon) {
             val title = stringResource(R.string.tap_zones)
             ListPreferenceRow(
+                modifier = if (highlightedKey == Keys.navigationModeWebtoon) Modifier.background(highlightedBackground) else Modifier,
                 title = title,
                 summary = summaryFor(readerNavValues, readerNavEntries, navigationModeWebtoon),
                 onClick = {
@@ -753,6 +917,7 @@ fun ReaderSettingsScreen(
         item(key = Keys.webtoonNavInverted) {
             val title = stringResource(R.string.invert_tapping)
             ListPreferenceRow(
+                modifier = if (highlightedKey == Keys.webtoonNavInverted) Modifier.background(highlightedBackground) else Modifier,
                 title = title,
                 summary = summaryFor(tappingInvertValues, tappingInvertEntries, webtoonNavInverted.name),
                 onClick = {
@@ -769,6 +934,7 @@ fun ReaderSettingsScreen(
         item(key = "reader_hide_threshold") {
             val title = stringResource(R.string.pref_hide_threshold)
             ListPreferenceRow(
+                modifier = if (highlightedKey == "reader_hide_threshold") Modifier.background(highlightedBackground) else Modifier,
                 title = title,
                 summary = summaryFor(hideThresholdValues, hideThresholdEntries, webtoonReaderHideThreshold.name),
                 onClick = {
@@ -784,6 +950,7 @@ fun ReaderSettingsScreen(
         }
         item(key = Keys.cropBordersWebtoon) {
             SwitchPreferenceRow(
+                modifier = if (highlightedKey == Keys.cropBordersWebtoon) Modifier.background(highlightedBackground) else Modifier,
                 title = stringResource(R.string.crop_borders),
                 checked = cropBordersWebtoon,
                 onCheckedChange = { cropBordersWebtoonPref.set(it) },
@@ -791,6 +958,7 @@ fun ReaderSettingsScreen(
         }
         item(key = Keys.webtoonSidePadding) {
             ReaderSliderPreferenceRow(
+                modifier = if (highlightedKey == Keys.webtoonSidePadding) Modifier.background(highlightedBackground) else Modifier,
                 title = stringResource(R.string.pref_webtoon_side_padding),
                 value = webtoonSidePadding,
                 entryValues = (0..30 step 5).toList(),
@@ -801,6 +969,7 @@ fun ReaderSettingsScreen(
         item(key = Keys.webtoonPageLayout) {
             val title = stringResource(R.string.page_layout)
             ListPreferenceRow(
+                modifier = if (highlightedKey == Keys.webtoonPageLayout) Modifier.background(highlightedBackground) else Modifier,
                 title = title,
                 summary = summaryFor(webtoonPageLayoutValues, webtoonPageLayoutEntries, webtoonPageLayout),
                 onClick = {
@@ -816,6 +985,7 @@ fun ReaderSettingsScreen(
         }
         item(key = Keys.webtoonInvertDoublePages) {
             SwitchPreferenceRow(
+                modifier = if (highlightedKey == Keys.webtoonInvertDoublePages) Modifier.background(highlightedBackground) else Modifier,
                 title = stringResource(R.string.invert_double_pages),
                 checked = webtoonInvertDoublePages,
                 onCheckedChange = { webtoonInvertDoublePagesPref.set(it) },
@@ -823,6 +993,7 @@ fun ReaderSettingsScreen(
         }
         item(key = Keys.webtoonEnableZoomOut) {
             SwitchPreferenceRow(
+                modifier = if (highlightedKey == Keys.webtoonEnableZoomOut) Modifier.background(highlightedBackground) else Modifier,
                 title = stringResource(R.string.enable_zoom_out),
                 checked = webtoonEnableZoomOut,
                 onCheckedChange = { webtoonEnableZoomOutPref.set(it) },
@@ -830,10 +1001,14 @@ fun ReaderSettingsScreen(
         }
 
         item(key = "category_navigation") {
-            CategoryHeader(title = stringResource(R.string.navigation))
+            CategoryHeader(
+                modifier = if (highlightedKey == "category_navigation") Modifier.background(highlightedBackground) else Modifier,
+                title = stringResource(R.string.navigation),
+            )
         }
         item(key = Keys.readWithVolumeKeys) {
             SwitchPreferenceRow(
+                modifier = if (highlightedKey == Keys.readWithVolumeKeys) Modifier.background(highlightedBackground) else Modifier,
                 title = stringResource(R.string.volume_keys),
                 checked = readWithVolumeKeys,
                 onCheckedChange = { readWithVolumeKeysPref.set(it) },
@@ -842,6 +1017,14 @@ fun ReaderSettingsScreen(
         if (readWithVolumeKeys) {
             item(key = Keys.readWithVolumeKeysInverted) {
                 SwitchPreferenceRow(
+                    modifier =
+                        if (highlightedKey ==
+                            Keys.readWithVolumeKeysInverted
+                        ) {
+                            Modifier.background(highlightedBackground)
+                        } else {
+                            Modifier
+                        },
                     title = stringResource(R.string.invert_volume_keys),
                     checked = readWithVolumeKeysInverted,
                     onCheckedChange = { readWithVolumeKeysInvertedPref.set(it) },
@@ -851,6 +1034,7 @@ fun ReaderSettingsScreen(
         item(key = Keys.readerVerticalSeekbarModes) {
             val title = stringResource(R.string.vertical_seekbar)
             ListPreferenceRow(
+                modifier = if (highlightedKey == Keys.readerVerticalSeekbarModes) Modifier.background(highlightedBackground) else Modifier,
                 title = title,
                 summary =
                     multiSummary(
@@ -875,6 +1059,14 @@ fun ReaderSettingsScreen(
         if (readerVerticalSeekbarModes.isNotEmpty()) {
             item(key = Keys.readerVerticalSeekbarHeightPercent) {
                 ReaderSliderPreferenceRow(
+                    modifier =
+                        if (highlightedKey ==
+                            Keys.readerVerticalSeekbarHeightPercent
+                        ) {
+                            Modifier.background(highlightedBackground)
+                        } else {
+                            Modifier
+                        },
                     title = stringResource(R.string.vertical_seekbar_height),
                     value = readerVerticalSeekbarHeightPercent,
                     entryValues = (60..100 step 5).toList(),
@@ -884,6 +1076,14 @@ fun ReaderSettingsScreen(
             }
             item(key = Keys.readerVerticalSeekbarDockLeft) {
                 ReaderDockRow(
+                    modifier =
+                        if (highlightedKey ==
+                            Keys.readerVerticalSeekbarDockLeft
+                        ) {
+                            Modifier.background(highlightedBackground)
+                        } else {
+                            Modifier
+                        },
                     title = stringResource(R.string.vertical_seekbar_dock_left),
                     dockLeft = readerVerticalSeekbarDockLeft,
                     onDockLeftChange = { readerVerticalSeekbarDockLeftPref.set(it) },
@@ -892,10 +1092,14 @@ fun ReaderSettingsScreen(
         }
 
         item(key = "category_downloading") {
-            CategoryHeader(title = stringResource(R.string.downloading))
+            CategoryHeader(
+                modifier = if (highlightedKey == "category_downloading") Modifier.background(highlightedBackground) else Modifier,
+                title = stringResource(R.string.downloading),
+            )
         }
         item(key = Keys.preloadSize) {
             ReaderSliderPreferenceRow(
+                modifier = if (highlightedKey == Keys.preloadSize) Modifier.background(highlightedBackground) else Modifier,
                 title = stringResource(R.string.page_preload_amount),
                 value = preloadSize,
                 entryValues = (4..20 step 2).toList(),
@@ -906,10 +1110,14 @@ fun ReaderSettingsScreen(
         }
 
         item(key = "category_actions") {
-            CategoryHeader(title = stringResource(R.string.actions))
+            CategoryHeader(
+                modifier = if (highlightedKey == "category_actions") Modifier.background(highlightedBackground) else Modifier,
+                title = stringResource(R.string.actions),
+            )
         }
         item(key = Keys.readWithLongTap) {
             SwitchPreferenceRow(
+                modifier = if (highlightedKey == Keys.readWithLongTap) Modifier.background(highlightedBackground) else Modifier,
                 title = stringResource(R.string.show_on_long_press),
                 checked = readWithLongTap,
                 onCheckedChange = { readWithLongTapPref.set(it) },
@@ -917,6 +1125,7 @@ fun ReaderSettingsScreen(
         }
         item(key = "create_folder_per_manga") {
             SwitchPreferenceRow(
+                modifier = if (highlightedKey == "create_folder_per_manga") Modifier.background(highlightedBackground) else Modifier,
                 title = stringResource(R.string.save_pages_separately),
                 summary = stringResource(R.string.create_folders_by_manga_title),
                 checked = folderPerManga,

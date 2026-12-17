@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -36,6 +37,7 @@ import eu.kanade.tachiyomi.source.icon
 import eu.kanade.tachiyomi.source.online.HttpSource
 import eu.kanade.tachiyomi.ui.setting.SettingsSourcesController
 import eu.kanade.tachiyomi.ui.setting.compose.collectAsState
+import eu.kanade.tachiyomi.ui.setting.compose.rememberScrollToKeyEffect
 import eu.kanade.tachiyomi.util.system.LocaleHelper
 import java.util.TreeMap
 import com.fredporciuncula.flow.preferences.Preference as FlowPreference
@@ -67,7 +69,35 @@ fun SourcesScreen(
                 sourcesByLang.keys.filterNot { it in activeLangs }
         }
 
+    val listState = rememberLazyListState()
+    val keyToIndex =
+        remember(orderedLangs, sourcesByLang, enabledLangs, hidden, sorting, query) {
+            buildMap {
+                var index = 0
+                orderedLangs.forEach { lang ->
+                    put("source_lang_$lang", index++)
+                    if (lang in enabledLangs) {
+                        val langSources = sortedSources(sourcesByLang[lang], hidden, sorting)
+                        if (query.isEmpty()) {
+                            put("all_$lang", index++)
+                            langSources.forEach { source ->
+                                put("source_${source.id}", index++)
+                            }
+                        } else {
+                            langSources
+                                .filter { it.name.contains(query, ignoreCase = true) }
+                                .forEach { source ->
+                                    put("source_${source.id}", index++)
+                                }
+                        }
+                    }
+                }
+            }
+        }
+    rememberScrollToKeyEffect(listState, keyToIndex)
+
     LazyColumn(
+        state = listState,
         modifier = modifier.fillMaxSize(),
         contentPadding = contentPadding,
     ) {

@@ -29,7 +29,6 @@ import androidx.cardview.widget.CardView
 import androidx.core.content.ContextCompat
 import androidx.core.content.getSystemService
 import androidx.core.graphics.ColorUtils
-import androidx.core.math.MathUtils
 import androidx.core.net.toUri
 import androidx.core.view.ScrollingView
 import androidx.core.view.WindowInsetsCompat
@@ -64,9 +63,11 @@ import eu.kanade.tachiyomi.ui.base.controller.OneWayFadeChangeHandler
 import eu.kanade.tachiyomi.ui.main.FloatingSearchInterface
 import eu.kanade.tachiyomi.ui.main.MainActivity
 import eu.kanade.tachiyomi.ui.main.TabbedInterface
+import eu.kanade.tachiyomi.ui.main.compose.mainShellState
+import eu.kanade.tachiyomi.ui.main.compose.recordAppBarScrollProgress
+import eu.kanade.tachiyomi.ui.main.compose.recordBottomBarHiddenProgress
 import eu.kanade.tachiyomi.ui.manga.MangaDetailsController
 import eu.kanade.tachiyomi.ui.setting.SettingsController
-import eu.kanade.tachiyomi.util.system.ImageUtil
 import eu.kanade.tachiyomi.util.system.dpToPx
 import eu.kanade.tachiyomi.util.system.getResourceColor
 import eu.kanade.tachiyomi.util.system.ignoredSystemInsets
@@ -79,7 +80,6 @@ import uy.kohesive.injekt.injectLazy
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.pow
-import kotlin.random.Random
 
 fun Controller.setOnQueryTextChangeListener(
     searchView: SearchView?,
@@ -121,14 +121,16 @@ fun Controller.setOnQueryTextChangeListener(
 }
 
 fun Controller.removeQueryListener(includeSearchTB: Boolean = true) {
+    // Transport: shim SearchViews remain the query transport until the poller is removed.
+    val binding = activityBinding
     val searchView =
-        activityBinding
+        binding
             ?.searchToolbar
             ?.menu
             ?.findItem(R.id.action_search)
             ?.actionView as? SearchView
     val searchView2 =
-        activityBinding
+        binding
             ?.toolbar
             ?.menu
             ?.findItem(R.id.action_search)
@@ -159,26 +161,21 @@ fun <T> Controller.liftAppbarWith(
 ) {
     val recycler = recyclerOrNested as? RecyclerView ?: recyclerOrNested as? NestedScrollView ?: return
     if (padView) {
-        var appBarHeight = (
-            if ((fullAppBarHeight ?: 0) > 0) {
-                fullAppBarHeight!!
-            } else {
-                activityBinding?.appBar?.attrToolbarHeight ?: 0
-            }
-        )
-        activityBinding!!.toolbar.post {
-            if (fullAppBarHeight!! > 0) {
-                appBarHeight = fullAppBarHeight!!
+        var appBarHeight = fullAppBarHeight?.takeIf { it > 0 } ?: toolbarHeight ?: 0
+        recycler.post {
+            val full = fullAppBarHeight
+            if (full != null && full > 0) {
+                appBarHeight = full
                 recycler.requestApplyInsets()
             }
         }
         recycler.updatePaddingRelative(
-            top = if (changeMarginsInstead) 0 else activityBinding!!.toolbar.y.toInt() + appBarHeight,
+            top = if (changeMarginsInstead) 0 else appBarHeight,
             bottom = recycler.rootWindowInsetsCompat?.getInsets(systemBars())?.bottom ?: 0,
         )
         if (changeMarginsInstead) {
             recycler.updateLayoutParams<ViewGroup.MarginLayoutParams> {
-                topMargin = activityBinding!!.toolbar.y.toInt() + appBarHeight
+                topMargin = appBarHeight
             }
         }
         recycler.applyBottomAnimatedInsets(setPadding = true) { view, insets ->
@@ -206,47 +203,42 @@ fun <T> Controller.liftAppbarWith(
             }
         }
     } else {
-        view?.applyWindowInsetsForController(activityBinding?.appBar?.attrToolbarHeight ?: 0)
+        view?.applyWindowInsetsForController(toolbarHeight ?: 0)
         recycler.setOnApplyWindowInsetsListener(RecyclerWindowInsetsListener)
     }
 
     var toolbarColorAnim: ValueAnimator? = null
     var isToolbarColored = false
+    var toolbarBGValue = 0f
+
+    fun isFloatingBar(): Boolean {
+        val shell = mainShellState ?: return true
+        return (shell.smallToolbar || !shell.useLargeToolbar) && shell.floatingSearch && !shell.showTabs
+    }
 
     val colorToolbar: (Boolean) -> Unit = f@{ isColored ->
         isToolbarColored = isColored
         toolbarColorAnim?.cancel()
         liftOnScroll?.invoke(isColored)
-        val floatingBar =
-            !(activityBinding?.toolbar?.isVisible == true || activityBinding?.tabsFrameLayout?.isVisible == true)
-        val percent =
-            ImageUtil.getPercentOfColor(
-                activityBinding!!.appBar.backgroundColor ?: Color.TRANSPARENT,
-                activity!!.getResourceColor(R.attr.colorSurface),
-                activity!!.getResourceColor(R.attr.colorSurfaceContainer),
-            )
-        if (floatingBar) {
+        if (isFloatingBar()) {
+            toolbarBGValue = 0f
             setAppBarBG(0f)
             return@f
         }
-        toolbarColorAnim = ValueAnimator.ofFloat(percent, isColored.toInt().toFloat())
+        toolbarColorAnim = ValueAnimator.ofFloat(toolbarBGValue, isColored.toInt().toFloat())
         toolbarColorAnim?.addUpdateListener { valueAnimator ->
-            setAppBarBG(valueAnimator.animatedValue as Float)
+            toolbarBGValue = valueAnimator.animatedValue as Float
+            setAppBarBG(toolbarBGValue)
         }
         toolbarColorAnim?.start()
     }
 
-    val floatingBar =
-        !(activityBinding?.toolbar?.isVisible == true || activityBinding?.tabsFrameLayout?.isVisible == true)
-    if (floatingBar) {
+    if (isFloatingBar()) {
         setAppBarBG(0f)
     }
 
-    activityBinding?.appBar?.setToolbarModeBy(this)
-    activityBinding?.appBar?.hideBigView(true)
-    activityBinding?.appBar?.y = 0f
-    activityBinding?.appBar?.updateAppBarAfterY(recycler)
-
+    recordAppBarScrollProgress(0f)
+    recordBottomBarHiddenProgress(0f)
     setAppBarBG(0f)
     (recycler as? NestedScrollView)?.setOnScrollChangeListener { _, _, _, _, _ ->
         if (router
@@ -288,15 +280,11 @@ fun <T> Controller.liftAppbarWith(
             ) {
                 super.onChangeStart(controller, changeHandler, changeType)
                 if (changeType.isEnter) {
-                    activityBinding?.appBar?.hideBigView(
-                        true,
-                        setTitleAlpha = this@liftAppbarWith !is MangaDetailsController,
-                    )
+                    // Transport: shim toolbar mode still gates ExpandedAppBarLayout layout for shim readers.
                     activityBinding?.appBar?.setToolbarModeBy(this@liftAppbarWith)
-                    activityBinding?.appBar?.useTabsInPreLayout = false
+                    recordAppBarScrollProgress(0f)
+                    recordBottomBarHiddenProgress(0f)
                     colorToolbar(isToolbarColored)
-                    // since liftAppbarWith never drags the app bar, just pass null
-                    activityBinding?.appBar?.updateAppBarAfterY(null)
                 }
             }
         },
@@ -317,31 +305,33 @@ fun Controller.scrollViewWith(
     if (recycler !is View) return { _ -> }
     var statusBarHeight = -1
     val tabBarHeight = 48.dpToPx
+    var localAppBarY = 0f
+    var bottomHiddenPx = 0f
+    val bottomNavNominalHeight = 80.dpToPx.toFloat()
+    // Transport: unlock shim so the mirrored y updates below are not dropped while locked.
     activityBinding?.appBar?.lockYPos = false
-    activityBinding?.appBar?.y = 0f
+    recordAppBarScrollProgress(0f)
+    recordBottomBarHiddenProgress(0f)
 
     // Read live, the side nav can take over for the tabs while the controller is up
     fun includeTabView() = (this as? TabbedInterface)?.showTabs() == true
-    activityBinding?.appBar?.useTabsInPreLayout = includeTabView()
-    activityBinding?.appBar?.setToolbarModeBy(this@scrollViewWith)
-    var appBarHeight = (
-        if ((fullAppBarHeight ?: 0) > 0) {
-            fullAppBarHeight!!
-        } else {
-            activityBinding?.appBar?.preLayoutHeight ?: 0
-        }
-    )
+    var appBarHeight = fullAppBarHeight?.takeIf { it > 0 } ?: toolbarHeight ?: 0
     swipeRefreshLayout?.setDistanceToTriggerSync(150.dpToPx)
     val swipeCircle = swipeRefreshLayout?.findChild<ImageView>()
-    activityBinding!!.appBar.doOnLayout {
+    recycler.doOnLayout {
         if ((fullAppBarHeight ?: 0) > 0 && isControllerVisible) {
             appBarHeight = fullAppBarHeight!!
             recycler.requestApplyInsets()
         }
     }
+
+    fun syncScrollProgress() {
+        val collapseRange = (appBarHeight - (toolbarHeight ?: 0)).coerceAtLeast(1)
+        recordAppBarScrollProgress(-localAppBarY / collapseRange)
+    }
     val updateViewsNearBottom = {
         onBottomNavUpdate?.invoke()
-        activityBinding?.bottomView?.translationY = activityBinding?.bottomNav?.translationY ?: 0f
+        recordBottomBarHiddenProgress(bottomHiddenPx / bottomNavNominalHeight)
     }
     recycler.post {
         updateViewsNearBottom()
@@ -349,7 +339,6 @@ fun Controller.scrollViewWith(
 
     (recycler as? RecyclerView)?.let { setItemAnimatorForAppBar(it) }
 
-    val randomTag = Random.nextLong()
     var lastY = 0f
     var fakeToolbarView: View? = null
     val preferences: PreferencesHelper by injectLazy()
@@ -360,13 +349,13 @@ fun Controller.scrollViewWith(
         )
     }
     val atTopOfRecyclerView: () -> Boolean = f@{
-        if (this is SmallToolbarInterface || activityBinding?.appBar?.useLargeToolbar == false) {
+        if (this is SmallToolbarInterface || mainShellState?.useLargeToolbar == false) {
             return@f !recycler.canScrollVertically(-1)
         }
-        val activityBinding = activityBinding ?: return@f true
+        val mainActivity = activity as? MainActivity ?: return@f true
         return@f recycler.computeVerticalScrollOffset() - recycler.paddingTop <=
-            0 - activityBinding.appBar.paddingTop -
-            activityBinding.toolbar.height - if (includeTabView()) tabBarHeight else 0
+            0 - mainActivity.cachedSystemInsets.top -
+            (toolbarHeight ?: 0) - if (includeTabView()) tabBarHeight else 0
     }
     recycler.doOnApplyWindowInsetsCompat { view, insets, _ ->
         appBarHeight = fullAppBarHeight ?: 0
@@ -389,6 +378,7 @@ fun Controller.scrollViewWith(
 
     var toolbarColorAnim: ValueAnimator? = null
     var isToolbarColor = false
+    var toolbarBGValue = 0f
     var isInView = true
     val colorToolbar: (Boolean) -> Unit = f@{ isColored ->
         isToolbarColor = isColored
@@ -399,18 +389,14 @@ fun Controller.scrollViewWith(
             val floatingBar =
                 (this as? FloatingSearchInterface)?.showFloatingBar() == true && !includeTabView()
             if (floatingBar) {
+                toolbarBGValue = isColored.toInt().toFloat()
                 setAppBarBG(isColored.toInt().toFloat(), false)
                 return@f
             }
-            val percent =
-                ImageUtil.getPercentOfColor(
-                    activityBinding!!.appBar.backgroundColor ?: Color.TRANSPARENT,
-                    activity!!.getResourceColor(R.attr.colorSurface),
-                    activity!!.getResourceColor(R.attr.colorSurfaceContainer),
-                )
-            toolbarColorAnim = ValueAnimator.ofFloat(percent, isColored.toInt().toFloat())
+            toolbarColorAnim = ValueAnimator.ofFloat(toolbarBGValue, isColored.toInt().toFloat())
             toolbarColorAnim?.addUpdateListener { valueAnimator ->
-                setAppBarBG(valueAnimator.animatedValue as Float, includeTabView())
+                toolbarBGValue = valueAnimator.animatedValue as Float
+                setAppBarBG(toolbarBGValue, includeTabView())
             }
             toolbarColorAnim?.start()
         }
@@ -448,24 +434,13 @@ fun Controller.scrollViewWith(
                 super.onChangeStart(controller, changeHandler, changeType)
                 isInView = changeType.isEnter
                 if (changeType.isEnter) {
-                    activityBinding?.appBar?.hideBigView(
-                        this@scrollViewWith is SmallToolbarInterface,
-                        setTitleAlpha = this@scrollViewWith !is MangaDetailsController,
-                    )
+                    // Transport: shim toolbar mode gates ExpandedAppBarLayout layout and menu transport.
                     activityBinding?.appBar?.setToolbarModeBy(this@scrollViewWith)
-                    activityBinding?.appBar?.useTabsInPreLayout = includeTabView()
                     colorToolbar(isToolbarColor)
                     lastY = 0f
-                    activityBinding?.appBar?.updateAppBarAfterY(recycler)
-                    activityBinding?.toolbar?.tag = randomTag
-                    activityBinding?.toolbar?.setOnClickListener {
-                        if (recycler is RecyclerView) {
-                            recycler.smoothScrollToTop()
-                        } else if (recycler is NestedScrollView) {
-                            recycler.smoothScrollTo(0, 0)
-                        }
-                    }
-                    activityBinding!!.appBar.doOnLayout {
+                    localAppBarY = 0f
+                    syncScrollProgress()
+                    recycler.doOnLayout {
                         if ((fullAppBarHeight ?: 0) > 0 && isControllerVisible) {
                             appBarHeight = fullAppBarHeight!!
                         }
@@ -500,6 +475,7 @@ fun Controller.scrollViewWith(
                         router.backstack.lastOrNull()?.controller !is DialogController
                     ) {
                         val parent = recycler.parent as? ViewGroup ?: return
+                        // Transport: exit placeholder is sized from the shim bottom nav during the transition.
                         val bottomNav = activityBinding?.bottomNav ?: return
                         val v = View(activity)
                         fakeBottomNavView = v
@@ -507,15 +483,12 @@ fun Controller.scrollViewWith(
                         val params = fakeBottomNavView?.layoutParams
                         params?.height = bottomNav.height
                         (params as? FrameLayout.LayoutParams)?.gravity = Gravity.BOTTOM
-                        fakeBottomNavView?.translationY = bottomNav.translationY
+                        fakeBottomNavView?.translationY = bottomHiddenPx
                         params?.width = MATCH_PARENT
                         v.setBackgroundColor(v.context.getResourceColor(R.attr.colorSurfaceContainer))
                         v.layoutParams = params
                     }
                     toolbarColorAnim?.cancel()
-                    if (activityBinding?.toolbar?.tag == randomTag) {
-                        activityBinding?.toolbar?.setOnClickListener(null)
-                    }
                 }
             }
         },
@@ -524,7 +497,7 @@ fun Controller.scrollViewWith(
 
     recycler.post {
         if (isControllerVisible) {
-            activityBinding?.appBar?.updateAppBarAfterY(recycler)
+            syncScrollProgress()
             colorToolbar(!atTopOfRecyclerView())
         }
     }
@@ -534,89 +507,86 @@ fun Controller.scrollViewWith(
             statusBarHeight > -1 &&
             (this@scrollViewWith as? BaseController<*>)?.isDragging != true &&
             activity != null &&
-            (activityBinding?.appBar?.height ?: 0) > 0 &&
+            appBarHeight > 0 &&
             recycler.translationY == 0f
         ) {
+            // Transport: mirror localY into the shim so its menu switching keeps working; progress above drives Compose.
+            val appBar = activityBinding?.appBar
             if (!recycler.canScrollVertically(-1)) {
                 val shortAnimationDuration =
                     resources?.getInteger(
                         android.R.integer.config_shortAnimTime,
                     ) ?: 0
-                activityBinding?.appBar?.y = 0f
-                activityBinding?.appBar?.updateAppBarAfterY(recycler)
+                localAppBarY = 0f
+                appBar?.y = 0f
+                appBar?.updateAppBarAfterY(recycler)
+                syncScrollProgress()
                 if (router.backstackSize == 1 && isInView) {
-                    activityBinding!!.bottomNav?.let {
-                        val animator =
-                            it
-                                .animate()
-                                ?.translationY(0f)
-                                ?.setDuration(shortAnimationDuration.toLong())
-                        animator?.setUpdateListener {
-                            updateViewsNearBottom()
-                        }
-                        animator?.start()
+                    val bottomAnimator = ValueAnimator.ofFloat(bottomHiddenPx, 0f)
+                    bottomAnimator.duration = shortAnimationDuration.toLong()
+                    bottomAnimator.addUpdateListener {
+                        bottomHiddenPx = it.animatedValue as Float
+                        updateViewsNearBottom()
                     }
+                    bottomAnimator.start()
                 }
                 lastY = 0f
                 if (isToolbarColor) colorToolbar(false)
             } else {
-                activityBinding?.appBar?.let { it.y -= dy }
-                activityBinding?.appBar?.updateAppBarAfterY(recycler)
-                activityBinding?.bottomNav?.let { bottomNav ->
-                    if (bottomNav.isVisible && isInView) {
-                        if (preferences.hideBottomNavOnScroll().get()) {
-                            bottomNav.translationY += dy
-                            bottomNav.translationY =
-                                MathUtils.clamp(
-                                    bottomNav.translationY,
-                                    0f,
-                                    bottomNav.height.toFloat(),
-                                )
-                            updateViewsNearBottom()
-                        } else if (bottomNav.translationY != 0f) {
-                            bottomNav.translationY = 0f
-                            activityBinding!!.bottomView?.translationY = 0f
-                        }
+                val minY =
+                    if (mainShellState?.isTablet == true) {
+                        -(appBarHeight - (toolbarHeight ?: 0)).coerceAtLeast(0).toFloat()
+                    } else {
+                        -appBarHeight.toFloat()
+                    }
+                localAppBarY = (localAppBarY - dy).coerceIn(minY, 0f)
+                appBar?.y = localAppBarY
+                appBar?.updateAppBarAfterY(recycler)
+                syncScrollProgress()
+                val bottomVisible = mainShellState?.bottomNavVisible ?: (router.backstackSize == 1)
+                if (bottomVisible && isInView) {
+                    if (preferences.hideBottomNavOnScroll().get()) {
+                        bottomHiddenPx = (bottomHiddenPx + dy).coerceIn(0f, bottomNavNominalHeight)
+                        updateViewsNearBottom()
+                    } else if (bottomHiddenPx != 0f) {
+                        bottomHiddenPx = 0f
+                        updateViewsNearBottom()
                     }
                 }
 
                 if (!isToolbarColor &&
-                    (
-                        dy == 0 ||
-                            activityBinding?.appBar?.let { it.y <= -it.height.toFloat() } == true
-                    )
+                    (dy == 0 || localAppBarY <= -appBarHeight.toFloat())
                 ) {
                     colorToolbar(true)
                 }
                 val notAtTop = !atTopOfRecyclerView()
                 if (notAtTop != isToolbarColor) colorToolbar(notAtTop)
-                lastY = activityBinding!!.appBar.y
+                lastY = localAppBarY
             }
-            activityBinding?.appBar?.let {
-                swipeCircle?.translationY = max(it.y, -it.height + it.paddingTop.toFloat())
-            }
+            swipeCircle?.translationY = max(localAppBarY, -appBarHeight.toFloat() + statusBarHeight)
         }
     }
 
     fun onScrollIdle() {
-        val activityBinding = activityBinding ?: return
+        // Transport: snap still runs on the shim appBar; localY and progress mirror it in the callback.
+        val appBar = activityBinding?.appBar ?: return
         if (isControllerVisible &&
             statusBarHeight > -1 &&
             activity != null &&
-            activityBinding.appBar.height > 0 &&
+            appBarHeight > 0 &&
             recycler.translationY == 0f
         ) {
-            val halfWay = activityBinding.appBar.height.toFloat() / 2
+            val halfWay = appBarHeight.toFloat() / 2
             val shortAnimationDuration =
                 resources?.getInteger(
                     android.R.integer.config_shortAnimTime,
                 ) ?: 0
-            val closerToTop = abs(activityBinding.appBar.y) > halfWay
-            val halfWayBottom = (activityBinding.bottomNav?.height?.toFloat() ?: 0f) / 2
-            val closerToBottom = (activityBinding.bottomNav?.translationY ?: 0f) > halfWayBottom
+            val closerToTop = abs(localAppBarY) > halfWay
+            val closerToBottom = bottomHiddenPx > bottomNavNominalHeight / 2
             val atTop = !recycler.canScrollVertically(-1)
+            val bottomVisible = mainShellState?.bottomNavVisible ?: (router.backstackSize == 1)
             val closerToEdge =
-                if (activityBinding.bottomNav?.isVisible == true &&
+                if (bottomVisible &&
                     preferences.hideBottomNavOnScroll().get()
                 ) {
                     closerToBottom
@@ -624,31 +594,34 @@ fun Controller.scrollViewWith(
                     closerToTop
                 }
             lastY =
-                activityBinding.appBar.snapAppBarY(this@scrollViewWith, recycler) {
-                    val appBar = this.activityBinding?.appBar ?: return@snapAppBarY
+                appBar.snapAppBarY(this@scrollViewWith, recycler) {
+                    localAppBarY = appBar.y
+                    syncScrollProgress()
                     swipeCircle?.translationY =
                         max(
-                            appBar.y,
-                            -appBar.height + appBar.paddingTop.toFloat(),
+                            localAppBarY,
+                            -appBarHeight.toFloat() + statusBarHeight,
                         )
                 }
-            if (activityBinding.bottomNav?.isVisible == true &&
+            if (atTop) {
+                localAppBarY = 0f
+                syncScrollProgress()
+            } else {
+                localAppBarY = lastY
+            }
+            if (bottomVisible &&
                 isInView &&
                 preferences.hideBottomNavOnScroll().get()
             ) {
-                activityBinding.bottomNav.let {
-                    val lastBottomY =
-                        if (closerToEdge && !atTop) it.height.toFloat() else 0f
-                    val animator =
-                        it
-                            .animate()
-                            ?.translationY(lastBottomY)
-                            ?.setDuration(shortAnimationDuration.toLong())
-                    animator?.setUpdateListener {
-                        updateViewsNearBottom()
-                    }
-                    animator?.start()
+                val lastBottomY =
+                    if (closerToEdge && !atTop) bottomNavNominalHeight else 0f
+                val bottomAnimator = ValueAnimator.ofFloat(bottomHiddenPx, lastBottomY)
+                bottomAnimator.duration = shortAnimationDuration.toLong()
+                bottomAnimator.addUpdateListener {
+                    bottomHiddenPx = it.animatedValue as Float
+                    updateViewsNearBottom()
                 }
+                bottomAnimator.start()
             }
             val notAtTop = !atTopOfRecyclerView()
             if (notAtTop != isToolbarColor) colorToolbar(notAtTop)
@@ -768,30 +741,35 @@ fun Controller.moveRecyclerViewUp(
     allTheWayUp: Boolean = false,
     scrollUpAnyway: Boolean = false,
 ) {
-    if (activityBinding?.bigToolbar?.isVisible == false) return
+    // Transport: offsets below are ExpandedAppBarLayout layout metrics with no shellState equivalent yet.
+    val binding = activityBinding ?: return
+    if (binding.bigToolbar?.isVisible == false) return
     val recycler = mainRecyclerView ?: return
-    val activityBinding = activityBinding ?: return
-    val appBarOffset = activityBinding.appBar.toolbarDistanceToTop
+    val appBar = binding.appBar
+    val appBarOffset = appBar.toolbarDistanceToTop
     if (allTheWayUp &&
         recycler.computeVerticalScrollOffset() - recycler.paddingTop <=
-        (fullAppBarHeight ?: activityBinding.appBar.preLayoutHeight)
+        (fullAppBarHeight ?: appBar.preLayoutHeight)
     ) {
         (recycler.layoutManager as? LinearLayoutManager)?.scrollToPosition(0)
         (recycler.layoutManager as? StaggeredGridLayoutManager)?.scrollToPosition(0)
         recycler.post {
-            activityBinding.appBar.updateAppBarAfterY(recycler)
-            activityBinding.appBar.useSearchToolbarForMenu(false)
+            appBar.updateAppBarAfterY(recycler)
+            appBar.useSearchToolbarForMenu(false)
+            recordAppBarScrollProgress(0f)
+            recordBottomBarHiddenProgress(0f)
         }
         return
     }
     if (scrollUpAnyway || recycler.computeVerticalScrollOffset() - recycler.paddingTop <= 0 - appBarOffset) {
         (recycler.layoutManager as? LinearLayoutManager)
-            ?.scrollToPositionWithOffset(0, activityBinding.appBar.yNeededForSmallToolbar)
+            ?.scrollToPositionWithOffset(0, appBar.yNeededForSmallToolbar)
         (recycler.layoutManager as? StaggeredGridLayoutManager)
-            ?.scrollToPositionWithOffset(0, activityBinding.appBar.yNeededForSmallToolbar)
+            ?.scrollToPositionWithOffset(0, appBar.yNeededForSmallToolbar)
         recycler.post {
-            activityBinding.appBar.updateAppBarAfterY(recycler)
-            activityBinding.appBar.useSearchToolbarForMenu(recycler.computeVerticalScrollOffset() != 0)
+            appBar.updateAppBarAfterY(recycler)
+            appBar.useSearchToolbarForMenu(recycler.computeVerticalScrollOffset() != 0)
+            recordAppBarScrollProgress(if ((fullAppBarHeight ?: 0) > (toolbarHeight ?: 0)) 1f else 0f)
         }
     }
 }
@@ -804,11 +782,13 @@ fun Controller.setAppBarBG(
     val floatingBar =
         (this as? FloatingSearchInterface)?.showFloatingBar() == true && !includeTabView
     if (!isControllerVisible) return
+    // Transport: the shell poller derives appBarSolid from the shim appBar background.
+    val binding = activityBinding ?: return
     if (floatingBar) {
-        (activityBinding?.cardView as? CardView)?.setCardBackgroundColor(context.getResourceColor(R.attr.colorSurfaceContainer))
+        (binding.cardView as? CardView)?.setCardBackgroundColor(context.getResourceColor(R.attr.colorSurfaceContainer))
         if (this !is SmallToolbarInterface &&
-            activityBinding?.appBar?.useLargeToolbar == true &&
-            activityBinding?.appBar?.compactSearchMode != true
+            binding.appBar.useLargeToolbar &&
+            !binding.appBar.compactSearchMode
         ) {
             val colorSurface = context.getResourceColor(R.attr.colorSurface)
             val color =
@@ -817,9 +797,11 @@ fun Controller.setAppBarBG(
                     ColorUtils.setAlphaComponent(colorSurface, 0),
                     value,
                 )
-            activityBinding?.appBar?.backgroundColor = color
+            binding.appBar.backgroundColor = color
+            mainShellState?.appBarSolid = Color.alpha(color) > 0
         } else {
-            activityBinding?.appBar?.backgroundColor = Color.TRANSPARENT
+            binding.appBar.backgroundColor = Color.TRANSPARENT
+            mainShellState?.appBarSolid = false
         }
     } else {
         val color =
@@ -828,7 +810,8 @@ fun Controller.setAppBarBG(
                 context.getResourceColor(R.attr.colorSurfaceContainer),
                 value,
             )
-        activityBinding?.appBar?.setBackgroundColor(color)
+        binding.appBar.setBackgroundColor(color)
+        mainShellState?.appBarSolid = Color.alpha(color) > 0
         if ((this as? FloatingSearchInterface)?.showFloatingBar() == true) {
             val invColor =
                 ColorUtils.blendARGB(
@@ -836,7 +819,7 @@ fun Controller.setAppBarBG(
                     context.getResourceColor(R.attr.colorSurfaceContainer),
                     1 - value,
                 )
-            (activityBinding?.cardView as? CardView)?.setCardBackgroundColor(
+            (binding.cardView as? CardView)?.setCardBackgroundColor(
                 ColorStateList.valueOf(
                     invColor,
                 ),

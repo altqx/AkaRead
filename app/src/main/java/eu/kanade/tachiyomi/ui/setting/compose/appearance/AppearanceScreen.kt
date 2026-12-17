@@ -1,6 +1,7 @@
 package eu.kanade.tachiyomi.ui.setting.compose.appearance
 
 import androidx.appcompat.app.AppCompatDelegate
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -13,6 +14,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -33,6 +35,7 @@ import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.ui.setting.compose.CategoryHeader
 import eu.kanade.tachiyomi.ui.setting.compose.ListPreferenceRow
 import eu.kanade.tachiyomi.ui.setting.compose.SwitchPreferenceRow
+import eu.kanade.tachiyomi.ui.setting.compose.rememberScrollToKeyEffect
 import eu.kanade.tachiyomi.util.system.SideNavMode
 import eu.kanade.tachiyomi.util.system.Themes
 import eu.kanade.tachiyomi.data.preference.PreferenceKeys as Keys
@@ -87,12 +90,46 @@ fun AppearanceScreen(
         }
 
     Box(modifier = modifier.fillMaxSize()) {
+        val listState = rememberLazyListState()
+        val keyToIndex =
+            remember(nightMode, showSideNavIconAlignment) {
+                buildMap {
+                    var index = 0
+                    put("pref_category_app_theme", index++)
+                    put("theme_preference", index++)
+                    put("night_mode_switch", index++)
+                    if (nightMode != AppCompatDelegate.MODE_NIGHT_NO) {
+                        put(Keys.themeDarkAmoled, index++)
+                    }
+                    put("use_large_toolbar", index++)
+                    put("pref_category_details_page", index++)
+                    put(Keys.showChapterMissingWarnings, index++)
+                    put(Keys.themeMangaDetails, index++)
+                    put(Keys.renderDescriptionImages, index++)
+                    index++
+                    put("pref_category_navigation", index++)
+                    put(Keys.hideBottomNavOnScroll, index++)
+                    put("blur_bars", index++)
+                    if (showSideNavIconAlignment) {
+                        put(Keys.sideNavIconAlignment, index++)
+                    }
+                    put(Keys.sideNavMode, index++)
+                    put("by_default_side_nav_info", index++)
+                }
+            }
+        val highlightedKey = rememberScrollToKeyEffect(listState, keyToIndex)
+        val highlightedBackground = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f)
+
         LazyColumn(
+            state = listState,
             modifier = Modifier.fillMaxSize(),
             contentPadding = contentPadding,
         ) {
             item(key = "pref_category_app_theme") {
-                CategoryHeader(title = stringResource(R.string.app_theme))
+                CategoryHeader(
+                    modifier = if (highlightedKey == "pref_category_app_theme") Modifier.background(highlightedBackground) else Modifier,
+                    title = stringResource(R.string.app_theme),
+                )
             }
             item(key = "theme_preference") {
                 ThemePickerSection(
@@ -109,6 +146,7 @@ fun AppearanceScreen(
             }
             item(key = "night_mode_switch") {
                 SwitchPreferenceRow(
+                    modifier = if (highlightedKey == "night_mode_switch") Modifier.background(highlightedBackground) else Modifier,
                     title = stringResource(R.string.follow_system_theme),
                     checked = followSystemTheme,
                     onCheckedChange = onFollowSystemThemeChange,
@@ -117,6 +155,7 @@ fun AppearanceScreen(
             if (nightMode != AppCompatDelegate.MODE_NIGHT_NO) {
                 item(key = Keys.themeDarkAmoled) {
                     SwitchPreferenceRow(
+                        modifier = if (highlightedKey == Keys.themeDarkAmoled) Modifier.background(highlightedBackground) else Modifier,
                         title = stringResource(R.string.pure_black_dark_mode),
                         checked = themeDarkAmoled,
                         onCheckedChange = onThemeDarkAmoledChange,
@@ -125,6 +164,7 @@ fun AppearanceScreen(
             }
             item(key = "use_large_toolbar") {
                 SwitchPreferenceRow(
+                    modifier = if (highlightedKey == "use_large_toolbar") Modifier.background(highlightedBackground) else Modifier,
                     title = stringResource(R.string.expanded_toolbar),
                     summary = stringResource(R.string.show_larger_toolbar),
                     checked = useLargeToolbar,
@@ -132,10 +172,21 @@ fun AppearanceScreen(
                 )
             }
             item(key = "pref_category_details_page") {
-                CategoryHeader(title = stringResource(R.string.details_page))
+                CategoryHeader(
+                    modifier = if (highlightedKey == "pref_category_details_page") Modifier.background(highlightedBackground) else Modifier,
+                    title = stringResource(R.string.details_page),
+                )
             }
             item(key = Keys.showChapterMissingWarnings) {
                 SwitchPreferenceRow(
+                    modifier =
+                        if (highlightedKey ==
+                            Keys.showChapterMissingWarnings
+                        ) {
+                            Modifier.background(highlightedBackground)
+                        } else {
+                            Modifier
+                        },
                     title = stringResource(R.string.show_missing_chapters),
                     summary = stringResource(R.string.show_missing_chapters_summary),
                     checked = showChapterMissingWarnings,
@@ -144,6 +195,7 @@ fun AppearanceScreen(
             }
             item(key = Keys.themeMangaDetails) {
                 SwitchPreferenceRow(
+                    modifier = if (highlightedKey == Keys.themeMangaDetails) Modifier.background(highlightedBackground) else Modifier,
                     title = stringResource(R.string.theme_buttons_based_on_cover),
                     checked = themeMangaDetails,
                     onCheckedChange = onThemeMangaDetailsChange,
@@ -151,6 +203,7 @@ fun AppearanceScreen(
             }
             item(key = Keys.renderDescriptionImages) {
                 SwitchPreferenceRow(
+                    modifier = if (highlightedKey == Keys.renderDescriptionImages) Modifier.background(highlightedBackground) else Modifier,
                     title = stringResource(R.string.render_description_images),
                     summary = stringResource(R.string.render_description_images_summary),
                     checked = renderDescriptionImages,
@@ -159,6 +212,14 @@ fun AppearanceScreen(
             }
             item(key = "show_chapter_missing_warnings_duplicate") {
                 SwitchPreferenceRow(
+                    modifier =
+                        if (highlightedKey ==
+                            "show_chapter_missing_warnings_duplicate"
+                        ) {
+                            Modifier.background(highlightedBackground)
+                        } else {
+                            Modifier
+                        },
                     title = stringResource(R.string.show_missing_chapters),
                     summary = stringResource(R.string.show_missing_chapters_summary),
                     checked = showChapterMissingWarnings,
@@ -166,10 +227,14 @@ fun AppearanceScreen(
                 )
             }
             item(key = "pref_category_navigation") {
-                CategoryHeader(title = stringResource(R.string.navigation))
+                CategoryHeader(
+                    modifier = if (highlightedKey == "pref_category_navigation") Modifier.background(highlightedBackground) else Modifier,
+                    title = stringResource(R.string.navigation),
+                )
             }
             item(key = Keys.hideBottomNavOnScroll) {
                 SwitchPreferenceRow(
+                    modifier = if (highlightedKey == Keys.hideBottomNavOnScroll) Modifier.background(highlightedBackground) else Modifier,
                     title = stringResource(R.string.hide_bottom_nav),
                     summary = stringResource(R.string.hides_on_scroll),
                     checked = hideBottomNavOnScroll,
@@ -178,6 +243,7 @@ fun AppearanceScreen(
             }
             item(key = "blur_bars") {
                 SwitchPreferenceRow(
+                    modifier = if (highlightedKey == "blur_bars") Modifier.background(highlightedBackground) else Modifier,
                     title = stringResource(R.string.pref_blur_bars),
                     summary = stringResource(R.string.pref_blur_bars_summary),
                     checked = blurBarsEnabled,
@@ -187,6 +253,14 @@ fun AppearanceScreen(
             if (showSideNavIconAlignment) {
                 item(key = Keys.sideNavIconAlignment) {
                     ListPreferenceRow(
+                        modifier =
+                            if (highlightedKey ==
+                                Keys.sideNavIconAlignment
+                            ) {
+                                Modifier.background(highlightedBackground)
+                            } else {
+                                Modifier
+                            },
                         title = stringResource(R.string.side_nav_icon_alignment),
                         summary = alignmentLabels.getOrNull(alignmentValues.indexOf(sideNavIconAlignment)),
                         onClick = { showAlignmentDialog = true },
@@ -195,6 +269,7 @@ fun AppearanceScreen(
             }
             item(key = Keys.sideNavMode) {
                 ListPreferenceRow(
+                    modifier = if (highlightedKey == Keys.sideNavMode) Modifier.background(highlightedBackground) else Modifier,
                     title = stringResource(R.string.use_side_navigation),
                     summary = sideNavModeSummary,
                     onClick = { showSideNavModeDialog = true },

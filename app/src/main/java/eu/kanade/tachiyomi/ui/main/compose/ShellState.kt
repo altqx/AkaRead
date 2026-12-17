@@ -4,6 +4,7 @@ import android.graphics.drawable.Drawable
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -48,6 +49,8 @@ class MainShellState {
     var recentsBadge by mutableIntStateOf(0)
     var menuItems by mutableStateOf<List<ShellMenuItem>>(emptyList())
     var filterButtonVisible by mutableStateOf(false)
+    var appBarScrollProgress by mutableFloatStateOf(0f)
+    var bottomBarHiddenProgress by mutableFloatStateOf(0f)
 
     val snackbarHostState = SnackbarHostState()
 }

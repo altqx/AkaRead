@@ -1,5 +1,6 @@
 package eu.kanade.tachiyomi.ui.setting.compose.advancedsettings
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -11,6 +12,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -50,6 +52,7 @@ import eu.kanade.tachiyomi.ui.setting.compose.ClickPreferenceRow
 import eu.kanade.tachiyomi.ui.setting.compose.ListPreferenceRow
 import eu.kanade.tachiyomi.ui.setting.compose.SwitchPreferenceRow
 import eu.kanade.tachiyomi.ui.setting.compose.TextPreferenceRow
+import eu.kanade.tachiyomi.ui.setting.compose.rememberScrollToKeyEffect
 
 @Composable
 fun AdvancedSettingsScreen(
@@ -117,12 +120,55 @@ fun AdvancedSettingsScreen(
             ExtensionInstaller.PRIVATE to stringResource(R.string.ext_installer_private),
         )
 
+    val listState = rememberLazyListState()
+    val keyToIndex =
+        remember(showBatteryOptimization, showExtensionInstallerInfo) {
+            buildMap {
+                var index = 0
+                put("dump_crash_logs", index++)
+                put("debug_info", index++)
+                put("label_background_activity", index++)
+                if (showBatteryOptimization) {
+                    put("disable_batt_opt", index++)
+                }
+                put("pref_dont_kill_my_app", index++)
+                put("data_management", index++)
+                put("pref_clear_cache_key", index++)
+                put("force_download_cache_refresh", index++)
+                put("clean_cached_covers", index++)
+                put("clear_cached_not_library", index++)
+                put("clean_downloaded_chapters", index++)
+                put("pref_clear_webview_data", index++)
+                put("clear_database", index++)
+                put("network", index++)
+                put("clear_cookies", index++)
+                put("doh_provider", index++)
+                put("default_user_agent", index++)
+                put("pref_force_bypass_cloudflare", index++)
+                put("__PRIVATE_use_flaresolverr", index++)
+                put("__PRIVATE_flaresolverr_url", index++)
+                put("extensions", index++)
+                put("extension_installer", index++)
+                if (showExtensionInstallerInfo) {
+                    put("ext_installer_summary", index++)
+                }
+                put("ext_revoke_trust", index++)
+                put("library", index++)
+                put("refresh_lib_meta", index++)
+                put("refresh_teacking_meta", index++)
+            }
+        }
+    val highlightedKey = rememberScrollToKeyEffect(listState, keyToIndex)
+    val highlightedBackground = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f)
+
     LazyColumn(
+        state = listState,
         modifier = modifier.fillMaxSize(),
         contentPadding = contentPadding,
     ) {
         item(key = "dump_crash_logs") {
             ClickPreferenceRow(
+                modifier = if (highlightedKey == "dump_crash_logs") Modifier.background(highlightedBackground) else Modifier,
                 title = stringResource(R.string.dump_crash_logs),
                 summary = stringResource(R.string.saves_error_logs),
                 onClick = onDumpCrashLogsClick,
@@ -130,16 +176,21 @@ fun AdvancedSettingsScreen(
         }
         item(key = "debug_info") {
             ClickPreferenceRow(
+                modifier = if (highlightedKey == "debug_info") Modifier.background(highlightedBackground) else Modifier,
                 title = stringResource(R.string.pref_debug_info),
                 onClick = onDebugInfoClick,
             )
         }
         item(key = "label_background_activity") {
-            CategoryHeader(title = stringResource(R.string.label_background_activity))
+            CategoryHeader(
+                modifier = if (highlightedKey == "label_background_activity") Modifier.background(highlightedBackground) else Modifier,
+                title = stringResource(R.string.label_background_activity),
+            )
         }
         if (showBatteryOptimization) {
             item(key = "disable_batt_opt") {
                 ClickPreferenceRow(
+                    modifier = if (highlightedKey == "disable_batt_opt") Modifier.background(highlightedBackground) else Modifier,
                     title = stringResource(R.string.disable_battery_optimization),
                     summary = stringResource(R.string.disable_if_issues_with_updating),
                     onClick = onDisableBatteryOptimizationClick,
@@ -148,16 +199,21 @@ fun AdvancedSettingsScreen(
         }
         item(key = "pref_dont_kill_my_app") {
             ClickPreferenceRow(
+                modifier = if (highlightedKey == "pref_dont_kill_my_app") Modifier.background(highlightedBackground) else Modifier,
                 title = "Don't kill my app!",
                 summary = stringResource(R.string.about_dont_kill_my_app),
                 onClick = onDontKillMyAppClick,
             )
         }
         item(key = "data_management") {
-            CategoryHeader(title = stringResource(R.string.data_management))
+            CategoryHeader(
+                modifier = if (highlightedKey == "data_management") Modifier.background(highlightedBackground) else Modifier,
+                title = stringResource(R.string.data_management),
+            )
         }
         item(key = "pref_clear_cache_key") {
             ClickPreferenceRow(
+                modifier = if (highlightedKey == "pref_clear_cache_key") Modifier.background(highlightedBackground) else Modifier,
                 title = stringResource(R.string.clear_chapter_cache),
                 summary = stringResource(R.string.used_, chapterCacheSize),
                 onClick = onClearChapterCacheClick,
@@ -165,6 +221,7 @@ fun AdvancedSettingsScreen(
         }
         item(key = "force_download_cache_refresh") {
             ClickPreferenceRow(
+                modifier = if (highlightedKey == "force_download_cache_refresh") Modifier.background(highlightedBackground) else Modifier,
                 title = stringResource(R.string.force_download_cache_refresh),
                 summary = stringResource(R.string.force_download_cache_refresh_summary),
                 onClick = onForceDownloadCacheRefreshClick,
@@ -172,6 +229,7 @@ fun AdvancedSettingsScreen(
         }
         item(key = "clean_cached_covers") {
             ClickPreferenceRow(
+                modifier = if (highlightedKey == "clean_cached_covers") Modifier.background(highlightedBackground) else Modifier,
                 title = stringResource(R.string.clean_up_cached_covers),
                 summary = stringResource(R.string.delete_old_covers_in_library_used_, cleanCoversSize),
                 onClick = onCleanCachedCoversClick,
@@ -179,6 +237,7 @@ fun AdvancedSettingsScreen(
         }
         item(key = "clear_cached_not_library") {
             ClickPreferenceRow(
+                modifier = if (highlightedKey == "clear_cached_not_library") Modifier.background(highlightedBackground) else Modifier,
                 title = stringResource(R.string.clear_cached_covers_non_library),
                 summary = stringResource(R.string.delete_all_covers__not_in_library_used_, nonLibraryCoversSize),
                 onClick = onClearNonLibraryCoversClick,
@@ -186,6 +245,7 @@ fun AdvancedSettingsScreen(
         }
         item(key = "clean_downloaded_chapters") {
             ClickPreferenceRow(
+                modifier = if (highlightedKey == "clean_downloaded_chapters") Modifier.background(highlightedBackground) else Modifier,
                 title = stringResource(R.string.clean_up_downloaded_chapters),
                 summary = stringResource(R.string.delete_unused_chapters),
                 onClick = onCleanDownloadedChaptersClick,
@@ -193,28 +253,35 @@ fun AdvancedSettingsScreen(
         }
         item(key = "pref_clear_webview_data") {
             ClickPreferenceRow(
+                modifier = if (highlightedKey == "pref_clear_webview_data") Modifier.background(highlightedBackground) else Modifier,
                 title = stringResource(R.string.pref_clear_webview_data),
                 onClick = onClearWebViewDataClick,
             )
         }
         item(key = "clear_database") {
             ClickPreferenceRow(
+                modifier = if (highlightedKey == "clear_database") Modifier.background(highlightedBackground) else Modifier,
                 title = stringResource(R.string.clear_database),
                 summary = stringResource(R.string.clear_database_summary),
                 onClick = onClearDatabaseClick,
             )
         }
         item(key = "network") {
-            CategoryHeader(title = stringResource(R.string.network))
+            CategoryHeader(
+                modifier = if (highlightedKey == "network") Modifier.background(highlightedBackground) else Modifier,
+                title = stringResource(R.string.network),
+            )
         }
         item(key = "clear_cookies") {
             ClickPreferenceRow(
+                modifier = if (highlightedKey == "clear_cookies") Modifier.background(highlightedBackground) else Modifier,
                 title = stringResource(R.string.clear_cookies),
                 onClick = onClearCookiesClick,
             )
         }
         item(key = "doh_provider") {
             ListPreferenceRow(
+                modifier = if (highlightedKey == "doh_provider") Modifier.background(highlightedBackground) else Modifier,
                 title = stringResource(R.string.doh),
                 summary = dohOptions.firstOrNull { it.first == dohProvider }?.second,
                 onClick = { showDohDialog = true },
@@ -222,6 +289,7 @@ fun AdvancedSettingsScreen(
         }
         item(key = "default_user_agent") {
             TextPreferenceRow(
+                modifier = if (highlightedKey == "default_user_agent") Modifier.background(highlightedBackground) else Modifier,
                 title = stringResource(R.string.user_agent_string),
                 value = userAgent,
                 onClick = { showUserAgentDialog = true },
@@ -229,6 +297,7 @@ fun AdvancedSettingsScreen(
         }
         item(key = "pref_force_bypass_cloudflare") {
             SwitchPreferenceRow(
+                modifier = if (highlightedKey == "pref_force_bypass_cloudflare") Modifier.background(highlightedBackground) else Modifier,
                 title = stringResource(R.string.force_bypass_cloudflare),
                 summary = stringResource(R.string.force_bypass_cloudflare_summary),
                 checked = forceBypassCloudflare,
@@ -237,6 +306,7 @@ fun AdvancedSettingsScreen(
         }
         item(key = "__PRIVATE_use_flaresolverr") {
             SwitchPreferenceRow(
+                modifier = if (highlightedKey == "__PRIVATE_use_flaresolverr") Modifier.background(highlightedBackground) else Modifier,
                 title = stringResource(R.string.use_flaresolverr),
                 summary = stringResource(R.string.use_flaresolverr_summary),
                 checked = useFlareSolverr,
@@ -249,16 +319,21 @@ fun AdvancedSettingsScreen(
         }
         item(key = "__PRIVATE_flaresolverr_url") {
             TextPreferenceRow(
+                modifier = if (highlightedKey == "__PRIVATE_flaresolverr_url") Modifier.background(highlightedBackground) else Modifier,
                 title = stringResource(R.string.flaresolverr_url),
                 value = flareSolverrUrl,
                 onClick = { showFlareSolverrUrlDialog = true },
             )
         }
         item(key = "extensions") {
-            CategoryHeader(title = stringResource(R.string.extensions))
+            CategoryHeader(
+                modifier = if (highlightedKey == "extensions") Modifier.background(highlightedBackground) else Modifier,
+                title = stringResource(R.string.extensions),
+            )
         }
         item(key = "extension_installer") {
             ListPreferenceRow(
+                modifier = if (highlightedKey == "extension_installer") Modifier.background(highlightedBackground) else Modifier,
                 title = stringResource(R.string.ext_installer_pref),
                 summary = extensionInstallerOptions.firstOrNull { it.first == extensionInstaller }?.second,
                 onClick = { showExtensionInstallerDialog = true },
@@ -271,15 +346,20 @@ fun AdvancedSettingsScreen(
         }
         item(key = "ext_revoke_trust") {
             ClickPreferenceRow(
+                modifier = if (highlightedKey == "ext_revoke_trust") Modifier.background(highlightedBackground) else Modifier,
                 title = stringResource(R.string.ext_revoke_trust),
                 onClick = onRevokeTrustClick,
             )
         }
         item(key = "library") {
-            CategoryHeader(title = stringResource(R.string.library))
+            CategoryHeader(
+                modifier = if (highlightedKey == "library") Modifier.background(highlightedBackground) else Modifier,
+                title = stringResource(R.string.library),
+            )
         }
         item(key = "refresh_lib_meta") {
             ClickPreferenceRow(
+                modifier = if (highlightedKey == "refresh_lib_meta") Modifier.background(highlightedBackground) else Modifier,
                 title = stringResource(R.string.refresh_library_metadata),
                 summary = stringResource(R.string.updates_covers_genres_desc),
                 onClick = onRefreshLibraryMetadataClick,
@@ -287,6 +367,7 @@ fun AdvancedSettingsScreen(
         }
         item(key = "refresh_teacking_meta") {
             ClickPreferenceRow(
+                modifier = if (highlightedKey == "refresh_teacking_meta") Modifier.background(highlightedBackground) else Modifier,
                 title = stringResource(R.string.refresh_tracking_metadata),
                 summary = stringResource(R.string.updates_tracking_details),
                 onClick = onRefreshTrackingMetadataClick,

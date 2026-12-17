@@ -2,9 +2,11 @@ package eu.kanade.tachiyomi.ui.setting.compose.general
 
 import android.content.Context
 import android.os.Build
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -23,6 +25,7 @@ import eu.kanade.tachiyomi.ui.setting.compose.ClickPreferenceRow
 import eu.kanade.tachiyomi.ui.setting.compose.ListPreferenceRow
 import eu.kanade.tachiyomi.ui.setting.compose.SwitchPreferenceRow
 import eu.kanade.tachiyomi.ui.setting.compose.collectAsState
+import eu.kanade.tachiyomi.ui.setting.compose.rememberScrollToKeyEffect
 import eu.kanade.tachiyomi.util.system.materialAlertDialog
 import java.util.Date
 import eu.kanade.tachiyomi.data.preference.PreferenceKeys as Keys
@@ -96,12 +99,41 @@ fun SettingsGeneralScreen(
         }
     val dateFormatSelectedIndex = dateFormatEntryValues.indexOf(dateFormat)
 
+    val listState = rememberLazyListState()
+    val keyToIndex =
+        remember(showAutoUpdate) {
+            buildMap {
+                var index = 0
+                put(Keys.startingTab, index++)
+                put(Keys.backToStart, index++)
+                put("pref_manage_notifications", index++)
+                put("category_app_shortcuts", index++)
+                put(Keys.showSeriesInShortcuts, index++)
+                put(Keys.showSourcesInShortcuts, index++)
+                put(Keys.openChapterInShortcuts, index++)
+                if (showAutoUpdate) {
+                    put("category_auto_updates", index++)
+                    put(Keys.shouldAutoUpdate, index++)
+                }
+                put("category_locale", index++)
+                put(Keys.dateFormat, index++)
+                put("language", index++)
+                if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+                    put("language_requires_app_restart", index++)
+                }
+            }
+        }
+    val highlightedKey = rememberScrollToKeyEffect(listState, keyToIndex)
+    val highlightedBackground = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f)
+
     LazyColumn(
+        state = listState,
         modifier = modifier.fillMaxSize(),
         contentPadding = contentPadding,
     ) {
         item(key = Keys.startingTab) {
             ListPreferenceRow(
+                modifier = if (highlightedKey == Keys.startingTab) Modifier.background(highlightedBackground) else Modifier,
                 title = stringResource(R.string.starting_screen),
                 summary = stringResource(startingTabSummaryRes),
                 onClick = {
@@ -118,6 +150,7 @@ fun SettingsGeneralScreen(
         }
         item(key = Keys.backToStart) {
             SwitchPreferenceRow(
+                modifier = if (highlightedKey == Keys.backToStart) Modifier.background(highlightedBackground) else Modifier,
                 title = stringResource(R.string.back_to_start),
                 summary = stringResource(R.string.pressing_back_to_start),
                 checked = backReturnsToStart,
@@ -126,15 +159,20 @@ fun SettingsGeneralScreen(
         }
         item(key = "pref_manage_notifications") {
             ClickPreferenceRow(
+                modifier = if (highlightedKey == "pref_manage_notifications") Modifier.background(highlightedBackground) else Modifier,
                 title = stringResource(R.string.pref_manage_notifications),
                 onClick = onManageNotificationsClick,
             )
         }
         item(key = "category_app_shortcuts") {
-            CategoryHeader(title = stringResource(R.string.app_shortcuts))
+            CategoryHeader(
+                modifier = if (highlightedKey == "category_app_shortcuts") Modifier.background(highlightedBackground) else Modifier,
+                title = stringResource(R.string.app_shortcuts),
+            )
         }
         item(key = Keys.showSeriesInShortcuts) {
             SwitchPreferenceRow(
+                modifier = if (highlightedKey == Keys.showSeriesInShortcuts) Modifier.background(highlightedBackground) else Modifier,
                 title = stringResource(R.string.show_recent_series),
                 summary = stringResource(R.string.includes_recently_read_updated_added),
                 checked = showSeriesInShortcuts,
@@ -143,6 +181,7 @@ fun SettingsGeneralScreen(
         }
         item(key = Keys.showSourcesInShortcuts) {
             SwitchPreferenceRow(
+                modifier = if (highlightedKey == Keys.showSourcesInShortcuts) Modifier.background(highlightedBackground) else Modifier,
                 title = stringResource(R.string.show_recent_sources),
                 checked = showSourcesInShortcuts,
                 onCheckedChange = { showSourcesPref.set(it) },
@@ -150,6 +189,7 @@ fun SettingsGeneralScreen(
         }
         item(key = Keys.openChapterInShortcuts) {
             SwitchPreferenceRow(
+                modifier = if (highlightedKey == Keys.openChapterInShortcuts) Modifier.background(highlightedBackground) else Modifier,
                 title = stringResource(R.string.series_opens_new_chapters),
                 summary = stringResource(R.string.no_new_chapters_open_details),
                 checked = openChapterInShortcuts,
@@ -158,10 +198,14 @@ fun SettingsGeneralScreen(
         }
         if (showAutoUpdate) {
             item(key = "category_auto_updates") {
-                CategoryHeader(title = stringResource(R.string.auto_updates))
+                CategoryHeader(
+                    modifier = if (highlightedKey == "category_auto_updates") Modifier.background(highlightedBackground) else Modifier,
+                    title = stringResource(R.string.auto_updates),
+                )
             }
             item(key = Keys.shouldAutoUpdate) {
                 ListPreferenceRow(
+                    modifier = if (highlightedKey == Keys.shouldAutoUpdate) Modifier.background(highlightedBackground) else Modifier,
                     title = stringResource(R.string.auto_update_app),
                     summary =
                         autoUpdateSelectedIndex
@@ -184,10 +228,14 @@ fun SettingsGeneralScreen(
             }
         }
         item(key = "category_locale") {
-            CategoryHeader(title = stringResource(R.string.locale))
+            CategoryHeader(
+                modifier = if (highlightedKey == "category_locale") Modifier.background(highlightedBackground) else Modifier,
+                title = stringResource(R.string.locale),
+            )
         }
         item(key = Keys.dateFormat) {
             ListPreferenceRow(
+                modifier = if (highlightedKey == Keys.dateFormat) Modifier.background(highlightedBackground) else Modifier,
                 title = stringResource(R.string.date_format),
                 summary = dateFormatEntries.getOrNull(dateFormatSelectedIndex) ?: "",
                 onClick = {
@@ -204,6 +252,7 @@ fun SettingsGeneralScreen(
         }
         item(key = "language") {
             ListPreferenceRow(
+                modifier = if (highlightedKey == "language") Modifier.background(highlightedBackground) else Modifier,
                 title = languageTitle,
                 summary = languageOptions.entries.getOrNull(languageOptions.selectedIndex) ?: "",
                 onClick = {
@@ -221,6 +270,14 @@ fun SettingsGeneralScreen(
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
             item(key = "language_requires_app_restart") {
                 ClickPreferenceRow(
+                    modifier =
+                        if (highlightedKey ==
+                            "language_requires_app_restart"
+                        ) {
+                            Modifier.background(highlightedBackground)
+                        } else {
+                            Modifier
+                        },
                     title = stringResource(R.string.language_requires_app_restart),
                     icon = painterResource(R.drawable.ic_info_outline_24dp),
                     iconTint = MaterialTheme.colorScheme.onSurfaceVariant,

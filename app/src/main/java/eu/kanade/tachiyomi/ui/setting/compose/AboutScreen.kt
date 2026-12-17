@@ -1,6 +1,7 @@
 package eu.kanade.tachiyomi.ui.setting.compose
 
 import androidx.annotation.DrawableRes
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
@@ -9,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -19,6 +21,7 @@ import androidx.compose.material3.TooltipBox
 import androidx.compose.material3.TooltipDefaults
 import androidx.compose.material3.rememberTooltipState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -41,12 +44,34 @@ fun AboutScreen(
     modifier: Modifier = Modifier,
     contentPadding: PaddingValues = PaddingValues(),
 ) {
+    val listState = rememberLazyListState()
+    val keyToIndex =
+        remember(showCheckForUpdates) {
+            buildMap {
+                var index = 0
+                put("pref_whats_new", index++)
+                if (showCheckForUpdates) {
+                    put("pref_check_for_updates", index++)
+                }
+                put("pref_version", index++)
+                put("pref_build_time", index++)
+                put("pref_about_help_translate", index++)
+                put("pref_about_helpful_translation_links", index++)
+                put("pref_oss", index++)
+                put("pref_about_links", index++)
+            }
+        }
+    val highlightedKey = rememberScrollToKeyEffect(listState, keyToIndex)
+    val highlightedBackground = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f)
+
     LazyColumn(
+        state = listState,
         modifier = modifier.fillMaxSize(),
         contentPadding = contentPadding,
     ) {
         item(key = "pref_whats_new") {
             ClickPreferenceRow(
+                modifier = if (highlightedKey == "pref_whats_new") Modifier.background(highlightedBackground) else Modifier,
                 title = stringResource(R.string.whats_new_this_release),
                 onClick = onWhatsNewClick,
             )
@@ -54,6 +79,7 @@ fun AboutScreen(
         if (showCheckForUpdates) {
             item(key = "pref_check_for_updates") {
                 ClickPreferenceRow(
+                    modifier = if (highlightedKey == "pref_check_for_updates") Modifier.background(highlightedBackground) else Modifier,
                     title = stringResource(R.string.check_for_updates),
                     onClick = onCheckForUpdatesClick,
                 )
@@ -61,6 +87,7 @@ fun AboutScreen(
         }
         item(key = "pref_version") {
             TextPreferenceRow(
+                modifier = if (highlightedKey == "pref_version") Modifier.background(highlightedBackground) else Modifier,
                 title = stringResource(R.string.version),
                 value = versionSummary,
                 onClick = onVersionClick,
@@ -68,30 +95,44 @@ fun AboutScreen(
         }
         item(key = "pref_build_time") {
             TextPreferenceRow(
+                modifier = if (highlightedKey == "pref_build_time") Modifier.background(highlightedBackground) else Modifier,
                 title = stringResource(R.string.build_time),
                 value = buildTimeSummary,
             )
         }
         item(key = "pref_about_help_translate") {
             ClickPreferenceRow(
+                modifier = if (highlightedKey == "pref_about_help_translate") Modifier.background(highlightedBackground) else Modifier,
                 title = stringResource(R.string.help_translate),
                 onClick = onHelpTranslateClick,
             )
         }
         item(key = "pref_about_helpful_translation_links") {
             ClickPreferenceRow(
+                modifier =
+                    if (highlightedKey ==
+                        "pref_about_helpful_translation_links"
+                    ) {
+                        Modifier.background(highlightedBackground)
+                    } else {
+                        Modifier
+                    },
                 title = stringResource(R.string.helpful_translation_links),
                 onClick = onHelpfulTranslationLinksClick,
             )
         }
         item(key = "pref_oss") {
             ClickPreferenceRow(
+                modifier = if (highlightedKey == "pref_oss") Modifier.background(highlightedBackground) else Modifier,
                 title = stringResource(R.string.open_source_licenses),
                 onClick = onOssLicensesClick,
             )
         }
         item(key = "pref_about_links") {
-            AboutLinksRow(onLinkClick = onLinkClick)
+            AboutLinksRow(
+                modifier = if (highlightedKey == "pref_about_links") Modifier.background(highlightedBackground) else Modifier,
+                onLinkClick = onLinkClick,
+            )
         }
     }
 }

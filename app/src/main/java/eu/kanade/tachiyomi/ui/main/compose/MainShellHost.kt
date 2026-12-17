@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.windowInsetsPadding
@@ -62,6 +63,11 @@ fun MainShellHost(
             activity.syncShellFromShim()
             delay(250)
         }
+    }
+
+    LaunchedEffect(state.stackSize, state.selectedMainTab) {
+        state.appBarScrollProgress = 0f
+        state.bottomBarHiddenProgress = 0f
     }
 
     val effectiveMode =
@@ -191,7 +197,7 @@ fun MainShellHost(
                         onSearchLongPress = { activity.onShellSearchLongPress() },
                         onNavigationClick = navClick,
                         navigationIcon = navIcon,
-                        scrollProgress = 0f,
+                        scrollProgress = state.appBarScrollProgress,
                         useLargeToolbar = state.useLargeToolbar,
                         incognitoVisible = state.incognitoVisible,
                         searchHint = state.searchHint.ifEmpty { state.searchTitleText.orEmpty() },
@@ -256,7 +262,10 @@ fun MainShellHost(
                 onLongPress = { activity.onMainTabLongPress(it) },
                 visible = state.bottomNavVisible,
                 blurState = blurState,
-                modifier = Modifier.align(Alignment.BottomCenter),
+                modifier =
+                    Modifier
+                        .align(Alignment.BottomCenter)
+                        .offset(y = (state.bottomBarHiddenProgress * 80f).dp),
             )
         }
 

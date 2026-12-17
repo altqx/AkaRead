@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -38,7 +39,9 @@ import eu.kanade.tachiyomi.ui.setting.compose.CategoryHeader
 import eu.kanade.tachiyomi.ui.setting.compose.ClickPreferenceRow
 import eu.kanade.tachiyomi.ui.setting.compose.SwitchPreferenceRow
 import eu.kanade.tachiyomi.ui.setting.compose.collectAsState
+import eu.kanade.tachiyomi.ui.setting.compose.rememberScrollToKeyEffect
 import com.fredporciuncula.flow.preferences.Preference as FlowPreference
+import eu.kanade.tachiyomi.data.preference.PreferenceKeys as Keys
 
 @Composable
 fun TrackingScreen(
@@ -58,33 +61,67 @@ fun TrackingScreen(
     val trackMarkedAsReadChecked by trackMarkedAsRead.collectAsState()
     val twowaySyncTrackingChecked by twowaySyncTracking.collectAsState()
 
+    val listState = rememberLazyListState()
+    val keyToIndex =
+        remember(services, enhancedServices, aniList) {
+            buildMap {
+                var index = 0
+                put(Keys.autoUpdateTrack, index++)
+                put(Keys.trackMarkedAsRead, index++)
+                put(Keys.twowaySyncTracking, index++)
+                put("tracking_services_header", index++)
+                services.forEach { service ->
+                    val serviceIndex = index++
+                    put(TrackPreferences.trackUsername(service.id), serviceIndex)
+                    if (service === aniList) {
+                        put("update_anilist_scoring", serviceIndex)
+                    }
+                }
+                put("tracking_info", index++)
+                put("tracking_enhanced_header", index++)
+                enhancedServices.forEach { service ->
+                    put(TrackPreferences.trackUsername(service.id), index++)
+                }
+                put("tracking_enhanced_info", index++)
+            }
+        }
+    val highlightedKey = rememberScrollToKeyEffect(listState, keyToIndex)
+    val highlightedBackground = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f)
+
     LazyColumn(
+        state = listState,
         modifier = modifier.fillMaxSize(),
         contentPadding = contentPadding,
     ) {
-        item(key = "tracking_auto_update") {
+        item(key = Keys.autoUpdateTrack) {
             SwitchPreferenceRow(
+                modifier = if (highlightedKey == Keys.autoUpdateTrack) Modifier.background(highlightedBackground) else Modifier,
                 title = stringResource(R.string.update_tracking_after_reading),
                 checked = autoUpdateTrackChecked,
                 onCheckedChange = { autoUpdateTrack.set(it) },
             )
         }
-        item(key = "tracking_marked_as_read") {
+        item(key = Keys.trackMarkedAsRead) {
             SwitchPreferenceRow(
+                modifier = if (highlightedKey == Keys.trackMarkedAsRead) Modifier.background(highlightedBackground) else Modifier,
                 title = stringResource(R.string.update_tracking_marked_read),
                 checked = trackMarkedAsReadChecked,
                 onCheckedChange = { trackMarkedAsRead.set(it) },
             )
         }
-        item(key = "tracking_twoway_sync") {
+        item(key = Keys.twowaySyncTracking) {
             SwitchPreferenceRow(
+                modifier = if (highlightedKey == Keys.twowaySyncTracking) Modifier.background(highlightedBackground) else Modifier,
                 title = stringResource(R.string.two_way_sync_tracking),
                 checked = twowaySyncTrackingChecked,
                 onCheckedChange = { twowaySyncTracking.set(it) },
             )
         }
         item(key = "tracking_services_header") {
-            CategoryHeader(title = stringResource(R.string.services))
+            CategoryHeader(
+                modifier = if (highlightedKey == "tracking_services_header") Modifier.background(highlightedBackground) else Modifier,
+                title = stringResource(R.string.services),
+            )
         }
         items(services, key = { "tracking_service_${it.id}" }) { service ->
             Column {
@@ -106,7 +143,10 @@ fun TrackingScreen(
             TrackingInfoRow(infoRes = R.string.tracking_info)
         }
         item(key = "tracking_enhanced_header") {
-            CategoryHeader(title = stringResource(R.string.enhanced_services))
+            CategoryHeader(
+                modifier = if (highlightedKey == "tracking_enhanced_header") Modifier.background(highlightedBackground) else Modifier,
+                title = stringResource(R.string.enhanced_services),
+            )
         }
         items(enhancedServices, key = { "tracking_enhanced_${it.id}" }) { service ->
             TrackerServiceRow(

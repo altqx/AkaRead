@@ -25,7 +25,7 @@ import eu.kanade.tachiyomi.util.compose.AppComposeTheme
  * [androidx.savedstate.SavedStateRegistryOwner] on its own the way it would inside the activity's
  * own content view - those are propagated from [activity] explicitly below.
  */
-class ComposeBottomSheetDialog(
+open class ComposeBottomSheetDialog(
     private val activity: ComponentActivity,
 ) : BottomSheetDialog(activity) {
     private val composeView = ComposeView(activity)

@@ -1,5 +1,6 @@
 package eu.kanade.tachiyomi.ui.setting.compose.securitysettings
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -11,6 +12,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -33,6 +35,7 @@ import eu.kanade.tachiyomi.data.preference.PreferenceValues
 import eu.kanade.tachiyomi.ui.setting.compose.CategoryHeader
 import eu.kanade.tachiyomi.ui.setting.compose.ListPreferenceRow
 import eu.kanade.tachiyomi.ui.setting.compose.SwitchPreferenceRow
+import eu.kanade.tachiyomi.ui.setting.compose.rememberScrollToKeyEffect
 
 @Composable
 fun SecuritySettingsScreen(
@@ -73,13 +76,38 @@ fun SecuritySettingsScreen(
         secureScreenOptions.add(mode to stringResource(mode.titleResId))
     }
 
+    val listState = rememberLazyListState()
+    val keyToIndex =
+        remember(isAuthenticationSupported, useBiometrics) {
+            buildMap {
+                var index = 0
+                if (isAuthenticationSupported) {
+                    put("use_biometrics", index++)
+                    if (useBiometrics) {
+                        put("lock_after", index++)
+                    }
+                }
+                put("hide_notification_content", index++)
+                put("secure_screen_v2", index++)
+                put("secure_screen_summary", index++)
+                put("pref_firebase", index++)
+                put("acra.enable", index++)
+                put("enable_analytics", index++)
+                put("firebase_summary", index++)
+            }
+        }
+    val highlightedKey = rememberScrollToKeyEffect(listState, keyToIndex)
+    val highlightedBackground = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f)
+
     LazyColumn(
+        state = listState,
         modifier = modifier.fillMaxSize(),
         contentPadding = contentPadding,
     ) {
         if (isAuthenticationSupported) {
             item(key = "use_biometrics") {
                 SwitchPreferenceRow(
+                    modifier = if (highlightedKey == "use_biometrics") Modifier.background(highlightedBackground) else Modifier,
                     title = stringResource(R.string.lock_with_biometrics),
                     checked = useBiometrics,
                     onCheckedChange = onUseBiometricsChange,
@@ -88,6 +116,7 @@ fun SecuritySettingsScreen(
             if (useBiometrics) {
                 item(key = "lock_after") {
                     ListPreferenceRow(
+                        modifier = if (highlightedKey == "lock_after") Modifier.background(highlightedBackground) else Modifier,
                         title = stringResource(R.string.lock_when_idle),
                         summary = lockAfterOptions.firstOrNull { it.first == lockAfter }?.second,
                         onClick = { showLockAfterDialog = true },
@@ -97,6 +126,7 @@ fun SecuritySettingsScreen(
         }
         item(key = "hide_notification_content") {
             SwitchPreferenceRow(
+                modifier = if (highlightedKey == "hide_notification_content") Modifier.background(highlightedBackground) else Modifier,
                 title = stringResource(R.string.hide_notification_content),
                 checked = hideNotificationContent,
                 onCheckedChange = onHideNotificationContentChange,
@@ -104,6 +134,7 @@ fun SecuritySettingsScreen(
         }
         item(key = "secure_screen_v2") {
             ListPreferenceRow(
+                modifier = if (highlightedKey == "secure_screen_v2") Modifier.background(highlightedBackground) else Modifier,
                 title = stringResource(R.string.secure_screen),
                 summary = secureScreenOptions.firstOrNull { it.first == secureScreenMode }?.second,
                 onClick = { showSecureScreenDialog = true },
@@ -113,10 +144,14 @@ fun SecuritySettingsScreen(
             SecurityInfoRow(summary = stringResource(R.string.secure_screen_summary))
         }
         item(key = "pref_firebase") {
-            CategoryHeader(title = stringResource(R.string.pref_firebase))
+            CategoryHeader(
+                modifier = if (highlightedKey == "pref_firebase") Modifier.background(highlightedBackground) else Modifier,
+                title = stringResource(R.string.pref_firebase),
+            )
         }
         item(key = "acra.enable") {
             SwitchPreferenceRow(
+                modifier = if (highlightedKey == "acra.enable") Modifier.background(highlightedBackground) else Modifier,
                 title = stringResource(R.string.send_crash_report),
                 summary = stringResource(R.string.helps_fix_bugs),
                 checked = crashReportEnabled,
@@ -125,6 +160,7 @@ fun SecuritySettingsScreen(
         }
         item(key = "enable_analytics") {
             SwitchPreferenceRow(
+                modifier = if (highlightedKey == "enable_analytics") Modifier.background(highlightedBackground) else Modifier,
                 title = stringResource(R.string.enable_analytics),
                 summary = stringResource(R.string.enable_analytics_summary),
                 checked = analyticsEnabled,

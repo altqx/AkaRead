@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.setValue
@@ -46,6 +47,13 @@ abstract class ComposeSettingsController : SettingsController() {
 
     private var topPaddingPx by mutableIntStateOf(0)
     private var bottomPaddingPx by mutableIntStateOf(0)
+
+    private val scrollToKeyState = ScrollToKeyState()
+
+    protected val scrollToKey: String?
+        get() = scrollToKeyState.key
+
+    protected fun consumeScrollToKey(key: String?) = scrollToKeyState.consume(key)
 
     @Composable
     abstract fun ComposeContent()
@@ -98,7 +106,9 @@ abstract class ComposeSettingsController : SettingsController() {
                     modifier = Modifier.fillMaxSize(),
                     color = MaterialTheme.colorScheme.background,
                 ) {
-                    ComposeContent()
+                    CompositionLocalProvider(LocalScrollToKeyState provides scrollToKeyState) {
+                        ComposeContent()
+                    }
                 }
             }
         }
@@ -111,7 +121,13 @@ abstract class ComposeSettingsController : SettingsController() {
         savedInstanceState: Bundle?,
     ) = Unit
 
-    override fun onAttach(view: View) = Unit
+    // Super would scroll the PreferenceManager RecyclerView this controller never creates.
+    override fun onAttach(view: View) {
+        preferenceKey?.let { key ->
+            scrollToKeyState.request(key)
+            preferenceKey = null
+        }
+    }
 
     override fun onDetach(view: View) = Unit
 
