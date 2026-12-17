@@ -65,6 +65,8 @@ fun MangaDetailsScreen(
     onTagClick: ((String) -> Unit)? = null,
     onRefresh: (() -> Unit)? = null,
     listState: LazyListState = rememberLazyListState(),
+    onChapterSwipeMarkRead: ((ChapterUiState) -> Unit)? = null,
+    onChapterSwipeBookmark: ((ChapterUiState) -> Unit)? = null,
 ) {
     if (state.isLoading && state.chapters.isEmpty() && state.errorMessage == null && state.header.title.isBlank()) {
         LoadingScreen(modifier = modifier)
@@ -103,6 +105,8 @@ fun MangaDetailsScreen(
                     onChapterFilterClick = onChapterFilterClick,
                     onToggleDescription = onToggleDescription,
                     onTagClick = onTagClick,
+                    onChapterSwipeMarkRead = onChapterSwipeMarkRead,
+                    onChapterSwipeBookmark = onChapterSwipeBookmark,
                 )
             }
         } else {
@@ -123,6 +127,8 @@ fun MangaDetailsScreen(
                 onChapterFilterClick = onChapterFilterClick,
                 onToggleDescription = onToggleDescription,
                 onTagClick = onTagClick,
+                onChapterSwipeMarkRead = onChapterSwipeMarkRead,
+                onChapterSwipeBookmark = onChapterSwipeBookmark,
             )
         }
     }
@@ -147,6 +153,8 @@ private fun MangaDetailsList(
     onChapterFilterClick: () -> Unit,
     onToggleDescription: (() -> Unit)?,
     onTagClick: ((String) -> Unit)?,
+    onChapterSwipeMarkRead: ((ChapterUiState) -> Unit)?,
+    onChapterSwipeBookmark: ((ChapterUiState) -> Unit)?,
 ) {
     LazyColumn(
         state = listState,
@@ -253,6 +261,8 @@ private fun MangaDetailsList(
                 onDownloadClick = { onChapterDownloadClick(chapter) },
                 onLongClick = { onChapterLongClick(chapter) },
                 accentColor = state.header.accentColor,
+                onSwipeMarkRead = onChapterSwipeMarkRead?.let { handler -> { handler(chapter) } },
+                onSwipeBookmark = onChapterSwipeBookmark?.let { handler -> { handler(chapter) } },
             )
         }
         if (state.isLoading) {

@@ -29,11 +29,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringArrayResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.ui.reader.settings.FlashColor
+import eu.kanade.tachiyomi.ui.reader.settings.OrientationType
+import eu.kanade.tachiyomi.ui.reader.settings.PageLayout
+import eu.kanade.tachiyomi.ui.reader.settings.ReaderBackgroundColor
+import eu.kanade.tachiyomi.ui.reader.settings.ReadingModeType
 import eu.kanade.tachiyomi.ui.reader.viewer.ViewerNavigation
 import eu.kanade.tachiyomi.util.compose.AppComposeTheme
 import kotlin.math.roundToInt
@@ -89,6 +94,19 @@ data class ReaderSettingsState(
     val pagerNavInverted: ViewerNavigation.TappingInvertMode = ViewerNavigation.TappingInvertMode.NONE,
     val webtoonNavInverted: ViewerNavigation.TappingInvertMode = ViewerNavigation.TappingInvertMode.NONE,
     val isWebtoon: Boolean = false,
+    val readingMode: Int = 0,
+    val orientation: Int = 0,
+    val backgroundColor: Int = 2,
+    val imageScaleType: Int = 1,
+    val zoomStart: Int = 1,
+    val landscapeZoom: Boolean = false,
+    val navigateToPan: Boolean = true,
+    val pageLayout: Int = PageLayout.AUTOMATIC.value,
+    val pagerCutoutBehavior: Int = 0,
+    val landscapeCutoutBehavior: Int = 0,
+    val webtoonSidePadding: Int = 0,
+    val webtoonEnableZoomOut: Boolean = false,
+    val webtoonPageLayout: Int = 0,
 ) {
     companion object {
         const val BRIGHTNESS_MIN: Float = -75f
@@ -132,6 +150,19 @@ fun ReaderSettingsSheetContent(
     onNavigationModeWebtoonChange: (Int) -> Unit = {},
     onPagerNavInvertedChange: (ViewerNavigation.TappingInvertMode) -> Unit = {},
     onWebtoonNavInvertedChange: (ViewerNavigation.TappingInvertMode) -> Unit = {},
+    onReadingModeChange: (Int) -> Unit = {},
+    onOrientationChange: (Int) -> Unit = {},
+    onBackgroundColorChange: (Int) -> Unit = {},
+    onImageScaleTypeChange: (Int) -> Unit = {},
+    onZoomStartChange: (Int) -> Unit = {},
+    onLandscapeZoomChange: (Boolean) -> Unit = {},
+    onNavigateToPanChange: (Boolean) -> Unit = {},
+    onPageLayoutChange: (Int) -> Unit = {},
+    onPagerCutoutChange: (Int) -> Unit = {},
+    onLandscapeCutoutChange: (Int) -> Unit = {},
+    onWebtoonSidePaddingChange: (Int) -> Unit = {},
+    onWebtoonEnableZoomOutChange: (Boolean) -> Unit = {},
+    onWebtoonPageLayoutChange: (Int) -> Unit = {},
 ) {
     Column(modifier = modifier.fillMaxWidth()) {
         val tabs = ReaderSettingsTab.entries
@@ -170,6 +201,9 @@ fun ReaderSettingsSheetContent(
                             onFlashDurationChange = onFlashDurationChange,
                             onFlashIntervalChange = onFlashIntervalChange,
                             onFlashColorChange = onFlashColorChange,
+                            onReadingModeChange = onReadingModeChange,
+                            onOrientationChange = onOrientationChange,
+                            onBackgroundColorChange = onBackgroundColorChange,
                         )
                     ReaderSettingsTab.Paged ->
                         ViewerTab(
@@ -182,6 +216,16 @@ fun ReaderSettingsSheetContent(
                             onNavigationModeWebtoonChange = onNavigationModeWebtoonChange,
                             onPagerNavInvertedChange = onPagerNavInvertedChange,
                             onWebtoonNavInvertedChange = onWebtoonNavInvertedChange,
+                            onImageScaleTypeChange = onImageScaleTypeChange,
+                            onZoomStartChange = onZoomStartChange,
+                            onLandscapeZoomChange = onLandscapeZoomChange,
+                            onNavigateToPanChange = onNavigateToPanChange,
+                            onPageLayoutChange = onPageLayoutChange,
+                            onPagerCutoutChange = onPagerCutoutChange,
+                            onLandscapeCutoutChange = onLandscapeCutoutChange,
+                            onWebtoonSidePaddingChange = onWebtoonSidePaddingChange,
+                            onWebtoonEnableZoomOutChange = onWebtoonEnableZoomOutChange,
+                            onWebtoonPageLayoutChange = onWebtoonPageLayoutChange,
                         )
                     ReaderSettingsTab.Filter ->
                         FilterTab(
@@ -216,8 +260,29 @@ private fun GeneralTab(
     onFlashDurationChange: (Int) -> Unit,
     onFlashIntervalChange: (Int) -> Unit,
     onFlashColorChange: (FlashColor) -> Unit,
+    onReadingModeChange: (Int) -> Unit,
+    onOrientationChange: (Int) -> Unit,
+    onBackgroundColorChange: (Int) -> Unit,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        ChipGroupRow(
+            label = stringResource(R.string.reading_mode),
+            options = ReadingModeType.entries.map { ChipOption(it.prefValue, stringResource(it.stringRes)) },
+            selectedValue = state.readingMode,
+            onSelect = onReadingModeChange,
+        )
+        ChipGroupRow(
+            label = stringResource(R.string.orientation),
+            options = OrientationType.entries.map { ChipOption(it.prefValue, stringResource(it.stringRes)) },
+            selectedValue = state.orientation,
+            onSelect = onOrientationChange,
+        )
+        ChipGroupRow(
+            label = stringResource(R.string.background_color),
+            options = ReaderBackgroundColor.entries.map { ChipOption(it.prefValue, stringResource(it.stringRes)) },
+            selectedValue = state.backgroundColor,
+            onSelect = onBackgroundColorChange,
+        )
         SwitchRow(stringResource(R.string.show_page_number), state.showPageNumber, onShowPageNumberChange)
         SwitchRow(stringResource(R.string.fullscreen), state.fullscreen, onFullscreenChange)
         SwitchRow(stringResource(R.string.keep_screen_on), state.keepScreenOn, onKeepScreenOnChange)
@@ -276,6 +341,16 @@ private fun ViewerTab(
     onNavigationModeWebtoonChange: (Int) -> Unit,
     onPagerNavInvertedChange: (ViewerNavigation.TappingInvertMode) -> Unit,
     onWebtoonNavInvertedChange: (ViewerNavigation.TappingInvertMode) -> Unit,
+    onImageScaleTypeChange: (Int) -> Unit,
+    onZoomStartChange: (Int) -> Unit,
+    onLandscapeZoomChange: (Boolean) -> Unit,
+    onNavigateToPanChange: (Boolean) -> Unit,
+    onPageLayoutChange: (Int) -> Unit,
+    onPagerCutoutChange: (Int) -> Unit,
+    onLandscapeCutoutChange: (Int) -> Unit,
+    onWebtoonSidePaddingChange: (Int) -> Unit,
+    onWebtoonEnableZoomOutChange: (Boolean) -> Unit,
+    onWebtoonPageLayoutChange: (Int) -> Unit,
 ) {
     val navOptions =
         listOf(
@@ -308,6 +383,29 @@ private fun ViewerTab(
                 onSelect = { onWebtoonNavInvertedChange(ViewerNavigation.TappingInvertMode.entries[it]) },
             )
             SwitchRow(stringResource(R.string.crop_borders), state.cropBordersWebtoon, onCropBordersWebtoonChange)
+            SliderRow(
+                label = stringResource(R.string.pref_webtoon_side_padding),
+                valueText =
+                    if (state.webtoonSidePadding == 0) {
+                        stringResource(R.string.none)
+                    } else {
+                        "${state.webtoonSidePadding}%"
+                    },
+                value = state.webtoonSidePadding.toFloat(),
+                valueRange = 0f..30f,
+                steps = 5,
+                onValueChange = { onWebtoonSidePaddingChange(it.roundToInt()) },
+            )
+            SwitchRow(stringResource(R.string.enable_zoom_out), state.webtoonEnableZoomOut, onWebtoonEnableZoomOutChange)
+            ChipGroupRow(
+                label = stringResource(R.string.page_layout),
+                options =
+                    stringArrayResource(R.array.webtoon_page_layouts).mapIndexed { index, label ->
+                        ChipOption(index, label)
+                    },
+                selectedValue = state.webtoonPageLayout,
+                onSelect = onWebtoonPageLayoutChange,
+            )
             SwitchRow(stringResource(R.string.animate_page_transitions), state.pageTransitions, onPageTransitionsChange)
             SwitchRow(stringResource(R.string.invert_double_pages), state.invertDoublePages, onInvertDoublePagesChange)
         } else {
@@ -322,6 +420,52 @@ private fun ViewerTab(
                 options = invertOptions,
                 selectedValue = state.pagerNavInverted.ordinal,
                 onSelect = { onPagerNavInvertedChange(ViewerNavigation.TappingInvertMode.entries[it]) },
+            )
+            ChipGroupRow(
+                label = stringResource(R.string.scale_type),
+                options =
+                    stringArrayResource(R.array.image_scale_type).mapIndexed { index, label ->
+                        ChipOption(index + 1, label)
+                    },
+                selectedValue = state.imageScaleType,
+                onSelect = onImageScaleTypeChange,
+            )
+            if (state.imageScaleType == 1) {
+                SwitchRow(stringResource(R.string.zoom_double_page_spreads), state.landscapeZoom, onLandscapeZoomChange)
+            }
+            SwitchRow(stringResource(R.string.navigate_pan), state.navigateToPan, onNavigateToPanChange)
+            ChipGroupRow(
+                label = stringResource(R.string.page_layout),
+                options = PageLayout.entries.map { ChipOption(it.value, stringResource(it.stringRes)) },
+                selectedValue = state.pageLayout,
+                onSelect = onPageLayoutChange,
+            )
+            ChipGroupRow(
+                label = stringResource(R.string.cutout_area_behavior),
+                options =
+                    stringArrayResource(R.array.cutout_behavior).mapIndexed { index, label ->
+                        ChipOption(index, label)
+                    },
+                selectedValue = state.pagerCutoutBehavior,
+                onSelect = onPagerCutoutChange,
+            )
+            ChipGroupRow(
+                label = stringResource(R.string.cutout_area_behavior),
+                options =
+                    stringArrayResource(R.array.cutout_behavior_landscape).mapIndexed { index, label ->
+                        ChipOption(index, label)
+                    },
+                selectedValue = state.landscapeCutoutBehavior,
+                onSelect = onLandscapeCutoutChange,
+            )
+            ChipGroupRow(
+                label = stringResource(R.string.zoom_start_position),
+                options =
+                    stringArrayResource(R.array.zoom_start).mapIndexed { index, label ->
+                        ChipOption(index + 1, label)
+                    },
+                selectedValue = state.zoomStart,
+                onSelect = onZoomStartChange,
             )
             SwitchRow(stringResource(R.string.crop_borders), state.cropBorders, onCropBordersChange)
             SwitchRow(stringResource(R.string.animate_page_transitions), state.pageTransitions, onPageTransitionsChange)

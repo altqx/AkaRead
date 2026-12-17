@@ -23,6 +23,8 @@ fun BrowseComposeHost(
     onPinClick: (BrowseSourceUi) -> Unit,
     onLatestClick: (BrowseSourceUi) -> Unit,
     onLanguageClick: (SourceLanguageSectionUi) -> Unit,
+    onLongPress: (BrowseSourceUi) -> Unit = {},
+    onSwipeHide: ((BrowseSourceUi) -> Unit)? = null,
 ) {
     Box(modifier = Modifier.fillMaxSize()) {
         SourceListScreen(
@@ -32,6 +34,8 @@ fun BrowseComposeHost(
             onPinClick = onPinClick,
             onLatestClick = onLatestClick,
             onLanguageClick = onLanguageClick,
+            onLongPress = onLongPress,
+            onSwipeHide = onSwipeHide,
         )
         AndroidView(
             factory = { sheetCoordinator },

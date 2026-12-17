@@ -606,6 +606,12 @@ class ExtensionBottomSheet
                             },
                             onUpdateAllClick = { updateAllWithPrompt() },
                             onQueryChange = null,
+                            onLongPress = { ui ->
+                                val extension = extensionItemFor(ui.pkgName)?.extension
+                                if (extension is Extension.Installed || extension is Extension.Untrusted) {
+                                    uninstallExtension(extension.name, extension.pkgName)
+                                }
+                            },
                         )
                     }
                 }

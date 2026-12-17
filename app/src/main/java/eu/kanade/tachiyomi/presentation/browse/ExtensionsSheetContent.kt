@@ -1,7 +1,8 @@
 package eu.kanade.tachiyomi.presentation.browse
 
 import android.content.res.Configuration
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -40,7 +41,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
@@ -117,6 +117,7 @@ fun ExtensionsSheetContent(
     onWebViewClick: (ExtensionItemUi) -> Unit = {},
     onUpdateAllClick: () -> Unit = {},
     onQueryChange: ((String) -> Unit)? = null,
+    onLongPress: (ExtensionItemUi) -> Unit = {},
 ) {
     Column(modifier = modifier.fillMaxWidth()) {
         PrimaryTabRow(selectedTabIndex = state.selectedTab.ordinal) {
@@ -178,6 +179,7 @@ fun ExtensionsSheetContent(
                     onCancelClick = onCancelClick,
                     onWebViewClick = onWebViewClick,
                     onUpdateAllClick = onUpdateAllClick,
+                    onLongPress = onLongPress,
                 )
             ExtensionsSheetTab.AVAILABLE ->
                 AvailableExtensionsList(
@@ -188,6 +190,7 @@ fun ExtensionsSheetContent(
                     onUntrustedClick = onUntrustedClick,
                     onCancelClick = onCancelClick,
                     onWebViewClick = onWebViewClick,
+                    onLongPress = onLongPress,
                 )
         }
     }
@@ -203,6 +206,7 @@ private fun InstalledExtensionsList(
     onCancelClick: (ExtensionItemUi) -> Unit,
     onWebViewClick: (ExtensionItemUi) -> Unit,
     onUpdateAllClick: () -> Unit,
+    onLongPress: (ExtensionItemUi) -> Unit,
 ) {
     val updates = state.installed.filter { it.kind == ExtensionKindUi.INSTALLED && it.hasUpdate }
     val installed = state.installed.filter { it.kind == ExtensionKindUi.INSTALLED && !it.hasUpdate }
@@ -229,6 +233,7 @@ private fun InstalledExtensionsList(
                     onUntrustedClick = onUntrustedClick,
                     onCancelClick = onCancelClick,
                     onWebViewClick = onWebViewClick,
+                    onLongPress = onLongPress,
                 )
             }
         }
@@ -247,6 +252,7 @@ private fun InstalledExtensionsList(
                     onUntrustedClick = onUntrustedClick,
                     onCancelClick = onCancelClick,
                     onWebViewClick = onWebViewClick,
+                    onLongPress = onLongPress,
                 )
             }
             items(untrusted, key = { it.pkgName }, contentType = { "extension" }) { item ->
@@ -259,6 +265,7 @@ private fun InstalledExtensionsList(
                     onUntrustedClick = onUntrustedClick,
                     onCancelClick = onCancelClick,
                     onWebViewClick = onWebViewClick,
+                    onLongPress = onLongPress,
                 )
             }
         }
@@ -280,6 +287,7 @@ private fun AvailableExtensionsList(
     onUntrustedClick: (ExtensionItemUi) -> Unit,
     onCancelClick: (ExtensionItemUi) -> Unit,
     onWebViewClick: (ExtensionItemUi) -> Unit,
+    onLongPress: (ExtensionItemUi) -> Unit,
 ) {
     LazyColumn(modifier = Modifier.fillMaxSize()) {
         state.availableSections.filter { it.items.isNotEmpty() }.forEach { section ->
@@ -296,6 +304,7 @@ private fun AvailableExtensionsList(
                     onUntrustedClick = onUntrustedClick,
                     onCancelClick = onCancelClick,
                     onWebViewClick = onWebViewClick,
+                    onLongPress = onLongPress,
                 )
             }
         }
@@ -355,6 +364,7 @@ private fun ExtensionSectionHeader(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun ExtensionRow(
     item: ExtensionItemUi,
@@ -366,6 +376,7 @@ fun ExtensionRow(
     onCancelClick: (ExtensionItemUi) -> Unit,
     onWebViewClick: (ExtensionItemUi) -> Unit,
     modifier: Modifier = Modifier,
+    onLongPress: (ExtensionItemUi) -> Unit = {},
 ) {
     val warningText =
         when {
@@ -387,9 +398,10 @@ fun ExtensionRow(
             modifier =
                 Modifier
                     .fillMaxWidth()
-                    .clickable(role = Role.Button) {
-                        if (item.kind == ExtensionKindUi.UNTRUSTED) onUntrustedClick(item) else onExtensionClick(item)
-                    }.padding(horizontal = 12.dp, vertical = 8.dp),
+                    .combinedClickable(
+                        onClick = { if (item.kind == ExtensionKindUi.UNTRUSTED) onUntrustedClick(item) else onExtensionClick(item) },
+                        onLongClick = { onLongPress(item) },
+                    ).padding(horizontal = 12.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (item.kind == ExtensionKindUi.UNTRUSTED) {

@@ -266,6 +266,7 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
 
     private val composeChromeState = ReaderComposeChromeState()
     private var composeChromeView: ComposeView? = null
+    private var needsReaderRecreateOnSettingsDismiss = false
 
     companion object {
         const val SHIFT_DOUBLE_PAGES = "shiftingDoublePages"
@@ -1535,6 +1536,17 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
             preferences.navigationModeWebtoon().asFlow(),
             preferences.pagerNavInverted().asFlow(),
             preferences.webtoonNavInverted().asFlow(),
+            preferences.readerTheme().asFlow(),
+            preferences.imageScaleType().asFlow(),
+            preferences.zoomStart().asFlow(),
+            preferences.landscapeZoom().asFlow(),
+            preferences.navigateToPan().asFlow(),
+            preferences.pageLayout().asFlow(),
+            preferences.pagerCutoutBehavior().asFlow(),
+            preferences.landscapeCutoutBehavior().asFlow(),
+            preferences.webtoonSidePadding().asFlow(),
+            preferences.webtoonEnableZoomOut().asFlow(),
+            preferences.webtoonPageLayout().asFlow(),
         ).forEach { flow ->
             flow.onEach { syncComposeSettingsState() }.launchIn(scope)
         }
@@ -1564,6 +1576,10 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
                 composeChromeState.settingsVisible = false
                 composeChromeState.filterPreviewOn = false
                 applyCustomBrightnessFromPrefs()
+                if (needsReaderRecreateOnSettingsDismiss) {
+                    needsReaderRecreateOnSettingsDismiss = false
+                    recreate()
+                }
             },
             onSettingsTabSelected = { tab ->
                 composeChromeState.selectedSettingsTab = tab
@@ -1692,6 +1708,64 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
                 preferences.webtoonNavInverted().set(it)
                 syncComposeSettingsState()
             },
+            onReadingModeChange = {
+                viewModel.setMangaReadingMode(ReadingModeType.fromSpinner(it).flagValue)
+                syncComposeSettingsState()
+            },
+            onOrientationChange = {
+                val newOrientation = OrientationType.fromSpinner(it)
+                viewModel.setMangaOrientationType(newOrientation.flagValue)
+                updateOrientationShortcut(newOrientation.flagValue)
+                syncComposeBottomButtons()
+                syncComposeSettingsState()
+            },
+            onBackgroundColorChange = {
+                preferences.readerTheme().set(it)
+                syncComposeSettingsState()
+            },
+            onImageScaleTypeChange = {
+                preferences.imageScaleType().set(it)
+                syncComposeSettingsState()
+            },
+            onZoomStartChange = {
+                preferences.zoomStart().set(it)
+                syncComposeSettingsState()
+            },
+            onLandscapeZoomChange = {
+                preferences.landscapeZoom().set(it)
+                syncComposeSettingsState()
+            },
+            onNavigateToPanChange = {
+                preferences.navigateToPan().set(it)
+                syncComposeSettingsState()
+            },
+            onPageLayoutChange = {
+                preferences.pageLayout().set(it)
+                setBottomNavButtons(it)
+                syncComposeBottomButtons()
+                syncComposeSettingsState()
+            },
+            onPagerCutoutChange = {
+                preferences.pagerCutoutBehavior().set(it)
+                syncComposeSettingsState()
+            },
+            onLandscapeCutoutChange = {
+                preferences.landscapeCutoutBehavior().set(it)
+                needsReaderRecreateOnSettingsDismiss = true
+                syncComposeSettingsState()
+            },
+            onWebtoonSidePaddingChange = {
+                preferences.webtoonSidePadding().set(it)
+                syncComposeSettingsState()
+            },
+            onWebtoonEnableZoomOutChange = {
+                preferences.webtoonEnableZoomOut().set(it)
+                syncComposeSettingsState()
+            },
+            onWebtoonPageLayoutChange = {
+                preferences.webtoonPageLayout().set(it)
+                syncComposeSettingsState()
+            },
         )
 
     private fun openComposeSettings(tab: ReaderSettingsTab) {
@@ -1778,6 +1852,19 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
                 pagerNavInverted = preferences.pagerNavInverted().get(),
                 webtoonNavInverted = preferences.webtoonNavInverted().get(),
                 isWebtoon = isWebtoon,
+                readingMode = ReadingModeType.fromPreference(mangaViewer).prefValue,
+                orientation = OrientationType.fromPreference(viewModel.getMangaOrientationType()).prefValue,
+                backgroundColor = preferences.readerTheme().get(),
+                imageScaleType = preferences.imageScaleType().get(),
+                zoomStart = preferences.zoomStart().get(),
+                landscapeZoom = preferences.landscapeZoom().get(),
+                navigateToPan = preferences.navigateToPan().get(),
+                pageLayout = preferences.pageLayout().get(),
+                pagerCutoutBehavior = preferences.pagerCutoutBehavior().get(),
+                landscapeCutoutBehavior = preferences.landscapeCutoutBehavior().get(),
+                webtoonSidePadding = preferences.webtoonSidePadding().get(),
+                webtoonEnableZoomOut = preferences.webtoonEnableZoomOut().get(),
+                webtoonPageLayout = preferences.webtoonPageLayout().get(),
             )
     }
 

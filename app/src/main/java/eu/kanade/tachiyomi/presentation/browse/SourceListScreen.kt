@@ -1,7 +1,10 @@
 package eu.kanade.tachiyomi.presentation.browse
 
 import android.content.res.Configuration
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -15,6 +18,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -22,8 +26,11 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
+import androidx.compose.material3.SwipeToDismissBox
+import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -72,6 +79,8 @@ fun SourceListScreen(
     onLatestClick: (BrowseSourceUi) -> Unit = {},
     onLanguageClick: (SourceLanguageSectionUi) -> Unit = {},
     onQueryChange: ((String) -> Unit)? = null,
+    onLongPress: (BrowseSourceUi) -> Unit = {},
+    onSwipeHide: ((BrowseSourceUi) -> Unit)? = null,
 ) {
     val isEmpty = state.lastUsed == null && state.pinned.isEmpty() && state.sections.all { it.sources.isEmpty() }
 
@@ -118,6 +127,8 @@ fun SourceListScreen(
                         onClick = { onSourceClick(lastUsed) },
                         onPinClick = { onPinClick(lastUsed) },
                         onLatestClick = { onLatestClick(lastUsed) },
+                        onLongPress = { onLongPress(lastUsed) },
+                        onSwipeHide = onSwipeHide?.let { handler -> { handler(lastUsed) } },
                     )
                 }
             }
@@ -132,6 +143,8 @@ fun SourceListScreen(
                         onClick = { onSourceClick(source) },
                         onPinClick = { onPinClick(source) },
                         onLatestClick = { onLatestClick(source) },
+                        onLongPress = { onLongPress(source) },
+                        onSwipeHide = onSwipeHide?.let { handler -> { handler(source) } },
                     )
                 }
             }
@@ -149,6 +162,8 @@ fun SourceListScreen(
                         onClick = { onSourceClick(source) },
                         onPinClick = { onPinClick(source) },
                         onLatestClick = { onLatestClick(source) },
+                        onLongPress = { onLongPress(source) },
+                        onSwipeHide = onSwipeHide?.let { handler -> { handler(source) } },
                     )
                 }
             }
@@ -184,6 +199,7 @@ private fun SourceSectionHeader(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3Api::class)
 @Composable
 fun BrowseSourceRow(
     source: BrowseSourceUi,
@@ -191,9 +207,76 @@ fun BrowseSourceRow(
     onPinClick: () -> Unit,
     onLatestClick: () -> Unit = {},
     modifier: Modifier = Modifier,
+    onLongPress: () -> Unit = {},
+    onSwipeHide: (() -> Unit)? = null,
+) {
+    if (onSwipeHide == null) {
+        BrowseSourceRowContent(
+            source = source,
+            onClick = onClick,
+            onPinClick = onPinClick,
+            onLatestClick = onLatestClick,
+            modifier = modifier,
+            onLongPress = onLongPress,
+        )
+        return
+    }
+    val dismissState =
+        rememberSwipeToDismissBoxState(
+            confirmValueChange = { value ->
+                if (value == SwipeToDismissBoxValue.EndToStart) {
+                    onSwipeHide.invoke()
+                    false
+                } else {
+                    true
+                }
+            },
+        )
+    SwipeToDismissBox(
+        state = dismissState,
+        enableDismissFromStartToEnd = false,
+        enableDismissFromEndToStart = true,
+        backgroundContent = {
+            Box(
+                modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.error),
+                contentAlignment = Alignment.CenterEnd,
+            ) {
+                Icon(
+                    painter = painterResource(R.drawable.ic_delete_24dp),
+                    contentDescription = stringResource(R.string.delete),
+                    tint = MaterialTheme.colorScheme.onError,
+                    modifier = Modifier.padding(end = 16.dp),
+                )
+            }
+        },
+        modifier = modifier,
+    ) {
+        BrowseSourceRowContent(
+            source = source,
+            onClick = onClick,
+            onPinClick = onPinClick,
+            onLatestClick = onLatestClick,
+            onLongPress = onLongPress,
+        )
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun BrowseSourceRowContent(
+    source: BrowseSourceUi,
+    onClick: () -> Unit,
+    onPinClick: () -> Unit,
+    onLatestClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    onLongPress: () -> Unit = {},
 ) {
     Row(
-        modifier = modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onClick).padding(vertical = 4.dp),
+        modifier =
+            modifier
+                .fillMaxWidth()
+                .combinedClickable(onClick = onClick, onLongClick = onLongPress)
+                .padding(vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Spacer(modifier = Modifier.width(8.dp))

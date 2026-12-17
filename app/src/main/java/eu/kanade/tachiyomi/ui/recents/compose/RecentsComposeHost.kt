@@ -37,6 +37,12 @@ fun RecentsComposeHost(
     onResumeDownloads: () -> Unit,
     onCancelDownload: (DownloadUiState) -> Unit,
     onLoadMore: () -> Unit,
+    onSwipeMarkRead: ((RecentChapterUiState) -> Unit)? = null,
+    onClearQueueClick: (() -> Unit)? = null,
+    onForceBypassClick: (() -> Unit)? = null,
+    forceBypassEnabled: Boolean = false,
+    onMoveDownloadToTop: ((DownloadUiState) -> Unit)? = null,
+    onMoveDownloadToBottom: ((DownloadUiState) -> Unit)? = null,
 ) {
     val listState = rememberLazyListState()
 
@@ -84,5 +90,11 @@ fun RecentsComposeHost(
         onCancelDownload = onCancelDownload,
         showTabs = false,
         listState = listState,
+        onSwipeMarkRead = onSwipeMarkRead,
+        onClearQueueClick = onClearQueueClick,
+        onForceBypassClick = onForceBypassClick,
+        forceBypassEnabled = forceBypassEnabled,
+        onMoveDownloadToTop = onMoveDownloadToTop,
+        onMoveDownloadToBottom = onMoveDownloadToBottom,
     )
 }

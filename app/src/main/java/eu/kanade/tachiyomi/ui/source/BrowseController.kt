@@ -191,6 +191,8 @@ class BrowseController :
                     onPinClick = { onSourcePinClick(it) },
                     onLatestClick = { onSourceLatestClick(it) },
                     onLanguageClick = { onLanguageClick(it) },
+                    onLongPress = ::onSourceLongPress,
+                    onSwipeHide = ::onSourceSwipeHide,
                 )
             }
         }
@@ -741,6 +743,16 @@ class BrowseController :
     private fun onSourceLatestClick(ui: BrowseSourceUi) {
         val source = sourceForUi(ui) ?: return
         openCatalogue(source, BrowseSourceController(source, useLatest = true))
+    }
+
+    private fun onSourceLongPress(ui: BrowseSourceUi) {
+        val source = sourceForUi(ui) ?: return
+        uninstallExtensionForSource(source)
+    }
+
+    private fun onSourceSwipeHide(ui: BrowseSourceUi) {
+        val source = sourceForUi(ui) ?: return
+        hideCatalogue(source)
     }
 
     private fun onLanguageClick(

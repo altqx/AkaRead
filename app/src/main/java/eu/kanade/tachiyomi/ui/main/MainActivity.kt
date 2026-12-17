@@ -322,18 +322,7 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
                     names: MutableList<String>,
                     sharedElements: MutableMap<String, View>,
                 ) {
-                    val mangaController =
-                        router.backstack.lastOrNull()?.controller as? MangaDetailsController
-                    if (mangaController == null || chapterIdToExitTo == 0L) {
-                        super.onMapSharedElements(names, sharedElements)
-                        return
-                    }
-                    if (names.isEmpty()) return
-                    val recyclerView = mangaController.binding.recycler
-                    val selectedViewHolder =
-                        recyclerView.findViewHolderForItemId(chapterIdToExitTo) ?: return
-                    sharedElements[names[0]] = selectedViewHolder.itemView
-                    chapterIdToExitTo = 0L
+                    super.onMapSharedElements(names, sharedElements)
                 }
             },
         )

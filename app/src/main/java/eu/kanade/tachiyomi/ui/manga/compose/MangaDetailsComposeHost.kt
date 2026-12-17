@@ -41,6 +41,8 @@ fun MangaDetailsComposeHost(
     onTagClick: (String) -> Unit,
     onRefresh: () -> Unit,
     onScroll: (scrollOffsetPx: Float, collapsedProgress: Float, isColored: Boolean) -> Unit,
+    onChapterSwipeMarkRead: ((ChapterUiState) -> Unit)? = null,
+    onChapterSwipeBookmark: ((ChapterUiState) -> Unit)? = null,
 ) {
     val density = LocalDensity.current
     val twentyDpPx = with(density) { 20.dp.toPx() }
@@ -90,6 +92,8 @@ fun MangaDetailsComposeHost(
             onTagClick = onTagClick,
             onRefresh = onRefresh,
             listState = listState,
+            onChapterSwipeMarkRead = onChapterSwipeMarkRead,
+            onChapterSwipeBookmark = onChapterSwipeBookmark,
         )
     }
 }

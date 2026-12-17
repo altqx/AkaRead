@@ -3,6 +3,7 @@ package eu.kanade.tachiyomi.presentation.recents
 import android.content.res.Configuration
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -14,8 +15,11 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DragHandle
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -23,9 +27,15 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
@@ -45,6 +55,11 @@ fun DownloadsSheetContent(
     onCancelDownload: (DownloadUiState) -> Unit = {},
     onDownloadClick: (DownloadUiState) -> Unit = {},
     emptyText: String? = null,
+    onClearQueueClick: (() -> Unit)? = null,
+    onForceBypassClick: (() -> Unit)? = null,
+    forceBypassEnabled: Boolean = false,
+    onMoveToTop: ((DownloadUiState) -> Unit)? = null,
+    onMoveToBottom: ((DownloadUiState) -> Unit)? = null,
 ) {
     Column(modifier = modifier.fillMaxWidth()) {
         Row(
@@ -62,6 +77,25 @@ fun DownloadsSheetContent(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
+            if (onClearQueueClick != null) {
+                TextButton(onClick = onClearQueueClick) {
+                    Text(stringResource(R.string.cancel_all))
+                }
+            }
+            if (onForceBypassClick != null) {
+                IconButton(onClick = onForceBypassClick) {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_cloud_24dp),
+                        contentDescription = stringResource(R.string.toggle_force_bypass_cloudflare),
+                        tint =
+                            if (forceBypassEnabled) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                    )
+                }
+            }
             IconButton(
                 onClick = if (isPaused) onResumeClick else onPauseClick,
             ) {
@@ -93,6 +127,8 @@ fun DownloadsSheetContent(
                         download = download,
                         onClick = { onDownloadClick(download) },
                         onCancelClick = { onCancelDownload(download) },
+                        onMoveToTop = onMoveToTop?.let { handler -> { handler(download) } },
+                        onMoveToBottom = onMoveToBottom?.let { handler -> { handler(download) } },
                     )
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 }
@@ -107,7 +143,11 @@ private fun DownloadRow(
     download: DownloadUiState,
     onClick: () -> Unit,
     onCancelClick: () -> Unit,
+    onMoveToTop: (() -> Unit)? = null,
+    onMoveToBottom: (() -> Unit)? = null,
 ) {
+    var menuExpanded by remember { mutableStateOf(false) }
+    val showOverflow = onMoveToTop != null || onMoveToBottom != null
     Surface(
         color = MaterialTheme.colorScheme.surface,
         modifier =
@@ -115,7 +155,7 @@ private fun DownloadRow(
                 .fillMaxWidth()
                 .combinedClickable(
                     onClick = onClick,
-                    onLongClick = {},
+                    onLongClick = { if (showOverflow) menuExpanded = true },
                 ),
     ) {
         Row(
@@ -191,6 +231,47 @@ private fun DownloadRow(
                     contentDescription = stringResource(R.string.cancel),
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+            }
+            if (showOverflow) {
+                Box {
+                    IconButton(onClick = { menuExpanded = true }) {
+                        Icon(
+                            imageVector = Icons.Filled.MoreVert,
+                            contentDescription = stringResource(R.string.options),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    DropdownMenu(
+                        expanded = menuExpanded,
+                        onDismissRequest = { menuExpanded = false },
+                    ) {
+                        if (onMoveToTop != null) {
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.move_to_top)) },
+                                onClick = {
+                                    menuExpanded = false
+                                    onMoveToTop.invoke()
+                                },
+                            )
+                        }
+                        if (onMoveToBottom != null) {
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.move_to_bottom)) },
+                                onClick = {
+                                    menuExpanded = false
+                                    onMoveToBottom.invoke()
+                                },
+                            )
+                        }
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.cancel)) },
+                            onClick = {
+                                menuExpanded = false
+                                onCancelClick()
+                            },
+                        )
+                    }
+                }
             }
         }
     }

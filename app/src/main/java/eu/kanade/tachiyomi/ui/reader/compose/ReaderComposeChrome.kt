@@ -99,6 +99,19 @@ data class ReaderChromeHandlers(
     val onNavigationModeWebtoonChange: (Int) -> Unit = {},
     val onPagerNavInvertedChange: (ViewerNavigation.TappingInvertMode) -> Unit = {},
     val onWebtoonNavInvertedChange: (ViewerNavigation.TappingInvertMode) -> Unit = {},
+    val onReadingModeChange: (Int) -> Unit = {},
+    val onOrientationChange: (Int) -> Unit = {},
+    val onBackgroundColorChange: (Int) -> Unit = {},
+    val onImageScaleTypeChange: (Int) -> Unit = {},
+    val onZoomStartChange: (Int) -> Unit = {},
+    val onLandscapeZoomChange: (Boolean) -> Unit = {},
+    val onNavigateToPanChange: (Boolean) -> Unit = {},
+    val onPageLayoutChange: (Int) -> Unit = {},
+    val onPagerCutoutChange: (Int) -> Unit = {},
+    val onLandscapeCutoutChange: (Int) -> Unit = {},
+    val onWebtoonSidePaddingChange: (Int) -> Unit = {},
+    val onWebtoonEnableZoomOutChange: (Boolean) -> Unit = {},
+    val onWebtoonPageLayoutChange: (Int) -> Unit = {},
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -206,6 +219,19 @@ fun ReaderComposeChromeRoot(
                         onNavigationModeWebtoonChange = handlers.onNavigationModeWebtoonChange,
                         onPagerNavInvertedChange = handlers.onPagerNavInvertedChange,
                         onWebtoonNavInvertedChange = handlers.onWebtoonNavInvertedChange,
+                        onReadingModeChange = handlers.onReadingModeChange,
+                        onOrientationChange = handlers.onOrientationChange,
+                        onBackgroundColorChange = handlers.onBackgroundColorChange,
+                        onImageScaleTypeChange = handlers.onImageScaleTypeChange,
+                        onZoomStartChange = handlers.onZoomStartChange,
+                        onLandscapeZoomChange = handlers.onLandscapeZoomChange,
+                        onNavigateToPanChange = handlers.onNavigateToPanChange,
+                        onPageLayoutChange = handlers.onPageLayoutChange,
+                        onPagerCutoutChange = handlers.onPagerCutoutChange,
+                        onLandscapeCutoutChange = handlers.onLandscapeCutoutChange,
+                        onWebtoonSidePaddingChange = handlers.onWebtoonSidePaddingChange,
+                        onWebtoonEnableZoomOutChange = handlers.onWebtoonEnableZoomOutChange,
+                        onWebtoonPageLayoutChange = handlers.onWebtoonPageLayoutChange,
                     )
                 }
             }

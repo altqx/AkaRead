@@ -282,6 +282,12 @@ class MangaDetailsController :
                         presenter.refreshAll()
                     },
                     onScroll = { offsetPx, progress, isColored -> onListScrolled(offsetPx, progress, isColored) },
+                    onChapterSwipeMarkRead = { chapter ->
+                        chapterItemById(chapter.id)?.let { toggleReadChapter(it) }
+                    },
+                    onChapterSwipeBookmark = { chapter ->
+                        chapterItemById(chapter.id)?.let { bookmarkChapter(it) }
+                    },
                 )
             }
         }

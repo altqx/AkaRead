@@ -2,6 +2,7 @@ package eu.kanade.tachiyomi.presentation.recents
 
 import android.content.res.Configuration
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Box
@@ -12,6 +13,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
@@ -34,14 +36,19 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Surface
+import androidx.compose.material3.SwipeToDismissBox
+import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.colorResource
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
@@ -77,6 +84,12 @@ fun RecentsScreen(
     onCancelDownload: (DownloadUiState) -> Unit = {},
     showTabs: Boolean = false,
     listState: LazyListState = rememberLazyListState(),
+    onSwipeMarkRead: ((RecentChapterUiState) -> Unit)? = null,
+    onClearQueueClick: (() -> Unit)? = null,
+    onForceBypassClick: (() -> Unit)? = null,
+    forceBypassEnabled: Boolean = false,
+    onMoveDownloadToTop: ((DownloadUiState) -> Unit)? = null,
+    onMoveDownloadToBottom: ((DownloadUiState) -> Unit)? = null,
 ) {
     Column(modifier = modifier) {
         if (showTabs) {
@@ -145,6 +158,7 @@ fun RecentsScreen(
                             onSubChapterClick = onSubChapterClick,
                             onSubChapterLongClick = onSubChapterLongClick,
                             onSectionFooterClick = onSectionFooterClick,
+                            onSwipeMarkRead = onSwipeMarkRead,
                         )
                     }
                 }
@@ -161,6 +175,7 @@ fun RecentsScreen(
                         onSubChapterClick = onSubChapterClick,
                         onSubChapterLongClick = onSubChapterLongClick,
                         onSectionFooterClick = onSectionFooterClick,
+                        onSwipeMarkRead = onSwipeMarkRead,
                     )
                 }
             }
@@ -175,6 +190,11 @@ fun RecentsScreen(
                 onPauseClick = onPauseDownloads,
                 onResumeClick = onResumeDownloads,
                 onCancelDownload = onCancelDownload,
+                onClearQueueClick = onClearQueueClick,
+                onForceBypassClick = onForceBypassClick,
+                forceBypassEnabled = forceBypassEnabled,
+                onMoveToTop = onMoveDownloadToTop,
+                onMoveToBottom = onMoveDownloadToBottom,
             )
         }
     }
@@ -194,6 +214,7 @@ private fun RecentsList(
     onSubChapterClick: (RecentChapterUiState) -> Unit,
     onSubChapterLongClick: (RecentChapterUiState) -> Unit,
     onSectionFooterClick: (RecentsSectionUiState) -> Unit,
+    onSwipeMarkRead: ((RecentChapterUiState) -> Unit)?,
 ) {
     LazyColumn(
         state = listState,
@@ -243,6 +264,7 @@ private fun RecentsList(
                         onSubChapterClick = onSubChapterClick,
                         onSubChapterLongClick = onSubChapterLongClick,
                         onSubDownloadClick = onDownloadClick,
+                        onSwipeMarkRead = onSwipeMarkRead?.let { handler -> { handler(item) } },
                     )
                 }
                 if (section.footerText != null) {
@@ -267,6 +289,7 @@ private fun RecentsList(
                     onSubChapterClick = onSubChapterClick,
                     onSubChapterLongClick = onSubChapterLongClick,
                     onSubDownloadClick = onDownloadClick,
+                    onSwipeMarkRead = onSwipeMarkRead?.let { handler -> { handler(item) } },
                 )
             }
         }
@@ -317,9 +340,86 @@ private fun RecentsSectionFooter(
     }
 }
 
-@OptIn(ExperimentalFoundationApi::class)
+@OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3Api::class)
 @Composable
 fun RecentChapterRow(
+    item: RecentChapterUiState,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit = {},
+    onLongClick: () -> Unit = {},
+    onCoverClick: (() -> Unit)? = null,
+    onDownloadClick: () -> Unit = {},
+    onRemoveHistoryClick: () -> Unit = {},
+    onToggleExtraChapters: () -> Unit = {},
+    onSubChapterClick: (RecentChapterUiState) -> Unit = {},
+    onSubChapterLongClick: (RecentChapterUiState) -> Unit = {},
+    onSubDownloadClick: (RecentChapterUiState) -> Unit = {},
+    onSwipeMarkRead: (() -> Unit)? = null,
+) {
+    if (onSwipeMarkRead == null) {
+        RecentChapterRowSurface(
+            item = item,
+            modifier = modifier,
+            onClick = onClick,
+            onLongClick = onLongClick,
+            onCoverClick = onCoverClick,
+            onDownloadClick = onDownloadClick,
+            onRemoveHistoryClick = onRemoveHistoryClick,
+            onToggleExtraChapters = onToggleExtraChapters,
+            onSubChapterClick = onSubChapterClick,
+            onSubChapterLongClick = onSubChapterLongClick,
+            onSubDownloadClick = onSubDownloadClick,
+        )
+        return
+    }
+    val dismissState =
+        rememberSwipeToDismissBoxState(
+            confirmValueChange = { value ->
+                if (value == SwipeToDismissBoxValue.EndToStart) {
+                    onSwipeMarkRead.invoke()
+                    false
+                } else {
+                    true
+                }
+            },
+        )
+    SwipeToDismissBox(
+        state = dismissState,
+        enableDismissFromStartToEnd = false,
+        enableDismissFromEndToStart = true,
+        backgroundContent = {
+            Box(
+                modifier = Modifier.fillMaxSize().background(colorResource(R.color.download)),
+                contentAlignment = Alignment.CenterEnd,
+            ) {
+                Icon(
+                    painter = painterResource(R.drawable.ic_eye_24dp),
+                    contentDescription = stringResource(R.string.read),
+                    tint = Color.White,
+                    modifier = Modifier.padding(end = 21.dp).size(24.dp),
+                )
+            }
+        },
+        modifier = modifier,
+    ) {
+        RecentChapterRowSurface(
+            item = item,
+            onClick = onClick,
+            onLongClick = onLongClick,
+            onCoverClick = onCoverClick,
+            onDownloadClick = onDownloadClick,
+            onRemoveHistoryClick = onRemoveHistoryClick,
+            onToggleExtraChapters = onToggleExtraChapters,
+            onSubChapterClick = onSubChapterClick,
+            onSubChapterLongClick = onSubChapterLongClick,
+            onSubDownloadClick = onSubDownloadClick,
+        )
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun RecentChapterRowSurface(
     item: RecentChapterUiState,
     modifier: Modifier = Modifier,
     onClick: () -> Unit = {},

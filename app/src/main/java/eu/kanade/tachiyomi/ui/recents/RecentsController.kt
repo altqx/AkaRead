@@ -2,6 +2,7 @@ package eu.kanade.tachiyomi.ui.recents
 
 import android.app.Activity
 import android.os.Bundle
+import android.preference.PreferenceManager
 import android.view.LayoutInflater
 import android.view.Menu
 import android.view.MenuInflater
@@ -17,6 +18,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.core.content.edit
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.doOnLayout
@@ -38,6 +40,7 @@ import eu.kanade.tachiyomi.data.download.model.Download
 import eu.kanade.tachiyomi.data.library.LibraryUpdateJob
 import eu.kanade.tachiyomi.data.notification.NotificationReceiver
 import eu.kanade.tachiyomi.data.notification.Notifications
+import eu.kanade.tachiyomi.data.preference.PreferenceKeys
 import eu.kanade.tachiyomi.presentation.recents.DownloadUiState
 import eu.kanade.tachiyomi.presentation.recents.RecentChapterUiState
 import eu.kanade.tachiyomi.presentation.recents.RecentsSectionType
@@ -61,6 +64,7 @@ import eu.kanade.tachiyomi.ui.recents.compose.RECENTS_EXTRA_PLACEHOLDER_ID
 import eu.kanade.tachiyomi.ui.recents.compose.RecentsComposeHost
 import eu.kanade.tachiyomi.ui.recents.compose.RecentsUiStateMapper
 import eu.kanade.tachiyomi.ui.recents.options.TabbedRecentsOptionsSheet
+import eu.kanade.tachiyomi.util.chapter.updateTrackChapterMarkedAsRead
 import eu.kanade.tachiyomi.util.compose.AppComposeTheme
 import eu.kanade.tachiyomi.util.isLocal
 import eu.kanade.tachiyomi.util.system.addCheckBoxPrompt
@@ -70,6 +74,7 @@ import eu.kanade.tachiyomi.util.system.isTablet
 import eu.kanade.tachiyomi.util.system.launchUI
 import eu.kanade.tachiyomi.util.system.materialAlertDialog
 import eu.kanade.tachiyomi.util.system.setCustomTitleAndMessage
+import eu.kanade.tachiyomi.util.system.toast
 import eu.kanade.tachiyomi.util.view.activityBinding
 import eu.kanade.tachiyomi.util.view.fullAppBarHeight
 import eu.kanade.tachiyomi.util.view.isControllerVisible
@@ -102,6 +107,7 @@ class RecentsController(
 
     override var presenter = RecentsPresenter()
     private var snack: Snackbar? = null
+    private var forceBypassEnabled by mutableStateOf(presenter.preferences.forceBypassCloudflare())
 
     private var query = ""
         set(value) {
@@ -239,6 +245,12 @@ class RecentsController(
                         onResumeDownloads = ::onResumeDownloads,
                         onCancelDownload = ::onCancelDownload,
                         onLoadMore = ::onLoadMoreNearEnd,
+                        onSwipeMarkRead = ::onRecentSwipeMarkRead,
+                        onClearQueueClick = ::onClearQueueClick,
+                        onForceBypassClick = ::onForceBypassClick,
+                        forceBypassEnabled = forceBypassEnabled,
+                        onMoveDownloadToTop = ::onMoveDownloadToTop,
+                        onMoveDownloadToBottom = ::onMoveDownloadToBottom,
                     )
                 }
             }
@@ -778,6 +790,112 @@ class RecentsController(
         val download =
             presenter.downloadManager.queue.find { it.chapter.id == downloadUi.id } ?: return
         presenter.downloadManager.deletePendingDownloads(download)
+    }
+
+    private fun onRecentSwipeMarkRead(ui: RecentChapterUiState) {
+        val located = locate(ui) ?: return
+        val chapter = located.chapter
+        val manga = located.item.mch.manga
+        val wasRead = chapter.read
+        val lastRead = chapter.last_page_read
+        val pagesLeft = chapter.pages_left
+        presenter.markChapterRead(chapter, !wasRead)
+        snack?.dismiss()
+        snack =
+            view?.snack(
+                if (wasRead) {
+                    R.string.marked_as_unread
+                } else {
+                    R.string.marked_as_read
+                },
+                Snackbar.LENGTH_INDEFINITE,
+            ) {
+                anchorView = activityBinding?.bottomNav ?: binding.composeView
+                var undoing = false
+                setAction(R.string.undo) {
+                    presenter.markChapterRead(chapter, wasRead, lastRead, pagesLeft)
+                    undoing = true
+                }
+                addCallback(
+                    object : BaseTransientBottomBar.BaseCallback<Snackbar>() {
+                        override fun onDismissed(
+                            transientBottomBar: Snackbar?,
+                            event: Int,
+                        ) {
+                            super.onDismissed(transientBottomBar, event)
+                            if (!undoing && !wasRead) {
+                                if (presenter.preferences.removeAfterMarkedAsRead()) {
+                                    presenter.deleteChapter(chapter, manga)
+                                }
+                                updateTrackChapterMarkedAsRead(
+                                    presenter.db,
+                                    presenter.preferences,
+                                    chapter,
+                                    manga.id,
+                                ) {
+                                    (router.backstack.lastOrNull()?.controller as? MangaDetailsController)
+                                        ?.presenter
+                                        ?.fetchTracks()
+                                }
+                            }
+                        }
+                    },
+                )
+            }
+        (activity as? MainActivity)?.setUndoSnackBar(snack)
+    }
+
+    private fun onClearQueueClick() {
+        presenter.downloadManager.clearQueue()
+        presenter.downloadManager.stopDownloads()
+        updateDownloadStatus(!presenter.downloadManager.isPaused())
+        if (!presenter.downloadManager.hasQueue()) {
+            setDownloadsSheetVisible(false)
+        }
+    }
+
+    private fun onForceBypassClick() {
+        val context = activity ?: view?.context ?: return
+        val prefs = PreferenceManager.getDefaultSharedPreferences(context)
+        val current = prefs.getBoolean(PreferenceKeys.forceBypassCloudflare, false)
+        prefs.edit {
+            putBoolean(PreferenceKeys.forceBypassCloudflare, !current)
+        }
+        forceBypassEnabled = !current
+        context.toast(
+            "${context.getString(R.string.force_bypass_cloudflare)}: " +
+                context.getString(if (!current) R.string.enabled else R.string.disabled),
+        )
+    }
+
+    private fun onMoveDownloadToTop(downloadUi: DownloadUiState) {
+        moveDownload(downloadUi, toTop = true)
+    }
+
+    private fun onMoveDownloadToBottom(downloadUi: DownloadUiState) {
+        moveDownload(downloadUi, toTop = false)
+    }
+
+    private fun moveDownload(
+        downloadUi: DownloadUiState,
+        toTop: Boolean,
+    ) {
+        val download =
+            presenter.downloadManager.queue.find { it.chapter.id == downloadUi.id } ?: return
+        val queue = presenter.downloadManager.queue.toMutableList()
+        queue.remove(download)
+        if (toTop) {
+            queue.add(0, download)
+        } else {
+            queue.add(download)
+        }
+        presenter.downloadManager.reorderQueue(queue)
+        if (isBindingInitialized) {
+            uiState =
+                uiState.copy(
+                    downloads = mapper().mapDownloads(presenter.downloadManager.queue),
+                )
+        }
     }
 
     private fun setDownloadsSheetVisible(visible: Boolean) {

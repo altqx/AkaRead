@@ -18,9 +18,7 @@ class MangaDetailsBinding(
 ) : ViewBinding {
     override fun getRoot(): View = composeView
 
-    // MUST KILL: temporary compat shim. Detached stand-ins so legacy callers compile unchanged:
-    // MainActivity's shared-element exit callback (binding.recycler.findViewHolderForItemId -> null,
-    // gracefully no-ops) and the now-unused MangaHeaderHolder. Remove with those callers.
+    // MUST KILL: detached stand-ins for MangaHeaderHolder + MangaDetailsController.zoomImageFromThumb; remove with them.
     val recycler: RecyclerView = RecyclerView(composeView.context)
     val swipeRefresh: SwipeRefreshLayout = SwipeRefreshLayout(composeView.context)
     val mangaCoverFull: ImageView = ImageView(composeView.context)
