@@ -275,7 +275,7 @@ class DownloadBottomSheet
                 }
                 R.id.force_bypass_cloudflare -> {
                     val prefs = PreferenceManager.getDefaultSharedPreferences(context)
-                    val forceBypassCloudflare = prefs.getBoolean(PreferenceKeys.forceBypassCloudflare, true)
+                    val forceBypassCloudflare = prefs.getBoolean(PreferenceKeys.forceBypassCloudflare, false)
                     prefs.edit {
                         putBoolean(PreferenceKeys.forceBypassCloudflare, !forceBypassCloudflare)
                     }

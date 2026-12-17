@@ -33,10 +33,14 @@ import eu.kanade.tachiyomi.network.PREF_DOH_360
 import eu.kanade.tachiyomi.network.PREF_DOH_ADGUARD
 import eu.kanade.tachiyomi.network.PREF_DOH_ALIDNS
 import eu.kanade.tachiyomi.network.PREF_DOH_CLOUDFLARE
+import eu.kanade.tachiyomi.network.PREF_DOH_CONTROLD
 import eu.kanade.tachiyomi.network.PREF_DOH_DNSPOD
 import eu.kanade.tachiyomi.network.PREF_DOH_GOOGLE
+import eu.kanade.tachiyomi.network.PREF_DOH_MULLVAD
+import eu.kanade.tachiyomi.network.PREF_DOH_NJALLA
 import eu.kanade.tachiyomi.network.PREF_DOH_QUAD101
 import eu.kanade.tachiyomi.network.PREF_DOH_QUAD9
+import eu.kanade.tachiyomi.network.PREF_DOH_SHECAN
 import eu.kanade.tachiyomi.source.SourceManager
 import eu.kanade.tachiyomi.ui.main.MainActivity
 import eu.kanade.tachiyomi.ui.setting.database.ClearDatabaseController
@@ -290,6 +294,10 @@ class SettingsAdvancedController : SettingsController() {
                             R.string.dnsPod,
                             R.string.dns_360,
                             R.string.quad_101,
+                            R.string.mullvad,
+                            R.string.control_d,
+                            R.string.njalla,
+                            R.string.shecan,
                         )
                     entryValues =
                         listOf(
@@ -302,6 +310,10 @@ class SettingsAdvancedController : SettingsController() {
                             PREF_DOH_DNSPOD,
                             PREF_DOH_360,
                             PREF_DOH_QUAD101,
+                            PREF_DOH_MULLVAD,
+                            PREF_DOH_CONTROLD,
+                            PREF_DOH_NJALLA,
+                            PREF_DOH_SHECAN,
                         )
 
                     defaultValue = -1

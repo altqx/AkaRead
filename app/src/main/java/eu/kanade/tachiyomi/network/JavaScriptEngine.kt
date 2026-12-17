@@ -2,7 +2,7 @@ package eu.kanade.tachiyomi.network
 
 import android.content.Context
 import app.cash.quickjs.QuickJs
-import eu.kanade.tachiyomi.util.system.withIOContext
+import eu.kanade.tachiyomi.util.system.withDefContext
 
 /**
  * Util for evaluating JavaScript in sources.
@@ -20,7 +20,7 @@ class JavaScriptEngine(
      */
     @Suppress("UNUSED", "UNCHECKED_CAST")
     suspend fun <T> evaluate(script: String): T =
-        withIOContext {
+        withDefContext {
             QuickJs.create().use {
                 it.evaluate(script) as T
             }

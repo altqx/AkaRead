@@ -918,9 +918,13 @@
     <string name="dnsPod" translatable="false">DNSPod</string>
     <string name="dns_360" translatable="false">360</string>
     <string name="quad_101" translatable="false">Quad 101</string>
-    <string name="force_bypass_cloudflare">Attempt to force bypass cloudflare errors</string>
-    <string name="force_bypass_cloudflare_summary">This feature might slow down network speeds while the app is attempting to force bypass\nWarning: this is an experimental feature that only works with some sources</string>
-    <string name="toggle_force_bypass_cloudflare">Toggle cloudflare bypasser</string>
+    <string name="mullvad" translatable="false">Mullvad</string>
+    <string name="control_d" translatable="false">Control D</string>
+    <string name="njalla" translatable="false">Njalla</string>
+    <string name="shecan" translatable="false">Shecan</string>
+    <string name="force_bypass_cloudflare">Retry Cloudflare verification</string>
+    <string name="force_bypass_cloudflare_summary">Retry failed checks automatically. This may slow down downloads.</string>
+    <string name="toggle_force_bypass_cloudflare">Toggle Cloudflare retries</string>
     <string name="requires_app_restart">Requires app restart to take effect</string>
     <string name="used_">Used: %1$s</string>
     <plurals name="cache_cleared">
@@ -1162,7 +1166,8 @@
     <string name="file_picker_error">No file picker app found</string>
 
     <!-- Webview -->
-    <string name="failed_to_bypass_cloudflare">Failed to bypass Cloudflare</string>
+    <string name="failed_to_bypass_cloudflare">Cloudflare verification failed. Open the site in WebView to verify, then retry.</string>
+    <string name="webview_crashed">WebView stopped unexpectedly. Try opening the page again.</string>
     <string name="please_update_webview">Please update the WebView app for better compatibility</string>
     <!-- Do not translate "WebView" -->
     <string name="webview_is_required">WebView is required for AkaRead</string>

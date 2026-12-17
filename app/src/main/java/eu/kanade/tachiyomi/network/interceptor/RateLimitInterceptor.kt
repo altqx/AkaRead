@@ -1,13 +1,18 @@
 package eu.kanade.tachiyomi.network.interceptor
 
 import android.os.SystemClock
+import okhttp3.Call
 import okhttp3.Interceptor
 import okhttp3.OkHttpClient
 import okhttp3.Response
 import java.io.IOException
+import java.util.ArrayDeque
+import java.util.concurrent.Semaphore
 import java.util.concurrent.TimeUnit
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
+import kotlin.time.toDuration
+import kotlin.time.toDurationUnit
 
 /**
  * An OkHttp interceptor that handles rate limiting.
@@ -31,7 +36,7 @@ fun OkHttpClient.Builder.rateLimit(
     permits: Int,
     period: Long = 1,
     unit: TimeUnit = TimeUnit.SECONDS,
-) = addInterceptor(RateLimitInterceptor(permits, period, unit))
+) = addInterceptor(RateLimitInterceptor(null, permits, period.toDuration(unit.toDurationUnit())))
 
 /**
  * An OkHttp interceptor that handles rate limiting.
@@ -49,54 +54,65 @@ fun OkHttpClient.Builder.rateLimit(
 fun OkHttpClient.Builder.rateLimit(
     permits: Int,
     period: Duration = 1.seconds,
-) = addInterceptor(RateLimitInterceptor(permits, period.inWholeMilliseconds, TimeUnit.MILLISECONDS))
+) = addInterceptor(RateLimitInterceptor(null, permits, period))
 
-private class RateLimitInterceptor(
+@Suppress("PLATFORM_CLASS_MAPPED_TO_KOTLIN")
+internal class RateLimitInterceptor(
+    private val host: String?,
     private val permits: Int,
-    period: Long,
-    unit: TimeUnit,
+    period: Duration,
 ) : Interceptor {
-    private val requestQueue = ArrayList<Long>(permits)
-    private val rateLimitMillis = unit.toMillis(period)
+    private val requestQueue = ArrayDeque<Long>(permits)
+    private val rateLimitMillis = period.inWholeMilliseconds
+    private val fairLock = Semaphore(1, true)
+
+    init {
+        require(permits > 0)
+    }
 
     override fun intercept(chain: Interceptor.Chain): Response {
-        // Ignore canceled calls, otherwise they would jam the queue
-        if (chain.call().isCanceled()) {
-            throw IOException()
-        }
+        val call = chain.call()
+        if (call.isCanceled()) throw IOException("Canceled")
+        val request = chain.request()
+        if (host != null && host != request.url.host) return chain.proceed(request)
 
-        synchronized(requestQueue) {
-            val now = SystemClock.elapsedRealtime()
-            val waitTime =
-                if (requestQueue.size < permits) {
-                    0
-                } else {
-                    val oldestReq = requestQueue[0]
-                    val newestReq = requestQueue[permits - 1]
-
-                    if (newestReq - oldestReq > rateLimitMillis) {
-                        0
-                    } else {
-                        oldestReq + rateLimitMillis - now // Remaining time
-                    }
+        val timestamp = reservePermit(call)
+        val response = chain.proceed(request)
+        if (response.networkResponse == null) {
+            synchronized(requestQueue) {
+                if (requestQueue.removeFirstOccurrence(timestamp)) {
+                    (requestQueue as Object).notifyAll()
                 }
-
-            // Final check
-            if (chain.call().isCanceled()) {
-                throw IOException()
-            }
-
-            if (requestQueue.size == permits) {
-                requestQueue.removeAt(0)
-            }
-            if (waitTime > 0) {
-                requestQueue.add(now + waitTime)
-                Thread.sleep(waitTime) // Sleep inside synchronized to pause queued requests
-            } else {
-                requestQueue.add(now)
             }
         }
+        return response
+    }
 
-        return chain.proceed(chain.request())
+    private fun reservePermit(call: Call): Long =
+        try {
+            fairLock.acquire()
+            try {
+                synchronized(requestQueue) { awaitPermit(call) }
+            } finally {
+                fairLock.release()
+            }
+        } catch (e: InterruptedException) {
+            Thread.currentThread().interrupt()
+            throw IOException(e)
+        }
+
+    private fun awaitPermit(call: Call): Long {
+        while (requestQueue.size >= permits) {
+            if (call.isCanceled()) throw IOException("Canceled")
+            val periodStart = SystemClock.elapsedRealtime() - rateLimitMillis
+            while (requestQueue.isNotEmpty() && requestQueue.first <= periodStart) {
+                requestQueue.removeFirst()
+            }
+            if (requestQueue.size >= permits) {
+                (requestQueue as Object).wait(requestQueue.first - periodStart)
+            }
+        }
+        if (call.isCanceled()) throw IOException("Canceled")
+        return SystemClock.elapsedRealtime().also(requestQueue::addLast)
     }
 }

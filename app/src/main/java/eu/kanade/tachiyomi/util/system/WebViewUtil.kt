@@ -9,14 +9,36 @@ import android.webkit.WebView
 import androidx.webkit.UserAgentMetadata
 import androidx.webkit.WebSettingsCompat
 import androidx.webkit.WebViewFeature
+import okhttp3.Headers
+import okhttp3.HttpUrl
 import timber.log.Timber
 
 object WebViewUtil {
-    const val MINIMUM_WEBVIEW_VERSION = 114
+    const val MINIMUM_WEBVIEW_VERSION = 118
+    private const val MINIMUM_USER_AGENT_CHROME_VERSION = 149
 
     private const val CHROME_PACKAGE = "com.android.chrome"
     private const val YOUTUBE_FOR_TV_PACKAGE = "com.google.android.youtube.tv"
     private const val SYSTEM_SETTINGS_PACKAGE = "com.android.settings"
+
+    fun getDefaultUserAgent(): String {
+        val version = currentWebViewVersion() ?: 0
+        val chromeVersion = maxOf(version, MINIMUM_USER_AGENT_CHROME_VERSION)
+        return "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) " +
+            "Chrome/$chromeVersion.0.0.0 Mobile Safari/537.36"
+    }
+
+    internal fun currentWebViewVersion(): Int? =
+        try {
+            WebView
+                .getCurrentWebViewPackage()
+                ?.versionName
+                ?.substringBefore('.')
+                ?.toIntOrNull()
+        } catch (e: Exception) {
+            Timber.e(e)
+            null
+        }
 
     fun supportsWebView(context: Context): Boolean {
         try {
@@ -47,27 +69,23 @@ object WebViewUtil {
             )
 }
 
-fun WebView.isOutdated(): Boolean = getWebViewMajorVersion() < WebViewUtil.MINIMUM_WEBVIEW_VERSION
+fun WebView.isOutdated(): Boolean = (WebViewUtil.currentWebViewVersion() ?: 0) < WebViewUtil.MINIMUM_WEBVIEW_VERSION
 
 @SuppressLint("SetJavaScriptEnabled")
 fun WebView.setDefaultSettings() {
     with(settings) {
         javaScriptEnabled = true
         domStorageEnabled = true
-        databaseEnabled = true
         useWideViewPort = true
         loadWithOverviewMode = true
+        setSupportZoom(true)
         builtInZoomControls = true
         displayZoomControls = false
         cacheMode = WebSettings.LOAD_DEFAULT
     }
+    CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
 }
 
-/**
- * Sets the user agent along with the matching user agent metadata, which Chromium uses to populate
- * the `Sec-CH-UA` client hints. Without this the hints keep advertising the real WebView brand and
- * version, contradicting the spoofed user agent.
- */
 fun WebView.setUserAgent(userAgent: String) {
     settings.userAgentString = userAgent
 
@@ -79,20 +97,15 @@ fun WebView.setUserAgent(userAgent: String) {
 
     try {
         val metadata = WebSettingsCompat.getUserAgentMetadata(settings)
+        // Chrome reduces the user agent to "<major>.0.0.0", but its client hints keep the exact version
+        val hintFullVersion = metadata.fullVersion?.takeIf { it.substringBefore('.') == majorVersion } ?: fullVersion
         val brandVersionList =
-            metadata.brandVersionList.map { brandVersion ->
-                val brand =
-                    when (brandVersion.brand) {
-                        WEBVIEW_BRAND -> CHROME_BRAND
-                        CHROMIUM_BRAND -> CHROMIUM_BRAND
-                        else -> return@map brandVersion
-                    }
-
+            chromeBrandVersions(majorVersion.toInt(), hintFullVersion).map { (brand, major, full) ->
                 UserAgentMetadata.BrandVersion
                     .Builder()
                     .setBrand(brand)
-                    .setMajorVersion(majorVersion)
-                    .setFullVersion(fullVersion)
+                    .setMajorVersion(major)
+                    .setFullVersion(full)
                     .build()
             }
 
@@ -101,7 +114,7 @@ fun WebView.setUserAgent(userAgent: String) {
             UserAgentMetadata
                 .Builder(metadata)
                 .setBrandVersionList(brandVersionList)
-                .setFullVersion(fullVersion)
+                .setFullVersion(hintFullVersion)
                 .build(),
         )
     } catch (e: Exception) {
@@ -109,30 +122,52 @@ fun WebView.setUserAgent(userAgent: String) {
     }
 }
 
-private const val WEBVIEW_BRAND = "Android WebView"
-private const val CHROMIUM_BRAND = "Chromium"
-private const val CHROME_BRAND = "Google Chrome"
-private val CHROME_VERSION_REGEX = """Chrome/(\d+)(\.[\d.]+)?""".toRegex()
+internal fun HttpUrl.webViewOrigin(): String {
+    val hostname = if (':' in host) "[$host]" else host
+    val portSuffix = if (port == HttpUrl.defaultPort(scheme)) "" else ":$port"
+    return "$scheme://$hostname$portSuffix"
+}
 
-private fun WebView.getWebViewMajorVersion(): Int {
-    val uaRegexMatch = """.*Chrome/(\d+)\..*""".toRegex().matchEntire(getDefaultUserAgentString())
-    return if (uaRegexMatch != null && uaRegexMatch.groupValues.size > 1) {
-        uaRegexMatch.groupValues[1].toInt()
-    } else {
-        0
+fun Headers.toWebViewHeaders(): Map<String, String> =
+    buildMap {
+        for ((key, value) in this@toWebViewHeaders) {
+            val name = key.lowercase()
+            if (name in unsafeHeaderNames || name.startsWith("proxy-")) continue
+            if (name == "connection" && value.equals("upgrade", ignoreCase = true)) continue
+            putIfAbsent(name, value)
+        }
     }
+
+// Chromium rejects unsafe request headers and can kill the renderer for a mismatched Origin.
+private val unsafeHeaderNames =
+    setOf("content-length", "host", "trailer", "te", "upgrade", "cookie2", "keep-alive", "transfer-encoding", "set-cookie", "origin")
+
+// Chromium derives client hint brands and their order from the advertised major version.
+internal fun chromeBrandVersions(
+    major: Int,
+    fullVersion: String,
+): List<Triple<String, String, String>> {
+    val greaseVersion = GREASED_VERSIONS[major % GREASED_VERSIONS.size]
+    val first = GREASEY_CHARS[major % GREASEY_CHARS.size]
+    val second = GREASEY_CHARS[(major + 1) % GREASEY_CHARS.size]
+    val grease = "Not${first}A${second}Brand"
+    val order = BRAND_ORDERS[major % BRAND_ORDERS.size]
+    val brands = arrayOfNulls<Triple<String, String, String>>(3)
+    brands[order[0]] = Triple(grease, greaseVersion, "$greaseVersion.0.0.0")
+    brands[order[1]] = Triple("Chromium", "$major", fullVersion)
+    brands[order[2]] = Triple("Google Chrome", "$major", fullVersion)
+    return brands.requireNoNulls().toList()
 }
 
-// Based on https://stackoverflow.com/a/29218966
-private fun WebView.getDefaultUserAgentString(): String {
-    val originalUA: String = settings.userAgentString
-
-    // Next call to getUserAgentString() will get us the default
-    settings.userAgentString = null
-    val defaultUserAgentString = settings.userAgentString
-
-    // Revert to original UA string
-    settings.userAgentString = originalUA
-
-    return defaultUserAgentString
-}
+private val GREASEY_CHARS = listOf(" ", "(", ":", "-", ".", "/", ")", ";", "=", "?", "_")
+private val GREASED_VERSIONS = listOf("8", "99", "24")
+private val BRAND_ORDERS =
+    listOf(
+        intArrayOf(0, 1, 2),
+        intArrayOf(0, 2, 1),
+        intArrayOf(1, 0, 2),
+        intArrayOf(1, 2, 0),
+        intArrayOf(2, 0, 1),
+        intArrayOf(2, 1, 0),
+    )
+private val CHROME_VERSION_REGEX = """Chrome/(\d+)(\.[\d.]+)?""".toRegex()

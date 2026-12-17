@@ -1,6 +1,5 @@
 package eu.kanade.tachiyomi.network
 
-import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.serialization.DeserializationStrategy
 import kotlinx.serialization.json.Json
@@ -38,6 +37,8 @@ fun Call.asObservable(): Observable<Response> {
                         if (!subscriber.isUnsubscribed) {
                             subscriber.onNext(response)
                             subscriber.onCompleted()
+                        } else {
+                            response.close()
                         }
                     } catch (e: Exception) {
                         if (!subscriber.isUnsubscribed) {
@@ -68,43 +69,35 @@ fun Call.asObservableSuccess(): Observable<Response> =
         }
     }
 
-// Based on https://github.com/gildor/kotlin-coroutines-okhttp
-@OptIn(ExperimentalCoroutinesApi::class)
-private suspend fun Call.await(callStack: Array<StackTraceElement>): Response {
-    return suspendCancellableCoroutine { continuation ->
-        val callback =
+private suspend fun Call.await(callStack: Array<StackTraceElement>): Response =
+    suspendCancellableCoroutine { continuation ->
+        continuation.invokeOnCancellation {
+            try {
+                cancel()
+            } catch (_: Exception) {
+            }
+        }
+
+        enqueue(
             object : Callback {
                 override fun onResponse(
                     call: Call,
                     response: Response,
                 ) {
-                    continuation.resume(response) {
-                        response.body.close()
-                    }
+                    continuation.resume(response) { _, value, _ -> value.close() }
                 }
 
                 override fun onFailure(
                     call: Call,
                     e: IOException,
                 ) {
-                    // Don't bother with resuming the continuation if it is already cancelled.
                     if (continuation.isCancelled) return
                     val exception = IOException(e.message, e).apply { stackTrace = callStack }
                     continuation.resumeWithException(exception)
                 }
-            }
-
-        enqueue(callback)
-
-        continuation.invokeOnCancellation {
-            try {
-                cancel()
-            } catch (ex: Throwable) {
-                // Ignore cancel exception
-            }
-        }
+            },
+        )
     }
-}
 
 suspend fun Call.await(): Response {
     val callStack = Exception().stackTrace.run { copyOfRange(1, size) }
@@ -124,22 +117,31 @@ suspend fun Call.awaitSuccess(): Response {
     return response
 }
 
+@JvmOverloads
 fun OkHttpClient.newCachelessCallWithProgress(
     request: Request,
     listener: ProgressListener,
+    existingSize: Long = 0L,
 ): Call {
+    val downloadRequest =
+        if (existingSize > 0 && request.header("Range") == null) {
+            request.newBuilder().header("Range", "bytes=$existingSize-").build()
+        } else {
+            request
+        }
     val progressClient =
         newBuilder()
             .cache(null)
             .addNetworkInterceptor { chain ->
-                val originalResponse = chain.proceed(chain.request())
-                originalResponse
+                val response = chain.proceed(chain.request())
+                val offset = if (response.code == 206) existingSize else 0L
+                response
                     .newBuilder()
-                    .body(ProgressResponseBody(originalResponse.body, listener))
+                    .body(ProgressResponseBody(response.body, listener, offset))
                     .build()
             }.build()
 
-    return progressClient.newCall(request)
+    return progressClient.newCall(downloadRequest)
 }
 
 context(json: Json)

@@ -1,39 +1,73 @@
 package eu.kanade.tachiyomi.network.interceptor
 
-import android.annotation.SuppressLint
 import android.content.Context
-import android.os.Handler
 import android.os.Looper
+import android.webkit.RenderProcessGoneDetail
+import android.webkit.WebResourceError
+import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebView
+import android.webkit.WebViewClient
 import android.widget.Toast
-import androidx.core.content.ContextCompat
+import androidx.webkit.ScriptHandler
+import androidx.webkit.WebMessageCompat
+import androidx.webkit.WebViewCompat
+import androidx.webkit.WebViewFeature
 import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.data.preference.PreferencesHelper
 import eu.kanade.tachiyomi.network.AndroidCookieJar
-import eu.kanade.tachiyomi.util.system.WebViewClientCompat
 import eu.kanade.tachiyomi.util.system.isOutdated
+import eu.kanade.tachiyomi.util.system.toWebViewHeaders
 import eu.kanade.tachiyomi.util.system.toast
-import okhttp3.Cookie
+import eu.kanade.tachiyomi.util.system.webViewOrigin
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
+import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.Interceptor
 import okhttp3.Request
 import okhttp3.Response
 import uy.kohesive.injekt.injectLazy
-import java.io.File
 import java.io.IOException
-import java.util.concurrent.CountDownLatch
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.locks.ReentrantReadWriteLock
+import kotlin.concurrent.read
+import kotlin.concurrent.write
+import kotlin.time.Duration.Companion.seconds
 
 class CloudflareInterceptor(
     private val context: Context,
     private val cookieManager: AndroidCookieJar,
     defaultUserAgentProvider: () -> String,
 ) : WebViewInterceptor(context, defaultUserAgentProvider) {
-    private val executor = ContextCompat.getMainExecutor(context)
     private val preferences: PreferencesHelper by injectLazy()
+    private val hostLocks = ConcurrentHashMap<String, ReentrantReadWriteLock>()
 
-    override fun shouldIntercept(response: Response): Boolean {
-        // Check if Cloudflare anti-bot is on
-        return response.code in ERROR_CODES && response.header("Server") in SERVER_CHECK
+    override fun shouldIntercept(response: Response): Boolean = response.isCloudflareChallenge()
+
+    override fun intercept(chain: Interceptor.Chain): Response {
+        val request = chain.request()
+        val lock = hostLocks.computeIfAbsent(request.url.host) { ReentrantReadWriteLock() }
+        val (response, previousClearance) =
+            lock.read {
+                val response = chain.proceed(request)
+                if (!shouldIntercept(response) || request.body?.isOneShot() == true || request.body?.isDuplex() == true) {
+                    return response
+                }
+                response to clearance(request.url)
+            }
+
+        lock.write {
+            if (isCleared(request.url, previousClearance)) {
+                response.close()
+            } else {
+                if (!prepareWebView()) return response
+                solve(chain, request, response, previousClearance)
+            }
+        }
+        return chain.proceed(request)
     }
 
     override fun intercept(
@@ -41,140 +75,191 @@ class CloudflareInterceptor(
         request: Request,
         response: Response,
     ): Response {
-        try {
-            response.close()
-            cookieManager.remove(request.url, COOKIE_NAMES, 0)
-            val oldCookie =
-                cookieManager
-                    .get(request.url)
-                    .firstOrNull { it.name == "cf_clearance" }
+        solve(chain, request, response, clearance(request.url))
+        return chain.proceed(request)
+    }
 
-            if (preferences.forceBypassCloudflare()) {
-                for (i in 1..5) {
-                    if (preferences.forceBypassCloudflare()) {
-                        try {
-                            resolveWithWebView(request, oldCookie)
-                            break
-                        } catch (e: CloudflareBypassException) {
-                            if (i == 5) {
-                                val msg = "All attempts to force bypass cloudflare has failed"
-                                Handler(Looper.getMainLooper()).post {
-                                    Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
-                                }
-                                throw e
-                            }
-                            // clear webview data
-                            context.applicationInfo?.dataDir?.let { File("$it/app_webview/").deleteRecursively() }
-                        }
+    private fun clearance(url: HttpUrl): String? = cookieManager.get(url).firstOrNull { it.name == CLEARANCE }?.value
+
+    private fun isCleared(
+        url: HttpUrl,
+        previous: String?,
+    ): Boolean {
+        val value = clearance(url)
+        return !value.isNullOrBlank() && value != previous
+    }
+
+    private fun solve(
+        chain: Interceptor.Chain,
+        request: Request,
+        response: Response,
+        previousClearance: String?,
+    ) {
+        response.close()
+        val failure = context.getString(R.string.failed_to_bypass_cloudflare)
+        if (Looper.myLooper() == Looper.getMainLooper()) throw IOException(failure)
+
+        val solved =
+            try {
+                runBlocking(Dispatchers.Main) {
+                    withTimeoutOrNull(30.seconds) {
+                        verify(chain, request, previousClearance)
                     }
                 }
-            } else {
-                resolveWithWebView(request, oldCookie)
+            } catch (e: IOException) {
+                throw e
+            } catch (e: Exception) {
+                throw IOException(failure, e)
             }
-
-            return chain.proceed(request)
-
-            // Because OkHttp's enqueue only handles IOExceptions, wrap the exception so that
-            // we don't crash the entire app} catch (e: CloudflareBypassException) {
-            throw IOException(context.getString(R.string.failed_to_bypass_cloudflare))
-        } catch (e: Exception) {
-            throw IOException(e)
+        if (solved != true) {
+            cookieManager.remove(request.url, listOf(CLEARANCE), 0)
+            throw IOException(failure)
         }
     }
 
-    @SuppressLint("SetJavaScriptEnabled")
-    private fun resolveWithWebView(
-        originalRequest: Request,
-        oldCookie: Cookie?,
-    ) {
-        // We need to lock this thread until the WebView finds the challenge solution url, because
-        // OkHttp doesn't support asynchronous interceptors.
-        val latch = CountDownLatch(1)
-
-        var webView: WebView? = null
-
-        var challengeFound = false
-        var cloudflareBypassed = false
-        var isWebViewOutdated = false
-
-        val origRequestUrl = originalRequest.url.toString()
-        val headers = parseHeaders(originalRequest.headers)
-
-        executor.execute {
-            webView = createWebView(originalRequest)
-
-            webView?.webViewClient =
-                object : WebViewClientCompat() {
-                    override fun onPageFinished(
-                        view: WebView,
-                        url: String,
-                    ) {
-                        fun isCloudFlareBypassed(): Boolean =
-                            cookieManager
-                                .get(origRequestUrl.toHttpUrl())
-                                .firstOrNull { it.name == "cf_clearance" }
-                                .let { it != null && it != oldCookie }
-
-                        if (isCloudFlareBypassed()) {
-                            cloudflareBypassed = true
-                            latch.countDown()
-                        }
-
-                        if (url == origRequestUrl && !challengeFound) {
-                            // The first request didn't return the challenge, abort.
-                            latch.countDown()
-                        }
-                    }
-
-                    override fun onReceivedErrorCompat(
-                        view: WebView,
-                        errorCode: Int,
-                        description: String?,
-                        failingUrl: String,
-                        isMainFrame: Boolean,
-                    ) {
-                        if (isMainFrame) {
-                            if (errorCode in ERROR_CODES) {
-                                // Found the Cloudflare challenge page.
-                                challengeFound = true
-                            } else {
-                                // Unlock thread, the challenge wasn't found.
-                                latch.countDown()
-                            }
-                        }
-                    }
-                }
-
-            webView?.loadUrl(origRequestUrl, headers)
-        }
-
-        latch.awaitFor30Seconds()
-
-        executor.execute {
-            if (!cloudflareBypassed) {
-                isWebViewOutdated = webView?.isOutdated() == true
-            }
-
-            webView?.run {
-                stopLoading()
-                destroy()
+    private suspend fun verify(
+        chain: Interceptor.Chain,
+        request: Request,
+        previousClearance: String?,
+    ): Boolean {
+        repeat(5) {
+            if (chain.call().isCanceled()) throw IOException("Canceled")
+            cookieManager.remove(request.url, listOf(CLEARANCE), 0)
+            val challenge = CloudflareChallenge(request) { isCleared(request.url, previousClearance) }
+            when (challenge.run(createWebView(request))) {
+                Outcome.CLEARED -> return true
+                Outcome.INTERACTIVE -> return false
+                Outcome.FAILED -> if (!preferences.forceBypassCloudflare()) return false
             }
         }
-
-        // Throw exception if we failed to bypass Cloudflare
-        if (!cloudflareBypassed) {
-            // Prompt user to update WebView if it seems too outdated
-            if (isWebViewOutdated) {
-                context.toast(R.string.please_update_webview, Toast.LENGTH_LONG)
-            }
-
-            throw CloudflareBypassException()
-        }
+        return false
     }
 }
 
-private val ERROR_CODES = listOf(403, 503)
-private val SERVER_CHECK = arrayOf("cloudflare-nginx", "cloudflare")
-private val COOKIE_NAMES = listOf("cf_clearance")
+internal fun Response.isCloudflareChallenge(): Boolean =
+    header("cf-mitigated").equals("challenge", ignoreCase = true) &&
+        header("Server")?.lowercase() in CLOUDFLARE_SERVERS
 
-private class CloudflareBypassException : Exception()
+internal fun Request.challengeUrl(): HttpUrl = if (method == "GET") url else url.webViewOrigin().toHttpUrl()
+
+private enum class Outcome { CLEARED, INTERACTIVE, FAILED }
+
+private class CloudflareChallenge(
+    private val request: Request,
+    private val isCleared: () -> Boolean,
+) : WebViewClient() {
+    private val url = request.challengeUrl().toString()
+    private val result = CompletableDeferred<Outcome>()
+    private var challengeFound = false
+    private var rendererGone = false
+    private var script: ScriptHandler? = null
+    private var removeListener: (() -> Unit)? = null
+
+    suspend fun run(view: WebView): Outcome {
+        try {
+            view.webViewClient = this
+            listenForChallengeEvents(view)
+            view.loadUrl(url, request.headers.toWebViewHeaders())
+            return result.await()
+        } finally {
+            if (!rendererGone) {
+                if (!isCleared() && view.isOutdated()) {
+                    view.context.toast(R.string.please_update_webview, Toast.LENGTH_LONG)
+                }
+                removeListener?.invoke()
+                script?.remove()
+                view.stopLoading()
+            }
+            view.destroy()
+        }
+    }
+
+    private fun listenForChallengeEvents(view: WebView) {
+        val origins = setOf(request.url.webViewOrigin())
+        val listener =
+            WebViewCompat.WebMessageListener { _, message, _, isMainFrame, _ ->
+                if (isMainFrame && message.type == WebMessageCompat.TYPE_STRING) {
+                    when (message.data) {
+                        "interactiveBegin" -> result.complete(Outcome.INTERACTIVE)
+                        "fail" -> result.complete(Outcome.FAILED)
+                    }
+                }
+            }
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.JS_INJECTION_IN_FRAME_AND_WORLD)) {
+            val world = WebViewCompat.getExecutionWorld(view, BRIDGE)
+            WebViewCompat.addWebMessageListener(view, BRIDGE, origins, world, listener)
+            removeListener = { WebViewCompat.removeWebMessageListener(view, world, BRIDGE) }
+            script =
+                WebViewCompat.addJavaScriptOnEvent(
+                    view,
+                    LISTENER_SCRIPT,
+                    WebViewCompat.INJECTION_EVENT_DOCUMENT_START,
+                    origins,
+                    world,
+                )
+        } else if (WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
+            WebViewCompat.addWebMessageListener(view, BRIDGE, origins, listener)
+            removeListener = { WebViewCompat.removeWebMessageListener(view, BRIDGE) }
+            if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
+                script = WebViewCompat.addDocumentStartJavaScript(view, LISTENER_SCRIPT, origins)
+            }
+        }
+    }
+
+    override fun onPageFinished(
+        view: WebView,
+        url: String,
+    ) {
+        if (result.isCompleted) return
+        if (isCleared()) {
+            result.complete(Outcome.CLEARED)
+        } else if (url == this.url) {
+            if (!challengeFound) {
+                result.complete(Outcome.FAILED)
+            } else if (script == null && removeListener != null) {
+                view.evaluateJavascript(LISTENER_SCRIPT, null)
+            }
+        }
+    }
+
+    override fun onReceivedHttpError(
+        view: WebView,
+        request: WebResourceRequest,
+        error: WebResourceResponse,
+    ) {
+        if (!request.isForMainFrame) return
+        challengeFound =
+            error.responseHeaders.orEmpty().any { (name, value) ->
+                name.equals("cf-mitigated", ignoreCase = true) && value.equals("challenge", ignoreCase = true)
+            }
+        if (!challengeFound) result.complete(Outcome.FAILED)
+    }
+
+    override fun onReceivedError(
+        view: WebView,
+        request: WebResourceRequest,
+        error: WebResourceError,
+    ) {
+        if (request.isForMainFrame) result.complete(Outcome.FAILED)
+    }
+
+    override fun onRenderProcessGone(
+        view: WebView,
+        detail: RenderProcessGoneDetail,
+    ): Boolean {
+        rendererGone = true
+        result.complete(Outcome.FAILED)
+        return true
+    }
+}
+
+private val CLOUDFLARE_SERVERS = setOf("cloudflare", "cloudflare-nginx")
+private const val CLEARANCE = "cf_clearance"
+private const val BRIDGE = "akaReadChallenge"
+private const val LISTENER_SCRIPT = """
+    addEventListener("message", ({data}) => {
+        if (data?.source === "cloudflare-challenge") {
+            window.$BRIDGE?.postMessage(data.event);
+        }
+    })
+"""

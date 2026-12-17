@@ -9,66 +9,42 @@ import okhttp3.Cache
 import okhttp3.OkHttpClient
 import uy.kohesive.injekt.injectLazy
 import java.io.File
-import java.util.concurrent.TimeUnit
+import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Duration.Companion.seconds
 
 class NetworkHelper(
     val context: Context,
 ) {
     private val preferences: PreferencesHelper by injectLazy()
 
-    private val cacheDir = File(context.cacheDir, "network_cache")
-
-    private val cacheSize = 5L * 1024 * 1024 // 5 MiB
-
     val cookieJar = AndroidCookieJar()
 
-    private val userAgentInterceptor by lazy { UserAgentInterceptor(::defaultUserAgent) }
-    private val cloudflareInterceptor by lazy {
-        CloudflareInterceptor(context, cookieJar, ::defaultUserAgent)
-    }
-
-    private val baseClientBuilder: OkHttpClient.Builder
-        get() {
-            val builder =
-                OkHttpClient
-                    .Builder()
-                    .cookieJar(cookieJar)
-                    .connectTimeout(30, TimeUnit.SECONDS)
-                    .readTimeout(30, TimeUnit.SECONDS)
-                    .callTimeout(2, TimeUnit.MINUTES)
-                    .addInterceptor(UncaughtExceptionInterceptor())
-                    .addInterceptor(userAgentInterceptor)
-                    .apply {
-//                        if (BuildConfig.DEBUG) {
-//                        /*
-//                        Network debugging and monitoring
-//                         */
-//                            addInterceptor(
-//                                ChuckerInterceptor
-//                                    .Builder(context)
-//                                    .collector(ChuckerCollector(context))
-//                                    .maxContentLength(250000L)
-//                                    .redactHeaders(emptySet())
-//                                    .alwaysReadResponseBody(false)
-//                                    .build(),
-//                            )
-//                        }
-
-                        when (preferences.dohProvider()) {
-                            PREF_DOH_CLOUDFLARE -> dohCloudflare()
-                            PREF_DOH_GOOGLE -> dohGoogle()
-                            PREF_DOH_ADGUARD -> dohAdGuard()
-                            PREF_DOH_QUAD9 -> dohQuad9()
-                        }
-                    }
-
-            return builder
-        }
-
-    val client by lazy {
-        baseClientBuilder
-            .cache(Cache(cacheDir, cacheSize))
-            .addInterceptor(cloudflareInterceptor)
+    val client: OkHttpClient by lazy {
+        OkHttpClient
+            .Builder()
+            .cookieJar(cookieJar)
+            .connectTimeout(30.seconds)
+            .readTimeout(30.seconds)
+            .callTimeout(2.minutes)
+            .cache(Cache(File(context.cacheDir, "network_cache"), 5L * 1024 * 1024))
+            .addInterceptor(UncaughtExceptionInterceptor())
+            .addInterceptor(UserAgentInterceptor(::defaultUserAgentProvider))
+            .apply {
+                when (preferences.dohProvider()) {
+                    PREF_DOH_CLOUDFLARE -> dohCloudflare()
+                    PREF_DOH_GOOGLE -> dohGoogle()
+                    PREF_DOH_ADGUARD -> dohAdGuard()
+                    PREF_DOH_QUAD9 -> dohQuad9()
+                    PREF_DOH_ALIDNS -> dohAliDNS()
+                    PREF_DOH_DNSPOD -> dohDNSPod()
+                    PREF_DOH_360 -> doh360()
+                    PREF_DOH_QUAD101 -> dohQuad101()
+                    PREF_DOH_MULLVAD -> dohMullvad()
+                    PREF_DOH_CONTROLD -> dohControlD()
+                    PREF_DOH_NJALLA -> dohNjalla()
+                    PREF_DOH_SHECAN -> dohShecan()
+                }
+            }.addInterceptor(CloudflareInterceptor(context, cookieJar, ::defaultUserAgentProvider))
             .build()
     }
 
@@ -87,6 +63,9 @@ class NetworkHelper(
                 .get()
                 .replace("\n", " ")
                 .trim()
+                .ifBlank { preferences.defaultUserAgent().defaultValue }
+
+    fun defaultUserAgentProvider() = defaultUserAgent
 
     companion object {
         const val DEFAULT_USER_AGENT =

@@ -7,23 +7,28 @@ import android.graphics.Bitmap
 import android.os.Bundle
 import android.view.Menu
 import android.view.MenuItem
+import android.view.ViewGroup
+import android.webkit.RenderProcessGoneDetail
+import android.webkit.WebResourceRequest
 import android.webkit.WebView
+import android.webkit.WebViewClient
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.addCallback
 import androidx.core.graphics.ColorUtils
-import androidx.core.net.toUri
 import androidx.core.view.isVisible
 import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.network.NetworkHelper
 import eu.kanade.tachiyomi.source.SourceManager
 import eu.kanade.tachiyomi.source.online.HttpSource
-import eu.kanade.tachiyomi.util.system.WebViewClientCompat
 import eu.kanade.tachiyomi.util.system.extensionIntentForText
 import eu.kanade.tachiyomi.util.system.getResourceColor
 import eu.kanade.tachiyomi.util.system.openInBrowser
 import eu.kanade.tachiyomi.util.system.setUserAgent
+import eu.kanade.tachiyomi.util.system.toWebViewHeaders
 import eu.kanade.tachiyomi.util.system.toast
+import eu.kanade.tachiyomi.util.system.webViewOrigin
 import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import timber.log.Timber
 import uy.kohesive.injekt.injectLazy
 
@@ -31,7 +36,7 @@ open class WebViewActivity : BaseWebViewActivity() {
     private val sourceManager by injectLazy<SourceManager>()
     private val network by injectLazy<NetworkHelper>()
     private var bundle: Bundle? = null
-    private var originalHost: String? = null
+    private var originalOrigin: String? = null
     private var lastSourceUrl: String? = null
     private var webViewHeaders = emptyMap<String, String>()
 
@@ -74,11 +79,11 @@ open class WebViewActivity : BaseWebViewActivity() {
         }
         if (bundle == null) {
             val url = intent.extras!!.getString(URL_KEY) ?: return
-            originalHost = normalizedHost(url)
+            originalOrigin = url.toHttpUrlOrNull()?.webViewOrigin()
             lastSourceUrl = url
             (sourceManager.get(intent.extras!!.getLong(SOURCE_KEY)) as? HttpSource)?.let { source ->
                 try {
-                    webViewHeaders = source.headers.toMultimap().mapValues { it.value.getOrNull(0) ?: "" }
+                    webViewHeaders = source.headers.toWebViewHeaders()
                 } catch (e: Exception) {
                     Timber.e(e, "Failed to build headers")
                 }
@@ -87,18 +92,27 @@ open class WebViewActivity : BaseWebViewActivity() {
             binding.webview.setUserAgent(webViewHeaders["user-agent"] ?: network.defaultUserAgent)
 
             binding.webview.webViewClient =
-                object : WebViewClientCompat() {
-                    override fun shouldOverrideUrlCompat(
+                object : WebViewClient() {
+                    override fun shouldOverrideUrlLoading(
                         view: WebView,
-                        url: String,
+                        request: WebResourceRequest,
                     ): Boolean {
-                        // Don't attempt to open blobs as webpages
-                        if (url.startsWith("blob:http")) {
-                            return false
-                        }
+                        if (!request.isForMainFrame) return false
+                        if (request.url.scheme == "intent") return true
+                        val target = request.url.toString()
+                        if (target == view.url || !isSourceOrigin(target)) return false
+                        view.loadUrl(target, webViewHeaders)
+                        return true
+                    }
 
-                        // Continue with request, but with custom headers
-                        view.loadUrl(url, webViewHeaders)
+                    override fun onRenderProcessGone(
+                        view: WebView,
+                        detail: RenderProcessGoneDetail,
+                    ): Boolean {
+                        (view.parent as? ViewGroup)?.removeView(view)
+                        view.destroy()
+                        toast(R.string.webview_crashed)
+                        finish()
                         return true
                     }
 
@@ -166,17 +180,10 @@ open class WebViewActivity : BaseWebViewActivity() {
         backPressedCallback?.isEnabled = binding.webview.canGoBack()
     }
 
-    private fun normalizedHost(url: String?): String? =
-        url
-            ?.toUri()
-            ?.host
-            ?.lowercase()
-            ?.removePrefix("www.")
-
-    private fun isOriginalHost(url: String?): Boolean = originalHost != null && normalizedHost(url) == originalHost
+    private fun isSourceOrigin(url: String?): Boolean = originalOrigin != null && url?.toHttpUrlOrNull()?.webViewOrigin() == originalOrigin
 
     private fun updateLastSourceUrl(url: String?) {
-        if (isOriginalHost(url)) {
+        if (isSourceOrigin(url)) {
             lastSourceUrl = url
         }
     }
@@ -197,7 +204,7 @@ open class WebViewActivity : BaseWebViewActivity() {
         returnToSourceItem?.isVisible =
             lastSourceUrl != null &&
             binding.webview.url != null &&
-            !isOriginalHost(binding.webview.url)
+            !isSourceOrigin(binding.webview.url)
         val tintColor = getResourceColor(R.attr.actionBarTintColor)
         val translucentWhite = ColorUtils.setAlphaComponent(tintColor, 127)
         backItem.icon?.setTint(if (binding.webview.canGoBack()) tintColor else translucentWhite)
