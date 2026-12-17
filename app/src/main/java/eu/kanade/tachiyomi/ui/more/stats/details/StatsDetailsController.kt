@@ -1,59 +1,49 @@
 package eu.kanade.tachiyomi.ui.more.stats.details
 
-import android.animation.ValueAnimator
-import android.annotation.SuppressLint
-import android.content.res.ColorStateList
-import android.graphics.Color
+import android.content.Context
 import android.view.LayoutInflater
 import android.view.Menu
 import android.view.MenuInflater
 import android.view.MenuItem
 import android.view.View
-import android.widget.TextView
 import androidx.annotation.PluralsRes
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.widget.SearchView
-import androidx.constraintlayout.widget.ConstraintLayout
-import androidx.core.graphics.ColorUtils
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.core.util.Pair
-import androidx.core.view.WindowInsetsCompat
-import androidx.core.view.isInvisible
-import androidx.core.view.isVisible
-import androidx.core.view.updateLayoutParams
-import androidx.core.view.updatePaddingRelative
-import androidx.recyclerview.widget.ConcatAdapter
-import com.github.mikephil.charting.charts.BarChart
-import com.github.mikephil.charting.data.Entry
-import com.github.mikephil.charting.highlight.Highlight
-import com.google.android.material.chip.Chip
 import com.google.android.material.datepicker.MaterialDatePicker
 import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.data.database.models.Category
-import eu.kanade.tachiyomi.databinding.StatsDetailsChartBinding
-import eu.kanade.tachiyomi.databinding.StatsDetailsControllerBinding
 import eu.kanade.tachiyomi.source.Source
 import eu.kanade.tachiyomi.ui.base.SmallToolbarInterface
 import eu.kanade.tachiyomi.ui.base.controller.BaseCoroutineController
 import eu.kanade.tachiyomi.ui.library.FilteredLibraryController
 import eu.kanade.tachiyomi.ui.library.filter.FilterBottomSheet
 import eu.kanade.tachiyomi.ui.manga.MangaDetailsController
+import eu.kanade.tachiyomi.ui.more.stats.StatsHelper
 import eu.kanade.tachiyomi.ui.more.stats.StatsHelper.getReadDuration
+import eu.kanade.tachiyomi.ui.more.stats.compose.ComposeViewBinding
+import eu.kanade.tachiyomi.ui.more.stats.compose.StatsBarUi
+import eu.kanade.tachiyomi.ui.more.stats.compose.StatsDateRowUi
+import eu.kanade.tachiyomi.ui.more.stats.compose.StatsDetailsItemUi
+import eu.kanade.tachiyomi.ui.more.stats.compose.StatsDetailsScreen
+import eu.kanade.tachiyomi.ui.more.stats.compose.StatsDetailsUiState
+import eu.kanade.tachiyomi.ui.more.stats.compose.StatsFilterChipUi
+import eu.kanade.tachiyomi.ui.more.stats.compose.StatsFilterKind
+import eu.kanade.tachiyomi.ui.more.stats.compose.createComposeViewBinding
+import eu.kanade.tachiyomi.ui.more.stats.compose.setOwnersFrom
 import eu.kanade.tachiyomi.ui.more.stats.details.StatsDetailsPresenter.Stats
+import eu.kanade.tachiyomi.ui.more.stats.details.StatsDetailsPresenter.StatsData
 import eu.kanade.tachiyomi.ui.more.stats.details.StatsDetailsPresenter.StatsSort
-import eu.kanade.tachiyomi.util.system.ImageUtil
-import eu.kanade.tachiyomi.util.system.contextCompatDrawable
-import eu.kanade.tachiyomi.util.system.getResourceColor
-import eu.kanade.tachiyomi.util.system.isLandscape
+import eu.kanade.tachiyomi.util.compose.AppComposeTheme
 import eu.kanade.tachiyomi.util.system.launchIO
 import eu.kanade.tachiyomi.util.system.materialAlertDialog
-import eu.kanade.tachiyomi.util.system.toInt
+import eu.kanade.tachiyomi.util.system.roundToTwoDecimal
 import eu.kanade.tachiyomi.util.system.toLocalCalendar
 import eu.kanade.tachiyomi.util.system.toUtcCalendar
 import eu.kanade.tachiyomi.util.system.withIOContext
-import eu.kanade.tachiyomi.util.view.backgroundColor
-import eu.kanade.tachiyomi.util.view.doOnApplyWindowInsetsCompat
-import eu.kanade.tachiyomi.util.view.isControllerVisible
-import eu.kanade.tachiyomi.util.view.liftAppbarWith
 import eu.kanade.tachiyomi.util.view.setOnQueryTextChangeListener
 import eu.kanade.tachiyomi.util.view.withFadeTransaction
 import kotlinx.coroutines.Job
@@ -62,170 +52,51 @@ import java.util.Calendar
 import java.util.Locale
 
 class StatsDetailsController :
-    BaseCoroutineController<StatsDetailsControllerBinding, StatsDetailsPresenter>(),
-    SmallToolbarInterface,
-    StatsDetailsChartLayout.StatDetailsHeaderListener {
+    BaseCoroutineController<ComposeViewBinding, StatsDetailsPresenter>(),
+    SmallToolbarInterface {
     override val presenter = StatsDetailsPresenter()
     private var query = ""
-    private val concatAdapter: ConcatAdapter? get() = binding.statsRecyclerView.adapter as? ConcatAdapter
-    private val statsAdapter: StatsDetailsAdapter?
-        get() = concatAdapter?.adapters?.last() as? StatsDetailsAdapter
     lateinit var searchView: SearchView
     lateinit var searchItem: MenuItem
 
     private val defaultStat = Stats.SERIES_TYPE
     private val defaultSort = StatsSort.COUNT_DESC
-    private var toolbarIsColored = false
-    private var colorAnimator: ValueAnimator? = null
-    private var highlightedBar: Triple<Float, Float, Int>? = null
 
-    /**
-     * Selected day in the read duration stat
-     */
     private var highlightedDay: Calendar? = null
     private var jobReadDuration: Job? = null
+    private var scrollResetToken = 0
 
-    /**
-     * Returns the toolbar title to show when this controller is attached.
-     */
+    private var uiState by mutableStateOf<StatsDetailsUiState?>(null)
+
     override fun getTitle() = resources?.getString(R.string.statistics_details)
 
-    override fun createBinding(inflater: LayoutInflater) = StatsDetailsControllerBinding.inflate(inflater)
+    override fun createBinding(inflater: LayoutInflater) = createComposeViewBinding(inflater.context)
 
     override fun onViewCreated(view: View) {
         super.onViewCreated(view)
-        liftAppbarWith(binding.statsRecyclerView, false, liftOnScroll = { colorToolbar(it) })
+        activity?.let { binding.setOwnersFrom(it) }
         setHasOptionsMenu(true)
 
         if (presenter.selectedStat == null) {
-            resetFilters(true)
+            resetFilters(init = true)
         }
-
         resetAndSetup()
-        initializeChips()
-        with(binding) {
-            chartLinearLayout?.root?.doOnApplyWindowInsetsCompat { view, insets, _ ->
-                view.updatePaddingRelative(
-                    bottom = insets.getInsets(WindowInsetsCompat.Type.systemBars()).bottom,
-                )
-            }
-            chartLinearLayout?.statSort?.isVisible = false
 
-            statsClearButtonContainer.tooltipText = activity?.getString(R.string.clear_filters)
-            statsClearButtonContainer.setOnClickListener {
-                resetFilters()
-                searchView.clearFocus()
-                searchItem.collapseActionView()
-                resetAndSetup(keepAdapter = true)
-                initializeChips()
-            }
-
-            chipStat.setOnClickListener {
-                searchView.clearFocus()
-                activity
-                    ?.materialAlertDialog()
-                    ?.setTitle(R.string.stat)
-                    ?.setSingleChoiceItems(
-                        presenter.getStatsArray(),
-                        Stats.entries.indexOf(presenter.selectedStat),
-                    ) { dialog, which ->
-                        val newSelection = Stats.entries[which]
-                        if (newSelection == presenter.selectedStat) return@setSingleChoiceItems
-                        chipStat.text = activity?.getString(newSelection.resourceId)
-                        presenter.selectedStat = newSelection
-                        chipStat.setColors((presenter.selectedStat != defaultStat).toInt())
-
-                        dialog.dismiss()
-                        searchItem.collapseActionView()
-                        resetAndSetup()
-                        highlightedBar = null
-                        highlightedDay = null
-                        binding.statsRecyclerView.scrollToPosition(0)
-                    }?.setNegativeButton(android.R.string.cancel, null)
-                    ?.show()
-            }
-            chipSeriesType.setOnClickListener {
-                (it as Chip).setMultiChoiceItemsDialog(
-                    presenter.seriesTypeStats,
-                    presenter.selectedSeriesType,
-                    R.string.series_type,
-                    R.plurals._series_types,
+        binding.composeView.setContent {
+            AppComposeTheme {
+                StatsDetailsScreen(
+                    state = uiState ?: StatsDetailsUiState(isLoading = true),
+                    onChipClick = ::onChipClick,
+                    onChipClear = ::onChipClear,
+                    onClearFiltersClick = ::onClearFiltersClick,
+                    onSortClick = ::showSortDialog,
+                    onItemClick = ::onItemClicked,
+                    onChartBarClick = ::onReadDurationBarClicked,
+                    onPreviousPeriodClick = { changePeriod(-1, presenter.startDate) },
+                    onNextPeriodClick = { changePeriod(1, presenter.endDate) },
+                    onDateTextClick = ::showReadDurationDatePicker,
                 )
             }
-            chipSeriesType.setOnCloseIconClickListener {
-                if (presenter.selectedSeriesType.isNotEmpty()) {
-                    presenter.selectedSeriesType = mutableSetOf()
-                    chipSeriesType.reset(R.string.series_type)
-                } else {
-                    chipSeriesType.callOnClick()
-                }
-            }
-            chipSource.setOnClickListener {
-                (it as Chip).setMultiChoiceItemsDialog(
-                    presenter.sources.toTypedArray(),
-                    presenter.selectedSource,
-                    R.string.source,
-                    R.plurals._sources,
-                )
-            }
-            chipSource.setOnCloseIconClickListener {
-                if (presenter.selectedSource.isNotEmpty()) {
-                    presenter.selectedSource = mutableSetOf()
-                    chipSource.reset(R.string.source)
-                } else {
-                    chipSource.callOnClick()
-                }
-            }
-            chipStatus.setOnClickListener {
-                (it as Chip).setMultiChoiceItemsDialog(
-                    presenter.statusStats,
-                    presenter.selectedStatus,
-                    R.string.status,
-                    R.plurals._statuses,
-                )
-            }
-            chipStatus.setOnCloseIconClickListener {
-                if (presenter.selectedStatus.isNotEmpty()) {
-                    presenter.selectedStatus = mutableSetOf()
-                    chipStatus.reset(R.string.status)
-                } else {
-                    chipStatus.callOnClick()
-                }
-            }
-            chipLanguage.setOnClickListener {
-                (it as Chip).setMultiChoiceItemsDialog(
-                    presenter.languagesStats.values.toTypedArray(),
-                    presenter.selectedLanguage,
-                    R.string.language,
-                    R.plurals._languages,
-                )
-            }
-            chipLanguage.setOnCloseIconClickListener {
-                if (presenter.selectedLanguage.isNotEmpty()) {
-                    presenter.selectedLanguage = mutableSetOf()
-                    chipLanguage.reset(R.string.language)
-                } else {
-                    chipLanguage.callOnClick()
-                }
-            }
-            chipCategory.setOnClickListener {
-                (it as Chip).setMultiChoiceItemsDialog(
-                    presenter.categoriesStats,
-                    presenter.selectedCategory,
-                    R.string.category,
-                    R.plurals.category_plural,
-                )
-            }
-            chipCategory.setOnCloseIconClickListener {
-                if (presenter.selectedCategory.isNotEmpty()) {
-                    presenter.selectedCategory = mutableSetOf()
-                    chipCategory.reset(R.string.category)
-                } else {
-                    chipCategory.callOnClick()
-                }
-            }
-            statSort?.setOnClickListener { onSortClicked(headerBinding) }
-            colorToolbar(binding.statsRecyclerView.canScrollVertically(-1))
         }
     }
 
@@ -233,111 +104,348 @@ class StatsDetailsController :
         presenter.libraryMangas = presenter.getLibrary()
     }
 
-    /** Set the toolbar to fully transparent or colored and translucent */
-    private fun colorToolbar(isColor: Boolean) {
-        if (isColor == toolbarIsColored) return
-        val activity = activity ?: return
-        toolbarIsColored = isColor
-        if (isControllerVisible) setTitle()
-        val scrollingColor = activity.getResourceColor(R.attr.colorSurfaceContainer)
-        val topColor = activity.getResourceColor(R.attr.colorSurface)
-        colorAnimator?.cancel()
-        val view = binding.filterConstraintLayout ?: binding.statsHorizontalScroll
-        val percent =
-            ImageUtil.getPercentOfColor(
-                view.backgroundColor ?: Color.TRANSPARENT,
-                activity.getResourceColor(R.attr.colorSurface),
-                activity.getResourceColor(R.attr.colorSurfaceContainer),
-            )
-        val cA =
-            ValueAnimator.ofFloat(
-                percent,
-                toolbarIsColored.toInt().toFloat(),
-            )
-        colorAnimator = cA
-        colorAnimator?.addUpdateListener { animator ->
-            view.setBackgroundColor(
-                ColorUtils.blendARGB(
-                    topColor,
-                    scrollingColor,
-                    animator.animatedValue as Float,
-                ),
-            )
+    fun updateStats(keepAdapter: Boolean = false) {
+        val currentStats = presenter.currentStats
+        val hasNoData = currentStats.isNullOrEmpty() || currentStats.all { it.count == 0 }
+        if (hasNoData) {
+            presenter.currentStats?.removeAll { it.count == 0 }
+            highlightedDay = null
         }
-        cA.start()
+        uiState = buildUiState(isLoading = false, hasNoData = hasNoData)
     }
 
-    /**
-     * Initialize the chips state
-     */
-    private fun initializeChips() {
-        with(binding) {
-            chipStat.text =
-                activity?.getString(presenter.selectedStat?.resourceId ?: defaultStat.resourceId)
-            chipStat.setColors((presenter.selectedStat != defaultStat).toInt())
-            chipSeriesType.setState(
-                presenter.selectedSeriesType,
-                R.string.series_type,
-                R.plurals._series_types,
-            )
-            chipSource.setState(presenter.selectedSource, R.string.source, R.plurals._sources)
-            chipStatus.setState(presenter.selectedStatus, R.string.status, R.plurals._statuses)
-            chipLanguage.setState(
-                presenter.selectedLanguage,
-                R.string.language,
-                R.plurals._languages,
-            )
-            chipCategory.setState(
-                presenter.selectedCategory,
-                R.string.category,
-                R.plurals.category_plural,
-            )
-            statsSortTextView?.text =
-                activity?.getString(
-                    presenter.selectedStatsSort?.resourceId ?: defaultSort.resourceId,
+    private fun rebuildUiState(isLoading: Boolean) {
+        val currentStats = presenter.currentStats
+        val hasNoData = currentStats.isNullOrEmpty() || currentStats.all { it.count == 0 }
+        uiState = buildUiState(isLoading = isLoading, hasNoData = hasNoData)
+    }
+
+    private fun resetAndSetup(keepAdapter: Boolean = false) {
+        if (keepAdapter) {
+            scrollResetToken++
+        }
+        rebuildUiState(isLoading = true)
+        presenter.getStatisticData(keepAdapter)
+    }
+
+    private fun buildUiState(
+        isLoading: Boolean,
+        hasNoData: Boolean,
+    ): StatsDetailsUiState {
+        val context = activity ?: binding.composeView.context
+        val stat = presenter.selectedStat ?: defaultStat
+        val sort = presenter.selectedStatsSort ?: defaultSort
+
+        val mainItems = presenter.currentStats?.filterEmptyFor(stat) ?: emptyList()
+        val displayed =
+            if (query.isEmpty()) {
+                mainItems
+            } else {
+                mainItems.filter { it.label?.contains(query, ignoreCase = true) == true }
+            }
+
+        val sumCount = displayed.sumOf { it.count.toDouble() }.coerceAtLeast(1.0)
+        val sumChaptersRead = displayed.sumOf { it.chaptersRead.toDouble() }
+        val items =
+            displayed.mapIndexed { index, item ->
+                buildItemUi(item, stat, index + 1, sumCount, sumChaptersRead, context)
+            }
+
+        val (chartBars, chartBarsClickable) = buildChartBars(stat, sort)
+        val dateRow =
+            if (stat == Stats.READ_DURATION) {
+                StatsDateRowUi(
+                    dateText =
+                        highlightedDay?.let { presenter.convertCalendarToLongString(it) }
+                            ?: presenter.getPeriodString(),
+                    totalDurationText = displayed.sumOf { it.readDuration }.getReadDuration().toString(),
                 )
-        }
-    }
-
-    private val headerBinding: StatsDetailsChartBinding?
-        get() =
-            binding.chartLinearLayout
-                ?: (
-                    binding.statsRecyclerView.findViewHolderForAdapterPosition(
-                        0,
-                    ) as? HeaderStatsDetailsAdapter.HeaderStatsDetailsHolder
-                )?.binding
-
-    private val statsSortTextView: TextView?
-        get() = binding.statSort ?: headerBinding?.statSort
-
-    /**
-     * Changes week of the read duration stat
-     * @param toAdd whether to add or remove
-     */
-    private fun changeReadDurationPeriod(toAdd: Int) {
-        presenter.changeReadDurationPeriod(toAdd)
-        binding.progress.isVisible = true
-        jobReadDuration =
-            viewScope.launchIO {
-                presenter.updateMangaHistory()
-                presenter.getStatisticData()
+            } else {
+                null
             }
-    }
 
-    private fun updateHighlightedValue(barChart: BarChart) {
-        val highlightValue =
-            presenter.historyByDayAndManga.keys.toTypedArray().indexOfFirst {
-                it.get(Calendar.DAY_OF_YEAR) == highlightedDay?.get(Calendar.DAY_OF_YEAR) &&
-                    it.get(Calendar.YEAR) == highlightedDay?.get(Calendar.YEAR)
-            }
-        if (highlightValue == -1) return
-        barChart.highlightValue(highlightValue.toFloat(), 0)
-        barChart.marker.refreshContent(
-            barChart.data.dataSets[0].getEntryForXValue(highlightValue.toFloat(), 0f),
-            barChart.getHighlightByTouchPoint(highlightValue.toFloat(), 0f),
+        return StatsDetailsUiState(
+            isLoading = isLoading,
+            hasNoData = hasNoData,
+            chips = buildChips(context, stat),
+            showClearFilters = hasActiveFilters(),
+            showSort = stat !in listOf(Stats.SCORE, Stats.LENGTH, Stats.START_YEAR, Stats.READ_DURATION),
+            sortText = context.getString(sort.resourceId),
+            chartBars = chartBars,
+            chartBarsClickable = chartBarsClickable,
+            dateRow = dateRow,
+            items = items,
+            scrollResetToken = scrollResetToken,
         )
     }
+
+    private fun Iterable<StatsData>.filterEmptyFor(stat: Stats): List<StatsData> =
+        filter {
+            when (stat) {
+                Stats.SCORE, Stats.LENGTH -> it.count > 0
+                else -> true
+            }
+        }
+
+    private fun buildItemUi(
+        item: StatsData,
+        stat: Stats,
+        rank: Int,
+        sumCount: Double,
+        sumChaptersRead: Double,
+        context: Context,
+    ): StatsDetailsItemUi {
+        val noneText = context.getString(R.string.none)
+        val displayLabel =
+            when (stat) {
+                Stats.SCORE -> {
+                    (item.label?.uppercase() ?: "") + if (item.label?.toIntOrNull() != null) "★" else ""
+                }
+                Stats.LENGTH -> {
+                    val label =
+                        item.label?.let {
+                            val max = item.id?.toInt() ?: 0
+                            context.resources.getQuantityString(R.plurals.chapters_plural, max, it)
+                        } ?: ""
+                    label.uppercase()
+                }
+                else -> item.label?.uppercase() ?: ""
+            }
+
+        val scoreText = item.meanScore?.roundToTwoDecimal()?.toString() ?: ""
+        val (showMeanScore, meanScoreText, showStar) =
+            when (stat) {
+                Stats.SCORE -> Triple(false, "", false)
+                Stats.READ_DURATION -> Triple(true, item.readDuration.getReadDuration(noneText).toString(), false)
+                else -> Triple(scoreText.isNotBlank(), scoreText, true)
+            }
+
+        val countPercentage = (item.count / sumCount * 100).roundToTwoDecimal()
+        val progressText =
+            if (item.totalChapters != 0) {
+                "${item.chaptersRead} / ${item.totalChapters}"
+            } else {
+                item.chaptersRead.toString()
+            }
+        val progressPercentage =
+            if (item.chaptersRead == 0) {
+                "(0%)"
+            } else {
+                val percentage = (item.chaptersRead / sumChaptersRead * 100).roundToTwoDecimal()
+                "($percentage%)"
+            }
+
+        return StatsDetailsItemUi(
+            id = item.id,
+            label = displayLabel,
+            clickLabel = item.label,
+            subLabel = if (stat == Stats.READ_DURATION) item.subLabel else null,
+            colorArgb = item.color,
+            rankText =
+                when (stat) {
+                    Stats.TAG, Stats.SOURCE, Stats.READ_DURATION -> String.format("%02d.", rank)
+                    else -> null
+                },
+            iconRes =
+                when (stat) {
+                    Stats.SCORE, Stats.TAG, Stats.SOURCE, Stats.READ_DURATION -> null
+                    else -> item.iconRes
+                },
+            iconBgColorArgb = if (stat == Stats.SOURCE) null else item.iconBGColor,
+            iconDrawable = if (stat == Stats.SOURCE) item.icon else null,
+            showMeanScore = showMeanScore,
+            meanScoreText = meanScoreText,
+            showStar = showStar,
+            showData = stat != Stats.READ_DURATION,
+            countText = item.count.toString(),
+            countPercentageText = "($countPercentage%)",
+            progressText = progressText,
+            progressPercentageText = progressPercentage,
+            readDurationText = item.readDuration.getReadDuration(noneText).toString(),
+        )
+    }
+
+    private fun buildChips(
+        context: Context,
+        stat: Stats,
+    ): List<StatsFilterChipUi> {
+        val chips = mutableListOf<StatsFilterChipUi>()
+
+        chips +=
+            StatsFilterChipUi(
+                kind = StatsFilterKind.STAT,
+                label = context.getString((presenter.selectedStat ?: defaultStat).resourceId),
+                active = (presenter.selectedStat ?: defaultStat) != defaultStat,
+                iconRes = R.drawable.ic_query_stats_24dp,
+            )
+
+        if (stat != Stats.CATEGORY && stat != Stats.READ_DURATION && presenter.categoriesStats.size > 1) {
+            chips +=
+                StatsFilterChipUi(
+                    kind = StatsFilterKind.CATEGORY,
+                    label = chipLabel(presenter.selectedCategory, R.string.category, R.plurals.category_plural, context),
+                    active = presenter.selectedCategory.isNotEmpty(),
+                    iconRes = R.drawable.ic_label_outline_24dp,
+                )
+        }
+        if (stat !in listOf(Stats.LANGUAGE, Stats.SOURCE, Stats.READ_DURATION) && presenter.selectedLanguage.isEmpty()) {
+            chips +=
+                StatsFilterChipUi(
+                    kind = StatsFilterKind.SOURCE,
+                    label = chipLabel(presenter.selectedSource, R.string.source, R.plurals._sources, context),
+                    active = presenter.selectedSource.isNotEmpty(),
+                )
+        }
+        if (stat !in listOf(Stats.STATUS, Stats.READ_DURATION)) {
+            chips +=
+                StatsFilterChipUi(
+                    kind = StatsFilterKind.STATUS,
+                    label = chipLabel(presenter.selectedStatus, R.string.status, R.plurals._statuses, context),
+                    active = presenter.selectedStatus.isNotEmpty(),
+                    iconRes = R.drawable.ic_progress_clock_24dp,
+                )
+        }
+        if (stat !in listOf(Stats.SERIES_TYPE, Stats.READ_DURATION)) {
+            chips +=
+                StatsFilterChipUi(
+                    kind = StatsFilterKind.SERIES_TYPE,
+                    label = chipLabel(presenter.selectedSeriesType, R.string.series_type, R.plurals._series_types, context),
+                    active = presenter.selectedSeriesType.isNotEmpty(),
+                    iconRes = R.drawable.ic_style_24dp,
+                )
+        }
+        if (stat !in listOf(Stats.LANGUAGE, Stats.READ_DURATION) &&
+            (stat == Stats.SOURCE || presenter.selectedSource.isEmpty())
+        ) {
+            chips +=
+                StatsFilterChipUi(
+                    kind = StatsFilterKind.LANGUAGE,
+                    label = chipLabel(presenter.selectedLanguage, R.string.language, R.plurals._languages, context),
+                    active = presenter.selectedLanguage.isNotEmpty(),
+                    iconRes = R.drawable.ic_translate_24dp,
+                )
+        }
+        return chips
+    }
+
+    private fun <T> chipLabel(
+        selectedValues: Set<T>,
+        resourceId: Int,
+        @PluralsRes resourceIdPlural: Int,
+        context: Context,
+    ): String =
+        when (selectedValues.size) {
+            0 -> context.getString(resourceId)
+            1 -> {
+                when (val firstValue = selectedValues.first()) {
+                    is Category -> firstValue.name
+                    is Source ->
+                        firstValue.nameBasedOnEnabledLanguages(
+                            presenter.enabledLanguages,
+                            presenter.extensionManager,
+                        )
+                    else -> firstValue.toString()
+                }
+            }
+            else -> context.resources.getQuantityString(resourceIdPlural, selectedValues.size, selectedValues.size)
+        }
+
+    private fun buildChartBars(
+        stat: Stats,
+        sort: StatsSort,
+    ): kotlin.Pair<List<StatsBarUi>?, Boolean> =
+        when (stat) {
+            Stats.SERIES_TYPE, Stats.STATUS, Stats.LANGUAGE, Stats.TRACKER, Stats.CATEGORY -> {
+                if (sort == StatsSort.MEAN_SCORE_DESC) {
+                    null to false
+                } else {
+                    val items = presenter.currentStats?.filterEmptyFor(stat) ?: emptyList()
+                    val values = items.map { if (sort == StatsSort.COUNT_DESC) it.count.toFloat() else it.chaptersRead.toFloat() }
+                    if (values.isEmpty() || values.all { it == 0f }) {
+                        null to false
+                    } else {
+                        items.mapIndexed { index, item ->
+                            val value = values[index]
+                            StatsBarUi(
+                                label = item.label ?: "",
+                                value = value,
+                                valueText = value.toInt().toString(),
+                                colorArgb = item.color,
+                            )
+                        } to false
+                    }
+                }
+            }
+            Stats.SCORE -> {
+                val items = presenter.currentStats ?: emptyList()
+                val bars =
+                    StatsHelper.SCORE_COLOR_MAP.entries.sortedBy { it.key }.map { (score, color) ->
+                        val amount = items.find { it.label == score.toString() }?.count ?: 0
+                        StatsBarUi(
+                            label = score.toString(),
+                            value = amount.toFloat(),
+                            valueText = amount.toString(),
+                            colorArgb = color,
+                        )
+                    }
+                if (bars.all { it.value == 0f }) null to false else bars to false
+            }
+            Stats.LENGTH -> {
+                val items = presenter.currentStats ?: emptyList()
+                if (items.isEmpty()) {
+                    null to false
+                } else {
+                    items.map { item ->
+                        StatsBarUi(
+                            label = item.label ?: "",
+                            value = item.count.toFloat(),
+                            valueText = item.count.toString(),
+                            colorArgb = item.color,
+                        )
+                    } to false
+                }
+            }
+            Stats.SOURCE, Stats.TAG -> null to false
+            Stats.START_YEAR -> {
+                val bars =
+                    (presenter.currentStats ?: emptyList())
+                        .filterNot { it.label?.toFloatOrNull() == null }
+                        .sortedBy { it.label?.toFloatOrNull() ?: Float.MIN_VALUE }
+                        .map { item ->
+                            StatsBarUi(
+                                label = item.label ?: "",
+                                value = item.count.toFloat(),
+                                valueText = item.count.toString(),
+                                colorArgb = item.color,
+                            )
+                        }
+                if (bars.isEmpty()) null to false else bars to false
+            }
+            Stats.READ_DURATION -> {
+                val bars =
+                    presenter.historyByDayAndManga.entries.mapIndexed { index, entry ->
+                        val total =
+                            entry.value.values
+                                .sumOf { it.sumOf { h -> h.time_read } }
+                                .toFloat()
+                        val calendar = entry.key
+                        val selected =
+                            highlightedDay?.let {
+                                it.get(Calendar.DAY_OF_YEAR) == calendar.get(Calendar.DAY_OF_YEAR) &&
+                                    it.get(Calendar.YEAR) == calendar.get(Calendar.YEAR)
+                            } ?: false
+                        StatsBarUi(
+                            label = presenter.getCalendarShortDay(calendar),
+                            value = total,
+                            valueText = total.toLong().getReadDuration().toString(),
+                            colorArgb = StatsHelper.PIE_CHART_COLOR_LIST[1],
+                            dayIndex = index,
+                            selected = selected,
+                        )
+                    }
+                if (bars.isEmpty() || bars.all { it.value == 0f }) null to false else bars to true
+            }
+        }
 
     override fun onCreateOptionsMenu(
         menu: Menu,
@@ -359,30 +467,166 @@ class StatsDetailsController :
         searchItem.fixExpand(onExpand = { invalidateMenuOnExpand() })
     }
 
-    /**
-     * Listener to update adapter when searchView text changes
-     */
     private fun setSearchViewListener(searchView: SearchView?) {
         setOnQueryTextChangeListener(searchView) {
             query = it ?: ""
-            statsAdapter?.filter(query)
+            rebuildUiState(isLoading = uiState?.isLoading ?: false)
             true
         }
     }
 
-    /**
-     * Displays a multi choice dialog according to the chip selected
-     * @param statsList list of values depending of the stat chip
-     * @param selectedValues list of already selected values
-     * @param resourceId default string resource when no values are selected
-     * @param resourceIdPlural string resource when more than 2 values are selected
-     */
-    private fun <T> Chip.setMultiChoiceItemsDialog(
+    private fun onChipClick(kind: StatsFilterKind) {
+        when (kind) {
+            StatsFilterKind.STAT -> showStatDialog()
+            StatsFilterKind.CATEGORY -> {
+                showMultiChoiceDialog(
+                    presenter.categoriesStats,
+                    presenter.selectedCategory,
+                    R.string.category,
+                )
+            }
+            StatsFilterKind.SOURCE -> {
+                showMultiChoiceDialog(
+                    presenter.sources.toTypedArray(),
+                    presenter.selectedSource,
+                    R.string.source,
+                )
+            }
+            StatsFilterKind.STATUS -> {
+                showMultiChoiceDialog(
+                    presenter.statusStats,
+                    presenter.selectedStatus,
+                    R.string.status,
+                )
+            }
+            StatsFilterKind.SERIES_TYPE -> {
+                showMultiChoiceDialog(
+                    presenter.seriesTypeStats,
+                    presenter.selectedSeriesType,
+                    R.string.series_type,
+                )
+            }
+            StatsFilterKind.LANGUAGE -> {
+                showMultiChoiceDialog(
+                    presenter.languagesStats.values.toTypedArray(),
+                    presenter.selectedLanguage,
+                    R.string.language,
+                )
+            }
+        }
+    }
+
+    private fun onChipClear(kind: StatsFilterKind) {
+        when (kind) {
+            StatsFilterKind.CATEGORY -> {
+                if (presenter.selectedCategory.isNotEmpty()) {
+                    presenter.selectedCategory = mutableSetOf()
+                    resetAndSetup(keepAdapter = true)
+                } else {
+                    onChipClick(kind)
+                }
+            }
+            StatsFilterKind.SOURCE -> {
+                if (presenter.selectedSource.isNotEmpty()) {
+                    presenter.selectedSource = mutableSetOf()
+                    resetAndSetup(keepAdapter = true)
+                } else {
+                    onChipClick(kind)
+                }
+            }
+            StatsFilterKind.STATUS -> {
+                if (presenter.selectedStatus.isNotEmpty()) {
+                    presenter.selectedStatus = mutableSetOf()
+                    resetAndSetup(keepAdapter = true)
+                } else {
+                    onChipClick(kind)
+                }
+            }
+            StatsFilterKind.SERIES_TYPE -> {
+                if (presenter.selectedSeriesType.isNotEmpty()) {
+                    presenter.selectedSeriesType = mutableSetOf()
+                    resetAndSetup(keepAdapter = true)
+                } else {
+                    onChipClick(kind)
+                }
+            }
+            StatsFilterKind.LANGUAGE -> {
+                if (presenter.selectedLanguage.isNotEmpty()) {
+                    presenter.selectedLanguage = mutableSetOf()
+                    resetAndSetup(keepAdapter = true)
+                } else {
+                    onChipClick(kind)
+                }
+            }
+            StatsFilterKind.STAT -> onChipClick(kind)
+        }
+    }
+
+    private fun onClearFiltersClick() {
+        resetFilters()
+        if (::searchView.isInitialized) {
+            searchView.clearFocus()
+        }
+        if (::searchItem.isInitialized) {
+            searchItem.collapseActionView()
+        }
+        resetAndSetup(keepAdapter = true)
+    }
+
+    private fun showStatDialog() {
+        val activity = activity ?: return
+        if (::searchView.isInitialized) {
+            searchView.clearFocus()
+        }
+        activity
+            .materialAlertDialog()
+            .setTitle(R.string.stat)
+            .setSingleChoiceItems(
+                presenter.getStatsArray(),
+                Stats.entries.indexOf(presenter.selectedStat),
+            ) { dialog, which ->
+                val newSelection = Stats.entries[which]
+                if (newSelection == presenter.selectedStat) return@setSingleChoiceItems
+                presenter.selectedStat = newSelection
+                dialog.dismiss()
+                if (::searchItem.isInitialized) {
+                    searchItem.collapseActionView()
+                }
+                highlightedDay = null
+                scrollResetToken++
+                resetAndSetup()
+            }.setNegativeButton(android.R.string.cancel, null)
+            .show()
+    }
+
+    private fun showSortDialog() {
+        val activity = activity ?: return
+        if (::searchView.isInitialized) {
+            searchView.clearFocus()
+        }
+        activity
+            .materialAlertDialog()
+            .setTitle(R.string.sort_by)
+            .setSingleChoiceItems(
+                presenter.getSortDataArray(),
+                StatsSort.entries.indexOf(presenter.selectedStatsSort),
+            ) { dialog, which ->
+                val newSelection = StatsSort.entries[which]
+                if (newSelection == presenter.selectedStatsSort) return@setSingleChoiceItems
+                presenter.selectedStatsSort = newSelection
+                dialog.dismiss()
+                presenter.sortCurrentStats()
+                rebuildUiState(isLoading = false)
+            }.setNegativeButton(android.R.string.cancel, null)
+            .show()
+    }
+
+    private fun <T> showMultiChoiceDialog(
         statsList: Array<T>,
         selectedValues: MutableSet<T>,
         resourceId: Int,
-        @PluralsRes resourceIdPlural: Int,
     ) {
+        val activity = activity ?: return
         val tempValues = selectedValues.toMutableSet()
         val items =
             statsList
@@ -397,8 +641,10 @@ class StatsDetailsController :
                         else -> it.toString()
                     }
                 }.toTypedArray()
-        searchView.clearFocus()
-        activity!!
+        if (::searchView.isInitialized) {
+            searchView.clearFocus()
+        }
+        activity
             .materialAlertDialog()
             .setTitle(resourceId)
             .setMultiChoiceItems(
@@ -415,170 +661,20 @@ class StatsDetailsController :
             .setPositiveButton(android.R.string.ok) { _, _ ->
                 selectedValues.clear()
                 selectedValues.addAll(tempValues)
-                setState(selectedValues, resourceId, resourceIdPlural)
-                binding.progress.isVisible = true
                 resetAndSetup(keepAdapter = true)
             }.show()
     }
 
-    /**
-     * Reset the layout and setup the chart to display
-     * @param updateChipsVisibility whether to update the chips visibility
-     */
-    private fun resetAndSetup(
-        updateChipsVisibility: Boolean = true,
-        keepAdapter: Boolean = false,
-    ) {
-        resetLayout(updateChipsVisibility, keepAdapter)
-        presenter.getStatisticData(keepAdapter)
-    }
-
-    /**
-     * Reset the text of the chip selected and reset layout
-     * @param resourceId string resource of the stat name
-     */
-    private fun Chip.reset(resourceId: Int) {
-        resetAndSetup(keepAdapter = true)
-        this.setColors(0)
-        this.text = activity?.getString(resourceId)
-    }
-
-    /**
-     * Reset the layout to the default state
-     * @param updateChipsVisibility whether to update the chips visibility
-     */
-    private fun resetLayout(
-        updateChipsVisibility: Boolean = false,
-        keepAdapter: Boolean = false,
-    ) {
-        binding.progress.isVisible = true
-        binding.statsRecyclerView.isInvisible = !keepAdapter
-        binding.chartLinearLayout?.root?.isInvisible = !keepAdapter
-        if (keepAdapter) {
-            binding.statsRecyclerView.scrollToPosition(0)
-        }
-
-        if (updateChipsVisibility) updateChipsVisibility()
-    }
-
-    fun updateStats(
-        binding: StatsDetailsChartBinding? = null,
-        keepAdapter: Boolean = false,
-    ) {
-        val currentStats = presenter.currentStats
-        with(binding ?: headerBinding) {
-            val hasNoData = currentStats.isNullOrEmpty() || currentStats.all { it.count == 0 }
-            if (hasNoData) {
-                this@StatsDetailsController.binding.noChartData.show(R.drawable.ic_heart_off_24dp, R.string.no_data_for_filters)
-                presenter.currentStats?.removeAll { it.count == 0 }
-                handleNoChartLayout()
-                this?.statsPieChart?.isVisible = false
-                this?.statsBarChart?.isVisible = false
-                this?.statsLineChart?.isVisible = false
-                highlightedDay = null
-                highlightedBar = null
-                this@StatsDetailsController
-                    .binding.chartLinearLayout
-                    ?.root
-                    ?.listener = this@StatsDetailsController
-                this@StatsDetailsController
-                    .binding.chartLinearLayout
-                    ?.root
-                    ?.setupChart(presenter)
-                this@StatsDetailsController
-                    .binding.chartLinearLayout
-                    ?.root
-                    ?.hideChart()
-            } else {
-                this@StatsDetailsController.binding.noChartData.hide()
-                if (!keepAdapter) {
-                    this@StatsDetailsController.binding.statsRecyclerView.adapter = null
-                }
-                handleLayout(keepAdapter)
-            }
-            this@StatsDetailsController.binding.statsRecyclerView.isVisible = true
-            this@StatsDetailsController.binding.progress.isVisible = false
-            if (this == null) return
-            totalDurationStatsText.text = statsAdapter?.list?.sumOf { it.readDuration }?.getReadDuration()
-            if (highlightedDay != null) updateHighlightedValue(statsBarChart) else statsDateText.text = presenter.getPeriodString()
-        }
-    }
-
-    /**
-     * Update the chips visibility according to the selected stat
-     */
-    private fun updateChipsVisibility() {
-        with(binding) {
-            statsClearButtonContainer.isVisible = hasActiveFilters()
-            chipSeriesType.isVisible = presenter.selectedStat !in listOf(Stats.SERIES_TYPE, Stats.READ_DURATION)
-            chipSource.isVisible =
-                presenter.selectedStat !in listOf(Stats.LANGUAGE, Stats.SOURCE, Stats.READ_DURATION) &&
-                presenter.selectedLanguage.isEmpty()
-            chipStatus.isVisible = presenter.selectedStat !in listOf(Stats.STATUS, Stats.READ_DURATION)
-            chipLanguage.isVisible = presenter.selectedStat !in listOf(Stats.LANGUAGE, Stats.READ_DURATION) &&
-                (presenter.selectedStat == Stats.SOURCE || presenter.selectedSource.isEmpty())
-            chipCategory.isVisible = presenter.selectedStat !in listOf(Stats.CATEGORY, Stats.READ_DURATION) &&
-                presenter.categoriesStats.size > 1
-            statsSortTextView?.isVisible = presenter.selectedStat !in
-                listOf(
-                    Stats.SCORE,
-                    Stats.LENGTH,
-                    Stats.START_YEAR,
-                    Stats.READ_DURATION,
-                )
-        }
-    }
-
-    /**
-     * Update the chip state according to the number of selected values
-     */
-    private fun <T> Chip.setState(
-        selectedValues: MutableSet<T>,
-        resourceId: Int,
-        @PluralsRes
-        resourceIdPlural: Int,
-    ) {
-        this.setColors(selectedValues.size)
-        this.text =
-            when (selectedValues.size) {
-                0 -> activity?.getString(resourceId)
-                1 -> {
-                    when (val firstValue = selectedValues.first()) {
-                        is Category -> firstValue.name
-                        is Source ->
-                            firstValue.nameBasedOnEnabledLanguages(
-                                presenter.enabledLanguages,
-                                presenter.extensionManager,
-                            )
-                        else -> firstValue.toString()
-                    }
-                }
-                else -> activity?.resources?.getQuantityString(resourceIdPlural, selectedValues.size, selectedValues.size)
-            }
-    }
-
-    /**
-     * Reset all the filters selected
-     */
     private fun resetFilters(init: Boolean = false) {
-        with(binding) {
-            if (init) {
-                presenter.selectedStat = defaultStat
-                chipStat.text = activity?.getString(defaultStat.resourceId)
-                presenter.selectedStatsSort = defaultSort
-                statsSortTextView?.text = activity?.getString(defaultSort.resourceId)
-            }
-            presenter.selectedSeriesType = mutableSetOf()
-            chipSeriesType.text = activity?.getString(R.string.series_type)
-            presenter.selectedSource = mutableSetOf()
-            chipSource.text = activity?.getString(R.string.source)
-            presenter.selectedStatus = mutableSetOf()
-            chipStatus.text = activity?.getString(R.string.status)
-            presenter.selectedLanguage = mutableSetOf()
-            chipLanguage.text = activity?.getString(R.string.language)
-            presenter.selectedCategory = mutableSetOf()
-            chipCategory.text = activity?.getString(R.string.category)
+        if (init) {
+            presenter.selectedStat = defaultStat
+            presenter.selectedStatsSort = defaultSort
         }
+        presenter.selectedSeriesType = mutableSetOf()
+        presenter.selectedSource = mutableSetOf()
+        presenter.selectedStatus = mutableSetOf()
+        presenter.selectedLanguage = mutableSetOf()
+        presenter.selectedCategory = mutableSetOf()
     }
 
     private fun hasActiveFilters() =
@@ -588,81 +684,12 @@ class StatsDetailsController :
             }
         }
 
-    fun Chip.setColors(sizeStat: Int) {
-        val emptyTextColor = activity!!.getResourceColor(R.attr.colorOnBackground)
-        val filteredBackColor = activity!!.getResourceColor(R.attr.colorPrimary)
-        val emptyBackColor = activity!!.getResourceColor(R.attr.colorSurface)
-        val alwaysShowIcon = this == binding.chipStat
-        val neverSelect = alwaysShowIcon || sizeStat == 0
-        setTextColor(if (neverSelect) emptyTextColor else emptyBackColor)
-        chipBackgroundColor = ColorStateList.valueOf(if (neverSelect) emptyBackColor else filteredBackColor)
-        closeIcon =
-            if (neverSelect) {
-                context.contextCompatDrawable(R.drawable.ic_arrow_drop_down_24dp)
-            } else {
-                context.contextCompatDrawable(R.drawable.ic_close_24dp)
-            }
-        closeIconTint = ColorStateList.valueOf(if (neverSelect) emptyTextColor else emptyBackColor)
-        isChipIconVisible = alwaysShowIcon || sizeStat == 1
-        chipIconTint = ColorStateList.valueOf(if (neverSelect) emptyTextColor else emptyBackColor)
-    }
-
-    /**
-     * Handle which layout should be displayed according to the selected stat
-     */
-    private fun handleLayout(onlyUpdateDetails: Boolean) {
-        binding.chartLinearLayout?.root?.updateLayoutParams<ConstraintLayout.LayoutParams> {
-            matchConstraintPercentWidth =
-                when (presenter.selectedStat) {
-                    Stats.SERIES_TYPE, Stats.STATUS, Stats.LANGUAGE, Stats.TRACKER, Stats.CATEGORY -> 0.33f
-                    else -> 0.5f
-                }
-        }
-        assignAdapter(onlyUpdateDetails)
-        binding.chartLinearLayout?.root?.listener = this
-        binding.chartLinearLayout?.root?.setupChart(presenter)
-    }
-
-    private fun handleNoChartLayout() {
-        assignAdapter(false)
-    }
-
-    @SuppressLint("NotifyDataSetChanged")
-    private fun assignAdapter(onlyUpdateDetails: Boolean) {
-        if (concatAdapter == null) {
-            val statsAdapter =
-                StatsDetailsAdapter(
-                    activity!!,
-                    presenter.selectedStat!!,
-                    presenter.currentStats ?: ArrayList(),
-                )
-            statsAdapter.setHasStableIds(true)
-            val headAdapter = HeaderStatsDetailsAdapter(this, presenter)
-            headAdapter.setHasStableIds(true)
-            val concatConfig =
-                ConcatAdapter.Config
-                    .Builder()
-                    .setIsolateViewTypes(false)
-                    .setStableIdMode(ConcatAdapter.Config.StableIdMode.SHARED_STABLE_IDS)
-                    .build()
-            val concatAdapter = ConcatAdapter(concatConfig, statsAdapter)
-            if (!binding.root.context.isLandscape()) {
-                concatAdapter.addAdapter(0, headAdapter)
-            }
-            binding.statsRecyclerView.adapter = concatAdapter
-            statsAdapter.listener = StatsDetailsAdapter.OnItemClickedListener(::onItemClicked)
-        } else {
-            updateStatsAdapter(onlyUpdateDetails)
-            concatAdapter?.notifyDataSetChanged()
-        }
-        if (query.isNotBlank()) statsAdapter?.filter(query)
-    }
-
     fun onItemClicked(
         id: Long?,
         name: String?,
     ) {
         name ?: return
+        val context = activity ?: binding.composeView.context
         val statuses = presenter.selectedStatus.map { presenter.statusStats.indexOf(it) + 1 }.toTypedArray()
         val seriesTypes = presenter.selectedSeriesType.map { presenter.seriesTypeStats.indexOf(it) + 1 }.toTypedArray()
         val languages =
@@ -721,10 +748,10 @@ class StatsDetailsController :
             }
             Stats.TRACKER -> {
                 val serviceName: String? =
-                    id?.let {
+                    id?.let { serviceId ->
                         val loggedServices = presenter.trackManager.services.filter { it.isLogged }
-                        val service = loggedServices.find { it.id == id.toInt() } ?: return
-                        return@let binding.root.context.getString(service.nameRes())
+                        val service = loggedServices.find { it.id == serviceId.toInt() } ?: return
+                        context.getString(service.nameRes())
                     }
                 router.pushController(
                     FilteredLibraryController(
@@ -757,7 +784,7 @@ class StatsDetailsController :
                     }
                 router.pushController(
                     FilteredLibraryController(
-                        binding.root.resources.getQuantityString(R.plurals.chapters_plural, range.last, name),
+                        context.resources.getQuantityString(R.plurals.chapters_plural, range.last, name),
                         filterMangaType = seriesTypes,
                         filterStatus = statuses,
                         filterSources = sources,
@@ -778,70 +805,61 @@ class StatsDetailsController :
         }
     }
 
-    @SuppressLint("NotifyDataSetChanged")
-    private fun updateStatsAdapter(onlyUpdateDetails: Boolean) {
-        val oldCount = statsAdapter?.list?.size ?: 0
-        statsAdapter?.stat = presenter.selectedStat!!
-        statsAdapter?.mainList = presenter.currentStats ?: ArrayList()
-        if (onlyUpdateDetails) {
-            val newCount = statsAdapter?.list?.size ?: 0
-            if (oldCount > newCount) {
-                statsAdapter?.notifyItemRangeRemoved(newCount, oldCount - newCount)
-            } else if (oldCount < newCount) {
-                statsAdapter?.notifyItemRangeInserted(oldCount, newCount - oldCount)
-            }
-            statsAdapter?.notifyItemRangeChanged(0, newCount)
+    private fun onReadDurationBarClicked(index: Int) {
+        val days = presenter.historyByDayAndManga.keys.toTypedArray()
+        val day = days.getOrNull(index) ?: return
+        val current = highlightedDay
+        val isSameDay =
+            current?.get(Calendar.DAY_OF_YEAR) == day.get(Calendar.DAY_OF_YEAR) &&
+                current?.get(Calendar.YEAR) == day.get(Calendar.YEAR)
+        if (isSameDay) {
+            highlightedDay = null
+            presenter.setupReadDuration(null)
         } else {
-            statsAdapter?.notifyDataSetChanged()
+            highlightedDay = day
+            presenter.setupReadDuration(day)
+        }
+        rebuildUiState(isLoading = false)
+    }
+
+    private fun changeReadDurationPeriod(toAdd: Int) {
+        presenter.changeReadDurationPeriod(toAdd)
+        rebuildUiState(isLoading = true)
+        jobReadDuration =
+            viewScope.launchIO {
+                presenter.updateMangaHistory()
+                presenter.getStatisticData()
+            }
+    }
+
+    private fun changePeriod(
+        toAdd: Int,
+        referenceDate: Calendar,
+    ) {
+        jobReadDuration?.cancel()
+        val currentHighlighted = highlightedDay
+        if (currentHighlighted == null) {
+            changeReadDurationPeriod(toAdd)
+            return
+        }
+        val daySelected = currentHighlighted.get(Calendar.DAY_OF_YEAR)
+        val endDay = referenceDate.get(Calendar.DAY_OF_YEAR)
+        if (daySelected == endDay) {
+            highlightedDay = null
+            changeReadDurationPeriod(toAdd)
+        } else {
+            highlightedDay =
+                Calendar.getInstance().apply {
+                    timeInMillis = currentHighlighted.timeInMillis
+                    add(Calendar.DAY_OF_YEAR, toAdd)
+                }
+            presenter.setupReadDuration(highlightedDay)
+            rebuildUiState(isLoading = false)
         }
     }
 
-    override fun onBarValueChanged(
-        highlight: Highlight?,
-        e: Entry?,
-    ) {
-        highlightedBar = highlight?.let { Triple(it.x, it.y, it.dataSetIndex) }
-        highlightedDay = e?.let { presenter.historyByDayAndManga.keys.toTypedArray()[e.x.toInt()] }
-        presenter.setupReadDuration(highlightedDay)
-        updateStatsAdapter(true)
-    }
-
-    override fun getHighlight(): Highlight? = highlightedBar?.let { Highlight(it.first, it.second, it.third) }
-
-    override fun getReadDates(): String =
-        (
-            highlightedDay?.let { presenter.convertCalendarToLongString(it) }
-                ?: presenter.getPeriodString()
-        )
-
-    override fun getReadDuration(): String = statsAdapter?.list?.sumOf { it.readDuration }?.getReadDuration() ?: ""
-
-    override fun onSortClicked(binding: StatsDetailsChartBinding?) {
-        searchView.clearFocus()
-        activity!!
-            .materialAlertDialog()
-            .setTitle(R.string.sort_by)
-            .setSingleChoiceItems(
-                presenter.getSortDataArray(),
-                StatsSort.entries.indexOf(presenter.selectedStatsSort),
-            ) { dialog, which ->
-                val newSelection = StatsSort.entries[which]
-                if (newSelection == presenter.selectedStatsSort) return@setSingleChoiceItems
-                statsSortTextView?.text = activity?.getString(newSelection.resourceId)
-                presenter.selectedStatsSort = newSelection
-
-                dialog.dismiss()
-                presenter.sortCurrentStats()
-                resetLayout()
-                updateStats(binding, true)
-            }.setNegativeButton(android.R.string.cancel, null)
-            .show()
-    }
-
-    override fun onDateTextClicked(
-        statsDateText: TextView,
-        barChart: BarChart,
-    ) {
+    private fun showReadDurationDatePicker() {
+        val activity = activity as? AppCompatActivity ?: return
         val dialog =
             MaterialDatePicker.Builder
                 .dateRangePicker()
@@ -858,7 +876,7 @@ class StatsDetailsController :
                 ).build()
 
         dialog.addOnPositiveButtonClickListener { utcMillis ->
-            binding.progress.isVisible = true
+            rebuildUiState(isLoading = true)
             viewScope.launch {
                 presenter.updateReadDurationPeriod(
                     utcMillis.first.toLocalCalendar()?.timeInMillis ?: utcMillis.first,
@@ -866,42 +884,10 @@ class StatsDetailsController :
                         ?: utcMillis.second,
                 )
                 withIOContext { presenter.updateMangaHistory() }
-                statsDateText.text = presenter.getPeriodString()
-                barChart.highlightValues(null)
                 highlightedDay = null
                 presenter.getStatisticData()
             }
         }
-        dialog.show((activity as AppCompatActivity).supportFragmentManager, activity?.getString(R.string.read_duration))
-    }
-
-    /**
-     * Changes dates of the read duration stat with the arrows
-     * @param referenceDate date used to determine if should change week
-     * @param toAdd whether to add or remove
-     */
-    override fun changeDatesReadDurationWithArrow(
-        referenceDate: Calendar,
-        toAdd: Int,
-        barChart: BarChart,
-    ) {
-        jobReadDuration?.cancel()
-        if (highlightedDay == null) {
-            changeReadDurationPeriod(toAdd)
-        } else {
-            val daySelected = highlightedDay?.get(Calendar.DAY_OF_YEAR)
-            val endDay = referenceDate.get(Calendar.DAY_OF_YEAR)
-            barChart.highlightValues(null)
-            highlightedDay =
-                Calendar.getInstance().apply {
-                    timeInMillis = highlightedDay!!.timeInMillis
-                    add(Calendar.DAY_OF_YEAR, toAdd)
-                }
-            if (daySelected == endDay) {
-                changeReadDurationPeriod(toAdd)
-            } else {
-                updateHighlightedValue(barChart)
-            }
-        }
+        dialog.show(activity.supportFragmentManager, activity.getString(R.string.read_duration))
     }
 }
