@@ -237,6 +237,9 @@ object PreferenceKeys {
 
     const val forceBypassCloudflare = "pref_force_bypass_cloudflare"
 
+    val flareSolverrUrl = Preference.privateKey("flaresolverr_url")
+    val useFlareSolverr = Preference.privateKey("use_flaresolverr")
+
     const val showNsfwSource = "show_nsfw_source"
 
     const val themeMangaDetails = "theme_manga_details"

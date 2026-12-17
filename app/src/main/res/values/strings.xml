@@ -924,6 +924,11 @@
     <string name="shecan" translatable="false">Shecan</string>
     <string name="force_bypass_cloudflare">Retry Cloudflare verification</string>
     <string name="force_bypass_cloudflare_summary">Retry failed checks automatically. This may slow down downloads.</string>
+    <string name="use_flaresolverr">Use FlareSolverr</string>
+    <string name="use_flaresolverr_summary">Send the site address to your server for Cloudflare checks. If verification fails, AkaRead tries WebView.</string>
+    <string name="flaresolverr_url">FlareSolverr server URL</string>
+    <string name="flaresolverr_url_hint">Enter a trusted server address such as http://192.168.1.10:8191. The server and this device should share a public IP. Saving the first address enables FlareSolverr.</string>
+    <string name="flaresolverr_invalid_url">Enter an HTTP or HTTPS server URL without credentials, a query, or a fragment.</string>
     <string name="toggle_force_bypass_cloudflare">Toggle Cloudflare retries</string>
     <string name="requires_app_restart">Requires app restart to take effect</string>
     <string name="used_">Used: %1$s</string>

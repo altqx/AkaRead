@@ -29,22 +29,8 @@ class NetworkHelper(
             .cache(Cache(File(context.cacheDir, "network_cache"), 5L * 1024 * 1024))
             .addInterceptor(UncaughtExceptionInterceptor())
             .addInterceptor(UserAgentInterceptor(::defaultUserAgentProvider))
-            .apply {
-                when (preferences.dohProvider()) {
-                    PREF_DOH_CLOUDFLARE -> dohCloudflare()
-                    PREF_DOH_GOOGLE -> dohGoogle()
-                    PREF_DOH_ADGUARD -> dohAdGuard()
-                    PREF_DOH_QUAD9 -> dohQuad9()
-                    PREF_DOH_ALIDNS -> dohAliDNS()
-                    PREF_DOH_DNSPOD -> dohDNSPod()
-                    PREF_DOH_360 -> doh360()
-                    PREF_DOH_QUAD101 -> dohQuad101()
-                    PREF_DOH_MULLVAD -> dohMullvad()
-                    PREF_DOH_CONTROLD -> dohControlD()
-                    PREF_DOH_NJALLA -> dohNjalla()
-                    PREF_DOH_SHECAN -> dohShecan()
-                }
-            }.addInterceptor(CloudflareInterceptor(context, cookieJar, ::defaultUserAgentProvider))
+            .withDoh(preferences.dohProvider())
+            .addInterceptor(CloudflareInterceptor(context, cookieJar, ::defaultUserAgentProvider))
             .build()
     }
 

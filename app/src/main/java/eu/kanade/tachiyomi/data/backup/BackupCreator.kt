@@ -260,7 +260,7 @@ class BackupCreator(
         val includePrivate = flags and BACKUP_PRIVATE_PREFS_MASK == BACKUP_PRIVATE_PREFS
         return preferenceStore
             .getAll()
-            .filterKeys { it !in BackupConst.EXTENSION_REPO_PREFERENCE_KEYS }
+            .filterKeys(BackupConst::isAppPreference)
             .toBackupPreferences(includePrivate)
     }
 

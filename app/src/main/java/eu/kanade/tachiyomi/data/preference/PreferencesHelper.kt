@@ -614,6 +614,10 @@ class PreferencesHelper(
 
     fun forceBypassCloudflare() = prefs.getBoolean(Keys.forceBypassCloudflare, false)
 
+    fun flareSolverrUrl() = prefs.getString(Keys.flareSolverrUrl, "").orEmpty().trim()
+
+    fun useFlareSolverr() = prefs.getBoolean(Keys.useFlareSolverr, false)
+
     fun filterChapterByRead() = flowPrefs.getInt(Keys.defaultChapterFilterByRead, Manga.SHOW_ALL)
 
     fun filterChapterByDownloaded() = flowPrefs.getInt(Keys.defaultChapterFilterByDownloaded, Manga.SHOW_ALL)

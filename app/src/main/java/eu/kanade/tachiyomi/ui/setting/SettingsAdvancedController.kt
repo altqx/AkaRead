@@ -28,6 +28,7 @@ import eu.kanade.tachiyomi.data.preference.asImmediateFlowIn
 import eu.kanade.tachiyomi.extension.ShizukuInstaller
 import eu.kanade.tachiyomi.extension.util.ExtensionInstaller
 import eu.kanade.tachiyomi.extension.util.TrustExtension
+import eu.kanade.tachiyomi.network.FlareSolverr
 import eu.kanade.tachiyomi.network.NetworkHelper
 import eu.kanade.tachiyomi.network.PREF_DOH_360
 import eu.kanade.tachiyomi.network.PREF_DOH_ADGUARD
@@ -343,6 +344,41 @@ class SettingsAdvancedController : SettingsController() {
                     titleRes = R.string.force_bypass_cloudflare
                     summaryRes = R.string.force_bypass_cloudflare_summary
                     defaultValue = false
+                }
+                val useFlareSolverr =
+                    switchPreference {
+                        key = PreferenceKeys.useFlareSolverr
+                        titleRes = R.string.use_flaresolverr
+                        summaryRes = R.string.use_flaresolverr_summary
+                        defaultValue = false
+                    }
+                val server =
+                    editTextPreference(activity) {
+                        key = PreferenceKeys.flareSolverrUrl
+                        titleRes = R.string.flaresolverr_url
+                        dialogSummary = context.getString(R.string.flaresolverr_url_hint)
+                        defaultValue = ""
+
+                        onChange { input ->
+                            val url = (input as String).trim()
+                            when {
+                                url.isEmpty() -> useFlareSolverr.isChecked = false
+                                FlareSolverr.endpoint(url) == null -> {
+                                    context.toast(R.string.flaresolverr_invalid_url)
+                                    return@onChange false
+                                }
+                                preferences.flareSolverrUrl().isEmpty() -> useFlareSolverr.isChecked = true
+                            }
+                            true
+                        }
+                    }
+                useFlareSolverr.onChange { enabled ->
+                    if (enabled == true && FlareSolverr.endpoint(preferences.flareSolverrUrl()) == null) {
+                        server.performClick()
+                        false
+                    } else {
+                        true
+                    }
                 }
             }
 

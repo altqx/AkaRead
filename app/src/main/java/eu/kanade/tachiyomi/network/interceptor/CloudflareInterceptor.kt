@@ -16,6 +16,7 @@ import androidx.webkit.WebViewFeature
 import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.data.preference.PreferencesHelper
 import eu.kanade.tachiyomi.network.AndroidCookieJar
+import eu.kanade.tachiyomi.network.FlareSolverr
 import eu.kanade.tachiyomi.util.system.isOutdated
 import eu.kanade.tachiyomi.util.system.toWebViewHeaders
 import eu.kanade.tachiyomi.util.system.toast
@@ -44,30 +45,83 @@ class CloudflareInterceptor(
 ) : WebViewInterceptor(context, defaultUserAgentProvider) {
     private val preferences: PreferencesHelper by injectLazy()
     private val hostLocks = ConcurrentHashMap<String, ReentrantReadWriteLock>()
+    private val solver by lazy { FlareSolverr(preferences.dohProvider()) }
+    private val solverSessions = ConcurrentHashMap<String, SolverSession>()
+
+    private class SolverSession(
+        val endpoint: HttpUrl,
+        val clearance: FlareSolverr.Clearance,
+    )
 
     override fun shouldIntercept(response: Response): Boolean = response.isCloudflareChallenge()
 
     override fun intercept(chain: Interceptor.Chain): Response {
         val request = chain.request()
         val lock = hostLocks.computeIfAbsent(request.url.host) { ReentrantReadWriteLock() }
-        val (response, previousClearance) =
-            lock.read {
-                val response = chain.proceed(request)
-                if (!shouldIntercept(response) || request.body?.isOneShot() == true || request.body?.isDuplex() == true) {
-                    return response
+        var allowSolver = true
+        while (true) {
+            val (response, previousClearance) =
+                lock.read {
+                    val response = chain.proceed(request.withSolverUserAgent())
+                    if (!shouldIntercept(response) || request.body?.isOneShot() == true || request.body?.isDuplex() == true) {
+                        return response
+                    }
+                    response to clearance(request.url)
                 }
-                response to clearance(request.url)
-            }
 
-        lock.write {
-            if (isCleared(request.url, previousClearance)) {
-                response.close()
-            } else {
-                if (!prepareWebView()) return response
-                solve(chain, request, response, previousClearance)
-            }
+            val retryWithClearance =
+                lock.write {
+                    when {
+                        isCleared(request.url, previousClearance) -> {
+                            response.close()
+                            false
+                        }
+                        allowSolver && solveExternally(chain, request.url, previousClearance) -> {
+                            response.close()
+                            true
+                        }
+                        else -> {
+                            if (!prepareWebView()) return response
+                            solverSessions.remove(request.url.webViewOrigin())
+                            solve(chain, request, response, previousClearance)
+                            false
+                        }
+                    }
+                }
+            if (!retryWithClearance) return chain.proceed(request.withSolverUserAgent())
+            allowSolver = false
         }
-        return chain.proceed(request)
+    }
+
+    private fun configuredEndpoint(): HttpUrl? =
+        if (preferences.useFlareSolverr()) FlareSolverr.endpoint(preferences.flareSolverrUrl()) else null
+
+    private fun Request.withSolverUserAgent(): Request {
+        if (solverSessions.isEmpty()) return this
+        val origin = url.webViewOrigin()
+        val session = solverSessions[origin] ?: return this
+        if (session.endpoint != configuredEndpoint() || session.clearance.cookie.value != clearance(url)) {
+            solverSessions.remove(origin, session)
+            return this
+        }
+        return newBuilder().header("User-Agent", session.clearance.userAgent).build()
+    }
+
+    private fun solveExternally(
+        chain: Interceptor.Chain,
+        url: HttpUrl,
+        previous: String?,
+    ): Boolean {
+        val endpoint = configuredEndpoint() ?: return false
+        if (chain.call().isCanceled()) return false
+        val solution = solver.solve(endpoint, url) ?: return false
+        if (chain.call().isCanceled()) return false
+        if (configuredEndpoint() != endpoint || solution.cookie.value == previous) return false
+
+        cookieManager.remove(url, listOf(CLEARANCE), 0)
+        cookieManager.saveFromResponse(url, listOf(solution.cookie))
+        solverSessions[url.webViewOrigin()] = SolverSession(endpoint, solution)
+        return true
     }
 
     override fun intercept(

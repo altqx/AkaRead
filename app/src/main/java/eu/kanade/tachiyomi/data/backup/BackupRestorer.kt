@@ -446,7 +446,7 @@ class BackupRestorer(
     }
 
     private fun restoreAppPreferences(preferences: List<BackupPreference>) {
-        val filtered = preferences.filter { it.key !in BackupConst.EXTENSION_REPO_PREFERENCE_KEYS }
+        val filtered = preferences.filter { BackupConst.isAppPreference(it.key) }
         restorePreferences(filtered, preferenceStore)
 
         ExtensionUpdateJob.setupTask(context)

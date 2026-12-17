@@ -1,5 +1,6 @@
 package eu.kanade.tachiyomi.data.backup
 
+import eu.kanade.tachiyomi.data.preference.PreferenceKeys
 import eu.kanade.tachiyomi.BuildConfig.APPLICATION_ID as ID
 
 object BackupConst {
@@ -44,5 +45,8 @@ object BackupConst {
 
     const val RESTORE_ALL = 0x1F
 
+    fun isAppPreference(key: String): Boolean = key !in EXTENSION_REPO_PREFERENCE_KEYS && key !in DEVICE_ONLY_PREFERENCE_KEYS
+
+    private val DEVICE_ONLY_PREFERENCE_KEYS = setOf(PreferenceKeys.flareSolverrUrl, PreferenceKeys.useFlareSolverr)
     val EXTENSION_REPO_PREFERENCE_KEYS = setOf("extension_repos", "extension_repo_metadata")
 }

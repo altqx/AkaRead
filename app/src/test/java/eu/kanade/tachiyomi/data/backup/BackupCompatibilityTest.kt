@@ -4,11 +4,13 @@ import eu.kanade.tachiyomi.data.backup.models.BackupManga
 import eu.kanade.tachiyomi.data.backup.models.BackupTracking
 import eu.kanade.tachiyomi.data.database.models.TrackImpl
 import eu.kanade.tachiyomi.data.preference.Preference
+import eu.kanade.tachiyomi.data.preference.PreferenceKeys
 import eu.kanade.tachiyomi.data.track.TrackPreferences
 import kotlinx.serialization.decodeFromByteArray
 import kotlinx.serialization.encodeToByteArray
 import kotlinx.serialization.protobuf.ProtoBuf
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -18,6 +20,9 @@ class BackupCompatibilityTest {
         assertEquals(0, BackupConst.BACKUP_ALL and BackupConst.BACKUP_PRIVATE_PREFS)
         assertEquals(BackupConst.BACKUP_EXTENSION_REPOS, BackupConst.BACKUP_ALL and BackupConst.BACKUP_EXTENSION_REPOS)
         assertTrue(Preference.isPrivate(TrackPreferences.trackUsername(1)))
+        assertFalse(BackupConst.isAppPreference(PreferenceKeys.flareSolverrUrl))
+        assertFalse(BackupConst.isAppPreference(PreferenceKeys.useFlareSolverr))
+        assertTrue(BackupConst.isAppPreference(PreferenceKeys.dohProvider))
     }
 
     @Test
