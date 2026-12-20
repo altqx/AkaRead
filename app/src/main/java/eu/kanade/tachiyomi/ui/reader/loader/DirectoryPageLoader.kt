@@ -19,7 +19,7 @@ class DirectoryPageLoader(
     override suspend fun getPages(): List<ReaderPage> =
         file
             .listFiles()
-            ?.filter { !it.isDirectory && ImageUtil.isImage(it.name) { FileInputStream(it) } }
+            ?.filter { !it.isDirectory && !it.name.startsWith('.') && ImageUtil.isImage(it.name) { FileInputStream(it) } }
             ?.sortedWith { f1, f2 -> f1.name.compareToCaseInsensitiveNaturalOrder(f2.name) }
             ?.mapIndexed { i, file ->
                 val streamFn = { FileInputStream(file) }

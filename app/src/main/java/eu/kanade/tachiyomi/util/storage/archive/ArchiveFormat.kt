@@ -22,8 +22,10 @@ object ArchiveFormat {
 
     fun isSupportedLocalChapterExtension(extension: String?): Boolean = isSupportedArchiveExtension(extension) || isEpubExtension(extension)
 
+    fun isHiddenEntry(path: String): Boolean = path.split('/', '\\').any { it.startsWith('.') }
+
     fun isComicInfoEntry(entry: ArchiveEntry): Boolean {
-        if (!entry.isFile) return false
+        if (!entry.isFile || isHiddenEntry(entry.name)) return false
         val baseName = entry.name.substringAfterLast('/').substringAfterLast('\\')
         return baseName.equals(COMIC_INFO_FILE, ignoreCase = true)
     }
