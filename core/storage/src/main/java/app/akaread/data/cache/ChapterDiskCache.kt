@@ -152,7 +152,7 @@ class ChapterDiskCache(
     fun isImageInCache(imageUrl: String): Boolean =
         cacheLock.read {
             try {
-                diskCache.get(DiskUtil.hashKeyForDisk(imageUrl)).use { it != null }
+                diskCache.get(DiskUtil.hashKeyForDisk(imageUrl)).use { it != null && it.getLength(0) > 0L }
             } catch (_: IOException) {
                 false
             }
@@ -174,8 +174,8 @@ class ChapterDiskCache(
             try {
                 editor = diskCache.edit(key) ?: throw IOException("Unable to edit key")
                 source.saveTo(editor.newOutputStream(0))
-                diskCache.flush()
                 editor.commit()
+                diskCache.flush()
             } finally {
                 source.close()
                 editor?.abortUnlessCommitted()
