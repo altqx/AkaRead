@@ -3,15 +3,26 @@ package app.akaread.ui.reader.compose
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.outlined.MusicNote
@@ -48,6 +59,7 @@ import app.akaread.presentation.reader.ReaderSettingsSheetContent
 import app.akaread.presentation.reader.ReaderSettingsState
 import app.akaread.presentation.reader.ReaderSettingsTab
 import app.akaread.presentation.reader.ReaderTopBar
+import app.akaread.presentation.reader.ReaderVerticalSeekBar
 import app.akaread.ui.main.compose.rememberBlurBarsEnabled
 import app.akaread.ui.reader.AutoScrollSpeed
 import app.akaread.ui.reader.settings.FlashColor
@@ -83,6 +95,9 @@ class ReaderComposeChromeState {
     var isPreviousLoading by mutableStateOf(false)
     var isNextLoading by mutableStateOf(false)
     var isLoadingAdjacent by mutableStateOf(false)
+    var useVerticalSeekbar by mutableStateOf(false)
+    var verticalSeekbarDockLeft by mutableStateOf(false)
+    var verticalSeekbarHeightPercent by mutableStateOf(65)
 
     var activeMenuButton by mutableStateOf<ReaderBottomButtonId?>(null)
     var selectedReadingModeFlag by mutableStateOf(0)
@@ -350,7 +365,7 @@ fun ReaderComposeChromeRoot(
                         )
                     },
                     seekBar = {
-                        if (state.hasMultiplePages) {
+                        if (state.hasMultiplePages && !state.useVerticalSeekbar) {
                             ReaderSeekBar(
                                 progress = state.seekProgress,
                                 onProgressChange = handlers.onSeekProgressChange,
@@ -368,6 +383,50 @@ fun ReaderComposeChromeRoot(
                             )
                         }
                     },
+                )
+            }
+        }
+
+        val dockLeft = state.verticalSeekbarDockLeft
+        AnimatedVisibility(
+            visible = state.bottomBarVisible && !previewEffective && state.hasMultiplePages && state.useVerticalSeekbar,
+            enter = slideInHorizontally(initialOffsetX = { if (dockLeft) -it else it }) + fadeIn(),
+            exit = slideOutHorizontally(targetOffsetX = { if (dockLeft) -it else it }) + fadeOut(),
+            modifier =
+                Modifier
+                    .align(if (dockLeft) Alignment.CenterStart else Alignment.CenterEnd)
+                    .windowInsetsPadding(
+                        WindowInsets.systemBars
+                            .union(WindowInsets.displayCutout)
+                            .only(
+                                (if (dockLeft) WindowInsetsSides.Start else WindowInsetsSides.End) +
+                                    WindowInsetsSides.Vertical,
+                            ),
+                    ).padding(
+                        top = 72.dp,
+                        bottom = 84.dp,
+                        start = if (dockLeft) 12.dp else 0.dp,
+                        end = if (dockLeft) 0.dp else 12.dp,
+                    ),
+        ) {
+            BoxWithConstraints(contentAlignment = Alignment.Center) {
+                val targetHeight =
+                    (maxHeight * (state.verticalSeekbarHeightPercent.coerceIn(30, 90) / 100f))
+                        .coerceIn(minOf(200.dp, maxHeight), maxHeight)
+                ReaderVerticalSeekBar(
+                    progress = state.seekProgress,
+                    onProgressChange = handlers.onSeekProgressChange,
+                    onProgressChangeFinished = handlers.onSeekProgressFinished,
+                    topPageText = if (state.isRtl) state.rightPageText else state.leftPageText,
+                    bottomPageText = if (state.isRtl) state.leftPageText else state.rightPageText,
+                    onPreviousChapter = handlers.onPreviousChapter,
+                    onNextChapter = handlers.onNextChapter,
+                    isPreviousLoading = state.isPreviousLoading,
+                    isNextLoading = state.isNextLoading,
+                    hasPreviousChapter = state.hasPreviousChapter,
+                    hasNextChapter = state.hasNextChapter,
+                    enabled = !state.isLoadingAdjacent,
+                    modifier = Modifier.height(targetHeight),
                 )
             }
         }

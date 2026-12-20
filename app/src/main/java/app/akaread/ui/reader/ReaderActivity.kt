@@ -761,6 +761,7 @@ class ReaderActivity :
         composeChromeState.showShiftInTopBar = showShift && !canShowSplitAtBottom()
         composeChromeState.shiftTopIconRes = composeShiftDoublePageIconRes()
         composeChromeState.isRtl = isR2LViewer(activeViewer)
+        syncComposeVerticalSeekbarState()
         composeChromeState.selectedReadingModeFlag = viewModel.manga?.readingModeType ?: 0
         composeChromeState.selectedOrientationFlag =
             viewModel.manga?.orientationType ?: preferences.defaultOrientationType().get()
@@ -1302,8 +1303,14 @@ class ReaderActivity :
             preferences.webtoonDoubleTapZoomEnabled().asFlow(),
             preferences.webtoonEnableZoomOut().asFlow(),
             preferences.webtoonPageLayout().asFlow(),
+            preferences.readerVerticalSeekbarModes().asFlow(),
+            preferences.readerVerticalSeekbarDockLeft().asFlow(),
+            preferences.readerVerticalSeekbarHeightPercent().asFlow(),
         ).forEach { flow ->
-            flow.onEach { syncComposeSettingsState() }.launchIn(scope)
+            flow.onEach {
+                syncComposeVerticalSeekbarState()
+                syncComposeSettingsState()
+            }.launchIn(scope)
         }
         syncComposeBottomButtons()
         syncComposeSettingsState()
@@ -2015,6 +2022,14 @@ class ReaderActivity :
 
     private fun isWebtoonViewer(candidate: BaseViewer? = viewer): Boolean = candidate?.isContinuous == true
 
+    private fun syncComposeVerticalSeekbarState() {
+        val verticalModes = preferences.readerVerticalSeekbarModes().get()
+        val effectiveMode = ReadingModeType.fromPreference(viewModel.getMangaReadingMode())
+        composeChromeState.useVerticalSeekbar = effectiveMode.prefValue.toString() in verticalModes
+        composeChromeState.verticalSeekbarDockLeft = preferences.readerVerticalSeekbarDockLeft().get()
+        composeChromeState.verticalSeekbarHeightPercent = preferences.readerVerticalSeekbarHeightPercent().get()
+    }
+
     private fun usesPagedCropBorders(candidate: BaseViewer? = viewer): Boolean = candidate?.usesPagedCropBorders == true
 
     private fun isDoublePageActive(candidate: BaseViewer? = viewer): Boolean =
@@ -2113,6 +2128,7 @@ class ReaderActivity :
         invalidateOptionsMenu()
         updateCropBordersShortcut()
         updateBottomShortcuts()
+        syncComposeVerticalSeekbarState()
         val viewerMode =
             ReadingModeType.fromPreference(
                 viewModel.state.value.manga

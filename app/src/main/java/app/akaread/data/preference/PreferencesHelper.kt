@@ -277,7 +277,11 @@ class PreferencesHelper(
     fun readerVerticalSeekbarModes() =
         flowPrefs.getStringSet(
             Keys.readerVerticalSeekbarModes,
-            setOf(ReadingModeType.WEBTOON.prefValue.toString(), ReadingModeType.CONTINUOUS_VERTICAL.prefValue.toString()),
+            setOf(
+                ReadingModeType.VERTICAL.prefValue.toString(),
+                ReadingModeType.WEBTOON.prefValue.toString(),
+                ReadingModeType.CONTINUOUS_VERTICAL.prefValue.toString(),
+            ),
         )
 
     fun readerVerticalSeekbarDockLeft() = flowPrefs.getBoolean(Keys.readerVerticalSeekbarDockLeft, false)
