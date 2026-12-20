@@ -30,11 +30,16 @@ fun stringResource(
  *
  * @return pair of row and column count
  */
-fun DpSize.calculateRowAndColumnCount(): Pair<Int, Int> {
+fun DpSize.calculateRowAndColumnCount(
+    cellWidthDp: Float = 64f,
+    cellHeightDp: Float = 95f,
+    maxRows: Int = 10,
+    maxColumns: Int = 10,
+): Pair<Int, Int> {
     // Hack: Size provided by Glance manager is not reliable so take at least 1 row and 1 column
     // Set max to 10 children each direction because of Glance limitation
-    val rowCount = (height.value / 95).toInt().coerceIn(1, 10)
-    val columnCount = (width.value / 64).toInt().coerceIn(1, 10)
+    val rowCount = (height.value / cellHeightDp).toInt().coerceIn(1, maxRows.coerceIn(1, 10))
+    val columnCount = (width.value / cellWidthDp).toInt().coerceIn(1, maxColumns.coerceIn(1, 10))
     return capCellCount(rowCount, columnCount)
 }
 

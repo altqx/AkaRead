@@ -398,6 +398,11 @@ class LibraryUpdateJob(
             extraDeferredJobs.awaitAll()
         }
         if (newUpdates.isNotEmpty()) {
+            val newChapterCount = newUpdates.values.sumOf { it.size }
+            if (newChapterCount > 0) {
+                val unseenPref = preferences.unseenUpdatesCount()
+                unseenPref.set((unseenPref.get() + newChapterCount).coerceAtLeast(0))
+            }
             notifier.showResultNotification(newUpdates)
         }
         val shouldRunFollowUps = !wasStopped && !isStopped

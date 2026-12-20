@@ -167,6 +167,10 @@ object PreferenceKeys {
 
     const val lastAutoBackupTimestamp = "last_auto_backup_timestamp"
 
+    const val lastSeenUpdatesTimestamp = "last_seen_updates_timestamp"
+
+    const val unseenUpdatesCount = "unseen_updates_count"
+
     const val removeAfterReadSlots = "remove_after_read_slots"
 
     const val deleteRemovedChapters = "delete_removed_chapters"
@@ -221,6 +225,10 @@ object PreferenceKeys {
 
     const val gridSize = "grid_size_float"
 
+    const val portraitColumns = "pref_library_columns_portrait"
+
+    const val landscapeColumns = "pref_library_columns_landscape"
+
     const val uniformGrid = "uniform_grid"
 
     const val outlineOnCovers = "outline_on_covers"
@@ -238,6 +246,8 @@ object PreferenceKeys {
     const val skipFiltered = "skip_filtered"
 
     const val downloadBadge = "display_download_badge"
+
+    const val localBadge = "pref_local_badge_key"
 
     const val languageBadge = "display_language_badge"
 

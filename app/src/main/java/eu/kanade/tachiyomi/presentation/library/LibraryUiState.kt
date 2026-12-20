@@ -56,6 +56,7 @@ enum class LibrarySelectionAction(
 data class LibraryBadgeConfig(
     val unreadBadgeType: Int = 2,
     val showDownloadBadge: Boolean = false,
+    val showLocalBadge: Boolean = true,
     val showLanguageBadge: Boolean = false,
     val showSourceBadge: Boolean = false,
 )
@@ -114,6 +115,8 @@ data class LibraryUiState(
             LibrarySelectionAction.REMOVE,
         ),
     val gridSize: Float = 1f,
+    val portraitColumns: Int = 0,
+    val landscapeColumns: Int = 0,
     val uniformGrid: Boolean = true,
     val useStaggeredGrid: Boolean = false,
     val outlineOnCovers: Boolean = true,

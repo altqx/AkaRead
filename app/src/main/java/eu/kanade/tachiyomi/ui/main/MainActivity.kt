@@ -118,6 +118,7 @@ import eu.kanade.tachiyomi.ui.main.compose.MainShellHost
 import eu.kanade.tachiyomi.ui.main.compose.MainShellState
 import eu.kanade.tachiyomi.ui.main.compose.MainTab
 import eu.kanade.tachiyomi.ui.main.compose.ShellMenuItem
+import eu.kanade.tachiyomi.ui.main.compose.resolveRecentsBadge
 import eu.kanade.tachiyomi.ui.manga.MangaDetailsController
 import eu.kanade.tachiyomi.ui.more.AboutController
 import eu.kanade.tachiyomi.ui.more.OverflowDialog
@@ -463,8 +464,7 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
         shellState.showSideRailToggle = !initialPortrait
         shellState.useLargeToolbar = preferences.useLargeToolbar().get()
         shellState.bottomNavVisible = this !is SearchActivity
-        shellState.recentsBadge = if (downloadManager.hasQueue()) downloadManager.queue.size else 0
-        shellState.recentsBadgeIsDownloading = downloadManager.isRunning
+        updateRecentsBadge(downloadManager.isRunning)
 
         val composeView =
             ComposeView(this).apply {
@@ -837,6 +837,11 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
             .extensionUpdatesCount()
             .asImmediateFlowIn(lifecycleScope) {
                 setExtensionsBadge()
+            }
+        preferences
+            .unseenUpdatesCount()
+            .asImmediateFlowIn(lifecycleScope) {
+                updateRecentsBadge()
             }
         preferences
             .incognitoMode()
@@ -1978,19 +1983,34 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
         }
     }
 
+    private fun updateRecentsBadge(downloading: Boolean = downloadManager.isRunning) {
+        val hasQueue = downloading || downloadManager.hasQueue()
+        val spec =
+            resolveRecentsBadge(
+                downloadQueueSize = downloadManager.queue.size,
+                hasDownloadQueue = hasQueue,
+                isDownloading = downloading,
+                unseenUpdatesCount = preferences.unseenUpdatesCount().get(),
+            )
+        shellState.recentsBadge = spec.count
+        shellState.recentsBadgeIsDownloading = downloading
+        shellState.recentsBadgeMuted = spec.muted
+        if (!isBindingInitialized) return
+        if (spec.count > 0) {
+            val badge = nav.getOrCreateBadge(R.id.nav_recents)
+            badge.number = spec.count
+            badge.backgroundColor = if (spec.muted) Color.GRAY else -870219
+        } else {
+            nav.removeBadge(R.id.nav_recents)
+        }
+    }
+
     fun downloadStatusChanged(downloading: Boolean) {
         lifecycleScope.launchUI {
             val hasQueue = downloading || downloadManager.hasQueue()
-            shellState.recentsBadge = if (hasQueue) downloadManager.queue.size else 0
-            shellState.recentsBadgeIsDownloading = downloading
-            if (!isBindingInitialized) return@launchUI
-            if (hasQueue) {
-                val badge = nav.getOrCreateBadge(R.id.nav_recents)
-                badge.number = downloadManager.queue.size
-                if (downloading) badge.backgroundColor = -870219 else badge.backgroundColor = Color.GRAY
+            updateRecentsBadge(downloading)
+            if (isBindingInitialized && hasQueue) {
                 showDLQueueTutorial()
-            } else {
-                nav.removeBadge(R.id.nav_recents)
             }
         }
     }
@@ -2496,9 +2516,7 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
             recentsController?.getViewType()?.let { MainRecentsItem.fromMainValue(it.mainValue) }
         shellState.incognitoVisible = isIncognitoModeForSource(currentIncognitoSourceId(), preferences)
         shellState.browseBadge = preferences.extensionUpdatesCount().get()
-        val hasQueue = downloadManager.isRunning || downloadManager.hasQueue()
-        shellState.recentsBadge = if (hasQueue) downloadManager.queue.size else 0
-        shellState.recentsBadgeIsDownloading = downloadManager.isRunning
+        updateRecentsBadge(downloadManager.isRunning)
 
         attachSearchWatcher(binding.searchToolbar.searchView)
         attachSearchWatcher(binding.toolbar.searchViewCompat())

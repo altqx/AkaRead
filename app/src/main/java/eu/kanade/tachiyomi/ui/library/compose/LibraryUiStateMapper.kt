@@ -11,6 +11,7 @@ import eu.kanade.tachiyomi.presentation.library.LibrarySelectionState
 import eu.kanade.tachiyomi.presentation.library.LibraryUiState
 import eu.kanade.tachiyomi.presentation.library.MangaDownloadState
 import eu.kanade.tachiyomi.presentation.library.MangaItemUi
+import eu.kanade.tachiyomi.ui.library.LibraryGridColumns
 import eu.kanade.tachiyomi.ui.library.LibraryItem
 import eu.kanade.tachiyomi.ui.library.LibraryPresenter
 import eu.kanade.tachiyomi.ui.library.LibrarySort
@@ -41,6 +42,7 @@ fun buildLibraryUiState(
     val queryNode = query.takeIf { it.isNotBlank() }?.let { QueryNode.from(it) }
     val showSourceBadge = preferences.sourceBadge().get()
     val showDownloadBadge = preferences.downloadBadge().get()
+    val showLocalBadge = preferences.localBadge().get()
 
     val resolvedByCategory =
         categories.map { category ->
@@ -59,6 +61,7 @@ fun buildLibraryUiState(
                         context = context,
                         showSourceBadge = showSourceBadge,
                         showDownloadBadge = showDownloadBadge,
+                        showLocalBadge = showLocalBadge,
                         sourceIconCache = sourceIconCache,
                     )
                 }
@@ -117,6 +120,8 @@ fun buildLibraryUiState(
                 selectedIds = selectedIds,
             ),
         gridSize = preferences.gridSize().get(),
+        portraitColumns = preferences.portraitColumns().get(),
+        landscapeColumns = preferences.landscapeColumns().get(),
         uniformGrid = uniformGrid,
         useStaggeredGrid =
             preferences.useStaggeredGrid().get() && !uniformGrid && displayMode != LibraryDisplayMode.LIST,
@@ -129,6 +134,7 @@ fun buildLibraryUiState(
             LibraryBadgeConfig(
                 unreadBadgeType = preferences.unreadBadgeType().get(),
                 showDownloadBadge = showDownloadBadge,
+                showLocalBadge = showLocalBadge,
                 showLanguageBadge = preferences.languageBadge().get(),
                 showSourceBadge = showSourceBadge,
             ),
@@ -151,6 +157,7 @@ private fun LibraryItem.toUi(
     context: Context,
     showSourceBadge: Boolean,
     showDownloadBadge: Boolean,
+    showLocalBadge: Boolean,
     sourceIconCache: LibrarySourceIconCache?,
 ): MangaItemUi? {
     val manga = this.manga
@@ -167,12 +174,12 @@ private fun LibraryItem.toUi(
         }
 
     val resolvedDownloadCount =
-        when {
-            !showDownloadBadge -> null
-            manga.isLocal() -> -2
-            downloadCount >= 0 -> downloadCount
-            else -> null
-        }
+        LibraryGridColumns.resolveDownloadBadgeCount(
+            isLocal = manga.isLocal(),
+            downloadCount = downloadCount,
+            showDownloadBadge = showDownloadBadge,
+            showLocalBadge = showLocalBadge,
+        )
 
     return MangaItemUi(
         id = mangaId,

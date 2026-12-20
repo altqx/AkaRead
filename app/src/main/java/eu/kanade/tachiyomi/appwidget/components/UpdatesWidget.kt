@@ -3,6 +3,7 @@ package eu.kanade.tachiyomi.appwidget.components
 import android.content.Intent
 import android.graphics.Bitmap
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.glance.GlanceModifier
 import androidx.glance.LocalContext
@@ -17,6 +18,8 @@ import androidx.glance.layout.Row
 import androidx.glance.layout.fillMaxWidth
 import androidx.glance.layout.padding
 import androidx.glance.text.Text
+import androidx.glance.text.TextStyle
+import androidx.glance.unit.ColorProvider
 import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.appwidget.ContainerModifier
 import eu.kanade.tachiyomi.appwidget.util.calculateRowAndColumnCount
@@ -25,21 +28,45 @@ import eu.kanade.tachiyomi.ui.main.MainActivity
 import eu.kanade.tachiyomi.ui.main.SearchActivity
 
 @Composable
-fun UpdatesWidget(data: List<Pair<Long, Bitmap?>>?) {
-    val (rowCount, columnCount) = LocalSize.current.calculateRowAndColumnCount()
+fun UpdatesWidget(
+    data: List<Pair<Long, Bitmap?>>?,
+    containerModifier: GlanceModifier = ContainerModifier,
+    foregroundColor: ColorProvider? = null,
+    coverWidth: Dp = CoverWidth,
+    coverHeight: Dp = CoverHeight,
+    maxRows: Int = 10,
+    maxColumns: Int = 10,
+    topPadding: Dp = 0.dp,
+    bottomPadding: Dp = 0.dp,
+) {
+    val (rowCount, columnCount) =
+        LocalSize.current.calculateRowAndColumnCount(
+            cellWidthDp = coverWidth.value + 6f,
+            cellHeightDp = coverHeight.value + 8f,
+            maxRows = maxRows,
+            maxColumns = maxColumns,
+        )
     val mainIntent =
         Intent(LocalContext.current, MainActivity::class.java)
             .setAction(MainActivity.SHORTCUT_RECENTS)
             .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
     Column(
-        modifier = ContainerModifier.clickable(actionStartActivity(mainIntent)),
+        modifier =
+            containerModifier
+                .padding(top = topPadding, bottom = bottomPadding)
+                .clickable(actionStartActivity(mainIntent)),
         verticalAlignment = Alignment.CenterVertically,
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         if (data == null) {
-            CircularProgressIndicator()
+            CircularProgressIndicator(
+                color = foregroundColor ?: ColorProvider(R.color.appwidget_on_secondary_container),
+            )
         } else if (data.isEmpty()) {
-            Text(text = stringResource(R.string.no_recent_read_updated_manga))
+            Text(
+                text = stringResource(R.string.no_recent_read_updated_manga),
+                style = foregroundColor?.let { TextStyle(color = it) } ?: TextStyle(),
+            )
         } else {
             (0 until rowCount).forEach { i ->
                 val coverRow =
@@ -71,6 +98,8 @@ fun UpdatesWidget(data: List<Pair<Long, Bitmap?>>?) {
                                 UpdatesMangaCover(
                                     modifier = GlanceModifier.clickable(actionStartActivity(intent)),
                                     cover = cover,
+                                    width = coverWidth,
+                                    height = coverHeight,
                                 )
                             }
                         }

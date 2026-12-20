@@ -210,6 +210,7 @@ class RecentsController(
             presenter.toggleGroupRecents(it, getRecents = false)
             launchWithType = null
         }
+        markUpdatesSeenIfNeeded()
         super.onViewCreated(view)
         activity?.let { binding.setOwnersFrom(it) }
         (activity as? MainActivity)?.cachedSystemInsets?.let {
@@ -642,10 +643,22 @@ class RecentsController(
         if (viewType != presenter.viewType) {
             destroyActionModeIfNeeded()
             presenter.toggleGroupRecents(viewType)
+            markUpdatesSeenIfNeeded()
             if (isBindingInitialized) {
                 uiState = uiState.copy(viewType = RecentsViewTab.fromMainValue(viewType.mainValue))
             }
             updateTitleAndMenu()
+        }
+    }
+
+    private fun markUpdatesSeenIfNeeded() {
+        val viewType = presenter.viewType
+        if (viewType.isUpdates || viewType.isAll) {
+            val unseenPref = presenter.preferences.unseenUpdatesCount()
+            if (unseenPref.get() > 0) {
+                unseenPref.set(0)
+            }
+            presenter.preferences.lastSeenUpdatesTimestamp().set(System.currentTimeMillis())
         }
     }
 
@@ -1471,6 +1484,7 @@ class RecentsController(
     ) {
         super.onChangeStarted(handler, type)
         if (type.isEnter) {
+            markUpdatesSeenIfNeeded()
             if (type == ControllerChangeType.POP_ENTER) refresh()
             setDownloadsSheetVisible(false)
             if (isControllerVisible) {

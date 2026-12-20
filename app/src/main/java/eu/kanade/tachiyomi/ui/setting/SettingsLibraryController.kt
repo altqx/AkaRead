@@ -21,6 +21,7 @@ import eu.kanade.tachiyomi.data.preference.MARK_DUPLICATE_CHAPTER_READ_EXISTING
 import eu.kanade.tachiyomi.data.preference.MARK_DUPLICATE_CHAPTER_READ_NEW
 import eu.kanade.tachiyomi.data.preference.asImmediateFlowIn
 import eu.kanade.tachiyomi.ui.category.CategoryController
+import eu.kanade.tachiyomi.ui.library.LibraryGridColumns
 import eu.kanade.tachiyomi.ui.library.LibraryPresenter
 import eu.kanade.tachiyomi.ui.library.display.TabbedLibraryDisplaySheet
 import eu.kanade.tachiyomi.ui.main.MainActivity
@@ -123,6 +124,32 @@ class SettingsLibraryController : ComposeSettingsController() {
                     onClick {
                         TabbedLibraryDisplaySheet(this@SettingsLibraryController).show()
                     }
+                }
+
+                val columnValues = (LibraryGridColumns.AUTO..LibraryGridColumns.MAX_COLUMNS).toList()
+                val columnEntries =
+                    columnValues.map { count ->
+                        if (count == LibraryGridColumns.AUTO) {
+                            context.getString(R.string.columns_auto)
+                        } else {
+                            context.getString(R.string._per_row, count)
+                        }
+                    }
+
+                intListPreference(activity) {
+                    key = Keys.portraitColumns
+                    titleRes = R.string.portrait_columns
+                    entries = columnEntries
+                    entryValues = columnValues
+                    defaultValue = LibraryGridColumns.AUTO.toString()
+                }
+
+                intListPreference(activity) {
+                    key = Keys.landscapeColumns
+                    titleRes = R.string.landscape_columns
+                    entries = columnEntries
+                    entryValues = columnValues
+                    defaultValue = LibraryGridColumns.AUTO.toString()
                 }
 
                 multiSelectListPreferenceMat(activity) {

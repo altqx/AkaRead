@@ -402,6 +402,10 @@ class PreferencesHelper(
 
     fun libraryUpdateLastTimestamp() = flowPrefs.getLong("library_update_last_timestamp", 0L)
 
+    fun lastSeenUpdatesTimestamp() = flowPrefs.getLong(Keys.lastSeenUpdatesTimestamp, 0L)
+
+    fun unseenUpdatesCount() = flowPrefs.getInt(Keys.unseenUpdatesCount, 0)
+
     fun libraryUpdateDeviceRestriction() = flowPrefs.getStringSet("library_update_restriction", setOf(DEVICE_ONLY_ON_WIFI))
 
     fun libraryUpdateMangaRestriction() =
@@ -419,11 +423,17 @@ class PreferencesHelper(
 
     fun gridSize() = flowPrefs.getFloat(Keys.gridSize, 1f)
 
+    fun portraitColumns() = flowPrefs.getInt(Keys.portraitColumns, 0)
+
+    fun landscapeColumns() = flowPrefs.getInt(Keys.landscapeColumns, 0)
+
     fun uniformGrid() = flowPrefs.getBoolean(Keys.uniformGrid, true)
 
     fun outlineOnCovers() = flowPrefs.getBoolean(Keys.outlineOnCovers, true)
 
     fun downloadBadge() = flowPrefs.getBoolean(Keys.downloadBadge, false)
+
+    fun localBadge() = flowPrefs.getBoolean(Keys.localBadge, true)
 
     fun languageBadge() = flowPrefs.getBoolean(Keys.languageBadge, false)
 

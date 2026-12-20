@@ -6,6 +6,7 @@ import android.graphics.Bitmap
 import android.os.Build
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.core.graphics.drawable.toBitmap
@@ -24,6 +25,7 @@ import androidx.glance.appwidget.updateAll
 import androidx.glance.background
 import androidx.glance.currentState
 import androidx.glance.layout.fillMaxSize
+import androidx.glance.unit.ColorProvider
 import coil3.asDrawable
 import coil3.imageLoader
 import coil3.request.CachePolicy
@@ -50,16 +52,26 @@ import kotlinx.coroutines.withContext
 import uy.kohesive.injekt.injectLazy
 import kotlin.math.min
 
-class UpdatesGridGlanceWidget : GlanceAppWidget() {
+open class UpdatesGridGlanceWidget : GlanceAppWidget() {
     private val app: Application by injectLazy()
     private val preferences: PreferencesHelper by injectLazy()
+
+    protected open val containerModifier: GlanceModifier get() = ContainerModifier
+    protected open val foregroundColor: ColorProvider? get() = null
+    protected open val coverWidth: Dp get() = CoverWidth
+    protected open val coverHeight: Dp get() = CoverHeight
+    protected open val maxRows: Int get() = 10
+    protected open val maxColumns: Int get() = 10
+    protected open val topPadding: Dp get() = 0.dp
+    protected open val bottomPadding: Dp get() = 0.dp
+    protected open val previewSize: DpSize get() = PreviewSize
 
     override val sizeMode = SizeMode.Exact
 
     // SizeMode.Exact isn't a valid PreviewSizeMode (there's no live AppWidgetManager size to be
     // exact about for a one-shot preview render), so pin the generated preview to a size roughly
     // matching this widget's targetCellWidth/targetCellHeight (4x2) in the provider info XML.
-    override val previewSizeMode: PreviewSizeMode = SizeMode.Responsive(setOf(PreviewSize))
+    override val previewSizeMode: PreviewSizeMode get() = SizeMode.Responsive(setOf(previewSize))
 
     override suspend fun provideGlance(
         context: Context,
@@ -74,7 +86,17 @@ class UpdatesGridGlanceWidget : GlanceAppWidget() {
                 val data by produceState<List<Pair<Long, Bitmap?>>?>(null, rawMangaList) {
                     value = loadCovers(decodeMangaList(rawMangaList))
                 }
-                UpdatesWidget(data)
+                UpdatesWidget(
+                    data = data,
+                    containerModifier = containerModifier,
+                    foregroundColor = foregroundColor,
+                    coverWidth = coverWidth,
+                    coverHeight = coverHeight,
+                    maxRows = maxRows,
+                    maxColumns = maxColumns,
+                    topPadding = topPadding,
+                    bottomPadding = bottomPadding,
+                )
             }
         }
     }
@@ -93,7 +115,13 @@ class UpdatesGridGlanceWidget : GlanceAppWidget() {
             if (useLock) {
                 null
             } else {
-                val (rowCount, columnCount) = PreviewSize.calculateRowAndColumnCount()
+                val (rowCount, columnCount) =
+                    previewSize.calculateRowAndColumnCount(
+                        cellWidthDp = coverWidth.value + 6f,
+                        cellHeightDp = coverHeight.value + 8f,
+                        maxRows = maxRows,
+                        maxColumns = maxColumns,
+                    )
                 val cellCount = minOf(rowCount * columnCount, maxCoversForMemoryBudget())
                 val processList = RecentsPresenter.getRecentManga(customAmount = min(50, cellCount))
                 loadCovers(
@@ -107,7 +135,17 @@ class UpdatesGridGlanceWidget : GlanceAppWidget() {
             if (useLock) {
                 LockedWidget()
             } else {
-                UpdatesWidget(data)
+                UpdatesWidget(
+                    data = data,
+                    containerModifier = containerModifier,
+                    foregroundColor = foregroundColor,
+                    coverWidth = coverWidth,
+                    coverHeight = coverHeight,
+                    maxRows = maxRows,
+                    maxColumns = maxColumns,
+                    topPadding = topPadding,
+                    bottomPadding = bottomPadding,
+                )
             }
         }
     }
@@ -135,8 +173,14 @@ class UpdatesGridGlanceWidget : GlanceAppWidget() {
             val (rowCount, columnCount) =
                 ids
                     .flatMap { manager.getAppWidgetSizes(it) }
-                    .map { it.calculateRowAndColumnCount() }
-                    .maxBy { (rows, columns) -> rows * columns }
+                    .map {
+                        it.calculateRowAndColumnCount(
+                            cellWidthDp = coverWidth.value + 6f,
+                            cellHeightDp = coverHeight.value + 8f,
+                            maxRows = maxRows,
+                            maxColumns = maxColumns,
+                        )
+                    }.maxBy { (rows, columns) -> rows * columns }
             // The OS enforces a hard per-widget bitmap memory ceiling (device/density-dependent,
             // reported as low as ~13MB on some devices) and throws rather than degrading, so cap
             // how many covers we ever decode by an actual byte budget, not just a cell count.
@@ -165,8 +209,8 @@ class UpdatesGridGlanceWidget : GlanceAppWidget() {
 
     private suspend fun loadCovers(mangaList: List<Manga>): List<Pair<Long, Bitmap?>> {
         // Resize to cover size
-        val widthPx = CoverWidth.value.toInt().dpToPx
-        val heightPx = CoverHeight.value.toInt().dpToPx
+        val widthPx = coverWidth.value.toInt().dpToPx
+        val heightPx = coverHeight.value.toInt().dpToPx
         val roundPx = app.resources.getDimension(R.dimen.appwidget_inner_radius)
         return mangaList.mapNotNull { manga ->
             val mangaId = manga.id ?: return@mapNotNull null
@@ -197,13 +241,13 @@ class UpdatesGridGlanceWidget : GlanceAppWidget() {
     }
 
     /**
-     * How many ARGB_8888 covers at [CoverWidth]x[CoverHeight] fit in [MAX_COVER_BITMAP_BYTES]. Covers
+     * How many ARGB_8888 covers at [coverWidth]x[coverHeight] fit in [MAX_COVER_BITMAP_BYTES]. Covers
      * are decoded at a device-density-dependent pixel size, so this scales down automatically on
      * higher-density devices instead of relying on a fixed cell count.
      */
     private fun maxCoversForMemoryBudget(): Int {
-        val widthPx = CoverWidth.value.toInt().dpToPx
-        val heightPx = CoverHeight.value.toInt().dpToPx
+        val widthPx = coverWidth.value.toInt().dpToPx
+        val heightPx = coverHeight.value.toInt().dpToPx
         val bytesPerCover = widthPx.toLong() * heightPx.toLong() * 4L
         return (MAX_COVER_BITMAP_BYTES / bytesPerCover).toInt().coerceAtLeast(1)
     }

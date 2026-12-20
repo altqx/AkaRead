@@ -68,6 +68,8 @@ object BackupConst {
     private val APP_STATE_PREFERENCE_KEYS =
         setOf(
             PreferenceKeys.lastAutoBackupTimestamp,
+            PreferenceKeys.lastSeenUpdatesTimestamp,
+            PreferenceKeys.unseenUpdatesCount,
             PreferenceKeys.lastUsedCatalogueSource,
             PreferenceKeys.lastUsedCategory,
             PreferenceKeys.lastUsedCategoryAtTop,

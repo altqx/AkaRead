@@ -14,10 +14,14 @@ class TachiyomiWidgetManager {
         if (manager.getGlanceIds(UpdatesGridGlanceWidget::class.java).isNotEmpty()) {
             UpdatesGridGlanceWidget().loadData()
         }
+        if (manager.getGlanceIds(UpdatesGridCoverScreenGlanceWidget::class.java).isNotEmpty()) {
+            UpdatesGridCoverScreenGlanceWidget().loadData()
+        }
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
             try {
                 manager.setWidgetPreviews<UpdatesGridGlanceReceiver>()
+                manager.setWidgetPreviews<UpdatesGridCoverScreenGlanceReceiver>()
             } catch (e: IllegalArgumentException) {
                 // Try/catch block as sometime this fails and crashes on certain devices
                 Timber.e(e, "Failed to set widget previews")

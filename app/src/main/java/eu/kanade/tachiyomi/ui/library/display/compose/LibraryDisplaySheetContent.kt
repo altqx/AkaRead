@@ -221,6 +221,8 @@ private fun LibraryDisplayTabContent(preferences: PreferencesHelper) {
     var sliderValue by remember {
         mutableFloatStateOf(((preferences.gridSize().get() + .5f) * 2f).roundToInt().toFloat())
     }
+    var portraitColumns by remember { mutableIntStateOf(preferences.portraitColumns().get()) }
+    var landscapeColumns by remember { mutableIntStateOf(preferences.landscapeColumns().get()) }
     SheetCardGroup {
         Column(
             modifier =
@@ -285,6 +287,20 @@ private fun LibraryDisplayTabContent(preferences: PreferencesHelper) {
                 }
             }
         }
+        SheetCardDivider()
+        GridColumnsSliderRow(
+            label = stringResource(R.string.portrait_columns),
+            value = portraitColumns,
+            onValueChange = { portraitColumns = it },
+            onValueChangeFinished = { preferences.portraitColumns().set(portraitColumns) },
+        )
+        SheetCardDivider()
+        GridColumnsSliderRow(
+            label = stringResource(R.string.landscape_columns),
+            value = landscapeColumns,
+            onValueChange = { landscapeColumns = it },
+            onValueChangeFinished = { preferences.landscapeColumns().set(landscapeColumns) },
+        )
     }
 
     Spacer(modifier = Modifier.height(14.dp))
@@ -530,6 +546,11 @@ private fun LibraryBadgesTabContent(
             pref = preferences.downloadBadge(),
             labelRes = R.string.download_badge,
             onCheckedChange = { libraryController?.presenter?.requestDownloadBadgesUpdate() },
+        )
+        SheetCardDivider()
+        PrefSwitchRow(
+            pref = preferences.localBadge(),
+            labelRes = R.string.local_badge,
         )
         SheetCardDivider()
         PrefSwitchRow(
@@ -842,6 +863,82 @@ private fun DropdownPreferenceRow(
                         expanded = false
                         onSelect(index)
                     },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun GridColumnsSliderRow(
+    label: String,
+    value: Int,
+    onValueChange: (Int) -> Unit,
+    onValueChangeFinished: () -> Unit,
+) {
+    Column(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.bodyLarge,
+                fontWeight = FontWeight.Medium,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            Surface(
+                shape = RoundedCornerShape(10.dp),
+                color = MaterialTheme.colorScheme.secondaryContainer,
+            ) {
+                Text(
+                    text =
+                        if (value == 0) {
+                            stringResource(R.string.columns_auto)
+                        } else {
+                            stringResource(R.string._per_row, value)
+                        },
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                )
+            }
+        }
+        Spacer(modifier = Modifier.height(6.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Slider(
+                value = value.toFloat(),
+                onValueChange = { onValueChange(it.roundToInt()) },
+                onValueChangeFinished = onValueChangeFinished,
+                valueRange = 0f..10f,
+                steps = 9,
+                modifier = Modifier.weight(1f),
+            )
+            FilledTonalButton(
+                onClick = {
+                    onValueChange(0)
+                    onValueChangeFinished()
+                },
+                enabled = value != 0,
+                shape = RoundedCornerShape(18.dp),
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp),
+                modifier = Modifier.heightIn(min = 34.dp),
+            ) {
+                Text(
+                    text = stringResource(R.string.columns_auto),
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold,
                 )
             }
         }

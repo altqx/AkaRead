@@ -22,6 +22,26 @@ data class ShellMenuItem(
     val subMenuItems: List<ShellMenuItem> = emptyList(),
 )
 
+data class RecentsBadgeSpec(
+    val count: Int,
+    val muted: Boolean,
+)
+
+fun resolveRecentsBadge(
+    downloadQueueSize: Int,
+    hasDownloadQueue: Boolean,
+    isDownloading: Boolean,
+    unseenUpdatesCount: Int,
+): RecentsBadgeSpec =
+    when {
+        hasDownloadQueue && downloadQueueSize > 0 ->
+            RecentsBadgeSpec(count = downloadQueueSize, muted = !isDownloading)
+        unseenUpdatesCount > 0 ->
+            RecentsBadgeSpec(count = unseenUpdatesCount, muted = false)
+        else ->
+            RecentsBadgeSpec(count = 0, muted = true)
+    }
+
 @Stable
 class MainShellState {
     var title by mutableStateOf("")
@@ -57,6 +77,7 @@ class MainShellState {
     var browseBadge by mutableIntStateOf(0)
     var recentsBadge by mutableIntStateOf(0)
     var recentsBadgeIsDownloading by mutableStateOf(false)
+    var recentsBadgeMuted by mutableStateOf(true)
     var menuItems by mutableStateOf<List<ShellMenuItem>>(emptyList())
     var filterButtonVisible by mutableStateOf(false)
     var appBarScrollProgress by mutableFloatStateOf(0f)

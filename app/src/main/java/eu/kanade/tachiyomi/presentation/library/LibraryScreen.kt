@@ -95,6 +95,7 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
@@ -120,6 +121,7 @@ import eu.kanade.tachiyomi.presentation.core.components.ExpressivePillTabRow
 import eu.kanade.tachiyomi.presentation.core.components.ExpressiveTabItem
 import eu.kanade.tachiyomi.presentation.core.components.LoadingScreen
 import eu.kanade.tachiyomi.ui.base.BulkDownloadOption
+import eu.kanade.tachiyomi.ui.library.LibraryGridColumns
 import eu.kanade.tachiyomi.ui.main.compose.blurBarBackground
 import eu.kanade.tachiyomi.ui.main.compose.blurBarSource
 import eu.kanade.tachiyomi.ui.main.compose.rememberBlurBarsEnabled
@@ -1037,10 +1039,17 @@ private fun LibraryContinuousContent(
         }
     } else {
         val density = LocalDensity.current
+        val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
         BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
             val widthPx = with(density) { (maxWidth - baseStart - baseEnd).roundToPx() }.coerceAtLeast(1)
             val rawSliderValue = ((state.gridSize + 0.5f) * 2f).roundToInt().toFloat()
-            val columns = widthPx.numberOfRowsForValue(rawSliderValue)
+            val columns =
+                LibraryGridColumns.resolve(
+                    isLandscape = isLandscape,
+                    portraitColumns = state.portraitColumns,
+                    landscapeColumns = state.landscapeColumns,
+                    autoColumns = widthPx.numberOfRowsForValue(rawSliderValue),
+                )
             val gridContentPadding =
                 PaddingValues(
                     start = baseStart + 6.dp,
@@ -1447,10 +1456,17 @@ private fun LibraryCategoryPage(
         }
     } else {
         val density = LocalDensity.current
+        val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
         BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
             val widthPx = with(density) { (maxWidth - baseStart - baseEnd).roundToPx() }.coerceAtLeast(1)
             val rawSliderValue = ((state.gridSize + 0.5f) * 2f).roundToInt().toFloat()
-            val columns = widthPx.numberOfRowsForValue(rawSliderValue)
+            val columns =
+                LibraryGridColumns.resolve(
+                    isLandscape = isLandscape,
+                    portraitColumns = state.portraitColumns,
+                    landscapeColumns = state.landscapeColumns,
+                    autoColumns = widthPx.numberOfRowsForValue(rawSliderValue),
+                )
             val gridContentPadding =
                 PaddingValues(
                     start = baseStart + 6.dp,

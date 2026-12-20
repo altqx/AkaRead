@@ -48,6 +48,7 @@ import coil3.compose.AsyncImage
 import coil3.compose.AsyncImagePainter
 import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.presentation.core.components.MangaCover
+import eu.kanade.tachiyomi.ui.library.LibraryGridColumns
 
 private val CoverShape = RoundedCornerShape(6.dp)
 private val CoverAspectRatio = 15f / 22f
@@ -381,7 +382,11 @@ private fun MangaBadges(
         }
     val showUnreadDot =
         !item.showTotalBadge && badgeConfig.unreadBadgeType == 1 && item.unreadCount > 0
-    val isLocalBadge = badgeConfig.showDownloadBadge && item.downloadCount == -2
+    val isLocalBadge =
+        LibraryGridColumns.shouldShowLocalBadge(
+            downloadCount = item.downloadCount,
+            showLocalBadge = badgeConfig.showLocalBadge,
+        )
     val downloadText =
         when {
             isLocalBadge -> stringResource(R.string.local)

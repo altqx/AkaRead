@@ -331,7 +331,7 @@ fun MainShellHost(
                     MainBottomBar(
                         selected = state.selectedMainTab,
                         badges = badges,
-                        recentsBadgeMuted = !state.recentsBadgeIsDownloading,
+                        recentsBadgeMuted = state.recentsBadgeMuted,
                         onSelect = { activity.onMainTabSelected(it) },
                         onLongPress = { activity.onMainTabLongPress(it) },
                         visible = state.bottomNavVisible,
@@ -404,7 +404,7 @@ fun MainShellHost(
                         selected = state.selectedMainTab,
                         recentsItem = state.recentsItem,
                         badges = badges,
-                        recentsBadgeMuted = !state.recentsBadgeIsDownloading,
+                        recentsBadgeMuted = state.recentsBadgeMuted,
                         onSelect = { activity.onMainTabSelected(it) },
                         onRecentsSubSelect = { activity.onMainRecentsSubSelected(it) },
                         onSettingsClick = { activity.showSettings() },

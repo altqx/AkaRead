@@ -201,6 +201,7 @@
     <string name="cover_only_grid">Cover-only grid</string>
     <string name="compact_grid">Compact Grid</string>
     <string name="download_badge">Download badges</string>
+    <string name="local_badge">Local badges</string>
     <string name="language_badge">Language badges</string>
     <string name="source_badge">Source badges</string>
     <string name="hide_start_reading_button">Hide start reading button</string>
@@ -209,6 +210,9 @@
     <string name="use_staggered_grid">Use staggered grid</string>
     <string name="show_outline_around_covers">Show outline around covers</string>
     <string name="grid_size">Grid size</string>
+    <string name="portrait_columns">Portrait columns</string>
+    <string name="landscape_columns">Landscape columns</string>
+    <string name="columns_auto">Auto</string>
     <string name="_per_row">%d per row</string>
     <string name="hide_unread_badges">Hide unread badges</string>
     <string name="show_unread_badges">Show unread badges</string>
@@ -1324,6 +1328,8 @@
 
     <!-- App widget -->
     <string name="appwidget_updates_description">See your recently updated library entries</string>
+    <string name="appwidget_updates_cover_screen_label">Updates (Cover screen)</string>
+    <string name="appwidget_updates_cover_screen_description">Compact updates grid for foldable cover screens and lock screens</string>
     <string name="appwidget_unavailable_locked">Widget not available when app lock is enabled</string>
 
     <!-- Miscellaneous -->

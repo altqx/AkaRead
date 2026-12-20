@@ -27,6 +27,7 @@ import eu.kanade.tachiyomi.data.preference.MANGA_OUTSIDE_RELEASE_PERIOD
 import eu.kanade.tachiyomi.data.preference.MARK_DUPLICATE_CHAPTER_READ_EXISTING
 import eu.kanade.tachiyomi.data.preference.MARK_DUPLICATE_CHAPTER_READ_NEW
 import eu.kanade.tachiyomi.data.preference.PreferencesHelper
+import eu.kanade.tachiyomi.ui.library.LibraryGridColumns
 import eu.kanade.tachiyomi.ui.setting.compose.CategoryHeader
 import eu.kanade.tachiyomi.ui.setting.compose.ClickPreferenceRow
 import eu.kanade.tachiyomi.ui.setting.compose.ListPreferenceRow
@@ -55,6 +56,8 @@ fun SettingsLibraryScreen(
 
     val removeArticles by preferences.removeArticles().collectAsState()
     val showSearchSuggestions by preferences.showLibrarySearchSuggestions().collectAsState()
+    val portraitColumns by preferences.portraitColumns().collectAsState()
+    val landscapeColumns by preferences.landscapeColumns().collectAsState()
     val useCategoryTabs by preferences.libraryCategoryTabs().collectAsState()
     val hideHopper by preferences.hideHopper().collectAsState()
     val autohideHopper by preferences.autohideHopper().collectAsState()
@@ -139,6 +142,16 @@ fun SettingsLibraryScreen(
     val triStateEntries = categories.map { it.name }
     val triStateEntryValues = categories.map { it.id.toString() }
 
+    val columnEntryValues = (LibraryGridColumns.AUTO..LibraryGridColumns.MAX_COLUMNS).toList()
+    val columnEntries =
+        columnEntryValues.map { count ->
+            if (count == LibraryGridColumns.AUTO) {
+                context.getString(R.string.columns_auto)
+            } else {
+                context.getString(R.string._per_row, count)
+            }
+        }
+
     val listState = rememberLazyListState()
     val keyToIndex =
         remember(libraryUpdateInterval) {
@@ -148,6 +161,8 @@ fun SettingsLibraryScreen(
                 put(Keys.removeArticles, index++)
                 put(Keys.showLibrarySearchSuggestions, index++)
                 put("library_display_options", index++)
+                put(Keys.portraitColumns, index++)
+                put(Keys.landscapeColumns, index++)
                 put("mark_duplicate_read_chapter_read", index++)
                 put("category_chapter_swipes", index++)
                 put(Keys.swipeChapterToEndAction, index++)
@@ -219,6 +234,42 @@ fun SettingsLibraryScreen(
                 title = stringResource(R.string.display_options),
                 summary = stringResource(R.string.can_be_found_in_library_filters),
                 onClick = onDisplayOptionsClick,
+            )
+        }
+        item(key = Keys.portraitColumns) {
+            val selectedIndex = columnEntryValues.indexOf(portraitColumns).takeIf { it >= 0 } ?: 0
+            ListPreferenceRow(
+                modifier = if (highlightedKey == Keys.portraitColumns) Modifier.background(highlightedBackground) else Modifier,
+                title = stringResource(R.string.portrait_columns),
+                summary = columnEntries[selectedIndex],
+                onClick = {
+                    showSingleChoiceDialog(
+                        context = context,
+                        title = context.getString(R.string.portrait_columns),
+                        entries = columnEntries,
+                        selectedIndex = selectedIndex,
+                    ) { pos ->
+                        preferences.portraitColumns().set(columnEntryValues[pos])
+                    }
+                },
+            )
+        }
+        item(key = Keys.landscapeColumns) {
+            val selectedIndex = columnEntryValues.indexOf(landscapeColumns).takeIf { it >= 0 } ?: 0
+            ListPreferenceRow(
+                modifier = if (highlightedKey == Keys.landscapeColumns) Modifier.background(highlightedBackground) else Modifier,
+                title = stringResource(R.string.landscape_columns),
+                summary = columnEntries[selectedIndex],
+                onClick = {
+                    showSingleChoiceDialog(
+                        context = context,
+                        title = context.getString(R.string.landscape_columns),
+                        entries = columnEntries,
+                        selectedIndex = selectedIndex,
+                    ) { pos ->
+                        preferences.landscapeColumns().set(columnEntryValues[pos])
+                    }
+                },
             )
         }
         item(key = "mark_duplicate_read_chapter_read") {
