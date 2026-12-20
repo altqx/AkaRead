@@ -26,6 +26,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -37,6 +38,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.SolidColor
@@ -53,6 +55,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import coil3.compose.AsyncImage
 import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.presentation.core.components.HostWindowBlurEffect
 
@@ -61,6 +64,7 @@ fun RepoScreen(
     repos: List<RepoItemUi>,
     editingRepo: String?,
     loadingRepo: String?,
+    isRefreshing: Boolean = false,
     createPrefill: String?,
     pendingDeleteItem: RepoItemUi?,
     contentPadding: PaddingValues = PaddingValues(0.dp),
@@ -70,6 +74,7 @@ fun RepoScreen(
     onSubmitEditing: (RepoItemUi, String) -> Unit,
     onWebsiteClick: (RepoItemUi) -> Unit,
     onDiscordClick: (RepoItemUi) -> Unit,
+    onCopyClick: (RepoItemUi) -> Unit = {},
     onDeleteRequest: (RepoItemUi) -> Unit,
     onDeleteConfirm: () -> Unit,
     onDeleteDismiss: () -> Unit,
@@ -85,6 +90,11 @@ fun RepoScreen(
         modifier = modifier.fillMaxSize().then(scrollModifier),
         contentPadding = contentPadding,
     ) {
+        if (isRefreshing) {
+            item(key = "repo_refresh", contentType = "refresh") {
+                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+            }
+        }
         item(key = "repo_info", contentType = "info") {
             Card(
                 modifier =
@@ -123,6 +133,7 @@ fun RepoScreen(
                 onSubmitEditing = { onSubmitEditing(item, it) },
                 onWebsiteClick = { onWebsiteClick(item) },
                 onDiscordClick = { onDiscordClick(item) },
+                onCopyClick = { onCopyClick(item) },
                 onDeleteRequest = { onDeleteRequest(item) },
             )
         }
@@ -167,6 +178,7 @@ private fun RepoRow(
     onSubmitEditing: (String) -> Unit,
     onWebsiteClick: () -> Unit,
     onDiscordClick: () -> Unit,
+    onCopyClick: () -> Unit,
     onDeleteRequest: () -> Unit,
 ) {
     val isCreate = item.isCreate
@@ -232,26 +244,8 @@ private fun RepoRow(
                         )
                     }
                     else -> {
-                        IconButton(onClick = onWebsiteClick) {
-                            Icon(
-                                painter = painterResource(R.drawable.ic_open_in_webview_24dp),
-                                contentDescription = stringResource(R.string.website),
-                                modifier = Modifier.size(24.dp),
-                                tint = MaterialTheme.colorScheme.onSurface,
-                            )
-                        }
+                        RepoIcon(iconUrl = item.iconUrl)
                     }
-                }
-            }
-
-            if (!isEditing && !isCreate && item.discordUrl != null) {
-                IconButton(onClick = onDiscordClick) {
-                    Icon(
-                        painter = painterResource(R.drawable.ic_discord_24dp),
-                        contentDescription = stringResource(R.string.discord),
-                        modifier = Modifier.size(24.dp),
-                        tint = MaterialTheme.colorScheme.onSurface,
-                    )
                 }
             }
 
@@ -293,19 +287,34 @@ private fun RepoRow(
                     },
                 )
             } else {
-                Text(
-                    text = if (isCreate) stringResource(R.string.action_add_repo) else item.title,
-                    modifier = Modifier.weight(1f),
-                    style = MaterialTheme.typography.bodyLarge,
-                    color =
-                        if (isCreate) {
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                        } else {
-                            MaterialTheme.colorScheme.onSurface
-                        },
-                    maxLines = if (isCreate) 1 else 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                Column(
+                    modifier =
+                        Modifier
+                            .weight(1f)
+                            .padding(vertical = 8.dp),
+                ) {
+                    Text(
+                        text = if (isCreate) stringResource(R.string.action_add_repo) else item.title,
+                        style = MaterialTheme.typography.bodyLarge,
+                        color =
+                            if (isCreate) {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            } else {
+                                MaterialTheme.colorScheme.onSurface
+                            },
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    if (!isCreate && !item.badgeLabel.isNullOrBlank()) {
+                        Text(
+                            text = item.badgeLabel,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
             }
 
             when {
@@ -341,11 +350,29 @@ private fun RepoRow(
                     }
                 }
                 !isCreate -> {
-                    IconButton(onClick = onStartEditing) {
+                    IconButton(onClick = onWebsiteClick) {
                         Icon(
-                            painter = painterResource(R.drawable.ic_edit_24dp),
-                            contentDescription = stringResource(R.string.edit),
-                            modifier = Modifier.size(24.dp),
+                            painter = painterResource(R.drawable.ic_open_in_webview_24dp),
+                            contentDescription = stringResource(R.string.website),
+                            modifier = Modifier.size(22.dp),
+                            tint = MaterialTheme.colorScheme.onSurface,
+                        )
+                    }
+                    if (item.discordUrl != null) {
+                        IconButton(onClick = onDiscordClick) {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_discord_24dp),
+                                contentDescription = stringResource(R.string.discord),
+                                modifier = Modifier.size(22.dp),
+                                tint = MaterialTheme.colorScheme.onSurface,
+                            )
+                        }
+                    }
+                    IconButton(onClick = onCopyClick) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_content_copy_24dp),
+                            contentDescription = stringResource(R.string.action_copy_repo_url),
+                            modifier = Modifier.size(20.dp),
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
@@ -356,5 +383,28 @@ private fun RepoRow(
             }
         }
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+    }
+}
+
+@Composable
+private fun RepoIcon(
+    iconUrl: String?,
+    modifier: Modifier = Modifier,
+) {
+    var failed by remember(iconUrl) { mutableStateOf(false) }
+    if (!iconUrl.isNullOrBlank() && !failed) {
+        AsyncImage(
+            model = iconUrl,
+            contentDescription = null,
+            onError = { failed = true },
+            modifier = modifier.size(24.dp).clip(MaterialTheme.shapes.extraSmall),
+        )
+    } else {
+        Icon(
+            painter = painterResource(R.drawable.ic_label_outline_24dp),
+            contentDescription = null,
+            modifier = modifier.size(24.dp),
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
 }

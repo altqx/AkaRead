@@ -414,6 +414,9 @@
     <string name="confirm_repo_deletion">Delete store</string>
     <string name="delete_repo_confirmation">Do you wish to delete the store \"%s\"?</string>
     <string name="url_not_set_click_again">Store URL not set, please edit the URL</string>
+    <string name="action_copy_repo_url">Copy URL</string>
+    <string name="extension_repo_url">Store URL</string>
+    <string name="action_refresh_repos">Refresh stores</string>
 
     <!-- Reader -->
     <string name="set_as_cover">Set as cover</string>

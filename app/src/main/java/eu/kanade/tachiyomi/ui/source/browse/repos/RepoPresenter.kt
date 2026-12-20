@@ -1,6 +1,7 @@
 package eu.kanade.tachiyomi.ui.source.browse.repos
 
 import eu.kanade.tachiyomi.data.preference.PreferencesHelper
+import eu.kanade.tachiyomi.extension.ExtensionManager
 import eu.kanade.tachiyomi.extension.api.ExtensionApi
 import eu.kanade.tachiyomi.ui.base.presenter.BaseCoroutinePresenter
 import kotlinx.coroutines.CoroutineScope
@@ -18,6 +19,7 @@ import kotlin.coroutines.cancellation.CancellationException
 class RepoPresenter(
     private val controller: RepoController,
     private val preferences: PreferencesHelper = Injekt.get(),
+    private val extensionManager: ExtensionManager = Injekt.get(),
 ) : BaseCoroutinePresenter<RepoController>() {
     private var scope = CoroutineScope(Job() + Dispatchers.Default)
 
@@ -115,6 +117,18 @@ class RepoPresenter(
                     controller.onRepoUnreachableError()
                     onResult(false)
                 }
+            }
+        }
+    }
+
+    fun refreshRepos(onFinished: () -> Unit) {
+        scope.launch(Dispatchers.IO) {
+            try {
+                if (repos.isNotEmpty()) {
+                    extensionManager.findAvailableExtensions()
+                }
+            } finally {
+                withContext(Dispatchers.Main) { onFinished() }
             }
         }
     }

@@ -2,6 +2,9 @@ package eu.kanade.tachiyomi.ui.source.browse.repos
 
 import android.os.Bundle
 import android.view.LayoutInflater
+import android.view.Menu
+import android.view.MenuInflater
+import android.view.MenuItem
 import android.view.View
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
@@ -37,6 +40,7 @@ import eu.kanade.tachiyomi.util.system.isOnline
 import eu.kanade.tachiyomi.util.system.openInBrowser
 import eu.kanade.tachiyomi.util.system.toast
 import eu.kanade.tachiyomi.util.view.activityBinding
+import eu.kanade.tachiyomi.util.view.copyToClipboard
 import eu.kanade.tachiyomi.util.view.fullAppBarHeight
 import eu.kanade.tachiyomi.util.view.requestApplyInsetsWhenAttached
 import eu.kanade.tachiyomi.util.view.snack
@@ -58,6 +62,7 @@ class RepoController(
     private var repoItems by mutableStateOf<List<RepoItemUi>>(emptyList())
     private var editingRepo by mutableStateOf<String?>(null)
     private var loadingRepo by mutableStateOf<String?>(null)
+    private var isRefreshing by mutableStateOf(false)
     private var createPrefill by mutableStateOf<String?>(null)
     private var pendingDeleteItem by mutableStateOf<RepoItemUi?>(null)
     private var deletedItem: RepoItemUi? = null
@@ -95,6 +100,7 @@ class RepoController(
                         repos = repoItems,
                         editingRepo = editingRepo,
                         loadingRepo = loadingRepo,
+                        isRefreshing = isRefreshing,
                         createPrefill = createPrefill,
                         pendingDeleteItem = pendingDeleteItem,
                         contentPadding = contentPadding,
@@ -107,6 +113,7 @@ class RepoController(
                         onSubmitEditing = ::submitRepoEdit,
                         onWebsiteClick = ::openWebsite,
                         onDiscordClick = ::openDiscord,
+                        onCopyClick = ::copyRepoUrl,
                         onDeleteRequest = ::onItemDelete,
                         onDeleteConfirm = ::confirmPendingDeletion,
                         onDeleteDismiss = { pendingDeleteItem = null },
@@ -140,6 +147,28 @@ class RepoController(
         super.onDestroyView(view)
     }
 
+    override fun onCreateOptionsMenu(
+        menu: Menu,
+        inflater: MenuInflater,
+    ) {
+        inflater.inflate(R.menu.extension_repos, menu)
+    }
+
+    override fun onPrepareOptionsMenu(menu: Menu) {
+        super.onPrepareOptionsMenu(menu)
+        menu.findItem(R.id.action_refresh)?.isEnabled = !isRefreshing
+    }
+
+    override fun onOptionsItemSelected(item: MenuItem): Boolean {
+        when (item.itemId) {
+            R.id.action_refresh -> {
+                refreshRepos()
+                return true
+            }
+        }
+        return super.onOptionsItemSelected(item)
+    }
+
     override fun handleBack(): Boolean {
         view?.clearFocus()
         confirmDelete()
@@ -160,6 +189,8 @@ class RepoController(
                         },
                     metadataName = item.metadata?.name,
                     discordUrl = item.metadata?.discordUrl,
+                    iconUrl = item.metadata?.iconUrl,
+                    badgeLabel = item.metadata?.badgeLabel?.takeIf { it.isNotBlank() },
                     isCreate = isCreate,
                 )
             }
@@ -226,6 +257,21 @@ class RepoController(
         if (isNotOnline()) return
 
         activity?.openInBrowser(discordUrl.toUri())
+    }
+
+    private fun copyRepoUrl(item: RepoItemUi) {
+        copyToClipboard(item.repo, resources?.getString(R.string.extension_repo_url), false)
+    }
+
+    private fun refreshRepos() {
+        if (isRefreshing || isNotOnline()) return
+        isRefreshing = true
+        activity?.invalidateOptionsMenu()
+        presenter.refreshRepos {
+            isRefreshing = false
+            activity?.invalidateOptionsMenu()
+            updateRepos()
+        }
     }
 
     private fun isNotOnline(showSnackbar: Boolean = true): Boolean {

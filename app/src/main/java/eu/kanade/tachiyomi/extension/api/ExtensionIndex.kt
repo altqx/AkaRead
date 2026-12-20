@@ -7,6 +7,9 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.decodeFromByteArray
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonNames
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.decodeFromJsonElement
 import kotlinx.serialization.protobuf.ProtoBuf
 import kotlinx.serialization.protobuf.ProtoNumber
 import okhttp3.HttpUrl.Companion.toHttpUrl
@@ -74,26 +77,72 @@ internal class ExtensionIndexReader(
                 return ExtensionIndex(url, entries.toExtensions(base), details)
             }
             if (text != null && first == '{'.code && text.endsWith('}')) {
-                val info = json.decodeFromString<RepoJsonObject>(text)
-                val pointer = requireNotNull(info.indexV2) { "Missing index_v2 pointer" }
-                return readIndex(pointer, previous + url, info.meta?.toMetadata() ?: metadata)
+                val element = json.parseToJsonElement(text) as? JsonObject
+                if (element != null && "index_v2" in element) {
+                    val info = json.decodeFromJsonElement<RepoJsonObject>(element)
+                    val pointer = requireNotNull(info.indexV2) { "Missing index_v2 pointer" }
+                    return readIndex(pointer, previous + url, info.meta?.toMetadata() ?: metadata)
+                }
+                val store =
+                    if (element != null) {
+                        json.decodeFromJsonElement<ExtensionStoreProtoObject>(element)
+                    } else {
+                        json.decodeFromString<ExtensionStoreProtoObject>(text)
+                    }
+                return readStore(url, store, previous, metadata)
             }
         }
 
         val store = protoBuf.decodeFromByteArray<ExtensionStoreProtoObject>(bytes)
-        val entries = requireNotNull(store.extensionList) { "Missing extension list" }
-        val details =
-            RepoMetadata(
-                name = store.name.ifBlank { metadata?.name.orEmpty() },
-                website =
-                    store.contact
-                        ?.website
-                        .orEmpty()
-                        .ifBlank { metadata?.website.orEmpty() },
-                discordUrl = store.contact?.discord?.takeIf { it.isNotBlank() },
-            ).takeIf { it.name.isNotBlank() && it.website.isNotBlank() }
-        return ExtensionIndex(url, entries.extensions.toAvailableExtensions(url), details)
+        return readStore(url, store, previous, metadata)
     }
+
+    private suspend fun readStore(
+        url: String,
+        store: ExtensionStoreProtoObject,
+        previous: Set<String>,
+        metadata: RepoMetadata?,
+    ): ExtensionIndex {
+        val inlineList = store.extensionList
+        val listUrl = store.extensionListUrl?.takeIf { it.isNotBlank() }
+        val entries =
+            when {
+                inlineList != null -> inlineList
+                listUrl != null -> readExtensionList(listUrl, previous + url)
+                else -> throw IllegalArgumentException("Missing extension list")
+            }
+        return ExtensionIndex(url, entries.extensions.toAvailableExtensions(url), store.toMetadata(metadata))
+    }
+
+    private suspend fun readExtensionList(
+        url: String,
+        previous: Set<String>,
+    ): ExtensionListProtoObject {
+        require(url !in previous && previous.size < 5) { "Invalid repository redirect chain" }
+        val bytes = fetch(url).gunzipIfNeeded()
+        val first = bytes.firstOrNull { !it.toInt().toChar().isWhitespace() }?.toInt()
+        if (first == '{'.code) {
+            val text = runCatching { bytes.decodeToString(throwOnInvalidSequence = true).trim() }.getOrNull()
+            if (text != null && text.endsWith('}')) {
+                return json.decodeFromString<ExtensionListProtoObject>(text)
+            }
+        }
+        return protoBuf.decodeFromByteArray<ExtensionListProtoObject>(bytes)
+    }
+
+    private fun ExtensionStoreProtoObject.toMetadata(fallback: RepoMetadata?): RepoMetadata? =
+        RepoMetadata(
+            name = name.ifBlank { fallback?.name.orEmpty() },
+            website =
+                contact
+                    ?.website
+                    .orEmpty()
+                    .ifBlank { fallback?.website.orEmpty() },
+            discordUrl = contact?.discord?.takeIf { it.isNotBlank() } ?: fallback?.discordUrl,
+            iconUrl = iconUrl?.takeIf { it.isNotBlank() } ?: fallback?.iconUrl,
+            badgeLabel = badgeLabel.ifBlank { fallback?.badgeLabel.orEmpty() },
+            signingKey = signingKey.ifBlank { fallback?.signingKey.orEmpty() },
+        ).takeIf { it.name.isNotBlank() && it.website.isNotBlank() }
 
     private suspend fun readRepoInfo(url: String): RepoJsonObject = json.decodeFromString(fetch(url).gunzipIfNeeded().decodeToString())
 
@@ -193,8 +242,12 @@ private data class ExtensionJsonObject(
 @Serializable
 private data class ExtensionStoreProtoObject(
     @ProtoNumber(1) val name: String = "",
+    @ProtoNumber(2) val badgeLabel: String = "",
+    @ProtoNumber(3) val signingKey: String = "",
     @ProtoNumber(4) val contact: ContactProtoObject? = null,
+    @ProtoNumber(5) val iconUrl: String? = null,
     @ProtoNumber(101) val extensionList: ExtensionListProtoObject? = null,
+    @ProtoNumber(102) val extensionListUrl: String? = null,
 )
 
 @Serializable
@@ -222,15 +275,19 @@ private data class ExtensionProtoObject(
     @Serializable
     enum class ContentWarning {
         @ProtoNumber(0)
+        @JsonNames("CONTENT_WARNING_UNSPECIFIED")
         UNSPECIFIED,
 
         @ProtoNumber(1)
+        @JsonNames("CONTENT_WARNING_SAFE")
         SAFE,
 
         @ProtoNumber(2)
+        @JsonNames("CONTENT_WARNING_MIXED")
         MIXED,
 
         @ProtoNumber(3)
+        @JsonNames("CONTENT_WARNING_NSFW")
         NSFW,
     }
 }
