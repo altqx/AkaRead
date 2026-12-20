@@ -147,6 +147,9 @@ fun MangaDetailsScreen(
     }
 
     val pullState = rememberPullToRefreshState()
+    val isLoadingOrRefreshing = state.isLoading || state.isRefreshing
+    val showPullRefresh = isLoadingOrRefreshing && state.chapters.isNotEmpty()
+    val showChaptersLoadingFooter = isLoadingOrRefreshing && state.chapters.isEmpty()
     val density = LocalDensity.current
     val twentyDpPx = remember(density) { with(density) { 20.dp.toPx() } }
     val collapseRangePx = remember(density) { with(density) { 120.dp.toPx() }.coerceAtLeast(1f) }
@@ -255,6 +258,7 @@ fun MangaDetailsScreen(
                     ChaptersLazyList(
                         state = state,
                         listState = listState,
+                        showChaptersLoadingFooter = showChaptersLoadingFooter,
                         contentPadding = PaddingValues(top = topPadding + 4.dp, bottom = bottomPadding + 16.dp),
                         modifier = Modifier.weight(0.55f).fillMaxHeight(),
                         onChapterClick = onChapterClick,
@@ -271,6 +275,7 @@ fun MangaDetailsScreen(
                 MangaDetailsPhoneList(
                     state = state,
                     listState = listState,
+                    showChaptersLoadingFooter = showChaptersLoadingFooter,
                     topPadding = topPadding,
                     bottomPadding = bottomPadding + 16.dp,
                     screenBg = screenBg,
@@ -310,14 +315,14 @@ fun MangaDetailsScreen(
 
         if (onRefresh != null) {
             PullToRefreshBox(
-                isRefreshing = state.isRefreshing,
+                isRefreshing = showPullRefresh,
                 onRefresh = onRefresh,
                 state = pullState,
                 modifier = Modifier.fillMaxSize(),
                 indicator = {
                     PullToRefreshDefaults.LoadingIndicator(
                         state = pullState,
-                        isRefreshing = state.isRefreshing,
+                        isRefreshing = showPullRefresh,
                         modifier =
                             Modifier
                                 .align(Alignment.TopCenter)
@@ -357,6 +362,7 @@ fun MangaDetailsScreen(
 private fun MangaDetailsPhoneList(
     state: MangaDetailsUiState,
     listState: LazyListState,
+    showChaptersLoadingFooter: Boolean,
     topPadding: Dp,
     bottomPadding: Dp,
     screenBg: Color,
@@ -459,7 +465,7 @@ private fun MangaDetailsPhoneList(
                 onChapterFilterClick = onChapterFilterClick,
             )
         }
-        if (state.chapters.isEmpty() && !state.isLoading && state.emptyMessage != null) {
+        if (state.chapters.isEmpty() && !showChaptersLoadingFooter && state.emptyMessage != null) {
             item(key = "chapters-empty", contentType = CONTENT_TYPE_CHAPTERS_EMPTY) {
                 EmptyChaptersMessage(message = state.emptyMessage)
             }
@@ -494,7 +500,7 @@ private fun MangaDetailsPhoneList(
                     },
             )
         }
-        if (state.isLoading) {
+        if (showChaptersLoadingFooter) {
             item(key = "chapters-loading", contentType = CONTENT_TYPE_CHAPTERS_LOADING) {
                 ChaptersLoadingFooter()
             }
@@ -506,6 +512,7 @@ private fun MangaDetailsPhoneList(
 private fun ChaptersLazyList(
     state: MangaDetailsUiState,
     listState: LazyListState,
+    showChaptersLoadingFooter: Boolean,
     contentPadding: PaddingValues,
     modifier: Modifier = Modifier,
     onChapterClick: (ChapterUiState) -> Unit,
@@ -528,7 +535,7 @@ private fun ChaptersLazyList(
                 onChapterFilterClick = onChapterFilterClick,
             )
         }
-        if (state.chapters.isEmpty() && !state.isLoading && state.emptyMessage != null) {
+        if (state.chapters.isEmpty() && !showChaptersLoadingFooter && state.emptyMessage != null) {
             item(key = "chapters-empty", contentType = CONTENT_TYPE_CHAPTERS_EMPTY) {
                 EmptyChaptersMessage(message = state.emptyMessage)
             }
@@ -563,7 +570,7 @@ private fun ChaptersLazyList(
                     },
             )
         }
-        if (state.isLoading) {
+        if (showChaptersLoadingFooter) {
             item(key = "chapters-loading", contentType = CONTENT_TYPE_CHAPTERS_LOADING) {
                 ChaptersLoadingFooter()
             }
