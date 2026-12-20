@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -31,6 +32,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -41,7 +43,6 @@ import app.akaread.BuildConfig
 import app.akaread.R
 import app.akaread.data.preference.PreferencesHelper
 import app.akaread.data.preference.toggle
-import app.akaread.presentation.core.components.SheetCardDivider
 
 @Composable
 fun OverflowDialogContent(
@@ -92,26 +93,26 @@ fun OverflowDialogContent(
         modifier =
             modifier
                 .fillMaxWidth()
-                .padding(8.dp),
+                .padding(horizontal = 6.dp, vertical = 6.dp),
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
             modifier =
                 Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(16.dp))
+                    .clip(RoundedCornerShape(12.dp))
                     .background(incognitoCardColor)
                     .toggleable(
                         value = incognito,
                         role = Role.Switch,
                         onValueChange = { preferences.incognitoMode().toggle() },
-                    ).padding(horizontal = 10.dp, vertical = 10.dp),
+                    ).padding(horizontal = 8.dp, vertical = 6.dp),
         ) {
             Box(
                 contentAlignment = Alignment.Center,
                 modifier =
                     Modifier
-                        .size(36.dp)
+                        .size(28.dp)
                         .clip(CircleShape)
                         .background(incognitoBadgeColor),
             ) {
@@ -122,14 +123,14 @@ fun OverflowDialogContent(
                         ),
                     contentDescription = null,
                     tint = incognitoIconTint,
-                    modifier = Modifier.size(20.dp),
+                    modifier = Modifier.size(16.dp),
                 )
             }
-            Spacer(modifier = Modifier.width(12.dp))
-            Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+            Spacer(modifier = Modifier.width(8.dp))
+            Column(modifier = Modifier.weight(1f).padding(end = 2.dp)) {
                 Text(
                     text = stringResource(R.string.incognito_mode),
-                    style = MaterialTheme.typography.bodyLarge,
+                    style = MaterialTheme.typography.bodyMedium,
                     fontWeight = FontWeight.SemiBold,
                     color =
                         if (incognito) {
@@ -142,7 +143,7 @@ fun OverflowDialogContent(
                 )
                 Text(
                     text = stringResource(R.string.pauses_reading_history),
-                    style = MaterialTheme.typography.bodySmall,
+                    style = MaterialTheme.typography.labelSmall,
                     color =
                         if (incognito) {
                             MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f)
@@ -156,12 +157,16 @@ fun OverflowDialogContent(
             Switch(
                 checked = incognito,
                 onCheckedChange = null,
+                modifier = Modifier.height(28.dp).scale(0.8f),
             )
         }
 
-        Spacer(modifier = Modifier.height(6.dp))
-        SheetCardDivider()
         Spacer(modifier = Modifier.height(4.dp))
+        HorizontalDivider(
+            modifier = Modifier.padding(horizontal = 10.dp),
+            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+        )
+        Spacer(modifier = Modifier.height(2.dp))
 
         OverflowMenuItem(
             title = stringResource(R.string.settings),
@@ -199,17 +204,17 @@ private fun OverflowMenuItem(
         modifier =
             Modifier
                 .fillMaxWidth()
-                .heightIn(min = 48.dp)
-                .padding(vertical = 2.dp)
-                .clip(RoundedCornerShape(14.dp))
+                .heightIn(min = 40.dp)
+                .padding(vertical = 1.dp)
+                .clip(RoundedCornerShape(12.dp))
                 .clickable(role = Role.Button, onClick = onClick)
-                .padding(horizontal = 8.dp, vertical = 6.dp),
+                .padding(horizontal = 8.dp, vertical = 4.dp),
     ) {
         Box(
             contentAlignment = Alignment.Center,
             modifier =
                 Modifier
-                    .size(36.dp)
+                    .size(28.dp)
                     .clip(CircleShape)
                     .background(MaterialTheme.colorScheme.surfaceContainerHighest),
         ) {
@@ -217,13 +222,13 @@ private fun OverflowMenuItem(
                 painter = painterResource(iconRes),
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(20.dp),
+                modifier = Modifier.size(16.dp),
             )
         }
-        Spacer(modifier = Modifier.width(12.dp))
+        Spacer(modifier = Modifier.width(10.dp))
         Text(
             text = title,
-            style = MaterialTheme.typography.bodyLarge,
+            style = MaterialTheme.typography.bodyMedium,
             fontWeight = FontWeight.Medium,
             color = MaterialTheme.colorScheme.onSurface,
             maxLines = 1,
@@ -242,7 +247,7 @@ private fun OverflowMenuItem(
                     style = MaterialTheme.typography.labelSmall,
                     fontWeight = FontWeight.Medium,
                     maxLines = 1,
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
                 )
             }
         }

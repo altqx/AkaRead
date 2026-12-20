@@ -1,6 +1,7 @@
 package app.akaread.ui.reader.viewer.pager
 
 import app.akaread.data.preference.PreferencesHelper
+import com.fredporciuncula.flow.preferences.Preference
 import app.akaread.di.AppGraph
 import app.akaread.ui.reader.settings.PageLayout
 import app.akaread.ui.reader.viewer.ViewerConfig
@@ -82,7 +83,7 @@ class PagerConfig(
 
         preferences
             .imageScaleType()
-            .register({ imageScaleType = it }, { imagePropertyChangedListener?.invoke() })
+            .registerSkipInitial({ imageScaleType = it }, { imagePropertyChangedListener?.invoke() })
 
         preferences
             .navigationModePager()
@@ -107,15 +108,15 @@ class PagerConfig(
 
         preferences
             .pagerCutoutBehavior()
-            .register({ cutoutBehavior = it }, { imagePropertyChangedListener?.invoke() })
+            .registerSkipInitial({ cutoutBehavior = it }, { imagePropertyChangedListener?.invoke() })
 
         preferences
             .zoomStart()
-            .register({ zoomTypeFromPreference(it) }, { imagePropertyChangedListener?.invoke() })
+            .registerSkipInitial({ zoomTypeFromPreference(it) }, { imagePropertyChangedListener?.invoke() })
 
         preferences
             .cropBorders()
-            .register({ imageCropBorders = it }, { imagePropertyChangedListener?.invoke() })
+            .registerSkipInitial({ imageCropBorders = it }, { imagePropertyChangedListener?.invoke() })
 
         preferences
             .navigateToPan()
@@ -123,45 +124,36 @@ class PagerConfig(
 
         preferences
             .landscapeZoom()
-            .register({ landscapeZoom = it }, { imagePropertyChangedListener?.invoke() })
+            .registerSkipInitial({ landscapeZoom = it }, { imagePropertyChangedListener?.invoke() })
 
         preferences
             .readerTheme()
-            .register({ readerTheme = it }, { imagePropertyChangedListener?.invoke() })
+            .registerSkipInitial({ readerTheme = it }, { imagePropertyChangedListener?.invoke() })
 
         preferences
             .invertDoublePages()
-            .register({ invertDoublePages = it }, { imagePropertyChangedListener?.invoke() })
+            .registerSkipInitial({ invertDoublePages = it }, { imagePropertyChangedListener?.invoke() })
 
         preferences
             .dualPageRotateToFit()
-            .register({ rotateToFit = it }, { reloadChapterListener?.invoke(doublePages) })
+            .registerSkipInitial({ rotateToFit = it }, { reloadChapterListener?.invoke(doublePages) })
 
         preferences
             .dualPageRotateToFitInvert()
-            .register({ rotateToFitInvert = it }, { imagePropertyChangedListener?.invoke() })
+            .registerSkipInitial({ rotateToFitInvert = it }, { imagePropertyChangedListener?.invoke() })
 
         preferences
             .pageLayout()
-            .asFlow()
-            .drop(1)
-            .onEach {
-                autoDoublePages = it == PageLayout.AUTOMATIC.value
-                splitPages = it == PageLayout.SPLIT_PAGES.value
-                if (!autoDoublePages) {
-                    doublePages = it == PageLayout.DOUBLE_PAGES.value
-                }
-                reloadChapterListener?.invoke(doublePages)
-            }.launchIn(scope)
-        preferences
-            .pageLayout()
-            .register({
-                autoDoublePages = it == PageLayout.AUTOMATIC.value
-                if (!autoDoublePages) {
-                    doublePages = it == PageLayout.DOUBLE_PAGES.value
+            .registerSkipInitial(
+                valueAssignment = {
+                    autoDoublePages = it == PageLayout.AUTOMATIC.value
                     splitPages = it == PageLayout.SPLIT_PAGES.value
-                }
-            })
+                    if (!autoDoublePages) {
+                        doublePages = it == PageLayout.DOUBLE_PAGES.value
+                    }
+                },
+                onChanged = { reloadChapterListener?.invoke(doublePages) },
+            )
 
         preferences
             .automaticSplitsPage()
@@ -170,6 +162,19 @@ class PagerConfig(
         if (navigationOverlayForNewUser) {
             preferences.showNavigationOverlayNewUser().set(false)
         }
+    }
+
+    private fun <T> Preference<T>.registerSkipInitial(
+        valueAssignment: (T) -> Unit,
+        onChanged: (T) -> Unit,
+    ) {
+        valueAssignment(get())
+        asFlow()
+            .drop(1)
+            .onEach {
+                valueAssignment(it)
+                onChanged(it)
+            }.launchIn(scope)
     }
 
     private fun zoomTypeFromPreference(value: Int) {

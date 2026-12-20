@@ -31,7 +31,6 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -186,8 +185,6 @@ fun ExtensionsSheetContent(
 
         if (state.isLoading) {
             LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-        } else {
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
         }
 
         when (state.selectedTab) {
@@ -305,10 +302,22 @@ private fun InstalledExtensionsList(
     onUpdateAllClick: () -> Unit,
     onLongPress: (ExtensionItemUi) -> Unit,
 ) {
-    val updates = state.installed.filter { it.kind == ExtensionKindUi.INSTALLED && it.hasUpdate }
-    val installed = state.installed.filter { it.kind == ExtensionKindUi.INSTALLED && !it.hasUpdate }
-    val untrusted = state.installed.filter { it.kind == ExtensionKindUi.UNTRUSTED }
-    val notLoaded = state.installed.filter { it.kind == ExtensionKindUi.NOT_LOADED }
+    val updates =
+        remember(state.installed) {
+            state.installed.filter { it.kind == ExtensionKindUi.INSTALLED && it.hasUpdate }
+        }
+    val installed =
+        remember(state.installed) {
+            state.installed.filter { it.kind == ExtensionKindUi.INSTALLED && !it.hasUpdate }
+        }
+    val untrusted =
+        remember(state.installed) {
+            state.installed.filter { it.kind == ExtensionKindUi.UNTRUSTED }
+        }
+    val notLoaded =
+        remember(state.installed) {
+            state.installed.filter { it.kind == ExtensionKindUi.NOT_LOADED }
+        }
     val canUpdateAll = updates.any { it.installStep == null || it.installStep == ExtensionInstallStepUi.ERROR }
     val nestedScrollInterop = rememberNestedScrollInteropConnection()
 
@@ -536,7 +545,6 @@ private fun ExtensionSectionHeader(
                 }
             }
         }
-        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
     }
 }
 
@@ -678,7 +686,6 @@ fun ExtensionRow(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp).height(2.dp),
             )
         }
-        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
     }
 }
 

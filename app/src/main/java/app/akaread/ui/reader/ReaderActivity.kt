@@ -2269,7 +2269,10 @@ class ReaderActivity :
         force: Boolean = false,
     ) {
         val pViewer = viewer as? PagerViewer ?: return
-        pViewer.updateShifting()
+        val viewerChapters = viewModel.state.value.viewerChapters
+        if (viewerChapters != null) {
+            pViewer.updateShifting()
+        }
         if (!force && pViewer.config.autoDoublePages) {
             setDoublePageMode(pViewer)
         } else {
@@ -2278,6 +2281,7 @@ class ReaderActivity :
                 pViewer.config.splitPages = preferences.automaticSplitsPage().get() && !pViewer.config.doublePages
             }
         }
+        if (viewerChapters == null) return
         if (doublePages) {
             // If we're moving from single to double, we want the current page to be the first page
             val currentIndex =
@@ -2288,9 +2292,7 @@ class ReaderActivity :
             pViewer.hasMoved = false
             pViewer.config.shiftDoublePage = shouldShiftDoublePages(currentIndex)
         }
-        viewModel.state.value.viewerChapters?.let {
-            pViewer.setChaptersDoubleShift(it)
-        }
+        pViewer.setChaptersDoubleShift(viewerChapters)
         invalidateOptionsMenu()
     }
 

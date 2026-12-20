@@ -38,6 +38,12 @@ private data class ExtensionSnapshot(
     val available: List<Extension.Available>,
 )
 
+private data class ExtensionItemsResult(
+    val items: List<ExtensionItem>,
+    val updateDates: Map<String, Long>,
+    val installDates: Map<String, Long>,
+)
+
 /**
  * Presenter of [ExtensionBottomSheet].
  */
@@ -59,9 +65,20 @@ class ExtensionBottomPresenter :
                 async {
                     withContext(Dispatchers.Main) { view?.setExtensionsLoading(true) }
                     try {
+                        val initial = toItems(currentSnapshot())
+                        if (initial.items.isNotEmpty()) {
+                            extensions = initial.items
+                            withContext(Dispatchers.Main) {
+                                view?.setExtensions(initial.items, false, initial.updateDates, initial.installDates)
+                            }
+                        }
                         extensionManager.findAvailableExtensions()
-                        extensions = toItems(currentSnapshot())
-                        withContext(Dispatchers.Main) { view?.setExtensions(extensions, false) }
+                        val result = toItems(currentSnapshot())
+                        extensions = result.items
+                        withContext(Dispatchers.Main) {
+                            view?.markOnlineExtensionsFetched()
+                            view?.setExtensions(result.items, false, result.updateDates, result.installDates)
+                        }
                     } finally {
                         withContext(Dispatchers.Main) { view?.setExtensionsLoading(false) }
                     }
@@ -102,8 +119,11 @@ class ExtensionBottomPresenter :
                             firstLoad = true
                             currentDownloads.clear()
                         }
-                        extensions = toItems(currentSnapshot())
-                        withContext(NonCancellable + Dispatchers.Main) { view?.setExtensions(extensions) }
+                        val result = toItems(currentSnapshot())
+                        extensions = result.items
+                        withContext(NonCancellable + Dispatchers.Main) {
+                            view?.setExtensions(result.items, updateDates = result.updateDates, installDates = result.installDates)
+                        }
                         return@collect
                     }
                     val extension =
@@ -128,8 +148,11 @@ class ExtensionBottomPresenter :
 
     fun refreshExtensions() {
         presenterScope.launch {
-            extensions = toItems(currentSnapshot())
-            withContext(Dispatchers.Main) { view?.setExtensions(extensions, false) }
+            val result = toItems(currentSnapshot())
+            extensions = result.items
+            withContext(Dispatchers.Main) {
+                view?.setExtensions(result.items, false, result.updateDates, result.installDates)
+            }
         }
     }
 
@@ -142,8 +165,8 @@ class ExtensionBottomPresenter :
         )
 
     @Synchronized
-    private fun toItems(snapshot: ExtensionSnapshot): List<ExtensionItem> {
-        val context = view?.context ?: return emptyList()
+    private fun toItems(snapshot: ExtensionSnapshot): ExtensionItemsResult {
+        val context = view?.context ?: return ExtensionItemsResult(emptyList(), emptyMap(), emptyMap())
         val activeLangs = preferences.enabledLanguages().get()
         preferences.migrateContentRatingPreferences()
         val maxContentRating = preferences.maxContentRating().get()
@@ -160,7 +183,9 @@ class ExtensionBottomPresenter :
                 val installInfo = extensionManager.getInstallInfo(it.pkgName) ?: return@forEach
                 currentDownloads[it.pkgName] = installInfo
             }
-            firstLoad = false
+            if (available.isNotEmpty()) {
+                firstLoad = false
+            }
         }
 
         val updatesSorted =
@@ -170,29 +195,40 @@ class ExtensionBottomPresenter :
                         (!applyToInstalled || isExtensionAllowed(it, maxContentRating, enabledContentWarnings))
                 }.sortedBy { it.name }
         val sortOrder = InstalledExtensionsOrder.fromPreference(preferences)
+        val installedFiltered =
+            installed.filter {
+                !it.hasUpdate &&
+                    (!applyToInstalled || isExtensionAllowed(it, maxContentRating, enabledContentWarnings))
+            }
+        val updateDates =
+            if (sortOrder == InstalledExtensionsOrder.RecentlyUpdated) {
+                installedFiltered.associate { it.pkgName to ExtensionLoader.extensionUpdateDate(context, it) }
+            } else {
+                emptyMap()
+            }
+        val installDates =
+            if (sortOrder == InstalledExtensionsOrder.RecentlyInstalled) {
+                installedFiltered.associate { it.pkgName to ExtensionLoader.extensionInstallDate(context, it) }
+            } else {
+                emptyMap()
+            }
         val installedSorted =
-            installed
-                .filter {
-                    !it.hasUpdate &&
-                        (!applyToInstalled || isExtensionAllowed(it, maxContentRating, enabledContentWarnings))
-                }.sortedWith(
-                    compareBy(
-                        { !it.isObsolete },
-                        {
-                            when (sortOrder) {
-                                InstalledExtensionsOrder.Name -> it.name
-                                InstalledExtensionsOrder.RecentlyUpdated ->
-                                    Long.MAX_VALUE -
-                                        ExtensionLoader.extensionUpdateDate(context, it)
-                                InstalledExtensionsOrder.RecentlyInstalled ->
-                                    Long.MAX_VALUE -
-                                        ExtensionLoader.extensionInstallDate(context, it)
-                                InstalledExtensionsOrder.Language -> it.lang
-                            }
-                        },
-                        { it.name },
-                    ),
-                )
+            installedFiltered.sortedWith(
+                compareBy(
+                    { !it.isObsolete },
+                    {
+                        when (sortOrder) {
+                            InstalledExtensionsOrder.Name -> it.name
+                            InstalledExtensionsOrder.RecentlyUpdated ->
+                                Long.MAX_VALUE - (updateDates[it.pkgName] ?: 0L)
+                            InstalledExtensionsOrder.RecentlyInstalled ->
+                                Long.MAX_VALUE - (installDates[it.pkgName] ?: 0L)
+                            InstalledExtensionsOrder.Language -> it.lang
+                        }
+                    },
+                    { it.name },
+                ),
+            )
         val untrustedSorted = untrusted.sortedBy { it.name }
         val notLoadedSorted = notLoaded.sortedBy { it.name }
         val availableSorted =
@@ -259,7 +295,7 @@ class ExtensionBottomPresenter :
         }
 
         this.extensions = items
-        return items
+        return ExtensionItemsResult(items, updateDates, installDates)
     }
 
     fun getExtensionUpdateCount(): Int = preferences.extensionUpdatesCount().get()
@@ -361,7 +397,12 @@ class ExtensionBottomPresenter :
             withContext(Dispatchers.Main) { view?.setExtensionsLoading(true) }
             try {
                 extensionManager.findAvailableExtensions()
-                refreshExtensions()
+                val result = toItems(currentSnapshot())
+                extensions = result.items
+                withContext(Dispatchers.Main) {
+                    view?.markOnlineExtensionsFetched()
+                    view?.setExtensions(result.items, false, result.updateDates, result.installDates)
+                }
             } finally {
                 withContext(Dispatchers.Main) { view?.setExtensionsLoading(false) }
             }

@@ -42,6 +42,7 @@ import app.akaread.util.system.withUIContext
 import app.akaread.util.view.backgroundColor
 import app.akaread.util.view.isVisibleOnScreen
 import app.akaread.widget.ViewPagerAdapter
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Dispatchers.Default
 import kotlinx.coroutines.Job
@@ -594,15 +595,16 @@ class PagerPageHolder(
                 val streamFn = page.stream ?: return@launchIO
                 val streamFn2 = extraPage?.stream
 
+                var stream: InputStream? = null
+                var stream2: InputStream? = null
                 var openStream: InputStream? = null
                 try {
-                    val stream = streamFn().buffered(16)
-
-                    val stream2 = streamFn2?.invoke()?.buffered(16)
-                    openStream = this@PagerPageHolder.mergeOrSplitPages(stream, stream2)
-                    val isAnimated =
-                        ImageUtil.isAnimatedAndSupported(stream) ||
-                            (stream2?.let { ImageUtil.isAnimatedAndSupported(stream2) } ?: false)
+                    val openedStream = streamFn().buffered()
+                    stream = openedStream
+                    val openedStream2 = streamFn2?.invoke()?.buffered()
+                    stream2 = openedStream2
+                    val isAnimated = ImageUtil.isAnimatedAndSupported(openedStream)
+                    openStream = this@PagerPageHolder.mergeOrSplitPages(openedStream, openedStream2, isAnimated)
                     withUIContext {
                         val bgColor = ReaderBackgroundColor.fromPreference(viewer.config.readerTheme)
                         if (!isAnimated) {
@@ -639,10 +641,22 @@ class PagerPageHolder(
                             }
                         }
                     }
-                } catch (_: Exception) {
+                } catch (e: CancellationException) {
                     try {
-                        openStream?.let { closeStreams(it) }
+                        (openStream ?: stream)?.close()
+                        stream2?.close()
                     } catch (_: Exception) {
+                    }
+                    throw e
+                } catch (e: Exception) {
+                    Timber.e(e, "Failed to load reader page")
+                    try {
+                        (openStream ?: stream)?.close()
+                        stream2?.close()
+                    } catch (_: Exception) {
+                    }
+                    withUIContext {
+                        onImageDecodeError()
                     }
                 }
             }
@@ -761,9 +775,10 @@ class PagerPageHolder(
     private suspend fun mergeOrSplitPages(
         imageStream: InputStream,
         imageStream2: InputStream?,
+        isAnimated: Boolean,
     ): InputStream {
-        if (ImageUtil.isAnimatedAndSupported(imageStream)) {
-            withContext(Dispatchers.IO) { imageStream.reset() }
+        if (isAnimated) {
+            closeStreams(imageStream2)
             if (page.longPage == null) {
                 page.longPage = true
                 if (viewer.config.splitPages || imageStream2 != null) {

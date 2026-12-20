@@ -140,17 +140,22 @@ fun MainShellHost(
     val statusTopDp = with(density) { statusBarTopPx.toDp() }
     val showSearchBar = state.floatingSearch
 
+    val topRowDp = 56.dp
+    val searchRowDp = 58.dp
+    val tabsDp =
+        if (state.showTabs && state.tabs.isNotEmpty()) {
+            if (state.tabs.size <= 4) 56.dp else 48.dp
+        } else {
+            0.dp
+        }
     val restingBarDp =
         when {
             state.actionModeActive -> 64.dp
             !state.appBarVisible -> 0.dp
-            state.searchActive || effectiveMode == AppBarMode.SEARCH_ONLY -> 68.dp
-            effectiveMode == AppBarMode.COMPACT ->
-                64.dp + if (state.showTabs && state.tabs.isNotEmpty()) 56.dp else 0.dp
-            else ->
-                64.dp + 80.dp +
-                    (if (showSearchBar) 68.dp else 0.dp) +
-                    (if (state.showTabs && state.tabs.isNotEmpty()) 56.dp else 0.dp)
+            state.searchActive -> 68.dp
+            effectiveMode == AppBarMode.SEARCH_ONLY -> searchRowDp
+            effectiveMode == AppBarMode.COMPACT -> topRowDp + tabsDp
+            else -> topRowDp + (if (showSearchBar) searchRowDp else 0.dp) + tabsDp
         }
     val restingBarPx = with(density) { restingBarDp.roundToPx() }
     SideEffect {
@@ -256,7 +261,6 @@ fun MainShellHost(
                             when {
                                 state.appBarContainerColor != null -> state.appBarContainerColor!!
                                 state.statusBarTransparent && !state.appBarSolid -> Color.Transparent
-                                blurState != null -> Color.Transparent
                                 else ->
                                     lerp(
                                         MaterialTheme.colorScheme.surface,

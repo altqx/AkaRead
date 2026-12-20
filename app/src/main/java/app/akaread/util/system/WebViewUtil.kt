@@ -15,15 +15,14 @@ import timber.log.Timber
 
 object WebViewUtil {
     const val MINIMUM_WEBVIEW_VERSION = 118
-    private const val MINIMUM_USER_AGENT_CHROME_VERSION = 149
+    private const val FALLBACK_USER_AGENT_CHROME_VERSION = 134
 
     private const val CHROME_PACKAGE = "com.android.chrome"
     private const val YOUTUBE_FOR_TV_PACKAGE = "com.google.android.youtube.tv"
     private const val SYSTEM_SETTINGS_PACKAGE = "com.android.settings"
 
     fun getDefaultUserAgent(): String {
-        val version = currentWebViewVersion() ?: 0
-        val chromeVersion = maxOf(version, MINIMUM_USER_AGENT_CHROME_VERSION)
+        val chromeVersion = currentWebViewVersion()?.takeIf { it > 0 } ?: FALLBACK_USER_AGENT_CHROME_VERSION
         return "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) " +
             "Chrome/$chromeVersion.0.0.0 Mobile Safari/537.36"
     }
@@ -63,8 +62,9 @@ object WebViewUtil {
                     @Suppress("DEPRECATION")
                     context.packageManager
                         .getInstalledPackages(0)
-                        .random()
-                        .packageName
+                        .randomOrNull()
+                        ?.packageName
+                        ?: CHROME_PACKAGE
                 },
             )
 }

@@ -243,13 +243,11 @@ class ShizukuInstaller(
         val toCancel = queue.find { it.downloadId == downloadId } ?: waitingInstall ?: return
         if (cancelEntry(toCancel)) {
             queue.remove(toCancel)
+            extensionManager.setInstallationResult(toCancel.downloadId, false)
             if (waitingInstall == toCancel) {
-                // Currently processing removed entry, continue queue
                 this.waitingInstall.set(null)
                 checkQueue()
             }
-            queue.forEach { extensionManager.setInstallationResult(it.downloadId, false) }
-//            extensionManager.up(downloadId, InstallStep.Idle)
         }
     }
 

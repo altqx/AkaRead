@@ -302,18 +302,10 @@ class WebtoonPageHolder(
         cropBorders: Boolean,
         targetWidth: Int,
     ): PreparedPage {
-        val stream = streamFn().buffered()
-        val isAnimated =
-            try {
-                ImageUtil.isAnimatedAndSupported(stream)
-            } catch (t: Throwable) {
-                stream.close()
-                throw t
-            }
+        val isAnimated = streamFn().buffered().use { ImageUtil.isAnimatedAndSupported(it) }
         if (isAnimated) {
-            return PreparedPage.Standard(stream, isAnimated = true)
+            return PreparedPage.Standard(streamFn().buffered(), isAnimated = true)
         }
-        stream.close()
 
         val maxStripHeight = WebtoonStripDecoder.maxStripHeight
         val bounds = readImageBounds(streamFn)

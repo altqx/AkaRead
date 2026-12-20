@@ -9,9 +9,10 @@
 -keep,allowoptimization class eu.kanade.tachiyomi.util.JsoupExtensionsKt { public protected *; }
 -keep,allowoptimization class eu.kanade.tachiyomi.util.system.RxCoroutineBridgeKt { public protected *; }
 
--keepattributes Signature, *Annotation*, InnerClasses
+-keepattributes Signature, *Annotation*, InnerClasses, EnclosingMethod
 -keep,allowoptimization class rx.** { public protected *; }
 -keep,allowoptimization class uy.kohesive.injekt.** { public protected *; }
+-keep,allowoptimization class dev.mihon.injekt.** { public protected *; }
 -keep class * extends uy.kohesive.injekt.api.FullTypeReference { *; }
 -keep class okhttp3.** { public protected *; }
 -keep,allowoptimization class okio.** { public protected *; }

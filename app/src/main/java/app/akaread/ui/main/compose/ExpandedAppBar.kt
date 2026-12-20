@@ -4,9 +4,9 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -42,11 +42,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -124,9 +124,22 @@ fun ExpandedAppBar(
         label = "appBarContainerColor",
     )
 
+    val hairlineColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f * progress)
     val containerModifier =
         if (blurState != null && containerColorOverride == null) {
-            Modifier.blurBarBackground(blurState, animatedContainerColor.copy(alpha = 0.72f))
+            Modifier
+                .blurBarBackground(blurState, animatedContainerColor.copy(alpha = 0.72f))
+                .drawBehind {
+                    if (progress > 0.01f) {
+                        val strokePx = 0.5.dp.toPx()
+                        drawLine(
+                            color = hairlineColor,
+                            start = Offset(0f, size.height - strokePx / 2f),
+                            end = Offset(size.width, size.height - strokePx / 2f),
+                            strokeWidth = strokePx,
+                        )
+                    }
+                }
         } else {
             Modifier.background(animatedContainerColor)
         }
@@ -204,6 +217,7 @@ fun ExpandedAppBar(
                 } else {
                     val titleAlpha = (toolbarTitleAlphaOverride ?: 1f).coerceIn(0f, 1f)
                     TopAppBar(
+                        expandedHeight = 56.dp,
                         title = {
                             AppBarTitle(title, subtitle, incognitoVisible, titleAlpha = titleAlpha)
                         },
@@ -239,17 +253,14 @@ fun ExpandedAppBar(
                         blurActive = blurState != null,
                     )
                 } else {
-                    val collapsedTitleAlpha = ((progress - 0.35f) / 0.65f).coerceIn(0f, 1f)
-                    val bigTitleAlpha = (1f - progress * 1.6f).coerceIn(0f, 1f)
-                    val bigTitleHeight = (80f * (1f - progress)).dp
-
                     TopAppBar(
+                        expandedHeight = 56.dp,
                         title = {
                             AppBarTitle(
                                 title = title,
                                 subtitle = subtitle,
                                 incognitoVisible = incognitoVisible,
-                                titleAlpha = collapsedTitleAlpha,
+                                titleAlpha = (toolbarTitleAlphaOverride ?: 1f).coerceIn(0f, 1f),
                             )
                         },
                         navigationIcon = {
@@ -259,42 +270,11 @@ fun ExpandedAppBar(
                         windowInsets = WindowInsets(0, 0, 0, 0),
                         colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent),
                     )
-                    if (bigTitleHeight > 0.5.dp) {
-                        Column(
-                            verticalArrangement = Arrangement.Bottom,
-                            modifier =
-                                Modifier
-                                    .fillMaxWidth()
-                                    .height(bigTitleHeight)
-                                    .clipToBounds()
-                                    .alpha(bigTitleAlpha)
-                                    .padding(horizontal = 20.dp)
-                                    .padding(bottom = 12.dp),
-                        ) {
-                            Text(
-                                text = title,
-                                style = MaterialTheme.typography.headlineLarge,
-                                fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            if (!subtitle.isNullOrBlank()) {
-                                Text(
-                                    text = subtitle,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                        }
-                    }
                     if (showSearchBar) {
                         SearchPillRow(
                             query = searchQuery,
                             hint = searchHint,
-                            incognitoVisible = incognitoVisible,
+                            incognitoVisible = false,
                             navigationIcon = null,
                             onNavigationClick = null,
                             showFilterButton = showFilterButton,
@@ -344,6 +324,7 @@ private fun AppBarTitle(
         Text(
             text = title,
             style = MaterialTheme.typography.titleLarge,
+            fontWeight = FontWeight.Medium,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             color = MaterialTheme.colorScheme.onSurface.copy(alpha = titleAlpha),
@@ -406,31 +387,38 @@ private fun SearchPillRow(
 ) {
     val pillColor =
         if (blurActive) {
-            MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.72f)
+            MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.65f)
         } else {
             MaterialTheme.colorScheme.surfaceContainerHigh
+        }
+    val pillBorder =
+        if (blurActive) {
+            BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
+        } else {
+            null
         }
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier =
             Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 8.dp),
+                .padding(start = 16.dp, end = 16.dp, top = 2.dp, bottom = 8.dp),
     ) {
         Surface(
-            shape = RoundedCornerShape(28.dp),
+            shape = RoundedCornerShape(24.dp),
             color = pillColor,
             contentColor = MaterialTheme.colorScheme.onSurface,
+            border = pillBorder,
             modifier =
                 Modifier
                     .weight(1f)
-                    .height(52.dp)
-                    .clip(RoundedCornerShape(28.dp))
+                    .height(48.dp)
+                    .clip(RoundedCornerShape(24.dp))
                     .combinedClickable(onClick = onClick, onLongClick = onLongPress),
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.padding(start = if (onNavigationClick != null) 4.dp else 16.dp, end = 8.dp),
+                modifier = Modifier.padding(start = if (onNavigationClick != null) 4.dp else 14.dp, end = 6.dp),
             ) {
                 if (onNavigationClick != null) {
                     NavIconButton(onNavigationClick, navigationIcon)
@@ -452,7 +440,7 @@ private fun SearchPillRow(
                         },
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f).padding(horizontal = 12.dp),
+                    modifier = Modifier.weight(1f).padding(horizontal = 10.dp),
                 )
                 if (incognitoVisible) {
                     Icon(
@@ -469,6 +457,7 @@ private fun SearchPillRow(
             Spacer(Modifier.width(8.dp))
             InlineFilterButton(
                 containerColor = pillColor,
+                border = pillBorder,
                 onClick = onFilterClick,
                 onBoundsBottomPx = onFilterButtonBoundsBottomPx,
             )
@@ -501,6 +490,12 @@ private fun SearchFieldRow(
         } else {
             MaterialTheme.colorScheme.surfaceContainerHigh
         }
+    val pillBorder =
+        if (blurActive) {
+            BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
+        } else {
+            null
+        }
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
@@ -509,6 +504,7 @@ private fun SearchFieldRow(
             shape = RoundedCornerShape(28.dp),
             color = pillColor,
             contentColor = MaterialTheme.colorScheme.onSurface,
+            border = pillBorder,
             modifier = Modifier.weight(1f),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -552,6 +548,7 @@ private fun SearchFieldRow(
             Spacer(Modifier.width(8.dp))
             InlineFilterButton(
                 containerColor = pillColor,
+                border = pillBorder,
                 onClick = onFilterClick,
                 onBoundsBottomPx = onFilterButtonBoundsBottomPx,
             )
@@ -562,6 +559,7 @@ private fun SearchFieldRow(
 @Composable
 private fun InlineFilterButton(
     containerColor: Color,
+    border: BorderStroke?,
     onClick: () -> Unit,
     onBoundsBottomPx: (Int) -> Unit,
 ) {
@@ -569,9 +567,10 @@ private fun InlineFilterButton(
         shape = CircleShape,
         color = containerColor,
         contentColor = MaterialTheme.colorScheme.onSurface,
+        border = border,
         modifier =
             Modifier
-                .size(52.dp)
+                .size(48.dp)
                 .onGloballyPositioned { coords ->
                     onBoundsBottomPx(coords.boundsInWindow().bottom.toInt())
                 },
@@ -587,7 +586,7 @@ private fun InlineFilterButton(
     }
 }
 
-@Preview(name = "Expanded + search pill")
+@Preview(name = "Compact title + search pill")
 @Composable
 private fun ExpandedAppBarPreview() {
     MaterialTheme {
@@ -595,8 +594,8 @@ private fun ExpandedAppBarPreview() {
             ExpandedAppBar(
                 mode = AppBarMode.EXPANDED,
                 title = "Library",
-                subtitle = "12 manga",
                 showSearchBar = true,
+                showFilterButton = true,
                 showTabs = true,
                 tabs = listOf("All", "Reading", "Completed"),
                 selectedTabIndex = 0,

@@ -41,7 +41,7 @@ class ExtensionApi {
             val extensions = repos.flatMap { getExtensions(it) }
 
             if (extensions.isEmpty()) {
-                throw Exception()
+                throw Exception("No extensions found in configured repositories")
             }
 
             extensions.newestByPackage()

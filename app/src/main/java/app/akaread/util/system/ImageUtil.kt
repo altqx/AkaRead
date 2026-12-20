@@ -24,7 +24,6 @@ import androidx.core.graphics.blue
 import androidx.core.graphics.green
 import androidx.core.graphics.red
 import androidx.core.graphics.scale
-import ca.mpreg.imagedecoder.ImageDecoder
 import com.hippo.unifile.UniFile
 import app.akaread.R
 import app.akaread.ui.reader.viewer.widePageRotationDegrees
@@ -59,17 +58,8 @@ object ImageUtil {
 
     fun findImageType(stream: InputStream): ImageType? =
         try {
-            val format = ImageDecoder.open(stream).use { it.format }
-            when (format) {
-                ImageDecoder.Format.AVIF -> ImageType.AVIF
-                ImageDecoder.Format.GIF -> ImageType.GIF
-                ImageDecoder.Format.HEIF -> ImageType.HEIF
-                ImageDecoder.Format.JPEG -> ImageType.JPEG
-                ImageDecoder.Format.JXL -> ImageType.JXL
-                ImageDecoder.Format.PNG -> ImageType.PNG
-                ImageDecoder.Format.WEBP -> ImageType.WEBP
-                else -> null
-            }
+            val header = peekHeader(stream, HEADER_SNIFF_SIZE) ?: return null
+            detectImageType(header)
         } catch (_: Exception) {
             null
         }
@@ -98,19 +88,181 @@ object ImageUtil {
             ?: SUPPLEMENTARY_MIMETYPE_MAPPING[mime]
             ?: "jpg"
 
-    fun isAnimatedAndSupported(stream: InputStream): Boolean {
+    fun isAnimatedAndSupported(stream: InputStream): Boolean = isAnimatedAndSupported(stream, Build.VERSION.SDK_INT)
+
+    internal fun isAnimatedAndSupported(
+        stream: InputStream,
+        sdkInt: Int,
+    ): Boolean =
         try {
-            return ImageDecoder.open(stream).use { dec ->
-                when (dec.format) {
-                    ImageDecoder.Format.GIF -> true
-                    ImageDecoder.Format.WEBP -> dec.isAnimated && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P
-                    else -> false
-                }
+            val header = peekHeader(stream, HEADER_SNIFF_SIZE) ?: return false
+            when (detectImageType(header)) {
+                ImageType.GIF -> true
+                // Coil/ImageDecoder support animated WebP on Android 9.0+.
+                ImageType.WEBP -> sdkInt >= Build.VERSION_CODES.P && isAnimatedWebP(header)
+                ImageType.PNG -> stream.markSupported() && isAnimatedPng(stream)
+                else -> false
             }
         } catch (_: Exception) {
+            false
         }
-        return false
+
+    private fun peekHeader(
+        stream: InputStream,
+        maxBytes: Int,
+    ): ByteArray? {
+        val markSupported = stream.markSupported()
+        if (markSupported) {
+            stream.mark(maxBytes)
+        }
+        try {
+            val buffer = ByteArray(maxBytes)
+            var totalRead = 0
+            while (totalRead < maxBytes) {
+                val read = stream.read(buffer, totalRead, maxBytes - totalRead)
+                if (read <= 0) break
+                totalRead += read
+            }
+            return if (totalRead == 0) null else buffer.copyOf(totalRead)
+        } finally {
+            if (markSupported) {
+                stream.reset()
+            }
+        }
     }
+
+    private fun detectImageType(header: ByteArray): ImageType? =
+        when {
+            header.startsWith(JPEG_MAGIC) -> ImageType.JPEG
+            header.startsWith(PNG_MAGIC) -> ImageType.PNG
+            header.startsWith(GIF87A_MAGIC) || header.startsWith(GIF89A_MAGIC) -> ImageType.GIF
+            header.size >= 12 &&
+                header.matchesAt(0, RIFF_MAGIC) &&
+                header.matchesAt(8, WEBP_MAGIC) -> ImageType.WEBP
+            header.startsWith(JXL_CODESTREAM_MAGIC) || header.startsWith(JXL_CONTAINER_MAGIC) -> ImageType.JXL
+            else -> detectIsoBmffImageType(header)
+        }
+
+    private fun detectIsoBmffImageType(header: ByteArray): ImageType? {
+        if (header.size < 12 || !header.matchesAt(4, FTYP_MAGIC)) return null
+        val declaredSize = readUInt32BE(header, 0)
+        val boxEnd =
+            if (declaredSize == 0L) {
+                header.size
+            } else {
+                min(declaredSize, header.size.toLong()).toInt()
+            }
+        if (boxEnd < 12) return null
+
+        var isHeif = false
+        if (isAvifBrand(header, 8)) return ImageType.AVIF
+        if (isHeifBrand(header, 8)) isHeif = true
+
+        var offset = 16
+        while (offset + 4 <= boxEnd) {
+            if (isAvifBrand(header, offset)) return ImageType.AVIF
+            if (isHeifBrand(header, offset)) isHeif = true
+            offset += 4
+        }
+        return if (isHeif) ImageType.HEIF else null
+    }
+
+    private fun isAvifBrand(
+        header: ByteArray,
+        offset: Int,
+    ): Boolean = AVIF_BRANDS.any { header.matchesAt(offset, it) }
+
+    private fun isHeifBrand(
+        header: ByteArray,
+        offset: Int,
+    ): Boolean = HEIF_BRANDS.any { header.matchesAt(offset, it) }
+
+    private fun isAnimatedWebP(header: ByteArray): Boolean =
+        header.size >= 21 &&
+            header.matchesAt(12, VP8X_MAGIC) &&
+            (header[20].toInt() and WEBP_ANIMATION_FLAG) != 0
+
+    private fun isAnimatedPng(stream: InputStream): Boolean {
+        stream.mark(APNG_SNIFF_LIMIT)
+        try {
+            var bytesRead = 0L
+            val chunkHeader = ByteArray(8)
+            val skipBuffer = ByteArray(1024)
+
+            if (!readExact(stream, chunkHeader, 8)) return false
+            bytesRead += 8
+
+            while (bytesRead + 8 <= APNG_SNIFF_LIMIT) {
+                if (!readExact(stream, chunkHeader, 8)) return false
+                bytesRead += 8
+
+                val chunkLength = readUInt32BE(chunkHeader, 0)
+                if (chunkHeader.matchesAt(4, APNG_ACTL_MAGIC)) return true
+                if (chunkHeader.matchesAt(4, PNG_IDAT_MAGIC) || chunkHeader.matchesAt(4, PNG_IEND_MAGIC)) {
+                    return false
+                }
+
+                val remaining = chunkLength + 4L
+                if (bytesRead + remaining > APNG_SNIFF_LIMIT) return false
+                if (!skipExact(stream, remaining, skipBuffer)) return false
+                bytesRead += remaining
+            }
+            return false
+        } finally {
+            stream.reset()
+        }
+    }
+
+    private fun readExact(
+        stream: InputStream,
+        buffer: ByteArray,
+        length: Int,
+    ): Boolean {
+        var total = 0
+        while (total < length) {
+            val read = stream.read(buffer, total, length - total)
+            if (read <= 0) return false
+            total += read
+        }
+        return true
+    }
+
+    private fun skipExact(
+        stream: InputStream,
+        count: Long,
+        buffer: ByteArray,
+    ): Boolean {
+        var remaining = count
+        while (remaining > 0L) {
+            val toRead = min(remaining, buffer.size.toLong()).toInt()
+            val read = stream.read(buffer, 0, toRead)
+            if (read <= 0) return false
+            remaining -= read
+        }
+        return true
+    }
+
+    private fun ByteArray.startsWith(prefix: ByteArray): Boolean = size >= prefix.size && matchesAt(0, prefix)
+
+    private fun ByteArray.matchesAt(
+        offset: Int,
+        expected: ByteArray,
+    ): Boolean {
+        if (offset < 0 || offset + expected.size > size) return false
+        for (i in expected.indices) {
+            if (this[offset + i] != expected[i]) return false
+        }
+        return true
+    }
+
+    private fun readUInt32BE(
+        bytes: ByteArray,
+        offset: Int,
+    ): Long =
+        ((bytes[offset].toLong() and 0xFF) shl 24) or
+            ((bytes[offset + 1].toLong() and 0xFF) shl 16) or
+            ((bytes[offset + 2].toLong() and 0xFF) shl 8) or
+            (bytes[offset + 3].toLong() and 0xFF)
 
     enum class ImageType(
         val mime: String,
@@ -383,11 +535,11 @@ object ImageUtil {
         imageStream: InputStream,
         invert: Boolean,
     ): InputStream {
-        if (isAnimatedAndSupported(imageStream)) {
-            return imageStream
+        val stream = if (imageStream.markSupported()) imageStream else imageStream.buffered()
+        if (isAnimatedAndSupported(stream)) {
+            return stream
         }
-        val imageBytes = imageStream.readBytes()
-        imageStream.close()
+        val imageBytes = stream.use { it.readBytes() }
         val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeByteArray(imageBytes, 0, imageBytes.size, options)
         val degrees =
@@ -640,16 +792,21 @@ object ImageUtil {
         imageFile: UniFile,
         imageFilePath: String,
     ): Boolean {
-        if (isAnimatedAndSupported(imageFile.openInputStream()) || !isTallImage(imageFile.openInputStream())) {
+        val skipSplit =
+            imageFile.openInputStream().buffered().use { isAnimatedAndSupported(it) } ||
+                imageFile.openInputStream().buffered().use { !isTallImage(it) }
+        if (skipSplit) {
             return true
         }
 
         val bitmapRegionDecoder =
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                BitmapRegionDecoder.newInstance(imageFile.openInputStream())
-            } else {
-                @Suppress("DEPRECATION")
-                BitmapRegionDecoder.newInstance(imageFile.openInputStream(), false)
+            imageFile.openInputStream().use { stream ->
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    BitmapRegionDecoder.newInstance(stream)
+                } else {
+                    @Suppress("DEPRECATION")
+                    BitmapRegionDecoder.newInstance(stream, false)
+                }
             }
 
         if (bitmapRegionDecoder == null) {
@@ -658,9 +815,12 @@ object ImageUtil {
         }
 
         val options =
-            extractImageOptions(imageFile.openInputStream(), resetAfterExtraction = false).apply {
-                inJustDecodeBounds = false
-            }
+            imageFile
+                .openInputStream()
+                .use { stream -> extractImageOptions(stream, resetAfterExtraction = false) }
+                .apply {
+                    inJustDecodeBounds = false
+                }
         val splitDataList = options.splitData
 
         return try {
@@ -912,4 +1072,31 @@ object ImageUtil {
             // https://issuetracker.google.com/issues/182703810
             "image/jxl" to "jxl",
         )
+
+    private const val HEADER_SNIFF_SIZE = 64
+    private const val APNG_SNIFF_LIMIT = 64 * 1024
+    private const val WEBP_ANIMATION_FLAG = 0x02
+
+    private val JPEG_MAGIC = byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte())
+    private val PNG_MAGIC = byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A)
+    private val GIF87A_MAGIC = "GIF87a".toByteArray(Charsets.US_ASCII)
+    private val GIF89A_MAGIC = "GIF89a".toByteArray(Charsets.US_ASCII)
+    private val RIFF_MAGIC = "RIFF".toByteArray(Charsets.US_ASCII)
+    private val WEBP_MAGIC = "WEBP".toByteArray(Charsets.US_ASCII)
+    private val VP8X_MAGIC = "VP8X".toByteArray(Charsets.US_ASCII)
+    private val FTYP_MAGIC = "ftyp".toByteArray(Charsets.US_ASCII)
+    private val JXL_CODESTREAM_MAGIC = byteArrayOf(0xFF.toByte(), 0x0A)
+    private val JXL_CONTAINER_MAGIC =
+        byteArrayOf(
+            0x00, 0x00, 0x00, 0x0C,
+            'J'.code.toByte(), 'X'.code.toByte(), 'L'.code.toByte(), ' '.code.toByte(),
+            0x0D, 0x0A, 0x87.toByte(), 0x0A,
+        )
+    private val APNG_ACTL_MAGIC = "acTL".toByteArray(Charsets.US_ASCII)
+    private val PNG_IDAT_MAGIC = "IDAT".toByteArray(Charsets.US_ASCII)
+    private val PNG_IEND_MAGIC = "IEND".toByteArray(Charsets.US_ASCII)
+    private val AVIF_BRANDS = listOf("avif", "avis").map { it.toByteArray(Charsets.US_ASCII) }
+    private val HEIF_BRANDS =
+        listOf("heic", "heix", "hevc", "hevx", "heim", "heis", "hevm", "hevs", "mif1", "msf1")
+            .map { it.toByteArray(Charsets.US_ASCII) }
 }

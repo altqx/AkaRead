@@ -44,6 +44,7 @@ import app.akaread.util.system.launchIO
 import app.akaread.util.system.localeContext
 import app.akaread.util.system.notification
 import app.akaread.util.system.registerCurrentActivityTracker
+import dev.mihon.injekt.patchInjekt
 import dev.zacsweers.metro.createGraphFactory
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.launchIn
@@ -81,6 +82,7 @@ open class App :
 
         appGraph = createGraphFactory<AkaReadAppGraph.Factory>().create(this)
         AppGraph.init(appGraph)
+        patchInjekt()
         ExtensionAbiRuntime.initialize(
             application = this,
             versionCode = BuildConfig.VERSION_CODE,

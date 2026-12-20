@@ -6,6 +6,7 @@ import eu.kanade.tachiyomi.network.asObservableSuccess
 import eu.kanade.tachiyomi.network.awaitSuccess
 import eu.kanade.tachiyomi.network.newCachelessCallWithProgress
 import eu.kanade.tachiyomi.source.CatalogueSource
+import eu.kanade.tachiyomi.source.Source
 import eu.kanade.tachiyomi.source.model.FilterList
 import eu.kanade.tachiyomi.source.model.MangasPage
 import eu.kanade.tachiyomi.source.model.Page
@@ -58,7 +59,16 @@ abstract class HttpSource : CatalogueSource {
      * both at once is actually worthwhile.
      */
     val overridesGetMangaUpdate: Boolean by lazy {
-        javaClass.methods.first { it.name == "getMangaUpdate" }.declaringClass != HttpSource::class.java
+        javaClass.methods
+            .filter {
+                it.name == "getMangaUpdate" &&
+                    !it.isSynthetic &&
+                    !it.isBridge &&
+                    it.parameterCount == 5
+            }.any {
+                it.declaringClass != HttpSource::class.java &&
+                    it.declaringClass != Source::class.java
+            }
     }
 
     private val overridesGetImage: Boolean by lazy {

@@ -380,9 +380,9 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
                 }
         val tabsHeight = if (includeTabs) 56.dpToPx else 0
         return when {
-            includeSearchToolbar && !useLarge -> 68.dpToPx
-            !useLarge -> 64.dpToPx + tabsHeight
-            else -> 64.dpToPx + 80.dpToPx + (if (includeSearchToolbar) 68.dpToPx else 0) + tabsHeight
+            includeSearchToolbar && !useLarge -> 58.dpToPx
+            !useLarge -> 56.dpToPx + tabsHeight
+            else -> 56.dpToPx + (if (includeSearchToolbar) 58.dpToPx else 0) + tabsHeight
         }
     }
 

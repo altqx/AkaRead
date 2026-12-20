@@ -3,6 +3,7 @@ package app.akaread.ui.more
 import android.app.Dialog
 import android.content.DialogInterface
 import android.view.View
+import androidx.compose.ui.unit.dp
 import app.akaread.R
 import app.akaread.data.preference.PreferencesHelper
 import app.akaread.databinding.TachiOverflowLayoutBinding
@@ -28,7 +29,15 @@ class OverflowDialog(
                 View(activity)
             }
 
-    private val anchoredDialog = ComposeAnchoredDialog(activity, anchorView)
+    private val anchoredDialog =
+        ComposeAnchoredDialog(
+            activity = activity,
+            anchor = anchorView,
+            widthFraction = 0.66f,
+            minWidth = 252.dp,
+            maxWidth = 272.dp,
+            cornerRadius = 16.dp,
+        )
 
     init {
         anchoredDialog.setContent {

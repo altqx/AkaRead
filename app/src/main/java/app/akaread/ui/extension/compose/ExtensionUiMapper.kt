@@ -19,19 +19,19 @@ import app.akaread.util.system.timeSpanFromNow
 fun ExtensionItem.toUi(
     context: Context,
     sortOrderValue: Int,
+    updateDates: Map<String, Long> = emptyMap(),
+    installDates: Map<String, Long> = emptyMap(),
 ): ExtensionItemUi {
     val ext = extension
     val updatedText =
         if (ext is Extension.Installed && !ext.hasUpdate) {
             when (InstalledExtensionsOrder.fromValue(sortOrderValue)) {
                 InstalledExtensionsOrder.RecentlyUpdated ->
-                    ExtensionLoader
-                        .extensionUpdateDate(context, ext)
+                    (updateDates[ext.pkgName] ?: ExtensionLoader.extensionUpdateDate(context, ext))
                         .takeUnless { it == 0L }
                         ?.let { context.timeSpanFromNow(R.string.updated_, it) }
                 InstalledExtensionsOrder.RecentlyInstalled ->
-                    ExtensionLoader
-                        .extensionInstallDate(context, ext)
+                    (installDates[ext.pkgName] ?: ExtensionLoader.extensionInstallDate(context, ext))
                         .takeUnless { it == 0L }
                         ?.let {
                             context.timeSpanFromNow(
@@ -104,6 +104,8 @@ fun List<ExtensionItem>.toExtensionsSheetState(
     updateCount: Int,
     installPrivately: Boolean,
     isLoading: Boolean = false,
+    updateDates: Map<String, Long> = emptyMap(),
+    installDates: Map<String, Long> = emptyMap(),
 ): ExtensionsSheetState {
     val installed = filter { it.extension !is Extension.Available }
     val availableByLang = LinkedHashMap<String, MutableList<ExtensionItemUi>>()
@@ -113,11 +115,13 @@ fun List<ExtensionItem>.toExtensionsSheetState(
         if (ext is Extension.Available) {
             availableCount++
             val title = item.header?.name ?: LocaleHelper.getSourceDisplayName(ext.lang, context)
-            availableByLang.getOrPut(title) { mutableListOf() }.add(item.toUi(context, sortOrderValue))
+            availableByLang
+                .getOrPut(title) { mutableListOf() }
+                .add(item.toUi(context, sortOrderValue, updateDates, installDates))
         }
     }
     return ExtensionsSheetState(
-        installed = installed.map { it.toUi(context, sortOrderValue) },
+        installed = installed.map { it.toUi(context, sortOrderValue, updateDates, installDates) },
         availableSections = availableByLang.map { (title, items) -> ExtensionSectionUi(title, items) },
         selectedTab = selectedTab,
         updateCount = updateCount,

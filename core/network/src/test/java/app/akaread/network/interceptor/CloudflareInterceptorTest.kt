@@ -18,34 +18,34 @@ class CloudflareInterceptorTest {
 
     @Test
     fun onlyCloudflareChallengeResponsesStartVerification() {
-        val response =
+        fun response(
+            code: Int,
+            server: String? = null,
+            cfMitigated: String? = null,
+        ): Response =
             Response
                 .Builder()
                 .request(get)
                 .protocol(Protocol.HTTP_2)
-                .code(403)
-                .message("Forbidden")
-                .header("server", "cloudflare")
+                .code(code)
+                .message("status")
+                .apply {
+                    if (server != null) header("Server", server)
+                    if (cfMitigated != null) header("CF-Mitigated", cfMitigated)
+                }.build()
 
-        assertFalse(response.build().isCloudflareChallenge())
-        assertFalse(response.code(503).build().isCloudflareChallenge())
-        response.header("CF-Mitigated", "challenge")
-        assertTrue(response.build().isCloudflareChallenge())
-        assertTrue(
-            response
-                .code(403)
-                .header("Server", "cloudflare-nginx")
-                .build()
-                .isCloudflareChallenge(),
-        )
-        assertFalse(response.header("Server", "other").build().isCloudflareChallenge())
-        assertFalse(
-            response
-                .header("Server", "cloudflare")
-                .header("cf-mitigated", "other")
-                .build()
-                .isCloudflareChallenge(),
-        )
+        assertTrue(response(403, server = "cloudflare").isCloudflareChallenge())
+        assertTrue(response(503, server = "cloudflare-nginx").isCloudflareChallenge())
+        assertTrue(response(403, server = "cloudflare (edge)").isCloudflareChallenge())
+        assertTrue(response(403, server = "other", cfMitigated = "challenge").isCloudflareChallenge())
+        assertTrue(response(200, cfMitigated = "challenge").isCloudflareChallenge())
+
+        assertFalse(response(200, server = "cloudflare").isCloudflareChallenge())
+        assertFalse(response(404, server = "cloudflare").isCloudflareChallenge())
+        assertFalse(response(500, server = "cloudflare").isCloudflareChallenge())
+        assertFalse(response(403, server = "nginx").isCloudflareChallenge())
+        assertFalse(response(503, server = "Apache").isCloudflareChallenge())
+        assertFalse(response(403, server = "cloudflare", cfMitigated = "other").isCloudflareChallenge())
     }
 
     @Test

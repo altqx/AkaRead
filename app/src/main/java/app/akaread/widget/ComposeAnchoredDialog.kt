@@ -16,6 +16,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.ViewCompositionStrategy
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat.Type.captionBar
@@ -45,6 +46,10 @@ import app.akaread.util.view.doOnApplyWindowInsetsCompat
 class ComposeAnchoredDialog(
     private val activity: MainActivity,
     private val anchor: View,
+    private val widthFraction: Float = 0.74f,
+    private val minWidth: Dp = 264.dp,
+    private val maxWidth: Dp = 480.dp,
+    private val cornerRadius: Dp = 22.dp,
 ) : Dialog(activity, R.style.SearchDialogTheme) {
     private val composeView = ComposeView(activity)
     private var blurApplied = false
@@ -85,7 +90,7 @@ class ComposeAnchoredDialog(
                     anchor.id == R.id.toolbar_filter_button ->
                     activity.shellState.filterButtonAnchorBottomPx
                 activity.shellState.statusBarHeightPx > 0 ->
-                    activity.shellState.statusBarHeightPx + 64.dpToPx
+                    activity.shellState.statusBarHeightPx + 56.dpToPx
                 else -> anchorLocation[1] + anchor.height
             }
 
@@ -158,14 +163,14 @@ class ComposeAnchoredDialog(
 
     fun setContent(content: @Composable () -> Unit) {
         composeView.setContent {
-            val preferredWidth = LocalWindowInfo.current.containerDpSize.width * 0.74f
-            val width = preferredWidth.coerceIn(264.dp, 480.dp)
+            val preferredWidth = LocalWindowInfo.current.containerDpSize.width * widthFraction
+            val width = preferredWidth.coerceIn(minWidth, maxWidth)
 
             AppComposeTheme {
                 val blurEnabled = rememberBlurBarsEnabled()
                 Surface(
                     modifier = Modifier.width(width),
-                    shape = RoundedCornerShape(22.dp),
+                    shape = RoundedCornerShape(cornerRadius),
                     tonalElevation = 4.dp,
                     shadowElevation = 10.dp,
                     color =

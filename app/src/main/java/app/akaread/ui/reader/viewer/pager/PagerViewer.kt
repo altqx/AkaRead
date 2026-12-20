@@ -455,7 +455,7 @@ abstract class PagerViewer(
     }
 
     fun updateShifting(page: ReaderPage? = null) {
-        adapter.pageToShift = page ?: adapter.joinedItems[pager.currentItem].first as? ReaderPage
+        adapter.pageToShift = page ?: adapter.joinedItems.getOrNull(pager.currentItem)?.first as? ReaderPage
     }
 
     fun getShiftedPage(): ReaderPage? = adapter.pageToShift

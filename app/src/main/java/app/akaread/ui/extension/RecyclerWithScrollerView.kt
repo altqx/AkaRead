@@ -24,7 +24,6 @@ class RecyclerWithScrollerView
         ) {
             binding.recycler.layoutManager = androidx.recyclerview.widget.LinearLayoutManager(context)
             binding.recycler.setHasFixedSize(true)
-            binding.recycler.addItemDecoration(ExtensionDividerItemDecoration(context))
             binding.recycler.updatePaddingRelative(bottom = height)
             binding.recycler.addOnScrollListener(
                 object : RecyclerView.OnScrollListener() {

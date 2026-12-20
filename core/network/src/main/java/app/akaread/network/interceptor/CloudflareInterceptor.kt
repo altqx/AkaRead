@@ -148,16 +148,9 @@ class CloudflareInterceptor(
                 }
             }
             ChallengeResolution.Interactive -> {
-                cookieJar.remove(request.url, listOf(CLEARANCE), 0)
                 throw CloudflareBypassException(failureMessage)
             }
             is ChallengeResolution.Failed -> {
-                val webViewMissing =
-                    resolution.cause is WebViewChallengeException &&
-                        resolution.cause.code == WebViewChallengeException.Code.WEBVIEW_REQUIRED
-                if (!webViewMissing) {
-                    cookieJar.remove(request.url, listOf(CLEARANCE), 0)
-                }
                 throw resolution.cause as? CloudflareBypassException
                     ?: CloudflareBypassException(failureMessage, resolution.cause)
             }
@@ -175,13 +168,22 @@ class CloudflareInterceptor(
     }
 }
 
-internal fun Response.isCloudflareChallenge(): Boolean =
-    header("cf-mitigated").equals("challenge", ignoreCase = true) &&
-        header("Server")?.lowercase() in CLOUDFLARE_SERVERS
+internal fun Response.isCloudflareChallenge(): Boolean {
+    val mitigated = header("cf-mitigated")
+    if (mitigated != null) {
+        return mitigated.equals("challenge", ignoreCase = true)
+    }
+    if (code !in CLOUDFLARE_ERROR_CODES) {
+        return false
+    }
+    val server = header("Server")?.lowercase() ?: return false
+    return CLOUDFLARE_SERVERS.any { server.contains(it) }
+}
 
 internal fun Request.challengeUrl(): HttpUrl = if (method == "GET") url else url.webViewOrigin().toHttpUrl()
 
 internal const val CLEARANCE = "cf_clearance"
 internal const val DEFAULT_CLOUDFLARE_FAILURE_MESSAGE =
     "Cloudflare verification failed. Open the site in WebView to verify, then retry."
+private val CLOUDFLARE_ERROR_CODES = setOf(403, 503)
 private val CLOUDFLARE_SERVERS = setOf("cloudflare", "cloudflare-nginx")

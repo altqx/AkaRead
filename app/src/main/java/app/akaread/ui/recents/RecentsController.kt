@@ -196,7 +196,7 @@ class RecentsController(
                 }
             },
         )
-        (activity as? MainActivity)?.showTabBar(showTabs() && !showingDownloads, animate)
+        (activity as? MainActivity)?.showTabBar(showTabs(), animate)
         if (isBindingInitialized) {
             activityBinding?.appBar?.useTabsInPreLayout = showTabs()
             binding.composeView.requestApplyInsets()
@@ -283,6 +283,7 @@ class RecentsController(
                         onSectionFooterClick = ::onSectionFooterClick,
                         onTabSelected = ::onTabSelected,
                         onRefresh = ::startLibraryUpdate,
+                        onOpenDownloadsSheet = { setDownloadsSheetVisible(true) },
                         onDismissDownloadsSheet = { setDownloadsSheetVisible(false) },
                         onPauseDownloads = ::onPauseDownloads,
                         onResumeDownloads = ::onResumeDownloads,
@@ -474,8 +475,8 @@ class RecentsController(
     fun updateTitleAndMenu() {
         if (isControllerVisible) {
             val activity = (activity as? MainActivity) ?: return
-            activityBinding?.appBar?.isInvisible = showingDownloads
-            activity.setStatusBarColorTransparent(showingDownloads)
+            activityBinding?.appBar?.isInvisible = false
+            activity.setStatusBarColorTransparent(false)
             setTitle()
             activity.syncRecentsNavSelection()
         }
@@ -1127,7 +1128,7 @@ class RecentsController(
                 upcomingSheetVisible = if (visible) false else uiState.upcomingSheetVisible,
             )
         if (isControllerVisible) {
-            activityBinding?.tabsFrameLayout?.isVisible = showTabs() && !visible
+            activityBinding?.tabsFrameLayout?.isVisible = showTabs()
         }
         updateTitleAndMenu()
         (activity as? MainActivity)?.reEnableBackPressedCallBack()

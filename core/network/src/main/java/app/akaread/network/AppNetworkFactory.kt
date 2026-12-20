@@ -10,8 +10,12 @@ import app.akaread.network.interceptor.WebViewChallengeException
 import app.akaread.network.interceptor.WebViewChallengeResolver
 import eu.kanade.tachiyomi.network.AndroidCookieJar
 import okhttp3.Cache
+import okhttp3.CompressionInterceptor
+import okhttp3.Gzip
 import okhttp3.OkHttpClient
+import okhttp3.brotli.Brotli
 import okhttp3.logging.HttpLoggingInterceptor
+import okhttp3.zstd.Zstd
 import timber.log.Timber
 import java.io.File
 import kotlin.time.Duration.Companion.minutes
@@ -53,6 +57,7 @@ class NetworkClientFactory(
             .cache(Cache(File(context.cacheDir, "network_cache"), 5L * 1024 * 1024))
             .addInterceptor(UncaughtExceptionInterceptor())
             .addInterceptor(UserAgentInterceptor(::defaultUserAgent))
+            .addInterceptor(CompressionInterceptor(Gzip, Brotli, Zstd))
             .apply {
                 if (config.verboseLogging()) {
                     addNetworkInterceptor(

@@ -24,21 +24,31 @@ import kotlinx.coroutines.async
 internal class ExtensionInstallReceiver(
     private val listener: Listener,
 ) : BroadcastReceiver() {
-    /**
-     * Registers this broadcast receiver
-     */
+    private val internalReceiver =
+        object : BroadcastReceiver() {
+            override fun onReceive(
+                context: Context,
+                intent: Intent?,
+            ) {
+                this@ExtensionInstallReceiver.onReceive(context, intent)
+            }
+        }
+
     fun register(context: Context) {
-        ContextCompat.registerReceiver(context, this, filter, ContextCompat.RECEIVER_EXPORTED)
+        ContextCompat.registerReceiver(context, this, systemFilter, ContextCompat.RECEIVER_EXPORTED)
+        ContextCompat.registerReceiver(context, internalReceiver, internalFilter, ContextCompat.RECEIVER_NOT_EXPORTED)
     }
 
-    /**
-     * Returns the intent filter this receiver should subscribe to.
-     */
-    private val filter get() =
+    private val systemFilter get() =
         IntentFilter().apply {
             addAction(Intent.ACTION_PACKAGE_ADDED)
             addAction(Intent.ACTION_PACKAGE_REPLACED)
             addAction(Intent.ACTION_PACKAGE_REMOVED)
+            addDataScheme("package")
+        }
+
+    private val internalFilter get() =
+        IntentFilter().apply {
             addAction(ACTION_EXTENSION_ADDED)
             addAction(ACTION_EXTENSION_REPLACED)
             addAction(ACTION_EXTENSION_REMOVED)

@@ -24,7 +24,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
-import androidx.core.graphics.ColorUtils
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.doOnLayout
@@ -79,7 +78,6 @@ import app.akaread.ui.source.searchhistory.addToSearchHistory
 import app.akaread.util.compose.AppComposeTheme
 import app.akaread.util.system.dpToPx
 import app.akaread.util.system.getBottomGestureInsets
-import app.akaread.util.system.getResourceColor
 import app.akaread.util.system.openInBrowser
 import app.akaread.util.system.rootWindowInsetsCompat
 import app.akaread.util.system.spToPx
@@ -293,12 +291,6 @@ class BrowseController :
                     bottomSheet: View,
                     progress: Float,
                 ) {
-                    val oldShow = showingExtensions
-                    showingExtensions = progress > 0.92f
-                    if (oldShow != showingExtensions) {
-                        updateTitleAndMenu()
-                        (activity as? MainActivity)?.reEnableBackPressedCallBack()
-                    }
                     sheet.apply {
                         if (lastScale != 1f && scaleY != 1f) {
                             val scaleProgress = ((1f - progress) * (1f - lastScale)) + lastScale
@@ -310,7 +302,9 @@ class BrowseController :
                             }
                         }
                     }
-                    sheet.sheetToolbarView.isVisible = true
+                    if (!sheet.sheetToolbarView.isVisible) {
+                        sheet.sheetToolbarView.isVisible = true
+                    }
                     setBottomSheetTabs(max(0f, progress))
                 }
 
@@ -350,12 +344,11 @@ class BrowseController :
                     ) {
                         sheet.sheetBehavior?.isDraggable = true
                         showingExtensions = state == BottomSheetBehavior.STATE_EXPANDED
-                        sheet.sheetToolbarView.isVisible = showingExtensions
+                        sheet.sheetToolbarView.isInvisible = !showingExtensions
                         updateTitleAndMenu()
+                        (activity as? MainActivity)?.reEnableBackPressedCallBack()
                         if (state == BottomSheetBehavior.STATE_EXPANDED) {
                             sheet.fetchOnlineExtensionsIfNeeded()
-                        } else {
-                            sheet.shouldCallApi = true
                         }
                     }
 
@@ -490,57 +483,41 @@ class BrowseController :
 
     fun setBottomSheetTabs(progress: Float) {
         val sheet = extSheet ?: return
-        val bottomSheet = sheet
-        val halfStepProgress = (max(0.5f, progress) - 0.5f) * 2
-        sheet.tabsView.updateLayoutParams<ViewGroup.MarginLayoutParams> {
-            topMargin =
-                (
-                    (
-                        activityBinding
-                            ?.appBar
-                            ?.paddingTop
-                            ?.minus(9f.dpToPx)
-                            ?.plus(toolbarHeight ?: 0) ?: 0f
-                    ) * halfStepProgress
-                ).toInt()
+        val clamped = max(0f, progress)
+        val halfStepProgress = (max(0.5f, clamped) - 0.5f) * 2f
+        val targetTopMargin =
+            (
+                activityBinding
+                    ?.appBar
+                    ?.paddingTop
+                    ?.minus(9f.dpToPx)
+                    ?.plus(toolbarHeight ?: 0) ?: 0f
+            ).toInt().coerceAtLeast(0)
+        val composeTabs = sheet.composeTabsView
+        val currentTopMargin = (composeTabs.layoutParams as? ViewGroup.MarginLayoutParams)?.topMargin ?: 0
+        if (currentTopMargin != targetTopMargin) {
+            composeTabs.updateLayoutParams<ViewGroup.MarginLayoutParams> {
+                topMargin = targetTopMargin
+            }
         }
-        sheet.pillView.alpha = (1 - progress) * 0.25f
-        sheet.sheetToolbarView.alpha = progress
+        val offsetY = -targetTopMargin * (1f - halfStepProgress)
+        composeTabs.translationY = offsetY
+        sheet.sheetToolbarView.translationY = offsetY
+        sheet.pagerView.translationY = offsetY
+        sheet.pillView.alpha = (1f - clamped) * 0.25f
+        sheet.sheetToolbarView.alpha = clamped
         if (isControllerVisible) {
-            activityBinding?.appBar?.alpha = (1 - progress * 3) + 0.5f
+            activityBinding?.appBar?.alpha = ((1f - clamped * 3f) + 0.5f).coerceIn(0f, 1f)
         }
 
-        bottomSheet.updateGradiantBGRadius(
+        sheet.updateGradiantBGRadius(
             ogRadius,
             deviceRadius,
-            progress,
+            clamped,
             sheet.sheetLayoutView,
         )
 
-        val selectedColor =
-            ColorUtils.setAlphaComponent(
-                bottomSheet.context.getResourceColor(R.attr.tabBarIconColor),
-                (progress * 255).toInt(),
-            )
-        val unselectedColor =
-            ColorUtils.setAlphaComponent(
-                bottomSheet.context.getResourceColor(R.attr.actionBarTintColor),
-                153,
-            )
-        sheet.pagerView.alpha = progress * 10
-        sheet.tabsView.setSelectedTabIndicatorColor(selectedColor)
-        sheet.tabsView.setTabTextColors(
-            ColorUtils.blendARGB(
-                bottomSheet.context.getResourceColor(R.attr.actionBarTintColor),
-                unselectedColor,
-                progress,
-            ),
-            ColorUtils.blendARGB(
-                bottomSheet.context.getResourceColor(R.attr.actionBarTintColor),
-                selectedColor,
-                progress,
-            ),
-        )
+        sheet.pagerView.alpha = (clamped * 10f).coerceIn(0f, 1f)
     }
 
     private fun setBottomPadding() {

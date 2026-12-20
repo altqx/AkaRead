@@ -1,11 +1,11 @@
 package app.akaread.ui.extension
 
 import android.content.Context
+import android.os.SystemClock
 import android.util.AttributeSet
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
-import android.view.ViewTreeObserver
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -77,6 +77,10 @@ import app.akaread.util.view.isExpanded
 import app.akaread.util.view.popupMenu
 import app.akaread.util.view.smoothScrollToTop
 import app.akaread.util.view.withFadeTransaction
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class ExtensionBottomSheet
     @JvmOverloads
@@ -116,6 +120,8 @@ class ExtensionBottomSheet
 
         val sheetToolbarView: CenteredToolbar
             get() = binding.sheetToolbar
+        val composeTabsView: ComposeView
+            get() = binding.composeTabs
         val tabsView: TabLayout
             get() = binding.tabs
         val pillView: ImageView
@@ -134,35 +140,15 @@ class ExtensionBottomSheet
         private var extBottomPaddingPx by mutableStateOf(0)
         private var installPrivately = false
         private var isLoadingExtensions = false
-        private val tabMarginSyncListener =
-            ViewTreeObserver.OnPreDrawListener {
-                val targetTopMargin = (binding.tabs.layoutParams as? ViewGroup.MarginLayoutParams)?.topMargin ?: 0
-                val currentParams = binding.composeTabs.layoutParams as? ViewGroup.MarginLayoutParams
-                if (currentParams != null && currentParams.topMargin != targetTopMargin) {
-                    currentParams.topMargin = targetTopMargin
-                    binding.composeTabs.layoutParams = currentParams
-                    return@OnPreDrawListener false
-                }
-                true
-            }
+        private var extensionUpdateDates: Map<String, Long> = emptyMap()
+        private var extensionInstallDates: Map<String, Long> = emptyMap()
+        private var drawJob: Job? = null
+        private var hasFetchedOnline = false
+        private var lastOnlineFetchElapsedMs = 0L
 
         override fun onFinishInflate() {
             super.onFinishInflate()
             binding = ExtensionsBottomSheetBinding.bind(this)
-        }
-
-        override fun onAttachedToWindow() {
-            super.onAttachedToWindow()
-            if (::binding.isInitialized) {
-                binding.sheetLayout.viewTreeObserver.addOnPreDrawListener(tabMarginSyncListener)
-            }
-        }
-
-        override fun onDetachedFromWindow() {
-            if (::binding.isInitialized && binding.sheetLayout.viewTreeObserver.isAlive) {
-                binding.sheetLayout.viewTreeObserver.removeOnPreDrawListener(tabMarginSyncListener)
-            }
-            super.onDetachedFromWindow()
         }
 
         fun onCreate(controller: BrowseController) {
@@ -254,10 +240,18 @@ class ExtensionBottomSheet
             migrationFrameLayout?.binding?.recycler?.isNestedScrollingEnabled = binding.pager.currentItem == 1
         }
 
+        fun markOnlineExtensionsFetched() {
+            hasFetchedOnline = true
+            lastOnlineFetchElapsedMs = SystemClock.elapsedRealtime()
+        }
+
         fun fetchOnlineExtensionsIfNeeded() {
-            if (shouldCallApi) {
-                presenter.findAvailableExtensions()
+            if (isLoadingExtensions) return
+            val now = SystemClock.elapsedRealtime()
+            val isStale = !hasFetchedOnline || now - lastOnlineFetchElapsedMs >= ONLINE_FETCH_TTL_MS
+            if (shouldCallApi || isStale) {
                 shouldCallApi = false
+                presenter.findAvailableExtensions()
             }
         }
 
@@ -265,10 +259,11 @@ class ExtensionBottomSheet
             presenter.updateAllPendingExtensions()
         }
 
-        fun updateExtTitle() {
-            val extCount = presenter.getExtensionUpdateCount()
+        fun updateExtTitle(extCount: Int = presenter.getExtensionUpdateCount()) {
             extensionUpdateBadgeCount = extCount
-            extensionsState = extensionsState.copy(updateCount = extCount)
+            if (extensionsState.updateCount != extCount) {
+                extensionsState = extensionsState.copy(updateCount = extCount)
+            }
             if (extCount > 0) {
                 binding.tabs.getTabAt(0)?.orCreateBadge
             } else {
@@ -506,8 +501,12 @@ class ExtensionBottomSheet
         fun setExtensions(
             extensions: List<ExtensionItem>,
             updateController: Boolean = true,
+            updateDates: Map<String, Long> = emptyMap(),
+            installDates: Map<String, Long> = emptyMap(),
         ) {
             this.extensions = extensions
+            this.extensionUpdateDates = updateDates
+            this.extensionInstallDates = installDates
             if (updateController && ::controller.isInitialized) {
                 controller.presenter.updateSources()
             }
@@ -547,23 +546,46 @@ class ExtensionBottomSheet
         }
 
         fun drawExtensions() {
+            val currentExtensions = extensions
             val query = if (::controller.isInitialized) controller.extQuery else ""
-            val filtered =
-                if (query.isNotBlank()) {
-                    extensions.filter { matchesExtensionQuery(it.extension, query) }
-                } else {
-                    extensions
+            val sortOrder = presenter.preferences.installedExtensionsOrder().get()
+            val tab = selectedExtTab
+            val updateCount = presenter.getExtensionUpdateCount()
+            val installPrivatelySnapshot = installPrivately
+            val loadingSnapshot = isLoadingExtensions
+            val updateDatesSnapshot = extensionUpdateDates
+            val installDatesSnapshot = extensionInstallDates
+            val currentContext = context
+            drawJob?.cancel()
+            drawJob =
+                presenter.presenterScope.launch {
+                    val filtered =
+                        if (query.isNotBlank()) {
+                            currentExtensions.filter { matchesExtensionQuery(it.extension, query) }
+                        } else {
+                            currentExtensions
+                        }
+                    val nextState =
+                        filtered.toExtensionsSheetState(
+                            context = currentContext,
+                            sortOrderValue = sortOrder,
+                            selectedTab = tab,
+                            updateCount = updateCount,
+                            installPrivately = installPrivatelySnapshot,
+                            isLoading = loadingSnapshot,
+                            updateDates = updateDatesSnapshot,
+                            installDates = installDatesSnapshot,
+                        )
+                    withContext(Dispatchers.Main) {
+                        extensionsState =
+                            nextState.copy(
+                                selectedTab = selectedExtTab,
+                                installPrivately = installPrivately,
+                                isLoading = isLoadingExtensions,
+                            )
+                        updateExtTitle(updateCount)
+                    }
                 }
-            extensionsState =
-                filtered.toExtensionsSheetState(
-                    context = context,
-                    sortOrderValue = presenter.preferences.installedExtensionsOrder().get(),
-                    selectedTab = selectedExtTab,
-                    updateCount = presenter.getExtensionUpdateCount(),
-                    installPrivately = installPrivately,
-                    isLoading = isLoadingExtensions,
-                )
-            updateExtTitle()
         }
 
         fun canStillGoBack(): Boolean =
@@ -637,6 +659,8 @@ class ExtensionBottomSheet
         }
 
         fun onDestroy() {
+            drawJob?.cancel()
+            drawJob = null
             presenter.onDestroy()
         }
 
@@ -859,5 +883,9 @@ class ExtensionBottomSheet
 
         fun updateDownloadStatus(isRunning: Boolean) {
             (controller.activity as? MainActivity)?.downloadStatusChanged(isRunning)
+        }
+
+        companion object {
+            private const val ONLINE_FETCH_TTL_MS = 5 * 60 * 1000L
         }
     }

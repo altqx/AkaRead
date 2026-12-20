@@ -100,7 +100,10 @@ class WebViewChallengeResolver(
     ): Outcome {
         repeat(5) {
             if (isCanceled()) throw IOException("Canceled")
-            cookieJar.remove(url, listOf(CLEARANCE), 0)
+            if (isCleared(url, previousClearance)) return Outcome.CLEARED
+            if (previousClearance != null && clearance(url) == previousClearance) {
+                cookieJar.remove(url, listOf(CLEARANCE), 0)
+            }
             val view =
                 WebView(context).apply {
                     setDefaultChallengeSettings()
@@ -214,12 +217,8 @@ private class CloudflareChallenge(
         if (result.isCompleted) return
         if (isCleared()) {
             result.complete(Outcome.CLEARED)
-        } else if (url == targetUrl) {
-            if (!challengeFound) {
-                result.complete(Outcome.FAILED)
-            } else if (script == null && removeListener != null) {
-                view.evaluateJavascript(LISTENER_SCRIPT, null)
-            }
+        } else if (url == targetUrl && script == null && removeListener != null) {
+            view.evaluateJavascript(LISTENER_SCRIPT, null)
         }
     }
 
@@ -229,10 +228,17 @@ private class CloudflareChallenge(
         error: WebResourceResponse,
     ) {
         if (!request.isForMainFrame) return
-        challengeFound =
-            error.responseHeaders.orEmpty().any { (name, value) ->
+        val headers = error.responseHeaders.orEmpty()
+        val hasMitigatedChallenge =
+            headers.any { (name, value) ->
                 name.equals("cf-mitigated", ignoreCase = true) && value.equals("challenge", ignoreCase = true)
             }
+        val isCloudflareError =
+            error.statusCode in CLOUDFLARE_ERROR_CODES &&
+                headers.any { (name, value) ->
+                    name.equals("server", ignoreCase = true) && value.contains("cloudflare", ignoreCase = true)
+                }
+        challengeFound = hasMitigatedChallenge || isCloudflareError
         if (!challengeFound) result.complete(Outcome.FAILED)
     }
 
@@ -256,6 +262,7 @@ private class CloudflareChallenge(
 
 internal const val WEBVIEW_REQUIRED_MESSAGE = "WebView is required for AkaRead"
 internal const val WEBVIEW_OUTDATED_MESSAGE = "Please update the WebView app for better compatibility"
+private val CLOUDFLARE_ERROR_CODES = setOf(403, 503)
 private const val BRIDGE = "akaReadChallenge"
 private const val LISTENER_SCRIPT = """
     addEventListener("message", ({data}) => {

@@ -87,6 +87,8 @@ import app.akaread.util.system.pxToDp
 import app.akaread.util.system.rootWindowInsetsCompat
 import app.akaread.widget.AutofitRecyclerView
 import app.akaread.widget.StaggeredGridLayoutManagerAccurateOffset
+import java.util.WeakHashMap
+import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.pow
 import kotlin.math.roundToInt
@@ -694,34 +696,59 @@ fun TextView.setTextColorAlpha(alpha: Int) {
     setTextColor(ColorUtils.setAlphaComponent(currentTextColor, alpha))
 }
 
+private val cachedCornerRadii = WeakHashMap<GradientDrawable, FloatArray>()
+
+private fun applyCornerRadii(
+    drawable: GradientDrawable,
+    lerpL: Float,
+    lerpR: Float,
+    isBoundary: Boolean,
+) {
+    val cached = cachedCornerRadii[drawable]
+    if (cached != null && drawable.shape == GradientDrawable.RECTANGLE) {
+        val dl = abs(cached[0] - lerpL)
+        val dr = abs(cached[2] - lerpR)
+        if (dl < 0.5f && dr < 0.5f && (!isBoundary || (dl == 0f && dr == 0f))) {
+            return
+        }
+    }
+    val radii = cached ?: FloatArray(8).also { cachedCornerRadii[drawable] = it }
+    radii[0] = lerpL
+    radii[1] = lerpL
+    radii[2] = lerpR
+    radii[3] = lerpR
+    drawable.shape = GradientDrawable.RECTANGLE
+    drawable.cornerRadii = radii
+    drawable.invalidateSelf()
+}
+
 fun View.updateGradiantBGRadius(
     ogRadius: Float,
     deviceRadius: Pair<Float, Float>,
     progress: Float,
     vararg updateOtherViews: View,
 ) {
+    val clamped = max(0f, progress)
+    val isBoundary = clamped == 0f || clamped == 1f
+    val hasRail = resources.configuration.screenWidthDp >= 720
+    val lerpL =
+        MathUtils.lerp(
+            ogRadius,
+            if (hasRail && resources.isLTR) 0f else deviceRadius.first,
+            clamped,
+        )
+    val lerpR =
+        MathUtils.lerp(
+            ogRadius,
+            if (hasRail && !resources.isLTR) 0f else deviceRadius.second,
+            clamped,
+        )
     (background as? GradientDrawable)?.let { drawable ->
-        val hasRail = resources.configuration.screenWidthDp >= 720
-        val lerpL =
-            MathUtils.lerp(
-                ogRadius,
-                if (hasRail && resources.isLTR) 0f else deviceRadius.first,
-                max(0f, progress),
-            )
-        val lerpR =
-            MathUtils.lerp(
-                ogRadius,
-                if (hasRail && !resources.isLTR) 0f else deviceRadius.second,
-                max(0f, progress),
-            )
-        drawable.shape = GradientDrawable.RECTANGLE
-        drawable.cornerRadii = floatArrayOf(lerpL, lerpL, lerpR, lerpR, 0f, 0f, 0f, 0f)
-        background = drawable
-        updateOtherViews.forEach {
-            (it.background as? GradientDrawable)?.let { tDrawable ->
-                tDrawable.shape = GradientDrawable.RECTANGLE
-                tDrawable.cornerRadii = floatArrayOf(lerpL, lerpL, lerpR, lerpR, 0f, 0f, 0f, 0f)
-            }
+        applyCornerRadii(drawable, lerpL, lerpR, isBoundary)
+    }
+    updateOtherViews.forEach {
+        (it.background as? GradientDrawable)?.let { tDrawable ->
+            applyCornerRadii(tDrawable, lerpL, lerpR, isBoundary)
         }
     }
 }

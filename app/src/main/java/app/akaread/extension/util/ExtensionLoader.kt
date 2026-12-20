@@ -47,12 +47,17 @@ internal object ExtensionLoader {
     private const val METADATA_NSFW = "tachiyomi.extension.nsfw"
     private const val METADATA_CONTENT_WARNING = "tachiyomix.contentWarning"
 
-    @Suppress("DEPRECATION")
     private val PACKAGE_FLAGS =
         PackageManager.GET_CONFIGURATIONS or
             PackageManager.GET_META_DATA or
-            PackageManager.GET_SIGNATURES or
-            (if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) PackageManager.GET_SIGNING_CERTIFICATES else 0)
+            (
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                    PackageManager.GET_SIGNING_CERTIFICATES
+                } else {
+                    @Suppress("DEPRECATION")
+                    PackageManager.GET_SIGNATURES
+                }
+            )
 
     private const val PRIVATE_EXTENSION_EXTENSION = "ext"
     private val trustSignatures: MutableSet<String> = ConcurrentHashMap.newKeySet()
@@ -414,7 +419,7 @@ internal object ExtensionLoader {
             if (!trustSignatures.contains(signatures.last())) {
                 trustSignatures.add(signatures.last())
             }
-        } else if (!isTrusted(pkgInfo, signatures) && signatures.any { !trustSignatures.contains(it) }) {
+        } else if (!isTrusted(pkgInfo, signatures) && signatures.last() !in trustSignatures) {
             val extension =
                 Extension.Untrusted(
                     extName,
@@ -446,7 +451,7 @@ internal object ExtensionLoader {
 
         val classLoader =
             try {
-                ChildFirstPathClassLoader(appInfo.sourceDir, null, context.classLoader)
+                ChildFirstPathClassLoader(appInfo.sourceDir, appInfo.nativeLibraryDir, context.classLoader)
             } catch (e: Throwable) {
                 Timber.e(e, "Extension load error: $extName.")
                 return notLoaded(
@@ -544,7 +549,12 @@ internal object ExtensionLoader {
     fun isPackageNameAnExtension(
         packageManager: PackageManager,
         pkgName: String,
-    ): Boolean = isPackageAnExtension(packageManager.getPackageInfo(pkgName, PACKAGE_FLAGS))
+    ): Boolean =
+        try {
+            isPackageAnExtension(packageManager.getPackageInfo(pkgName, PACKAGE_FLAGS))
+        } catch (_: PackageManager.NameNotFoundException) {
+            false
+        }
 
     /**
      * Returns true if the given package is an extension.

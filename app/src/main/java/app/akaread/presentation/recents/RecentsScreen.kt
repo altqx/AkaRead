@@ -310,40 +310,6 @@ fun RecentsScreen(
         }
     }
 
-    if (state.downloadsSheetVisible) {
-        HostWindowBlurEffect()
-        val blurEnabled = rememberBlurBarsEnabled()
-        ModalBottomSheet(
-            onDismissRequest = onDismissDownloadsSheet,
-            containerColor =
-                if (blurEnabled) {
-                    MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.9f)
-                } else {
-                    MaterialTheme.colorScheme.surfaceContainerLow
-                },
-        ) {
-            DownloadsSheetContent(
-                downloads = state.downloads,
-                isPaused = state.downloadsPaused,
-                isIndexingDownloads = state.isIndexingDownloads,
-                onPauseClick = onPauseDownloads,
-                onResumeClick = onResumeDownloads,
-                onCancelDownload = onCancelDownload,
-                onCancelSeries = onCancelSeries,
-                onDownloadClick = onDownloadItemClick,
-                onClearQueueClick = onClearQueueClick,
-                onForceBypassClick = onForceBypassClick,
-                forceBypassEnabled = forceBypassEnabled,
-                onMoveToTop = onMoveDownloadToTop,
-                onMoveToBottom = onMoveDownloadToBottom,
-                onMoveSeriesToTop = onMoveSeriesToTop,
-                onMoveSeriesToBottom = onMoveSeriesToBottom,
-                onReorder = onReorderDownloads,
-                onSort = onSortDownloads,
-            )
-        }
-    }
-
     if (state.upcomingSheetVisible) {
         HostWindowBlurEffect()
         val blurEnabled = rememberBlurBarsEnabled()
