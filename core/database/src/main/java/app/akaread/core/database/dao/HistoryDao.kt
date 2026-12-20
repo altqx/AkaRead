@@ -3,7 +3,8 @@ package app.akaread.core.database.dao
 import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.Query
-import androidx.room.Upsert
+import androidx.room.Transaction
+import androidx.room.Update
 import app.akaread.core.database.entity.HistoryEntity
 import kotlinx.coroutines.flow.Flow
 
@@ -77,11 +78,42 @@ interface HistoryDao {
         timeRead: Long,
     ): Int
 
-    @Upsert
-    suspend fun upsert(history: HistoryEntity): Long
+    @Query("SELECT history_id FROM history WHERE history_chapter_id = :chapterId LIMIT 1")
+    suspend fun getIdByChapterId(chapterId: Long): Long?
 
-    @Upsert
-    suspend fun upsertAll(histories: List<HistoryEntity>): List<Long>
+    @Insert
+    suspend fun insertRaw(history: HistoryEntity): Long
+
+    @Update
+    suspend fun updateRaw(history: HistoryEntity): Int
+
+    // Room @Upsert falls back to UPDATE WHERE history_id = 0 when a unique history_chapter_id conflict hits with id == 0.
+    @Transaction
+    suspend fun upsert(history: HistoryEntity): Long {
+        val existingId = getIdByChapterId(history.chapterId)
+        return when {
+            existingId != null -> {
+                updateRaw(history.copy(id = existingId))
+                -1L
+            }
+            history.id != 0L && updateRaw(history) > 0 -> -1L
+            else -> insertRaw(history)
+        }
+    }
+
+    @Transaction
+    suspend fun upsertAll(histories: List<HistoryEntity>): List<Long> =
+        histories.map { history ->
+            val existingId = getIdByChapterId(history.chapterId)
+            when {
+                existingId != null -> {
+                    updateRaw(history.copy(id = existingId))
+                    -1L
+                }
+                history.id != 0L && updateRaw(history) > 0 -> -1L
+                else -> insertRaw(history)
+            }
+        }
 
     @Query("DELETE FROM history WHERE history_chapter_id = :chapterId")
     suspend fun deleteByChapterId(chapterId: Long)

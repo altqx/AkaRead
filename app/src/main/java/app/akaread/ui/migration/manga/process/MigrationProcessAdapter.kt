@@ -318,11 +318,15 @@ class MigrationProcessAdapter(
                 val mangaCategories = categories.map { MangaCategory.create(manga, it) }
                 db.setMangaCategories(mangaCategories, listOf(manga))
             }
-            // Update track
             if (MigrationFlags.hasTracks(flags)) {
+                val existingTrackIds =
+                    db
+                        .getTracks(manga)
+                        .executeAsBlocking()
+                        .associate { it.sync_id to it.id }
                 val tracksToUpdate =
                     db.getTracks(prevManga).executeAsBlocking().mapNotNull { track ->
-                        track.id = null
+                        track.id = existingTrackIds[track.sync_id]
                         track.manga_id = manga.id!!
 
                         val service =
@@ -334,7 +338,9 @@ class MigrationProcessAdapter(
                             track
                         }
                     }
-                db.insertTracks(tracksToUpdate).executeAsBlocking()
+                if (tracksToUpdate.isNotEmpty()) {
+                    db.insertTracks(tracksToUpdate).executeAsBlocking()
+                }
             }
             // Update favorite status
             if (replace) {
