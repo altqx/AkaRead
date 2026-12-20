@@ -27,10 +27,27 @@ jobs:
         with:
           project-token: ${{ secrets.CODACY_PROJECT_TOKEN }}
           verbose: true
-          output: results.sarif
+          output: codacy.sarif
           format: sarif
           gh-code-scanning-compat: true
           max-allowed-issues: 2147483647
+
+      - name: Merge Codacy SARIF runs by tool
+        run: |
+          jq -e '
+            def merge_runs:
+              . as $runs
+              | .[0]
+              | .tool.driver.rules = ([$runs[].tool.driver.rules[]] | unique_by(.id))
+              | .artifacts = ([$runs[].artifacts[]] | unique)
+              | .invocations = [$runs[].invocations[]]
+              | .results = [
+                  $runs[].results[]
+                  | del(.ruleIndex, .locations[].physicalLocation.artifactLocation.index)
+                ];
+
+            .runs |= (group_by(.tool.driver.name) | map(merge_runs))
+          ' codacy.sarif > results.sarif
 
       - name: Upload SARIF results file
         uses: github/codeql-action/upload-sarif@v4
