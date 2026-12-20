@@ -45,6 +45,7 @@ import app.akaread.data.preference.PreferencesHelper
 import app.akaread.data.track.EnhancedTrackService
 import app.akaread.data.track.TrackManager
 import app.akaread.data.track.TrackService
+import app.akaread.data.track.autoBindSourceTrackers
 import app.akaread.extension.ExtensionUpdateJob
 import app.akaread.source.LocalSource
 import app.akaread.source.SourceManager
@@ -456,6 +457,22 @@ class LibraryUpdateJob(
                     .build()
             context.imageLoader.execute(request)
         }
+        if (targetManga.favorite && targetManga.trackers.isNotEmpty()) {
+            try {
+                autoBindSourceTrackers(
+                    manga = targetManga,
+                    db = db,
+                    trackManager = trackManager,
+                    preferences = preferences,
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: VirtualMachineError) {
+                throw e
+            } catch (t: Throwable) {
+                Timber.w(t, "Failed to auto-bind trackers during library update for %s", targetManga.title)
+            }
+        }
     }
 
     /**
@@ -710,10 +727,11 @@ class LibraryUpdateJob(
                 ensureActive()
                 notifier.showProgressNotification(manga, progress, totalToUpdate.get())
 
+                val existingChapters = db.getChapters(manga).executeAsBlocking()
                 val update =
                     source.getMangaUpdate(
                         if (fetchDetails) manga.copy() else manga,
-                        emptyList(),
+                        existingChapters,
                         fetchDetails = fetchDetails,
                         fetchChapters = true,
                     )

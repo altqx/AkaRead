@@ -1,35 +1,206 @@
 package app.akaread.ui.library.search
 
+import app.akaread.data.database.models.LibraryManga
 import app.akaread.data.database.models.Manga
-import eu.kanade.tachiyomi.source.model.SManga
 import app.akaread.ui.library.LibraryItem
 import app.akaread.util.lang.toNormalized
+import eu.kanade.tachiyomi.source.model.SManga
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
+import java.util.Locale
+
+private val ORIGINAL_LANGUAGE_PREFIXES =
+    setOf("origlang", "orig_lang", "originallanguage", "original_language")
+private val CONTENT_RATING_PREFIXES =
+    setOf("rating", "contentrating", "content_rating", "content")
+private val EXTRA_INFO_PREFIXES =
+    setOf("info", "extrainfo", "extra")
 
 fun QueryNode.matches(item: LibraryItem): Boolean =
+    matches(
+        manga = item.manga,
+        fallbackLanguage = item::searchLanguage,
+        matchesGenre = item::matchesGenreOrType,
+        matchesSource = item::matchesSourceName,
+        sourceName = { item.sourceName },
+        matchesSeriesType = item::matchesSeriesType,
+    )
+
+internal fun QueryNode.matches(
+    manga: LibraryManga,
+    fallbackLanguage: () -> String? = { null },
+    matchesGenre: (String) -> Boolean = { query ->
+        manga.genres.any { it.toNormalized().contains(query, ignoreCase = true) }
+    },
+    matchesSource: (String) -> Boolean = { false },
+    sourceName: () -> String = { "" },
+    matchesSeriesType: (String) -> Boolean = { false },
+): Boolean =
     when (this) {
-        is AndNode -> children.all { it.matches(item) }
-        is OrNode -> children.any { it.matches(item) }
-        is NotNode -> !child.matches(item)
+        is AndNode ->
+            children.all {
+                it.matches(manga, fallbackLanguage, matchesGenre, matchesSource, sourceName, matchesSeriesType)
+            }
+        is OrNode ->
+            children.any {
+                it.matches(manga, fallbackLanguage, matchesGenre, matchesSource, sourceName, matchesSeriesType)
+            }
+        is NotNode ->
+            !child.matches(manga, fallbackLanguage, matchesGenre, matchesSource, sourceName, matchesSeriesType)
         is EmptyQueryNode -> true
-        is GeneralQueryNode -> matches(item)
-        is FieldQueryNode -> matches(item)
-        is ComparisonQueryNode -> matches(item)
+        is GeneralQueryNode -> matches(manga, matchesGenre, matchesSource)
+        is FieldQueryNode -> matchesField(manga, fallbackLanguage, matchesGenre, matchesSource, sourceName, matchesSeriesType)
+        is ComparisonQueryNode -> matches(manga)
     }
 
-private fun GeneralQueryNode.matches(item: LibraryItem): Boolean {
-    val manga = item.manga
-
+private fun GeneralQueryNode.matches(
+    manga: Manga,
+    matchesGenre: (String) -> Boolean,
+    matchesSource: (String) -> Boolean,
+): Boolean {
     val match =
         MangaField.entries.any { field ->
             if (field.fieldOnly) return@any false
 
-            matchesGeneralField(field, manga, item::matchesGenreOrType, item::matchesSourceName)
-        }
+            matchesGeneralField(field, manga, matchesGenre, matchesSource)
+        } || matchesExtraMetadata(manga)
     return if (negated) !match else match
 }
+
+internal fun GeneralQueryNode.matchesExtraMetadata(manga: Manga): Boolean {
+    val normalizedQuery = value.toNormalized()
+    if (normalizedQuery.isEmpty()) return false
+
+    val colonIndex = normalizedQuery.indexOf(':')
+    if (colonIndex > 0) {
+        val prefix = normalizedQuery.substring(0, colonIndex).trim().lowercase(Locale.ROOT)
+        val suffix = normalizedQuery.substring(colonIndex + 1).trim()
+        when (prefix) {
+            in ORIGINAL_LANGUAGE_PREFIXES -> {
+                val originalTag = manga.originalLanguage?.trim()?.takeIf(String::isNotEmpty)
+                return if (suffix.isEmpty()) {
+                    originalTag == null
+                } else {
+                    originalTag != null && matchesLanguageTag(originalTag, suffix, exact = false)
+                }
+            }
+            in CONTENT_RATING_PREFIXES -> {
+                if (suffix.isEmpty()) {
+                    return manga.contentRating == null
+                }
+                if (matchesContentRating(manga.contentRating, suffix, exact = false)) {
+                    return true
+                }
+            }
+            in EXTRA_INFO_PREFIXES -> {
+                return if (suffix.isEmpty()) {
+                    manga.extraInfo.isEmpty()
+                } else {
+                    matchesExtraInfo(manga.extraInfo, suffix)
+                }
+            }
+        }
+        if (suffix.isNotEmpty() &&
+            manga.extraInfo.any { info ->
+                info.key.toNormalized().contains(prefix, ignoreCase = true) &&
+                    info.value.toNormalized().contains(suffix, ignoreCase = true)
+            }
+        ) {
+            return true
+        }
+    }
+
+    return matchesExtraInfo(manga.extraInfo, normalizedQuery) ||
+        matchesContentRating(manga.contentRating, normalizedQuery, exact = true) ||
+        matchesMangaLanguages(manga, normalizedQuery, exact = true)
+}
+
+internal fun languageSearchTerms(tag: String): List<String> {
+    val trimmed = tag.trim()
+    if (trimmed.isEmpty()) return emptyList()
+    if (trimmed.equals("all", ignoreCase = true) || trimmed.equals("other", ignoreCase = true)) {
+        return listOf(trimmed)
+    }
+    val locale = Locale.forLanguageTag(trimmed.replace('_', '-'))
+    return buildList {
+        add(trimmed)
+        locale.language.takeIf(String::isNotBlank)?.let(::add)
+        locale.getDisplayLanguage(Locale.ENGLISH).takeIf(String::isNotBlank)?.let(::add)
+        locale.getDisplayName(Locale.ENGLISH).takeIf(String::isNotBlank)?.let(::add)
+        locale.getDisplayLanguage(locale).takeIf(String::isNotBlank)?.let(::add)
+        locale.getDisplayName(locale).takeIf(String::isNotBlank)?.let(::add)
+        locale.getDisplayLanguage(Locale.getDefault()).takeIf(String::isNotBlank)?.let(::add)
+        locale.getDisplayName(Locale.getDefault()).takeIf(String::isNotBlank)?.let(::add)
+    }.distinct()
+}
+
+internal fun contentRatingSearchTerms(rating: SManga.ContentRating?): List<String> =
+    when (rating) {
+        SManga.ContentRating.SAFE -> listOf("safe")
+        SManga.ContentRating.SUGGESTIVE -> listOf("suggestive")
+        SManga.ContentRating.EROTICA -> listOf("erotica", "nsfw")
+        SManga.ContentRating.PORNOGRAPHIC -> listOf("pornographic", "nsfw")
+        null -> emptyList()
+    }
+
+internal fun matchesContentRating(
+    rating: SManga.ContentRating?,
+    query: String,
+    exact: Boolean = true,
+): Boolean {
+    val normalizedQuery = query.toNormalized().trim()
+    if (normalizedQuery.isEmpty()) return false
+    val terms = contentRatingSearchTerms(rating)
+    return if (exact) {
+        terms.any { it.equals(normalizedQuery, ignoreCase = true) }
+    } else {
+        terms.any { it.contains(normalizedQuery, ignoreCase = true) }
+    }
+}
+
+internal fun matchesExtraInfo(
+    extraInfo: List<SManga.ExtraInfo>,
+    query: String,
+): Boolean {
+    val normalizedQuery = query.toNormalized()
+    if (extraInfo.isEmpty() || normalizedQuery.isEmpty()) return false
+    return extraInfo.any { info ->
+        info.key.toNormalized().contains(normalizedQuery, ignoreCase = true) ||
+            info.value.toNormalized().contains(normalizedQuery, ignoreCase = true)
+    }
+}
+
+private fun matchesLanguageTag(
+    tag: String,
+    normalizedQuery: String,
+    exact: Boolean,
+): Boolean {
+    val terms = languageSearchTerms(tag)
+    return if (exact) {
+        terms.any { it.toNormalized().equals(normalizedQuery, ignoreCase = true) }
+    } else {
+        terms.any { it.toNormalized().contains(normalizedQuery, ignoreCase = true) }
+    }
+}
+
+private fun mangaLanguageTags(
+    manga: Manga,
+    fallbackLanguage: String? = null,
+): List<String> =
+    listOfNotNull(
+        manga.language?.trim()?.takeIf(String::isNotBlank) ?: fallbackLanguage?.trim()?.takeIf(String::isNotBlank),
+        manga.originalLanguage?.trim()?.takeIf(String::isNotBlank),
+    ).distinct()
+
+private fun matchesMangaLanguages(
+    manga: Manga,
+    normalizedQuery: String,
+    exact: Boolean,
+): Boolean =
+    mangaLanguageTags(manga).any { tag ->
+        matchesLanguageTag(tag, normalizedQuery, exact)
+    }
 
 internal fun GeneralQueryNode.matchesGeneralField(
     field: MangaField,
@@ -90,16 +261,36 @@ internal fun FieldQueryNode.matchesText(text: String?): Boolean {
     return if (negated) !match else match
 }
 
-private fun FieldQueryNode.matches(item: LibraryItem): Boolean {
-    val manga = item.manga
+internal fun FieldQueryNode.matchesLanguage(
+    manga: Manga,
+    fallbackLanguage: String? = null,
+): Boolean {
+    val tags = mangaLanguageTags(manga, fallbackLanguage)
+    val match =
+        if (value.isEmpty()) {
+            tags.isEmpty()
+        } else {
+            val normalizedQuery = value.toNormalized()
+            tags.any { tag -> matchesLanguageTag(tag, normalizedQuery, exact = false) }
+        }
+    return if (negated) !match else match
+}
 
-    return when (field) {
+private fun FieldQueryNode.matchesField(
+    manga: Manga,
+    fallbackLanguage: () -> String?,
+    matchesGenre: (String) -> Boolean,
+    matchesSource: (String) -> Boolean,
+    sourceName: () -> String,
+    matchesSeriesType: (String) -> Boolean,
+): Boolean =
+    when (field) {
         MangaField.GENRE -> {
             val match =
                 if (value.isEmpty()) {
                     manga.genres.isEmpty()
                 } else {
-                    item.matchesGenreOrType(value)
+                    matchesGenre(value)
                 }
             if (negated) !match else match
         }
@@ -107,9 +298,9 @@ private fun FieldQueryNode.matches(item: LibraryItem): Boolean {
         MangaField.SOURCE -> {
             val match =
                 if (value.isEmpty()) {
-                    item.sourceName.isEmpty()
+                    sourceName().isEmpty()
                 } else {
-                    item.matchesSourceName(value)
+                    matchesSource(value)
                 }
             if (negated) !match else match
         }
@@ -120,7 +311,7 @@ private fun FieldQueryNode.matches(item: LibraryItem): Boolean {
         }
 
         MangaField.SERIES_TYPE -> {
-            val match = value.isNotEmpty() && item.matchesSeriesType(value)
+            val match = value.isNotEmpty() && matchesSeriesType(value)
             if (negated) !match else match
         }
 
@@ -135,9 +326,8 @@ private fun FieldQueryNode.matches(item: LibraryItem): Boolean {
         MangaField.ARTIST -> matchesText(manga.artist)
         MangaField.DESCRIPTION -> matchesText(manga.description)
         MangaField.NOTES -> matchesText(manga.notes)
-        MangaField.LANGUAGE -> matchesText(item.searchLanguage())
+        MangaField.LANGUAGE -> matchesLanguage(manga, fallbackLanguage())
     }
-}
 
 internal fun matchesStatus(
     status: Int,
@@ -158,9 +348,7 @@ internal fun matchesStatus(
     return label.contains(query.toNormalized(), ignoreCase = true)
 }
 
-private fun ComparisonQueryNode.matches(item: LibraryItem): Boolean {
-    val manga = item.manga
-
+private fun ComparisonQueryNode.matches(manga: LibraryManga): Boolean {
     fun compareDates(
         timestamp: Long,
         value: String,

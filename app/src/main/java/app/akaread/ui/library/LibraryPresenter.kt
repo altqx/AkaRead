@@ -700,10 +700,12 @@ class LibraryPresenter(
     }
 
     private fun getLanguage(manga: Manga): String? =
-        if (manga.isLocal()) {
-            LocalSource.getMangaLang(manga, context)
-        } else {
-            sourceManager.get(manga.source)?.lang
+        resolveMangaLanguage(manga.language) {
+            if (manga.isLocal()) {
+                LocalSource.getMangaLang(manga, context)
+            } else {
+                sourceManager.get(manga.source)?.lang
+            }
         }
 
     /**
@@ -2127,3 +2129,8 @@ class LibraryPresenter(
             }
     }
 }
+
+internal fun resolveMangaLanguage(
+    mangaLanguage: String?,
+    fallbackLanguage: () -> String?,
+): String? = mangaLanguage?.trim()?.takeIf(String::isNotBlank) ?: fallbackLanguage()
