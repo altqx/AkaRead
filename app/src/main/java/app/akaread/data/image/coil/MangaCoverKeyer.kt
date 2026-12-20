@@ -18,9 +18,9 @@ class MangaCoverKeyer(
         val useCustomCover = options.extras.getOrDefault(MangaCoverFetcher.useCustomCoverKey)
         if (useCustomCover) {
             val cache = coverCache ?: runCatching { AppGraph.get().coverCache }.getOrNull()
-            val customCoverFile = cache?.getCustomCoverFile(data)?.takeIf { it.exists() }
-            if (customCoverFile != null) {
-                return "custom:${data.id}:${customCoverFile.lastModified()}"
+            val lastModified = cache?.getCustomCoverLastModified(data)
+            if (lastModified != null) {
+                return "custom:${data.id}:$lastModified"
             }
         }
         val url = data.thumbnail_url

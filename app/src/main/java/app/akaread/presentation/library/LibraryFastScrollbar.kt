@@ -2,11 +2,7 @@ package app.akaread.presentation.library
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.snap
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -23,6 +19,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.grid.LazyGridState
+import androidx.compose.foundation.lazy.staggeredgrid.LazyStaggeredGridState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
@@ -51,8 +48,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
-import dev.chrisbanes.haze.HazeState
 import app.akaread.ui.main.compose.blurBarBackground
+import dev.chrisbanes.haze.HazeState
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlin.math.abs
@@ -68,36 +65,53 @@ fun FastListScrollbar(
     modifier: Modifier = Modifier,
     blurState: HazeState? = null,
 ) {
-    val metrics by remember(listState) {
+    val isScrollable by remember(listState) {
         derivedStateOf {
-            val info = listState.layoutInfo
-            val firstSize = info.visibleItemsInfo.firstOrNull()?.size?.coerceAtLeast(1) ?: 1
-            val firstProgress = (listState.firstVisibleItemScrollOffset.toFloat() / firstSize).coerceIn(0f, 1f)
-            FastScrollMetrics(
-                total = info.totalItemsCount,
-                visible = info.visibleItemsInfo.size,
-                first = listState.firstVisibleItemIndex,
-                firstItemProgress = firstProgress,
-                canForward = listState.canScrollForward,
-                canBackward = listState.canScrollBackward,
-                scrolling = listState.isScrollInProgress,
-            )
+            listState.layoutInfo.totalItemsCount > 1 &&
+                (listState.canScrollForward || listState.canScrollBackward)
         }
     }
-    val scrollTargets = remember { Channel<Int>(Channel.CONFLATED) }
-    LaunchedEffect(listState) {
+    val isScrolling by remember(listState) {
+        derivedStateOf { listState.isScrollInProgress }
+    }
+    val scrollTargets = remember(listState) { Channel<Int>(Channel.CONFLATED) }
+    LaunchedEffect(listState, scrollTargets) {
         for (target in scrollTargets) {
             listState.scrollToItem(target)
         }
     }
+    val scrollFractionProvider =
+        remember(listState) {
+            {
+                when {
+                    !listState.canScrollBackward -> 0f
+                    !listState.canScrollForward -> 1f
+                    else -> {
+                        val info = listState.layoutInfo
+                        val visibleItems = info.visibleItemsInfo
+                        val effectiveMaxScroll = (info.totalItemsCount - visibleItems.size).coerceAtLeast(1)
+                        val firstItem = visibleItems.firstOrNull()
+                        val firstStride = ((firstItem?.size ?: 1) + info.mainAxisItemSpacing).coerceAtLeast(1)
+                        val firstProgress = (listState.firstVisibleItemScrollOffset.toFloat() / firstStride).coerceIn(0f, 1f)
+                        ((listState.firstVisibleItemIndex + firstProgress) / effectiveMaxScroll.toFloat()).coerceIn(0f, 1f)
+                    }
+                }
+            }
+        }
+    val totalItemsCountProvider = remember(listState) { { listState.layoutInfo.totalItemsCount } }
+    val effectiveMaxScrollProvider =
+        remember(listState) {
+            {
+                val info = listState.layoutInfo
+                (info.totalItemsCount - info.visibleItemsInfo.size).coerceAtLeast(1)
+            }
+        }
     LibraryFastScrollbar(
-        totalItemsCount = metrics.total,
-        visibleItemsCount = metrics.visible,
-        firstVisibleItemIndex = metrics.first,
-        firstItemProgress = metrics.firstItemProgress,
-        canScrollForward = metrics.canForward,
-        canScrollBackward = metrics.canBackward,
-        isScrolling = metrics.scrolling,
+        isScrollable = isScrollable,
+        isScrolling = isScrolling,
+        scrollFractionProvider = scrollFractionProvider,
+        totalItemsCountProvider = totalItemsCountProvider,
+        effectiveMaxScrollProvider = effectiveMaxScrollProvider,
         topPadding = topPadding,
         bottomPadding = bottomPadding,
         labelForIndex = labelForIndex,
@@ -118,36 +132,64 @@ fun FastGridScrollbar(
     modifier: Modifier = Modifier,
     blurState: HazeState? = null,
 ) {
-    val metrics by remember(gridState) {
+    val isScrollable by remember(gridState) {
         derivedStateOf {
-            val info = gridState.layoutInfo
-            val firstSize = info.visibleItemsInfo.firstOrNull()?.size?.height?.coerceAtLeast(1) ?: 1
-            val firstProgress = (gridState.firstVisibleItemScrollOffset.toFloat() / firstSize).coerceIn(0f, 1f)
-            FastScrollMetrics(
-                total = info.totalItemsCount,
-                visible = info.visibleItemsInfo.size,
-                first = gridState.firstVisibleItemIndex,
-                firstItemProgress = firstProgress,
-                canForward = gridState.canScrollForward,
-                canBackward = gridState.canScrollBackward,
-                scrolling = gridState.isScrollInProgress,
-            )
+            gridState.layoutInfo.totalItemsCount > 1 &&
+                (gridState.canScrollForward || gridState.canScrollBackward)
         }
     }
-    val scrollTargets = remember { Channel<Int>(Channel.CONFLATED) }
-    LaunchedEffect(gridState) {
+    val isScrolling by remember(gridState) {
+        derivedStateOf { gridState.isScrollInProgress }
+    }
+    val scrollTargets = remember(gridState) { Channel<Int>(Channel.CONFLATED) }
+    LaunchedEffect(gridState, scrollTargets) {
         for (target in scrollTargets) {
             gridState.scrollToItem(target)
         }
     }
+    val scrollFractionProvider =
+        remember(gridState) {
+            {
+                when {
+                    !gridState.canScrollBackward -> 0f
+                    !gridState.canScrollForward -> 1f
+                    else -> {
+                        val info = gridState.layoutInfo
+                        val visibleItems = info.visibleItemsInfo
+                        val effectiveMaxScroll = (info.totalItemsCount - visibleItems.size).coerceAtLeast(1)
+                        val firstItem = visibleItems.firstOrNull()
+                        var leadingRowItems = 0
+                        if (firstItem != null) {
+                            val firstRow = firstItem.row
+                            val firstY = firstItem.offset.y
+                            for (i in visibleItems.indices) {
+                                val item = visibleItems[i]
+                                val sameRow = if (firstRow >= 0) item.row == firstRow else item.offset.y == firstY
+                                if (sameRow) leadingRowItems++
+                            }
+                        }
+                        val rowScale = leadingRowItems.coerceAtLeast(1)
+                        val firstStride = ((firstItem?.size?.height ?: 1) + info.mainAxisItemSpacing).coerceAtLeast(1)
+                        val firstProgress = (gridState.firstVisibleItemScrollOffset.toFloat() / firstStride).coerceIn(0f, 1f)
+                        ((gridState.firstVisibleItemIndex + firstProgress * rowScale) / effectiveMaxScroll.toFloat()).coerceIn(0f, 1f)
+                    }
+                }
+            }
+        }
+    val totalItemsCountProvider = remember(gridState) { { gridState.layoutInfo.totalItemsCount } }
+    val effectiveMaxScrollProvider =
+        remember(gridState) {
+            {
+                val info = gridState.layoutInfo
+                (info.totalItemsCount - info.visibleItemsInfo.size).coerceAtLeast(1)
+            }
+        }
     LibraryFastScrollbar(
-        totalItemsCount = metrics.total,
-        visibleItemsCount = metrics.visible,
-        firstVisibleItemIndex = metrics.first,
-        firstItemProgress = metrics.firstItemProgress,
-        canScrollForward = metrics.canForward,
-        canScrollBackward = metrics.canBackward,
-        isScrolling = metrics.scrolling,
+        isScrollable = isScrollable,
+        isScrolling = isScrolling,
+        scrollFractionProvider = scrollFractionProvider,
+        totalItemsCountProvider = totalItemsCountProvider,
+        effectiveMaxScrollProvider = effectiveMaxScrollProvider,
         topPadding = topPadding,
         bottomPadding = bottomPadding,
         labelForIndex = labelForIndex,
@@ -158,24 +200,90 @@ fun FastGridScrollbar(
     )
 }
 
-private data class FastScrollMetrics(
-    val total: Int,
-    val visible: Int,
-    val first: Int,
-    val firstItemProgress: Float,
-    val canForward: Boolean,
-    val canBackward: Boolean,
-    val scrolling: Boolean,
-)
+@Composable
+fun FastStaggeredGridScrollbar(
+    staggeredState: LazyStaggeredGridState,
+    topPadding: Dp,
+    bottomPadding: Dp,
+    labelForIndex: (Int) -> String = { "" },
+    onDraggingChanged: (Boolean) -> Unit = {},
+    modifier: Modifier = Modifier,
+    blurState: HazeState? = null,
+) {
+    val isScrollable by remember(staggeredState) {
+        derivedStateOf {
+            staggeredState.layoutInfo.totalItemsCount > 1 &&
+                (staggeredState.canScrollForward || staggeredState.canScrollBackward)
+        }
+    }
+    val isScrolling by remember(staggeredState) {
+        derivedStateOf { staggeredState.isScrollInProgress }
+    }
+    val scrollTargets = remember(staggeredState) { Channel<Int>(Channel.CONFLATED) }
+    LaunchedEffect(staggeredState, scrollTargets) {
+        for (target in scrollTargets) {
+            staggeredState.scrollToItem(target)
+        }
+    }
+    val scrollFractionProvider =
+        remember(staggeredState) {
+            {
+                when {
+                    !staggeredState.canScrollBackward -> 0f
+                    !staggeredState.canScrollForward -> 1f
+                    else -> {
+                        val info = staggeredState.layoutInfo
+                        val visibleItems = info.visibleItemsInfo
+                        val effectiveMaxScroll = (info.totalItemsCount - visibleItems.size).coerceAtLeast(1)
+                        val firstItem = visibleItems.firstOrNull()
+                        var maxLane = 0
+                        for (i in visibleItems.indices) {
+                            val lane = visibleItems[i].lane
+                            if (lane > maxLane) maxLane = lane
+                        }
+                        val isFullLine =
+                            firstItem != null &&
+                                info.viewportSize.width > 0 &&
+                                firstItem.size.width >= (info.viewportSize.width * 3) / 4
+                        val rowScale = if (isFullLine) 1 else (maxLane + 1)
+                        val firstStride = ((firstItem?.size?.height ?: 1) + info.mainAxisItemSpacing).coerceAtLeast(1)
+                        val firstProgress = (staggeredState.firstVisibleItemScrollOffset.toFloat() / firstStride).coerceIn(0f, 1f)
+                        ((staggeredState.firstVisibleItemIndex + firstProgress * rowScale) / effectiveMaxScroll.toFloat()).coerceIn(0f, 1f)
+                    }
+                }
+            }
+        }
+    val totalItemsCountProvider = remember(staggeredState) { { staggeredState.layoutInfo.totalItemsCount } }
+    val effectiveMaxScrollProvider =
+        remember(staggeredState) {
+            {
+                val info = staggeredState.layoutInfo
+                (info.totalItemsCount - info.visibleItemsInfo.size).coerceAtLeast(1)
+            }
+        }
+    LibraryFastScrollbar(
+        isScrollable = isScrollable,
+        isScrolling = isScrolling,
+        scrollFractionProvider = scrollFractionProvider,
+        totalItemsCountProvider = totalItemsCountProvider,
+        effectiveMaxScrollProvider = effectiveMaxScrollProvider,
+        topPadding = topPadding,
+        bottomPadding = bottomPadding,
+        labelForIndex = labelForIndex,
+        onScrollToIndex = { target -> scrollTargets.trySend(target) },
+        onDraggingChanged = onDraggingChanged,
+        modifier = modifier,
+        blurState = blurState,
+    )
+}
 
 @Composable
 fun LibraryFastScrollbar(
-    totalItemsCount: Int,
-    visibleItemsCount: Int,
-    firstVisibleItemIndex: Int,
-    canScrollForward: Boolean,
-    canScrollBackward: Boolean,
+    isScrollable: Boolean,
     isScrolling: Boolean,
+    scrollFractionProvider: () -> Float,
+    totalItemsCountProvider: () -> Int,
+    effectiveMaxScrollProvider: () -> Int,
     topPadding: Dp,
     bottomPadding: Dp,
     labelForIndex: (Int) -> String,
@@ -183,9 +291,7 @@ fun LibraryFastScrollbar(
     onDraggingChanged: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
     blurState: HazeState? = null,
-    firstItemProgress: Float = 0f,
 ) {
-    val isScrollable = totalItemsCount > 1 && (canScrollForward || canScrollBackward)
     if (!isScrollable) return
 
     var isDragging by remember { mutableStateOf(false) }
@@ -193,11 +299,10 @@ fun LibraryFastScrollbar(
     var dragAnchorHitBoxTopPx by remember { mutableFloatStateOf(0f) }
     var thumbVisible by remember { mutableStateOf(false) }
     var activeLabel by remember { mutableStateOf("") }
-    var smoothedVisible by remember(totalItemsCount) {
-        mutableFloatStateOf(visibleItemsCount.coerceAtLeast(1).toFloat())
-    }
 
-    val currentTotal by rememberUpdatedState(totalItemsCount)
+    val currentScrollFractionProvider by rememberUpdatedState(scrollFractionProvider)
+    val currentTotalItemsCountProvider by rememberUpdatedState(totalItemsCountProvider)
+    val currentEffectiveMaxScrollProvider by rememberUpdatedState(effectiveMaxScrollProvider)
     val currentLabelForIndex by rememberUpdatedState(labelForIndex)
     val currentOnScrollToIndex by rememberUpdatedState(onScrollToIndex)
     val currentOnDraggingChanged by rememberUpdatedState(onDraggingChanged)
@@ -221,38 +326,16 @@ fun LibraryFastScrollbar(
         }
     }
 
-    LaunchedEffect(visibleItemsCount, isDragging) {
-        if (!isDragging && visibleItemsCount > 0) {
-            smoothedVisible += (visibleItemsCount.toFloat() - smoothedVisible) * 0.12f
-        }
-    }
-
-    val effectiveMaxScroll = (totalItemsCount.toFloat() - smoothedVisible).coerceAtLeast(1f)
-    val rawScrollFraction =
-        when {
-            !canScrollBackward -> 0f
-            !canScrollForward -> 1f
-            else -> ((firstVisibleItemIndex + firstItemProgress.coerceIn(0f, 1f)) / effectiveMaxScroll).coerceIn(0f, 1f)
-        }
-    val scrollFraction by animateFloatAsState(
-        targetValue = if (isDragging) dragFraction else rawScrollFraction,
-        animationSpec =
-            if (isDragging) {
-                snap()
-            } else {
-                spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMedium)
-            },
-        label = "fastScrollFraction",
-    )
-
-    val thumbWidth by animateDpAsState(
-        targetValue = if (isDragging) 7.dp else 4.dp,
-        label = "fastScrollThumbWidth",
-    )
-    val thumbHeight by animateDpAsState(
-        targetValue = if (isDragging) 56.dp else 46.dp,
-        label = "fastScrollThumbHeight",
-    )
+    val thumbWidthState =
+        animateDpAsState(
+            targetValue = if (isDragging) 7.dp else 4.dp,
+            label = "fastScrollThumbWidth",
+        )
+    val thumbHeightState =
+        animateDpAsState(
+            targetValue = if (isDragging) 56.dp else 46.dp,
+            label = "fastScrollThumbHeight",
+        )
     val thumbColor by animateColorAsState(
         targetValue =
             if (isDragging) {
@@ -271,28 +354,33 @@ fun LibraryFastScrollbar(
     ) {
         val trackHeightPx = with(density) { maxHeight.toPx() }.coerceAtLeast(1f)
         val restingThumbHeightPx = with(density) { 46.dp.toPx() }
-        val thumbHeightPx = with(density) { thumbHeight.toPx() }
-        val usableTrackPx = (trackHeightPx - thumbHeightPx).coerceAtLeast(1f)
         val restingUsableTrackPx = (trackHeightPx - restingThumbHeightPx).coerceAtLeast(1f)
-        val thumbOffsetPx = (scrollFraction * usableTrackPx).roundToInt()
 
-        val hitPadDp = 20.dp
-        val hitPadPx = with(density) { hitPadDp.toPx() }
+        val hitPadPx = with(density) { 20.dp.toPx() }
         val hitBoxHeightDp = 88.dp
         val hitBoxHeightPx = with(density) { hitBoxHeightDp.toPx() }
         val maxHitBoxY = (trackHeightPx - hitBoxHeightPx).coerceAtLeast(0f)
-        val restingHitBoxTopPx = (thumbOffsetPx - hitPadPx).coerceIn(0f, maxHitBoxY)
 
         val currentTrackHeightPx by rememberUpdatedState(trackHeightPx)
-        val currentUsableTrackPx by rememberUpdatedState(restingUsableTrackPx)
-        val currentThumbHeightPx by rememberUpdatedState(thumbHeightPx)
-        val currentThumbOffsetPx by rememberUpdatedState(thumbOffsetPx)
-        val currentRestingHitBoxTopPx by rememberUpdatedState(restingHitBoxTopPx)
-        val currentScrollFraction by rememberUpdatedState(scrollFraction)
+        val currentRestingUsableTrackPx by rememberUpdatedState(restingUsableTrackPx)
+        val currentMaxHitBoxY by rememberUpdatedState(maxHitBoxY)
+
+        fun resolveThumbOffsetPx(
+            fraction: Float,
+            thumbHeightPx: Float,
+            trackPx: Float,
+        ): Int {
+            val usable = (trackPx - thumbHeightPx).coerceAtLeast(1f)
+            return (fraction.coerceIn(0f, 1f) * usable).roundToInt()
+        }
 
         fun indexForFraction(fraction: Float): Int {
-            val lastIndex = (currentTotal - 1).coerceAtLeast(0)
-            return (fraction.coerceIn(0f, 1f) * lastIndex).roundToInt().coerceIn(0, lastIndex)
+            val clamped = fraction.coerceIn(0f, 1f)
+            val total = currentTotalItemsCountProvider()
+            if (total <= 1) return 0
+            if (clamped >= 0.999f) return total - 1
+            val maxScroll = currentEffectiveMaxScrollProvider().coerceAtLeast(1)
+            return (clamped * maxScroll).roundToInt().coerceIn(0, total - 1)
         }
 
         fun updateActiveLabelForIndex(targetIndex: Int) {
@@ -322,9 +410,12 @@ fun LibraryFastScrollbar(
                     .align(Alignment.TopEnd)
                     .padding(end = 28.dp)
                     .offset {
+                        val fraction = if (isDragging) dragFraction else currentScrollFractionProvider()
+                        val thumbHeightPx = thumbHeightState.value.toPx()
+                        val thumbOffsetPx = resolveThumbOffsetPx(fraction, thumbHeightPx, trackHeightPx)
                         val bubbleOffsetY =
-                            (thumbOffsetPx + (thumbHeightPx / 2f).roundToInt() - with(density) { 22.dp.roundToPx() })
-                                .coerceIn(0, (currentTrackHeightPx - with(density) { 44.dp.toPx() }).roundToInt().coerceAtLeast(0))
+                            (thumbOffsetPx + (thumbHeightPx / 2f).roundToInt() - 22.dp.roundToPx())
+                                .coerceIn(0, (trackHeightPx - 44.dp.toPx()).roundToInt().coerceAtLeast(0))
                         IntOffset(0, bubbleOffsetY)
                     },
         ) {
@@ -378,13 +469,17 @@ fun LibraryFastScrollbar(
                 Modifier
                     .align(Alignment.TopEnd)
                     .padding(end = 3.dp)
-                    .offset { IntOffset(0, thumbOffsetPx) },
+                    .offset {
+                        val fraction = if (isDragging) dragFraction else currentScrollFractionProvider()
+                        val thumbOffsetPx = resolveThumbOffsetPx(fraction, thumbHeightState.value.toPx(), trackHeightPx)
+                        IntOffset(0, thumbOffsetPx)
+                    },
         ) {
             Box(
                 modifier =
                     Modifier
-                        .width(thumbWidth)
-                        .height(thumbHeight)
+                        .width(thumbWidthState.value)
+                        .height(thumbHeightState.value)
                         .clip(CircleShape)
                         .background(thumbColor),
             )
@@ -392,21 +487,38 @@ fun LibraryFastScrollbar(
 
         if (thumbVisible || isDragging) {
             val touchSlopPx = with(density) { 4.dp.toPx() }
-            val activeHitBoxTopPx = if (isDragging) dragAnchorHitBoxTopPx else restingHitBoxTopPx
 
             Box(
                 modifier =
                     Modifier
                         .align(Alignment.TopEnd)
-                        .offset { IntOffset(0, activeHitBoxTopPx.roundToInt()) }
+                        .offset {
+                            val topPx =
+                                if (isDragging) {
+                                    dragAnchorHitBoxTopPx
+                                } else {
+                                    val thumbOffsetPx =
+                                        resolveThumbOffsetPx(
+                                            currentScrollFractionProvider(),
+                                            thumbHeightState.value.toPx(),
+                                            trackHeightPx,
+                                        )
+                                    (thumbOffsetPx - hitPadPx).coerceIn(0f, maxHitBoxY)
+                                }
+                            IntOffset(0, topPx.roundToInt())
+                        }
                         .width(36.dp)
                         .height(hitBoxHeightDp)
                         .pointerInput(Unit) {
                             awaitEachGesture {
                                 val down = awaitFirstDown(requireUnconsumed = true)
-                                val anchorTop = currentRestingHitBoxTopPx
+                                val startFraction = currentScrollFractionProvider().coerceIn(0f, 1f)
+                                val curThumbHeightPx = with(density) { thumbHeightState.value.toPx() }
+                                val curThumbOffsetPx =
+                                    resolveThumbOffsetPx(startFraction, curThumbHeightPx, currentTrackHeightPx)
+                                val anchorTop = (curThumbOffsetPx - hitPadPx).coerceIn(0f, currentMaxHitBoxY)
                                 val downYInTrack = anchorTop + down.position.y
-                                val grabOffsetY = (downYInTrack - currentThumbOffsetPx).coerceIn(0f, currentThumbHeightPx)
+                                val grabOffsetY = (downYInTrack - curThumbOffsetPx).coerceIn(0f, curThumbHeightPx)
                                 var started = false
                                 try {
                                     while (true) {
@@ -419,7 +531,7 @@ fun LibraryFastScrollbar(
                                         if (event == null) {
                                             started = true
                                             dragAnchorHitBoxTopPx = anchorTop
-                                            dragFraction = currentScrollFraction
+                                            dragFraction = startFraction
                                             isDragging = true
                                             currentOnDraggingChanged(true)
                                             updateActiveLabelForIndex(indexForFraction(dragFraction))
@@ -438,14 +550,14 @@ fun LibraryFastScrollbar(
                                             if (dy > touchSlopPx) {
                                                 started = true
                                                 dragAnchorHitBoxTopPx = anchorTop
-                                                dragFraction = currentScrollFraction
+                                                dragFraction = startFraction
                                                 isDragging = true
                                                 currentOnDraggingChanged(true)
                                             } else {
                                                 continue
                                             }
                                         }
-                                        val trackUsable = currentUsableTrackPx.coerceAtLeast(1f)
+                                        val trackUsable = currentRestingUsableTrackPx.coerceAtLeast(1f)
                                         val newThumbTop = (yInTrack - grabOffsetY).coerceIn(0f, trackUsable)
                                         scrubToFraction(newThumbTop / trackUsable)
                                         change.consume()

@@ -19,6 +19,7 @@ import timber.log.Timber
 import java.io.File
 import java.io.IOException
 import java.io.InputStream
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 
 /**
@@ -120,6 +121,12 @@ class CoverCache(
      */
     fun getCustomCoverFile(manga: Manga): File = storage.getCustomCoverFile(manga.id.toString())
 
+    fun getCustomCoverLastModified(manga: Manga): Long? = storage.getCustomCoverLastModified(manga.id.toString())
+
+    internal fun recordCustomCoverFile(file: File) {
+        storage.recordCustomCover(file)
+    }
+
     /**
      * Saves the given stream as the manga's custom cover to cache.
      *
@@ -136,8 +143,9 @@ class CoverCache(
         file.parentFile?.mkdirs()
         file.outputStream().use {
             inputStream.copyTo(it)
-            context.imageLoader.removeCoverFromMemory(manga)
         }
+        storage.recordCustomCover(file)
+        context.imageLoader.removeCoverFromMemory(manga)
     }
 
     /**
@@ -147,10 +155,9 @@ class CoverCache(
      * @return whether the cover was deleted.
      */
     fun deleteCustomCover(manga: Manga): Boolean {
-        val result =
-            getCustomCoverFile(manga).let {
-                it.exists() && it.delete()
-            }
+        val file = getCustomCoverFile(manga)
+        val result = file.exists() && file.delete()
+        storage.removeCustomCoverRecord(file)
         context.imageLoader.removeCoverFromMemory(manga)
         return result
     }
@@ -250,6 +257,38 @@ internal class CoverCacheStorage(
 ) {
     private val cacheDirCanonical = canonicalOrSelf(cacheDir)
     private val onlineCoverDirCanonical = canonicalOrSelf(onlineCoverDirectory)
+
+    @Volatile
+    private var customCoverTimestamps: ConcurrentHashMap<String, Long>? = null
+
+    private fun ensureCustomCoverIndex(): ConcurrentHashMap<String, Long> {
+        customCoverTimestamps?.let { return it }
+        return synchronized(this) {
+            customCoverTimestamps?.let { return@synchronized it }
+            val index = ConcurrentHashMap<String, Long>()
+            customCoverCacheDir.listFiles()?.forEach { file ->
+                if (file.isFile) {
+                    index[file.name] = file.lastModified()
+                }
+            }
+            customCoverTimestamps = index
+            index
+        }
+    }
+
+    fun getCustomCoverLastModified(mangaIdKey: String): Long? {
+        val index = ensureCustomCoverIndex()
+        if (index.isEmpty()) return null
+        return index[DiskUtil.hashKeyForDisk(mangaIdKey)]
+    }
+
+    fun recordCustomCover(file: File) {
+        ensureCustomCoverIndex()[file.name] = file.lastModified()
+    }
+
+    fun removeCustomCoverRecord(file: File) {
+        customCoverTimestamps?.remove(file.name)
+    }
 
     fun coverCacheSizeBytes(): Long = DiskUtil.getDirectorySize(cacheDir)
 

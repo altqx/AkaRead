@@ -2073,7 +2073,10 @@ class LibraryPresenter(
                     if (manga.thumbnail_url?.startsWith("custom", ignoreCase = true) == true) {
                         val file = cc.getCoverFile(manga)
                         if (file.exists()) {
-                            file.renameTo(cc.getCustomCoverFile(manga))
+                            val target = cc.getCustomCoverFile(manga)
+                            if (file.renameTo(target)) {
+                                cc.recordCustomCoverFile(target)
+                            }
                         }
                         manga.thumbnail_url =
                             manga.thumbnail_url!!.lowercase(Locale.ROOT).substringAfter("custom-")

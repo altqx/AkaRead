@@ -236,7 +236,9 @@ open class LibraryController(
     private var currentPageScrolling = false
     private var imeVisible = false
     private var hopperVisibleState by mutableStateOf(true)
+    private var groupTypeState by mutableIntStateOf(presenter.groupType)
     private var rebuildJob: Job? = null
+    private var categoryPersistJob: Job? = null
     private var notificationPromptShown = false
 
     private val sourceIconCache by lazy {
@@ -399,6 +401,7 @@ open class LibraryController(
             }
         val hasActiveFiltersSnapshot = presenter.hasActiveFilters
         val currentCategorySnapshot = presenter.currentCategory
+        val groupTypeSnapshot = presenter.groupType
 
         rebuildJob?.cancel()
         rebuildJob =
@@ -431,8 +434,20 @@ open class LibraryController(
                         )
                     }
                 if (!isBindingInitialized) return@launch
+                val prev = composeHolder.uiState
+                val viewChanged =
+                    groupTypeState != groupTypeSnapshot ||
+                        prev.displayMode != mapped.displayMode ||
+                        prev.useCategoryTabs != mapped.useCategoryTabs ||
+                        prev.useStaggeredGrid != mapped.useStaggeredGrid ||
+                        prev.categories.size != mapped.categories.size ||
+                        prev.isLoading != mapped.isLoading
+                groupTypeState = groupTypeSnapshot
                 composeHolder.uiState = mapped
                 mapped.selectedCategory?.let { currentCategoryName = it.name }
+                if (viewChanged) {
+                    mainShellState?.requestBlurRefresh()
+                }
                 if (!isSubClass && hasReceivedLibraryUpdate && querySnapshot.isBlank()) {
                     updateCachedUiState(mapped, hasActiveFiltersSnapshot)
                 }
@@ -701,6 +716,8 @@ open class LibraryController(
                 val snackbarBottomOffsetDp = with(density) { snackbarBottomOffsetPx.toDp() }
                 LibraryScreen(
                     state = state,
+                    groupType = groupTypeState,
+                    mainShellState = shellState,
                     hopperVisible = hopperVisibleState,
                     contentPadding = contentPadding,
                     collapsibleBottomBarHeight = collapsibleBottomBarDp,
@@ -860,6 +877,7 @@ open class LibraryController(
             activityBinding?.appBar?.hideBigView(false)
             activityBinding?.appBar?.y = 0f
             activityBinding?.appBar?.updateAppBarAfterY(null)
+            mainShellState?.requestBlurRefresh()
         } else {
             mainShellState?.subtitle = null
             clearSearchShowAllCategoriesState()
@@ -889,6 +907,7 @@ open class LibraryController(
         if (changeType.isEnter) {
             setSubtitle()
             syncSearchShowAllCategoriesState()
+            mainShellState?.requestBlurRefresh()
         }
     }
 
@@ -914,6 +933,8 @@ open class LibraryController(
     }
 
     override fun onDestroyView(view: View) {
+        categoryPersistJob?.cancel()
+        categoryPersistJob = null
         mainShellState?.subtitle = null
         clearSearchShowAllCategoriesState()
         destroyActionModeIfNeeded()
@@ -988,6 +1009,7 @@ open class LibraryController(
             setExpandText(canCollapseOrExpandCategory())
         }
         setSubtitle()
+        mainShellState?.requestBlurRefresh()
     }
 
     open fun showCategories(
@@ -1024,46 +1046,64 @@ open class LibraryController(
         }
     }
 
+    private fun schedulePersistSelectedCategory(
+        categoryOrder: Int,
+        atTop: Boolean,
+        stateSnapshot: LibraryUiState,
+    ) {
+        if (isSubClass) return
+        categoryPersistJob?.cancel()
+        categoryPersistJob =
+            viewScope.launch {
+                delay(250.milliseconds)
+                withContext(Dispatchers.IO) {
+                    preferences.lastUsedCategory().set(categoryOrder)
+                    preferences.lastUsedCategoryAtTop().set(atTop)
+                }
+                if (hasReceivedLibraryUpdate && query.isBlank()) {
+                    updateCachedUiState(stateSnapshot, presenter.hasActiveFilters)
+                }
+            }
+    }
+
     private fun onComposeCategorySelected(index: Int) {
         val category = presenter.categories.getOrNull(index) ?: return
         activeCategory = category.order
         lastUsedCategory = category.order
         lastUsedCategoryAtTop = index == 0
-        if (!isSubClass) {
-            preferences.lastUsedCategory().set(category.order)
-            preferences.lastUsedCategoryAtTop().set(lastUsedCategoryAtTop)
-        }
         currentCategoryName = category.name
         currentPageAtTop = true
         currentPageScrolling = false
         if (!presenter.showAllCategories) {
+            if (!isSubClass) {
+                preferences.lastUsedCategory().set(category.order)
+                preferences.lastUsedCategoryAtTop().set(lastUsedCategoryAtTop)
+            }
             presenter.switchSection(category.order)
         } else {
-            rebuildUiState()
+            val updated = composeHolder.uiState.copy(selectedCategoryIndex = index)
+            composeHolder.uiState = updated
+            schedulePersistSelectedCategory(category.order, lastUsedCategoryAtTop, updated)
         }
-        activityBinding?.appBar?.y = 0f
-        activityBinding?.appBar?.updateAppBarAfterY(null)
-        recordAppBarScrollProgress(0f)
-        recordBottomBarHiddenProgress(0f)
+        if (composeHolder.uiState.useCategoryTabs || index == 0) {
+            activityBinding?.appBar?.y = 0f
+            activityBinding?.appBar?.updateAppBarAfterY(null)
+            recordAppBarScrollProgress(0f)
+            recordBottomBarHiddenProgress(0f)
+        }
         setSubtitle()
     }
 
     private fun onComposeVisibleCategoryChanged(index: Int) {
+        if (composeHolder.uiState.selectedCategoryIndex == index) return
         val category = presenter.categories.getOrNull(index) ?: return
-        if (activeCategory == category.order && currentCategoryName == category.name) return
         activeCategory = category.order
         lastUsedCategory = category.order
         lastUsedCategoryAtTop = index == 0
-        if (!isSubClass) {
-            preferences.lastUsedCategory().set(category.order)
-            preferences.lastUsedCategoryAtTop().set(lastUsedCategoryAtTop)
-        }
         currentCategoryName = category.name
         val updated = composeHolder.uiState.copy(selectedCategoryIndex = index)
         composeHolder.uiState = updated
-        if (!isSubClass && hasReceivedLibraryUpdate && query.isBlank()) {
-            updateCachedUiState(updated, presenter.hasActiveFilters)
-        }
+        schedulePersistSelectedCategory(category.order, lastUsedCategoryAtTop, updated)
         setSubtitle()
     }
 
@@ -1952,6 +1992,12 @@ open class LibraryController(
                     newState: Int,
                 ) {
                     syncComposeBottomPadding()
+                    if (newState == BottomSheetBehavior.STATE_HIDDEN ||
+                        newState == BottomSheetBehavior.STATE_COLLAPSED ||
+                        newState == BottomSheetBehavior.STATE_EXPANDED
+                    ) {
+                        mainShellState?.requestBlurRefresh()
+                    }
                 }
 
                 override fun onSlide(
