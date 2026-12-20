@@ -6,6 +6,7 @@ import android.content.ClipData
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import app.akaread.R
 import app.akaread.data.backup.BackupRestoreJob
 import app.akaread.data.database.DatabaseHelper
 import app.akaread.data.database.models.Chapter
@@ -76,13 +77,10 @@ class NotificationReceiver : BroadcastReceiver() {
             ACTION_CANCEL_UPDATE_DOWNLOAD -> cancelDownloadUpdate(context)
             ACTION_START_APP_UPDATE -> startAppUpdate(context, intent)
             ACTION_CANCEL_RESTORE -> cancelRestoreUpdate(context)
-            // Share backup file
-            ACTION_SHARE_BACKUP ->
-                shareBackup(
-                    context,
-                    intent.getParcelableExtra(EXTRA_URI)!!,
-                    intent.getIntExtra(EXTRA_NOTIFICATION_ID, -1),
-                )
+            ACTION_DISABLE_INCOGNITO -> {
+                AppGraph.get().preferencesHelper.incognitoMode().set(false)
+                dismissNotification(context, Notifications.ID_INCOGNITO_MODE)
+            }
             ACTION_MARK_AS_READ -> {
                 val notificationId = intent.getIntExtra(EXTRA_NOTIFICATION_ID, -1)
                 if (notificationId > -1) {
@@ -111,15 +109,6 @@ class NotificationReceiver : BroadcastReceiver() {
                     runAsync { downloadChapters(urls, mangaId) }
                 }
             }
-
-            // Share crash dump file
-            ACTION_SHARE_CRASH_LOG ->
-                shareFile(
-                    context,
-                    intent.getParcelableExtra(EXTRA_URI)!!,
-                    "text/plain",
-                    intent.getIntExtra(EXTRA_NOTIFICATION_ID, -1),
-                )
         }
     }
 
@@ -133,56 +122,6 @@ class NotificationReceiver : BroadcastReceiver() {
         notificationId: Int,
     ) {
         context.notificationManager.cancel(notificationId)
-    }
-
-    /**
-     * Called to start share intent to share backup file
-     *
-     * @param context context of application
-     * @param path path of file
-     * @param notificationId id of notification
-     */
-    private fun shareBackup(
-        context: Context,
-        uri: Uri,
-        notificationId: Int,
-    ) {
-        val sendIntent =
-            Intent(Intent.ACTION_SEND).apply {
-                putExtra(Intent.EXTRA_STREAM, uri)
-                type = "application/x-protobuf+gzip"
-                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION
-            }
-        // Dismiss notification
-        dismissNotification(context, notificationId)
-        // Launch share activity
-        context.startActivity(sendIntent)
-    }
-
-    /**
-     * Called to start share intent to share backup file
-     *
-     * @param context context of application
-     * @param path path of file
-     * @param notificationId id of notification
-     */
-    private fun shareFile(
-        context: Context,
-        uri: Uri,
-        fileMimeType: String,
-        notificationId: Int,
-    ) {
-        val sendIntent =
-            Intent(Intent.ACTION_SEND).apply {
-                putExtra(Intent.EXTRA_STREAM, uri)
-                clipData = ClipData.newRawUri(null, uri)
-                type = fileMimeType
-                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION
-            }
-        // Dismiss notification
-        dismissNotification(context, notificationId)
-        // Launch share activity
-        context.startActivity(sendIntent)
     }
 
     private fun runAsync(block: suspend () -> Unit) {
@@ -236,25 +175,32 @@ class NotificationReceiver : BroadcastReceiver() {
      * @param context context of application
      * @param notificationId id of notification
      */
-    private fun markAsRead(
+    private suspend fun markAsRead(
         chapterUrls: Array<String>,
         mangaId: Long,
     ) {
         val db: DatabaseHelper = AppGraph.get().databaseHelper
         val preferences: PreferencesHelper = AppGraph.get().preferencesHelper
         val manga = db.getManga(mangaId).executeAsBlocking() ?: return
+        val source =
+            if (preferences.removeAfterMarkedAsRead()) {
+                val sourceManager: SourceManager = AppGraph.get().sourceManager
+                sourceManager.awaitLoaded()
+                sourceManager.get(manga.source)
+            } else {
+                null
+            }
         val chapters =
-            chapterUrls.map {
-                val chapter = db.getChapter(it, mangaId).executeAsBlocking() ?: return
+            chapterUrls.mapNotNull { url ->
+                val chapter = db.getChapter(url, mangaId).executeAsBlocking() ?: return@mapNotNull null
                 chapter.read = true
                 db.updateChapterProgress(chapter).executeAsBlocking()
-                if (preferences.removeAfterMarkedAsRead()) {
-                    val sourceManager: SourceManager = AppGraph.get().sourceManager
-                    val source = sourceManager.get(manga.source) ?: return
+                if (source != null) {
                     downloadManager.deleteChapters(listOf(chapter), manga, source)
                 }
-                return@map chapter
+                chapter
             }
+        if (chapters.isEmpty()) return
         val newLastChapter = chapters.maxByOrNull { it.chapter_number.toInt() }
         LibraryUpdateJob.updateMutableFlow.tryEmit(manga.id)
         updateTrackChapterMarkedAsRead(db, preferences, newLastChapter, mangaId, 0)
@@ -303,10 +249,7 @@ class NotificationReceiver : BroadcastReceiver() {
         // Called to delete image.
         private const val ACTION_DELETE_IMAGE = "$ID.$NAME.DELETE_IMAGE"
 
-        // Called to launch send intent.
-        private const val ACTION_SHARE_BACKUP = "$ID.$NAME.SEND_BACKUP"
-
-        private const val ACTION_SHARE_CRASH_LOG = "$ID.$NAME.SEND_CRASH_LOG"
+        private const val ACTION_DISABLE_INCOGNITO = "$ID.DISABLE_INCOGNITO"
 
         // Called to cancel library update.
         private const val ACTION_CANCEL_LIBRARY_UPDATE = "$ID.$NAME.CANCEL_LIBRARY_UPDATE"
@@ -339,9 +282,6 @@ class NotificationReceiver : BroadcastReceiver() {
 
         // Called to dismiss notification.
         private const val ACTION_DISMISS_NOTIFICATION = "$ID.$NAME.ACTION_DISMISS_NOTIFICATION"
-
-        // Value containing uri.
-        private const val EXTRA_URI = "$ID.$NAME.URI"
 
         // Value containing notification id.
         private const val EXTRA_NOTIFICATION_ID = "$ID.$NAME.NOTIFICATION_ID"
@@ -416,7 +356,12 @@ class NotificationReceiver : BroadcastReceiver() {
                     action = ACTION_DISMISS_NOTIFICATION
                     putExtra(EXTRA_NOTIFICATION_ID, notificationId)
                 }
-            return PendingIntent.getBroadcast(context, 0, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+            return PendingIntent.getBroadcast(
+                context,
+                notificationId,
+                intent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            )
         }
 
         /**
@@ -711,7 +656,7 @@ class NotificationReceiver : BroadcastReceiver() {
                     .putExtra(MainActivity.EXTRA_UPDATE_ALL_EXTENSIONS, true)
             return PendingIntent.getActivity(
                 context,
-                0,
+                1,
                 newIntent,
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
             )
@@ -750,49 +695,56 @@ class NotificationReceiver : BroadcastReceiver() {
             return PendingIntent.getBroadcast(context, 0, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         }
 
-        /**
-         * Returns [PendingIntent] that starts a share activity for a backup file.
-         *
-         * @param context context of application
-         * @param uri uri of backup file
-         * @param notificationId id of notification
-         * @return [PendingIntent]
-         */
-        internal fun shareBackupPendingBroadcast(
-            context: Context,
-            uri: Uri,
-            notificationId: Int,
-        ): PendingIntent {
+        internal fun disableIncognitoPendingBroadcast(context: Context): PendingIntent {
             val intent =
                 Intent(context, NotificationReceiver::class.java).apply {
-                    action = ACTION_SHARE_BACKUP
-                    putExtra(EXTRA_URI, uri)
-                    putExtra(EXTRA_NOTIFICATION_ID, notificationId)
+                    action = ACTION_DISABLE_INCOGNITO
                 }
-            return PendingIntent.getBroadcast(context, 0, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+            return PendingIntent.getBroadcast(
+                context,
+                0,
+                intent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            )
         }
 
-        /**
-         * Returns [PendingIntent] that starts a share activity for a crash log dump file.
-         *
-         * @param context context of application
-         * @param uri uri of file
-         * @param notificationId id of notification
-         * @return [PendingIntent]
-         */
-        internal fun shareCrashLogPendingBroadcast(
+        private fun shareFilePendingActivity(
+            context: Context,
+            uri: Uri,
+            mimeType: String,
+            notificationId: Int,
+        ): PendingIntent {
+            val sendIntent =
+                Intent(Intent.ACTION_SEND).apply {
+                    putExtra(Intent.EXTRA_STREAM, uri)
+                    clipData = ClipData.newRawUri(null, uri)
+                    type = mimeType
+                    flags = Intent.FLAG_GRANT_READ_URI_PERMISSION
+                }
+            val chooserIntent =
+                Intent.createChooser(sendIntent, context.getString(R.string.share)).apply {
+                    clipData = ClipData.newRawUri(null, uri)
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
+            return PendingIntent.getActivity(
+                context,
+                notificationId,
+                chooserIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            )
+        }
+
+        internal fun shareBackupPendingActivity(
             context: Context,
             uri: Uri,
             notificationId: Int,
-        ): PendingIntent {
-            val intent =
-                Intent(context, NotificationReceiver::class.java).apply {
-                    action = ACTION_SHARE_CRASH_LOG
-                    putExtra(EXTRA_URI, uri)
-                    putExtra(EXTRA_NOTIFICATION_ID, notificationId)
-                }
-            return PendingIntent.getBroadcast(context, 0, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-        }
+        ): PendingIntent = shareFilePendingActivity(context, uri, "application/x-protobuf+gzip", notificationId)
+
+        internal fun shareCrashLogPendingActivity(
+            context: Context,
+            uri: Uri,
+            notificationId: Int,
+        ): PendingIntent = shareFilePendingActivity(context, uri, "text/plain", notificationId)
 
         /**
          * Returns [PendingIntent] that cancels a backup restore job.

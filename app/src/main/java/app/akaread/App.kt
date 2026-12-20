@@ -1,21 +1,13 @@
 package app.akaread
 
-import android.Manifest
 import android.annotation.SuppressLint
 import android.app.ActivityManager
 import android.app.Application
-import android.app.PendingIntent
-import android.content.BroadcastReceiver
 import android.content.Context
-import android.content.Intent
-import android.content.IntentFilter
-import android.content.pm.PackageManager
 import android.os.Build
 import android.webkit.WebView
 import androidx.appcompat.app.AppCompatDelegate
-import androidx.core.app.ActivityCompat
 import androidx.core.app.NotificationManagerCompat
-import androidx.core.content.ContextCompat
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.ProcessLifecycleOwner
@@ -27,6 +19,7 @@ import app.akaread.appwidget.AkaReadWidgetManager
 import app.akaread.crash.CrashActivity
 import app.akaread.crash.GlobalExceptionHandler
 import app.akaread.data.image.coil.CoilSetup
+import app.akaread.data.notification.NotificationReceiver
 import app.akaread.data.notification.Notifications
 import app.akaread.data.preference.PreferencesHelper
 import app.akaread.data.preference.asImmediateFlow
@@ -68,8 +61,6 @@ open class App :
         get() = Configuration.Builder().build()
 
     val preferences: PreferencesHelper by lazy { appGraph.preferencesHelper }
-
-    private val disableIncognitoReceiver = DisableIncognitoReceiver()
 
     @Volatile
     private var enablePackageNameSpoofing = false
@@ -174,7 +165,6 @@ open class App :
             .onEach { enabled ->
                 if (enabled) {
                     wasIncognitoEnabled = true
-                    disableIncognitoReceiver.register()
                     val nContext = localeContext
                     val notification =
                         nContext.notification(Notifications.CHANNEL_INCOGNITO_MODE) {
@@ -183,15 +173,7 @@ open class App :
                             setContentText(nContext.getString(R.string.turn_off_, incogText))
                             setSmallIcon(R.drawable.ic_incognito_24dp)
                             setOngoing(true)
-
-                            val pendingIntent =
-                                PendingIntent.getBroadcast(
-                                    this@App,
-                                    0,
-                                    Intent(ACTION_DISABLE_INCOGNITO_MODE),
-                                    PendingIntent.FLAG_ONE_SHOT or PendingIntent.FLAG_IMMUTABLE,
-                                )
-                            setContentIntent(pendingIntent)
+                            setContentIntent(NotificationReceiver.disableIncognitoPendingBroadcast(this@App))
                         }
                     if (!Notifications.hasNotificationPermission(this)) {
                         return@onEach
@@ -199,7 +181,6 @@ open class App :
                     Notifications.ensureChannelsCreated(this)
                     NotificationManagerCompat.from(this).notify(Notifications.ID_INCOGNITO_MODE, notification)
                 } else {
-                    disableIncognitoReceiver.unregister()
                     if (wasIncognitoEnabled) {
                         wasIncognitoEnabled = false
                         NotificationManagerCompat.from(this).cancel(Notifications.ID_INCOGNITO_MODE)
@@ -269,36 +250,4 @@ open class App :
 
         return super.getPackageName()
     }
-
-    private inner class DisableIncognitoReceiver : BroadcastReceiver() {
-        private var registered = false
-
-        override fun onReceive(
-            context: Context,
-            intent: Intent,
-        ) {
-            preferences.incognitoMode().set(false)
-        }
-
-        fun register() {
-            if (!registered) {
-                ContextCompat.registerReceiver(
-                    this@App,
-                    this,
-                    IntentFilter(ACTION_DISABLE_INCOGNITO_MODE),
-                    ContextCompat.RECEIVER_EXPORTED,
-                )
-                registered = true
-            }
-        }
-
-        fun unregister() {
-            if (registered) {
-                unregisterReceiver(this)
-                registered = false
-            }
-        }
-    }
 }
-
-private const val ACTION_DISABLE_INCOGNITO_MODE = "app.akaread.action.DISABLE_INCOGNITO_MODE"

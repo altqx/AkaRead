@@ -32,7 +32,7 @@ class BackupNotifier(
         context.notificationBuilder(Notifications.CHANNEL_BACKUP_RESTORE_COMPLETE) {
             setLargeIcon(context.launcherIconBitmap())
             setSmallIcon(R.drawable.ic_akaread_notification)
-            setAutoCancel(false)
+            setAutoCancel(true)
         }
 
     private fun NotificationCompat.Builder.show(id: Int) {
@@ -75,7 +75,7 @@ class BackupNotifier(
             addAction(
                 R.drawable.ic_share_24dp,
                 context.getString(R.string.share),
-                NotificationReceiver.shareBackupPendingBroadcast(context, unifile.uri, Notifications.ID_BACKUP_COMPLETE),
+                NotificationReceiver.shareBackupPendingActivity(context, unifile.uri, Notifications.ID_BACKUP_COMPLETE),
             )
 
             show(Notifications.ID_BACKUP_COMPLETE)

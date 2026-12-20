@@ -33,6 +33,7 @@ class CrashLogUtil(
     private val notificationBuilder =
         context.notificationBuilder(Notifications.CHANNEL_CRASH_LOGS) {
             setSmallIcon(R.drawable.ic_akaread_notification)
+            setAutoCancel(true)
         }
 
     fun dumpLogs(stackTrace: String? = null) {
@@ -166,7 +167,7 @@ class CrashLogUtil(
             addAction(
                 R.drawable.ic_share_24dp,
                 context.getString(R.string.share),
-                NotificationReceiver.shareCrashLogPendingBroadcast(context, uri, Notifications.ID_CRASH_LOGS),
+                NotificationReceiver.shareCrashLogPendingActivity(context, uri, Notifications.ID_CRASH_LOGS),
             )
 
             context.notificationManager.notify(Notifications.ID_CRASH_LOGS, build())

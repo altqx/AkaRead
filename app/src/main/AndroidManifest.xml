@@ -147,7 +147,9 @@
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
 
-                <data android:scheme="akaread" />
+                <data
+                    android:host="open"
+                    android:scheme="akaread" />
             </intent-filter>
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
