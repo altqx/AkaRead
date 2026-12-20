@@ -1,30 +1,24 @@
 package app.akaread.data.track.mangaupdates
 
-import okhttp3.Interceptor
-import okhttp3.Response
-import java.io.IOException
+import app.akaread.data.track.auth.OAuthTokenManager
+import app.akaread.data.track.auth.TrackerAuthInterceptor
 
 class MangaUpdatesInterceptor(
     mangaUpdates: MangaUpdates,
-) : Interceptor {
-    private var token: String? = mangaUpdates.restoreSession()
-
-    override fun intercept(chain: Interceptor.Chain): Response {
-        val originalRequest = chain.request()
-
-        val token = token ?: throw IOException("Not authenticated with MangaUpdates")
-
-        // Add the authorization header to the original request.
-        val authRequest =
-            originalRequest
-                .newBuilder()
-                .addHeader("Authorization", "Bearer $token")
-                .build()
-
-        return chain.proceed(authRequest)
-    }
-
+) : TrackerAuthInterceptor<String>(
+        tokenManager =
+            OAuthTokenManager(
+                trackerName = "MangaUpdates",
+                loadToken = mangaUpdates::restoreSession,
+                persistToken = {},
+                deleteToken = {},
+                isExpired = { _, _ -> false },
+                markAuthExpired = mangaUpdates::markAuthExpired,
+                clearAuthExpired = mangaUpdates::clearAuthExpired,
+            ),
+        authorizationHeader = { "Authorization" to "Bearer $it" },
+    ) {
     fun newAuth(token: String?) {
-        this.token = token
+        tokenManager.saveToken(token)
     }
 }

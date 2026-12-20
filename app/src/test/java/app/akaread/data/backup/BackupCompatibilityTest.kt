@@ -1,9 +1,11 @@
 package app.akaread.data.backup
 
+import app.akaread.core.preferences.PreferenceBackupMetadata
 import app.akaread.data.backup.models.Backup
 import app.akaread.data.backup.models.BackupCategory
 import app.akaread.data.backup.models.BackupChapter
 import app.akaread.data.backup.models.BackupExtensionStore
+import app.akaread.data.backup.models.BackupHistory
 import app.akaread.data.backup.models.BackupManga
 import app.akaread.data.backup.models.BackupPreference
 import app.akaread.data.backup.models.BackupSource
@@ -13,6 +15,8 @@ import app.akaread.data.backup.models.BooleanPreferenceValue
 import app.akaread.data.backup.models.StringSetPreferenceValue
 import app.akaread.data.database.models.CategoryImpl
 import app.akaread.data.database.models.ChapterImpl
+import app.akaread.data.database.models.HistoryImpl
+import app.akaread.data.database.models.MangaCategory
 import app.akaread.data.database.models.TrackImpl
 import app.akaread.data.preference.Preference
 import app.akaread.data.preference.PreferenceKeys
@@ -67,6 +71,113 @@ class BackupCompatibilityTest {
         assertTrue(BackupConst.isAppState("__APP_STATE_custom_key"))
         assertTrue(BackupConst.isAppPreference(PreferenceKeys.dohProvider))
         assertFalse(BackupConst.isAppState(PreferenceKeys.dohProvider))
+        PreferenceBackupMetadata.deviceOnlyKeys.forEach { key ->
+            assertFalse("Expected device-only key $key excluded", BackupConst.isAppPreference(key))
+        }
+        PreferenceBackupMetadata.appStateKeys.forEach { key ->
+            assertTrue("Expected app-state key $key classified as app state", BackupConst.isAppState(key))
+            assertFalse("Expected app-state key $key excluded", BackupConst.isAppPreference(key))
+        }
+    }
+
+    @Test
+    fun batchBackupIndexersMapCategoriesAndHistoryWithoutOrphanRows() {
+        val categories =
+            listOf(
+                CategoryImpl().apply {
+                    id = 10
+                    name = "Action"
+                    order = 2
+                },
+                CategoryImpl().apply {
+                    id = 20
+                    name = "Sci-Fi"
+                    order = 0
+                },
+                CategoryImpl().apply {
+                    id = null
+                    name = "Unsaved"
+                    order = 9
+                },
+            )
+        val mangaCategories =
+            listOf(
+                MangaCategory().apply {
+                    manga_id = 1L
+                    category_id = 10
+                },
+                MangaCategory().apply {
+                    manga_id = 1L
+                    category_id = 20
+                },
+                MangaCategory().apply {
+                    manga_id = 1L
+                    category_id = 999
+                },
+                MangaCategory().apply {
+                    manga_id = 2L
+                    category_id = 20
+                },
+            )
+        assertEquals(
+            mapOf(1L to listOf(2, 0), 2L to listOf(0)),
+            indexBackupCategoryOrdersByMangaId(categories, mangaCategories),
+        )
+        assertEquals(emptyMap<Long, List<Int>>(), indexBackupCategoryOrdersByMangaId(emptyList(), mangaCategories))
+
+        val ch1 =
+            ChapterImpl().apply {
+                id = 101L
+                manga_id = 1L
+                url = "/m1/c1"
+            }
+        val ch2 =
+            ChapterImpl().apply {
+                id = 102L
+                manga_id = 1L
+                url = "/m1/c2"
+            }
+        val ch3 =
+            ChapterImpl().apply {
+                id = 201L
+                manga_id = 2L
+                url = "/m2/c1"
+            }
+        val chUnsaved =
+            ChapterImpl().apply {
+                id = null
+                manga_id = 2L
+                url = "/m2/unsaved"
+            }
+        val histories =
+            listOf(
+                HistoryImpl().apply {
+                    chapter_id = 101L
+                    last_read = 1000L
+                    time_read = 10L
+                },
+                HistoryImpl().apply {
+                    chapter_id = 201L
+                    last_read = 2000L
+                    time_read = 20L
+                },
+                HistoryImpl().apply {
+                    chapter_id = 999L
+                    last_read = 3000L
+                    time_read = 30L
+                },
+            )
+        assertEquals(
+            mapOf(
+                1L to listOf(BackupHistory("/m1/c1", 1000L, 10L)),
+                2L to listOf(BackupHistory("/m2/c1", 2000L, 20L)),
+            ),
+            indexBackupHistoryByMangaId(
+                mapOf(1L to listOf(ch1, ch2), 2L to listOf(ch3, chUnsaved)),
+                histories,
+            ),
+        )
+        assertEquals(emptyMap<Long, List<BackupHistory>>(), indexBackupHistoryByMangaId(emptyMap(), histories))
     }
 
     @Test

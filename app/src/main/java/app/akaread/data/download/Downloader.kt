@@ -4,8 +4,6 @@ import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.os.Environment
-import android.os.Handler
-import android.os.Looper
 import android.provider.Settings
 import androidx.core.net.toUri
 import com.hippo.unifile.UniFile
@@ -31,15 +29,12 @@ import app.akaread.util.storage.archive.ZipWriter
 import app.akaread.util.storage.archive.openFileDescriptorOrNull
 import app.akaread.util.storage.saveTo
 import app.akaread.util.system.ImageUtil
-import app.akaread.util.system.launchIO
-import app.akaread.util.system.launchNow
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.asFlow
@@ -90,10 +85,13 @@ class Downloader(
     private val provider: DownloadProvider,
     private val cache: DownloadCache,
     private val sourceManager: SourceManager,
+    private val eventSink: DownloadEventSink = DownloadNotifier(context),
 ) {
     private val preferences: PreferencesHelper by injectLazy()
     private val chapterCache: ChapterCache by injectLazy()
     private val db: DatabaseHelper by injectLazy()
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     /**
      * Store for persisting downloads across restarts.
@@ -103,16 +101,9 @@ class Downloader(
     /**
      * Queue where active downloads are kept.
      */
-    val queue = DownloadQueue(store)
+    val queue = DownloadQueue(store, scope = scope)
 
-    private val handler = Handler(Looper.getMainLooper())
-
-    /**
-     * Notifier for the downloader state and progress.
-     */
-    private val notifier by lazy { DownloadNotifier(context) }
-
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private var pausedNotificationJob: Job? = null
 
     /**
      * Job deciding what to download and running it.
@@ -132,10 +123,12 @@ class Downloader(
     var isPaused: Boolean = false
 
     init {
-        launchNow {
-            val chapters = async(Dispatchers.IO) { store.restore() }
-            queue.addAll(chapters.await())
-            DownloadJob.callListeners()
+        scope.launch {
+            val chapters = store.restore()
+            withContext(Dispatchers.Main.immediate) {
+                queue.addAll(chapters)
+                DownloadJob.callListeners()
+            }
         }
     }
 
@@ -154,6 +147,8 @@ class Downloader(
         pending.forEach { if (it.status != Download.State.QUEUE) it.status = Download.State.QUEUE }
 
         isPaused = false
+        pausedNotificationJob?.cancel()
+        pausedNotificationJob = null
 
         // Statuses first: the job picks its first batch off the queue as it starts
         launchDownloaderJob()
@@ -165,20 +160,28 @@ class Downloader(
      */
     fun stop(reason: String? = null) {
         cancelDownloaderJob()
+        pausedNotificationJob?.cancel()
+        pausedNotificationJob = null
         queue
             .filter { it.status == Download.State.DOWNLOADING }
             .forEach { it.status = Download.State.ERROR }
 
         if (reason != null) {
-            notifier.onWarning(reason)
+            eventSink.onWarning(reason)
             return
         }
 
         DownloadJob.stop(context)
         if (isPaused && queue.isNotEmpty()) {
-            handler.postDelayed({ notifier.onDownloadPaused() }, 150)
+            pausedNotificationJob =
+                scope.launch {
+                    delay(150)
+                    eventSink.onDownloadPaused()
+                }
+        } else if (queue.isEmpty()) {
+            eventSink.onQueueEmpty()
         } else {
-            notifier.dismiss()
+            eventSink.dismiss()
         }
         DownloadJob.callListeners(false)
         isPaused = false
@@ -202,6 +205,8 @@ class Downloader(
      */
     fun clearQueue(isNotification: Boolean = false) {
         cancelDownloaderJob()
+        pausedNotificationJob?.cancel()
+        pausedNotificationJob = null
 
         // Needed to update the chapter view
         if (isNotification) {
@@ -210,7 +215,7 @@ class Downloader(
                 .forEach { it.status = Download.State.NOT_DOWNLOADED }
         }
         queue.clear()
-        notifier.dismiss()
+        eventSink.onQueueEmpty()
     }
 
     /**
@@ -232,8 +237,9 @@ class Downloader(
         if (queue.isEmpty()) {
             if (DownloadJob.isRunning(context)) DownloadJob.stop(context)
             stop()
+        } else {
+            eventSink.dismiss()
         }
-        notifier.dismiss()
     }
 
     /**
@@ -299,18 +305,14 @@ class Downloader(
         download: Download,
         pageSlots: Semaphore,
         pageLimit: Int,
-    ) = launchIO {
+    ) = launch(Dispatchers.IO) {
         try {
             downloadChapter(download, pageSlots, pageLimit)
-            // NonCancellable as a chapter that finished has to leave the queue even if a pause
-            // is cancelling us right now - the status is already DOWNLOADED by this point, so
-            // pause's DOWNLOADING sweep won't catch it and it would sit in the queue for good.
-            // Main thread as the rest of this class assumes queue changes happen there
-            withContext(NonCancellable + Dispatchers.Main) { completeDownload(download) }
+            withContext(NonCancellable + Dispatchers.Main.immediate) { completeDownload(download) }
         } catch (e: Throwable) {
             if (e is CancellationException) throw e
             Timber.e(e)
-            notifier.onError(e.message)
+            eventSink.onError(e.message)
             stop()
         }
     }
@@ -334,55 +336,35 @@ class Downloader(
         manga: Manga,
         chapters: List<Chapter>,
         autoStart: Boolean,
-    ) = launchIO {
+    ) = scope.launch {
         if (chapters.isEmpty()) {
-            return@launchIO
+            return@launch
         }
 
-        val source = sourceManager.get(manga.source) as? HttpSource ?: return@launchIO
+        val source = sourceManager.get(manga.source) as? HttpSource ?: return@launch
         val wasEmpty = queue.isEmpty()
-        // Called in background thread, the operation can be slow with SAF.
         val chaptersWithoutDir =
-            async {
-                chapters
-                    // Filter out those already downloaded.
-                    .filter { provider.findChapterDir(it, manga, source) == null }
-                    // Add chapters to queue from the start.
-                    .sortedByDescending { it.source_order }
+            chapters
+                .filter { provider.findChapterDir(it, manga, source) == null }
+                .sortedByDescending { it.source_order }
+
+        val chaptersToQueue =
+            withContext(Dispatchers.Main.immediate) {
+                val pending =
+                    chaptersWithoutDir
+                        .filter { chapter -> queue.none { it.chapter.id == chapter.id } }
+                        .map { Download(source, manga, it) }
+                if (pending.isNotEmpty()) {
+                    queue.addAll(pending)
+                }
+                pending
             }
 
-        // Runs in main thread (synchronization needed).
-        val chaptersToQueue =
-            chaptersWithoutDir
-                .await()
-                // Filter out those already enqueued.
-                .filter { chapter -> queue.none { it.chapter.id == chapter.id } }
-                // Create a download for each one.
-                .map { Download(source, manga, it) }
-
         if (chaptersToQueue.isNotEmpty()) {
-            // Adding to the queue is enough - a running job re-picks off its state
-            queue.addAll(chaptersToQueue)
-
-            // Start downloader if needed
             if (autoStart && wasEmpty) {
-                /*val queuedDownloads = queue.count { it.source !is UnmeteredSource }
-                val maxDownloadsFromSource =
-                    queue
-                        .groupBy { it.source }
-                        .filterKeys { it !is UnmeteredSource }
-                        .maxOfOrNull { it.value.size } ?: 0
-                if (
-                    queuedDownloads > DOWNLOADS_QUEUED_WARNING_THRESHOLD ||
-                    maxDownloadsFromSource > CHAPTERS_PER_SOURCE_QUEUE_WARNING_THRESHOLD
-                ) {
-                    withUIContext {
-                        notifier.massDownloadWarning()
-                    }
-                } */
                 DownloadJob.start(context)
             } else if (!isRunning && !LibraryUpdateJob.isRunning(context)) {
-                notifier.onDownloadPaused()
+                eventSink.onDownloadPaused()
             }
         }
     }
@@ -407,7 +389,7 @@ class Downloader(
         val chapName = download.chapter.preferredChapterName(context, download.manga, preferences)
         if (availSpace != -1L && availSpace < MIN_DISK_SPACE) {
             download.status = Download.State.ERROR
-            notifier.onError(context.getString(R.string.couldnt_download_low_space), chapName)
+            eventSink.onError(context.getString(R.string.couldnt_download_low_space), chapName)
             return
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R &&
@@ -420,7 +402,7 @@ class Downloader(
                 )
 
             download.status = Download.State.ERROR
-            notifier.onError(
+            eventSink.onError(
                 context.getString(R.string.external_storage_download_notice),
                 chapName,
                 download.manga.title,
@@ -466,7 +448,7 @@ class Downloader(
                     throw e
                 } catch (e: Exception) {
                     page.status = Page.State.ERROR
-                    notifier.onError(e.message, chapName, download.manga.title)
+                    eventSink.onError(e.message, chapName, download.manga.title)
                 }
             }
 
@@ -480,7 +462,7 @@ class Downloader(
                     }.flowOn(Dispatchers.IO)
                 }.collect {
                     // Do when page is downloaded.
-                    notifier.onProgressChange(download)
+                    eventSink.onProgressChange(download)
                 }
 
             // Do after download completes
@@ -490,7 +472,7 @@ class Downloader(
             // If the page list threw, it will resume here
             Timber.e(error)
             download.status = Download.State.ERROR
-            notifier.onError(error.message, chapName, download.manga.title)
+            eventSink.onError(error.message, chapName, download.manga.title)
         }
     }
 
@@ -546,7 +528,7 @@ class Downloader(
             // When the page is ready, set page path, progress (just in case) and status
             val success = splitTallImageIfNeeded(page, tmpDir, pageCount)
             if (!success) {
-                notifier.onError(
+                eventSink.onError(
                     context.getString(R.string.download_notifier_split_failed),
                     chapName,
                     download.manga.title,
@@ -560,7 +542,7 @@ class Downloader(
             // Mark this page as error and allow to download the remaining
             page.progress = 0
             page.status = Page.State.ERROR
-            notifier.onError(e.message, chapName, download.manga.title)
+            eventSink.onError(e.message, chapName, download.manga.title)
         }
     }
 
@@ -876,10 +858,9 @@ class Downloader(
      * Completes a download. This method is called in the main thread.
      */
     private fun completeDownload(download: Download) {
-        // Delete successful downloads from queue
         if (download.status == Download.State.DOWNLOADED) {
-            // Remove downloaded chapter from queue
             queue.remove(download)
+            eventSink.onDownloadCompleted(download)
         }
         if (areAllDownloadsFinished()) {
             stop()

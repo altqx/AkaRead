@@ -1,64 +1,32 @@
 package app.akaread.data.track.anilist
 
-import okhttp3.Interceptor
-import okhttp3.Response
+import app.akaread.core.common.Clock
+import app.akaread.core.common.SystemClock
+import app.akaread.data.track.auth.TrackerAuthInterceptor
+import app.akaread.data.track.auth.defaultTrackerJson
+import app.akaread.data.track.auth.jsonTokenManager
+import kotlinx.serialization.json.Json
 
 class AnilistInterceptor(
-    private val anilist: Anilist,
-    private var token: String?,
-) : Interceptor {
-    /**
-     * OAuth object used for authenticated requests.
-     *
-     * Anilist returns the date without milliseconds. We fix that and make the token expire 1 minute
-     * before its original expiration date.
-     */
-    private var oauth: OAuth? = null
-        set(value) {
-            field = value?.copy(expires = value.expires * 1000 - 60 * 1000)
-        }
-
-    override fun intercept(chain: Interceptor.Chain): Response {
-        val originalRequest = chain.request()
-
-        if (token.isNullOrEmpty()) {
-            throw Exception("Not authenticated with Anilist")
-        }
-        if (oauth == null) {
-            oauth = anilist.loadOAuth()
-        }
-        // Refresh access token if null or expired.
-        if (oauth!!.isExpired()) {
-            anilist.markAuthExpired()
-            throw Exception("Token expired")
-        }
-
-        // Throw on null auth.
-        if (oauth == null) {
-            throw Exception("No authentication token")
-        }
-
-        // Add the authorization header to the original request.
-        val authRequest =
-            originalRequest
-                .newBuilder()
-                .addHeader("Authorization", "Bearer ${oauth!!.access_token}")
-                .build()
-
-        val response = chain.proceed(authRequest)
-        if (response.code == 401) {
-            anilist.markAuthExpired()
-        }
-        return response
+    anilist: Anilist,
+    json: Json = defaultTrackerJson,
+    clock: Clock = SystemClock,
+) : TrackerAuthInterceptor<OAuth>(
+        tokenManager =
+            anilist.jsonTokenManager(
+                trackerName = "Anilist",
+                json = json,
+                clock = clock,
+                // AniList returns epoch seconds; expire 1 minute early.
+                isExpired = { token, nowMillis -> nowMillis > token.expires * 1000L - EXPIRY_BUFFER_MILLIS },
+            ),
+        authorizationHeader = { "Authorization" to "Bearer ${it.access_token}" },
+    ) {
+    fun setAuth(oauth: OAuth?) {
+        tokenManager.saveToken(oauth)
     }
 
-    /**
-     * Called when the user authenticates with Anilist for the first time. Sets the refresh token
-     * and the oauth object.
-     */
-    fun setAuth(oauth: OAuth?) {
-        token = oauth?.access_token
-        this.oauth = oauth
-        anilist.saveOAuth(oauth)
+    companion object {
+        private const val EXPIRY_BUFFER_MILLIS = 60_000L
     }
 }

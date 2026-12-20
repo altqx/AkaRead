@@ -11,14 +11,16 @@ import eu.kanade.tachiyomi.network.parseAs
 import app.akaread.util.system.localeContext
 import app.akaread.util.system.withIOContext
 import kotlinx.serialization.json.Json
-import uy.kohesive.injekt.injectLazy
+import uy.kohesive.injekt.Injekt
+import uy.kohesive.injekt.api.get
 import java.util.Date
 import java.util.concurrent.TimeUnit
 
-class AppUpdateChecker {
-    private val json: Json by injectLazy()
-    private val networkService: NetworkHelper by injectLazy()
-    private val preferences: PreferencesHelper by injectLazy()
+class AppUpdateChecker(
+    private val networkService: NetworkHelper = Injekt.get(),
+    private val preferences: PreferencesHelper = Injekt.get(),
+    private val json: Json = Injekt.get(),
+) {
 
     suspend fun checkForUpdate(
         context: Context,

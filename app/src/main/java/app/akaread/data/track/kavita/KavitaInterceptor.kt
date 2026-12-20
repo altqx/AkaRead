@@ -1,30 +1,41 @@
 package app.akaread.data.track.kavita
 
-import app.akaread.BuildConfig
+import app.akaread.data.track.auth.TrackerAuthInterceptor
 import okhttp3.Interceptor
 import okhttp3.Response
+import java.io.IOException
 
 class KavitaInterceptor(
     private val kavita: Kavita,
 ) : Interceptor {
+    private val lock = Any()
+
     override fun intercept(chain: Interceptor.Chain): Response {
         val originalRequest = chain.request()
-        if (kavita.authentications == null) {
-            kavita.loadOAuth()
+        val apiUrl = kavita.api.getApiFromUrl(originalRequest.url.toString())
+        val authentications =
+            kavita.authentications ?: synchronized(lock) {
+                kavita.authentications ?: run {
+                    kavita.loadOAuth()
+                    kavita.authentications
+                }
+            }
+        val jwtToken = authentications?.getToken(apiUrl)
+        if (jwtToken.isNullOrEmpty()) {
+            throw IOException("Not authenticated with Kavita")
         }
-        val jwtToken =
-            kavita.authentications?.getToken(
-                kavita.api.getApiFromUrl(originalRequest.url.toString()),
-            )
 
-        // Add the authorization header to the original request.
         val authRequest =
             originalRequest
                 .newBuilder()
-                .addHeader("Authorization", "Bearer $jwtToken")
-                .header("User-Agent", "Tachiyomi Kavita v${BuildConfig.VERSION_NAME}")
+                .header("Authorization", "Bearer $jwtToken")
+                .header("User-Agent", TrackerAuthInterceptor.defaultUserAgent())
                 .build()
 
-        return chain.proceed(authRequest)
+        val response = chain.proceed(authRequest)
+        if (response.code == 401) {
+            kavita.markAuthExpired()
+        }
+        return response
     }
 }

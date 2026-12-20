@@ -11,8 +11,6 @@ import app.akaread.data.track.model.TrackSearch
 import app.akaread.data.track.updateNewTrackInfo
 import eu.kanade.tachiyomi.network.HttpException
 import kotlinx.coroutines.CancellationException
-import kotlinx.serialization.decodeFromString
-import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import timber.log.Timber
 import uy.kohesive.injekt.injectLazy
@@ -113,7 +111,7 @@ class Kitsu(
 
     private val json: Json by injectLazy()
 
-    private val interceptor by lazy { KitsuInterceptor(this) }
+    private val interceptor by lazy { KitsuInterceptor(this, json) }
 
     private val api by lazy { KitsuApi(client, interceptor) }
 
@@ -254,15 +252,4 @@ class Kitsu(
     }
 
     private fun getUserId(): String = getPassword()
-
-    fun saveToken(oauth: OAuth?) {
-        trackPreferences.trackToken(this).set(json.encodeToString(oauth))
-    }
-
-    fun restoreToken(): OAuth? =
-        try {
-            json.decodeFromString<OAuth>(trackPreferences.trackToken(this).get())
-        } catch (e: Exception) {
-            null
-        }
 }

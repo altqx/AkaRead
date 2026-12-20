@@ -1,50 +1,38 @@
 package app.akaread.data.track.shikimori
 
-import kotlinx.serialization.decodeFromString
+import app.akaread.core.common.Clock
+import app.akaread.core.common.SystemClock
+import app.akaread.data.track.auth.TrackerAuthInterceptor
+import app.akaread.data.track.auth.defaultTrackerJson
+import app.akaread.data.track.auth.executeTokenRefresh
+import app.akaread.data.track.auth.jsonTokenManager
 import kotlinx.serialization.json.Json
-import okhttp3.Interceptor
-import okhttp3.Response
-import uy.kohesive.injekt.injectLazy
 
 class ShikimoriInterceptor(
-    val shikimori: Shikimori,
-) : Interceptor {
-    private val json: Json by injectLazy()
-
-    /**
-     * OAuth object used for authenticated requests.
-     */
-    private var oauth: OAuth? = shikimori.restoreToken()
-
-    override fun intercept(chain: Interceptor.Chain): Response {
-        val originalRequest = chain.request()
-
-        val currAuth = oauth ?: throw Exception("Not authenticated with Shikimori")
-
-        val refreshToken = currAuth.refresh_token!!
-
-        // Refresh access token if expired.
-        if (currAuth.isExpired()) {
-            val response = chain.proceed(ShikimoriApi.refreshTokenRequest(refreshToken))
-            if (response.isSuccessful) {
-                newAuth(json.decodeFromString<OAuth>(response.body.string()))
-            } else {
-                response.close()
+    shikimori: Shikimori,
+    json: Json = defaultTrackerJson,
+    clock: Clock = SystemClock,
+) : TrackerAuthInterceptor<OAuth>(
+        tokenManager =
+            shikimori.jsonTokenManager(
+                trackerName = "Shikimori",
+                json = json,
+                clock = clock,
+                isExpired = { token, nowMillis -> token.isExpired(nowMillis / 1000L) },
+            ),
+        authorizationHeader = { "Authorization" to "Bearer ${it.access_token}" },
+        extraHeaders = mapOf("User-Agent" to TrackerAuthInterceptor.defaultUserAgent()),
+        refreshToken = { chain, current ->
+            current.refresh_token?.let { refresh ->
+                executeTokenRefresh<OAuth>(
+                    chain = chain,
+                    request = ShikimoriApi.refreshTokenRequest(refresh),
+                    json = json,
+                )
             }
-        }
-        // Add the authorization header to the original request.
-        val authRequest =
-            originalRequest
-                .newBuilder()
-                .addHeader("Authorization", "Bearer ${oauth!!.access_token}")
-                .header("User-Agent", "Tachiyomi")
-                .build()
-
-        return chain.proceed(authRequest)
-    }
-
+        },
+    ) {
     fun newAuth(oauth: OAuth?) {
-        this.oauth = oauth
-        shikimori.saveToken(oauth)
+        tokenManager.saveToken(oauth)
     }
 }

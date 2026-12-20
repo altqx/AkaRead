@@ -12,6 +12,7 @@ import app.akaread.BuildConfig
 import app.akaread.data.preference.PreferencesHelper
 import app.akaread.extension.model.ContentWarning
 import app.akaread.extension.model.Extension
+import app.akaread.extension.model.ExtensionApiVersion
 import app.akaread.extension.model.LoadResult
 import app.akaread.extension.model.isContentWarningAllowed
 import eu.kanade.tachiyomi.source.CatalogueSource
@@ -19,10 +20,11 @@ import eu.kanade.tachiyomi.source.Source
 import eu.kanade.tachiyomi.source.SourceFactory
 import app.akaread.util.lang.Hash
 import app.akaread.util.system.ChildFirstPathClassLoader
-import app.akaread.util.system.withIOContext
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
-import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.withContext
 import timber.log.Timber
 import uy.kohesive.injekt.injectLazy
 import java.io.File
@@ -44,8 +46,6 @@ internal object ExtensionLoader {
     private const val METADATA_SOURCE_FACTORY = "tachiyomi.extension.factory"
     private const val METADATA_NSFW = "tachiyomi.extension.nsfw"
     private const val METADATA_CONTENT_WARNING = "tachiyomix.contentWarning"
-    const val LIB_VERSION_MIN = 1.3
-    const val LIB_VERSION_MAX = 1.6
 
     @Suppress("DEPRECATION")
     private val PACKAGE_FLAGS =
@@ -152,7 +152,9 @@ internal object ExtensionLoader {
                 ?.asSequence()
                 ?.filter { it.isFile && it.extension == PRIVATE_EXTENSION_EXTENSION }
                 ?.mapNotNull {
-                    it.setReadOnly()
+                    if (it.canWrite()) {
+                        it.setReadOnly()
+                    }
                     val path = it.absolutePath
                     pkgManager
                         .getPackageArchiveInfo(path, PACKAGE_FLAGS)
@@ -181,38 +183,24 @@ internal object ExtensionLoader {
      *
      * @param context The application context.
      */
-    fun loadExtensions(context: Context): List<LoadResult> {
-        val extPkgs = getExtensionsPackages(context)
-        // Load each extension concurrently and wait for completion
-        return runBlocking {
+    suspend fun loadExtensions(context: Context): List<LoadResult> =
+        withContext(Dispatchers.IO) {
+            val extPkgs = getExtensionsPackages(context)
             val trustSigs =
                 extPkgs.mapNotNull { extInfo ->
                     val pkgInfo = extInfo.packageInfo
                     val signatures = getSignatures(pkgInfo) ?: return@mapNotNull null
                     if (isExtensionInstalledByApp(context, pkgInfo.packageName)) {
-                        return@mapNotNull signatures.lastOrNull()
+                        signatures.lastOrNull()
+                    } else {
+                        null
                     }
-                    return@mapNotNull null
                 }
             trustSignatures.addAll(trustSigs)
-            val deferred =
-                extPkgs.map {
-                    async { loadExtensionCatching(context, it) }
-                }
-            deferred.awaitAll()
+            coroutineScope {
+                extPkgs.map { async { loadExtensionCatching(context, it) } }.awaitAll()
+            }
         }
-    }
-
-    suspend fun loadExtensionAsync(context: Context): List<LoadResult> {
-        val extPkgs = getExtensionsPackages(context)
-        return withIOContext {
-            val deferred =
-                extPkgs.map {
-                    async { loadExtensionCatching(context, it) }
-                }
-            deferred.awaitAll()
-        }
-    }
 
     /**
      * Attempts to load an extension from the given package name. It checks if the extension
@@ -282,7 +270,9 @@ internal object ExtensionLoader {
         val privateExtensionFile = File(getPrivateExtensionDir(context), "$pkgName.$PRIVATE_EXTENSION_EXTENSION")
         val privatePkg =
             if (privateExtensionFile.isFile) {
-                privateExtensionFile.setReadOnly()
+                if (privateExtensionFile.canWrite()) {
+                    privateExtensionFile.setReadOnly()
+                }
                 context.packageManager
                     .getPackageArchiveInfo(privateExtensionFile.absolutePath, PACKAGE_FLAGS)
                     ?.takeIf { isPackageAnExtension(it) }
@@ -407,11 +397,10 @@ internal object ExtensionLoader {
             return notLoaded(Extension.NotLoaded.Reason.Malformed)
         }
 
-        // Validate lib version
         val libVersion = versionName.substringBeforeLast('.').toDoubleOrNull()
-        if (libVersion == null || libVersion < LIB_VERSION_MIN || libVersion > LIB_VERSION_MAX) {
+        if (libVersion == null || !ExtensionApiVersion.isSupported(libVersion)) {
             Timber.w(
-                "Lib version is $libVersion, while only versions $LIB_VERSION_MIN to $LIB_VERSION_MAX are allowed",
+                "Lib version is $libVersion, while only versions ${ExtensionApiVersion.LIB_VERSION_MIN} to ${ExtensionApiVersion.LIB_VERSION_MAX} are allowed",
             )
             return notLoaded(Extension.NotLoaded.Reason.UnsupportedLibVersion, libVersion ?: 0.0)
         }

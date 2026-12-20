@@ -43,6 +43,7 @@ import uy.kohesive.injekt.injectLazy
 import java.io.File
 import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicLong
 import kotlin.time.Duration.Companion.milliseconds
 
 /**
@@ -57,9 +58,8 @@ internal class ExtensionInstaller(
     private val networkHelper: NetworkHelper by injectLazy()
     private val extensionManager: ExtensionManager by injectLazy()
 
-    val activeDownloads = ConcurrentHashMap<String, Long>()
+    private val installTracker = ExtensionInstallTracker<MutableStateFlow<ExtensionIntallInfo>>()
     private val activeJobs = ConcurrentHashMap<String, Job>()
-    private val activeSteps = ConcurrentHashMap<Long, MutableStateFlow<ExtensionIntallInfo>>()
     private val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     private var installer: ShizukuInstaller? = null
@@ -88,7 +88,11 @@ internal class ExtensionInstaller(
     private val _downloadsSharedFlow = MutableSharedFlow<Pair<String, ExtensionIntallInfo>>()
     val downloadSharedFlow = _downloadsSharedFlow.asSharedFlow()
 
-    val downloadInstallerMap = ConcurrentHashMap<String, Int>()
+    fun packageNameFor(downloadId: Long): String? = installTracker.packageNameFor(downloadId)
+
+    fun sessionIdFor(pkgName: String): Int? = installTracker.sessionIdFor(pkgName)
+
+    fun hasActiveDownload(pkgName: String): Boolean = installTracker.isActive(pkgName)
 
     fun emitToFlow(
         name: String,
@@ -107,17 +111,15 @@ internal class ExtensionInstaller(
         }
 
         activeJobs.remove(pkgName)?.cancel()
-        downloadInstallerMap.remove(pkgName)?.let { sessionId ->
+        installTracker.removeSession(pkgName)?.let { sessionId ->
             try {
                 context.packageManager.packageInstaller.abandonSession(sessionId)
             } catch (_: Exception) {
             }
         }
 
-        val downloadId = extensionDownloadId(pkgName)
         val stepFlow = MutableStateFlow(ExtensionIntallInfo(InstallStep.Pending, null))
-        activeDownloads[pkgName] = downloadId
-        activeSteps[downloadId] = stepFlow
+        val downloadId = installTracker.start(pkgName, stepFlow)
 
         val job =
             scope.launch(Dispatchers.IO, start = CoroutineStart.LAZY) {
@@ -288,12 +290,9 @@ internal class ExtensionInstaller(
         pkgName: String,
         sessionId: Int,
     ) {
-        downloadInstallerMap[pkgName] = sessionId
-        val downloadId = activeDownloads[pkgName]
+        installTracker.setSession(pkgName, sessionId)
         val info = ExtensionIntallInfo(InstallStep.Installing, null)
-        if (downloadId != null) {
-            activeSteps[downloadId]?.value = info
-        }
+        installTracker.stateFor(pkgName)?.value = info
         emitToFlow(pkgName, info)
     }
 
@@ -304,16 +303,13 @@ internal class ExtensionInstaller(
     fun cancelDownload(pkgName: String) {
         activeJobs.remove(pkgName)?.cancel()
         val info = ExtensionIntallInfo(InstallStep.Error, null)
-        activeDownloads[pkgName]?.let { downloadId ->
-            activeSteps[downloadId]?.value = info
-        }
+        installTracker.stateFor(pkgName)?.value = info
         deleteDownload(pkgName)
-        downloadInstallerMap.remove(pkgName)
         emitToFlow(pkgName, info)
     }
 
     fun cancelInstallation(sessionId: Int) {
-        val pkgName = downloadInstallerMap.entries.find { it.value == sessionId }?.key ?: return
+        val pkgName = installTracker.packageNameForSession(sessionId) ?: return
         setInstallationResult(pkgName, false)
         try {
             context.packageManager.packageInstaller.abandonSession(sessionId)
@@ -322,7 +318,7 @@ internal class ExtensionInstaller(
     }
 
     fun cleanUpInstallation(pkgName: String) {
-        val sessionId = downloadInstallerMap.remove(pkgName) ?: return
+        val sessionId = installTracker.removeSession(pkgName) ?: return
         try {
             context.packageManager.packageInstaller.abandonSession(sessionId)
         } catch (_: Exception) {
@@ -335,11 +331,8 @@ internal class ExtensionInstaller(
     ) {
         val step = if (result) InstallStep.Installed else InstallStep.Error
         val info = ExtensionIntallInfo(step, null)
-        activeDownloads[pkgName]?.let { downloadId ->
-            activeSteps[downloadId]?.value = info
-        }
+        installTracker.stateFor(pkgName)?.value = info
         deleteDownload(pkgName)
-        downloadInstallerMap.remove(pkgName)
         emitToFlow(pkgName, info)
     }
 
@@ -348,16 +341,14 @@ internal class ExtensionInstaller(
         downloadId: Long,
         step: InstallStep,
     ) {
+        if (installTracker.downloadIdFor(pkgName) != downloadId) return
         val info = ExtensionIntallInfo(step, null)
-        activeSteps[downloadId]?.value = info
+        installTracker.stateFor(pkgName)?.value = info
         emitToFlow(pkgName, info)
     }
 
     private fun deleteDownload(pkgName: String) {
-        val downloadId = activeDownloads.remove(pkgName)
-        if (downloadId != null) {
-            activeSteps.remove(downloadId)
-        }
+        installTracker.finish(pkgName)
         apkFileFor(pkgName).delete()
         ExtensionInstallerJob.removeActiveInstall(pkgName)
     }
@@ -382,4 +373,56 @@ internal class ExtensionInstaller(
     }
 }
 
-internal fun extensionDownloadId(pkgName: String): Long = pkgName.hashCode().toLong() and 0xFFFFFFFFL
+internal class ExtensionInstallTracker<S>(
+    private val idGenerator: AtomicLong = AtomicLong(1L),
+) {
+    private val pkgToId = ConcurrentHashMap<String, Long>()
+    private val idToPkg = ConcurrentHashMap<Long, String>()
+    private val pkgToState = ConcurrentHashMap<String, S>()
+    private val pkgToSession = ConcurrentHashMap<String, Int>()
+
+    fun start(
+        pkgName: String,
+        initialState: S,
+    ): Long {
+        val downloadId = idGenerator.getAndIncrement()
+        val previousId = pkgToId.put(pkgName, downloadId)
+        if (previousId != null) {
+            idToPkg.remove(previousId, pkgName)
+        }
+        idToPkg[downloadId] = pkgName
+        pkgToState[pkgName] = initialState
+        return downloadId
+    }
+
+    fun packageNameFor(downloadId: Long): String? = idToPkg[downloadId]
+
+    fun downloadIdFor(pkgName: String): Long? = pkgToId[pkgName]
+
+    fun stateFor(pkgName: String): S? = pkgToState[pkgName]
+
+    fun setSession(
+        pkgName: String,
+        sessionId: Int,
+    ) {
+        pkgToSession[pkgName] = sessionId
+    }
+
+    fun sessionIdFor(pkgName: String): Int? = pkgToSession[pkgName]
+
+    fun removeSession(pkgName: String): Int? = pkgToSession.remove(pkgName)
+
+    fun packageNameForSession(sessionId: Int): String? =
+        pkgToSession.entries.find { it.value == sessionId }?.key
+
+    fun finish(pkgName: String): S? {
+        pkgToSession.remove(pkgName)
+        val id = pkgToId.remove(pkgName)
+        if (id != null) {
+            idToPkg.remove(id, pkgName)
+        }
+        return pkgToState.remove(pkgName)
+    }
+
+    fun isActive(pkgName: String): Boolean = pkgToId.containsKey(pkgName)
+}

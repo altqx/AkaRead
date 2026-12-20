@@ -10,5 +10,6 @@ data class OAuth(
     val created_at: Long = System.currentTimeMillis(),
     val expires_in: Long,
 ) {
-    fun isExpired() = System.currentTimeMillis() > created_at + (expires_in * 1000)
+    fun isExpired(nowMillis: Long = System.currentTimeMillis()): Boolean =
+        nowMillis > created_at + (expires_in * 1000)
 }

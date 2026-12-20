@@ -18,7 +18,7 @@ import uy.kohesive.injekt.api.get
 import uy.kohesive.injekt.injectLazy
 import kotlin.coroutines.cancellation.CancellationException
 
-internal class ExtensionApi {
+class ExtensionApi {
     private val json: Json by injectLazy()
     private val protoBuf: ProtoBuf by injectLazy()
     private val networkService: NetworkHelper by injectLazy()
@@ -87,7 +87,7 @@ internal class ExtensionApi {
             val installedExtensions =
                 extensionManager.installedExtensionsFlow.value.ifEmpty {
                     ExtensionLoader
-                        .loadExtensionAsync(context)
+                        .loadExtensions(context)
                         .filterIsInstance<LoadResult.Success>()
                         .map { it.extension }
                 }

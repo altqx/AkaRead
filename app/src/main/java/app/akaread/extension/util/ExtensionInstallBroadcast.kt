@@ -6,12 +6,8 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageInstaller
-import android.content.pm.PackageInstaller.SessionParams
-import android.content.pm.PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED
-import android.os.Build
 import android.os.Bundle
 import android.widget.Toast
-import com.hippo.unifile.UniFile
 import app.akaread.R
 import app.akaread.extension.ExtensionManager
 import app.akaread.extension.util.ExtensionInstallBroadcast.Companion.EXTRA_SESSION_ID
@@ -43,46 +39,22 @@ class ExtensionInstallBroadcast : BroadcastReceiver() {
             }
 
             val downloadId = intent.extras!!.getLong(ExtensionInstaller.EXTRA_DOWNLOAD_ID)
-            val packageInstaller = context.packageManager.packageInstaller
-            val data = UniFile.fromUri(context, intent.data).openInputStream()
-
-            val params =
-                SessionParams(
-                    SessionParams.MODE_FULL_INSTALL,
-                )
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                params.setRequireUserAction(USER_ACTION_NOT_REQUIRED)
-            }
-            val sessionId = packageInstaller.createSession(params)
-            val session = packageInstaller.openSession(sessionId)
-            session.openWrite("package", 0, -1).use { packageInSession ->
-                data.copyTo(packageInSession)
-            }
-
-            val newIntent =
-                Intent(context, ExtensionInstallBroadcast::class.java)
-                    .setAction(PACKAGE_INSTALLED_ACTION)
-                    .putExtra(ExtensionInstaller.EXTRA_DOWNLOAD_ID, downloadId)
-                    .putExtra(EXTRA_SESSION_ID, sessionId)
-
-            val mutableFlag =
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                    PendingIntent.FLAG_MUTABLE
-                } else {
-                    0
+            val sessionId =
+                PackageInstallerSessionWriter.writeAndCommit(context, intent.data) { sid, flags ->
+                    val newIntent =
+                        Intent(context, ExtensionInstallBroadcast::class.java)
+                            .setAction(PACKAGE_INSTALLED_ACTION)
+                            .putExtra(ExtensionInstaller.EXTRA_DOWNLOAD_ID, downloadId)
+                            .putExtra(EXTRA_SESSION_ID, sid)
+                    PendingIntent.getBroadcast(
+                        context,
+                        downloadId.hashCode(),
+                        newIntent,
+                        flags,
+                    )
                 }
-            val pendingIntent =
-                PendingIntent.getBroadcast(
-                    context,
-                    downloadId.hashCode(),
-                    newIntent,
-                    PendingIntent.FLAG_UPDATE_CURRENT or mutableFlag,
-                )
-            val statusReceiver = pendingIntent.intentSender
-            session.commit(statusReceiver)
             val extensionManager: ExtensionManager by injectLazy()
             extensionManager.setInstalling(downloadId, sessionId)
-            data.close()
         } catch (error: Exception) {
             // Either install package can't be found (probably bots) or there's a security exception
             // with the download manager. Nothing we can workaround.
@@ -171,45 +143,23 @@ class ExtensionInstallActivity : Activity() {
             }
 
             val downloadId = intent.extras!!.getLong(ExtensionInstaller.EXTRA_DOWNLOAD_ID)
-            val packageInstaller = packageManager.packageInstaller
-            val data = UniFile.fromUri(this, intent.data).openInputStream()
-
-            val params =
-                SessionParams(
-                    SessionParams.MODE_FULL_INSTALL,
-                )
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                params.setRequireUserAction(USER_ACTION_NOT_REQUIRED)
-            }
-            val sessionId = packageInstaller.createSession(params)
-            val session = packageInstaller.openSession(sessionId)
-            session.openWrite("package", 0, -1).use { packageInSession ->
-                data.copyTo(packageInSession)
-            }
-            val newIntent =
-                Intent(this, ExtensionInstallActivity::class.java)
-                    .setAction(PACKAGE_INSTALLED_ACTION)
-                    .putExtra(ExtensionInstaller.EXTRA_DOWNLOAD_ID, downloadId)
-                    .putExtra(EXTRA_SESSION_ID, sessionId)
-            val mutableFlag =
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                    PendingIntent.FLAG_MUTABLE
-                } else {
-                    0
+            val sessionId =
+                PackageInstallerSessionWriter.writeAndCommit(this, intent.data) { sid, flags ->
+                    val newIntent =
+                        Intent(this, ExtensionInstallActivity::class.java)
+                            .setAction(PACKAGE_INSTALLED_ACTION)
+                            .putExtra(ExtensionInstaller.EXTRA_DOWNLOAD_ID, downloadId)
+                            .putExtra(EXTRA_SESSION_ID, sid)
+                    PendingIntent.getActivity(
+                        this,
+                        downloadId.hashCode(),
+                        newIntent,
+                        flags,
+                        activityOptionsBackgroundOptions()?.toBundle(),
+                    )
                 }
-            val pendingIntent =
-                PendingIntent.getActivity(
-                    this,
-                    downloadId.hashCode(),
-                    newIntent,
-                    PendingIntent.FLAG_UPDATE_CURRENT or mutableFlag,
-                    activityOptionsBackgroundOptions()?.toBundle(),
-                )
-            val statusReceiver = pendingIntent.intentSender
-            session.commit(statusReceiver)
             val extensionManager: ExtensionManager by injectLazy()
             extensionManager.setInstalling(downloadId, sessionId)
-            data.close()
         } catch (error: Exception) {
             // Either install package can't be found (probably bots) or there's a security exception
             // with the download manager. Nothing we can workaround.

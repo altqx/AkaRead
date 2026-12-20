@@ -25,6 +25,12 @@ import app.akaread.util.chapter.updateTrackChapterMarkedAsRead
 import app.akaread.util.storage.DiskUtil
 import app.akaread.util.storage.getUriCompat
 import app.akaread.util.system.notificationManager
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import timber.log.Timber
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 import uy.kohesive.injekt.injectLazy
@@ -52,20 +58,21 @@ class NotificationReceiver : BroadcastReceiver() {
             // Resume the download service
             ACTION_RESUME_DOWNLOADS -> DownloadJob.start(context)
             // Pause the download service
-            ACTION_PAUSE_DOWNLOADS -> {
-                downloadManager.pauseDownloads()
-            }
+            ACTION_PAUSE_DOWNLOADS -> runAsync { downloadManager.pauseDownloads() }
             // Clear the download queue
-            ACTION_CLEAR_DOWNLOADS -> downloadManager.clearQueue(true)
+            ACTION_CLEAR_DOWNLOADS -> runAsync { downloadManager.clearQueue(true) }
             // Delete image from path and dismiss notification
-            ACTION_DELETE_IMAGE ->
-                deleteImage(
-                    context,
-                    intent.getStringExtra(EXTRA_FILE_LOCATION)!!,
-                    intent.getIntExtra(EXTRA_NOTIFICATION_ID, -1),
-                )
+            ACTION_DELETE_IMAGE -> {
+                val path = intent.getStringExtra(EXTRA_FILE_LOCATION) ?: return
+                dismissNotification(context, intent.getIntExtra(EXTRA_NOTIFICATION_ID, -1))
+                val appContext = context.applicationContext
+                runAsync { deleteImage(appContext, path) }
+            }
             // Cancel library update and dismiss notification
-            ACTION_CANCEL_LIBRARY_UPDATE -> cancelLibraryUpdate(context)
+            ACTION_CANCEL_LIBRARY_UPDATE -> {
+                val appContext = context.applicationContext
+                runAsync { cancelLibraryUpdate(appContext) }
+            }
             ACTION_CANCEL_EXTENSION_UPDATE -> cancelExtensionUpdate(context)
             ACTION_CANCEL_UPDATE_DOWNLOAD -> cancelDownloadUpdate(context)
             ACTION_START_APP_UPDATE -> startAppUpdate(context, intent)
@@ -88,7 +95,7 @@ class NotificationReceiver : BroadcastReceiver() {
                 }
                 val urls = intent.getStringArrayExtra(EXTRA_CHAPTER_URL) ?: return
                 val mangaId = intent.getLongExtra(EXTRA_MANGA_ID, -1)
-                markAsRead(urls, mangaId)
+                runAsync { markAsRead(urls, mangaId) }
             }
             ACTION_DOWNLOAD_CHAPTER -> {
                 val notificationId = intent.getIntExtra(EXTRA_NOTIFICATION_ID, -1)
@@ -102,7 +109,7 @@ class NotificationReceiver : BroadcastReceiver() {
                 val urls = intent.getStringArrayExtra(EXTRA_CHAPTER_URL) ?: return
                 val mangaId = intent.getLongExtra(EXTRA_MANGA_ID, -1)
                 if (mangaId > -1) {
-                    downloadChapters(urls, mangaId)
+                    runAsync { downloadChapters(urls, mangaId) }
                 }
             }
 
@@ -179,21 +186,25 @@ class NotificationReceiver : BroadcastReceiver() {
         context.startActivity(sendIntent)
     }
 
-    /**
-     * Called to delete image
-     *
-     * @param path path of file
-     * @param notificationId id of notification
-     */
+    private fun runAsync(block: suspend () -> Unit) {
+        val pendingResult = goAsync()
+        ioScope.launch {
+            try {
+                block()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Timber.e(e)
+            } finally {
+                pendingResult.finish()
+            }
+        }
+    }
+
     private fun deleteImage(
         context: Context,
         path: String,
-        notificationId: Int,
     ) {
-        // Dismiss notification
-        dismissNotification(context, notificationId)
-
-        // Delete file
         val file = File(path)
         file.delete()
 
@@ -286,6 +297,8 @@ class NotificationReceiver : BroadcastReceiver() {
     }
 
     companion object {
+        private val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
         private const val NAME = "NotificationReceiver"
 
         // Called to delete image.

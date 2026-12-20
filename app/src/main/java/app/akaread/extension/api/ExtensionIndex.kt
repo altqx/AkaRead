@@ -3,7 +3,7 @@ package app.akaread.extension.api
 import app.akaread.extension.model.ContentWarning
 import app.akaread.extension.model.Extension
 import app.akaread.extension.model.RepoMetadata
-import app.akaread.extension.util.ExtensionLoader
+import app.akaread.extension.model.ExtensionApiVersion
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.decodeFromByteArray
@@ -166,16 +166,14 @@ internal class ExtensionIndexReader(
 
     private fun List<ExtensionJsonObject>.toExtensions(repoUrl: String): List<Extension.Available> =
         this
-            .filter {
-                val libVersion = it.version.substringBeforeLast('.').toDoubleOrNull() ?: return@filter false
-                libVersion >= ExtensionLoader.LIB_VERSION_MIN && libVersion <= ExtensionLoader.LIB_VERSION_MAX
-            }.map {
+            .mapNotNull {
+                val libVersion = ExtensionApiVersion.parseSupported(it.version) ?: return@mapNotNull null
                 Extension.Available(
                     name = it.name.substringAfter("Tachiyomi: "),
                     pkgName = it.pkg,
                     versionName = it.version,
                     versionCode = it.code,
-                    libVersion = it.version.substringBeforeLast('.').toDouble(),
+                    libVersion = libVersion,
                     lang = it.lang,
                     contentWarning = ContentWarning.fromLegacyNsfwFlag(it.nsfw),
                     sources = it.sources ?: emptyList(),
@@ -187,17 +185,15 @@ internal class ExtensionIndexReader(
 
     private fun List<ExtensionProtoObject>.toAvailableExtensions(repoUrl: String): List<Extension.Available> =
         this
-            .filter {
-                val libVersion = it.extensionLib.toDoubleOrNull() ?: return@filter false
-                libVersion >= ExtensionLoader.LIB_VERSION_MIN && libVersion <= ExtensionLoader.LIB_VERSION_MAX
-            }.map {
+            .mapNotNull {
+                val libVersion = it.extensionLib.toDoubleOrNull()?.takeIf(ExtensionApiVersion::isSupported) ?: return@mapNotNull null
                 val langs = it.sources.map { source -> source.language }.toSet()
                 Extension.Available(
                     name = it.name.substringAfter("Tachiyomi: "),
                     pkgName = it.packageName,
                     versionName = it.versionName,
                     versionCode = it.versionCode,
-                    libVersion = it.extensionLib.toDouble(),
+                    libVersion = libVersion,
                     lang = if (langs.size == 1) langs.first() else "all",
                     contentWarning = it.contentWarning.toDomain(),
                     sources =

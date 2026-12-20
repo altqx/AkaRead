@@ -10,8 +10,6 @@ import app.akaread.data.track.extractTrackSearchId
 import app.akaread.data.track.model.TrackSearch
 import app.akaread.data.track.parseTrackIntId
 import app.akaread.data.track.updateNewTrackInfo
-import kotlinx.serialization.decodeFromString
-import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import uy.kohesive.injekt.injectLazy
 
@@ -36,7 +34,7 @@ class Shikimori(
 
     private val json: Json by injectLazy()
 
-    private val interceptor by lazy { ShikimoriInterceptor(this) }
+    private val interceptor by lazy { ShikimoriInterceptor(this, json) }
 
     private val api by lazy { ShikimoriApi(client, interceptor) }
 
@@ -141,20 +139,8 @@ class Shikimori(
         }
     }
 
-    fun saveToken(oauth: OAuth?) {
-        trackPreferences.trackToken(this).set(json.encodeToString(oauth))
-    }
-
-    fun restoreToken(): OAuth? =
-        try {
-            json.decodeFromString<OAuth>(trackPreferences.trackToken(this).get())
-        } catch (e: Exception) {
-            null
-        }
-
     override fun logout() {
         super.logout()
-        trackPreferences.trackToken(this).delete()
         interceptor.newAuth(null)
     }
 }

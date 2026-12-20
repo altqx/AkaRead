@@ -41,8 +41,8 @@ import kotlinx.serialization.json.Json
 import timber.log.Timber
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
-import java.lang.ref.WeakReference
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.atomic.AtomicReference
 import kotlin.math.max
 
 class ExtensionInstallerJob(
@@ -53,13 +53,9 @@ class ExtensionInstallerJob(
 
     private val preferences: PreferencesHelper = Injekt.get()
 
-    private val activeInstalls = CopyOnWriteArrayList<String>()
-
     val extensionManager: ExtensionManager = Injekt.get()
 
     private var emitScope = CoroutineScope(Job() + Dispatchers.Default)
-
-    private var job: Job? = null
 
     override suspend fun getForegroundInfo(): ForegroundInfo {
         val notification = notifier.progressNotificationBuilder.build()
@@ -73,8 +69,6 @@ class ExtensionInstallerJob(
 
     override suspend fun doWork(): Result {
         tryToSetForeground()
-
-        instance = WeakReference(this)
 
         context.notificationManager.cancel(Notifications.ID_UPDATES_TO_EXTS)
         val showUpdated = inputData.getInt(KEY_SHOW_UPDATED, -1)
@@ -104,59 +98,71 @@ class ExtensionInstallerJob(
                 installedExt.versionCode < it.versionCode || installedExt.libVersion < it.libVersion
             }
 
-        activeInstalls.clear()
-        activeInstalls.addAll(list.map { it.pkgName })
-        emitScope.launch { list.forEach { extensionManager.setPending(it.pkgName) } }
-        var installed = 0
-        val installedExtensions = mutableListOf<ExtensionManager.ExtensionInfo>()
-        val failedExtensions = mutableListOf<ExtensionManager.ExtensionInfo>()
-        val requestSemaphore = Semaphore(3)
-        coroutineScope {
-            job =
-                launchIO {
-                    list
-                        .map { extension ->
-                            async {
-                                requestSemaphore.withPermit {
-                                    extensionManager
-                                        .installExtension(extension, this)
-                                        .collect {
-                                            if (it.first.isCompleted()) {
-                                                activeInstalls.remove(extension.pkgName)
-                                                if (it.first == InstallStep.Installed) {
-                                                    installedExtensions.add(extension)
-                                                    installed++
-                                                    val prefCount = preferences.extensionUpdatesCount().get()
-                                                    preferences
-                                                        .extensionUpdatesCount()
-                                                        .set(max(prefCount - 1, 0))
-                                                } else {
-                                                    // Keep this extension counted as a pending update so it
-                                                    // isn't silently dropped - the re-check triggered below
-                                                    // will surface it again in the updates notification.
-                                                    failedExtensions.add(extension)
+        val runInstalls = list.map { it.pkgName }.toSet()
+        activeInstallsList.addAllAbsent(runInstalls)
+        try {
+            emitScope.launch { list.forEach { extensionManager.setPending(it.pkgName) } }
+            var installed = 0
+            val installedExtensions = mutableListOf<ExtensionManager.ExtensionInfo>()
+            val failedExtensions = mutableListOf<ExtensionManager.ExtensionInfo>()
+            val requestSemaphore = Semaphore(3)
+            var currentJob: Job? = null
+            try {
+                coroutineScope {
+                    val workerJob =
+                        launchIO {
+                            list
+                                .map { extension ->
+                                    async {
+                                        requestSemaphore.withPermit {
+                                            extensionManager
+                                                .installExtension(extension, this)
+                                                .collect {
+                                                    if (it.first.isCompleted()) {
+                                                        activeInstallsList.remove(extension.pkgName)
+                                                        if (it.first == InstallStep.Installed) {
+                                                            installedExtensions.add(extension)
+                                                            installed++
+                                                            val prefCount = preferences.extensionUpdatesCount().get()
+                                                            preferences
+                                                                .extensionUpdatesCount()
+                                                                .set(max(prefCount - 1, 0))
+                                                        } else {
+                                                            // Keep this extension counted as a pending update so it
+                                                            // isn't silently dropped - the re-check triggered below
+                                                            // will surface it again in the updates notification.
+                                                            failedExtensions.add(extension)
+                                                        }
+                                                    }
+                                                    notifier.showProgressNotification(installed, list.size)
+                                                    if (runInstalls.none { pkg -> pkg in activeInstallsList } || isStopped) {
+                                                        cancel()
+                                                    }
                                                 }
-                                            }
-                                            notifier.showProgressNotification(installed, list.size)
-                                            if (activeInstalls.isEmpty() || isStopped) {
-                                                cancel()
-                                            }
                                         }
-                                }
-                            }
-                        }.awaitAll()
+                                    }
+                                }.awaitAll()
+                        }
+                    currentJob = workerJob
+                    activeJob.set(workerJob)
                 }
-        }
+            } finally {
+                if (currentJob != null) {
+                    activeJob.compareAndSet(currentJob, null)
+                }
+            }
 
-        if (showUpdatedNotification && installedExtensions.size > 0) {
-            notifier.showUpdatedNotification(installedExtensions, preferences.hideNotificationContent())
-        }
-        if (reRunUpdateCheck || failedExtensions.isNotEmpty()) {
-            ExtensionUpdateJob.runJobAgain(context, NetworkType.CONNECTED, false)
-        }
+            if (showUpdatedNotification && installedExtensions.size > 0) {
+                notifier.showUpdatedNotification(installedExtensions, preferences.hideNotificationContent())
+            }
+            if (reRunUpdateCheck || failedExtensions.isNotEmpty()) {
+                ExtensionUpdateJob.runJobAgain(context, NetworkType.CONNECTED, false)
+            }
 
-        activeInstalls.forEach { extensionManager.cleanUpInstallation(it) }
-        activeInstalls.clear()
+            runInstalls.filter { it in activeInstallsList }.forEach { extensionManager.cleanUpInstallation(it) }
+        } finally {
+            activeInstallsList.removeAll(runInstalls)
+        }
         val hasChain =
             withContext(Dispatchers.IO) {
                 WorkManager.getInstance(context).getWorkInfosByTag(TAG).get().any {
@@ -165,11 +171,6 @@ class ExtensionInstallerJob(
             }
         if (!hasChain) {
             extensionManager.emitToInstaller("Finished", (InstallStep.Installed to null))
-        }
-        if (instance?.get() == this) {
-            instance = null
-        }
-        if (!hasChain) {
             context.notificationManager.cancel(Notifications.ID_EXTENSION_PROGRESS)
         }
         return Result.success()
@@ -184,7 +185,8 @@ class ExtensionInstallerJob(
         const val KEY_EXTENSION = "extension"
         const val KEY_SHOW_UPDATED = "show_updated"
 
-        private var instance: WeakReference<ExtensionInstallerJob>? = null
+        private val activeInstallsList = CopyOnWriteArrayList<String>()
+        private val activeJob = AtomicReference<Job?>(null)
 
         fun start(
             context: Context,
@@ -222,12 +224,12 @@ class ExtensionInstallerJob(
             workContinuation.enqueue()
         }
 
-        fun activeInstalls(): List<String>? = instance?.get()?.activeInstalls
+        fun activeInstalls(): List<String> = activeInstallsList
 
-        fun removeActiveInstall(pkgName: String) = instance?.get()?.activeInstalls?.remove(pkgName)
+        fun removeActiveInstall(pkgName: String) = activeInstallsList.remove(pkgName)
 
         fun stop(context: Context) {
-            instance?.get()?.job?.cancel()
+            activeJob.getAndSet(null)?.cancel()
             WorkManager.getInstance(context).cancelAllWorkByTag(TAG)
         }
 

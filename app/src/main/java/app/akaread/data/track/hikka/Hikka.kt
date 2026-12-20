@@ -7,11 +7,8 @@ import app.akaread.R
 import app.akaread.data.database.models.Track
 import app.akaread.data.track.TrackService
 import app.akaread.data.track.extractTrackSearchId
-import app.akaread.data.track.hikka.dto.HKOAuth
 import app.akaread.data.track.model.TrackSearch
 import app.akaread.data.track.updateNewTrackInfo
-import kotlinx.serialization.decodeFromString
-import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import timber.log.Timber
 import uy.kohesive.injekt.injectLazy
@@ -37,7 +34,7 @@ class Hikka(
 
     private val json: Json by injectLazy()
 
-    private val interceptor by lazy { HikkaInterceptor(this) }
+    private val interceptor by lazy { HikkaInterceptor(this, json) }
 
     private val api by lazy { HikkaApi(id, client, interceptor) }
 
@@ -167,18 +164,6 @@ class Hikka(
 
     override fun logout() {
         super.logout()
-        trackPreferences.trackToken(this).delete()
         interceptor.setAuth(null)
     }
-
-    fun saveOAuth(oAuth: HKOAuth?) {
-        trackPreferences.trackToken(this).set(json.encodeToString(oAuth))
-    }
-
-    fun loadOAuth(): HKOAuth? =
-        try {
-            json.decodeFromString<HKOAuth>(trackPreferences.trackToken(this).get())
-        } catch (e: Exception) {
-            null
-        }
 }

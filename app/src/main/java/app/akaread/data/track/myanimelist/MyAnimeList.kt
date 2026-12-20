@@ -12,8 +12,6 @@ import app.akaread.data.track.parseTrackIntId
 import app.akaread.data.track.updateNewTrackInfo
 import eu.kanade.tachiyomi.network.HttpException
 import kotlinx.coroutines.CancellationException
-import kotlinx.serialization.decodeFromString
-import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import timber.log.Timber
 import uy.kohesive.injekt.injectLazy
@@ -23,7 +21,7 @@ class MyAnimeList(
     id: Int,
 ) : TrackService(id) {
     private val json: Json by injectLazy()
-    private val interceptor by lazy { MyAnimeListInterceptor(this, getPassword()) }
+    private val interceptor by lazy { MyAnimeListInterceptor(this, json) }
     private val api by lazy { MyAnimeListApi(client, interceptor) }
 
     @StringRes
@@ -162,20 +160,8 @@ class MyAnimeList(
 
     override fun logout() {
         super.logout()
-        trackPreferences.trackToken(this).delete()
         interceptor.setAuth(null)
     }
-
-    fun saveOAuth(oAuth: OAuth?) {
-        trackPreferences.trackToken(this).set(json.encodeToString(oAuth))
-    }
-
-    fun loadOAuth(): OAuth? =
-        try {
-            json.decodeFromString<OAuth>(trackPreferences.trackToken(this).get())
-        } catch (e: Exception) {
-            null
-        }
 
     companion object {
         const val READING = 1

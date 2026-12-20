@@ -183,6 +183,7 @@ dependencies {
     implementation(project(":core:preferences"))
     implementation(project(":core:network"))
     implementation(project(":core:storage"))
+    implementation(project(":core:database"))
 
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)

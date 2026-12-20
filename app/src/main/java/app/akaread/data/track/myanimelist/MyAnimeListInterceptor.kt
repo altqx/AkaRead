@@ -1,81 +1,35 @@
 package app.akaread.data.track.myanimelist
 
-import eu.kanade.tachiyomi.network.parseAs
+import app.akaread.core.common.Clock
+import app.akaread.core.common.SystemClock
+import app.akaread.data.track.auth.TrackerAuthInterceptor
+import app.akaread.data.track.auth.defaultTrackerJson
+import app.akaread.data.track.auth.executeTokenRefresh
+import app.akaread.data.track.auth.jsonTokenManager
 import kotlinx.serialization.json.Json
-import okhttp3.Interceptor
-import okhttp3.Response
-import okhttp3.internal.closeQuietly
-import uy.kohesive.injekt.injectLazy
-import java.io.IOException
 
 class MyAnimeListInterceptor(
-    private val myanimelist: MyAnimeList,
-    private var token: String?,
-) : Interceptor {
-    private val json: Json by injectLazy()
-
-    private var oauth: OAuth? = null
-
-    override fun intercept(chain: Interceptor.Chain): Response {
-        val originalRequest = chain.request()
-
-        if (token.isNullOrEmpty()) {
-            throw IOException("Not authenticated with MyAnimeList")
-        }
-        if (oauth == null) {
-            oauth = myanimelist.loadOAuth()
-        }
-        // Refresh access token if expired or created_at is freshly set
-        if (oauth != null &&
-            (oauth!!.isExpired() || oauth!!.created_at == System.currentTimeMillis())
-        ) {
-            val newOauth =
-                with(json) {
-                    runCatching {
-                        val oauthResponse = chain.proceed(MyAnimeListApi.refreshTokenRequest(oauth!!))
-
-                        if (oauthResponse.isSuccessful) {
-                            oauthResponse.parseAs<OAuth>()
-                        } else {
-                            val code = oauthResponse.code
-                            oauthResponse.closeQuietly()
-                            if (code == 400 || code == 401) {
-                                myanimelist.markAuthExpired()
-                            }
-                            null
-                        }
-                    }
-                }
-
-            val refreshedOauth = newOauth.getOrNull() ?: throw IOException("Failed to refresh the access token")
-            setAuth(refreshedOauth)
-            myanimelist.clearAuthExpired()
-        }
-        if (oauth == null) {
-            throw IOException("No authentication token")
-        }
-
-        // Add the authorization header to the original request
-        val authRequest =
-            originalRequest
-                .newBuilder()
-                .addHeader("Authorization", "Bearer ${oauth!!.access_token}")
-                .build()
-
-        val response = chain.proceed(authRequest)
-        if (response.code == 401) {
-            myanimelist.markAuthExpired()
-        }
-        return response
-    }
-
-    /**
-     * Called when the user authenticates with MyAnimeList for the first time. Sets the refresh token
-     * and the oauth object.
-     */
+    myanimelist: MyAnimeList,
+    json: Json = defaultTrackerJson,
+    clock: Clock = SystemClock,
+) : TrackerAuthInterceptor<OAuth>(
+        tokenManager =
+            myanimelist.jsonTokenManager(
+                trackerName = "MyAnimeList",
+                json = json,
+                clock = clock,
+                isExpired = { token, nowMillis -> token.isExpired(nowMillis) },
+            ),
+        authorizationHeader = { "Authorization" to "Bearer ${it.access_token}" },
+        refreshToken = { chain, current ->
+            executeTokenRefresh<OAuth>(
+                chain = chain,
+                request = MyAnimeListApi.refreshTokenRequest(current),
+                json = json,
+            )
+        },
+    ) {
     fun setAuth(oauth: OAuth?) {
-        token = oauth?.access_token
-        this.oauth = oauth
-        myanimelist.saveOAuth(oauth)
+        tokenManager.saveToken(oauth)
     }
 }

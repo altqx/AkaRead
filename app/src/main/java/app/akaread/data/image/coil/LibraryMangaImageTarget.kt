@@ -1,7 +1,6 @@
 package app.akaread.data.image.coil
 
 import android.content.Context
-import android.graphics.BitmapFactory
 import android.widget.ImageView
 import androidx.palette.graphics.Palette
 import coil3.Image
@@ -38,17 +37,7 @@ fun checkForCorruptedCover(
     if (!manga.favorite) return
     val coverCache: CoverCache by injectLazy()
     launchIO {
-        val file = coverCache.getCoverFile(manga)
-        // if the file exists and the there was still an error then the file is corrupted
-        if (file.exists()) {
-            val options = BitmapFactory.Options()
-            options.inJustDecodeBounds = true
-            BitmapFactory.decodeFile(file.path, options)
-            if (options.outWidth == -1 || options.outHeight == -1) {
-                file.delete()
-                context.imageLoader.removeCoverFromMemory(manga)
-            }
-        }
+        coverCache.deleteCorruptCover(manga)
     }
 }
 

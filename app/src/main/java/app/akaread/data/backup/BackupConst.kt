@@ -1,5 +1,6 @@
 package app.akaread.data.backup
 
+import app.akaread.core.preferences.PreferenceBackupMetadata
 import app.akaread.data.preference.PreferenceKeys
 import app.akaread.BuildConfig.APPLICATION_ID as ID
 
@@ -57,32 +58,30 @@ object BackupConst {
     private const val APP_STATE_PREFIX = "__APP_STATE_"
 
     private val DEVICE_ONLY_PREFERENCE_KEYS =
-        setOf(
-            PreferenceKeys.flareSolverrUrl,
-            PreferenceKeys.useFlareSolverr,
-            PreferenceKeys.backupDirectory,
-            PreferenceKeys.downloadsDirectory,
-            PreferenceKeys.baseStorageDirectory,
-        )
+        PreferenceBackupMetadata.deviceOnlyKeys +
+            setOf(
+                PreferenceKeys.backupDirectory,
+                PreferenceKeys.downloadsDirectory,
+            )
 
     private val APP_STATE_PREFERENCE_KEYS =
-        setOf(
-            PreferenceKeys.lastAutoBackupTimestamp,
-            PreferenceKeys.lastSeenUpdatesTimestamp,
-            PreferenceKeys.unseenUpdatesCount,
-            PreferenceKeys.lastUsedCatalogueSource,
-            PreferenceKeys.lastUsedCategory,
-            PreferenceKeys.lastUsedCategoryAtTop,
-            PreferenceKeys.lastUnlock,
-            "library_unseen_updates_count",
-            "library_update_last_timestamp",
-            "last_library_suggestion",
-            "last_used_source",
-            "last_used_sources",
-            "last_version_code",
-            PreferenceKeys.shownOnboardingFlow,
-            PreferenceKeys.skipUpdateVersion,
-        )
+        PreferenceBackupMetadata.appStateKeys +
+            setOf(
+                PreferenceKeys.lastAutoBackupTimestamp,
+                PreferenceKeys.lastSeenUpdatesTimestamp,
+                PreferenceKeys.unseenUpdatesCount,
+                PreferenceKeys.lastUsedCatalogueSource,
+                PreferenceKeys.lastUsedCategory,
+                PreferenceKeys.lastUsedCategoryAtTop,
+                PreferenceKeys.lastUnlock,
+                "library_unseen_updates_count",
+                "library_update_last_timestamp",
+                "last_library_suggestion",
+                "last_used_source",
+                "last_used_sources",
+                "last_version_code",
+                PreferenceKeys.shownOnboardingFlow,
+            )
 
     val EXTENSION_REPO_PREFERENCE_KEYS = setOf("extension_repos", "extension_repo_metadata")
 }

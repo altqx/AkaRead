@@ -7,14 +7,11 @@ import app.akaread.R
 import app.akaread.data.database.models.Track
 import app.akaread.data.track.TrackService
 import app.akaread.data.track.extractTrackSearchId
-import app.akaread.data.track.mangabaka.dto.MangaBakaOAuth
 import app.akaread.data.track.model.TrackSearch
 import app.akaread.data.track.parseTrackIntId
 import app.akaread.data.track.updateNewTrackInfo
 import eu.kanade.tachiyomi.network.HttpException
 import kotlinx.coroutines.CancellationException
-import kotlinx.serialization.decodeFromString
-import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import timber.log.Timber
 import uy.kohesive.injekt.injectLazy
@@ -64,7 +61,7 @@ class MangaBaka(
 
     private val json: Json by injectLazy()
 
-    private val interceptor by lazy { MangaBakaInterceptor(this) }
+    private val interceptor by lazy { MangaBakaInterceptor(this, json) }
     private val api by lazy { MangaBakaApi(id, client, interceptor) }
 
     override val supportsReadingDates: Boolean = true
@@ -240,22 +237,10 @@ class MangaBaka(
         }
     }
 
-    fun saveToken(oauth: MangaBakaOAuth?) {
-        trackPreferences.trackToken(this).set(json.encodeToString(oauth))
-    }
-
-    fun restoreToken(): MangaBakaOAuth? =
-        try {
-            json.decodeFromString<MangaBakaOAuth>(trackPreferences.trackToken(this).get())
-        } catch (e: Exception) {
-            null
-        }
-
     fun verifyOAuthState(state: String): Boolean = api.verifyOAuthState(state)
 
     override fun logout() {
         super.logout()
-        trackPreferences.trackToken(this).delete()
         interceptor.setAuth(null)
     }
 }

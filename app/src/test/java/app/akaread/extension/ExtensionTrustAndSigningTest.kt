@@ -1,7 +1,6 @@
 package app.akaread.extension
 
 import app.akaread.extension.model.RepoMetadata
-import app.akaread.extension.util.extensionDownloadId
 import app.akaread.extension.util.findRepoSigningKey
 import app.akaread.extension.util.isExtensionTrusted
 import app.akaread.extension.util.normalizeSigningKey
@@ -93,15 +92,5 @@ class ExtensionTrustAndSigningTest {
                 trustedExtensions = setOf(manualEntry),
             ),
         )
-    }
-
-    @Test
-    fun downloadIdIsAlwaysNonNegativeAndStable() {
-        val samples = listOf("a", "app.akaread.extension.en.sample", "app.akaread.extension.zh.test")
-        for (pkgName in samples) {
-            val id = extensionDownloadId(pkgName)
-            assertTrue("Expected non-negative downloadId for $pkgName, got $id", id >= 0L)
-            assertEquals(id, extensionDownloadId(pkgName))
-        }
     }
 }

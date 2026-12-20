@@ -2,6 +2,14 @@ package app.akaread
 
 import android.app.Application
 import androidx.core.content.ContextCompat
+import app.akaread.core.database.AkaReadDatabase
+import app.akaread.core.database.AkaReadDatabaseFactory
+import app.akaread.core.database.repository.CategoryRepository
+import app.akaread.core.database.repository.ChapterRepository
+import app.akaread.core.database.repository.HistoryRepository
+import app.akaread.core.database.repository.MangaRepository
+import app.akaread.core.database.repository.StubSourceRepository
+import app.akaread.core.database.repository.TrackRepository
 import app.akaread.data.cache.ChapterCache
 import app.akaread.data.cache.CoverCache
 import app.akaread.data.database.DatabaseHelper
@@ -42,7 +50,21 @@ class AppModule(
 
         addSingletonFactory { TrackPreferences(get()) }
 
-        addSingletonFactory { DatabaseHelper(app) }
+        addSingletonFactory { AkaReadDatabaseFactory.create(app) }
+
+        addSingletonFactory { MangaRepository(get()) }
+
+        addSingletonFactory { ChapterRepository(get()) }
+
+        addSingletonFactory { TrackRepository(get()) }
+
+        addSingletonFactory { CategoryRepository(get()) }
+
+        addSingletonFactory { HistoryRepository(get()) }
+
+        addSingletonFactory { StubSourceRepository(get()) }
+
+        addSingletonFactory { DatabaseHelper(get<AkaReadDatabase>().openHelper) }
 
         addSingletonFactory { ChapterCache(app) }
 

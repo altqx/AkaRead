@@ -65,10 +65,11 @@ import app.akaread.util.system.withIOContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.ensureActive
@@ -106,7 +107,9 @@ class LibraryUpdateJob(
     private var extraDeferredJobs = mutableListOf<Deferred<Any>>()
 
     private val extraScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val emitScope = MainScope()
+    private val emitScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val notifierScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private var resultNotificationJob: Job? = null
 
     private val mangaToUpdate = mutableListOf<LibraryManga>()
 
@@ -139,7 +142,7 @@ class LibraryUpdateJob(
     // For updates delete removed chapters if not preference is set as well
     private val deleteRemoved by lazy { preferences.deleteRemovedChapters().get() != 1 }
 
-    private val notifier = LibraryUpdateNotifier(context.localeContext)
+    private val notifier = LibraryUpdateNotifier(context.localeContext, notifierScope)
 
     private lateinit var loggedServices: List<TrackService>
 
@@ -211,8 +214,16 @@ class LibraryUpdateJob(
                 }
             } finally {
                 instance = null
-                sendUpdate(null)
+                updateMutableFlow.tryEmit(null)
+                extraScope.cancel()
+                emitScope.cancel()
                 notifier.cancelProgressNotification()
+                val pendingNotification = resultNotificationJob
+                if (pendingNotification == null || pendingNotification.isCompleted) {
+                    notifier.cancel()
+                } else {
+                    pendingNotification.invokeOnCompletion { notifier.cancel() }
+                }
             }
         }
     }
@@ -403,7 +414,7 @@ class LibraryUpdateJob(
                 val unseenPref = preferences.unseenUpdatesCount()
                 unseenPref.set((unseenPref.get() + newChapterCount).coerceAtLeast(0))
             }
-            notifier.showResultNotification(newUpdates)
+            resultNotificationJob = notifier.showResultNotification(newUpdates)
         }
         val shouldRunFollowUps = !wasStopped && !isStopped
         if (shouldRunFollowUps) {

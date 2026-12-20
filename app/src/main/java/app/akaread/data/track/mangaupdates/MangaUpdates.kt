@@ -164,5 +164,10 @@ class MangaUpdates(
         interceptor.newAuth(authenticated.sessionToken)
     }
 
+    override fun logout() {
+        super.logout()
+        interceptor.newAuth(null)
+    }
+
     fun restoreSession(): String? = getPassword().ifBlank { null }
 }

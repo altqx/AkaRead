@@ -78,11 +78,7 @@ class CoverDecodeErrorListener(
         launchIO {
             try {
                 val file = path.toFile()
-                val deleted =
-                    coverCache.deleteCachedCoverFile(file) ||
-                        // Otherwise it came from Coil's disk cache (or wasn't a cached copy at
-                        // all, e.g. a custom cover, in which case this is a harmless no-op).
-                        (key != null && diskCacheLazy.value.remove(key))
+                val deleted = coverCache.deleteCorruptCoverFile(file, key, diskCacheLazy)
                 if (deleted) {
                     Timber.w(result.throwable, "Removed cover that failed to decode: ${file.name}")
                 }

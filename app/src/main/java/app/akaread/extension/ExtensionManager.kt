@@ -17,8 +17,7 @@ import app.akaread.extension.util.TrustExtension
 import eu.kanade.tachiyomi.source.Source
 import app.akaread.ui.extension.ExtensionIntallInfo
 import app.akaread.util.system.launchNow
-import app.akaread.util.system.toast
-import app.akaread.util.system.withUIContext
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -51,12 +50,8 @@ class ExtensionManager(
     private val context: Context,
     private val preferences: PreferencesHelper = Injekt.get(),
     private val trustExtension: TrustExtension = Injekt.get(),
+    private val api: ExtensionApi = ExtensionApi(),
 ) {
-    /**
-     * API where all the available extensions can be found.
-     */
-    private val api = ExtensionApi()
-
     /**
      * The installer which installs, updates and uninstalls the extensions.
      */
@@ -66,10 +61,7 @@ class ExtensionManager(
 
     val downloadSharedFlow = installer.downloadSharedFlow
 
-    private fun getExtension(downloadId: Long): String? =
-        installer.activeDownloads.entries
-            .find { downloadId == it.value }
-            ?.key
+    private fun getExtension(downloadId: Long): String? = installer.packageNameFor(downloadId)
 
     /**
      * Relay used to notify the installed extensions.
@@ -110,6 +102,9 @@ class ExtensionManager(
      */
     private val _availableExtensionsFlow = MutableStateFlow(emptyList<Extension.Available>())
     val availableExtensionsFlow = _availableExtensionsFlow.asStateFlow()
+
+    private val _availableExtensionsErrorFlow = MutableStateFlow<Throwable?>(null)
+    val availableExtensionsErrorFlow = _availableExtensionsErrorFlow.asStateFlow()
 
     private var availableSources = hashMapOf<Long, Extension.AvailableSource>()
 
@@ -154,28 +149,22 @@ class ExtensionManager(
      * Loads and registers the installed extensions.
      */
     private fun initExtensions() {
-        preferences.migrateContentRatingPreferences()
-        val extensions = ExtensionLoader.loadExtensions(context)
-
-        _installedExtensionsFlow.value =
-            extensions
-                .filterIsInstance<LoadResult.Success>()
-                .map { it.extension }
-
-        _untrustedExtensionsFlow.value =
-            extensions
-                .filterIsInstance<LoadResult.Untrusted>()
-                .map { it.extension }
-
-        _notLoadedExtensionsFlow.value =
-            extensions
-                .filterIsInstance<LoadResult.NotLoaded>()
-                .map { it.extension }
+        scope.launch {
+            preferences.migrateContentRatingPreferences()
+            publishLoadedExtensions(ExtensionLoader.loadExtensions(context))
+            val available = _availableExtensionsFlow.value
+            if (available.isNotEmpty()) {
+                updatedInstalledExtensionsStatuses(available)
+            }
+        }
     }
 
     private suspend fun reloadInstalledExtensions() {
-        val extensions = ExtensionLoader.loadExtensionAsync(context)
+        publishLoadedExtensions(ExtensionLoader.loadExtensions(context))
+        updatedInstalledExtensionsStatuses(_availableExtensionsFlow.value)
+    }
 
+    private fun publishLoadedExtensions(extensions: List<LoadResult>) {
         _installedExtensionsFlow.value =
             extensions
                 .filterIsInstance<LoadResult.Success>()
@@ -190,8 +179,6 @@ class ExtensionManager(
             extensions
                 .filterIsInstance<LoadResult.NotLoaded>()
                 .map { it.extension }
-
-        updatedInstalledExtensionsStatuses(_availableExtensionsFlow.value)
     }
 
     fun isInstalledByApp(extension: Extension.Available): Boolean = ExtensionLoader.isExtensionInstalledByApp(context, extension.pkgName)
@@ -200,20 +187,25 @@ class ExtensionManager(
      * Finds the available extensions in the [api] and updates [availableExtensionsFlow].
      */
     suspend fun findAvailableExtensions() {
+        var error: Throwable? = null
         val availableExtensions =
             try {
                 api.findExtensions()
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
+                error = e
                 Timber.e(e, context.getString(R.string.extension_api_error))
-                withUIContext { context.toast(R.string.extension_api_error) }
                 emptyList()
             }
+        _availableExtensionsErrorFlow.value = error
         enableAdditionalSubLanguages(availableExtensions)
 
         _availableExtensionsFlow.value = availableExtensions
         updatedInstalledExtensionsStatuses(availableExtensions)
         setupAvailableSourcesMap()
-        emitToInstaller("Finished/Available/${availableExtensions.size}", (InstallStep.Done to null))
+        val step = if (error == null) InstallStep.Done else InstallStep.Error
+        emitToInstaller("Finished/Available/${availableExtensions.size}", (step to null))
     }
 
     /**
@@ -350,27 +342,18 @@ class ExtensionManager(
     }
 
     fun getInstallInfo(pkgName: String): ExtensionIntallInfo? {
+        val sessionInfo =
+            installer.sessionIdFor(pkgName)?.let { sessionId ->
+                context.packageManager.packageInstaller.getSessionInfo(sessionId)
+            }
         val installStep =
             when {
-                installer.downloadInstallerMap[pkgName] != null &&
-                    context.packageManager.packageInstaller
-                        .getSessionInfo(installer.downloadInstallerMap[pkgName] ?: 0) != null -> {
-                    InstallStep.Installing
-                }
-                installer.activeDownloads[pkgName] != null -> InstallStep.Downloading
+                sessionInfo != null -> InstallStep.Installing
+                installer.hasActiveDownload(pkgName) -> InstallStep.Downloading
                 ExtensionInstallerJob
                     .activeInstalls()
-                    ?.contains(pkgName) == true -> InstallStep.Pending
+                    .contains(pkgName) -> InstallStep.Pending
                 else -> return null
-            }
-        val sessionInfo =
-            run {
-                val sessionId = installer.downloadInstallerMap[pkgName]
-                if (sessionId != null) {
-                    context.packageManager.packageInstaller.getSessionInfo(sessionId)
-                } else {
-                    null
-                }
             }
         return ExtensionIntallInfo(installStep, sessionInfo)
     }

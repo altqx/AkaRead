@@ -36,13 +36,18 @@ import app.akaread.util.system.launcherIconBitmap
 import app.akaread.util.system.notification
 import app.akaread.util.system.notificationBuilder
 import app.akaread.util.system.notificationManager
-import kotlinx.coroutines.GlobalScope
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import uy.kohesive.injekt.injectLazy
 import java.util.ArrayList
 
 class LibraryUpdateNotifier(
     private val context: Context,
+    private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
 ) {
     private val preferences: PreferencesHelper by injectLazy()
 
@@ -193,10 +198,9 @@ class LibraryUpdateNotifier(
      *
      * @param newUpdates a list of manga with new updates.
      */
-    fun showResultNotification(newUpdates: Map<LibraryManga, Array<Chapter>>) {
-        // create a copy of the list since it will be cleared by the time it is used
+    fun showResultNotification(newUpdates: Map<LibraryManga, Array<Chapter>>): Job {
         val updates = newUpdates.toMap()
-        GlobalScope.launch {
+        return scope.launch {
             val notifications = ArrayList<Pair<Notification, Int>>()
             if (!preferences.hideNotificationContent()) {
                 updates.forEach {
@@ -404,9 +408,10 @@ class LibraryUpdateNotifier(
         )
     }
 
-    /**
-     * Cancels the progress notification.
-     */
+    fun cancel() {
+        scope.cancel()
+    }
+
     @Synchronized
     fun cancelProgressNotification() {
         lastProgressNotificationTime = null

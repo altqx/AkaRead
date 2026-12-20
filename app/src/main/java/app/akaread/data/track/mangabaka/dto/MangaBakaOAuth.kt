@@ -17,8 +17,10 @@ data class MangaBakaOAuth(
     val tokenType: String,
     val scope: String,
 ) {
-    fun isExpired(): Boolean {
-        val buffer = 60 // safety margin, in seconds
-        return (System.currentTimeMillis() / 1000) + buffer > expiresAt
+    fun isExpired(nowSeconds: Long = System.currentTimeMillis() / 1000): Boolean =
+        nowSeconds + EXPIRY_BUFFER_SECONDS > expiresAt
+
+    companion object {
+        private const val EXPIRY_BUFFER_SECONDS = 60L
     }
 }

@@ -3,27 +3,31 @@ package app.akaread.data.download.model
 import app.akaread.data.database.models.Chapter
 import app.akaread.data.database.models.Manga
 import app.akaread.data.download.DownloadStore
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
 
 class DownloadQueue(
     private val store: DownloadStore,
     private val queue: MutableList<Download> = CopyOnWriteArrayList<Download>(),
+    private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
 ) : List<Download> by queue {
     private val _state = MutableStateFlow(emptyList<Download>())
 
     /** Emits the queue's contents on every change, so the downloader can re-pick what to run. */
     val state: StateFlow<List<Download>> = _state.asStateFlow()
 
-    private val downloadListeners = mutableListOf<DownloadListener>()
+    private val downloadListeners = CopyOnWriteArrayList<DownloadListener>()
 
-    private val scope = MainScope()
-    private val pageObservers = mutableMapOf<Download, Job>()
+    private val pageObservers = ConcurrentHashMap<Download, Job>()
 
     fun addAll(downloads: List<Download>) {
         downloads.forEach { download ->
@@ -107,21 +111,31 @@ class DownloadQueue(
 
     private fun detach(download: Download) {
         download.setStatusCallback(null)
-        scope.launch { pageObservers.remove(download)?.cancel() }
+        pageObservers.remove(download)?.cancel()
     }
 
     private fun setPagesFor(download: Download) {
-        scope.launch {
-            pageObservers.remove(download)?.cancel()
-            if (download.status == Download.State.DOWNLOADING && download in queue) {
-                pageObservers[download] =
-                    launch {
-                        for (page in download.pages.orEmpty()) {
-                            launch { page.statusFlow.collect { callListeners(download) } }
+        pageObservers.remove(download)?.cancel()
+        if (download.status == Download.State.DOWNLOADING && download in queue) {
+            val observerJob =
+                scope.launch {
+                    for (page in download.pages.orEmpty()) {
+                        launch {
+                            page.statusFlow.collect {
+                                withContext(Dispatchers.Main.immediate) { callListeners(download) }
+                            }
                         }
                     }
+                }
+            pageObservers.put(download, observerJob)?.cancel()
+            if (download !in queue) {
+                if (pageObservers.remove(download, observerJob)) {
+                    observerJob.cancel()
+                }
             }
-            if (download.status != Download.State.DOWNLOADED) callListeners(download)
+        }
+        if (download.status != Download.State.DOWNLOADED) {
+            scope.launch(Dispatchers.Main.immediate) { callListeners(download) }
         }
     }
 

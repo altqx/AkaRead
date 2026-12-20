@@ -11,8 +11,9 @@ import app.akaread.data.preference.PreferencesHelper
 import eu.kanade.tachiyomi.source.Source
 import app.akaread.source.SourceManager
 import eu.kanade.tachiyomi.source.model.Page
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.GlobalScope
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import timber.log.Timber
@@ -44,6 +45,8 @@ class DownloadManager(
      * Cache of downloaded chapters.
      */
     private val cache = DownloadCache(context, provider, sourceManager)
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     /**
      * Downloader whose only task is to download chapters.
@@ -315,11 +318,9 @@ class DownloadManager(
         force: Boolean = false,
     ) {
         val filteredChapters = if (force) chapters else getChaptersToDelete(chapters, manga)
-        GlobalScope.launch(Dispatchers.IO) {
+        if (filteredChapters.isEmpty()) return
+        scope.launch {
             val wasPaused = isPaused()
-            if (filteredChapters.isEmpty()) {
-                return@launch
-            }
             downloader.pause()
             downloader.queue.remove(filteredChapters)
             if (!wasPaused && downloader.queue.isNotEmpty()) {

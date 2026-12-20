@@ -1,62 +1,36 @@
 package app.akaread.data.track.comick
 
+import app.akaread.core.common.Clock
+import app.akaread.core.common.SystemClock
+import app.akaread.data.track.auth.TrackerAuthInterceptor
+import app.akaread.data.track.auth.defaultTrackerJson
+import app.akaread.data.track.auth.executeTokenRefresh
+import app.akaread.data.track.auth.jsonTokenManager
 import app.akaread.data.track.comick.dto.ComickOAuth
-import eu.kanade.tachiyomi.network.parseAs
 import kotlinx.serialization.json.Json
-import okhttp3.Interceptor
-import okhttp3.Response
 
 class ComickInterceptor(
-    private val comick: Comick,
-    private val json: Json,
-) : Interceptor {
-    @Volatile
-    private var oauth: ComickOAuth? = comick.restoreToken()
-
-    override fun intercept(chain: Interceptor.Chain): Response {
-        val originalRequest = chain.request()
-
-        var currentAuth = oauth ?: throw Exception("Not authenticated with Comick")
-
-        if (currentAuth.isExpired()) {
-            currentAuth =
-                synchronized(this) {
-                    val latest = oauth ?: throw Exception("Not authenticated with Comick")
-                    if (!latest.isExpired()) return@synchronized latest
-
-                    val refreshResponse = chain.proceed(ComickApi.refreshTokenRequest(latest.refreshToken))
-                    if (refreshResponse.isSuccessful) {
-                        with(json) {
-                            refreshResponse.parseAs<ComickOAuth>()
-                        }.also {
-                            setAuth(it)
-                            comick.clearAuthExpired()
-                        }
-                    } else {
-                        val code = refreshResponse.code
-                        refreshResponse.close()
-                        if (code == 400 || code == 401) {
-                            comick.markAuthExpired()
-                        }
-                        latest
-                    }
-                }
-        }
-
-        val response =
-            originalRequest
-                .newBuilder()
-                .addHeader("Authorization", "Bearer ${currentAuth.accessToken}")
-                .build()
-                .let(chain::proceed)
-        if (response.code == 401) {
-            comick.markAuthExpired()
-        }
-        return response
-    }
-
+    comick: Comick,
+    json: Json = defaultTrackerJson,
+    clock: Clock = SystemClock,
+) : TrackerAuthInterceptor<ComickOAuth>(
+        tokenManager =
+            comick.jsonTokenManager(
+                trackerName = "Comick",
+                json = json,
+                clock = clock,
+                isExpired = { token, nowMillis -> token.isExpired(nowMillis / 1000L) },
+            ),
+        authorizationHeader = { "Authorization" to "Bearer ${it.accessToken}" },
+        refreshToken = { chain, current ->
+            executeTokenRefresh<ComickOAuth>(
+                chain = chain,
+                request = ComickApi.refreshTokenRequest(current.refreshToken),
+                json = json,
+            )
+        },
+    ) {
     fun setAuth(oauth: ComickOAuth?) {
-        this.oauth = oauth
-        comick.saveToken(oauth)
+        tokenManager.saveToken(oauth)
     }
 }

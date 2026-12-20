@@ -3,21 +3,38 @@ package app.akaread.data.library
 import android.content.Context
 import app.akaread.data.database.models.Manga
 import app.akaread.data.database.models.MangaImpl
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import timber.log.Timber
 import java.io.File
 
 class CustomMangaManager(
     val context: Context,
 ) {
-    private val editJson = File(context.getExternalFilesDir(null), "edits.json")
+    private val editJson: File by lazy { File(context.getExternalFilesDir(null), "edits.json") }
+    private val lock = Any()
+    private val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
-    private var customMangaMap = mutableMapOf<Long, Manga>()
+    private val mutableMangaMap = mutableMapOf<Long, Manga>()
+
+    @Volatile
+    private var customMangaMap: Map<Long, Manga> = emptyMap()
+
+    @Volatile
+    private var loaded = false
+
+    private var pendingSaveSnapshot: List<MangaJson>? = null
+    private var saveJob: Job? = null
 
     init {
-        fetchCustomData()
+        ioScope.launch { ensureLoaded() }
     }
 
     companion object {
@@ -33,39 +50,31 @@ class CustomMangaManager(
             )
     }
 
-    fun getManga(manga: Manga): Manga? = customMangaMap[manga.id]
-
-    private fun fetchCustomData() {
-        if (!editJson.exists() || !editJson.isFile) return
-
-        val json =
-            try {
-                Json.decodeFromString<MangaList>(editJson.bufferedReader().use { it.readText() })
-            } catch (e: Exception) {
-                null
-            } ?: return
-
-        val mangasJson = json.mangas ?: return
-        customMangaMap =
-            mangasJson
-                .mapNotNull { mangaObject ->
-                    val id = mangaObject.id ?: return@mapNotNull null
-                    id to mangaObject.toManga()
-                }.toMap()
-                .toMutableMap()
+    fun getManga(manga: Manga): Manga? {
+        ensureLoaded()
+        return customMangaMap[manga.id]
     }
 
     fun saveMangaInfo(manga: MangaJson) {
-        updateMangaInfo(manga)
-        saveCustomInfo()
+        synchronized(lock) {
+            ensureLoadedLocked()
+            updateMangaInfoLocked(manga)
+            customMangaMap = mutableMangaMap.toMap()
+            enqueueSaveLocked()
+        }
     }
 
     fun saveMangaInfo(mangas: List<MangaJson>) {
-        mangas.forEach(::updateMangaInfo)
-        saveCustomInfo()
+        synchronized(lock) {
+            ensureLoadedLocked()
+            mangas.forEach(::updateMangaInfoLocked)
+            customMangaMap = mutableMangaMap.toMap()
+            enqueueSaveLocked()
+        }
     }
 
     fun getCustomInfo(manga: Manga): MangaJson? {
+        ensureLoaded()
         val custom = customMangaMap[manga.id] ?: return null
         return MangaJson(
             id = manga.id,
@@ -78,7 +87,40 @@ class CustomMangaManager(
         )
     }
 
-    private fun updateMangaInfo(manga: MangaJson) {
+    private fun ensureLoaded() {
+        if (loaded) return
+        synchronized(lock) {
+            ensureLoadedLocked()
+        }
+    }
+
+    private fun ensureLoadedLocked() {
+        if (loaded) return
+        fetchCustomDataLocked()
+        loaded = true
+    }
+
+    private fun fetchCustomDataLocked() {
+        val file = editJson
+        if (!file.exists() || !file.isFile) return
+
+        val json =
+            try {
+                Json.decodeFromString<MangaList>(file.bufferedReader().use { it.readText() })
+            } catch (_: Exception) {
+                null
+            } ?: return
+
+        val mangasJson = json.mangas ?: return
+        mutableMangaMap.clear()
+        mangasJson.forEach { mangaObject ->
+            val id = mangaObject.id ?: return@forEach
+            mutableMangaMap[id] = mangaObject.toManga()
+        }
+        customMangaMap = mutableMangaMap.toMap()
+    }
+
+    private fun updateMangaInfoLocked(manga: MangaJson) {
         val mangaId = manga.id ?: return
         if (manga.title == null &&
             manga.author == null &&
@@ -87,19 +129,54 @@ class CustomMangaManager(
             manga.genre == null &&
             (manga.status ?: -1) == -1
         ) {
-            customMangaMap.remove(mangaId)
+            mutableMangaMap.remove(mangaId)
         } else {
-            customMangaMap[mangaId] = manga.toManga()
+            mutableMangaMap[mangaId] = manga.toManga()
         }
     }
 
-    private fun saveCustomInfo() {
-        val jsonElements = customMangaMap.values.map { it.toJson() }
-        if (jsonElements.isNotEmpty()) {
-            editJson.delete()
-            editJson.writeText(Json.encodeToString(MangaList(jsonElements)))
-        } else {
-            editJson.delete()
+    private fun enqueueSaveLocked() {
+        pendingSaveSnapshot = mutableMangaMap.values.map { it.toJson() }
+        if (saveJob?.isActive == true) return
+        saveJob =
+            ioScope.launch {
+                while (true) {
+                    val snapshot =
+                        synchronized(lock) {
+                            val next = pendingSaveSnapshot
+                            pendingSaveSnapshot = null
+                            if (next == null) {
+                                saveJob = null
+                            }
+                            next
+                        } ?: break
+                    writeCustomInfoAtomically(snapshot)
+                }
+            }
+    }
+
+    private fun writeCustomInfoAtomically(jsonElements: List<MangaJson>) {
+        val file = editJson
+        val tmpFile = File(file.parentFile, "${file.name}.tmp")
+        if (jsonElements.isEmpty()) {
+            tmpFile.delete()
+            file.delete()
+            return
+        }
+        val payload = Json.encodeToString(MangaList(jsonElements))
+        file.parentFile?.mkdirs()
+        try {
+            tmpFile.writeText(payload)
+            if (!tmpFile.renameTo(file)) {
+                file.delete()
+                if (!tmpFile.renameTo(file)) {
+                    file.writeText(payload)
+                    tmpFile.delete()
+                }
+            }
+        } catch (e: Exception) {
+            tmpFile.delete()
+            Timber.e(e, "Failed to save custom manga edits")
         }
     }
 

@@ -28,7 +28,7 @@ import java.util.regex.Pattern
  */
 internal class DownloadNotifier(
     private val context: Context,
-) {
+) : DownloadEventSink {
     private val preferences: PreferencesHelper by injectLazy()
 
     /**
@@ -63,8 +63,12 @@ internal class DownloadNotifier(
      * Dismiss the downloader's notification. Downloader error notifications use a different id, so
      * those can only be dismissed by the user.
      */
-    fun dismiss() {
+    override fun dismiss() {
         context.notificationManager.cancel(Notifications.ID_DOWNLOAD_CHAPTER)
+    }
+
+    override fun onQueueEmpty() {
+        dismiss()
     }
 
     @Synchronized
@@ -117,7 +121,7 @@ internal class DownloadNotifier(
      * @param download download object containing download information.
      */
     @Synchronized
-    fun onProgressChange(download: Download) {
+    override fun onProgressChange(download: Download) {
         val pages = download.pages ?: return
         // Create notification
         with(notification) {
@@ -169,7 +173,7 @@ internal class DownloadNotifier(
      * Show notification when download is paused.
      */
     @Synchronized
-    fun onDownloadPaused() {
+    override fun onDownloadPaused() {
         val context = context.localeContext
         with(notification) {
             setContentTitle(context.getString(R.string.paused))
@@ -207,7 +211,7 @@ internal class DownloadNotifier(
      * @param reason the text to show.
      */
     @Synchronized
-    fun onWarning(reason: String) {
+    override fun onWarning(reason: String) {
         val context = context.localeContext
         with(notification) {
             setContentTitle(context.getString(R.string.downloads))
@@ -264,11 +268,11 @@ internal class DownloadNotifier(
      * @param chapter string containing chapter title.
      */
     @Synchronized
-    fun onError(
-        error: String? = null,
-        chapter: String? = null,
-        mangaTitle: String? = null,
-        customIntent: Intent? = null,
+    override fun onError(
+        error: String?,
+        chapter: String?,
+        mangaTitle: String?,
+        customIntent: Intent?,
     ) {
         // Create notification
         val context = context.localeContext

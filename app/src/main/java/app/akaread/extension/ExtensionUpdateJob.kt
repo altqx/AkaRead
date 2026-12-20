@@ -33,21 +33,23 @@ import app.akaread.util.system.localeContext
 import app.akaread.util.system.notification
 import app.akaread.util.system.toInt
 import kotlinx.coroutines.coroutineScope
-import rikka.shizuku.Shizuku
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 import uy.kohesive.injekt.injectLazy
 import java.util.concurrent.TimeUnit
 
-class ExtensionUpdateJob(
-    private val context: Context,
-    workerParams: WorkerParameters,
-) : CoroutineWorker(context, workerParams) {
+class ExtensionUpdateJob
+    @JvmOverloads
+    constructor(
+        private val context: Context,
+        workerParams: WorkerParameters,
+        private val api: ExtensionApi = ExtensionApi(),
+    ) : CoroutineWorker(context, workerParams) {
     override suspend fun doWork(): Result =
         coroutineScope {
             val pendingUpdates =
                 try {
-                    ExtensionApi().checkForUpdates(context)
+                    api.checkForUpdates(context)
                 } catch (e: Exception) {
                     return@coroutineScope Result.failure()
                 }
@@ -68,7 +70,7 @@ class ExtensionUpdateJob(
         preferences.extensionUpdatesCount().set(extensions.size)
         val extensionsInstalledByApp by lazy {
             if (preferences.extensionInstaller().get() == ExtensionInstaller.SHIZUKU) {
-                if (Shizuku.pingBinder() && Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED) {
+                if (ShizukuInstaller.isShizukuRunning()) {
                     extensions
                 } else {
                     emptyList()

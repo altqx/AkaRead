@@ -10,9 +10,10 @@ data class HKOAuth(
     val expiration: Long,
     val created: Long,
 ) {
-    fun isExpired(): Boolean {
-        val currentTime = System.currentTimeMillis() / 1000
-        val buffer = 5 * 60 // safety margin
-        return currentTime >= (expiration - buffer)
+    fun isExpired(nowSeconds: Long = System.currentTimeMillis() / 1000): Boolean =
+        nowSeconds >= (expiration - EXPIRY_BUFFER_SECONDS)
+
+    companion object {
+        private const val EXPIRY_BUFFER_SECONDS = 5 * 60L
     }
 }

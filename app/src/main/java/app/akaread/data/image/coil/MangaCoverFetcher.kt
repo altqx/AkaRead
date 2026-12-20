@@ -1,6 +1,5 @@
 package app.akaread.data.image.coil
 
-import android.graphics.BitmapFactory
 import android.webkit.MimeTypeMap
 import coil3.Extras
 import coil3.ImageLoader
@@ -28,7 +27,6 @@ import okhttp3.Headers
 import okhttp3.Request
 import okhttp3.Response
 import okhttp3.internal.closeQuietly
-import okio.Path
 import okio.Path.Companion.toOkioPath
 import okio.Source
 import okio.buffer
@@ -85,21 +83,18 @@ class MangaCoverFetcher(
         }
         val coverFile = coverCache.getCoverFile(manga)
         if (!shouldFetchRemotely && coverFile.exists() && options.diskCachePolicy.readEnabled) {
-            if (isDecodableImage(coverFile.toOkioPath())) {
+            if (!coverCache.evictIfCorrupt(coverFile)) {
                 if (!manga.favorite) {
                     coverFile.setLastModified(Date().time)
                 }
                 setRatioAndColorsInScope(manga, coverFile)
                 return fileLoader(coverFile)
             }
-            // A failed/blocked download (HTML error page, empty body...) was cached as the cover.
-            // Drop it and fall through to the network instead of failing on it forever.
-            Timber.w("Deleting undecodable cached cover ${coverFile.name}")
-            coverFile.delete()
+            Timber.w("Deleted undecodable cached cover ${coverFile.name}")
             cachedCopyWasCorrupt = true
         }
         var snapshot = readFromDiskCache()
-        if (snapshot != null && !isDecodableImage(snapshot.data)) {
+        if (snapshot != null && !CoverCache.isDecodableImage(snapshot.data.toFile())) {
             runCatching { snapshot.close() }
             snapshot = null
             diskCacheKey?.let { diskCacheLazy.value.remove(it) }
@@ -299,26 +294,6 @@ class MangaCoverFetcher(
             throw e
         }
     }
-
-    /**
-     * Cheap sanity check for a cached cover: sniff the magic bytes, falling back to a bounds-only
-     * decode for formats the sniffer doesn't know.
-     */
-    private fun isDecodableImage(path: Path): Boolean =
-        try {
-            val file = path.toFile()
-            file.length() > 0 &&
-                (
-                    ImageUtil.findImageType { file.inputStream() } != null ||
-                        BitmapFactory
-                            .Options()
-                            .apply { inJustDecodeBounds = true }
-                            .also { BitmapFactory.decodeFile(file.path, it) }
-                            .outWidth > 0
-                )
-        } catch (e: Exception) {
-            false
-        }
 
     private fun isImageResponse(response: Response): Boolean {
         val contentType = response.body?.contentType()
