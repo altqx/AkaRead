@@ -521,6 +521,7 @@ class NotificationReceiver : BroadcastReceiver() {
             context: Context,
             notes: String,
             downloadLink: String,
+            version: String = "",
         ): PendingIntent {
             val newIntent =
                 Intent(context, MainActivity::class.java)
@@ -528,6 +529,7 @@ class NotificationReceiver : BroadcastReceiver() {
                     .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
                     .putExtra(AboutController.NewUpdateDialogController.BODY_KEY, notes)
                     .putExtra(AboutController.NewUpdateDialogController.URL_KEY, downloadLink)
+                    .putExtra(AboutController.NewUpdateDialogController.VERSION_KEY, version)
             return PendingIntent.getActivity(
                 context,
                 downloadLink.hashCode(),

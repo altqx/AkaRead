@@ -87,6 +87,7 @@ fun AdvancedSettingsScreen(
     onEnableChapterNameHashChange: (Boolean) -> Unit,
     onClearWebViewDataClick: () -> Unit,
     onClearDatabaseClick: () -> Unit,
+    onResetViewerFlagsClick: () -> Unit,
     onClearCookiesClick: () -> Unit,
     dohProvider: Int,
     onDohProviderChange: (Int) -> Unit,
@@ -113,6 +114,7 @@ fun AdvancedSettingsScreen(
     var showUserAgentDialog by remember { mutableStateOf(false) }
     var showFlareSolverrUrlDialog by remember { mutableStateOf(false) }
     var showExtensionInstallerDialog by remember { mutableStateOf(false) }
+    var showResetViewerFlagsDialog by remember { mutableStateOf(false) }
 
     val dohOptions =
         listOf(
@@ -168,6 +170,7 @@ fun AdvancedSettingsScreen(
                 put(PreferenceKeys.enableChapterNameHash, index++)
                 put("pref_clear_webview_data", index++)
                 put("clear_database", index++)
+                put("reset_viewer_flags", index++)
                 put("network", index++)
                 put("clear_cookies", index++)
                 put("doh_provider", index++)
@@ -373,6 +376,14 @@ fun AdvancedSettingsScreen(
                 onClick = onClearDatabaseClick,
             )
         }
+        item(key = "reset_viewer_flags") {
+            ClickPreferenceRow(
+                modifier = if (highlightedKey == "reset_viewer_flags") Modifier.background(highlightedBackground) else Modifier,
+                title = stringResource(R.string.pref_reset_viewer_flags),
+                summary = stringResource(R.string.pref_reset_viewer_flags_summary),
+                onClick = { showResetViewerFlagsDialog = true },
+            )
+        }
         item(key = "network") {
             CategoryHeader(
                 modifier = if (highlightedKey == "network") Modifier.background(highlightedBackground) else Modifier,
@@ -523,6 +534,47 @@ fun AdvancedSettingsScreen(
             onSelect = { value ->
                 onExtensionInstallerChange(value)
                 showExtensionInstallerDialog = false
+            },
+        )
+    }
+    if (showResetViewerFlagsDialog) {
+        HostWindowBlurEffect()
+        AlertDialog(
+            onDismissRequest = { showResetViewerFlagsDialog = false },
+            shape = RoundedCornerShape(28.dp),
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            title = {
+                Text(
+                    text = stringResource(R.string.pref_reset_viewer_flags),
+                    style = MaterialTheme.typography.headlineSmall,
+                    fontWeight = FontWeight.SemiBold,
+                )
+            },
+            text = {
+                Text(
+                    text = stringResource(R.string.pref_reset_viewer_flags_warning),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showResetViewerFlagsDialog = false
+                        onResetViewerFlagsClick()
+                    },
+                    shape = RoundedCornerShape(20.dp),
+                ) {
+                    Text(stringResource(R.string.reset))
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { showResetViewerFlagsDialog = false },
+                    shape = RoundedCornerShape(20.dp),
+                ) {
+                    Text(stringResource(android.R.string.cancel))
+                }
             },
         )
     }

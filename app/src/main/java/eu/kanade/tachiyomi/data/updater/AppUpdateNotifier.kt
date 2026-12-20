@@ -53,7 +53,7 @@ internal class AppUpdateNotifier(
         val releaseUrl = release.releaseLink
         val isBeta = release.preRelease == true
 
-        val pendingIntent = NotificationReceiver.openUpdatePendingActivity(context, body, url)
+        val pendingIntent = NotificationReceiver.openUpdatePendingActivity(context, body, url, release.version)
         releasePageUrl = releaseUrl
         with(notificationBuilder) {
             setContentTitle(context.getString(R.string.app_name))

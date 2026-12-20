@@ -195,6 +195,13 @@ interface MangaQueries : DbProvider {
             .withPutResolver(MangaFlagsPutResolver(MangaTable.COL_VIEWER, Manga::viewer_flags, true))
             .prepare()
 
+    fun resetViewerFlags() =
+        db
+            .put()
+            .`object`(Manga.create(0L).apply { viewer_flags = 0 })
+            .withPutResolver(MangaFlagsPutResolver(MangaTable.COL_VIEWER, Manga::viewer_flags, updateAll = true))
+            .prepare()
+
     fun updateLastUpdated(manga: Manga) =
         db
             .put()

@@ -136,6 +136,12 @@
     <string name="release_page">Release page</string>
     <string name="could_not_install_update">Could not install update</string>
     <string name="update_completed">Update completed</string>
+    <string name="skip_this_version">Skip this version</string>
+    <plurals name="confirm_mass_download_title">
+        <item quantity="one">Download %d chapter?</item>
+        <item quantity="other">Download %d chapters?</item>
+    </plurals>
+    <string name="dont_ask_again">Don\'t ask again</string>
 
     <!-- Main Screens -->
 
@@ -1088,7 +1094,12 @@
     <string name="clear_database_summary">Delete history for entries that are not saved in your library</string>
     <string name="clear_database_confirmation">Are you sure? Read chapters and progress of non-library entries will be lost</string>
     <string name="clear_db_exclude_read">Keep entries with read chapters</string>
+    <string name="clear_db_history_loss_warning">Reading history for non-library entries from the selected sources will also be permanently deleted.</string>
     <string name="clear_database_completed">Entries deleted</string>
+    <string name="pref_reset_viewer_flags">Reset reader settings</string>
+    <string name="pref_reset_viewer_flags_summary">Reset per-series reading mode and orientation to default</string>
+    <string name="pref_reset_viewer_flags_warning">Reset reading mode and orientation overrides for every series back to the default?</string>
+    <string name="pref_reset_viewer_flags_success">Reader settings reset</string>
     <string name="database_clean">Database clean</string>
     <string name="refresh_library_metadata">Refresh library metadata</string>
     <string name="updates_covers_genres_desc">Updates covers, genres, description and entries status information</string>

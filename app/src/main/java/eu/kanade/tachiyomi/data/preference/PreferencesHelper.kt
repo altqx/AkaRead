@@ -666,6 +666,10 @@ class PreferencesHelper(
 
     fun lastAppCheck() = flowPrefs.getLong("last_app_check", 0)
 
+    fun skipUpdateVersion() = flowPrefs.getString(Keys.skipUpdateVersion, "")
+
+    fun confirmMassDownload() = flowPrefs.getBoolean(Keys.confirmMassDownload, true)
+
     fun checkForBetas() = flowPrefs.getBoolean("check_for_betas", BuildConfig.BETA)
 
     fun unreadBadgeType() = flowPrefs.getInt("unread_badge_type", 2)

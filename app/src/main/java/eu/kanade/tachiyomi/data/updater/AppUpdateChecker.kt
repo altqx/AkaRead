@@ -76,6 +76,15 @@ class AppUpdateChecker {
                             }
                     }
                 }
+            if (result is AppUpdateResult.NewUpdate &&
+                !AppUpdateSkipPolicy.shouldPromptUpdate(
+                    releaseVersion = result.release.version,
+                    skippedVersion = preferences.skipUpdateVersion().get(),
+                    forceCheck = isUserPrompt,
+                )
+            ) {
+                return@withIOContext AppUpdateResult.NoNewUpdate
+            }
             if (doExtrasAfterNewUpdate && result is AppUpdateResult.NewUpdate) {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
                     preferences.appShouldAutoUpdate() != AppDownloadInstallJob.NEVER

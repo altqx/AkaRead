@@ -281,6 +281,7 @@ class SettingsAdvancedController : ComposeSettingsController() {
             onClearDatabaseClick = {
                 hostRouter.pushController(ClearDatabaseController().withFadeTransaction())
             },
+            onResetViewerFlagsClick = ::resetViewerFlags,
             onClearCookiesClick = {
                 network.cookieJar.removeAll()
                 activity?.toast(R.string.cookies_cleared)
@@ -493,6 +494,12 @@ class SettingsAdvancedController : ComposeSettingsController() {
                     titleRes = R.string.clear_database
                     summaryRes = R.string.clear_database_summary
                     onClick { hostRouter.pushController(ClearDatabaseController().withFadeTransaction()) }
+                }
+                preference {
+                    key = "reset_viewer_flags"
+                    titleRes = R.string.pref_reset_viewer_flags
+                    summaryRes = R.string.pref_reset_viewer_flags_summary
+                    onClick { showResetViewerFlagsDialog() }
                 }
             }
 
@@ -813,6 +820,27 @@ class SettingsAdvancedController : ComposeSettingsController() {
         } catch (e: Throwable) {
             Timber.e(e)
             activity?.toast(R.string.cache_delete_error)
+        }
+    }
+
+    private fun showResetViewerFlagsDialog() {
+        val hostActivity = activity ?: return
+        hostActivity
+            .materialAlertDialog()
+            .setTitle(R.string.pref_reset_viewer_flags)
+            .setMessage(R.string.pref_reset_viewer_flags_warning)
+            .setPositiveButton(R.string.reset) { _, _ ->
+                resetViewerFlags()
+            }.setNegativeButton(android.R.string.cancel, null)
+            .show()
+    }
+
+    private fun resetViewerFlags() {
+        viewScope.launchIO {
+            db.resetViewerFlags().executeAsBlocking()
+            withUIContext {
+                activity?.toast(R.string.pref_reset_viewer_flags_success)
+            }
         }
     }
 

@@ -48,6 +48,7 @@ import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.data.database.models.Category
 import eu.kanade.tachiyomi.data.database.models.Manga
 import eu.kanade.tachiyomi.data.download.DownloadJob
+import eu.kanade.tachiyomi.data.download.MassDownloadGuard
 import eu.kanade.tachiyomi.data.library.LibraryUpdateJob
 import eu.kanade.tachiyomi.data.notification.NotificationReceiver
 import eu.kanade.tachiyomi.data.notification.Notifications
@@ -92,11 +93,13 @@ import eu.kanade.tachiyomi.util.compose.AppComposeTheme
 import eu.kanade.tachiyomi.util.isLocal
 import eu.kanade.tachiyomi.util.lang.toNormalized
 import eu.kanade.tachiyomi.util.moveCategories
+import eu.kanade.tachiyomi.util.system.addCheckBoxPrompt
 import eu.kanade.tachiyomi.util.system.disableItems
 import eu.kanade.tachiyomi.util.system.dpToPx
 import eu.kanade.tachiyomi.util.system.getResourceColor
 import eu.kanade.tachiyomi.util.system.getResourceDrawable
 import eu.kanade.tachiyomi.util.system.isImeVisible
+import eu.kanade.tachiyomi.util.system.isPromptChecked
 import eu.kanade.tachiyomi.util.system.launchUI
 import eu.kanade.tachiyomi.util.system.materialAlertDialog
 import eu.kanade.tachiyomi.util.system.rootWindowInsetsCompat
@@ -1181,8 +1184,42 @@ open class LibraryController(
     private fun onComposeDownloadOptionSelected(option: BulkDownloadOption) {
         val mangas = selectedMangas.toList()
         if (mangas.isEmpty()) return
-        presenter.downloadChapters(mangas, option)
         destroyActionModeIfNeeded()
+        if (!preferences.confirmMassDownload().get()) {
+            presenter.downloadChapters(mangas, option)
+            return
+        }
+        viewScope.launchUI {
+            val resolved = presenter.resolveChaptersToDownload(mangas, option)
+            val totalCount = resolved.sumOf { it.second.size }
+            if (totalCount == 0) return@launchUI
+            val hostActivity = activity
+            if (hostActivity != null &&
+                MassDownloadGuard.shouldWarn(
+                    chapterCount = totalCount,
+                    confirmEnabled = preferences.confirmMassDownload().get(),
+                )
+            ) {
+                hostActivity
+                    .materialAlertDialog()
+                    .setTitle(
+                        hostActivity.resources.getQuantityString(
+                            R.plurals.confirm_mass_download_title,
+                            totalCount,
+                            totalCount,
+                        ),
+                    ).addCheckBoxPrompt(R.string.dont_ask_again)
+                    .setPositiveButton(R.string.download) { dialog, _ ->
+                        if (dialog.isPromptChecked) {
+                            preferences.confirmMassDownload().set(false)
+                        }
+                        presenter.enqueueDownloads(resolved)
+                    }.setNegativeButton(android.R.string.cancel, null)
+                    .show()
+            } else {
+                presenter.enqueueDownloads(resolved)
+            }
+        }
     }
 
     private fun activeCategoryItemIds(): List<Long> {

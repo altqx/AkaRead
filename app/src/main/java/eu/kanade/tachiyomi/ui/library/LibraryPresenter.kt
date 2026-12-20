@@ -1804,24 +1804,40 @@ class LibraryPresenter(
     ) {
         if (mangaList.isEmpty()) return
         presenterScope.launch {
+            val resolved = resolveChaptersToDownload(mangaList, option)
+            enqueueDownloads(resolved)
+        }
+    }
+
+    suspend fun resolveChaptersToDownload(
+        mangaList: List<Manga>,
+        option: BulkDownloadOption,
+    ): List<Pair<Manga, List<Chapter>>> =
+        withContext(Dispatchers.IO) {
+            val queuedChapterIds = downloadManager.queue.mapNotNullTo(mutableSetOf()) { it.chapter.id }
+            mangaList.mapNotNull { manga ->
+                val filtered = chapterFilter.filterChapters(db.getChapters(manga).executeAsBlocking(), manga)
+                val sorted = filtered.sortedWith(ChapterSort(manga, chapterFilter, preferences).sortComparator(ignoreAsc = true))
+                val chapters =
+                    SelectionRangeHelper.sliceForBulkDownload(
+                        chapters = sorted,
+                        option = option,
+                        isRead = { it.read },
+                        isBookmarked = { it.bookmark },
+                        isDownloadedOrQueued = {
+                            it.id in queuedChapterIds || downloadManager.isChapterDownloaded(it, manga)
+                        },
+                    )
+                if (chapters.isNotEmpty()) manga to chapters else null
+            }
+        }
+
+    fun enqueueDownloads(targets: List<Pair<Manga, List<Chapter>>>) {
+        if (targets.isEmpty()) return
+        presenterScope.launch {
             withContext(Dispatchers.IO) {
-                val queuedChapterIds = downloadManager.queue.mapNotNullTo(mutableSetOf()) { it.chapter.id }
-                mangaList.forEach { manga ->
-                    val filtered = chapterFilter.filterChapters(db.getChapters(manga).executeAsBlocking(), manga)
-                    val sorted = filtered.sortedWith(ChapterSort(manga, chapterFilter, preferences).sortComparator(ignoreAsc = true))
-                    val chapters =
-                        SelectionRangeHelper.sliceForBulkDownload(
-                            chapters = sorted,
-                            option = option,
-                            isRead = { it.read },
-                            isBookmarked = { it.bookmark },
-                            isDownloadedOrQueued = {
-                                it.id in queuedChapterIds || downloadManager.isChapterDownloaded(it, manga)
-                            },
-                        )
-                    if (chapters.isNotEmpty()) {
-                        downloadManager.downloadChapters(manga, chapters)
-                    }
+                targets.forEach { (manga, chapters) ->
+                    downloadManager.downloadChapters(manga, chapters)
                 }
             }
             if (preferences.downloadBadge().get()) {

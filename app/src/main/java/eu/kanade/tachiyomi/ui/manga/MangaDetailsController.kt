@@ -52,6 +52,7 @@ import eu.kanade.tachiyomi.data.database.models.Category
 import eu.kanade.tachiyomi.data.database.models.Chapter
 import eu.kanade.tachiyomi.data.database.models.Manga
 import eu.kanade.tachiyomi.data.download.DownloadJob
+import eu.kanade.tachiyomi.data.download.MassDownloadGuard
 import eu.kanade.tachiyomi.data.download.model.Download
 import eu.kanade.tachiyomi.data.image.coil.getBestColor
 import eu.kanade.tachiyomi.data.notification.NotificationReceiver
@@ -1712,6 +1713,36 @@ class MangaDetailsController :
     }
 
     private fun downloadChapters(chapters: List<ChapterItem>) {
+        val pendingCount = chapters.count { !it.isDownloaded }
+        val hostActivity = activity
+        if (hostActivity != null &&
+            MassDownloadGuard.shouldWarn(
+                chapterCount = pendingCount,
+                confirmEnabled = presenter.preferences.confirmMassDownload().get(),
+            )
+        ) {
+            hostActivity
+                .materialAlertDialog()
+                .setTitle(
+                    hostActivity.resources.getQuantityString(
+                        R.plurals.confirm_mass_download_title,
+                        pendingCount,
+                        pendingCount,
+                    ),
+                ).addCheckBoxPrompt(R.string.dont_ask_again)
+                .setPositiveButton(R.string.download) { dialog, _ ->
+                    if (dialog.isPromptChecked) {
+                        presenter.preferences.confirmMassDownload().set(false)
+                    }
+                    enqueueChapters(chapters)
+                }.setNegativeButton(android.R.string.cancel, null)
+                .show()
+            return
+        }
+        enqueueChapters(chapters)
+    }
+
+    private fun enqueueChapters(chapters: List<ChapterItem>) {
         val view = view ?: return
         presenter.downloadChapters(chapters)
         val text =

@@ -337,6 +337,10 @@ object PreferenceKeys {
 
     const val autoUpdateExtensions = "auto_update_extensions"
 
+    const val skipUpdateVersion = "pref_skip_update_version"
+
+    const val confirmMassDownload = "pref_confirm_mass_download"
+
     const val defaultChapterFilterByRead = "default_chapter_filter_by_read"
 
     const val defaultChapterFilterByDownloaded = "default_chapter_filter_by_downloaded"

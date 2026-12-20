@@ -1313,7 +1313,7 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
                         withContext(Dispatchers.Main) {
                             showNotificationPermissionPrompt()
                             AppUpdateNotifier.releasePageUrl = result.release.releaseLink
-                            AboutController.NewUpdateDialogController(body, url, isBeta).showDialog(router)
+                            AboutController.NewUpdateDialogController(body, url, isBeta, result.release.version).showDialog(router)
                         }
                     }
                 } catch (error: Exception) {

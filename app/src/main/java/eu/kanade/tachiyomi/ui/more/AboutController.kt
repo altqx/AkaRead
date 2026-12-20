@@ -15,6 +15,7 @@ import androidx.core.net.toUri
 import com.google.android.gms.oss.licenses.OssLicensesMenuActivity
 import eu.kanade.tachiyomi.BuildConfig
 import eu.kanade.tachiyomi.R
+import eu.kanade.tachiyomi.data.preference.PreferencesHelper
 import eu.kanade.tachiyomi.data.updater.AppDownloadInstallJob
 import eu.kanade.tachiyomi.data.updater.AppUpdateChecker
 import eu.kanade.tachiyomi.data.updater.AppUpdateNotifier
@@ -37,6 +38,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import timber.log.Timber
+import uy.kohesive.injekt.Injekt
+import uy.kohesive.injekt.api.get
 import java.text.DateFormat
 import java.text.ParseException
 import java.text.SimpleDateFormat
@@ -154,7 +157,7 @@ class AboutController : ComposeSettingsController() {
 
                     withContext(Dispatchers.Main) {
                         AppUpdateNotifier.releasePageUrl = result.release.releaseLink
-                        NewUpdateDialogController(body, url, isBeta).showDialog(hostRouter)
+                        NewUpdateDialogController(body, url, isBeta, result.release.version).showDialog(hostRouter)
                     }
                 }
                 is AppUpdateResult.NoNewUpdate -> {
@@ -169,11 +172,12 @@ class AboutController : ComposeSettingsController() {
     class NewUpdateDialogController(
         bundle: Bundle? = null,
     ) : DialogController(bundle) {
-        constructor(body: String, url: String, isBeta: Boolean?) : this(
+        constructor(body: String, url: String, isBeta: Boolean?, version: String = "") : this(
             Bundle().apply {
                 putString(BODY_KEY, body)
                 putString(URL_KEY, url)
                 putBoolean(IS_BETA, isBeta == true)
+                putString(VERSION_KEY, version)
             },
         )
 
@@ -185,6 +189,7 @@ class AboutController : ComposeSettingsController() {
 
             val isOnA12 = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
             val isBeta = args.getBoolean(IS_BETA, false)
+            val version = args.getString(VERSION_KEY).orEmpty()
             return activity!!
                 .materialAlertDialog()
                 .setTitle(
@@ -201,7 +206,14 @@ class AboutController : ComposeSettingsController() {
                         AppDownloadInstallJob.start(appContext, url, true)
                     }
                 }.setNegativeButton(R.string.ignore, null)
-                .create()
+                .apply {
+                    if (version.isNotBlank()) {
+                        setNeutralButton(R.string.skip_this_version) { _, _ ->
+                            Injekt.get<PreferencesHelper>().skipUpdateVersion().set(version)
+                            activity?.let { AppUpdateNotifier(it.localeContext).cancel() }
+                        }
+                    }
+                }.create()
         }
 
         override fun onAttach(view: View) {
@@ -214,6 +226,7 @@ class AboutController : ComposeSettingsController() {
             const val BODY_KEY = "NewUpdateDialogController.body"
             const val URL_KEY = "NewUpdateDialogController.key"
             const val IS_BETA = "NewUpdateDialogController.is_beta"
+            const val VERSION_KEY = "NewUpdateDialogController.version"
         }
     }
 
