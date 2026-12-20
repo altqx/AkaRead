@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  ~ MIT License
+  ~ Copyright (c) 2021 Catppuccin
+  ~ https://catppuccin.com
+-->
+<resources>
+    <color name="catppuccin_primary">#8839EF</color>
+    <color name="catppuccin_on_primary">#DCE0E8</color>
+    <color name="catppuccin_primary_container">#8839EF</color>
+    <color name="catppuccin_on_primary_container">#DCE0E8</color>
+    <color name="catppuccin_primary_inverse">#CBA6F7</color>
+    <color name="catppuccin_secondary">#7287FD</color>
+    <color name="catppuccin_on_secondary">#DCE0E8</color>
+    <color name="catppuccin_secondary_container">#CDD0DA</color>
+    <color name="catppuccin_on_secondary_container">#8839EF</color>
+    <color name="catppuccin_tertiary">#40A02B</color>
+    <color name="catppuccin_on_tertiary">#DCE0E8</color>
+    <color name="catppuccin_tertiary_container">#EFF1F5</color>
+    <color name="catppuccin_on_tertiary_container">#4C4F69</color>
+    <color name="catppuccin_error">#D20F39</color>
+    <color name="catppuccin_on_error">#DCE0E8</color>
+    <color name="catppuccin_error_container">#68001C</color>
+    <color name="catppuccin_on_error_container">#D61C41</color>
+    <color name="catppuccin_background">#E6E9EF</color>
+    <color name="catppuccin_on_background">#4C4F69</color>
+    <color name="catppuccin_surface">#E6E9EF</color>
+    <color name="catppuccin_on_surface">#4C4F69</color>
+    <color name="catppuccin_surface_variant">#EFF1F5</color>
+    <color name="catppuccin_on_surface_variant">#4C4F69</color>
+    <color name="catppuccin_surface_inverse">#1E1E2E</color>
+    <color name="catppuccin_on_surface_inverse">#CDD6F4</color>
+    <color name="catppuccin_surface_dim">#E6E9EF</color>
+    <color name="catppuccin_surface_bright">#CDD0DA</color>
+    <color name="catppuccin_surface_container_lowest">#E6E9EF</color>
+    <color name="catppuccin_surface_container_low">#EFF1F5</color>
+    <color name="catppuccin_surface_container">#EFF1F5</color>
+    <color name="catppuccin_surface_container_high">#EFF1F5</color>
+    <color name="catppuccin_surface_container_highest">#CDD0DA</color>
+    <color name="catppuccin_outline">#8839EF</color>
+    <color name="catppuccin_outline_variant">#ACB0BE</color>
+    <color name="catppuccin_ripple">#1F8839EF</color>
+</resources>

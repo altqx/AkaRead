@@ -870,6 +870,11 @@
     <string name="violet">Violet</string>
     <string name="tokyo_light">Tokyo Light</string>
     <string name="tokyo_night">Tokyo Night</string>
+    <string name="theme_catppuccin">Catppuccin</string>
+    <string name="theme_nord">Nord</string>
+    <string name="theme_greenapple">Green Apple</string>
+    <string name="theme_tidalwave">Tidal Wave</string>
+    <string name="theme_monochrome">Monochrome</string>
     <string name="lime_time">Lime Time</string>
     <string name="flat_lime">Flat Lime</string>
     <string name="white_theme">Pure White</string>

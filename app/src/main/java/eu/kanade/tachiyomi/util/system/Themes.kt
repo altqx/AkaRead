@@ -54,6 +54,31 @@ enum class Themes(
         R.string.tokyo_light,
         R.string.tokyo_night,
     ),
+    CATPPUCCIN(
+        R.style.Theme_Tachiyomi_Catppuccin,
+        AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM,
+        R.string.theme_catppuccin,
+    ),
+    NORD(
+        R.style.Theme_Tachiyomi_Nord,
+        AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM,
+        R.string.theme_nord,
+    ),
+    GREEN_APPLE(
+        R.style.Theme_Tachiyomi_GreenApple,
+        AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM,
+        R.string.theme_greenapple,
+    ),
+    TIDAL_WAVE(
+        R.style.Theme_Tachiyomi_TidalWave,
+        AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM,
+        R.string.theme_tidalwave,
+    ),
+    MONOCHROME(
+        R.style.Theme_Tachiyomi_Monochrome,
+        AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM,
+        R.string.theme_monochrome,
+    ),
     TAKO(
         R.style.Theme_Tachiyomi_Tako,
         AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM,
