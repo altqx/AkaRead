@@ -128,49 +128,15 @@ fun syncChaptersWithSource(
         return Pair(emptyList(), emptyList())
     }
 
-    val readded = mutableListOf<Chapter>()
     val reAddedSet = HashSet<Chapter>()
 
     db.inTransaction {
-        val deletedChapterNumbers = TreeSet<Float>()
-        val deletedReadChapterNumbers = TreeSet<Float>()
-        val earliestDeletedFetchByNumber = HashMap<Float, Long>()
         if (toDelete.isNotEmpty()) {
-            for (c in toDelete) {
-                if (c.read) {
-                    deletedReadChapterNumbers.add(c.chapter_number)
-                }
-                deletedChapterNumbers.add(c.chapter_number)
-                val existing = earliestDeletedFetchByNumber[c.chapter_number]
-                if (existing == null || c.date_fetch < existing) {
-                    earliestDeletedFetchByNumber[c.chapter_number] = c.date_fetch
-                }
-            }
             db.deleteChapters(toDelete).executeAsBlocking()
         }
 
         if (toAdd.isNotEmpty()) {
-            // Set the date fetch for new items in reverse order to allow another sorting method.
-            // Sources MUST return the chapters from most to less recent, which is common.
-            var now = Date().time
-
-            for (i in toAdd.indices.reversed()) {
-                val chapter = toAdd[i]
-                chapter.date_fetch = now++
-                if (chapter.isRecognizedNumber && chapter.chapter_number in deletedChapterNumbers) {
-                    // Try to mark already read chapters as read when the source deletes them
-                    if (chapter.chapter_number in deletedReadChapterNumbers) {
-                        chapter.read = true
-                    }
-                    // Try to to use the fetch date it originally had to not pollute 'Updates' tab
-                    earliestDeletedFetchByNumber[chapter.chapter_number]?.let {
-                        chapter.date_fetch = it
-                    }
-
-                    readded.add(chapter)
-                    reAddedSet.add(chapter)
-                }
-            }
+            reAddedSet.addAll(reconcileReAddedChapters(toAdd, toDelete, Date().time))
             val chapters = db.insertChapters(toAdd).executeAsBlocking()
             toAdd.forEach { chapter ->
                 chapter.id = chapters.results().getValue(chapter).insertedId()
@@ -208,8 +174,58 @@ fun syncChaptersWithSource(
         toAdd
             .filterNot { it in reAddedSet || it.url in duplicateReadChapterUrls }
             .filterChaptersByScanlators(manga),
-        toDelete.filterNot { it in reAddedSet },
+        filterDeletedNotReAdded(toDelete, reAddedSet),
     )
+}
+
+internal fun reconcileReAddedChapters(
+    toAdd: List<Chapter>,
+    toDelete: List<Chapter>,
+    nowStart: Long,
+): Set<Chapter> {
+    val deletedChapterNumbers = TreeSet<Float>()
+    val deletedReadChapterNumbers = TreeSet<Float>()
+    val earliestDeletedFetchByNumber = HashMap<Float, Long>()
+    for (c in toDelete) {
+        if (c.read) {
+            deletedReadChapterNumbers.add(c.chapter_number)
+        }
+        deletedChapterNumbers.add(c.chapter_number)
+        val existing = earliestDeletedFetchByNumber[c.chapter_number]
+        if (existing == null || c.date_fetch < existing) {
+            earliestDeletedFetchByNumber[c.chapter_number] = c.date_fetch
+        }
+    }
+
+    val reAddedSet = HashSet<Chapter>()
+    var now = nowStart
+    for (i in toAdd.indices.reversed()) {
+        val chapter = toAdd[i]
+        chapter.date_fetch = now++
+        if (chapter.isRecognizedNumber && chapter.chapter_number in deletedChapterNumbers) {
+            if (chapter.chapter_number in deletedReadChapterNumbers) {
+                chapter.read = true
+            }
+            earliestDeletedFetchByNumber[chapter.chapter_number]?.let {
+                chapter.date_fetch = it
+            }
+            reAddedSet.add(chapter)
+        }
+    }
+    return reAddedSet
+}
+
+internal fun filterDeletedNotReAdded(
+    toDelete: List<Chapter>,
+    reAdded: Collection<Chapter>,
+): List<Chapter> {
+    if (toDelete.isEmpty() || reAdded.isEmpty()) return toDelete
+    val reAddedNumbers =
+        reAdded.mapNotNullTo(HashSet()) { chapter ->
+            chapter.chapter_number.takeIf { chapter.isRecognizedNumber }
+        }
+    if (reAddedNumbers.isEmpty()) return toDelete
+    return toDelete.filterNot { it.isRecognizedNumber && it.chapter_number in reAddedNumbers }
 }
 
 private fun updateMangaFetchInterval(
