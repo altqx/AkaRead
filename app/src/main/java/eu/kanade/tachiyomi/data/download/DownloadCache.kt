@@ -8,7 +8,6 @@ import eu.kanade.tachiyomi.data.database.models.Chapter
 import eu.kanade.tachiyomi.data.database.models.Manga
 import eu.kanade.tachiyomi.data.preference.PreferencesHelper
 import eu.kanade.tachiyomi.source.SourceManager
-import eu.kanade.tachiyomi.util.storage.DiskUtil
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -298,37 +297,44 @@ class DownloadCache(
     private fun renew() {
         val onlineSources = sourceManager.getOnlineSources()
 
-        val sourceDirs =
+        val sourceDirGroups =
             getDirectoryFromPreference()
                 .listFiles()
                 .orEmpty()
-                .associate { it.name to SourceDirectory(it) }
-                .mapNotNullKeys { entry ->
-                    onlineSources.find { provider.getSourceDirName(it).equals(entry.key, ignoreCase = true) }?.id
-                }
+                .mapNotNull { dir ->
+                    val name = dir.name ?: return@mapNotNull null
+                    val sourceId =
+                        onlineSources
+                            .find { source ->
+                                provider.getValidSourceDirNames(source).any { it.equals(name, ignoreCase = true) }
+                            }?.id ?: return@mapNotNull null
+                    sourceId to SourceDirectory(dir)
+                }.groupBy({ it.first }, { it.second })
 
         val db: DatabaseHelper by injectLazy()
         val mangas = db.getMangas().executeAsBlocking().groupBy { it.source }
 
-        sourceDirs.forEach { sourceValue ->
-            val sourceMangaRaw = mangas[sourceValue.key]?.toMutableSet() ?: return@forEach
+        sourceDirGroups.forEach { (sourceId, sourceDirs) ->
+            val sourceMangaRaw = mangas[sourceId]?.toMutableSet() ?: return@forEach
 
             // Favorites first so they win the lookup on a duplicate-title collision.
             val mangaByDirName = LinkedHashMap<String, Manga>()
             sourceMangaRaw
                 .sortedByDescending { it.favorite }
                 .forEach { manga ->
-                    val key = DiskUtil.buildValidFilename(manga.originalTitle).lowercase()
-                    mangaByDirName.putIfAbsent(key, manga)
+                    provider.getValidMangaDirNames(manga).forEach { dirName ->
+                        mangaByDirName.putIfAbsent(dirName.lowercase(), manga)
+                    }
                 }
 
-            val sourceDir = sourceValue.value
-
             val mangaDirs =
-                sourceDir.dir
-                    .listFiles()
-                    .orEmpty()
-                    .mapNotNull { mangaDir ->
+                sourceDirs
+                    .flatMap {
+                        it.dir
+                            .listFiles()
+                            .orEmpty()
+                            .asList()
+                    }.mapNotNull { mangaDir ->
                         val name = mangaDir.name ?: return@mapNotNull null
                         val chapterDirs =
                             mangaDir
@@ -338,15 +344,14 @@ class DownloadCache(
                                     chapterFile.name?.substringBeforeLast(".cbz")?.lowercase()
                                 }.toCollection(newFileSet())
                         name to MangaDirectory(mangaDir, chapterDirs)
-                    }.toMap()
+                    }
 
-            val trueMangaDirs =
-                mangaDirs
-                    .mapNotNull { mangaDir ->
-                        val manga = mangaByDirName[mangaDir.key.lowercase()] ?: return@mapNotNull null
-                        val id = manga.id ?: return@mapNotNull null
-                        id to mangaDir.value.files
-                    }.toMap()
+            val trueMangaDirs = LinkedHashMap<Long, MutableSet<String>>()
+            mangaDirs.forEach { (name, mangaDir) ->
+                val manga = mangaByDirName[name.lowercase()] ?: return@forEach
+                val id = manga.id ?: return@forEach
+                trueMangaDirs.getOrPut(id) { newFileSet() }.addAll(mangaDir.files)
+            }
 
             // Evict manga we know belong to this source but no longer have an on-disk folder,
             // so deletions made outside the app (or by a previous cleanup) don't linger forever.

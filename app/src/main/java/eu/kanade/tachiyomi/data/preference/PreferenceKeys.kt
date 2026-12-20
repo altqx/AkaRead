@@ -120,6 +120,10 @@ object PreferenceKeys {
 
     const val downloadsDirectory = "download_directory"
 
+    const val disallowNonAsciiFilenames = "disallow_non_ascii_filenames"
+
+    const val enableChapterNameHash = "pref_enable_chapter_name_hash"
+
     const val downloadOnlyOverWifi = "pref_download_only_over_wifi_key"
 
     const val showLibrarySearchSuggestions = "show_library_search_suggestions"

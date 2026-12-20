@@ -112,6 +112,8 @@ class SettingsAdvancedController : ComposeSettingsController() {
                 FlowSharedPreferences(PreferenceManager.getDefaultSharedPreferences(context))
             }
         val dohProviderPref = remember { preferences.getInt(PreferenceKeys.dohProvider, -1) }
+        val disallowNonAsciiFilenamesPref = remember { preferences.disallowNonAsciiFilenames() }
+        val enableChapterNameHashPref = remember { preferences.enableChapterNameHash() }
         val userAgentPref = remember { preferences.defaultUserAgent() }
         val forceBypassCloudflarePref =
             remember { flowPrefs.getBoolean(PreferenceKeys.forceBypassCloudflare, false) }
@@ -122,6 +124,8 @@ class SettingsAdvancedController : ComposeSettingsController() {
         val extensionInstallerPref = remember { preferences.extensionInstaller() }
 
         val dohProvider by dohProviderPref.collectAsState()
+        val disallowNonAsciiFilenames by disallowNonAsciiFilenamesPref.collectAsState()
+        val enableChapterNameHash by enableChapterNameHashPref.collectAsState()
         val userAgent by userAgentPref.collectAsState()
         val forceBypassCloudflare by forceBypassCloudflarePref.collectAsState()
         val useFlareSolverr by useFlareSolverrPref.collectAsState()
@@ -233,6 +237,10 @@ class SettingsAdvancedController : ComposeSettingsController() {
                 }
             },
             onCleanDownloadedChaptersClick = ::showCleanDownloadsDialog,
+            disallowNonAsciiFilenames = disallowNonAsciiFilenames,
+            onDisallowNonAsciiFilenamesChange = { disallowNonAsciiFilenamesPref.set(it) },
+            enableChapterNameHash = enableChapterNameHash,
+            onEnableChapterNameHashChange = { enableChapterNameHashPref.set(it) },
             onClearWebViewDataClick = ::clearWebViewData,
             onClearDatabaseClick = {
                 router.pushController(ClearDatabaseController().withFadeTransaction())
@@ -385,6 +393,16 @@ class SettingsAdvancedController : ComposeSettingsController() {
                     summaryRes = R.string.delete_unused_chapters
 
                     onClick { showCleanDownloadsDialog() }
+                }
+                switchPreference {
+                    bindTo(preferences.disallowNonAsciiFilenames())
+                    titleRes = R.string.pref_disallow_non_ascii_filenames
+                    summaryRes = R.string.pref_disallow_non_ascii_filenames_details
+                }
+                switchPreference {
+                    bindTo(preferences.enableChapterNameHash())
+                    titleRes = R.string.pref_enable_chapter_name_hash
+                    summaryRes = R.string.pref_enable_chapter_name_hash_details
                 }
                 preference {
                     key = "pref_clear_webview_data"

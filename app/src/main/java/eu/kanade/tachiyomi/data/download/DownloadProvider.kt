@@ -10,6 +10,7 @@ import eu.kanade.tachiyomi.data.database.models.Manga
 import eu.kanade.tachiyomi.data.preference.PreferencesHelper
 import eu.kanade.tachiyomi.source.Source
 import eu.kanade.tachiyomi.source.SourceManager
+import eu.kanade.tachiyomi.util.lang.Hash
 import eu.kanade.tachiyomi.util.storage.DiskUtil
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -67,9 +68,12 @@ class DownloadProvider(
         source: Source,
     ): UniFile {
         try {
-            return downloadsDir
-                .createDirectory(getSourceDirName(source))
-                .createDirectory(getMangaDirName(manga))
+            val sourceDir = findSourceDir(source) ?: downloadsDir.createDirectory(getSourceDirName(source))
+            return getValidMangaDirNames(manga)
+                .asSequence()
+                .mapNotNull { sourceDir.findFile(it, true) }
+                .firstOrNull()
+                ?: sourceDir.createDirectory(getMangaDirName(manga))
         } catch (e: NullPointerException) {
             Timber.e(context.getString(R.string.invalid_download_location))
             Timber.e(e)
@@ -82,7 +86,11 @@ class DownloadProvider(
      *
      * @param source the source to query.
      */
-    fun findSourceDir(source: Source): UniFile? = downloadsDir.findFile(getSourceDirName(source), true)
+    fun findSourceDir(source: Source): UniFile? =
+        getValidSourceDirNames(source)
+            .asSequence()
+            .mapNotNull { downloadsDir.findFile(it, true) }
+            .firstOrNull()
 
     /**
      * Returns the download directory for a manga if it exists.
@@ -94,8 +102,11 @@ class DownloadProvider(
         manga: Manga,
         source: Source,
     ): UniFile? {
-        val sourceDir = findSourceDir(source)
-        return sourceDir?.findFile(getMangaDirName(manga), true)
+        val sourceDir = findSourceDir(source) ?: return null
+        return getValidMangaDirNames(manga)
+            .asSequence()
+            .mapNotNull { sourceDir.findFile(it, true) }
+            .firstOrNull()
     }
 
     /**
@@ -192,19 +203,18 @@ class DownloadProvider(
     ): List<UniFile> {
         val mangaDir = findMangaDir(manga, source) ?: return emptyList()
         val chapterNameHashSet = chapters.map { it.name }.toHashSet()
-        val scanalatorNameHashSet = chapters.map { getChapterDirName(it) }.toHashSet()
-        val scanalatorCbzNameHashSet = chapters.map { "${getChapterDirName(it)}.cbz" }.toHashSet()
+        val validNameHashSet =
+            chapters
+                .flatMapTo(HashSet()) { chapter ->
+                    getValidChapterDirNames(chapter).flatMap { listOf(it, "$it.cbz") }
+                }
 
         return mangaDir.listFiles()!!.asList().filter { file ->
             file.name?.let { fileName ->
                 if (fileName.endsWith(Downloader.TMP_DIR_SUFFIX)) {
                     return@filter true
                 }
-                // check this first because this is the normal name format
-                if (scanalatorNameHashSet.contains(fileName)) {
-                    return@filter false
-                }
-                if (scanalatorCbzNameHashSet.contains(fileName)) {
+                if (validNameHashSet.contains(fileName)) {
                     return@filter false
                 }
 
@@ -238,14 +248,38 @@ class DownloadProvider(
      *
      * @param source the source to query.
      */
-    fun getSourceDirName(source: Source): String = source.toString()
+    fun getSourceDirName(source: Source): String =
+        DiskUtil.buildValidFilename(
+            source.toString(),
+            disallowNonAscii = preferences.disallowNonAsciiFilenames().get(),
+        )
+
+    internal fun getValidSourceDirNames(source: Source): List<String> {
+        val rawName = source.toString()
+        return listOf(
+            getSourceDirName(source),
+            DiskUtil.buildValidFilename(rawName, disallowNonAscii = false),
+            rawName,
+        ).distinct()
+    }
 
     /**
      * Returns the download directory name for a manga.
      *
      * @param manga the manga to query.
      */
-    fun getMangaDirName(manga: Manga): String = DiskUtil.buildValidFilename(manga.originalTitle)
+    fun getMangaDirName(manga: Manga): String =
+        DiskUtil.buildValidFilename(
+            manga.originalTitle,
+            disallowNonAscii = preferences.disallowNonAsciiFilenames().get(),
+        )
+
+    internal fun getValidMangaDirNames(manga: Manga): List<String> =
+        listOf(
+            getMangaDirName(manga),
+            DiskUtil.buildValidFilename(manga.originalTitle, disallowNonAscii = false),
+            DiskUtil.buildValidFilename(manga.originalTitle, disallowNonAscii = true),
+        ).distinct()
 
     /**
      * Returns the chapter directory name for a chapter.
@@ -255,13 +289,16 @@ class DownloadProvider(
     fun getChapterDirName(
         chapter: Chapter,
         includeBlank: Boolean = false,
+        disallowNonAsciiFilenames: Boolean = preferences.disallowNonAsciiFilenames().get(),
+        enableChapterNameHash: Boolean = preferences.enableChapterNameHash().get(),
     ): String =
-        DiskUtil.buildValidFilename(
-            if (!chapter.scanlator.isNullOrBlank()) {
-                "${chapter.scanlator}_${chapter.name}"
-            } else {
-                (if (includeBlank) "_" else "") + chapter.name
-            },
+        buildChapterDirName(
+            chapterName = chapter.name,
+            chapterScanlator = chapter.scanlator,
+            chapterUrl = chapter.url,
+            disallowNonAscii = disallowNonAsciiFilenames,
+            enableHash = enableChapterNameHash,
+            includeBlankScanlator = includeBlank,
         )
 
     /**
@@ -270,10 +307,81 @@ class DownloadProvider(
      * @param chapter the chapter to query.
      */
     fun getValidChapterDirNames(chapter: Chapter): List<String> =
-        listOf(
-            getChapterDirName(chapter),
-            getChapterDirName(chapter, true),
-            // Legacy chapter directory name used in v0.8.4 and before
-            DiskUtil.buildValidFilename(chapter.name),
-        ).distinct()
+        buildValidChapterDirNames(
+            chapterName = chapter.name,
+            chapterScanlator = chapter.scanlator,
+            chapterUrl = chapter.url,
+            disallowNonAscii = preferences.disallowNonAsciiFilenames().get(),
+            enableHash = preferences.enableChapterNameHash().get(),
+        )
+}
+
+internal const val CHAPTER_HASH_LENGTH = 6
+internal const val CHAPTER_HASH_RESERVED_BYTES = 11
+
+internal fun chapterNameHash(chapterUrl: String): String = Hash.md5(chapterUrl).take(CHAPTER_HASH_LENGTH)
+
+internal fun buildChapterDirName(
+    chapterName: String,
+    chapterScanlator: String?,
+    chapterUrl: String,
+    disallowNonAscii: Boolean = false,
+    enableHash: Boolean = false,
+    includeBlankScanlator: Boolean = false,
+): String {
+    val rawName =
+        if (!chapterScanlator.isNullOrBlank()) {
+            "${chapterScanlator}_$chapterName"
+        } else {
+            (if (includeBlankScanlator) "_" else "") + chapterName
+        }
+    // Reserve 7 bytes for "_<hash>" and 4 bytes for ".cbz".
+    val base =
+        DiskUtil.buildValidFilename(
+            rawName,
+            maxBytes = DiskUtil.MAX_FILE_NAME_BYTES - CHAPTER_HASH_RESERVED_BYTES,
+            disallowNonAscii = disallowNonAscii,
+        )
+    return if (enableHash) "${base}_${chapterNameHash(chapterUrl)}" else base
+}
+
+internal fun buildValidChapterDirNames(
+    chapterName: String,
+    chapterScanlator: String?,
+    chapterUrl: String,
+    disallowNonAscii: Boolean = false,
+    enableHash: Boolean = false,
+): List<String> {
+    val rawName =
+        if (!chapterScanlator.isNullOrBlank()) {
+            "${chapterScanlator}_$chapterName"
+        } else {
+            chapterName
+        }
+    val rawNameWithBlank =
+        if (!chapterScanlator.isNullOrBlank()) {
+            "${chapterScanlator}_$chapterName"
+        } else {
+            "_$chapterName"
+        }
+    val permutations = listOf(false to false, false to true, true to false, true to true)
+    return buildList {
+        add(buildChapterDirName(chapterName, chapterScanlator, chapterUrl, disallowNonAscii, enableHash))
+        add(
+            buildChapterDirName(
+                chapterName,
+                chapterScanlator,
+                chapterUrl,
+                disallowNonAscii,
+                enableHash,
+                includeBlankScanlator = true,
+            ),
+        )
+        permutations.forEach { (nonAscii, hash) ->
+            add(buildChapterDirName(chapterName, chapterScanlator, chapterUrl, nonAscii, hash))
+        }
+        add(DiskUtil.buildValidFilename(rawName))
+        add(DiskUtil.buildValidFilename(rawNameWithBlank))
+        add(DiskUtil.buildValidFilename(chapterName))
+    }.distinct()
 }

@@ -289,6 +289,10 @@ class PreferencesHelper(
 
     fun downloadsDirectory() = flowPrefs.getString(Keys.downloadsDirectory, defaultDownloadsDir.toString())
 
+    fun disallowNonAsciiFilenames() = flowPrefs.getBoolean(Keys.disallowNonAsciiFilenames, false)
+
+    fun enableChapterNameHash() = flowPrefs.getBoolean(Keys.enableChapterNameHash, false)
+
     fun downloadOnlyOverWifi() = prefs.getBoolean(Keys.downloadOnlyOverWifi, true)
 
     fun folderPerManga() = flowPrefs.getBoolean("create_folder_per_manga", false)

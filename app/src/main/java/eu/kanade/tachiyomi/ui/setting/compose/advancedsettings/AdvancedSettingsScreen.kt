@@ -36,6 +36,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import eu.kanade.tachiyomi.R
+import eu.kanade.tachiyomi.data.preference.PreferenceKeys
 import eu.kanade.tachiyomi.extension.util.ExtensionInstaller
 import eu.kanade.tachiyomi.network.PREF_DOH_360
 import eu.kanade.tachiyomi.network.PREF_DOH_ADGUARD
@@ -73,6 +74,10 @@ fun AdvancedSettingsScreen(
     nonLibraryCoversSize: String,
     onClearNonLibraryCoversClick: () -> Unit,
     onCleanDownloadedChaptersClick: () -> Unit,
+    disallowNonAsciiFilenames: Boolean,
+    onDisallowNonAsciiFilenamesChange: (Boolean) -> Unit,
+    enableChapterNameHash: Boolean,
+    onEnableChapterNameHashChange: (Boolean) -> Unit,
     onClearWebViewDataClick: () -> Unit,
     onClearDatabaseClick: () -> Unit,
     onClearCookiesClick: () -> Unit,
@@ -142,6 +147,8 @@ fun AdvancedSettingsScreen(
                 put("clean_cached_covers", index++)
                 put("clear_cached_not_library", index++)
                 put("clean_downloaded_chapters", index++)
+                put(PreferenceKeys.disallowNonAsciiFilenames, index++)
+                put(PreferenceKeys.enableChapterNameHash, index++)
                 put("pref_clear_webview_data", index++)
                 put("clear_database", index++)
                 put("network", index++)
@@ -253,6 +260,34 @@ fun AdvancedSettingsScreen(
                 title = stringResource(R.string.clean_up_downloaded_chapters),
                 summary = stringResource(R.string.delete_unused_chapters),
                 onClick = onCleanDownloadedChaptersClick,
+            )
+        }
+        item(key = PreferenceKeys.disallowNonAsciiFilenames) {
+            SwitchPreferenceRow(
+                modifier =
+                    if (highlightedKey == PreferenceKeys.disallowNonAsciiFilenames) {
+                        Modifier.background(highlightedBackground)
+                    } else {
+                        Modifier
+                    },
+                title = stringResource(R.string.pref_disallow_non_ascii_filenames),
+                summary = stringResource(R.string.pref_disallow_non_ascii_filenames_details),
+                checked = disallowNonAsciiFilenames,
+                onCheckedChange = onDisallowNonAsciiFilenamesChange,
+            )
+        }
+        item(key = PreferenceKeys.enableChapterNameHash) {
+            SwitchPreferenceRow(
+                modifier =
+                    if (highlightedKey == PreferenceKeys.enableChapterNameHash) {
+                        Modifier.background(highlightedBackground)
+                    } else {
+                        Modifier
+                    },
+                title = stringResource(R.string.pref_enable_chapter_name_hash),
+                summary = stringResource(R.string.pref_enable_chapter_name_hash_details),
+                checked = enableChapterNameHash,
+                onCheckedChange = onEnableChapterNameHashChange,
             )
         }
         item(key = "pref_clear_webview_data") {
