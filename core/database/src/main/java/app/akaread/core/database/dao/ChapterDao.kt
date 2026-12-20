@@ -6,6 +6,7 @@ import androidx.room.Update
 import androidx.room.Upsert
 import app.akaread.core.database.entity.ChapterEntity
 import kotlinx.coroutines.flow.Flow
+import kotlinx.serialization.json.JsonObject
 
 @Dao
 interface ChapterDao {
@@ -101,6 +102,23 @@ interface ChapterDao {
         bookmark: Boolean,
         lastPageRead: Int,
         pagesLeft: Int,
+    ): Int
+
+    @Query(
+        "UPDATE chapters SET read = :read, bookmark = :bookmark, last_page_read = :lastPageRead, pages_left = :pagesLeft, chapter_number = :chapterNumber, memo = :memo, chapter_thumbnail_url = :thumbnailUrl, has_music = :hasMusic, content_access = :contentAccess, rich_metadata = :richMetadata WHERE _id = :id",
+    )
+    fun updateRestoredByIdBlocking(
+        id: Long,
+        read: Boolean,
+        bookmark: Boolean,
+        lastPageRead: Int,
+        pagesLeft: Int,
+        chapterNumber: Float,
+        memo: JsonObject,
+        thumbnailUrl: String?,
+        hasMusic: Boolean,
+        contentAccess: String,
+        richMetadata: String,
     ): Int
 
     @Query("UPDATE chapters SET source_order = :sourceOrder WHERE url = :url AND manga_id = :mangaId")

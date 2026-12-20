@@ -17,6 +17,7 @@ import app.akaread.util.system.getResourceColor
 import app.akaread.util.system.hueShiftedTo
 import app.akaread.util.system.isHighTextContrastEnabled
 import app.akaread.util.system.relativeDayFromNow
+import eu.kanade.tachiyomi.source.model.SChapter
 import java.text.DecimalFormat
 import java.text.DecimalFormatSymbols
 
@@ -144,16 +145,31 @@ class ChapterUtil {
 
         private val volumeRegex = Regex("""(vol|volume)\.? *([0-9]+)?""", RegexOption.IGNORE_CASE)
         private val seasonRegex = Regex("""(Season |S)([0-9]+)?""")
+        private val leadingIntRegex = Regex("""[0-9]+""")
+
+        fun getVolumeLabel(chapter: SChapter): String? {
+            val structured = chapter.volume?.trim()?.takeIf(String::isNotEmpty)
+            if (structured != null) return structured
+            return volumeRegex.find(chapter.name)?.groups?.get(2)?.value?.takeIf(String::isNotBlank)
+        }
 
         fun getGroupNumber(chapter: Chapter): Int? {
-            val groups = volumeRegex.find(chapter.name)?.groups
-            if (groups != null) return groups[2]?.value?.toIntOrNull()
+            val volNum = getVolumeNumber(chapter)
+            if (volNum != null) return volNum
             val seasonGroups = seasonRegex.find(chapter.name)?.groups
             if (seasonGroups != null) return seasonGroups[2]?.value?.toIntOrNull()
             return null
         }
 
-        private fun getVolumeNumber(chapter: Chapter): Int? {
+        fun getVolumeNumber(chapter: SChapter): Int? {
+            val structured = chapter.volume?.trim()?.takeIf(String::isNotEmpty)
+            if (structured != null) {
+                val parsed =
+                    structured.toIntOrNull()
+                        ?: structured.toDoubleOrNull()?.toInt()
+                        ?: leadingIntRegex.find(structured)?.value?.toIntOrNull()
+                if (parsed != null) return parsed
+            }
             val groups = volumeRegex.find(chapter.name)?.groups
             if (groups != null) return groups[2]?.value?.toIntOrNull()
             return null
@@ -166,11 +182,11 @@ class ChapterUtil {
         }
 
         fun hasMultipleVolumes(chapters: List<Chapter>): Boolean {
-            val volumeSet = mutableSetOf<Int>()
+            val volumeSet = mutableSetOf<String>()
             chapters.forEach {
-                val volNum = getVolumeNumber(it)
-                if (volNum != null) {
-                    volumeSet.add(volNum)
+                val volKey = getVolumeNumber(it)?.toString() ?: getVolumeLabel(it)?.lowercase()
+                if (volKey != null) {
+                    volumeSet.add(volKey)
                     if (volumeSet.size >= 2) return true
                 }
             }
@@ -192,10 +208,15 @@ class ChapterUtil {
         fun hasTensOfChapters(chapters: List<ChapterItem>): Boolean = chapters.size > 20
 
         const val scanlatorSeparator = " & "
+        private const val legacyScanlatorSeparator = ", "
 
         fun getScanlators(scanlators: String?): List<String> {
             if (scanlators.isNullOrBlank()) return emptyList()
-            return scanlators.split(scanlatorSeparator).filter { it.isNotBlank() }.distinct()
+            return scanlators
+                .split(scanlatorSeparator, legacyScanlatorSeparator)
+                .map(String::trim)
+                .filter(String::isNotEmpty)
+                .distinct()
         }
 
         fun scanlatorsOrUnknown(scanlators: String?): List<String> = getScanlators(scanlators).ifEmpty { listOf("") }
@@ -224,16 +245,32 @@ class ChapterUtil {
 
         fun getScanlatorString(scanlators: Set<String>): String = scanlators.toList().sorted().joinToString(scanlatorSeparator)
 
+        fun preferredChapterNumberLabel(chapter: SChapter): String? {
+            val rawNumber = chapter.number?.trim()?.takeIf(String::isNotEmpty)
+            if (rawNumber != null) {
+                val defaultFloatFormatted =
+                    chapter.chapter_number.takeIf { it >= 0f }?.let { value ->
+                        if (value == value.toLong().toFloat()) value.toLong().toString() else value.toString()
+                    }
+                if (chapter.chapter_number < 0f || rawNumber != defaultFloatFormatted) {
+                    return rawNumber
+                }
+            }
+            return chapter.chapter_number.takeIf { it >= 0f }?.let { decimalFormat.format(it.toDouble()) }
+        }
+
         fun Chapter.preferredChapterName(
             context: Context,
             manga: Manga,
             preferences: PreferencesHelper,
-        ): String =
-            if (manga.hideChapterTitle(preferences) && isRecognizedNumber) {
-                val number = decimalFormat.format(chapter_number.toDouble())
-                context.getString(R.string.chapter_, number)
-            } else {
-                name
+        ): String {
+            if (manga.hideChapterTitle(preferences)) {
+                val displayNumber = preferredChapterNumberLabel(this)
+                if (displayNumber != null) {
+                    return context.getString(R.string.chapter_, displayNumber)
+                }
             }
+            return name
+        }
     }
 }

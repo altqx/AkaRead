@@ -7,7 +7,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 object AkaReadMigrations {
     const val DATABASE_NAME = "akaread.db"
     const val LEGACY_DATABASE_NAME = "tachiyomi.db"
-    const val DATABASE_VERSION = 26
+    const val DATABASE_VERSION = 27
 
     private const val MANGA_UPDATES_SYNC_ID = 7
 
@@ -35,6 +35,14 @@ object AkaReadMigrations {
             }
         }
 
+    val MIGRATION_26_27: Migration =
+        object : Migration(26, 27) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                dropPartialPerformanceIndexes(db)
+                db.execSQL("ALTER TABLE chapters ADD COLUMN rich_metadata TEXT NOT NULL DEFAULT '{}'")
+            }
+        }
+
     val MIGRATIONS_PRE_24: Array<Migration> =
         (1 until 24)
             .map { fromVersion ->
@@ -45,7 +53,7 @@ object AkaReadMigrations {
                 }
             }.toTypedArray()
 
-    val ALL: Array<Migration> = MIGRATIONS_PRE_24 + MIGRATION_24_25 + MIGRATION_25_26
+    val ALL: Array<Migration> = MIGRATIONS_PRE_24 + MIGRATION_24_25 + MIGRATION_25_26 + MIGRATION_26_27
 
     /**
      * Creates partial performance indexes outside Room's schema validation step.

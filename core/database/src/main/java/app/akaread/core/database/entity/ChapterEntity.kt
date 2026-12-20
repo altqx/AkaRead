@@ -59,4 +59,6 @@ data class ChapterEntity(
     val hasMusic: Boolean = false,
     @ColumnInfo(name = "content_access", defaultValue = "'open'")
     val contentAccess: String = "open",
+    @ColumnInfo(name = "rich_metadata", defaultValue = "'{}'")
+    val richMetadata: String = "{}",
 )

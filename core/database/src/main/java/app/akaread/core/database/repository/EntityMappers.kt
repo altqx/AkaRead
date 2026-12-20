@@ -96,6 +96,7 @@ internal fun ChapterEntity.toDomain(): Chapter =
         thumbnailUrl = thumbnailUrl,
         hasMusic = hasMusic,
         contentAccess = contentAccess,
+        richMetadata = richMetadata,
     )
 
 internal fun Chapter.toEntity(): ChapterEntity =
@@ -117,6 +118,7 @@ internal fun Chapter.toEntity(): ChapterEntity =
         thumbnailUrl = thumbnailUrl,
         hasMusic = hasMusic,
         contentAccess = contentAccess,
+        richMetadata = richMetadata,
     )
 
 internal fun TrackEntity.toDomain(): Track =

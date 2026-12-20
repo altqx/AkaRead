@@ -507,6 +507,135 @@ class AkaReadDatabaseMigrationTest {
         }
     }
 
+    @Test
+    fun migratesV25ThroughV26ToV27PreservingRowsAndDefaultingChapterRichMetadata() {
+        withConnection { conn ->
+            createSchemaFromExportedJson(conn, version = 25)
+            conn.createStatement().use { st ->
+                st.execute(
+                    """
+                    INSERT INTO mangas(
+                        _id, source, url, title, status, favorite, last_update, initialized,
+                        viewer, hideTitle, chapter_flags, date_added, update_strategy, memo,
+                        notes, fetch_interval, next_update
+                    ) VALUES (
+                        1, 55, '/m/v25', 'V25 Series', 1, 1, 100, 1, 0, 0, 0, 200, 0, '{"m":1}', 'note', 0, 0
+                    )
+                    """.trimIndent(),
+                )
+                st.execute(
+                    """
+                    INSERT INTO chapters(
+                        _id, manga_id, url, name, scanlator, read, bookmark, last_page_read, pages_left,
+                        chapter_number, source_order, date_fetch, date_upload, memo, chapter_thumbnail_url
+                    ) VALUES (
+                        10, 1, '/c/v25', 'V25 Ch 1', 'Group A', 1, 1, 5, 2, 1.5, 0, 300, 400, '{"c":2}', 'https://cdn.example/ch1.jpg'
+                    )
+                    """.trimIndent(),
+                )
+            }
+
+            val db = conn.asSupportSQLiteDatabase()
+            AkaReadMigrations.createPartialPerformanceIndexes(db)
+            assertPartialIndexesExist(conn)
+
+            runInTransaction(conn) { migrationDb ->
+                AkaReadMigrations.MIGRATION_25_26.migrate(migrationDb)
+            }
+            AkaReadMigrations.createPartialPerformanceIndexes(db)
+            assertPartialIndexesExist(conn)
+
+            conn.createStatement().use { st ->
+                st.execute("UPDATE chapters SET has_music = 1, content_access = 'locked' WHERE _id = 10")
+            }
+
+            runInTransaction(conn) { migrationDb ->
+                AkaReadMigrations.MIGRATION_26_27.migrate(migrationDb)
+            }
+
+            assertZeroForeignKeyViolations(conn)
+            assertMatchesExportedRoomSchema(conn, version = 27)
+            assertExactRoomIndexes(conn)
+
+            AkaReadMigrations.createPartialPerformanceIndexes(db)
+            assertPartialIndexesExist(conn)
+
+            conn.createStatement().executeQuery(
+                "SELECT title, memo, notes, rich_metadata, source_migrator_version FROM mangas WHERE _id = 1",
+            ).use { rs ->
+                assertTrue(rs.next())
+                assertEquals("V25 Series", rs.getString("title"))
+                assertEquals("{\"m\":1}", rs.getString("memo"))
+                assertEquals("note", rs.getString("notes"))
+                assertEquals("{}", rs.getString("rich_metadata"))
+                assertEquals(0, rs.getInt("source_migrator_version"))
+            }
+
+            conn.createStatement().executeQuery(
+                "SELECT name, scanlator, memo, chapter_thumbnail_url, has_music, content_access, rich_metadata FROM chapters WHERE _id = 10",
+            ).use { rs ->
+                assertTrue(rs.next())
+                assertEquals("V25 Ch 1", rs.getString("name"))
+                assertEquals("Group A", rs.getString("scanlator"))
+                assertEquals("{\"c\":2}", rs.getString("memo"))
+                assertEquals("https://cdn.example/ch1.jpg", rs.getString("chapter_thumbnail_url"))
+                assertEquals(1, rs.getInt("has_music"))
+                assertEquals("locked", rs.getString("content_access"))
+                assertEquals("{}", rs.getString("rich_metadata"))
+            }
+        }
+    }
+
+    @Test
+    fun migratesExportedV26SchemaDirectlyToV27WithDefaultChapterRichMetadata() {
+        withConnection { conn ->
+            createSchemaFromExportedJson(conn, version = 26)
+            conn.createStatement().use { st ->
+                st.execute(
+                    """
+                    INSERT INTO mangas(
+                        _id, source, url, title, status, favorite, last_update, initialized,
+                        viewer, hideTitle, chapter_flags, date_added, update_strategy, memo,
+                        notes, fetch_interval, next_update, rich_metadata, source_migrator_version
+                    ) VALUES (
+                        1, 55, '/m/v26', 'V26 Series', 1, 1, 100, 1, 0, 0, 0, 200, 0, '{}', '', 0, 0, '{"banner":"https://b"}', 2
+                    )
+                    """.trimIndent(),
+                )
+                st.execute(
+                    """
+                    INSERT INTO chapters(
+                        _id, manga_id, url, name, read, bookmark, last_page_read, pages_left,
+                        chapter_number, source_order, date_fetch, date_upload, memo, has_music, content_access
+                    ) VALUES (
+                        10, 1, '/c/v26', 'V26 Ch 1', 0, 0, 0, 0, 2.0, 0, 300, 400, '{}', 1, 'unlocked'
+                    )
+                    """.trimIndent(),
+                )
+            }
+
+            val db = conn.asSupportSQLiteDatabase()
+            AkaReadMigrations.createPartialPerformanceIndexes(db)
+
+            runInTransaction(conn) { migrationDb ->
+                AkaReadMigrations.MIGRATION_26_27.migrate(migrationDb)
+            }
+
+            assertZeroForeignKeyViolations(conn)
+            assertMatchesExportedRoomSchema(conn, version = 27)
+            assertExactRoomIndexes(conn)
+
+            conn.createStatement().executeQuery(
+                "SELECT has_music, content_access, rich_metadata FROM chapters WHERE _id = 10",
+            ).use { rs ->
+                assertTrue(rs.next())
+                assertEquals(1, rs.getInt("has_music"))
+                assertEquals("unlocked", rs.getString("content_access"))
+                assertEquals("{}", rs.getString("rich_metadata"))
+            }
+        }
+    }
+
     private fun withConnection(block: (Connection) -> Unit) {
         val dbFile = tempFolder.newFile("test-${System.nanoTime()}.db")
         DriverManager.getConnection("jdbc:sqlite:${dbFile.absolutePath}").use { conn ->

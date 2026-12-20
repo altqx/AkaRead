@@ -13,6 +13,7 @@ import app.akaread.extension.util.resolveChapterMerge
 import app.akaread.extension.util.resolveTrackMerge
 import app.akaread.extension.util.validateAndOrderMigrators
 import eu.kanade.tachiyomi.source.SourceMigrator
+import eu.kanade.tachiyomi.source.model.SChapter
 import eu.kanade.tachiyomi.source.model.SManga
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -377,5 +378,110 @@ class SourceMigratorRunnerTest {
         assertTrue(isMangaEligibleForMigrator(legacySourceId, 0, targetSourceId, 1))
         assertTrue(isMangaEligibleForMigrator(legacySourceId, 1, targetSourceId, 1))
         assertTrue(isMangaEligibleForMigrator(legacySourceId, 9, targetSourceId, 1))
+    }
+
+    @Test
+    fun mergeMangaIntoExistingAndResolveChapterMergePreserveRichMetadata1_7Fields() {
+        val existingManga =
+            MangaImpl().apply {
+                id = 1L
+                source = 100L
+                url = "/new"
+                title = "Existing"
+                trackers = mapOf(SManga.Tracker.AniList to "al-1")
+                stats = SManga.Stats(followers = 100L)
+            }
+        val absorbedManga =
+            MangaImpl().apply {
+                id = 2L
+                source = 900L
+                url = "/old"
+                title = "Old"
+                altTitles = listOf("Absorbed Alt")
+                banner = "https://cdn.example/absorbed-banner.webp"
+                language = "en"
+                originalLanguage = "ja"
+                contentRating = SManga.ContentRating.SUGGESTIVE
+                rating = SManga.Rating(value = 4.5, scale = 5.0, count = 200L)
+                externalLinks = listOf(SManga.ExternalLink("Official", "https://example.com"))
+                extraInfo = listOf(SManga.ExtraInfo("Year", "2024"))
+                trackers = mapOf(SManga.Tracker.MyAnimeList to "mal-2")
+                stats = SManga.Stats(views = 9_000L, likes = 450L)
+                readingMode = SManga.ReadingMode.WEBTOON
+            }
+        val migratedSManga =
+            SManga.create().apply {
+                url = "/new"
+                title = "Migrated"
+                banner = "https://cdn.example/migrated-banner.webp"
+                trackers = mapOf(SManga.Tracker.Kitsu to "k-3")
+            }
+
+        mergeMangaIntoExisting(existingManga, absorbedManga, migratedSManga, targetVersion = 3)
+
+        assertEquals(listOf("Absorbed Alt"), existingManga.altTitles)
+        assertEquals("https://cdn.example/migrated-banner.webp", existingManga.banner)
+        assertEquals("en", existingManga.language)
+        assertEquals("ja", existingManga.originalLanguage)
+        assertEquals(SManga.ContentRating.SUGGESTIVE, existingManga.contentRating)
+        assertEquals(SManga.Rating(value = 4.5, scale = 5.0, count = 200L), existingManga.rating)
+        assertEquals(listOf(SManga.ExternalLink("Official", "https://example.com")), existingManga.externalLinks)
+        assertEquals(listOf(SManga.ExtraInfo("Year", "2024")), existingManga.extraInfo)
+        assertEquals(
+            mapOf(
+                SManga.Tracker.AniList to "al-1",
+                SManga.Tracker.MyAnimeList to "mal-2",
+                SManga.Tracker.Kitsu to "k-3",
+            ),
+            existingManga.trackers,
+        )
+        assertEquals(SManga.Stats(followers = 100L, views = 9_000L, likes = 450L), existingManga.stats)
+        assertEquals(SManga.ReadingMode.WEBTOON, existingManga.readingMode)
+
+        val existingChapter =
+            ChapterImpl().apply {
+                id = 10L
+                manga_id = 1L
+                url = "/ch/ex"
+                name = "Special"
+                chapter_number = -1f
+                stats = SChapter.Stats(views = 10L)
+            }
+        val absorbedChapter =
+            ChapterImpl().apply {
+                id = 20L
+                manga_id = 2L
+                url = "/ch/ex"
+                name = "Special"
+                thumbnail = SChapter.Thumbnail("https://cdn.example/ch.webp", 1.6)
+                volume = "2"
+                number = "EX"
+                language = "en"
+                note = "TL note"
+                stats = SChapter.Stats(views = 99L, likes = 33L)
+                hasMusic = true
+                contentAccess = SChapter.ContentAccess.Unlocked
+                memo = JsonObject(mapOf("m" to JsonPrimitive("1")))
+            }
+
+        val plan =
+            resolveChapterMerge(
+                existingMangaId = 1L,
+                existingChapters = listOf(existingChapter),
+                absorbedChapters = listOf(absorbedChapter),
+                existingHistory = emptyList(),
+                absorbedHistory = emptyList(),
+            )
+
+        assertEquals(listOf(10L), plan.updatedExistingChapters.map { it.id })
+        assertEquals(SChapter.Thumbnail("https://cdn.example/ch.webp", 1.6), existingChapter.thumbnail)
+        assertEquals("2", existingChapter.volume)
+        assertEquals("EX", existingChapter.number)
+        assertEquals("en", existingChapter.language)
+        assertEquals("TL note", existingChapter.note)
+        assertEquals(SChapter.Stats(views = 10L, likes = 33L), existingChapter.stats)
+        assertTrue(existingChapter.hasMusic)
+        assertEquals(SChapter.ContentAccess.Unlocked, existingChapter.contentAccess)
+        assertEquals(JsonObject(mapOf("m" to JsonPrimitive("1"))), existingChapter.memo)
     }
 }

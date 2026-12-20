@@ -51,12 +51,17 @@ fun syncChaptersWithSource(
             .map { it.chapter_number }
             .toSet()
 
+    val explicitNonNumericNumbers = HashMap<String, String>()
     val sourceChapters =
         rawSourceChapters
             .distinctBy { it.url }
             .mapIndexed { i, sChapter ->
                 Chapter.create().apply {
                     copyFrom(sChapter)
+                    val explicitNumber = sChapter.number?.takeIf(String::isNotBlank)
+                    if (explicitNumber != null && chapter_number < 0f) {
+                        explicitNonNumericNumbers[url] = explicitNumber
+                    }
                     name = with(ChapterSanitizer) { sChapter.name.sanitize(manga.title) }
                     manga_id = manga.id
                     source_order = i
@@ -67,6 +72,13 @@ fun syncChaptersWithSource(
         sourceChapters.forEach { source.prepareNewChapter(it, manga) }
     }
     ChapterRecognition.parseChapterNumbers(manga, sourceChapters)
+    if (explicitNonNumericNumbers.isNotEmpty()) {
+        sourceChapters.forEach { chapter ->
+            explicitNonNumericNumbers[chapter.url]?.let { explicitNumber ->
+                chapter.number = explicitNumber
+            }
+        }
+    }
 
     // Chapters from the source not in db.
     val toAdd = mutableListOf<Chapter>()
@@ -94,15 +106,7 @@ fun syncChaptersWithSource(
                 ) {
                     downloadManager.renameChapter(source, manga, dbChapter, sourceChapter)
                 }
-                dbChapter.scanlator = sourceChapter.scanlator
-                dbChapter.name = sourceChapter.name
-                dbChapter.date_upload = sourceChapter.date_upload
-                dbChapter.chapter_number = sourceChapter.chapter_number
-                dbChapter.source_order = sourceChapter.source_order
-                dbChapter.thumbnail_url = sourceChapter.thumbnail_url
-                dbChapter.memo = sourceChapter.memo
-                dbChapter.hasMusic = sourceChapter.hasMusic
-                dbChapter.contentAccess = sourceChapter.contentAccess
+                applySourceChapterMetadata(dbChapter, sourceChapter)
                 toChange.add(dbChapter)
             }
         }
@@ -252,8 +256,33 @@ private fun updateMangaFetchInterval(
     }
 }
 
-// checks if the chapter in db needs updated
-private fun shouldUpdateDbChapter(
+internal fun applySourceChapterMetadata(
+    dbChapter: Chapter,
+    sourceChapter: Chapter,
+) {
+    if (sourceChapter.scanlators.isNotEmpty()) {
+        dbChapter.scanlators = sourceChapter.scanlators
+    } else {
+        dbChapter.scanlator = sourceChapter.scanlator
+    }
+    dbChapter.name = sourceChapter.name
+    dbChapter.date_upload = sourceChapter.date_upload
+    dbChapter.chapter_number = sourceChapter.chapter_number
+    if (sourceChapter.number != null) {
+        dbChapter.number = sourceChapter.number
+    }
+    dbChapter.source_order = sourceChapter.source_order
+    dbChapter.thumbnail = sourceChapter.thumbnail
+    dbChapter.volume = sourceChapter.volume
+    dbChapter.language = sourceChapter.language
+    dbChapter.note = sourceChapter.note
+    dbChapter.stats = sourceChapter.stats
+    dbChapter.memo = sourceChapter.memo
+    dbChapter.hasMusic = sourceChapter.hasMusic
+    dbChapter.contentAccess = sourceChapter.contentAccess
+}
+
+internal fun shouldUpdateDbChapter(
     dbChapter: Chapter,
     sourceChapter: Chapter,
 ): Boolean =
@@ -261,8 +290,13 @@ private fun shouldUpdateDbChapter(
         dbChapter.name != sourceChapter.name ||
         dbChapter.date_upload != sourceChapter.date_upload ||
         dbChapter.chapter_number != sourceChapter.chapter_number ||
+        dbChapter.number != sourceChapter.number ||
         dbChapter.source_order != sourceChapter.source_order ||
-        dbChapter.thumbnail_url != sourceChapter.thumbnail_url ||
+        dbChapter.thumbnail != sourceChapter.thumbnail ||
+        dbChapter.volume != sourceChapter.volume ||
+        dbChapter.language != sourceChapter.language ||
+        dbChapter.note != sourceChapter.note ||
+        dbChapter.stats != sourceChapter.stats ||
         dbChapter.memo != sourceChapter.memo ||
         dbChapter.hasMusic != sourceChapter.hasMusic ||
         dbChapter.contentAccess != sourceChapter.contentAccess

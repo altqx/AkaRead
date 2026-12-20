@@ -1,6 +1,9 @@
 package app.akaread.util.chapter
 
 import app.akaread.data.database.models.ChapterImpl
+import eu.kanade.tachiyomi.source.model.SChapter
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -55,5 +58,58 @@ class ChapterSourceSyncTest {
 
         val remaining = filterDeletedNotReAdded(listOf(deletedA, deletedB), unrecognizedReAdded)
         assertEquals(listOf("/old/extra-a", "/old/ch-1"), remaining.map { it.url })
+    }
+
+    @Test
+    fun `source sync detects and copies all 1_7 chapter metadata fields`() {
+        val dbChapter =
+            ChapterImpl().apply {
+                url = "/ch/12a"
+                name = "Ch 12a"
+                chapter_number = 12f
+                scanlator = "Old Group"
+                thumbnail = SChapter.Thumbnail("https://cdn.example/thumb.jpg", 1.0)
+            }
+        val sourceChapter =
+            ChapterImpl().apply {
+                url = "/ch/12a"
+                name = "Ch 12a"
+                chapter_number = 12f
+                scanlator = "Old Group"
+                thumbnail = SChapter.Thumbnail("https://cdn.example/thumb.jpg", 1.0)
+            }
+
+        assertFalse(shouldUpdateDbChapter(dbChapter, sourceChapter))
+
+        sourceChapter.thumbnail = SChapter.Thumbnail("https://cdn.example/thumb.jpg", 1.75)
+        assertTrue(shouldUpdateDbChapter(dbChapter, sourceChapter))
+        applySourceChapterMetadata(dbChapter, sourceChapter)
+        assertEquals(1.75, dbChapter.thumbnail!!.aspectRatio, 0.0001)
+        assertFalse(shouldUpdateDbChapter(dbChapter, sourceChapter))
+
+        sourceChapter.volume = "2"
+        sourceChapter.number = "12a"
+        sourceChapter.scanlators = listOf("Group A", "Group B")
+        sourceChapter.language = "en"
+        sourceChapter.note = "Fixed translation"
+        sourceChapter.stats = SChapter.Stats(views = 500L, likes = 40L)
+        sourceChapter.hasMusic = true
+        sourceChapter.contentAccess = SChapter.ContentAccess.Locked
+        sourceChapter.memo = JsonObject(mapOf("k" to JsonPrimitive("v")))
+
+        assertTrue(shouldUpdateDbChapter(dbChapter, sourceChapter))
+        applySourceChapterMetadata(dbChapter, sourceChapter)
+
+        assertEquals("2", dbChapter.volume)
+        assertEquals("12a", dbChapter.number)
+        assertEquals(-1f, dbChapter.chapter_number, 0.0001f)
+        assertEquals("Group A & Group B", dbChapter.scanlator)
+        assertEquals("en", dbChapter.language)
+        assertEquals("Fixed translation", dbChapter.note)
+        assertEquals(SChapter.Stats(views = 500L, likes = 40L), dbChapter.stats)
+        assertTrue(dbChapter.hasMusic)
+        assertEquals(SChapter.ContentAccess.Locked, dbChapter.contentAccess)
+        assertEquals(JsonObject(mapOf("k" to JsonPrimitive("v"))), dbChapter.memo)
+        assertFalse(shouldUpdateDbChapter(dbChapter, sourceChapter))
     }
 }

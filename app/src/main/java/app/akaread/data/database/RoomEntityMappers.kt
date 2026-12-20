@@ -111,6 +111,7 @@ internal fun ChapterEntity.toAppModel(): Chapter =
         thumbnail_url = this@toAppModel.thumbnailUrl
         hasMusic = this@toAppModel.hasMusic
         contentAccess = decodeContentAccess(this@toAppModel.contentAccess)
+        decodeChapterRichMetadata(this@toAppModel.richMetadata, this)
     }
 
 internal fun Chapter.toRoomEntity(): ChapterEntity =
@@ -132,6 +133,7 @@ internal fun Chapter.toRoomEntity(): ChapterEntity =
         thumbnailUrl = thumbnail_url,
         hasMusic = hasMusic,
         contentAccess = encodeContentAccess(contentAccess),
+        richMetadata = encodeChapterRichMetadata(this),
     )
 
 internal fun CategoryEntity.toAppModel(): Category =
@@ -286,7 +288,7 @@ private class BaseMangaColumns(
     val notes = cursor.getColumnIndex(MangaTable.COL_NOTES)
     val fetchInterval = cursor.getColumnIndex(MangaTable.COL_FETCH_INTERVAL)
     val nextUpdate = cursor.getColumnIndex(MangaTable.COL_NEXT_UPDATE)
-    val richMetadata = cursor.getColumnIndex(MangaTable.COL_RICH_METADATA)
+    val richMetadata = cursor.columnIndexOrFallback("mangaRichMetadata", MangaTable.COL_RICH_METADATA)
     val sourceMigratorVersion = cursor.getColumnIndex(MangaTable.COL_SOURCE_MIGRATOR_VERSION)
 }
 
@@ -310,6 +312,7 @@ private class ChapterColumns(
     val memo = cursor.columnIndexOrFallback("chapterMemo", ChapterTable.COL_MEMO)
     val hasMusic = cursor.getColumnIndex(ChapterTable.COL_HAS_MUSIC)
     val contentAccess = cursor.getColumnIndex(ChapterTable.COL_CONTENT_ACCESS)
+    val richMetadata = cursor.columnIndexOrFallback("chapterRichMetadata", ChapterTable.COL_RICH_METADATA)
 }
 
 private class HistoryColumns(
@@ -497,6 +500,9 @@ private fun mapChapterFromCursor(
             } else {
                 SChapter.ContentAccess.Open
             }
+        if (cols.richMetadata >= 0) {
+            decodeChapterRichMetadata(cursor.getString(cols.richMetadata), this)
+        }
     }
 
 private fun mapHistoryFromCursor(

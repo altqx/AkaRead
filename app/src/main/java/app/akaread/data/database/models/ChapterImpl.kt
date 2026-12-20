@@ -1,5 +1,6 @@
 package app.akaread.data.database.models
 
+import app.akaread.util.chapter.ChapterUtil
 import eu.kanade.tachiyomi.source.model.SChapter
 import kotlinx.serialization.json.JsonObject
 
@@ -14,6 +15,18 @@ class ChapterImpl : Chapter {
 
     override var scanlator: String? = null
 
+    override var scanlators: List<String>
+        get() = ChapterUtil.getScanlators(scanlator)
+        set(value) {
+            scanlator =
+                value
+                    .map(String::trim)
+                    .filter(String::isNotEmpty)
+                    .distinct()
+                    .takeIf(List<String>::isNotEmpty)
+                    ?.joinToString(ChapterUtil.scanlatorSeparator)
+        }
+
     override var read: Boolean = false
 
     override var bookmark: Boolean = false
@@ -26,11 +39,51 @@ class ChapterImpl : Chapter {
 
     override var date_upload: Long = 0
 
-    override var chapter_number: Float = 0f
+    private var _chapterNumber: Float = 0f
+    private var _number: String? = null
+
+    override var chapter_number: Float
+        get() = _chapterNumber
+        set(value) {
+            _chapterNumber = value
+            _number = value.takeIf { it >= 0f }?.let(::formatChapterNumber)
+        }
+
+    override var number: String?
+        get() = _number
+        set(value) {
+            _number = value
+            _chapterNumber = value?.toFloatOrNull() ?: -1f
+        }
 
     override var source_order: Int = 0
 
-    override var thumbnail_url: String? = null
+    private var _thumbnailUrl: String? = null
+    private var _thumbnailAspectRatio: Double = 1.0
+
+    override var thumbnail_url: String?
+        get() = _thumbnailUrl
+        set(value) {
+            if (_thumbnailUrl != value) {
+                _thumbnailUrl = value
+                _thumbnailAspectRatio = 1.0
+            }
+        }
+
+    override var thumbnail: SChapter.Thumbnail?
+        get() = _thumbnailUrl?.let { SChapter.Thumbnail(url = it, aspectRatio = _thumbnailAspectRatio) }
+        set(value) {
+            _thumbnailUrl = value?.url
+            _thumbnailAspectRatio = value?.aspectRatio ?: 1.0
+        }
+
+    override var volume: String? = null
+
+    override var language: String? = null
+
+    override var note: String? = null
+
+    override var stats: SChapter.Stats = SChapter.Stats()
 
     override var hasMusic: Boolean = false
 
@@ -48,3 +101,10 @@ class ChapterImpl : Chapter {
 
     override fun hashCode(): Int = url.hashCode()
 }
+
+private fun formatChapterNumber(value: Float): String =
+    if (value == value.toLong().toFloat()) {
+        value.toLong().toString()
+    } else {
+        value.toString()
+    }

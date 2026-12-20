@@ -37,6 +37,8 @@ object ChapterTable {
 
     const val COL_CONTENT_ACCESS = "content_access"
 
+    const val COL_RICH_METADATA = "rich_metadata"
+
     val createTableQuery: String
         get() =
             """CREATE TABLE $TABLE(

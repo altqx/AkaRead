@@ -20,6 +20,8 @@ import app.akaread.data.backup.models.LongPreferenceValue
 import app.akaread.data.backup.models.StringPreferenceValue
 import app.akaread.data.backup.models.StringSetPreferenceValue
 import app.akaread.data.database.DatabaseHelper
+import app.akaread.data.database.encodeChapterRichMetadata
+import app.akaread.data.database.encodeContentAccess
 import app.akaread.data.database.models.Chapter
 import app.akaread.data.database.models.History
 import app.akaread.data.database.models.Manga
@@ -426,28 +428,32 @@ class BackupRestorer(
         chapters.forEach { chapter ->
             val dbChapter = dbChapters.find { it.url == chapter.url }
             if (dbChapter != null) {
-                chapter.id = dbChapter.id
-                chapter.copyFrom(dbChapter as SChapter)
-                if (dbChapter.read && !chapter.read) {
-                    chapter.read = dbChapter.read
-                    chapter.last_page_read = dbChapter.last_page_read
-                    chapter.pages_left = dbChapter.pages_left
-                } else if (chapter.last_page_read == 0 && dbChapter.last_page_read != 0) {
-                    chapter.last_page_read = dbChapter.last_page_read
-                    chapter.pages_left = dbChapter.pages_left
-                } else if (chapter.pages_left == 0 && dbChapter.pages_left != 0 && chapter.last_page_read == dbChapter.last_page_read) {
-                    chapter.pages_left = dbChapter.pages_left
-                }
-                if (!chapter.bookmark && dbChapter.bookmark) {
-                    chapter.bookmark = dbChapter.bookmark
-                }
+                mergeBackupChapterWithDb(chapter, dbChapter)
             }
 
             chapter.manga_id = manga.id
         }
 
         val newChapters = chapters.groupBy { it.id != null }
-        newChapters[true]?.let { db.updateChaptersProgress(it).executeAsBlocking() }
+        newChapters[true]?.let { existingChapters ->
+            val dao = db.roomDb.chapterDao()
+            existingChapters.forEach { chapter ->
+                val chapterId = chapter.id ?: return@forEach
+                dao.updateRestoredByIdBlocking(
+                    id = chapterId,
+                    read = chapter.read,
+                    bookmark = chapter.bookmark,
+                    lastPageRead = chapter.last_page_read,
+                    pagesLeft = chapter.pages_left,
+                    chapterNumber = chapter.chapter_number,
+                    memo = chapter.memo,
+                    thumbnailUrl = chapter.thumbnail_url,
+                    hasMusic = chapter.hasMusic,
+                    contentAccess = encodeContentAccess(chapter.contentAccess),
+                    richMetadata = encodeChapterRichMetadata(chapter),
+                )
+            }
+        }
         newChapters[false]?.let { db.insertChapters(it).executeAsBlocking() }
     }
 
@@ -798,6 +804,77 @@ class BackupRestorer(
     }
 
     companion object {
+        internal fun mergeBackupChapterWithDb(
+            backupChapter: Chapter,
+            dbChapter: Chapter,
+        ) {
+            val backupMemo = backupChapter.memo
+            val backupThumbnail = backupChapter.thumbnail
+            val backupHasMusic = backupChapter.hasMusic
+            val backupContentAccess = backupChapter.contentAccess
+            val backupVolume = backupChapter.volume
+            val backupNumber = backupChapter.number
+            val backupLanguage = backupChapter.language
+            val backupNote = backupChapter.note
+            val backupStats = backupChapter.stats
+
+            backupChapter.id = dbChapter.id
+            backupChapter.copyFrom(dbChapter as SChapter)
+            if (dbChapter.read && !backupChapter.read) {
+                backupChapter.read = dbChapter.read
+                backupChapter.last_page_read = dbChapter.last_page_read
+                backupChapter.pages_left = dbChapter.pages_left
+            } else if (backupChapter.last_page_read == 0 && dbChapter.last_page_read != 0) {
+                backupChapter.last_page_read = dbChapter.last_page_read
+                backupChapter.pages_left = dbChapter.pages_left
+            } else if (backupChapter.pages_left == 0 && dbChapter.pages_left != 0 && backupChapter.last_page_read == dbChapter.last_page_read) {
+                backupChapter.pages_left = dbChapter.pages_left
+            }
+            if (!backupChapter.bookmark && dbChapter.bookmark) {
+                backupChapter.bookmark = dbChapter.bookmark
+            }
+
+            if (backupChapter.memo.isEmpty() && backupMemo.isNotEmpty()) {
+                backupChapter.memo = backupMemo
+            }
+            if (backupThumbnail != null) {
+                val existingThumbnail = backupChapter.thumbnail
+                if (existingThumbnail == null) {
+                    backupChapter.thumbnail = backupThumbnail
+                } else if (
+                    existingThumbnail.url == backupThumbnail.url &&
+                    existingThumbnail.aspectRatio == 1.0 &&
+                    backupThumbnail.aspectRatio != 1.0
+                ) {
+                    backupChapter.thumbnail = backupThumbnail
+                }
+            }
+            backupChapter.hasMusic = backupChapter.hasMusic || backupHasMusic
+            if (backupChapter.contentAccess == SChapter.ContentAccess.Open &&
+                backupContentAccess != SChapter.ContentAccess.Open
+            ) {
+                backupChapter.contentAccess = backupContentAccess
+            }
+            if (backupChapter.volume.isNullOrBlank() && !backupVolume.isNullOrBlank()) {
+                backupChapter.volume = backupVolume
+            }
+            if (backupChapter.number.isNullOrBlank() && !backupNumber.isNullOrBlank()) {
+                backupChapter.number = backupNumber
+            }
+            if (backupChapter.language.isNullOrBlank() && !backupLanguage.isNullOrBlank()) {
+                backupChapter.language = backupLanguage
+            }
+            if (backupChapter.note.isNullOrBlank() && !backupNote.isNullOrBlank()) {
+                backupChapter.note = backupNote
+            }
+            if (backupStats != SChapter.Stats()) {
+                backupChapter.stats =
+                    SChapter.Stats(
+                        views = backupChapter.stats.views ?: backupStats.views,
+                        likes = backupChapter.stats.likes ?: backupStats.likes,
+                    )
+            }
+        }
         internal val CATEGORY_ID_PREFERENCE_KEYS =
             setOf(
                 "library_update_categories",

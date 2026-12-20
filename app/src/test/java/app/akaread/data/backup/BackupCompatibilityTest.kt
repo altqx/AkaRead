@@ -31,6 +31,7 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.decodeFromByteArray
 import kotlinx.serialization.encodeToByteArray
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.protobuf.ProtoBuf
 import kotlinx.serialization.protobuf.ProtoNumber
 import okio.Buffer
@@ -412,6 +413,75 @@ class BackupCompatibilityTest {
     }
 
     @Test
+    fun backupChapterRichMetadataTag803RoundtripsAndMergesOnRestore() {
+        val richChapter =
+            ChapterImpl().apply {
+                url = "/ch/ex"
+                name = "Special"
+                read = true
+                bookmark = true
+                last_page_read = 14
+                pages_left = 0
+                thumbnail = SChapter.Thumbnail("https://cdn.example.com/ex.webp", 1.5)
+                volume = "3"
+                number = "EX"
+                language = "en"
+                note = "Restored note"
+                stats = SChapter.Stats(views = 1_200L, likes = 88L)
+                hasMusic = true
+                contentAccess = SChapter.ContentAccess.Locked
+                memo = JsonObject(mapOf("src" to JsonPrimitive("backup")))
+            }
+
+        val encoded = ProtoBuf.encodeToByteArray(BackupChapter.copyFrom(richChapter))
+        val decoded = ProtoBuf.decodeFromByteArray<BackupChapter>(encoded)
+        assertEquals(decoded.richMetadata, ProtoBuf.decodeFromByteArray<RichMetadataTagProbe>(encoded).richMetadata)
+
+        val restoredFromBackup = decoded.toChapterImpl()
+        assertEquals(SChapter.Thumbnail("https://cdn.example.com/ex.webp", 1.5), restoredFromBackup.thumbnail)
+        assertEquals("3", restoredFromBackup.volume)
+        assertEquals("EX", restoredFromBackup.number)
+        assertEquals(-1f, restoredFromBackup.chapter_number, 0.0001f)
+        assertEquals("en", restoredFromBackup.language)
+        assertEquals("Restored note", restoredFromBackup.note)
+        assertEquals(SChapter.Stats(views = 1_200L, likes = 88L), restoredFromBackup.stats)
+        assertTrue(restoredFromBackup.hasMusic)
+        assertEquals(SChapter.ContentAccess.Locked, restoredFromBackup.contentAccess)
+        assertEquals(JsonObject(mapOf("src" to JsonPrimitive("backup"))), restoredFromBackup.memo)
+
+        val legacyBytes = ProtoBuf.encodeToByteArray(LegacyChapterProbe(url = "/ch/legacy", name = "Legacy"))
+        assertEquals("{}", ProtoBuf.decodeFromByteArray<BackupChapter>(legacyBytes).richMetadata)
+
+        val existingDbChapter =
+            ChapterImpl().apply {
+                id = 55L
+                manga_id = 9L
+                url = "/ch/ex"
+                name = "Special"
+                chapter_number = -1f
+                read = false
+                bookmark = false
+                last_page_read = 3
+                pages_left = 11
+            }
+
+        BackupRestorer.mergeBackupChapterWithDb(restoredFromBackup, existingDbChapter)
+        assertEquals(55L, restoredFromBackup.id)
+        assertTrue(restoredFromBackup.read)
+        assertTrue(restoredFromBackup.bookmark)
+        assertEquals(14, restoredFromBackup.last_page_read)
+        assertEquals(SChapter.Thumbnail("https://cdn.example.com/ex.webp", 1.5), restoredFromBackup.thumbnail)
+        assertEquals("3", restoredFromBackup.volume)
+        assertEquals("EX", restoredFromBackup.number)
+        assertEquals("en", restoredFromBackup.language)
+        assertEquals("Restored note", restoredFromBackup.note)
+        assertEquals(SChapter.Stats(views = 1_200L, likes = 88L), restoredFromBackup.stats)
+        assertTrue(restoredFromBackup.hasMusic)
+        assertEquals(SChapter.ContentAccess.Locked, restoredFromBackup.contentAccess)
+        assertEquals(JsonObject(mapOf("src" to JsonPrimitive("backup"))), restoredFromBackup.memo)
+    }
+
+    @Test
     fun backupExtensionStoreTag106AndBackupSourceLanguageTag3RoundtripAndMerge() {
         val meta =
             RepoMetadata(
@@ -541,6 +611,13 @@ class BackupCompatibilityTest {
         @ProtoNumber(1) val url: String,
         @ProtoNumber(2) val name: String,
         @ProtoNumber(21) val thumbnailUrl: String? = null,
+    )
+
+    @Serializable
+    private data class RichMetadataTagProbe(
+        @ProtoNumber(1) val url: String,
+        @ProtoNumber(2) val name: String,
+        @ProtoNumber(803) val richMetadata: String = "{}",
     )
 
     @Serializable

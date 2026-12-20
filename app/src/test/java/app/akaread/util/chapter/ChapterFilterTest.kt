@@ -2,6 +2,8 @@ package app.akaread.util.chapter
 
 import app.akaread.data.database.models.ChapterImpl
 import app.akaread.data.database.models.MangaImpl
+import app.akaread.util.chapter.ChapterFilter.Companion.filterChaptersByLanguage
+import app.akaread.util.chapter.ChapterFilter.Companion.filterChaptersByLanguages
 import app.akaread.util.chapter.ChapterFilter.Companion.filterChaptersByScanlators
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -85,5 +87,42 @@ class ChapterFilterTest {
         assertEquals(listOf(""), ChapterUtil.scanlatorsOrUnknown("  "))
         assertEquals(listOf("Group A", "Group B"), ChapterUtil.scanlatorsOrUnknown("Group A & Group B"))
         assertEquals(listOf("Group A"), ChapterUtil.scanlatorsOrUnknown("Group A & "))
+    }
+
+    @Test
+    fun `legacy comma separated scanlators and language filters work seamlessly`() {
+        val chapters =
+            listOf(
+                chapter("comma", "Group A, Group B").apply { language = "en" },
+                chapter("ptbr", "Group A").apply { language = "pt_BR" },
+                chapter("ja", "Group B").apply { language = "ja" },
+                chapter("nolang", "Group A").apply { language = null },
+            )
+
+        assertEquals(
+            listOf("comma", "ja"),
+            chapters.filterChaptersByScanlators(manga("Group A")).map { it.url },
+        )
+        assertEquals(
+            emptyList<String>(),
+            chapters.filterChaptersByScanlators(manga("Group A & Group B")).map { it.url },
+        )
+
+        assertEquals(
+            listOf("en", "ja", "pt_BR"),
+            ChapterFilter.availableLanguages(chapters),
+        )
+        assertEquals(
+            listOf("ptbr", "nolang"),
+            chapters.filterChaptersByLanguage("pt").map { it.url },
+        )
+        assertEquals(
+            listOf("ptbr"),
+            chapters.filterChaptersByLanguage("pt-BR", includeUnspecified = false).map { it.url },
+        )
+        assertEquals(
+            listOf("comma", "ja"),
+            chapters.filterChaptersByLanguages(setOf("EN", "ja"), includeUnspecified = false).map { it.url },
+        )
     }
 }

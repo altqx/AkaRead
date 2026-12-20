@@ -20,6 +20,7 @@ import app.akaread.util.chapter.ChapterUtil
 import com.hippo.unifile.UniFile
 import eu.kanade.tachiyomi.source.Source
 import eu.kanade.tachiyomi.source.SourceMigrator
+import eu.kanade.tachiyomi.source.model.SChapter
 import eu.kanade.tachiyomi.source.model.SManga
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -186,8 +187,47 @@ internal fun resolveChapterMerge(
             val pageAdvanced = absorbed.last_page_read > matched.last_page_read
             val earlierFetch =
                 absorbed.date_fetch > 0L && (matched.date_fetch == 0L || absorbed.date_fetch < matched.date_fetch)
+            val mergedThumbnail =
+                when {
+                    matched.thumbnail == null && absorbed.thumbnail != null -> absorbed.thumbnail
+                    matched.thumbnail != null &&
+                        absorbed.thumbnail != null &&
+                        matched.thumbnail_url == absorbed.thumbnail_url &&
+                        matched.thumbnail!!.aspectRatio == 1.0 &&
+                        absorbed.thumbnail!!.aspectRatio != 1.0 -> absorbed.thumbnail
+                    else -> matched.thumbnail
+                }
+            val thumbnailChanged = mergedThumbnail != matched.thumbnail
+            val volumeChanged = matched.volume.isNullOrBlank() && !absorbed.volume.isNullOrBlank()
+            val numberChanged = matched.number.isNullOrBlank() && !absorbed.number.isNullOrBlank()
+            val languageChanged = matched.language.isNullOrBlank() && !absorbed.language.isNullOrBlank()
+            val noteChanged = matched.note.isNullOrBlank() && !absorbed.note.isNullOrBlank()
+            val mergedStats =
+                SChapter.Stats(
+                    views = matched.stats.views ?: absorbed.stats.views,
+                    likes = matched.stats.likes ?: absorbed.stats.likes,
+                )
+            val statsChanged = mergedStats != matched.stats
+            val hasMusicChanged = absorbed.hasMusic && !matched.hasMusic
+            val contentAccessChanged =
+                matched.contentAccess == SChapter.ContentAccess.Open &&
+                    absorbed.contentAccess != SChapter.ContentAccess.Open
+            val memoChanged = matched.memo.isEmpty() && absorbed.memo.isNotEmpty()
 
-            if (readChanged || bookmarkChanged || pageAdvanced || earlierFetch) {
+            if (readChanged ||
+                bookmarkChanged ||
+                pageAdvanced ||
+                earlierFetch ||
+                thumbnailChanged ||
+                volumeChanged ||
+                numberChanged ||
+                languageChanged ||
+                noteChanged ||
+                statsChanged ||
+                hasMusicChanged ||
+                contentAccessChanged ||
+                memoChanged
+            ) {
                 matched.read = matched.read || absorbed.read
                 matched.bookmark = matched.bookmark || absorbed.bookmark
                 if (pageAdvanced) {
@@ -196,6 +236,33 @@ internal fun resolveChapterMerge(
                 }
                 if (earlierFetch) {
                     matched.date_fetch = absorbed.date_fetch
+                }
+                if (thumbnailChanged) {
+                    matched.thumbnail = mergedThumbnail
+                }
+                if (volumeChanged) {
+                    matched.volume = absorbed.volume
+                }
+                if (numberChanged) {
+                    matched.number = absorbed.number
+                }
+                if (languageChanged) {
+                    matched.language = absorbed.language
+                }
+                if (noteChanged) {
+                    matched.note = absorbed.note
+                }
+                if (statsChanged) {
+                    matched.stats = mergedStats
+                }
+                if (hasMusicChanged) {
+                    matched.hasMusic = true
+                }
+                if (contentAccessChanged) {
+                    matched.contentAccess = absorbed.contentAccess
+                }
+                if (memoChanged) {
+                    matched.memo = absorbed.memo
                 }
                 if (targetId != null) {
                     updatedExistingById[targetId] = matched
@@ -343,6 +410,56 @@ internal fun mergeMangaIntoExisting(
     }
     if (existing.memo.isEmpty()) {
         existing.memo = migratedSManga.memo.takeIf { it.isNotEmpty() } ?: absorbed.memo
+    }
+    if (existing.altTitles.isEmpty()) {
+        existing.altTitles = migratedSManga.altTitles.takeIf { it.isNotEmpty() } ?: absorbed.altTitles
+    }
+    if (existing.banner.isNullOrBlank()) {
+        existing.banner = migratedSManga.banner?.takeIf { it.isNotBlank() } ?: absorbed.banner
+    }
+    if (existing.language.isNullOrBlank()) {
+        existing.language = migratedSManga.language?.takeIf { it.isNotBlank() } ?: absorbed.language
+    }
+    if (existing.originalLanguage.isNullOrBlank()) {
+        existing.originalLanguage =
+            migratedSManga.originalLanguage?.takeIf { it.isNotBlank() } ?: absorbed.originalLanguage
+    }
+    if (existing.contentRating == null) {
+        existing.contentRating = migratedSManga.contentRating ?: absorbed.contentRating
+    }
+    if (existing.rating == null) {
+        existing.rating = migratedSManga.rating ?: absorbed.rating
+    }
+    if (existing.externalLinks.isEmpty()) {
+        existing.externalLinks =
+            migratedSManga.externalLinks.takeIf { it.isNotEmpty() } ?: absorbed.externalLinks
+    }
+    if (existing.extraInfo.isEmpty()) {
+        existing.extraInfo =
+            migratedSManga.extraInfo.takeIf { it.isNotEmpty() } ?: absorbed.extraInfo
+    }
+    if (existing.trackers.isEmpty()) {
+        existing.trackers =
+            migratedSManga.trackers.takeIf { it.isNotEmpty() } ?: absorbed.trackers
+    } else if (migratedSManga.trackers.isNotEmpty() || absorbed.trackers.isNotEmpty()) {
+        val mergedTrackers = LinkedHashMap<SManga.Tracker, String>(absorbed.trackers)
+        mergedTrackers.putAll(migratedSManga.trackers)
+        mergedTrackers.putAll(existing.trackers)
+        existing.trackers = mergedTrackers
+    }
+    if (existing.stats != SManga.Stats() ||
+        migratedSManga.stats != SManga.Stats() ||
+        absorbed.stats != SManga.Stats()
+    ) {
+        existing.stats =
+            SManga.Stats(
+                followers = existing.stats.followers ?: migratedSManga.stats.followers ?: absorbed.stats.followers,
+                views = existing.stats.views ?: migratedSManga.stats.views ?: absorbed.stats.views,
+                likes = existing.stats.likes ?: migratedSManga.stats.likes ?: absorbed.stats.likes,
+            )
+    }
+    if (existing.readingMode == null) {
+        existing.readingMode = migratedSManga.readingMode ?: absorbed.readingMode
     }
     existing.source_migrator_version = maxOf(existing.source_migrator_version, targetVersion)
 }

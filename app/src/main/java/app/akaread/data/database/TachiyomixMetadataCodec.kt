@@ -53,6 +53,85 @@ private data class StatsDto(
     val likes: Long? = null,
 )
 
+@Serializable
+private data class ChapterRichMetadataDto(
+    val thumbnailAspectRatio: Double? = null,
+    val volume: String? = null,
+    val number: String? = null,
+    val language: String? = null,
+    val note: String? = null,
+    val stats: ChapterStatsDto? = null,
+)
+
+@Serializable
+private data class ChapterStatsDto(
+    val views: Long? = null,
+    val likes: Long? = null,
+)
+
+fun encodeChapterRichMetadata(chapter: SChapter): String {
+    val aspectRatio =
+        chapter.thumbnail
+            ?.takeIf { chapter.thumbnail_url != null }
+            ?.aspectRatio
+            ?.takeIf { it.isFinite() && it > 0.0 && it != 1.0 }
+    val stats = chapter.stats
+    val hasStats = stats.views != null || stats.likes != null
+    val volume = chapter.volume
+    val number = chapter.number
+    val language = chapter.language
+    val note = chapter.note
+
+    if (aspectRatio == null &&
+        volume == null &&
+        number == null &&
+        language == null &&
+        note == null &&
+        !hasStats
+    ) {
+        return "{}"
+    }
+
+    val dto =
+        ChapterRichMetadataDto(
+            thumbnailAspectRatio = aspectRatio,
+            volume = volume,
+            number = number,
+            language = language,
+            note = note,
+            stats = if (hasStats) ChapterStatsDto(views = stats.views, likes = stats.likes) else null,
+        )
+    return richMetadataJson.encodeToString(ChapterRichMetadataDto.serializer(), dto)
+}
+
+fun decodeChapterRichMetadata(
+    raw: String?,
+    target: SChapter,
+) {
+    if (raw.isNullOrBlank() || raw == "{}") return
+
+    val dto =
+        runCatching {
+            richMetadataJson.decodeFromString(ChapterRichMetadataDto.serializer(), raw)
+        }.getOrNull() ?: return
+
+    dto.thumbnailAspectRatio
+        ?.takeIf { it.isFinite() && it > 0.0 }
+        ?.let { aspectRatio ->
+            val url = target.thumbnail_url
+            if (url != null) {
+                target.thumbnail = SChapter.Thumbnail(url = url, aspectRatio = aspectRatio)
+            }
+        }
+    target.volume = dto.volume
+    dto.number?.let { target.number = it }
+    target.language = dto.language
+    target.note = dto.note
+    target.stats =
+        dto.stats?.let { SChapter.Stats(views = it.views, likes = it.likes) }
+            ?: SChapter.Stats()
+}
+
 fun encodeMangaRichMetadata(manga: SManga): String {
     val stats = manga.stats
     val hasStats = stats.followers != null || stats.views != null || stats.likes != null

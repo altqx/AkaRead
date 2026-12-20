@@ -20,4 +20,5 @@ data class Chapter(
     val thumbnailUrl: String? = null,
     val hasMusic: Boolean = false,
     val contentAccess: String = "open",
+    val richMetadata: String = "{}",
 )

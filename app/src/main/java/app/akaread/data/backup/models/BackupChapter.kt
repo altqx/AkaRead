@@ -1,6 +1,8 @@
 package app.akaread.data.backup.models
 
+import app.akaread.data.database.decodeChapterRichMetadata
 import app.akaread.data.database.decodeContentAccess
+import app.akaread.data.database.encodeChapterRichMetadata
 import app.akaread.data.database.encodeContentAccess
 import app.akaread.data.database.memoAdapter
 import app.akaread.data.database.models.Chapter
@@ -30,6 +32,7 @@ data class BackupChapter(
     @ProtoNumber(800) var pagesLeft: Int = 0,
     @ProtoNumber(801) var hasMusic: Boolean = false,
     @ProtoNumber(802) var contentAccess: String = "open",
+    @ProtoNumber(803) var richMetadata: String = "{}",
 ) {
     fun toChapterImpl(): ChapterImpl =
         ChapterImpl().apply {
@@ -48,6 +51,7 @@ data class BackupChapter(
             hasMusic = this@BackupChapter.hasMusic
             contentAccess = decodeContentAccess(this@BackupChapter.contentAccess)
             memo = memoAdapter.decode(this@BackupChapter.memo)
+            decodeChapterRichMetadata(this@BackupChapter.richMetadata, this)
         }
 
     companion object {
@@ -68,6 +72,7 @@ data class BackupChapter(
                 hasMusic = chapter.hasMusic,
                 contentAccess = encodeContentAccess(chapter.contentAccess),
                 memo = memoAdapter.encode(chapter.memo),
+                richMetadata = encodeChapterRichMetadata(chapter),
             )
     }
 }
