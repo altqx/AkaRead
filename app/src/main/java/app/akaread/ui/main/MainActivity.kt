@@ -83,6 +83,7 @@ import com.google.android.material.button.MaterialButton
 import com.google.android.material.navigation.NavigationBarView
 import com.google.android.material.navigationrail.NavigationRailView
 import com.google.android.material.snackbar.Snackbar
+import com.google.android.material.tabs.TabLayout
 import com.google.android.material.transition.platform.MaterialContainerTransformSharedElementCallback
 import com.google.common.primitives.Floats.max
 import com.google.common.primitives.Ints.max
@@ -168,7 +169,11 @@ import app.akaread.util.view.mainRecyclerView
 import app.akaread.util.view.withFadeInTransaction
 import app.akaread.util.view.withFadeTransaction
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
@@ -190,10 +195,36 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
     private var recreatingForSettingsChange = false
 
     val shellState = MainShellState()
+    private val shellSyncRequests =
+        MutableSharedFlow<Unit>(
+            replay = 0,
+            extraBufferCapacity = 1,
+            onBufferOverflow = BufferOverflow.DROP_OLDEST,
+        )
+    private val shellChromeLayoutListener =
+        View.OnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+            requestShellSync()
+        }
+    private val shellTabSelectedListener =
+        object : TabLayout.OnTabSelectedListener {
+            override fun onTabSelected(tab: TabLayout.Tab?) {
+                requestShellSync()
+            }
+
+            override fun onTabUnselected(tab: TabLayout.Tab?) = Unit
+
+            override fun onTabReselected(tab: TabLayout.Tab?) = Unit
+        }
     private var continueSwitchingTabs = false
     private var shellActionModeCallback: ActionMode.Callback? = null
     private var lastMenuSignature = ""
     private var lastActionModeSignature = ""
+
+    fun observeShellSyncRequests(): SharedFlow<Unit> = shellSyncRequests.asSharedFlow()
+
+    fun requestShellSync() {
+        shellSyncRequests.tryEmit(Unit)
+    }
 
     /** Set while [syncRecentsNavSelection] moves the checked item, so it isn't taken as a tap. */
     private var isSyncingNavSelection = false
@@ -497,6 +528,11 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
                 )
             }
         setContentView(coordinator)
+        binding.appBar.addOnLayoutChangeListener(shellChromeLayoutListener)
+        binding.toolbarFilterButton.addOnLayoutChangeListener(shellChromeLayoutListener)
+        binding.tabsFrameLayout.addOnLayoutChangeListener(shellChromeLayoutListener)
+        binding.mainTabs.addOnLayoutChangeListener(shellChromeLayoutListener)
+        binding.mainTabs.addOnTabSelectedListener(shellTabSelectedListener)
 
         binding.toolbar.overflowIcon?.setTint(getResourceColor(R.attr.actionBarTintColor))
         if (isTablet()) {
@@ -667,10 +703,13 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
                         binding.appBar.updateAppBarAfterY(controller?.mainRecyclerView)
                     }
                     binding.searchToolbar.menu.forEach { it.isVisible = false }
+                    attachSearchWatcher(activeSearchView())
+                    requestShellSync()
                     lifecycleScope.launchUI {
                         (controller as? BaseController<*>)?.onActionViewExpand(item)
                         (controller as? SettingsController)?.onActionViewExpand(item)
                         reEnableBackPressedCallBack()
+                        requestShellSync()
                     }
                     return true
                 }
@@ -682,10 +721,12 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
                     shellState.compactSearchMode = false
                     controller?.mainRecyclerView?.requestApplyInsets()
                     setupSearchTBMenu(binding.toolbar.menu, true)
+                    requestShellSync()
                     lifecycleScope.launchUI {
                         (controller as? BaseController<*>)?.onActionViewCollapse(item)
                         (controller as? SettingsController)?.onActionViewCollapse(item)
                         reEnableBackPressedCallBack()
+                        requestShellSync()
                     }
                     return true
                 }
@@ -755,6 +796,7 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
                         nav.translationY = 0f
                     }
                     snackBar?.dismiss()
+                    requestShellSync()
                 }
 
                 override fun onChangeCompleted(
@@ -779,6 +821,7 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
                         @Suppress("DEPRECATION")
                         window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
                     }
+                    requestShellSync()
                 }
             },
         )
@@ -876,6 +919,7 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
                     if (expanded) R.drawable.ic_menu_collapse_24dp else R.drawable.ic_menu_expand_24dp,
                 )
                 updateControllersWithSideNavChanges()
+                requestShellSync()
             }
         setFloatingToolbar(canShowFloatingToolbar(router.backstack.lastOrNull()?.controller), changeBG = false)
 
@@ -974,6 +1018,7 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
         isSyncingNavSelection = true
         sideNav.setCheckedItemImmediately(itemId)
         isSyncingNavSelection = false
+        requestShellSync()
     }
 
     override fun onTitleChanged(
@@ -986,6 +1031,7 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
         binding.searchToolbar.title = searchTitle
         val onExpandedController = if (this::router.isInitialized) router.backstack.lastOrNull()?.controller !is SmallToolbarInterface else false
         binding.appBar.setTitle(title, onExpandedController)
+        requestShellSync()
     }
 
     var searchTitle: String?
@@ -1002,6 +1048,7 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
             if (isBindingInitialized) {
                 binding.searchToolbar.title = title
             }
+            requestShellSync()
         }
 
     open fun setFloatingToolbar(
@@ -1085,6 +1132,7 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
         shellState.compactSearchMode = binding.appBar.compactSearchMode
         shellState.hasSearch = currentSearchItem() != null
         refreshMenuSnapshot()
+        requestShellSync()
     }
 
     private fun setSearchTBLongClick() {
@@ -1189,6 +1237,7 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
         shellState.actionModeActive = actionMode != null
         syncActionModeSnapshot()
         reEnableBackPressedCallBack()
+        requestShellSync()
         return actionMode
     }
 
@@ -1209,11 +1258,13 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
         shellState.actionModeItems = emptyList()
         shellState.actionModeTitle = null
         reEnableBackPressedCallBack()
+        requestShellSync()
         super.onSupportActionModeFinished(mode)
     }
 
     fun setStatusBarColorTransparent(show: Boolean) {
         shellState.statusBarTransparent = show
+        requestShellSync()
         if (!isBindingInitialized) return
         binding.statusBar.gradientBackgroundColor =
             if (show) {
@@ -1226,11 +1277,15 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
 
     private fun setExtensionsBadge() {
         val updates = preferences.extensionUpdatesCount().get()
-        shellState.browseBadge = updates
+        if (updates != shellState.browseBadge) {
+            shellState.browseBadge = updates
+        }
         if (!isBindingInitialized) return
         if (updates > 0) {
             val badge = nav.getOrCreateBadge(R.id.nav_browse)
-            badge.number = updates
+            if (badge.number != updates) {
+                badge.number = updates
+            }
         } else {
             nav.removeBadge(R.id.nav_browse)
         }
@@ -1244,6 +1299,7 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
         DownloadJob.callListeners(downloadManager = downloadManager)
         showDLQueueTutorial()
         reEnableBackPressedCallBack()
+        requestShellSync()
     }
 
     private fun showDLQueueTutorial() {
@@ -1580,6 +1636,11 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
         router.setRoot(controller.withFadeInTransaction().tag(id.toString()))
     }
 
+    override fun invalidateOptionsMenu() {
+        super.invalidateOptionsMenu()
+        requestShellSync()
+    }
+
     override fun onPreparePanel(
         featureId: Int,
         view: View?,
@@ -1591,6 +1652,7 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
             searchItem?.isVisible = false
         }
         setupSearchTBMenu(menu)
+        requestShellSync()
         return prepare
     }
 
@@ -1807,6 +1869,7 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
         val controller = if (this::router.isInitialized) router.backstack.lastOrNull()?.controller else null
         binding.appBar.setToolbarModeBy(controller)
         setFloatingToolbar(canShowFloatingToolbar(controller), changeBG = false)
+        requestShellSync()
     }
 
     /**
@@ -1824,10 +1887,13 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
         if (!isBindingInitialized) return
         val sourceId = currentIncognitoSourceId()
         val incognito = isIncognitoModeForSource(sourceId, preferences)
-        shellState.incognitoVisible = incognito
+        if (incognito != shellState.incognitoVisible) {
+            shellState.incognitoVisible = incognito
+        }
         binding.toolbar.setIncognitoMode(incognito)
         binding.searchToolbar.setIncognitoMode(incognito)
         SecureActivityDelegate.setSecure(this, sourceId)
+        requestShellSync()
     }
 
     protected open fun syncActivityViewWithController(
@@ -1867,6 +1933,7 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
             shellState.bottomBarHiddenProgress = 0f
         }
         refreshMenuSnapshot()
+        requestShellSync()
 
         nav.visibility = if (!hideBottomNav) View.VISIBLE else nav.visibility
         if (nav == binding.sideNav) {
@@ -1927,23 +1994,13 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
         if (!isBindingInitialized) {
             shellState.showTabs = show
             if (!show) shellState.tabs = emptyList()
+            requestShellSync()
             return
         }
         if (show) {
-            val labels =
-                (0 until binding.mainTabs.tabCount).map {
-                    binding.mainTabs
-                        .getTabAt(it)
-                        ?.text
-                        ?.toString()
-                        .orEmpty()
-                }
-            if (labels.isNotEmpty()) {
-                shellState.tabs = labels
-                shellState.selectedTabIndex =
-                    binding.mainTabs.selectedTabPosition.coerceIn(0, labels.lastIndex)
-            }
-            shellState.showTabs = labels.isNotEmpty()
+            binding.mainTabs.removeOnTabSelectedListener(shellTabSelectedListener)
+            binding.mainTabs.addOnTabSelectedListener(shellTabSelectedListener)
+            syncTabsFromShim()
         } else {
             shellState.showTabs = false
         }
@@ -1968,6 +2025,7 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
                     binding.mainTabs.clearOnTabSelectedListeners()
                     binding.mainTabs.removeAllTabs()
                 }
+                requestShellSync()
             }
             tA.duration = 100
             tabAnimation = tA
@@ -1981,6 +2039,7 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
                 binding.mainTabs.removeAllTabs()
             }
         }
+        requestShellSync()
     }
 
     private fun updateRecentsBadge(downloading: Boolean = downloadManager.isRunning) {
@@ -1992,6 +2051,12 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
                 isDownloading = downloading,
                 unseenUpdatesCount = preferences.unseenUpdatesCount().get(),
             )
+        if (spec.count == shellState.recentsBadge &&
+            downloading == shellState.recentsBadgeIsDownloading &&
+            spec.muted == shellState.recentsBadgeMuted
+        ) {
+            return
+        }
         shellState.recentsBadge = spec.count
         shellState.recentsBadgeIsDownloading = downloading
         shellState.recentsBadgeMuted = spec.muted
@@ -2226,11 +2291,13 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
     fun onShellTabSelected(index: Int) {
         if (!isBindingInitialized) return
         binding.mainTabs.getTabAt(index)?.let { binding.mainTabs.selectTab(it) }
+        requestShellSync()
     }
 
     fun onShellFilterClick() {
         if (!isBindingInitialized) return
         binding.toolbarFilterButton.performClick()
+        requestShellSync()
     }
 
     open fun onMainNavIconClick() {
@@ -2306,12 +2373,14 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
             item.expandActionView()
         }
         shellState.searchActive = true
+        requestShellSync()
     }
 
     fun collapseSearchFromShell() {
         if (!isBindingInitialized) {
             shellState.searchActive = false
             shellState.searchQuery = ""
+            requestShellSync()
             return
         }
         activeSearchView()?.setQuery("", false)
@@ -2321,6 +2390,7 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
         } else {
             shellState.searchActive = false
         }
+        requestShellSync()
     }
 
     fun onShellSearchQueryChange(text: String) {
@@ -2361,36 +2431,40 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
                 ?: binding.searchToolbar.menu.findItem(id)
                 ?: return
         val controller = if (this::router.isInitialized) router.backstack.lastOrNull()?.controller else null
-        if (controller?.onOptionsItemSelected(item) == true) return
-        onOptionsItemSelected(item)
+        if (controller?.onOptionsItemSelected(item) != true) {
+            onOptionsItemSelected(item)
+        }
+        requestShellSync()
     }
 
     fun finishShellActionMode() {
         actionMode?.finish()
+        requestShellSync()
     }
 
     fun dispatchShellActionModeItem(id: Int) {
         val mode = actionMode ?: return
         val item = mode.menu.findItem(id) ?: return
         shellActionModeCallback?.onActionItemClicked(mode, item)
+        requestShellSync()
+    }
+
+    @SuppressLint("RestrictedApi")
+    private fun MenuItem.wantsActionButton(): Boolean {
+        val impl = this as? MenuItemImpl
+        return if (impl != null) {
+            impl.requiresActionButton() || impl.requestsActionButton() || impl.isActionButton
+        } else {
+            icon != null
+        }
     }
 
     @SuppressLint("RestrictedApi")
     private fun MenuItem.toShellMenuItem(): ShellMenuItem {
-        val impl = this as? MenuItemImpl
-        val wantsAction =
-            if (impl != null) {
-                impl.requiresActionButton() || impl.requestsActionButton() || impl.isActionButton
-            } else {
-                icon != null
-            }
         val subItems =
             if (hasSubMenu()) {
                 subMenu
-                    ?.children
-                    ?.toList()
-                    ?.filter { it.isVisible }
-                    ?.map { it.toShellMenuItem() }
+                    ?.let { menuSnapshotFrom(it, excludeSearch = false) }
                     .orEmpty()
             } else {
                 emptyList()
@@ -2400,7 +2474,7 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
             title = title?.toString(),
             icon = icon,
             enabled = isEnabled,
-            isActionButton = wantsAction,
+            isActionButton = wantsActionButton(),
             isCheckable = isCheckable,
             isChecked = isChecked,
             hasSubMenu = hasSubMenu(),
@@ -2408,13 +2482,51 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
         )
     }
 
-    private fun List<ShellMenuItem>.menuSignature(): String =
-        joinToString("|") {
-            val sub = if (it.subMenuItems.isNotEmpty()) "[${it.subMenuItems.menuSignature()}]" else ""
-            "${it.id}:${it.title}:${it.enabled}:${it.isActionButton}:${it.isCheckable}:${it.isChecked}:${it.hasSubMenu}:${System.identityHashCode(
-                it.icon,
-            )}$sub"
+    private fun menuMatchesSnapshot(
+        menu: Menu?,
+        existing: List<ShellMenuItem>,
+        excludeSearch: Boolean,
+    ): Boolean {
+        if (menu == null) return existing.isEmpty()
+        var matchIndex = 0
+        val size = menu.size()
+        for (i in 0 until size) {
+            val item = menu.getItem(i)
+            if (!item.isVisible || (excludeSearch && item.itemId == R.id.action_search)) continue
+            if (matchIndex >= existing.size) return false
+            val current = existing[matchIndex]
+            if (item.itemId != current.id ||
+                item.isEnabled != current.enabled ||
+                item.wantsActionButton() != current.isActionButton ||
+                item.isCheckable != current.isCheckable ||
+                item.isChecked != current.isChecked ||
+                item.hasSubMenu() != current.hasSubMenu ||
+                item.icon !== current.icon ||
+                item.title?.toString() != current.title
+            ) {
+                return false
+            }
+            if (item.hasSubMenu() && !menuMatchesSnapshot(item.subMenu, current.subMenuItems, excludeSearch = false)) {
+                return false
+            }
+            matchIndex++
         }
+        return matchIndex == existing.size
+    }
+
+    private fun menuSnapshotFrom(
+        menu: Menu?,
+        excludeSearch: Boolean = true,
+    ): List<ShellMenuItem> {
+        if (menu == null) return emptyList()
+        val result = ArrayList<ShellMenuItem>(menu.size())
+        for (i in 0 until menu.size()) {
+            val item = menu.getItem(i)
+            if (!item.isVisible || (excludeSearch && item.itemId == R.id.action_search)) continue
+            result.add(item.toShellMenuItem())
+        }
+        return result
+    }
 
     private fun syncActionModeSnapshot() {
         val mode = actionMode ?: return
@@ -2422,36 +2534,31 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
         if (title != shellState.actionModeTitle) {
             shellState.actionModeTitle = title
         }
-        val items =
-            mode.menu.children
-                .toList()
-                .filter { it.isVisible }
-                .map { it.toShellMenuItem() }
-        val signature = items.menuSignature()
-        if (signature != lastActionModeSignature) {
-            lastActionModeSignature = signature
-            shellState.actionModeItems = items
+        if (lastActionModeSignature.isNotEmpty() && menuMatchesSnapshot(mode.menu, shellState.actionModeItems, excludeSearch = false)) {
+            return
         }
-    }
-
-    private fun menuSnapshotFrom(menu: Menu?): List<ShellMenuItem> {
-        if (menu == null) return emptyList()
-        return menu.children
-            .toList()
-            .filter { it.isVisible && it.itemId != R.id.action_search }
-            .map { it.toShellMenuItem() }
+        val items = menuSnapshotFrom(mode.menu, excludeSearch = false)
+        lastActionModeSignature = "synced"
+        shellState.actionModeItems = items
     }
 
     private fun refreshMenuSnapshot() {
         if (!isBindingInitialized) return
         val menu = currentToolbar?.menu ?: binding.toolbar.menu
-        val items = menuSnapshotFrom(menu)
-        val signature = items.menuSignature()
-        if (signature != lastMenuSignature) {
-            lastMenuSignature = signature
-            shellState.menuItems = items
+        if (lastMenuSignature.isNotEmpty() && menuMatchesSnapshot(menu, shellState.menuItems, excludeSearch = true)) {
+            val hasSearch = currentSearchItem() != null
+            if (hasSearch != shellState.hasSearch) {
+                shellState.hasSearch = hasSearch
+            }
+            return
         }
-        shellState.hasSearch = currentSearchItem() != null
+        val items = menuSnapshotFrom(menu, excludeSearch = true)
+        lastMenuSignature = "synced"
+        shellState.menuItems = items
+        val hasSearch = currentSearchItem() != null
+        if (hasSearch != shellState.hasSearch) {
+            shellState.hasSearch = hasSearch
+        }
     }
 
     private fun attachSearchWatcher(searchView: androidx.appcompat.widget.SearchView?) {
@@ -2488,34 +2595,85 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
         )
     }
 
+    private fun syncTabsFromShim() {
+        val tabsVisible = binding.tabsFrameLayout.isVisible && binding.mainTabs.tabCount > 0
+        if (!tabsVisible) {
+            if (shellState.showTabs) {
+                shellState.showTabs = false
+                shellState.tabs = emptyList()
+            }
+            return
+        }
+        val count = binding.mainTabs.tabCount
+        val existing = shellState.tabs
+        var changed = existing.size != count
+        if (!changed) {
+            for (i in 0 until count) {
+                val label = binding.mainTabs.getTabAt(i)?.text?.toString().orEmpty()
+                if (label != existing[i]) {
+                    changed = true
+                    break
+                }
+            }
+        }
+        if (changed) {
+            shellState.tabs =
+                List(count) { i ->
+                    binding.mainTabs.getTabAt(i)?.text?.toString().orEmpty()
+                }
+        }
+        val selectedTab = binding.mainTabs.selectedTabPosition.coerceIn(0, count - 1)
+        if (selectedTab != shellState.selectedTabIndex) {
+            shellState.selectedTabIndex = selectedTab
+        }
+        if (!shellState.showTabs) {
+            shellState.showTabs = true
+        }
+    }
+
     fun syncShellFromShim() {
         if (!isBindingInitialized || !this::router.isInitialized) return
         val topController = router.backstack.lastOrNull()?.controller
-        shellState.stackSize = router.backstackSize
-        shellState.isSearchActivity = this is SearchActivity
-        shellState.useLargeToolbar = binding.appBar.useLargeToolbar
-        shellState.floatingSearch = canShowFloatingToolbar(topController)
-        shellState.smallToolbar = topController is SmallToolbarInterface
-        shellState.hasSearch = currentSearchItem() != null
-        shellState.appBarVisible = topController !is OnboardingController && binding.appBar.isVisible
+        val stackSize = router.backstackSize
+        if (stackSize != shellState.stackSize) shellState.stackSize = stackSize
+        val isSearch = this is SearchActivity
+        if (isSearch != shellState.isSearchActivity) shellState.isSearchActivity = isSearch
+        val useLarge = binding.appBar.useLargeToolbar
+        if (useLarge != shellState.useLargeToolbar) shellState.useLargeToolbar = useLarge
+        val floatingSearch = canShowFloatingToolbar(topController)
+        if (floatingSearch != shellState.floatingSearch) shellState.floatingSearch = floatingSearch
+        val smallToolbar = topController is SmallToolbarInterface
+        if (smallToolbar != shellState.smallToolbar) shellState.smallToolbar = smallToolbar
+        val hasSearch = currentSearchItem() != null
+        if (hasSearch != shellState.hasSearch) shellState.hasSearch = hasSearch
+        val appBarVisible = topController !is OnboardingController && binding.appBar.isVisible
+        if (appBarVisible != shellState.appBarVisible) shellState.appBarVisible = appBarVisible
         val bg = binding.appBar.backgroundColor
-        shellState.appBarSolid = bg == null || Color.alpha(bg) > 0
-        shellState.isTablet = isTablet()
+        val appBarSolid = bg == null || Color.alpha(bg) > 0
+        if (appBarSolid != shellState.appBarSolid) shellState.appBarSolid = appBarSolid
+        val tablet = isTablet()
+        if (tablet != shellState.isTablet) shellState.isTablet = tablet
         val portrait = resources.configuration.orientation == Configuration.ORIENTATION_PORTRAIT
-        shellState.sideRailExpanded = preferences.sideNavExpanded().get() || portrait
-        shellState.showSideRailToggle = !portrait
-        shellState.bottomNavVisible = this !is SearchActivity && !hideBottomNav
-        shellState.selectedMainTab =
+        val sideRailExpanded = preferences.sideNavExpanded().get() || portrait
+        if (sideRailExpanded != shellState.sideRailExpanded) shellState.sideRailExpanded = sideRailExpanded
+        val showSideRailToggle = !portrait
+        if (showSideRailToggle != shellState.showSideRailToggle) shellState.showSideRailToggle = showSideRailToggle
+        val bottomNavVisible = !isSearch && !hideBottomNav
+        if (bottomNavVisible != shellState.bottomNavVisible) shellState.bottomNavVisible = bottomNavVisible
+        val selectedMainTab =
             when (currentTabId()) {
                 R.id.nav_recents -> MainTab.Recents
                 R.id.nav_browse -> MainTab.Browse
                 else -> MainTab.Library
             }
+        if (selectedMainTab != shellState.selectedMainTab) shellState.selectedMainTab = selectedMainTab
         val recentsController = router.backstack.firstOrNull()?.controller as? RecentsController
-        shellState.recentsItem =
-            recentsController?.getViewType()?.let { MainRecentsItem.fromMainValue(it.mainValue) }
-        shellState.incognitoVisible = isIncognitoModeForSource(currentIncognitoSourceId(), preferences)
-        shellState.browseBadge = preferences.extensionUpdatesCount().get()
+        val recentsItem = recentsController?.getViewType()?.let { MainRecentsItem.fromMainValue(it.mainValue) }
+        if (recentsItem != shellState.recentsItem) shellState.recentsItem = recentsItem
+        val incognitoVisible = isIncognitoModeForSource(currentIncognitoSourceId(), preferences)
+        if (incognitoVisible != shellState.incognitoVisible) shellState.incognitoVisible = incognitoVisible
+        val browseBadge = preferences.extensionUpdatesCount().get()
+        if (browseBadge != shellState.browseBadge) shellState.browseBadge = browseBadge
         updateRecentsBadge(downloadManager.isRunning)
 
         attachSearchWatcher(binding.searchToolbar.searchView)
@@ -2538,32 +2696,12 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
         if (effectiveHint != shellState.searchHint) {
             shellState.searchHint = effectiveHint
         }
-        shellState.compactSearchMode = binding.appBar.compactSearchMode
-        shellState.filterButtonVisible = binding.toolbarFilterButton.isVisible
+        val compactSearch = binding.appBar.compactSearchMode
+        if (compactSearch != shellState.compactSearchMode) shellState.compactSearchMode = compactSearch
+        val filterVisible = binding.toolbarFilterButton.isVisible
+        if (filterVisible != shellState.filterButtonVisible) shellState.filterButtonVisible = filterVisible
 
-        if (binding.tabsFrameLayout.isVisible && binding.mainTabs.tabCount > 0) {
-            val labels =
-                (0 until binding.mainTabs.tabCount).map {
-                    binding.mainTabs
-                        .getTabAt(it)
-                        ?.text
-                        ?.toString()
-                        .orEmpty()
-                }
-            if (labels != shellState.tabs) {
-                shellState.tabs = labels
-            }
-            val selectedTab = binding.mainTabs.selectedTabPosition.coerceIn(0, labels.lastIndex)
-            if (selectedTab != shellState.selectedTabIndex) {
-                shellState.selectedTabIndex = selectedTab
-            }
-            if (!shellState.showTabs) {
-                shellState.showTabs = true
-            }
-        } else if (shellState.showTabs) {
-            shellState.showTabs = false
-            shellState.tabs = emptyList()
-        }
+        syncTabsFromShim()
 
         val activityTitle = title?.toString().orEmpty()
         if (activityTitle != shellState.title) {

@@ -13,19 +13,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
-import dev.chrisbanes.haze.ExperimentalHazeApi
-import dev.chrisbanes.haze.HazeInput
-import dev.chrisbanes.haze.HazeState
-import dev.chrisbanes.haze.blur.HazeBlurStyle
-import dev.chrisbanes.haze.blur.HazeColorEffect
-import dev.chrisbanes.haze.blur.hazeBlur
-import dev.chrisbanes.haze.hazeSource
 import app.akaread.data.preference.PreferencesHelper
 import app.akaread.util.system.powerManager
 import uy.kohesive.injekt.Injekt
@@ -52,27 +41,4 @@ fun rememberBlurBarsEnabled(): Boolean {
         onDispose { context.unregisterReceiver(receiver) }
     }
     return enabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !powerSave
-}
-
-@OptIn(ExperimentalHazeApi::class)
-fun Modifier.blurBarSource(blurState: HazeState?): Modifier = if (blurState == null) this else hazeSource(blurState)
-
-@OptIn(ExperimentalHazeApi::class)
-@Composable
-fun Modifier.blurBarBackground(
-    blurState: HazeState?,
-    tint: Color,
-    blurRadius: Dp = 20.dp,
-): Modifier {
-    if (blurState == null) return this
-    val style =
-        remember(blurState, tint, blurRadius) {
-            HazeBlurStyle {
-                blurRadius(blurRadius)
-                colorEffects(listOf(HazeColorEffect.tint(tint)))
-                fallbackColorEffect(HazeColorEffect.tint(tint.copy(alpha = 0.92f)))
-            }
-        }
-    val input = remember(blurState) { HazeInput.Backdrop(blurState) }
-    return hazeBlur(input = input, style = style)
 }

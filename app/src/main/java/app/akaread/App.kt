@@ -25,13 +25,12 @@ import app.akaread.extension.abi.ExtensionAbiRuntime
 import app.akaread.appwidget.AkaReadWidgetManager
 import app.akaread.crash.CrashActivity
 import app.akaread.crash.GlobalExceptionHandler
-import app.akaread.data.cache.ChapterCache
 import app.akaread.data.image.coil.CoilSetup
 import app.akaread.data.notification.Notifications
 import app.akaread.data.preference.PreferencesHelper
 import app.akaread.data.preference.asImmediateFlow
 import app.akaread.data.telemetry.TelemetryManager
-import app.akaread.network.AppNetworkFactory
+import app.akaread.di.AkaReadAppGraph
 import app.akaread.ui.library.LibraryPresenter
 import app.akaread.ui.recents.RecentsPresenter
 import app.akaread.ui.security.SecureActivityDelegate
@@ -44,20 +43,23 @@ import app.akaread.util.system.launchIO
 import app.akaread.util.system.localeContext
 import app.akaread.util.system.notification
 import app.akaread.util.system.registerCurrentActivityTracker
+import dev.zacsweers.metro.createGraphFactory
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.launch
 import org.conscrypt.Conscrypt
 import timber.log.Timber
 import uy.kohesive.injekt.Injekt
-import uy.kohesive.injekt.api.get
-import uy.kohesive.injekt.injectLazy
 import java.security.Security
 
 open class App :
     Application(),
     DefaultLifecycleObserver {
-    val preferences: PreferencesHelper by injectLazy()
+    lateinit var appGraph: AkaReadAppGraph
+        private set
+
+    val preferences: PreferencesHelper by lazy { appGraph.preferencesHelper }
 
     private val disableIncognitoReceiver = DisableIncognitoReceiver()
 
@@ -76,14 +78,17 @@ open class App :
             if (packageName != process) WebView.setDataDirectorySuffix(process)
         }
 
-        Injekt.importModule(AppModule(this))
+        appGraph = createGraphFactory<AkaReadAppGraph.Factory>().create(this)
         ExtensionAbiRuntime.initialize(
             application = this,
             versionCode = BuildConfig.VERSION_CODE,
             versionName = BuildConfig.VERSION_NAME,
             supportedImageMimeTypes = ImageUtil.ImageType.entries.map { it.mime },
-            networkProvider = { AppNetworkFactory(this, preferences) },
+            networkProvider = { appGraph.networkFactory },
+            jsonFactory = { appGraph.json },
         )
+        // Must follow ExtensionAbiRuntime.initialize so Injekt reuses Metro's NetworkHelper, JavaScriptEngine, and Json.
+        Injekt.importModule(AppModule(appGraph))
 
         if (!BuildConfig.DEBUG && preferences.verboseLogging().get()) {
             Timber.plant(Timber.DebugTree())
@@ -99,6 +104,15 @@ open class App :
             // handler below is skipped on purpose: pointing it at the activity hosted here
             // would have a crashing CrashActivity relaunch itself in a loop.
             return
+        }
+
+        ProcessLifecycleOwner.get().lifecycleScope.launch(appGraph.dispatchers.io) {
+            appGraph.database
+            appGraph.databaseHelper
+            appGraph.networkHelper
+            appGraph.sourceManager
+            appGraph.downloadManager
+            appGraph.customMangaManager
         }
 
         val defaultPrefs = PreferenceManager.getDefaultSharedPreferences(this)
@@ -127,9 +141,9 @@ open class App :
         }
 
         if (preferences.autoClearChapterCache().get()) {
-            ProcessLifecycleOwner.get().lifecycleScope.launchIO {
+            ProcessLifecycleOwner.get().lifecycleScope.launch(appGraph.dispatchers.io) {
                 try {
-                    Injekt.get<ChapterCache>().clear()
+                    appGraph.chapterCache.clear()
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {

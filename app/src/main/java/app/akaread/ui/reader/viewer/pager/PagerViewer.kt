@@ -14,6 +14,7 @@ import androidx.viewpager.widget.ViewPager
 import app.akaread.R
 import app.akaread.data.download.DownloadManager
 import app.akaread.ui.reader.ReaderActivity
+import app.akaread.ui.reader.ReaderHost
 import app.akaread.ui.reader.model.ChapterTransition
 import app.akaread.ui.reader.model.InsertPage
 import app.akaread.ui.reader.model.ReaderChapter
@@ -51,7 +52,20 @@ import kotlin.time.Duration.Companion.milliseconds
 abstract class PagerViewer(
     val activity: ReaderActivity,
 ) : BaseViewer {
+    protected val host: ReaderHost
+        get() = activity
+
     val downloadManager: DownloadManager by injectLazy()
+
+    override val supportsCropBorders: Boolean = true
+    override val supportsDoublePages: Boolean = true
+    override val supportsShiftDoublePage: Boolean = true
+    override val isDoublePageShifted: Boolean
+        get() = config.shiftDoublePage
+
+    override fun toggleDoublePageShift() {
+        config.shiftDoublePage = !config.shiftDoublePage
+    }
 
     val scope = MainScope()
 
@@ -95,7 +109,7 @@ abstract class PagerViewer(
                     awaitingIdleViewerChapters = null
                     if (viewerChapters.currChapter.pages?.size == 1) {
                         adapter.nextTransition?.to?.let {
-                            activity.requestPreloadChapter(it)
+                            host.requestPreload(it)
                         }
                     }
                 }
@@ -155,7 +169,7 @@ abstract class PagerViewer(
                 if (pager.isRestoring) return
                 val page = adapter.joinedItems.getOrNull(position)
                 if (!activity.isScrollingThroughPagesOrChapters && page?.first !is ChapterTransition) {
-                    activity.hideMenu()
+                    host.hideMenu()
                 }
                 onPageChange(position)
             }
@@ -182,7 +196,7 @@ abstract class PagerViewer(
             val pos = PointF(event.x / pager.width, event.y / pager.height)
             val navigator = config.navigator
             when (navigator.getAction(pos)) {
-                ViewerNavigation.NavigationRegion.MENU -> activity.toggleMenu()
+                ViewerNavigation.NavigationRegion.MENU -> host.toggleMenu()
                 ViewerNavigation.NavigationRegion.NEXT -> moveToNext()
                 ViewerNavigation.NavigationRegion.PREV -> moveToPrevious()
                 ViewerNavigation.NavigationRegion.RIGHT -> moveRight()
@@ -195,7 +209,7 @@ abstract class PagerViewer(
                 val firstPage = item?.first as? ReaderPage
                 val secondPage = item?.second as? ReaderPage
                 if (firstPage is ReaderPage) {
-                    activity.onPageLongTap(firstPage, secondPage)
+                    host.onPageLongTap(firstPage, secondPage)
                     return@f true
                 }
             }
@@ -363,7 +377,7 @@ abstract class PagerViewer(
         hasExtraPage: Boolean,
         forward: Boolean?,
     ) {
-        activity.onPageSelected(page, hasExtraPage)
+        host.onPageSelected(page, hasExtraPage)
 
         // Notify holder of page change
         val holder = getPageHolder(page)
@@ -384,7 +398,7 @@ abstract class PagerViewer(
         if (inPreloadRange && allowPreload && page.chapter == adapter.currentChapter) {
             Timber.d("Request preload next chapter because we're at page ${page.number} of ${pages.size}")
             adapter.nextTransition?.to?.let {
-                activity.requestPreloadChapter(it)
+                host.requestPreload(it)
             }
         }
     }
@@ -398,10 +412,10 @@ abstract class PagerViewer(
         val toChapter = transition.to
         if (toChapter != null) {
             Timber.d("Request preload destination chapter because we're on the transition")
-            activity.requestPreloadChapter(toChapter)
+            host.requestPreload(toChapter)
         } else if (transition is ChapterTransition.Next) {
             // No more chapters, show menu because the user is probably going to close the reader
-            activity.showMenu()
+            host.showMenu()
         }
     }
 
@@ -511,7 +525,7 @@ abstract class PagerViewer(
                 // Call this since with double shift onPageChange wont get called (it shouldn't)
                 // Instead just update the page count in ui
                 val joinedItem = adapter.joinedItems.firstOrNull { it.first == page || it.second == page }
-                activity.onPageSelected(
+                host.onPageSelected(
                     joinedItem?.first as? ReaderPage ?: page,
                     joinedItem?.second is ReaderPage,
                 )
@@ -812,7 +826,7 @@ abstract class PagerViewer(
     fun hideMenuIfVisible(item: Any) {
         val currentItem = adapter.joinedItems.getOrNull(pager.currentItem)
         if (item == currentItem && isIdle) {
-            activity.hideMenu()
+            host.hideMenu()
         }
     }
 }

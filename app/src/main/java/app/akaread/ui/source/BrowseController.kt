@@ -62,9 +62,9 @@ import app.akaread.ui.main.compose.mainShellState
 import app.akaread.ui.main.compose.recordAppBarScrollProgress
 import app.akaread.ui.main.compose.recordBottomBarHiddenProgress
 import app.akaread.ui.main.compose.rememberShellContentPadding
-import app.akaread.ui.more.stats.compose.ComposeViewBinding
-import app.akaread.ui.more.stats.compose.createComposeViewBinding
-import app.akaread.ui.more.stats.compose.setOwnersFrom
+import app.akaread.ui.base.controller.compose.ComposeViewBinding
+import app.akaread.ui.base.controller.compose.createComposeViewBinding
+import app.akaread.ui.base.controller.compose.setOwnersFrom
 import app.akaread.ui.setting.SettingsBrowseController
 import app.akaread.ui.setting.SettingsSourcesController
 import app.akaread.ui.source.browse.BrowseSourceController

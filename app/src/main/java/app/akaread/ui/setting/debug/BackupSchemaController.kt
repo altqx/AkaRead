@@ -10,9 +10,9 @@ import app.akaread.data.backup.models.Backup
 import app.akaread.ui.base.controller.BaseController
 import app.akaread.ui.main.compose.mainShellState
 import app.akaread.ui.main.compose.rememberShellContentPadding
-import app.akaread.ui.more.stats.compose.ComposeViewBinding
-import app.akaread.ui.more.stats.compose.createComposeViewBinding
-import app.akaread.ui.more.stats.compose.setOwnersFrom
+import app.akaread.ui.base.controller.compose.ComposeViewBinding
+import app.akaread.ui.base.controller.compose.createComposeViewBinding
+import app.akaread.ui.base.controller.compose.setOwnersFrom
 import app.akaread.ui.setting.debug.compose.BackupSchemaScreen
 import app.akaread.util.compose.AppComposeTheme
 import app.akaread.util.view.copyToClipboard

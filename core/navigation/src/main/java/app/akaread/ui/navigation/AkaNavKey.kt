@@ -4,11 +4,8 @@ import androidx.navigation3.runtime.NavKey
 import kotlinx.serialization.Serializable
 
 /**
- * Every destination that was a Conductor controller under ui/**, plus the tab roots.
- * Not destinations: ReaderActivity/WebView/OAuth activities (intents), DialogControllers
- * (e.g. AboutController.NewUpdateDialogController, stay imperative), Base*/SettingsController
- * bases, and chapters (no ChapterListController; they live inside MangaDetailsController).
- * Params are Long/String/Int only; id lists are comma-joined strings.
+ * Navigation destinations for every screen hosted inside the Compose navigation graph.
+ * Activities (Reader, WebView, OAuth) and imperative dialogs remain outside this key hierarchy.
  */
 @Serializable
 sealed interface AkaNavKey : NavKey {
@@ -32,26 +29,26 @@ sealed interface AkaNavKey : NavKey {
     data class SourceBrowse(
         val sourceId: Long,
         val query: String? = null,
-        val useLatest: Int = 0,
+        val useLatest: Boolean = false,
     ) : AkaNavKey
 
     @Serializable
     data class MangaDetails(
         val mangaId: Long,
-        val fromCatalogue: Int = 0,
+        val fromCatalogue: Boolean = false,
     ) : AkaNavKey
 
     @Serializable
     data class FilteredLibrary(
         val title: String,
         val queryText: String? = null,
-        val filterStatus: String = "",
-        val filterSources: String = "",
-        val filterMangaType: String = "",
-        val filterLanguages: String = "",
-        val filterCategories: String = "",
-        val filterTags: String = "",
-        val filterTracked: Int = 0,
+        val filterStatus: List<Long> = emptyList(),
+        val filterSources: List<Long> = emptyList(),
+        val filterMangaType: List<Long> = emptyList(),
+        val filterLanguages: List<String> = emptyList(),
+        val filterCategories: List<Long> = emptyList(),
+        val filterTags: List<String> = emptyList(),
+        val filterTracked: Boolean = false,
         val filterTrackingScore: Int = -1,
         val filterStartYear: Int = 0,
     ) : AkaNavKey
@@ -138,18 +135,18 @@ sealed interface AkaNavKey : NavKey {
 
     @Serializable
     data class PreMigration(
-        val mangaIds: String,
+        val mangaIds: List<Long>,
     ) : AkaNavKey
 
     @Serializable
     data class MigrationList(
-        val mangaIds: String,
+        val mangaIds: List<Long>,
         val extraSearchParams: String? = null,
     ) : AkaNavKey
 
     @Serializable
     data class MigrationMangaSearch(
         val mangaId: Long,
-        val sourceIds: String = "",
+        val sourceIds: List<Long> = emptyList(),
     ) : AkaNavKey
 }

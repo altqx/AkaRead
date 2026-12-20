@@ -49,12 +49,12 @@ import eu.kanade.tachiyomi.source.online.HttpSource
 import eu.kanade.tachiyomi.source.preferenceKey
 import eu.kanade.tachiyomi.source.sourcePreferences
 import app.akaread.ui.base.controller.BaseCoroutineController
-import app.akaread.ui.extension.details.compose.ComposeViewBinding
+import app.akaread.ui.base.controller.compose.ComposeViewBinding
 import app.akaread.ui.extension.details.compose.ExtensionDetailsHeader
 import app.akaread.ui.extension.details.compose.ExtensionDetailsHeaderUiState
 import app.akaread.ui.extension.details.compose.ExtensionDetailsScreen
-import app.akaread.ui.extension.details.compose.createComposeViewBinding
-import app.akaread.ui.extension.details.compose.setOwnersFrom
+import app.akaread.ui.base.controller.compose.createComposeViewBinding
+import app.akaread.ui.base.controller.compose.setOwnersFrom
 import app.akaread.ui.extension.getApplicationIcon
 import app.akaread.ui.main.compose.mainShellState
 import app.akaread.ui.main.compose.rememberShellContentPadding

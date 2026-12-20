@@ -37,7 +37,7 @@ import app.akaread.data.preference.PreferencesHelper
 import app.akaread.ui.base.controller.BaseController
 import app.akaread.ui.main.MainActivity
 import app.akaread.ui.setting.SettingsBackupController
-import app.akaread.ui.setting.compose.ComposeViewBinding
+import app.akaread.ui.base.controller.compose.ComposeViewBinding
 import app.akaread.ui.setting.compose.appearance.darkThemesForPicker
 import app.akaread.ui.setting.compose.appearance.isThemeSelected
 import app.akaread.ui.setting.compose.appearance.lightThemesForPicker

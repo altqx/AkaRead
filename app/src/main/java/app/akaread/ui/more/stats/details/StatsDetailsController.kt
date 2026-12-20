@@ -27,7 +27,7 @@ import app.akaread.ui.main.compose.rememberShellContentPadding
 import app.akaread.ui.manga.MangaDetailsController
 import app.akaread.ui.more.stats.StatsHelper
 import app.akaread.ui.more.stats.StatsHelper.getReadDuration
-import app.akaread.ui.more.stats.compose.ComposeViewBinding
+import app.akaread.ui.base.controller.compose.ComposeViewBinding
 import app.akaread.ui.more.stats.compose.StatsBarUi
 import app.akaread.ui.more.stats.compose.StatsDateRowUi
 import app.akaread.ui.more.stats.compose.StatsDetailsItemUi
@@ -35,8 +35,8 @@ import app.akaread.ui.more.stats.compose.StatsDetailsScreen
 import app.akaread.ui.more.stats.compose.StatsDetailsUiState
 import app.akaread.ui.more.stats.compose.StatsFilterChipUi
 import app.akaread.ui.more.stats.compose.StatsFilterKind
-import app.akaread.ui.more.stats.compose.createComposeViewBinding
-import app.akaread.ui.more.stats.compose.setOwnersFrom
+import app.akaread.ui.base.controller.compose.createComposeViewBinding
+import app.akaread.ui.base.controller.compose.setOwnersFrom
 import app.akaread.ui.more.stats.details.StatsDetailsPresenter.Stats
 import app.akaread.ui.more.stats.details.StatsDetailsPresenter.StatsData
 import app.akaread.ui.more.stats.details.StatsDetailsPresenter.StatsSort

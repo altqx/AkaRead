@@ -85,6 +85,28 @@ interface BaseViewer {
      */
     fun isAtEndOfReader(): Boolean = false
 
+    val supportsCropBorders: Boolean
+        get() = false
+
+    val supportsDoublePages: Boolean
+        get() = false
+
+    val supportsShiftDoublePage: Boolean
+        get() = false
+
+    val isReversed: Boolean
+        get() = false
+
+    val isContinuous: Boolean
+        get() = false
+
+    val isDoublePageShifted: Boolean
+        get() = false
+
+    fun toggleDoublePageShift() {}
+
+    fun hasVisibleMargins(): Boolean = false
+
     val supportsContinuousAutoScroll: Boolean
         get() = false
 
@@ -106,3 +128,6 @@ interface BaseViewer {
      */
     fun handleGenericMotionEvent(event: MotionEvent): Boolean
 }
+
+internal val BaseViewer.usesPagedCropBorders: Boolean
+    get() = !isContinuous || hasVisibleMargins()

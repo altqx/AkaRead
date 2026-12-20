@@ -8,19 +8,15 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
-import android.content.res.ColorStateList
 import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.drawable.BitmapDrawable
-import android.graphics.drawable.LayerDrawable
 import android.os.Build
 import android.os.Bundle
-import android.text.TextUtils
 import android.text.style.DynamicDrawableSpan
 import android.text.style.ImageSpan
-import android.view.GestureDetector
 import android.view.Gravity
 import android.view.HapticFeedbackConstants
 import android.view.InputDevice
@@ -33,9 +29,6 @@ import android.view.ViewGroup
 import android.view.Window
 import android.view.WindowManager
 import android.view.animation.AnimationUtils
-import android.widget.FrameLayout
-import android.widget.LinearLayout
-import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.BackEventCompat
 import androidx.activity.OnBackPressedCallback
@@ -53,7 +46,6 @@ import androidx.core.net.toUri
 import androidx.core.text.buildSpannedString
 import androidx.core.text.inSpans
 import androidx.core.transition.addListener
-import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsCompat.Type.displayCutout
@@ -62,7 +54,6 @@ import androidx.core.view.WindowInsetsCompat.Type.statusBars
 import androidx.core.view.WindowInsetsCompat.Type.systemBars
 import androidx.core.view.WindowInsetsCompat.Type.tappableElement
 import androidx.core.view.WindowInsetsControllerCompat
-import androidx.core.view.children
 import androidx.core.view.isInvisible
 import androidx.core.view.isVisible
 import androidx.core.view.updateLayoutParams
@@ -78,8 +69,6 @@ import androidx.window.layout.WindowInfoTracker
 import com.davemorrissey.labs.subscaleview.SubsamplingScaleImageView
 import com.google.android.material.bottomsheet.BottomSheetBehavior
 import com.google.android.material.bottomsheet.BottomSheetDialog
-import com.google.android.material.slider.Slider
-import com.google.android.material.slider.SliderOrientation
 import com.google.android.material.snackbar.Snackbar
 import com.google.android.material.transition.platform.MaterialContainerTransform
 import com.google.android.material.transition.platform.MaterialContainerTransformSharedElementCallback
@@ -116,6 +105,7 @@ import app.akaread.ui.reader.settings.ReaderBottomButton
 import app.akaread.ui.reader.settings.ReadingModeType
 import app.akaread.ui.reader.viewer.BaseViewer
 import app.akaread.ui.reader.viewer.buildPageColorFilter
+import app.akaread.ui.reader.viewer.usesPagedCropBorders
 import app.akaread.ui.reader.viewer.pager.L2RPagerViewer
 import app.akaread.ui.reader.viewer.pager.PagerViewer
 import app.akaread.ui.reader.viewer.pager.R2LPagerViewer
@@ -130,13 +120,11 @@ import app.akaread.util.chapter.ChapterUtil.Companion.preferredChapterName
 import app.akaread.util.compose.AppComposeTheme
 import app.akaread.util.storage.getUriCompat
 import app.akaread.util.system.ThemeUtil
-import app.akaread.util.system.contextCompatColor
 import app.akaread.util.system.contextCompatDrawable
 import app.akaread.util.system.dpToPx
 import app.akaread.util.system.getBottomGestureInsets
 import app.akaread.util.system.getResourceColor
 import app.akaread.util.system.hasSideNavBar
-import app.akaread.util.system.ignoredSystemInsets
 import app.akaread.util.system.isBottomTappable
 import app.akaread.util.system.isLTR
 import app.akaread.util.system.isTablet
@@ -146,7 +134,6 @@ import app.akaread.util.system.launchUI
 import app.akaread.util.system.materialAlertDialog
 import app.akaread.util.system.openInBrowser
 import app.akaread.util.system.rootWindowInsetsCompat
-import app.akaread.util.system.spToPx
 import app.akaread.util.system.toast
 import app.akaread.util.system.withUIContext
 import app.akaread.util.view.backgroundColor
@@ -178,7 +165,6 @@ import timber.log.Timber
 import java.io.File
 import java.text.DecimalFormat
 import java.text.DecimalFormatSymbols
-import java.util.Collections
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.max
@@ -190,7 +176,9 @@ import kotlin.time.Duration.Companion.seconds
  * Activity containing the reader of Tachiyomi. This activity is mostly a container of the
  * viewers, to which calls from the view model or UI events are delegated.
  */
-class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
+class ReaderActivity :
+    BaseActivity<ReaderActivityBinding>(),
+    ReaderHost {
     val viewModel by viewModels<ReaderViewModel>()
 
     val scope = lifecycleScope
@@ -257,20 +245,12 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
     var manuallyShiftedPages = false
         private set
 
-    private var pendingVerticalSeekbarHeightUpdate = false
-
     private var didTransitionFromChapter = false
     private var visibleChapterRange = longArrayOf()
     private var backPressedCallback: OnBackPressedCallback? = null
 
     var isScrollingThroughPagesOrChapters = false
 
-    /**
-     * Whether the page seekbar's value is currently being changed by an active touch/mouse drag,
-     * as opposed to a gamepad/keyboard adjustment. Used to limit haptic feedback to a pointer
-     * drag, since that's the only one of these with a physical surface to actually feel it.
-     */
-    private var isPointerAdjustingSeekbar = false
     private var hingeGapSize = 0
         set(value) {
             field = value
@@ -367,11 +347,6 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
 
         wic.isAppearanceLightStatusBars = themeLightStatusBars
         wic.isAppearanceLightNavigationBars = themeLightStatusBars
-        binding.appBar.setBackgroundColor(contextCompatColor(R.color.surface_alpha))
-        ViewCompat.setBackgroundTintList(
-            binding.readerNav.root,
-            ColorStateList.valueOf(contextCompatColor(R.color.surface_alpha)),
-        )
 
         backPressedCallback =
             object : OnBackPressedCallback(enabled = true) {
@@ -459,9 +434,6 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
                 savedInstanceState
                     .getInt(LAST_SHOWN_READING_MODE, Int.MIN_VALUE)
                     .takeIf { it != Int.MIN_VALUE }
-            binding.readerNav.root.isInvisible = !menuVisible
-        } else {
-            binding.readerNav.root.isInvisible = true
         }
 
         binding.chaptersSheet.chaptersBottomSheet.setup(this)
@@ -546,11 +518,6 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
                             }
                         }
                         if (hingeGapSize > 0) {
-                            binding.navLayout.updateLayoutParams<CoordinatorLayout.LayoutParams> {
-                                gravity = Gravity.TOP or Gravity.CENTER
-                                anchorGravity = Gravity.TOP or Gravity.CENTER
-                                width = (binding.root.width - hingeGapSize) / 2 - 24.dpToPx
-                            }
                             binding.chaptersSheet.root.updateLayoutParams<CoordinatorLayout.LayoutParams> {
                                 gravity = Gravity.END
                                 width = (binding.root.width - hingeGapSize) / 2
@@ -589,13 +556,10 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
     override fun onSaveInstanceState(outState: Bundle) {
         outState.putBoolean(::menuVisible.name, menuVisible)
         lastShownReadingMode?.let { outState.putInt(LAST_SHOWN_READING_MODE, it) }
-        (viewer as? PagerViewer)?.let { pViewer ->
-            val config = pViewer.config
-            if (config.doublePages) {
-                outState.putBoolean(SHIFT_DOUBLE_PAGES, config.shiftDoublePage)
-            }
-            if (config.shiftDoublePage && config.doublePages) {
-                pViewer.getShiftedPage()?.let {
+        viewer?.takeIf { it.supportsShiftDoublePage && isDoublePageActive(it) }?.let { activeViewer ->
+            outState.putBoolean(SHIFT_DOUBLE_PAGES, activeViewer.isDoublePageShifted)
+            if (activeViewer.isDoublePageShifted) {
+                (activeViewer as? PagerViewer)?.getShiftedPage()?.let {
                     outState.putInt(SHIFTED_PAGE_INDEX, it.index)
                     outState.putLong(SHIFTED_CHAP_INDEX, it.chapter.chapter.id ?: 0L)
                 }
@@ -614,33 +578,14 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
     }
 
     override fun onPrepareOptionsMenu(menu: Menu): Boolean {
-        val splitItem = menu.findItem(R.id.action_shift_double_page)
-        splitItem?.isVisible = ((viewer as? PagerViewer)?.config?.doublePages ?: false) && !canShowSplitAtBottom()
-        binding.chaptersSheet.shiftPageButton.isVisible = ((viewer as? PagerViewer)?.config?.doublePages ?: false) && canShowSplitAtBottom()
+        val showShift = canShiftDoublePage()
+        binding.chaptersSheet.shiftPageButton.isVisible = showShift && canShowSplitAtBottom()
         updateSums()
-        (viewer as? PagerViewer)?.config?.let { config ->
-            val icon =
-                ContextCompat.getDrawable(
-                    this,
-                    if ((!config.shiftDoublePage).xor(
-                            viewer is R2LPagerViewer,
-                        )
-                    ) {
-                        R.drawable.ic_page_previous_outline_24dp
-                    } else {
-                        R.drawable.ic_page_next_outline_24dp
-                    },
-                )
-            splitItem?.icon = icon
-            binding.chaptersSheet.shiftPageButton.icon = icon
+        if (viewer?.supportsShiftDoublePage == true) {
+            binding.chaptersSheet.shiftPageButton.icon =
+                ContextCompat.getDrawable(this, composeShiftDoublePageIconRes())
         }
         setBottomNavButtons(preferences.pageLayout().get())
-        (binding.toolbar.background as? LayerDrawable)?.let { layerDrawable ->
-            val isDoublePage = splitItem?.isVisible ?: false
-            // Shout out to Google for not fixing setVisible https://issuetracker.google.com/issues/127538945
-            layerDrawable.findDrawableByLayerId(R.id.layer_full_width).alpha = if (!isDoublePage) 255 else 0
-            layerDrawable.findDrawableByLayerId(R.id.layer_one_item).alpha = if (isDoublePage) 255 else 0
-        }
         syncComposeBottomButtons()
         return super.onPrepareOptionsMenu(menu)
     }
@@ -653,166 +598,19 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
         }
 
     fun setBottomNavButtons(pageLayout: Int) {
+        val activeViewer = viewer
         val isDoublePage =
             pageLayout == PageLayout.DOUBLE_PAGES.value ||
-                (pageLayout == PageLayout.AUTOMATIC.value && (viewer as? PagerViewer)?.config?.doublePages ?: false)
+                (pageLayout == PageLayout.AUTOMATIC.value && isDoublePageActive(activeViewer))
         binding.chaptersSheet.doublePage.icon =
             ContextCompat.getDrawable(
                 this,
                 when {
-                    isDoublePage -> R.drawable.ic_book_open_variant_24dp
-                    (viewer as? PagerViewer)?.config?.splitPages == true -> R.drawable.ic_book_open_split_24dp
+                    activeViewer?.supportsDoublePages == true && isDoublePage -> R.drawable.ic_book_open_variant_24dp
+                    (activeViewer as? PagerViewer)?.config?.splitPages == true -> R.drawable.ic_book_open_split_24dp
                     else -> R.drawable.ic_single_page_24dp
                 },
             )
-        with(binding.readerNav) {
-            listOf(leftPageText, rightPageText).forEach {
-                it.updateLayoutParams<ViewGroup.MarginLayoutParams> {
-                    val isCurrent = (viewer is R2LPagerViewer && !binding.readerNav.pageSeekbar.isVertical).xor(it === leftPageText)
-                    width = if (isDoublePage && isCurrent) 48.spToPx else 32.spToPx
-                }
-            }
-        }
-    }
-
-    /**
-     * Re-evaluates whether the current manga's reading mode should use a vertical seekbar
-     * and applies the resulting layout to the nav bar.
-     */
-    private fun reapplyVerticalSeekbarLayout() {
-        updateNavBarOrientation(wantsVerticalSeekbar())
-    }
-
-    // Only flips orientation if the size-gated result actually differs from what's currently applied;
-    // otherwise just refreshes the height (cheap, already-debounced) to avoid requestLayout churn on
-    // every resize/inset tick when nothing about vertical-vs-horizontal actually needs to change.
-    private fun reapplyVerticalSeekbarLayoutIfSizeChanged() {
-        val vertical = wantsVerticalSeekbar()
-        if (vertical != binding.readerNav.pageSeekbar.isVertical) {
-            updateNavBarOrientation(vertical)
-        } else if (vertical) {
-            updateVerticalSeekbarHeight()
-        }
-    }
-
-    private fun wantsVerticalSeekbar(): Boolean {
-        val mangaViewer = ReadingModeType.fromPreference(viewModel.getMangaReadingMode())
-        val modeWantsVertical = mangaViewer.prefValue.toString() in preferences.readerVerticalSeekbarModes().get()
-        return modeWantsVertical && hasEnoughHeightForVerticalSeekbar()
-    }
-
-    // Split-screen/multi-window can shrink the reader well below a usable vertical-bar height; fall
-    // back to the horizontal bar in that case without touching the underlying preference.
-    private fun hasEnoughHeightForVerticalSeekbar(): Boolean {
-        val rootHeight = binding.root.height
-        if (rootHeight <= 0) return true
-        val insets = binding.root.rootWindowInsetsCompat?.ignoredSystemInsets
-        val availableHeight = rootHeight - (insets?.top ?: 0) - (insets?.bottom ?: 0)
-        return availableHeight > 300.dpToPx
-    }
-
-    @SuppressLint("RtlHardcoded")
-    private fun updateNavBarOrientation(vertical: Boolean) {
-        // R2L only flips left/right when horizontal (rotation already handles vertical's value direction); re-swap if this call changes that.
-        val flipChanged = isR2LViewer() && binding.readerNav.pageSeekbar.isVertical != vertical
-        val orientation = if (vertical) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
-        val dockLeft = preferences.readerVerticalSeekbarDockLeft().get()
-        with(binding.readerNav) {
-            root.orientation = orientation
-            readerSeekbar.orientation = orientation
-            pageSeekbar.setOrientation(if (vertical) SliderOrientation.VERTICAL else SliderOrientation.HORIZONTAL)
-            pageSeekbar.scaleY = if (vertical) -1f else 1f
-            binding.readerNav.pageSeekbar.isRTL =
-                if (vertical) {
-                    dockLeft
-                } else {
-                    isR2LViewer()
-                }
-            leftChapter.rotation = if (vertical) 90f else 0f
-            rightChapter.rotation = if (vertical) 90f else 0f
-
-            readerSeekbar.updateLayoutParams<LinearLayout.LayoutParams> {
-                if (vertical) {
-                    width = LinearLayout.LayoutParams.WRAP_CONTENT
-                    height = 0
-                } else {
-                    width = 0
-                    height = LinearLayout.LayoutParams.WRAP_CONTENT
-                }
-            }
-            pageSeekbar.updateLayoutParams<LinearLayout.LayoutParams> {
-                if (vertical) {
-                    width = 40.dpToPx
-                    height = 0
-                } else {
-                    width = 0
-                    height = 40.dpToPx
-                }
-            }
-        }
-
-        binding.navLayout.updateLayoutParams<CoordinatorLayout.LayoutParams> {
-            if (vertical) {
-                width = ViewGroup.LayoutParams.WRAP_CONTENT
-                height = ViewGroup.LayoutParams.WRAP_CONTENT
-                anchorGravity = Gravity.TOP or if (dockLeft) Gravity.LEFT else Gravity.RIGHT
-            } else {
-                width = ViewGroup.LayoutParams.MATCH_PARENT
-                height = ViewGroup.LayoutParams.WRAP_CONTENT
-                anchorGravity = Gravity.TOP
-            }
-        }
-        if (vertical) {
-            binding.readerNav.root.updatePaddingRelative(2.dpToPx, 12.dpToPx, 2.dpToPx, 12.dpToPx)
-        } else {
-            binding.readerNav.root.updatePaddingRelative(12.dpToPx, 6.dpToPx, 12.dpToPx, 6.dpToPx)
-        }
-        binding.readerNav.root.updateLayoutParams<FrameLayout.LayoutParams> {
-            width = if (vertical) FrameLayout.LayoutParams.WRAP_CONTENT else FrameLayout.LayoutParams.MATCH_PARENT
-            if (!vertical) height = FrameLayout.LayoutParams.WRAP_CONTENT
-        }
-        if (vertical) updateVerticalSeekbarHeight()
-
-        if (flipChanged) {
-            with(binding.readerNav) {
-                val alpha = leftChapter.alpha
-                leftChapter.alpha = rightChapter.alpha
-                rightChapter.alpha = alpha
-
-                val pageText = leftPageText.text
-                leftPageText.text = rightPageText.text
-                rightPageText.text = pageText
-
-                val tooltip = leftChapter.tooltipText
-                leftChapter.tooltipText = rightChapter.tooltipText
-                rightChapter.tooltipText = tooltip
-            }
-        }
-    }
-
-    // root's height may not be measured yet on first call; a persistent layout listener retries this later.
-    // The actual write is deferred to post{} (and coalesced via the pending flag) since mutating
-    // LayoutParams synchronously from a layout-change callback re-triggers a layout pass mid-layout.
-    private fun updateVerticalSeekbarHeight() {
-        if (!binding.readerNav.pageSeekbar.isVertical) return
-        if (pendingVerticalSeekbarHeightUpdate) return
-        pendingVerticalSeekbarHeightUpdate = true
-        binding.readerNav.root.post {
-            pendingVerticalSeekbarHeightUpdate = false
-            if (!binding.readerNav.pageSeekbar.isVertical) return@post
-            val rootHeight = binding.root.height
-            if (rootHeight <= 0) return@post
-            val heightPercent = preferences.readerVerticalSeekbarHeightPercent().get()
-            val availableHeight =
-                rootHeight - binding.appBar.height - (
-                    binding.chaptersSheet.root.sheetBehavior
-                        ?.peekHeight ?: 0
-                ) - 12.dpToPx
-            val newHeight = (availableHeight * heightPercent / 100).coerceAtLeast(200.dpToPx)
-            binding.readerNav.root.updateLayoutParams<FrameLayout.LayoutParams> {
-                if (height != newHeight) height = newHeight
-            }
-        }
     }
 
     private fun updateOrientationShortcut(preference: Int) {
@@ -821,13 +619,8 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
     }
 
     private fun updateCropBordersShortcut() {
-        val isPagerType =
-            viewer is PagerViewer ||
-                (viewer as? WebtoonViewer)?.hasMargins == true ||
-                (viewer is WebGpuViewer && viewer !is WebGpuViewerContinuous) ||
-                (viewer as? WebGpuViewerContinuous)?.useGap == true
         val enabled =
-            if (isPagerType) {
+            if (usesPagedCropBorders()) {
                 preferences.cropBorders().get()
             } else {
                 preferences.cropBordersWebtoon().get()
@@ -860,14 +653,18 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
 
     private fun updateBottomShortcuts() {
         val enabledButtons = preferences.readerBottomButtons().get()
+        val activeViewer = viewer
+        val isContinuous = activeViewer?.isContinuous == true
+        val supportsCrop = activeViewer?.supportsCropBorders == true
         with(binding.chaptersSheet) {
             readingMode.isVisible = ReaderBottomButton.ReadingMode.isIn(enabledButtons)
             rotationSheetButton.isVisible =
                 ReaderBottomButton.Rotation.isIn(enabledButtons)
-            doublePage.isVisible = viewer is PagerViewer &&
+            doublePage.isVisible = activeViewer?.supportsDoublePages == true &&
                 ReaderBottomButton.PageLayout.isIn(enabledButtons)
             cropBordersSheetButton.isVisible =
-                if (viewer is PagerViewer) {
+                supportsCrop &&
+                if (!isContinuous) {
                     ReaderBottomButton.CropBordersPaged.isIn(enabledButtons)
                 } else {
                     ReaderBottomButton.CropBordersWebtoon.isIn(enabledButtons)
@@ -877,15 +674,10 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
             chaptersButton.isVisible =
                 ReaderBottomButton.ViewChapters.isIn(enabledButtons)
             shiftPageButton.isVisible =
-                ((viewer as? PagerViewer)?.config?.doublePages ?: false) &&
+                canShiftDoublePage(activeViewer) &&
                 canShowSplitAtBottom()
             updateSums()
         }
-        binding.toolbar.menu
-            .findItem(R.id.action_shift_double_page)
-            ?.isVisible =
-            ((viewer as? PagerViewer)?.config?.doublePages ?: false) &&
-            !canShowSplitAtBottom()
         syncComposeBottomButtons()
     }
 
@@ -908,10 +700,13 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
 
     private fun syncComposeBottomButtons() {
         val enabledButtons = preferences.readerBottomButtons().get()
-        val pagerViewer = viewer as? PagerViewer
-        val isPagerCrop = pagerViewer != null || (viewer as? WebtoonViewer)?.hasMargins == true
+        val activeViewer = viewer
+        val supportsDoublePages = activeViewer?.supportsDoublePages == true
+        val supportsCropBorders = activeViewer?.supportsCropBorders == true
+        val isContinuous = activeViewer?.isContinuous == true
+        val showShift = canShiftDoublePage(activeViewer)
         val cropEnabled =
-            if (isPagerCrop) {
+            if (usesPagedCropBorders(activeViewer)) {
                 preferences.cropBorders().get()
             } else {
                 preferences.cropBordersWebtoon().get()
@@ -921,11 +716,10 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
                 .fromPrefValues(enabledButtons)
                 .filter { button ->
                     when (button.id) {
-                        ReaderBottomButtonId.PageLayout -> pagerViewer != null
-                        ReaderBottomButtonId.ShiftDoublePage ->
-                            (pagerViewer?.config?.doublePages ?: false) && canShowSplitAtBottom()
-                        ReaderBottomButtonId.CropBordersPaged -> pagerViewer != null
-                        ReaderBottomButtonId.CropBordersWebtoon -> pagerViewer == null
+                        ReaderBottomButtonId.PageLayout -> supportsDoublePages
+                        ReaderBottomButtonId.ShiftDoublePage -> showShift && canShowSplitAtBottom()
+                        ReaderBottomButtonId.CropBordersPaged -> supportsCropBorders && !isContinuous
+                        ReaderBottomButtonId.CropBordersWebtoon -> supportsCropBorders && isContinuous
                         else -> true
                     }
                 }.map { button ->
@@ -956,39 +750,55 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
                         else -> button
                     }
                 } + ReaderBottomButtonId.DisplayOptions.toUi()
-        composeChromeState.showShiftInTopBar =
-            (pagerViewer?.config?.doublePages ?: false) &&
-            !canShowSplitAtBottom()
+        composeChromeState.showShiftInTopBar = showShift && !canShowSplitAtBottom()
         composeChromeState.shiftTopIconRes = composeShiftDoublePageIconRes()
-        composeChromeState.isRtl = isR2LViewer()
+        composeChromeState.isRtl = isR2LViewer(activeViewer)
         composeChromeState.selectedReadingModeFlag = viewModel.manga?.readingModeType ?: 0
         composeChromeState.selectedOrientationFlag =
             viewModel.manga?.orientationType ?: preferences.defaultOrientationType().get()
-        val config = pagerViewer?.config
         composeChromeState.selectedPageLayoutValue =
-            when {
-                config?.doublePages == true -> PageLayout.DOUBLE_PAGES.value
-                config?.splitPages == true -> PageLayout.SPLIT_PAGES.value
-                else -> PageLayout.SINGLE_PAGE.value
+            when (val pViewer = activeViewer as? PagerViewer) {
+                null ->
+                    if (supportsDoublePages) {
+                        preferences.pageLayout().get()
+                    } else {
+                        PageLayout.SINGLE_PAGE.value
+                    }
+                else ->
+                    when {
+                        pViewer.config.doublePages -> PageLayout.DOUBLE_PAGES.value
+                        pViewer.config.splitPages -> PageLayout.SPLIT_PAGES.value
+                        else -> PageLayout.SINGLE_PAGE.value
+                    }
             }
     }
 
     private fun composePageLayoutIconRes(): Int {
+        val activeViewer = viewer ?: return R.drawable.ic_single_page_24dp
+        if (!activeViewer.supportsDoublePages) return R.drawable.ic_single_page_24dp
         val pageLayout = preferences.pageLayout().get()
-        val pagerViewer = viewer as? PagerViewer ?: return R.drawable.ic_single_page_24dp
-        val isDoublePage =
-            pageLayout == PageLayout.DOUBLE_PAGES.value ||
-                (pageLayout == PageLayout.AUTOMATIC.value && pagerViewer.config.doublePages)
-        return when {
-            isDoublePage -> R.drawable.ic_book_open_variant_24dp
-            pagerViewer.config.splitPages -> R.drawable.ic_book_open_split_24dp
+        val pagerViewer = activeViewer as? PagerViewer
+        if (pagerViewer != null) {
+            val isDoublePage =
+                pageLayout == PageLayout.DOUBLE_PAGES.value ||
+                    (pageLayout == PageLayout.AUTOMATIC.value && pagerViewer.config.doublePages)
+            return when {
+                isDoublePage -> R.drawable.ic_book_open_variant_24dp
+                pagerViewer.config.splitPages -> R.drawable.ic_book_open_split_24dp
+                else -> R.drawable.ic_single_page_24dp
+            }
+        }
+        return when (pageLayout) {
+            PageLayout.DOUBLE_PAGES.value -> R.drawable.ic_book_open_variant_24dp
+            PageLayout.SPLIT_PAGES.value -> R.drawable.ic_book_open_split_24dp
             else -> R.drawable.ic_single_page_24dp
         }
     }
 
     private fun composeShiftDoublePageIconRes(): Int {
-        val config = (viewer as? PagerViewer)?.config ?: return R.drawable.ic_page_next_outline_24dp
-        return if ((!config.shiftDoublePage).xor(viewer is R2LPagerViewer)) {
+        val activeViewer = viewer ?: return R.drawable.ic_page_next_outline_24dp
+        if (!activeViewer.supportsShiftDoublePage) return R.drawable.ic_page_next_outline_24dp
+        return if ((!activeViewer.isDoublePageShifted).xor(activeViewer.isReversed)) {
             R.drawable.ic_page_previous_outline_24dp
         } else {
             R.drawable.ic_page_next_outline_24dp
@@ -1014,9 +824,11 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
         forceShift: Boolean? = null,
         page: ReaderPage? = null,
     ) {
-        (viewer as? PagerViewer)?.let { pViewer ->
-            if (forceShift == pViewer.config.shiftDoublePage) return
-            pViewer.config.shiftDoublePage = !pViewer.config.shiftDoublePage
+        val activeViewer = viewer ?: return
+        if (!activeViewer.supportsShiftDoublePage) return
+        if (forceShift == activeViewer.isDoublePageShifted) return
+        activeViewer.toggleDoublePageShift()
+        (activeViewer as? PagerViewer)?.let { pViewer ->
             viewModel.state.value.viewerChapters?.let {
                 pViewer.updateShifting(page)
                 pViewer.setChaptersDoubleShift(it)
@@ -1081,31 +893,19 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
         val isInitialPress = event?.repeatCount == 0
         when (keyCode) {
             KeyEvent.KEYCODE_N -> {
-                if (isInitialPress) {
-                    if (isR2LViewer() && !binding.readerNav.pageSeekbar.isVertical) {
-                        binding.readerNav.leftChapter.performClick()
-                    } else {
-                        binding.readerNav.rightChapter.performClick()
-                    }
-                }
+                if (isInitialPress) loadAdjacentChapterByDirection(true)
                 return true
             }
             KeyEvent.KEYCODE_P -> {
-                if (isInitialPress) {
-                    if (!isR2LViewer() && !binding.readerNav.pageSeekbar.isVertical) {
-                        binding.readerNav.leftChapter.performClick()
-                    } else {
-                        binding.readerNav.rightChapter.performClick()
-                    }
-                }
+                if (isInitialPress) loadAdjacentChapterByDirection(false)
                 return true
             }
             KeyEvent.KEYCODE_L -> {
-                if (isInitialPress) binding.readerNav.leftChapter.performClick()
+                if (isInitialPress) loadAdjacentChapterByDirection(isR2LViewer())
                 return true
             }
             KeyEvent.KEYCODE_R -> {
-                if (isInitialPress) binding.readerNav.rightChapter.performClick()
+                if (isInitialPress) loadAdjacentChapterByDirection(!isR2LViewer())
                 return true
             }
             KeyEvent.KEYCODE_E -> {
@@ -1208,26 +1008,7 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
      */
     @SuppressLint("ClickableViewAccessibility", "RtlHardcoded")
     private fun initializeMenu() {
-        // Set binding.toolbar
         setSupportActionBar(binding.toolbar)
-        val primaryColor =
-            ColorUtils.setAlphaComponent(
-                getResourceColor(R.attr.colorSurface),
-                200,
-            )
-        binding.appBar.setBackgroundColor(primaryColor)
-        supportActionBar?.setDisplayHomeAsUpEnabled(true)
-        binding.toolbar.navigationIcon?.setTint(getResourceColor(R.attr.actionBarTintColor))
-        binding.toolbar.setNavigationOnClickListener {
-            popToMain()
-        }
-
-        binding.toolbar.setOnClickListener {
-            viewModel.manga?.id?.let { id ->
-                val intent = SearchActivity.openMangaIntent(this, id)
-                startActivity(intent)
-            }
-        }
 
         binding.touchView.setOnTouchListener { _, event ->
             if (event.action == MotionEvent.ACTION_DOWN) {
@@ -1251,9 +1032,7 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
             }
             cropBordersSheetButton.setOnClickListener {
                 val pref =
-                    if ((viewer as? WebtoonViewer)?.hasMargins == true ||
-                        (viewer is PagerViewer)
-                    ) {
+                    if (usesPagedCropBorders()) {
                         preferences.cropBorders()
                     } else {
                         preferences.cropBordersWebtoon()
@@ -1291,117 +1070,9 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
                     .launchIn(scope)
             }
 
-        preferences
-            .readerVerticalSeekbarModes()
-            .asFlow()
-            .onEach { reapplyVerticalSeekbarLayout() }
-            .launchIn(scope)
-        preferences
-            .readerVerticalSeekbarDockLeft()
-            .asFlow()
-            .onEach { reapplyVerticalSeekbarLayout() }
-            .launchIn(scope)
-        preferences
-            .readerVerticalSeekbarHeightPercent()
-            .asFlow()
-            .onEach { reapplyVerticalSeekbarLayout() }
-            .launchIn(scope)
-        // appBar/chapters-sheet peek height only change alongside root's own height (insets, screen size), so only react to that.
-        binding.root.addOnLayoutChangeListener { _, _, top, _, bottom, _, oldTop, _, oldBottom ->
-            if (bottom - top != oldBottom - oldTop) reapplyVerticalSeekbarLayoutIfSizeChanged()
-        }
-
         binding.chaptersSheet.shiftPageButton.setOnClickListener {
             shiftDoublePages()
             manuallyShiftedPages = true
-        }
-
-        binding.readerNav.leftChapter.setOnClickListener { loadAdjacentChapter(false) }
-        binding.readerNav.rightChapter.setOnClickListener { loadAdjacentChapter(true) }
-
-        val readerNavGestureDetector = ReaderNavGestureDetector(this)
-        val gestureDetector = GestureDetector(this, readerNavGestureDetector)
-        with(binding.readerNav) {
-            binding.readerNav.pageSeekbar.addOnSliderTouchListener(
-                object : Slider.OnSliderTouchListener {
-                    override fun onStartTrackingTouch(slider: Slider) {
-                        readerNavGestureDetector.lockVertical = false
-                        readerNavGestureDetector.hasScrollHorizontal = true
-                        isScrollingThroughPagesOrChapters = true
-                        isPointerAdjustingSeekbar = true
-                    }
-
-                    override fun onStopTrackingTouch(slider: Slider) {
-                        isScrollingThroughPagesOrChapters = false
-                        isPointerAdjustingSeekbar = false
-                    }
-                },
-            )
-            listOf(root, leftChapter, rightChapter, pageSeekbar).forEach {
-                it.setOnTouchListener { _, event ->
-                    val result = gestureDetector.onTouchEvent(event)
-                    if (event?.action == MotionEvent.ACTION_UP) {
-                        if (!result) {
-                            val sheetBehavior = binding.chaptersSheet.root.sheetBehavior
-                            if (sheetBehavior?.state != BottomSheetBehavior.STATE_SETTLING && !sheetBehavior.isCollapsed()) {
-                                sheetBehavior?.collapse()
-                            }
-                        }
-                        if (readerNavGestureDetector.lockVertical) {
-                            return@setOnTouchListener true
-                        }
-                    } else if ((event?.action != MotionEvent.ACTION_UP || event.action != MotionEvent.ACTION_DOWN) && result) {
-                        event.action = MotionEvent.ACTION_CANCEL
-                        return@setOnTouchListener false
-                    }
-                    if (it == pageSeekbar) {
-                        readerNavGestureDetector.lockVertical
-                    } else {
-                        result
-                    }
-                }
-            }
-        }
-
-        // Init listeners on bottom menu
-        binding.readerNav.pageSeekbar.addOnChangeListener { _, value, fromUser ->
-            if (viewer != null && fromUser) {
-                // setting isScrollingThroughPagesOrChapters here as well for d-pad navigation
-                // as it is also from the user
-                val wasScrollingThroughPagesOrChapters = isScrollingThroughPagesOrChapters
-                isScrollingThroughPagesOrChapters = true
-                val prevValue = (viewer as? PagerViewer)?.pager?.currentItem ?: -1
-                moveToPageIndex(value.roundToInt())
-                isScrollingThroughPagesOrChapters = wasScrollingThroughPagesOrChapters
-                val newValue = (viewer as? PagerViewer)?.pager?.currentItem ?: -1
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1 &&
-                    isPointerAdjustingSeekbar &&
-                    ((prevValue > -1 && newValue != prevValue) || viewer !is PagerViewer)
-                ) {
-                    binding.readerNav.pageSeekbar.performHapticFeedback(HapticFeedbackConstants.TEXT_HANDLE_MOVE)
-                }
-            }
-        }
-
-        binding.readerNav.pageSeekbar.setLabelFormatter { value ->
-            val pageNumber = (value + 1).roundToInt()
-            (viewer as? PagerViewer)?.let {
-                if (it.config.doublePages || it.config.splitPages) {
-                    if (it.hasExtraPage(value.roundToInt(), viewModel.getCurrentChapter())) {
-                        val invertDoublePage = (viewer as? PagerViewer)?.config?.invertDoublePages ?: false
-                        return@setLabelFormatter if ((
-                                !binding.readerNav.pageSeekbar.isRTL ||
-                                    binding.readerNav.pageSeekbar.isVertical
-                            ).xor(invertDoublePage)
-                        ) {
-                            "$pageNumber-${pageNumber + 1}"
-                        } else {
-                            "${pageNumber + 1}-$pageNumber"
-                        }
-                    }
-                }
-            }
-            pageNumber.toString()
         }
 
         // Set initial visibility
@@ -1461,21 +1132,10 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
                     height = insets.getInsetsIgnoringVisibility(tappableElement()).bottom
                 }
             }
-            binding.appBar.updateLayoutParams<ViewGroup.MarginLayoutParams> {
-                leftMargin = systemInsets.left
-                rightMargin = systemInsets.right
-            }
-            binding.toolbar.updateLayoutParams<ViewGroup.MarginLayoutParams> {
-                topMargin = systemInsets.top
-            }
             binding.chaptersSheet.chaptersBottomSheet.updateLayoutParams<ViewGroup.MarginLayoutParams> {
                 leftMargin = systemInsets.left
                 rightMargin = systemInsets.right
                 height = 280.dpToPx + systemInsets.bottom
-            }
-            binding.toolbar.updateLayoutParams<ViewGroup.MarginLayoutParams> {
-                leftMargin = cutoutInsets.left
-                rightMargin = cutoutInsets.right
             }
             binding.chaptersSheet.topbarLayout.updatePadding(
                 left = cutoutInsets.left,
@@ -1485,10 +1145,6 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
                 left = cutoutInsets.left,
                 right = cutoutInsets.right,
             )
-            binding.navLayout.updateLayoutParams<ViewGroup.MarginLayoutParams> {
-                leftMargin = 12.dpToPx + systemCutoutInsets.left
-                rightMargin = 12.dpToPx + systemCutoutInsets.right
-            }
             binding.chaptersSheet.root.sheetBehavior
                 ?.peekHeight =
                 peek + insets.getBottomGestureInsets()
@@ -1521,7 +1177,6 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
                 bottomMargin = if (noInsetForFullScreen) 0 else systemInsets.bottom
             }
             binding.viewerContainer.requestLayout()
-            reapplyVerticalSeekbarLayoutIfSizeChanged()
         }
         setupComposeChrome()
     }
@@ -1812,7 +1467,7 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
                 syncComposeSettingsState()
             },
             onCropBordersWebtoonChange = { enabled ->
-                if ((viewer as? WebtoonViewer)?.hasMargins == true) {
+                if (viewer?.hasVisibleMargins() == true) {
                     preferences.cropBorders().set(enabled)
                 } else {
                     preferences.cropBordersWebtoon().set(enabled)
@@ -1969,7 +1624,7 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
         val mangaViewer = viewModel.getMangaReadingMode()
         val isWebtoon = ReadingModeType.isWebtoonType(mangaViewer)
         val hasMargins =
-            (viewer as? WebtoonViewer)?.hasMargins == true ||
+            viewer?.hasVisibleMargins() == true ||
                 mangaViewer == ReadingModeType.CONTINUOUS_VERTICAL.flagValue
         val color = preferences.colorFilterValue().get()
         val autoScrollSpeed = AutoScrollSpeed.clamp(preferences.autoScrollSpeed().get())
@@ -2061,9 +1716,17 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
             }
             ReaderBottomButtonId.CropBordersPaged,
             ReaderBottomButtonId.CropBordersWebtoon,
-            -> binding.chaptersSheet.cropBordersSheetButton.performClick()
+            -> {
+                val pref =
+                    if (usesPagedCropBorders()) {
+                        preferences.cropBorders()
+                    } else {
+                        preferences.cropBordersWebtoon()
+                    }
+                pref.toggle()
+            }
             ReaderBottomButtonId.PageLayout -> {
-                if (preferences.pageLayout().get() == PageLayout.AUTOMATIC.value) {
+                if (preferences.pageLayout().get() == PageLayout.AUTOMATIC.value && viewer is PagerViewer) {
                     (viewer as? PagerViewer)?.config?.let { config ->
                         config.doublePages = !config.doublePages
                         reloadChapters(config.doublePages, true)
@@ -2073,7 +1736,10 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
                     composeChromeState.activeMenuButton = ReaderBottomButtonId.PageLayout
                 }
             }
-            ReaderBottomButtonId.ShiftDoublePage -> binding.chaptersSheet.shiftPageButton.performClick()
+            ReaderBottomButtonId.ShiftDoublePage -> {
+                shiftDoublePages()
+                manuallyShiftedPages = true
+            }
             ReaderBottomButtonId.DisplayOptions -> openComposeSettings(ReaderSettingsTab.General)
         }
     }
@@ -2166,39 +1832,6 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
         }
     }
 
-    private fun loadAdjacentChapter(rightButton: Boolean) {
-        if (isLoading) {
-            return
-        }
-        isScrollingThroughPagesOrChapters = true
-        lifecycleScope.launch {
-            val getNextChapter = (isR2LViewer() && !binding.readerNav.pageSeekbar.isVertical).xor(rightButton)
-            val adjChapter = viewModel.adjacentChapter(getNextChapter)
-            if (adjChapter != null) {
-                if (rightButton) {
-                    binding.readerNav.rightChapter.isInvisible = true
-                    binding.readerNav.rightProgress.isVisible = true
-                } else {
-                    binding.readerNav.leftChapter.isInvisible = true
-                    binding.readerNav.leftProgress.isVisible = true
-                }
-                composeChromeState.isPreviousLoading = !getNextChapter
-                composeChromeState.isNextLoading = getNextChapter
-                composeChromeState.isLoadingAdjacent = true
-                loadChapter(adjChapter)
-            } else {
-                isScrollingThroughPagesOrChapters = false
-                toast(
-                    if (getNextChapter) {
-                        R.string.theres_no_next_chapter
-                    } else {
-                        R.string.theres_no_previous_chapter
-                    },
-                )
-            }
-        }
-    }
-
     suspend fun loadChapter(chapter: Chapter) {
         loadChapter(ReaderChapter(chapter))
     }
@@ -2210,10 +1843,6 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
             composeChromeState.isPreviousLoading = false
             composeChromeState.isNextLoading = false
             composeChromeState.isLoadingAdjacent = false
-            binding.readerNav.leftChapter.isVisible = true
-            binding.readerNav.rightChapter.isVisible = true
-            binding.readerNav.leftProgress.isVisible = false
-            binding.readerNav.rightProgress.isVisible = false
             binding.chaptersSheet.root.resetChapter()
             return
         }
@@ -2290,7 +1919,7 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
         }
     }
 
-    fun hideMenu() {
+    override fun hideMenu() {
         if (menuVisible && !isScrollingThroughPagesOrChapters) {
             setMenuVisibility(false)
         }
@@ -2337,7 +1966,6 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
                 if (!menuTemporarilyVisible) {
                     window.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS)
                 }
-                delayTitleScroll()
                 binding.chaptersSheet.chaptersBottomSheet.sheetBehavior
                     ?.collapse()
             }
@@ -2359,19 +1987,22 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
                     ?.isHideable = true
                 binding.chaptersSheet.chaptersBottomSheet.sheetBehavior
                     ?.hide()
-                stopTitleScroll()
-            } else if (!animate) {
-                stopTitleScroll()
             }
         }
         menuTemporarilyVisible = false
     }
 
-    private fun isR2LViewer(candidate: BaseViewer? = viewer): Boolean =
-        candidate is R2LPagerViewer || (candidate is WebGpuViewer && candidate.isReversed)
+    private fun isR2LViewer(candidate: BaseViewer? = viewer): Boolean = candidate?.isReversed == true
 
-    private fun isWebtoonViewer(candidate: BaseViewer? = viewer): Boolean =
-        candidate is WebtoonViewer || candidate is WebGpuViewerContinuous
+    private fun isWebtoonViewer(candidate: BaseViewer? = viewer): Boolean = candidate?.isContinuous == true
+
+    private fun usesPagedCropBorders(candidate: BaseViewer? = viewer): Boolean = candidate?.usesPagedCropBorders == true
+
+    private fun isDoublePageActive(candidate: BaseViewer? = viewer): Boolean =
+        (candidate as? PagerViewer)?.config?.doublePages == true
+
+    private fun canShiftDoublePage(candidate: BaseViewer? = viewer): Boolean =
+        candidate?.supportsShiftDoublePage == true && isDoublePageActive(candidate)
 
     private fun createStandardViewer(mangaViewer: Int): BaseViewer =
         when (mangaViewer) {
@@ -2468,14 +2099,6 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
         )
         binding.viewerContainer.addView(newViewer.getView())
 
-        if (isR2LViewer(newViewer) && !binding.readerNav.pageSeekbar.isVertical) {
-            binding.readerNav.leftChapter.tooltipText = getString(R.string.next_chapter)
-            binding.readerNav.rightChapter.tooltipText = getString(R.string.previous_chapter)
-        } else {
-            binding.readerNav.leftChapter.tooltipText = getString(R.string.previous_chapter)
-            binding.readerNav.rightChapter.tooltipText = getString(R.string.next_chapter)
-        }
-
         if (newViewer is PagerViewer) {
             newViewer.config.hingeGapSize = hingeGapSize
             if (preferences.pageLayout().get() == PageLayout.AUTOMATIC.value) {
@@ -2493,20 +2116,10 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
             },
         )
 
-        supportActionBar?.title = manga.title
         composeChromeState.title = manga.title
-        composeChromeState.subtitle = binding.toolbar.subtitle?.toString()
+        composeChromeState.subtitle =
+            viewModel.getCurrentChapter()?.chapter?.preferredChapterName(this, manga, preferences)
         composeChromeState.lastSeekIndex = -1
-
-        binding.readerNav.pageSeekbar.isRTL =
-            if (binding.readerNav.pageSeekbar.isVertical) {
-                val params =
-                    binding.navLayout.layoutParams as CoordinatorLayout.LayoutParams
-                params.anchorGravity == Gravity.TOP or Gravity.END
-            } else {
-                isR2LViewer(newViewer)
-            }
-        reapplyVerticalSeekbarLayout()
 
         binding.pleaseWait.isVisible = true
         binding.pleaseWait.startAnimation(AnimationUtils.loadAnimation(this, R.anim.fade_in_long))
@@ -2668,8 +2281,9 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
         if (doublePages) {
             // If we're moving from single to double, we want the current page to be the first page
             val currentIndex =
-                binding.readerNav.pageSeekbar.value
-                    .roundToInt()
+                composeChromeState.lastSeekIndex.takeIf { it >= 0 }
+                    ?: viewModel.getCurrentChapter()?.chapter?.last_page_read
+                    ?: 0
             viewModel.getCurrentChapter()?.requestedPage = currentIndex
             pViewer.hasMoved = false
             pViewer.config.shiftDoublePage = shouldShiftDoublePages(currentIndex)
@@ -2703,13 +2317,6 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
             indexPageToShift = null
         }
         val currentChapterPageCount = viewerChapters.currChapter.pages?.size ?: 1
-        binding.readerNav.root.visibility =
-            when {
-                currentChapterPageCount == 1 -> View.GONE
-                binding.chaptersSheet.root.sheetBehavior
-                    .isCollapsed() -> View.VISIBLE
-                else -> View.INVISIBLE
-            }
         if (lastShiftDoubleState == null) {
             manuallyShiftedPages = false
         }
@@ -2718,10 +2325,8 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
         intentPageNumber?.let { moveToPageIndex(it) }
         intentPageNumber = null
         val chapter = viewerChapters.currChapter.chapter
-        binding.toolbar.subtitle =
-            chapter.preferredChapterName(this, viewModel.manga!!, preferences)
-        composeChromeState.title = binding.toolbar.title?.toString() ?: viewModel.manga!!.title
-        composeChromeState.subtitle = binding.toolbar.subtitle?.toString()
+        composeChromeState.title = viewModel.manga!!.title
+        composeChromeState.subtitle = chapter.preferredChapterName(this, viewModel.manga!!, preferences)
         syncComposeTopBarChapterState(chapter)
         composeChromeState.hasMultiplePages = currentChapterPageCount > 1
         composeChromeState.hasPreviousChapter = viewerChapters.prevChapter != null
@@ -2732,61 +2337,10 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
         if (currentChapterPageCount <= 1) {
             composeChromeState.seekProgress = 0f
         }
-
-        listOfNotNull(getTitleTextView(), getSubtitleTextView()).forEach { textView ->
-            textView.ellipsize = TextUtils.TruncateAt.MARQUEE
-            textView.marqueeRepeatLimit = -1
-            textView.isSingleLine = true
-            textView.isFocusable = true
-            textView.isFocusableInTouchMode = true
-            textView.isHorizontalFadingEdgeEnabled = true
-            textView.setFadingEdgeLength(16.dpToPx)
-            textView.setHorizontallyScrolling(true)
-        }
-
-        if (viewerChapters.nextChapter == null && viewerChapters.prevChapter == null) {
-            binding.readerNav.startCell.isVisible = false
-            binding.readerNav.endCell.isVisible = false
-        } else if (isR2LViewer() && !binding.readerNav.pageSeekbar.isVertical) {
-            binding.readerNav.leftChapter.alpha = if (viewerChapters.nextChapter != null) 1f else 0.5f
-            binding.readerNav.rightChapter.alpha = if (viewerChapters.prevChapter != null) 1f else 0.5f
-        } else {
-            binding.readerNav.rightChapter.alpha = if (viewerChapters.nextChapter != null) 1f else 0.5f
-            binding.readerNav.leftChapter.alpha = if (viewerChapters.prevChapter != null) 1f else 0.5f
-        }
         if (didTransitionFromChapter) {
             MainActivity.chapterIdToExitTo = viewerChapters.currChapter.chapter.id ?: 0L
         }
     }
-
-    private fun getTitleTextView(): TextView? = getTextViewsWithText(binding.toolbar.title)
-
-    private fun getSubtitleTextView(): TextView? = getTextViewsWithText(binding.toolbar.subtitle)
-
-    private fun getTextViewsWithText(text: CharSequence?): TextView? {
-        if (text.isNullOrBlank()) return null
-        val viewTopComparator = Comparator<View> { view1, view2 -> view1.top - view2.top }
-        val textViews =
-            binding.toolbar.children
-                .filterIsInstance<TextView>()
-                .filter { TextUtils.equals(it.text, text) }
-                .toList()
-        return if (textViews.isEmpty()) null else Collections.max(textViews, viewTopComparator)
-    }
-
-    private fun delayTitleScroll() {
-        val list = listOfNotNull(getTitleTextView(), getSubtitleTextView())
-        if (list.isNotEmpty()) {
-            scope.launchUI {
-                delay(1.seconds)
-                if (menuVisible) {
-                    list.forEach { it.isSelected = true }
-                }
-            }
-        }
-    }
-
-    private fun stopTitleScroll() = listOfNotNull(getTitleTextView(), getSubtitleTextView()).forEach { it.isSelected = false }
 
     /**
      * Called from the view model if the initial load couldn't load the pages of the chapter. In
@@ -2807,13 +2361,6 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
     private fun setProgressDialog(show: Boolean) {
         composeChromeState.isLoadingAdjacent = show
         if (!show) {
-            binding.readerNav.startCell.isVisible = true
-            binding.readerNav.endCell.isVisible = true
-            binding.readerNav.leftChapter.isVisible = true
-            binding.readerNav.rightChapter.isVisible = true
-
-            binding.readerNav.leftProgress.isVisible = false
-            binding.readerNav.rightProgress.isVisible = false
             composeChromeState.isPreviousLoading = false
             composeChromeState.isNextLoading = false
             binding.chaptersSheet.root.resetChapter()
@@ -2885,7 +2432,7 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
      * bottom menu and delegates the change to the view model.
      */
     @SuppressLint("SetTextI18n")
-    fun onPageSelected(
+    override fun onPageSelected(
         page: ReaderPage,
         hasExtraPage: Boolean,
     ) {
@@ -2893,14 +2440,11 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
         flashPage()
         val pages = page.chapter.pages ?: return
 
+        val effectiveR2L = isR2LViewer()
         val currentPage =
             if (hasExtraPage) {
                 val invertDoublePage = (viewer as? PagerViewer)?.config?.invertDoublePages ?: false
-                if ((
-                        !binding.readerNav.pageSeekbar.isRTL ||
-                            binding.readerNav.pageSeekbar.isVertical
-                    ).xor(invertDoublePage)
-                ) {
+                if ((!effectiveR2L).xor(invertDoublePage)) {
                     "${page.number}-${page.number + 1}"
                 } else {
                     "${page.number + 1}-${page.number}"
@@ -2916,45 +2460,21 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
             }
         }
         binding.pageNumber.text = if (resources.isLTR) "$currentPage/$totalPages" else "$totalPages/$currentPage"
-        if (isR2LViewer() && !binding.readerNav.pageSeekbar.isVertical) {
-            binding.readerNav.rightPageText.text = currentPage
-            binding.readerNav.leftPageText.text = totalPages
-        } else {
-            binding.readerNav.leftPageText.text = currentPage
-            binding.readerNav.rightPageText.text = totalPages
-        }
         if (binding.chaptersSheet.chaptersBottomSheet.selectedChapterId != page.chapter.chapter.id) {
             binding.chaptersSheet.chaptersBottomSheet.refreshList()
             syncComposeTopBarChapterState(page.chapter.chapter)
         }
-        // Set seekbar progress
-        binding.readerNav.pageSeekbar.valueTo = max(pages.lastIndex.toFloat(), 1f)
         val progress = page.index + if (hasExtraPage) 1 else 0
-        // For a double page, show the last 2 pages as if it was the final part of the seekbar
-        binding.readerNav.pageSeekbar.value = (if (progress == pages.lastIndex) progress else page.index).toFloat()
-
         val composeValueTo = max(pages.lastIndex.toFloat(), 1f)
         val composeValue = if (progress == pages.lastIndex) progress else page.index
         composeChromeState.seekTotalPages = pages.size
         composeChromeState.seekProgress = composeValue.toFloat() / composeValueTo
         composeChromeState.lastSeekIndex = page.index
-        val effectiveR2L = isR2LViewer()
-        val composeCurrentPage =
-            if (hasExtraPage) {
-                val invertDoublePage = (viewer as? PagerViewer)?.config?.invertDoublePages ?: false
-                if ((!effectiveR2L).xor(invertDoublePage)) {
-                    "${page.number}-${page.number + 1}"
-                } else {
-                    "${page.number + 1}-${page.number}"
-                }
-            } else {
-                "${page.number}${if (page.firstHalf == false) "*" else ""}"
-            }
         if (effectiveR2L) {
-            composeChromeState.rightPageText = composeCurrentPage
+            composeChromeState.rightPageText = currentPage
             composeChromeState.leftPageText = totalPages
         } else {
-            composeChromeState.leftPageText = composeCurrentPage
+            composeChromeState.leftPageText = currentPage
             composeChromeState.rightPageText = totalPages
         }
     }
@@ -2963,9 +2483,9 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
      * Called from the viewer whenever a [page] is long clicked. A bottom sheet with a list of
      * actions to perform is shown.
      */
-    fun onPageLongTap(
+    override fun onPageLongTap(
         page: ReaderPage,
-        extraPage: ReaderPage? = null,
+        extraPage: ReaderPage?,
     ) {
         val items =
             if (extraPage != null) {
@@ -3058,7 +2578,7 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
                 6, 7 ->
                     extraPage?.let { secondPage ->
                         (viewer as? PagerViewer)?.let { viewer ->
-                            val isLTR = (viewer !is R2LPagerViewer).xor(viewer.config.invertDoublePages)
+                            val isLTR = (!viewer.isReversed).xor(viewer.config.invertDoublePages)
                             val bg = ThemeUtil.readerBackgroundColor(viewer.config.readerTheme)
                             if (item == 6) {
                                 viewModel.shareImages(page, secondPage, isLTR, bg)
@@ -3082,6 +2602,8 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
      * Called from the viewer when the given [chapter] should be preloaded. It should be called when
      * the viewer is reaching the beginning or end of a chapter or the transition page is active.
      */
+    override fun requestPreload(chapter: ReaderChapter) = requestPreloadChapter(chapter)
+
     fun requestPreloadChapter(chapter: ReaderChapter) {
         lifecycleScope.launch {
             viewModel.preloadChapter(chapter)
@@ -3092,7 +2614,7 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
      * Called from the viewer to toggle the visibility of the menu. It's implemented on the
      * viewer because each one implements its own touch and key events.
      */
-    fun toggleMenu() {
+    override fun toggleMenu() {
         if (!menuVisible && preferences.readerShowFullMenuOnTap().get()) {
             setMenuVisibility(true)
             return
@@ -3110,7 +2632,7 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
     /**
      * Called from the viewer to show the menu.
      */
-    fun showMenu() {
+    override fun showMenu() {
         if (!menuVisible) {
             setMenuVisibility(true)
         }

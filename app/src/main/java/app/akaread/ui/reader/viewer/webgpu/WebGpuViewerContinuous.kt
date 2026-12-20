@@ -25,6 +25,8 @@ class WebGpuViewerContinuous(
     ) {
     override val isContinuous: Boolean = true
 
+    override fun hasVisibleMargins(): Boolean = useGap
+
     override val supportsContinuousAutoScroll: Boolean = true
 
     override val preloadAhead: Int
@@ -69,9 +71,9 @@ class WebGpuViewerContinuous(
             val edgeChanged = edge != wasAtEdge
             wasAtEdge = edge
             if (edge) {
-                if (edgeChanged) scope.launch { activity.showMenu() }
+                if (edgeChanged) scope.launch { host.showMenu() }
             } else if (!first && (edgeChanged || pageChanged) && !activity.isScrollingThroughPagesOrChapters) {
-                scope.launch { activity.hideMenu() }
+                scope.launch { host.hideMenu() }
             }
         }
     }
@@ -96,7 +98,7 @@ class WebGpuViewerContinuous(
 
     private fun select(imagePage: ImagePage) {
         val page = readerPageFor(imagePage) ?: return
-        scope.launch { activity.onPageSelected(page, hasExtraPage = false) }
+        scope.launch { host.onPageSelected(page, hasExtraPage = false) }
     }
 
     private fun readerPageFor(imagePage: ImagePage): ReaderPage? {

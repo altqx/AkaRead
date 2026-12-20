@@ -37,8 +37,8 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import dev.chrisbanes.haze.HazeState
 import app.akaread.ui.main.compose.blurBarBackground
+import dev.chrisbanes.haze.HazeState
 
 @Immutable
 data class BulkActionDropdownItem(

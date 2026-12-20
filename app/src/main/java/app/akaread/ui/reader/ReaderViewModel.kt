@@ -73,8 +73,6 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
-import rx.Completable
-import rx.schedulers.Schedulers
 import timber.log.Timber
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
@@ -833,7 +831,9 @@ class ReaderViewModel(
                 manga.viewer_flags = 0
             }
             manga.readingModeType = if (cantSwitchToLTR) 0 else readerType
-            db.updateViewerFlags(manga).asRxObservable().subscribe()
+            viewModelScope.launch(Dispatchers.IO) {
+                db.updateViewerFlags(manga).executeAsBlocking()
+            }
         }
         return if (manga.readingModeType == 0) default else manga.readingModeType
     }
@@ -1190,12 +1190,11 @@ class ReaderViewModel(
         if (!chapter.chapter.read) return
         val manga = manga ?: return
 
-        Completable
-            .fromCallable {
+        launchIO {
+            runCatching {
                 downloadManager.enqueueDeleteChapters(listOf(chapter.chapter), manga)
-            }.onErrorComplete()
-            .subscribeOn(Schedulers.io())
-            .subscribe()
+            }
+        }
     }
 
     /**
@@ -1203,11 +1202,11 @@ class ReaderViewModel(
      * are ignored.
      */
     private fun deletePendingChapters() {
-        Completable
-            .fromCallable { downloadManager.deletePendingChapters() }
-            .onErrorComplete()
-            .subscribeOn(Schedulers.io())
-            .subscribe()
+        launchIO {
+            runCatching {
+                downloadManager.deletePendingChapters()
+            }
+        }
     }
 
     data class State(

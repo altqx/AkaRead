@@ -24,9 +24,9 @@ import app.akaread.ui.base.controller.BaseController
 import app.akaread.ui.main.compose.mainShellState
 import app.akaread.ui.main.compose.recordAppBarScrollProgress
 import app.akaread.ui.main.compose.rememberShellContentPadding
-import app.akaread.ui.migration.compose.ComposeViewBinding
-import app.akaread.ui.migration.compose.createComposeViewBinding
-import app.akaread.ui.migration.compose.setOwnersFrom
+import app.akaread.ui.base.controller.compose.ComposeViewBinding
+import app.akaread.ui.base.controller.compose.createComposeViewBinding
+import app.akaread.ui.base.controller.compose.setOwnersFrom
 import app.akaread.ui.migration.manga.design.compose.PreMigrationScreen
 import app.akaread.ui.migration.manga.design.compose.PreMigrationSourceUi
 import app.akaread.ui.migration.manga.design.compose.PreMigrationUiState

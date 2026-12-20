@@ -184,6 +184,9 @@ dependencies {
     implementation(project(":core:network"))
     implementation(project(":core:storage"))
     implementation(project(":core:database"))
+    implementation(project(":core:navigation"))
+    implementation(project(":core:ui"))
+    implementation(project(":domain:chapter"))
 
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)

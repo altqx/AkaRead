@@ -42,12 +42,14 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -70,7 +72,7 @@ import dev.chrisbanes.haze.ExperimentalHazeApi
 import dev.chrisbanes.haze.rememberHazeState
 import app.akaread.R
 import app.akaread.ui.main.MainActivity
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 
 @OptIn(ExperimentalHazeApi::class)
 @Composable
@@ -80,11 +82,12 @@ fun MainShellHost(
     containerHost: View,
 ) {
     val lifecycleOwner = LocalLifecycleOwner.current
-    LaunchedEffect(lifecycleOwner) {
+    LaunchedEffect(lifecycleOwner, activity) {
         lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-            while (true) {
+            activity.syncShellFromShim()
+            activity.observeShellSyncRequests().collectLatest {
+                withFrameNanos { }
                 activity.syncShellFromShim()
-                delay(250)
             }
         }
     }
@@ -162,261 +165,266 @@ fun MainShellHost(
             .union(WindowInsets.displayCutout)
             .only(WindowInsetsSides.Horizontal)
 
-    Surface(
-        modifier = Modifier.fillMaxSize(),
-        color = MaterialTheme.colorScheme.background,
+    CompositionLocalProvider(
+        LocalBlurBarsEnabled provides blurBarsEnabled,
+        LocalHazeState provides blurState,
     ) {
-        val mainContentPane: @Composable (Modifier) -> Unit = { paneModifier ->
-            Box(paneModifier.windowInsetsPadding(horizontalSystemInsets)) {
-                AndroidView(
-                    factory = {
-                        (containerHost.parent as? ViewGroup)?.removeView(containerHost)
-                        containerHost
-                    },
-                    modifier = Modifier.fillMaxSize().blurBarSource(blurState),
-                )
+        Surface(
+            modifier = Modifier.fillMaxSize(),
+            color = MaterialTheme.colorScheme.background,
+        ) {
+            val mainContentPane: @Composable (Modifier) -> Unit = { paneModifier ->
+                Box(paneModifier.windowInsetsPadding(horizontalSystemInsets)) {
+                    AndroidView(
+                        factory = {
+                            (containerHost.parent as? ViewGroup)?.removeView(containerHost)
+                            containerHost
+                        },
+                        modifier = Modifier.fillMaxSize().blurBarSource(blurState),
+                    )
 
-                if (state.actionModeActive) {
-                    Surface(
-                        color =
-                            if (blurState != null) {
-                                Color.Transparent
-                            } else {
-                                MaterialTheme.colorScheme.surfaceContainer
-                            },
-                        contentColor = MaterialTheme.colorScheme.onSurface,
-                        modifier =
-                            Modifier
-                                .align(Alignment.TopCenter)
-                                .fillMaxWidth()
-                                .blurBarBackground(
-                                    blurState,
-                                    MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.72f),
-                                ),
-                    ) {
-                        Column(Modifier.fillMaxWidth()) {
-                            if (statusTopDp > 0.dp) {
-                                Spacer(Modifier.fillMaxWidth().height(statusTopDp))
-                            }
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier =
-                                    Modifier
-                                        .fillMaxWidth()
-                                        .height(64.dp)
-                                        .padding(horizontal = 4.dp)
-                                        .onSizeChanged { state.actualAppBarHeightPx = it.height },
-                            ) {
-                                IconButton(onClick = { activity.finishShellActionMode() }) {
-                                    Icon(
-                                        Icons.Filled.Close,
-                                        contentDescription = stringResource(R.string.close),
-                                    )
-                                }
-                                Text(
-                                    text = state.actionModeTitle.orEmpty(),
-                                    style = MaterialTheme.typography.titleMedium,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(1f),
-                                )
-                                ShellMenuActions(
-                                    items = state.actionModeItems,
-                                    maxInline = 4,
-                                    onDispatch = { activity.dispatchShellActionModeItem(it) },
-                                )
-                            }
-                        }
-                    }
-                } else if (state.appBarVisible) {
-                    val topBarBg =
-                        when {
-                            state.appBarContainerColor != null -> state.appBarContainerColor!!
-                            state.statusBarTransparent && !state.appBarSolid -> Color.Transparent
-                            blurState != null -> Color.Transparent
-                            else ->
-                                lerp(
-                                    MaterialTheme.colorScheme.surface,
-                                    MaterialTheme.colorScheme.surfaceContainer,
-                                    state.appBarScrollProgress.coerceIn(0f, 1f),
-                                )
-                        }
-                    Column(
-                        modifier =
-                            Modifier
-                                .align(Alignment.TopCenter)
-                                .fillMaxWidth(),
-                    ) {
-                        if (statusTopDp > 0.dp) {
-                            val blurStatusBar =
-                                blurState != null &&
-                                    !(state.statusBarTransparent && !state.appBarSolid && state.appBarContainerColor == null)
-                            Surface(
-                                color =
-                                    when {
-                                        state.statusBarTransparent && !state.appBarSolid && state.appBarContainerColor == null ->
-                                            Color.Transparent
-                                        blurStatusBar -> Color.Transparent
-                                        else -> topBarBg
-                                    },
-                                modifier =
-                                    Modifier
-                                        .fillMaxWidth()
-                                        .height(statusTopDp)
-                                        .then(
-                                            if (blurStatusBar) {
-                                                Modifier.blurBarBackground(blurState, topBarBg.copy(alpha = 0.72f))
-                                            } else {
-                                                Modifier
-                                            },
-                                        ),
-                            ) {}
-                        }
-                        Box(
+                    if (state.actionModeActive) {
+                        Surface(
+                            color =
+                                if (blurState != null) {
+                                    Color.Transparent
+                                } else {
+                                    MaterialTheme.colorScheme.surfaceContainer
+                                },
+                            contentColor = MaterialTheme.colorScheme.onSurface,
                             modifier =
                                 Modifier
+                                    .align(Alignment.TopCenter)
                                     .fillMaxWidth()
-                                    .onSizeChanged { state.actualAppBarHeightPx = it.height },
+                                    .blurBarBackground(
+                                        blurState,
+                                        MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.72f),
+                                    ),
                         ) {
-                            ExpandedAppBar(
-                                mode = effectiveMode,
-                                title = state.title.ifEmpty { state.searchTitleText.orEmpty() },
-                                subtitle = null,
-                                showSearchBar = showSearchBar,
-                                showFilterButton = state.filterButtonVisible && !state.actionModeActive,
-                                onFilterClick = { activity.onShellFilterClick() },
-                                onFilterButtonBoundsBottomPx = { state.filterButtonAnchorBottomPx = it },
-                                showTabs = state.showTabs,
-                                tabs = state.tabs,
-                                selectedTabIndex = state.selectedTabIndex,
-                                onTabSelected = { activity.onShellTabSelected(it) },
-                                searchQuery = state.searchQuery,
-                                onSearchQueryChange = { activity.onShellSearchQueryChange(it) },
-                                searchActive = state.searchActive,
-                                onSearchExpand = { activity.expandSearchNow() },
-                                onSearchCollapse = { activity.collapseSearchFromShell() },
-                                onSearchLongPress = { activity.onShellSearchLongPress() },
-                                onNavigationClick = navClick,
-                                navigationIcon = navIcon,
-                                scrollProgress = state.appBarScrollProgress,
-                                toolbarTitleAlphaOverride = state.toolbarTitleAlpha,
-                                containerColorOverride =
-                                    state.appBarContainerColor
-                                        ?: if (state.statusBarTransparent && !state.appBarSolid) Color.Transparent else null,
-                                useLargeToolbar = state.useLargeToolbar,
-                                incognitoVisible = state.incognitoVisible,
-                                searchHint = state.searchHint.ifEmpty { state.searchTitleText.orEmpty() },
-                                blurState = blurState,
-                                trailingActions = {
-                                    if (effectiveMode == AppBarMode.COMPACT && state.hasSearch && !state.searchActive) {
-                                        IconButton(onClick = { activity.expandSearchNow() }) {
-                                            Icon(
-                                                Icons.Filled.Search,
-                                                contentDescription = stringResource(R.string.search),
-                                            )
-                                        }
+                            Column(Modifier.fillMaxWidth()) {
+                                if (statusTopDp > 0.dp) {
+                                    Spacer(Modifier.fillMaxWidth().height(statusTopDp))
+                                }
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier =
+                                        Modifier
+                                            .fillMaxWidth()
+                                            .height(64.dp)
+                                            .padding(horizontal = 4.dp)
+                                            .onSizeChanged { state.actualAppBarHeightPx = it.height },
+                                ) {
+                                    IconButton(onClick = { activity.finishShellActionMode() }) {
+                                        Icon(
+                                            Icons.Filled.Close,
+                                            contentDescription = stringResource(R.string.close),
+                                        )
                                     }
-                                    ShellMenuActions(
-                                        items = state.menuItems,
-                                        maxInline = if (effectiveMode == AppBarMode.SEARCH_ONLY) 2 else 3,
-                                        onDispatch = { activity.dispatchShellMenuItem(it) },
+                                    Text(
+                                        text = state.actionModeTitle.orEmpty(),
+                                        style = MaterialTheme.typography.titleMedium,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f),
                                     )
-                                },
-                            )
+                                    ShellMenuActions(
+                                        items = state.actionModeItems,
+                                        maxInline = 4,
+                                        onDispatch = { activity.dispatchShellActionModeItem(it) },
+                                    )
+                                }
+                            }
+                        }
+                    } else if (state.appBarVisible) {
+                        val topBarBg =
+                            when {
+                                state.appBarContainerColor != null -> state.appBarContainerColor!!
+                                state.statusBarTransparent && !state.appBarSolid -> Color.Transparent
+                                blurState != null -> Color.Transparent
+                                else ->
+                                    lerp(
+                                        MaterialTheme.colorScheme.surface,
+                                        MaterialTheme.colorScheme.surfaceContainer,
+                                        state.appBarScrollProgress.coerceIn(0f, 1f),
+                                    )
+                            }
+                        Column(
+                            modifier =
+                                Modifier
+                                    .align(Alignment.TopCenter)
+                                    .fillMaxWidth(),
+                        ) {
+                            if (statusTopDp > 0.dp) {
+                                val blurStatusBar =
+                                    blurState != null &&
+                                        !(state.statusBarTransparent && !state.appBarSolid && state.appBarContainerColor == null)
+                                Surface(
+                                    color =
+                                        when {
+                                            state.statusBarTransparent && !state.appBarSolid && state.appBarContainerColor == null ->
+                                                Color.Transparent
+                                            blurStatusBar -> Color.Transparent
+                                            else -> topBarBg
+                                        },
+                                    modifier =
+                                        Modifier
+                                            .fillMaxWidth()
+                                            .height(statusTopDp)
+                                            .then(
+                                                if (blurStatusBar) {
+                                                    Modifier.blurBarBackground(blurState, topBarBg.copy(alpha = 0.72f))
+                                                } else {
+                                                    Modifier
+                                                },
+                                            ),
+                                ) {}
+                            }
+                            Box(
+                                modifier =
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .onSizeChanged { state.actualAppBarHeightPx = it.height },
+                            ) {
+                                ExpandedAppBar(
+                                    mode = effectiveMode,
+                                    title = state.title.ifEmpty { state.searchTitleText.orEmpty() },
+                                    subtitle = null,
+                                    showSearchBar = showSearchBar,
+                                    showFilterButton = state.filterButtonVisible && !state.actionModeActive,
+                                    onFilterClick = { activity.onShellFilterClick() },
+                                    onFilterButtonBoundsBottomPx = { state.filterButtonAnchorBottomPx = it },
+                                    showTabs = state.showTabs,
+                                    tabs = state.tabs,
+                                    selectedTabIndex = state.selectedTabIndex,
+                                    onTabSelected = { activity.onShellTabSelected(it) },
+                                    searchQuery = state.searchQuery,
+                                    onSearchQueryChange = { activity.onShellSearchQueryChange(it) },
+                                    searchActive = state.searchActive,
+                                    onSearchExpand = { activity.expandSearchNow() },
+                                    onSearchCollapse = { activity.collapseSearchFromShell() },
+                                    onSearchLongPress = { activity.onShellSearchLongPress() },
+                                    onNavigationClick = navClick,
+                                    navigationIcon = navIcon,
+                                    scrollProgress = state.appBarScrollProgress,
+                                    toolbarTitleAlphaOverride = state.toolbarTitleAlpha,
+                                    containerColorOverride =
+                                        state.appBarContainerColor
+                                            ?: if (state.statusBarTransparent && !state.appBarSolid) Color.Transparent else null,
+                                    useLargeToolbar = state.useLargeToolbar,
+                                    incognitoVisible = state.incognitoVisible,
+                                    searchHint = state.searchHint.ifEmpty { state.searchTitleText.orEmpty() },
+                                    blurState = blurState,
+                                    trailingActions = {
+                                        if (effectiveMode == AppBarMode.COMPACT && state.hasSearch && !state.searchActive) {
+                                            IconButton(onClick = { activity.expandSearchNow() }) {
+                                                Icon(
+                                                    Icons.Filled.Search,
+                                                    contentDescription = stringResource(R.string.search),
+                                                )
+                                            }
+                                        }
+                                        ShellMenuActions(
+                                            items = state.menuItems,
+                                            maxInline = if (effectiveMode == AppBarMode.SEARCH_ONLY) 2 else 3,
+                                            onDispatch = { activity.dispatchShellMenuItem(it) },
+                                        )
+                                    },
+                                )
+                            }
                         }
                     }
-                }
 
-                if (!state.isTablet) {
-                    MainBottomBar(
-                        selected = state.selectedMainTab,
-                        badges = badges,
-                        recentsBadgeMuted = state.recentsBadgeMuted,
-                        onSelect = { activity.onMainTabSelected(it) },
-                        onLongPress = { activity.onMainTabLongPress(it) },
-                        visible = state.bottomNavVisible,
-                        blurState = blurState,
+                    if (!state.isTablet) {
+                        MainBottomBar(
+                            selected = state.selectedMainTab,
+                            badges = badges,
+                            recentsBadgeMuted = state.recentsBadgeMuted,
+                            onSelect = { activity.onMainTabSelected(it) },
+                            onLongPress = { activity.onMainTabLongPress(it) },
+                            visible = state.bottomNavVisible,
+                            blurState = blurState,
+                            modifier =
+                                Modifier
+                                    .align(Alignment.BottomCenter)
+                                    .onSizeChanged { state.bottomBarHeightPx = it.height }
+                                    .graphicsLayer {
+                                        translationY = size.height * state.bottomBarHiddenProgress
+                                    },
+                        )
+                    }
+
+                    val bottomBarVisibleDp =
+                        if (!state.isTablet && state.bottomNavVisible) {
+                            val barPx = state.bottomBarHeightPx.takeIf { it > 0 } ?: with(density) { 80.dp.roundToPx() }
+                            with(density) {
+                                ((barPx - navBarBottomPx).coerceAtLeast(0) * (1f - state.bottomBarHiddenProgress)).toDp()
+                            }
+                        } else {
+                            0.dp
+                        }
+
+                    SnackbarHost(
+                        hostState = state.snackbarHostState,
                         modifier =
                             Modifier
                                 .align(Alignment.BottomCenter)
-                                .onSizeChanged { state.bottomBarHeightPx = it.height }
-                                .graphicsLayer {
-                                    translationY = size.height * state.bottomBarHiddenProgress
-                                },
-                    )
-                }
-
-                val bottomBarVisibleDp =
-                    if (!state.isTablet && state.bottomNavVisible) {
-                        val barPx = state.bottomBarHeightPx.takeIf { it > 0 } ?: with(density) { 80.dp.roundToPx() }
-                        with(density) {
-                            ((barPx - navBarBottomPx).coerceAtLeast(0) * (1f - state.bottomBarHiddenProgress)).toDp()
-                        }
-                    } else {
-                        0.dp
-                    }
-
-                SnackbarHost(
-                    hostState = state.snackbarHostState,
-                    modifier =
-                        Modifier
-                            .align(Alignment.BottomCenter)
-                            .navigationBarsPadding()
-                            .imePadding()
-                            .padding(
-                                start = 16.dp,
-                                end = 16.dp,
-                                top = 8.dp,
-                                bottom = bottomBarVisibleDp + 12.dp,
-                            ),
-                ) { data ->
-                    val snackbarShape = RoundedCornerShape(16.dp)
-                    Snackbar(
-                        snackbarData = data,
-                        shape = snackbarShape,
-                        containerColor =
-                            if (blurState != null) {
-                                Color.Transparent
-                            } else {
-                                MaterialTheme.colorScheme.inverseSurface
-                            },
-                        contentColor = MaterialTheme.colorScheme.inverseOnSurface,
-                        actionColor = MaterialTheme.colorScheme.inversePrimary,
-                        modifier =
-                            Modifier
-                                .clip(snackbarShape)
-                                .blurBarBackground(
-                                    blurState,
-                                    MaterialTheme.colorScheme.inverseSurface.copy(alpha = 0.82f),
-                                    blurRadius = 18.dp,
+                                .navigationBarsPadding()
+                                .imePadding()
+                                .padding(
+                                    start = 16.dp,
+                                    end = 16.dp,
+                                    top = 8.dp,
+                                    bottom = bottomBarVisibleDp + 12.dp,
                                 ),
-                    )
+                    ) { data ->
+                        val snackbarShape = RoundedCornerShape(16.dp)
+                        Snackbar(
+                            snackbarData = data,
+                            shape = snackbarShape,
+                            containerColor =
+                                if (blurState != null) {
+                                    Color.Transparent
+                                } else {
+                                    MaterialTheme.colorScheme.inverseSurface
+                                },
+                            contentColor = MaterialTheme.colorScheme.inverseOnSurface,
+                            actionColor = MaterialTheme.colorScheme.inversePrimary,
+                            modifier =
+                                Modifier
+                                    .clip(snackbarShape)
+                                    .blurBarBackground(
+                                        blurState,
+                                        MaterialTheme.colorScheme.inverseSurface.copy(alpha = 0.82f),
+                                        blurRadius = 18.dp,
+                                    ),
+                        )
+                    }
                 }
             }
-        }
 
-        if (state.isTablet) {
-            Row(Modifier.fillMaxSize()) {
-                if (state.bottomNavVisible) {
-                    MainSideRail(
-                        expanded = state.sideRailExpanded,
-                        showToggle = state.showSideRailToggle,
-                        selected = state.selectedMainTab,
-                        recentsItem = state.recentsItem,
-                        badges = badges,
-                        recentsBadgeMuted = state.recentsBadgeMuted,
-                        onSelect = { activity.onMainTabSelected(it) },
-                        onRecentsSubSelect = { activity.onMainRecentsSubSelected(it) },
-                        onSettingsClick = { activity.showSettings() },
-                        onToggleExpanded = { activity.onSideRailToggle() },
-                        onLongPress = { activity.onMainTabLongPress(it) },
-                        blurState = blurState,
-                    )
+            if (state.isTablet) {
+                Row(Modifier.fillMaxSize()) {
+                    if (state.bottomNavVisible) {
+                        MainSideRail(
+                            expanded = state.sideRailExpanded,
+                            showToggle = state.showSideRailToggle,
+                            selected = state.selectedMainTab,
+                            recentsItem = state.recentsItem,
+                            badges = badges,
+                            recentsBadgeMuted = state.recentsBadgeMuted,
+                            onSelect = { activity.onMainTabSelected(it) },
+                            onRecentsSubSelect = { activity.onMainRecentsSubSelected(it) },
+                            onSettingsClick = { activity.showSettings() },
+                            onToggleExpanded = { activity.onSideRailToggle() },
+                            onLongPress = { activity.onMainTabLongPress(it) },
+                            blurState = blurState,
+                        )
+                    }
+                    mainContentPane(Modifier.weight(1f).fillMaxHeight())
                 }
-                mainContentPane(Modifier.weight(1f).fillMaxHeight())
+            } else {
+                mainContentPane(Modifier.fillMaxSize())
             }
-        } else {
-            mainContentPane(Modifier.fillMaxSize())
         }
     }
 }

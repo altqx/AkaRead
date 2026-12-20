@@ -14,6 +14,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -21,7 +23,6 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
-import app.akaread.util.compose.AppComposeTheme
 
 @Composable
 fun EmptyScreen(
@@ -68,7 +69,7 @@ fun EmptyScreen(
 @Preview(name = "EmptyScreen", showBackground = true)
 @Composable
 private fun EmptyScreenPreview() {
-    AppComposeTheme {
+    MaterialTheme(colorScheme = lightColorScheme()) {
         Surface(color = MaterialTheme.colorScheme.surface) {
             EmptyScreen(
                 title = "No results",
@@ -82,7 +83,7 @@ private fun EmptyScreenPreview() {
 @Preview(name = "EmptyScreen (Night)", uiMode = Configuration.UI_MODE_NIGHT_YES, showBackground = true)
 @Composable
 private fun EmptyScreenNightPreview() {
-    AppComposeTheme {
+    MaterialTheme(colorScheme = darkColorScheme()) {
         Surface(color = MaterialTheme.colorScheme.surface) {
             EmptyScreen(
                 title = "No results",

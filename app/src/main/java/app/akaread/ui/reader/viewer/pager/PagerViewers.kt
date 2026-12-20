@@ -20,6 +20,8 @@ class L2RPagerViewer(
 class R2LPagerViewer(
     activity: ReaderActivity,
 ) : PagerViewer(activity) {
+    override val isReversed: Boolean = true
+
     /**
      * Creates a new right to left pager.
      */

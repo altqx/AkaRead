@@ -1,12 +1,15 @@
-package app.akaread.ui.migration.compose
+package app.akaread.ui.base.controller.compose
 
 import android.content.Context
 import android.view.View
 import android.view.ViewGroup
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.ViewCompositionStrategy
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.setViewTreeLifecycleOwner
 import androidx.lifecycle.setViewTreeViewModelStoreOwner
+import androidx.savedstate.SavedStateRegistryOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import androidx.viewbinding.ViewBinding
 
@@ -28,7 +31,7 @@ fun createComposeViewBinding(context: Context): ComposeViewBinding {
 }
 
 fun ComposeViewBinding.setOwnersFrom(context: Context) {
-    (context as? androidx.lifecycle.LifecycleOwner)?.let { composeView.setViewTreeLifecycleOwner(it) }
-    (context as? androidx.lifecycle.ViewModelStoreOwner)?.let { composeView.setViewTreeViewModelStoreOwner(it) }
-    (context as? androidx.savedstate.SavedStateRegistryOwner)?.let { composeView.setViewTreeSavedStateRegistryOwner(it) }
+    (context as? LifecycleOwner)?.let { composeView.setViewTreeLifecycleOwner(it) }
+    (context as? ViewModelStoreOwner)?.let { composeView.setViewTreeViewModelStoreOwner(it) }
+    (context as? SavedStateRegistryOwner)?.let { composeView.setViewTreeSavedStateRegistryOwner(it) }
 }

@@ -17,6 +17,7 @@ import androidx.recyclerview.widget.RecyclerView
 import androidx.recyclerview.widget.WebtoonLayoutManager
 import app.akaread.data.download.DownloadManager
 import app.akaread.ui.reader.ReaderActivity
+import app.akaread.ui.reader.ReaderHost
 import app.akaread.ui.reader.model.ChapterTransition
 import app.akaread.ui.reader.model.ReaderPage
 import app.akaread.ui.reader.model.ViewerChapters
@@ -55,7 +56,15 @@ class WebtoonViewer(
     val activity: ReaderActivity,
     val hasMargins: Boolean = false,
 ) : BaseViewer {
+    private val host: ReaderHost
+        get() = activity
+
     val downloadManager: DownloadManager by injectLazy()
+
+    override val supportsCropBorders: Boolean = true
+    override val isContinuous: Boolean = true
+
+    override fun hasVisibleMargins(): Boolean = hasMargins
 
     private val scope = MainScope()
 
@@ -153,21 +162,21 @@ class WebtoonViewer(
                     onScrolled()
 
                     if (dy > config.menuThreshold || dy < -config.menuThreshold) {
-                        activity.hideMenu()
+                        host.hideMenu()
                     }
 
                     if (dy < 0) {
                         val firstIndex = layoutManager.findFirstVisibleItemPosition()
                         val firstItem = adapter.items.getOrNull(firstIndex)
                         if (firstItem is ChapterTransition.Prev && firstItem.to != null) {
-                            activity.requestPreloadChapter(firstItem.to)
+                            host.requestPreload(firstItem.to)
                         }
                     }
 
                     val lastIndex = layoutManager.findLastEndVisibleItemPosition()
                     val lastItem = adapter.items.getOrNull(lastIndex)
                     if (lastItem is ChapterTransition.Next && lastItem.to == null) {
-                        activity.showMenu()
+                        host.showMenu()
                     }
                 }
             },
@@ -176,7 +185,7 @@ class WebtoonViewer(
             val pos = PointF(event.x / recycler.width, event.y / recycler.height)
             val navigator = config.navigator
             when (navigator.getAction(pos)) {
-                ViewerNavigation.NavigationRegion.MENU -> activity.toggleMenu()
+                ViewerNavigation.NavigationRegion.MENU -> host.toggleMenu()
                 ViewerNavigation.NavigationRegion.NEXT, ViewerNavigation.NavigationRegion.RIGHT -> moveToNext()
                 ViewerNavigation.NavigationRegion.PREV, ViewerNavigation.NavigationRegion.LEFT -> moveToPrevious()
             }
@@ -188,7 +197,7 @@ class WebtoonViewer(
                     val position = recycler.getChildAdapterPosition(child)
                     val item = adapter.items.getOrNull(position)
                     if (item is ReaderPage) {
-                        activity.onPageLongTap(item)
+                        host.onPageLongTap(item)
                         return@f true
                     }
                 }
@@ -259,7 +268,7 @@ class WebtoonViewer(
         page: ReaderPage,
         allowPreload: Boolean,
     ) {
-        activity.onPageSelected(page, false)
+        host.onPageSelected(page, false)
 
         val pages = page.chapter.pages ?: return
         Timber.d("onReaderPageSelected: ${page.number}/${pages.size}")
@@ -271,7 +280,7 @@ class WebtoonViewer(
             val transitionChapter = (nextItem as? ChapterTransition.Next)?.to ?: (nextItem as?ReaderPage)?.chapter
             if (transitionChapter != null) {
                 Timber.d("Requesting to preload chapter ${transitionChapter.chapter.chapter_number}")
-                activity.requestPreloadChapter(transitionChapter)
+                host.requestPreload(transitionChapter)
             }
         }
     }
@@ -285,7 +294,7 @@ class WebtoonViewer(
         val toChapter = transition.to
         if (toChapter != null) {
             Timber.d("Request preload destination chapter because we're on the transition")
-            activity.requestPreloadChapter(toChapter)
+            host.requestPreload(toChapter)
         }
     }
 
