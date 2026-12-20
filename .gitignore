@@ -7,7 +7,7 @@
 *iml
 *.iml
 */build
-build-logic/**/build
+**/build/
 .kotlin
 google-services.json
 **/google-services.json

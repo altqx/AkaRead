@@ -178,6 +178,11 @@ ksp {
 
 dependencies {
     implementation(project(":extension-abi"))
+    implementation(project(":core:common"))
+    implementation(project(":core:model"))
+    implementation(project(":core:preferences"))
+    implementation(project(":core:network"))
+    implementation(project(":core:storage"))
 
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)
