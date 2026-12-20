@@ -193,7 +193,7 @@ object MangaDetailsUiMapper {
                     renderDescriptionImages = presenter.preferences.renderDescriptionImages().get(),
                     descriptionLabel = context.getString(R.string.about_this_, manga.seriesType(context)),
                     notes = manga.notes,
-                    genres = manga.getGenres().orEmpty(),
+                    genres = manga.genres,
                     accentColor = accentColor,
                 ),
             chapters = chapters,

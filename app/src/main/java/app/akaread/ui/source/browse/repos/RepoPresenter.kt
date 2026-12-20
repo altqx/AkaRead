@@ -1,6 +1,7 @@
 package app.akaread.ui.source.browse.repos
 
 import app.akaread.data.preference.PreferencesHelper
+import app.akaread.di.AppGraph
 import app.akaread.extension.ExtensionManager
 import app.akaread.extension.api.ExtensionApi
 import app.akaread.ui.base.presenter.BaseCoroutinePresenter
@@ -9,8 +10,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import uy.kohesive.injekt.Injekt
-import uy.kohesive.injekt.api.get
 import kotlin.coroutines.cancellation.CancellationException
 
 /**
@@ -18,8 +17,8 @@ import kotlin.coroutines.cancellation.CancellationException
  */
 class RepoPresenter(
     private val controller: RepoController,
-    private val preferences: PreferencesHelper = Injekt.get(),
-    private val extensionManager: ExtensionManager = Injekt.get(),
+    private val preferences: PreferencesHelper = AppGraph.get().preferencesHelper,
+    private val extensionManager: ExtensionManager = AppGraph.get().extensionManager,
 ) : BaseCoroutinePresenter<RepoController>() {
     private var scope = CoroutineScope(Job() + Dispatchers.Default)
 

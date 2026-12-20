@@ -136,7 +136,7 @@ class StatsController : BaseController<ComposeViewBinding>() {
         )
     }
 
-    private fun getScoresList(mangaTracks: List<Pair<LibraryManga, MutableList<Track>>>): List<Double> =
+    private fun getScoresList(mangaTracks: List<Pair<LibraryManga, List<Track>>>): List<Double> =
         mangaTracks
             .filter { it.second.isNotEmpty() }
             .map {
@@ -146,7 +146,7 @@ class StatsController : BaseController<ComposeViewBinding>() {
                     .average()
             }.filter { it > 0.0 }
 
-    private fun Manga.getTags(): List<String> = getGenres()?.map { it.uppercase() } ?: emptyList()
+    private fun Manga.getTags(): List<String> = genres.map { it.uppercase() }
 
     class StatusDistributionItem(
         val status: String,

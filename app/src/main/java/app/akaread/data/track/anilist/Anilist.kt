@@ -10,11 +10,11 @@ import app.akaread.data.track.extractTrackSearchId
 import app.akaread.data.track.model.TrackSearch
 import app.akaread.data.track.parseTrackIntId
 import app.akaread.data.track.updateNewTrackInfo
+import app.akaread.di.fromAppGraph
 import eu.kanade.tachiyomi.network.HttpException
 import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.Json
 import timber.log.Timber
-import uy.kohesive.injekt.injectLazy
 
 class Anilist(
     private val context: Context,
@@ -38,7 +38,7 @@ class Anilist(
         const val POINT_3 = "POINT_3"
     }
 
-    private val json: Json by injectLazy()
+    private val json: Json by fromAppGraph { it.json }
 
     private val interceptor by lazy { AnilistInterceptor(this, json) }
 
@@ -270,6 +270,8 @@ class Anilist(
             Timber.e(e)
             false to e
         }
+
+    fun verifyOAuthState(state: String?): Boolean = AnilistApi.verifyOAuthState(state)
 
     override fun logout() {
         super.logout()

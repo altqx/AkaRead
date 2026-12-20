@@ -15,12 +15,12 @@ import androidx.core.view.marginTop
 import androidx.core.view.updateLayoutParams
 import androidx.core.view.updatePadding
 import androidx.swiperefreshlayout.widget.CircularProgressDrawable
+import app.akaread.di.AppGraph
 import com.github.florent37.viewtooltip.ViewTooltip
 import eu.davidea.flexibleadapter.SelectableAdapter
 import app.akaread.R
 import app.akaread.data.database.models.Category
 import app.akaread.data.library.LibraryUpdateJob
-import app.akaread.data.preference.PreferencesHelper
 import app.akaread.databinding.LibraryCategoryHeaderItemBinding
 import app.akaread.source.icon
 import app.akaread.ui.base.MaterialMenuSheet
@@ -28,8 +28,6 @@ import app.akaread.ui.base.holder.BaseFlexibleViewHolder
 import app.akaread.util.system.contextCompatDrawable
 import app.akaread.util.system.dpToPx
 import app.akaread.util.system.getResourceColor
-import uy.kohesive.injekt.Injekt
-import uy.kohesive.injekt.api.get
 
 class LibraryHeaderHolder(
     val view: View,
@@ -127,7 +125,7 @@ class LibraryHeaderHolder(
 
     private fun toggleCategory() {
         adapter.libraryListener?.toggleCategoryVisibility(flexibleAdapterPosition)
-        val tutorial = Injekt.get<PreferencesHelper>().shownLongPressCategoryTutorial()
+        val tutorial = AppGraph.get().preferencesHelper.shownLongPressCategoryTutorial()
         if (!tutorial.get()) {
             ViewTooltip
                 .on(itemView.context as? Activity, binding.categoryTitle)

@@ -1,12 +1,12 @@
 package app.akaread.ui.extension
 
 import android.widget.TextView
+import app.akaread.di.fromAppGraph
 import eu.davidea.flexibleadapter.FlexibleAdapter
 import eu.davidea.flexibleadapter.items.IFlexible
 import app.akaread.data.preference.PreferencesHelper
 import app.akaread.extension.util.ExtensionInstaller
 import app.akaread.ui.extension.ExtensionAdapter.OnButtonClickListener
-import uy.kohesive.injekt.injectLazy
 
 /**
  * Adapter that holds the catalogue cards.
@@ -16,7 +16,7 @@ import uy.kohesive.injekt.injectLazy
 class ExtensionAdapter(
     val listener: OnButtonClickListener,
 ) : FlexibleAdapter<IFlexible<*>>(null, listener, true) {
-    val preferences: PreferencesHelper by injectLazy()
+    val preferences: PreferencesHelper by fromAppGraph { it.preferencesHelper }
 
     var installedSortOrder = preferences.installedExtensionsOrder().get()
     var installPrivately = preferences.extensionInstaller().get() == ExtensionInstaller.PRIVATE

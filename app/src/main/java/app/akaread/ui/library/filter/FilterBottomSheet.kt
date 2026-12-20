@@ -11,6 +11,7 @@ import androidx.annotation.StringRes
 import androidx.core.view.WindowInsetsCompat.Type.systemBars
 import androidx.core.view.isVisible
 import androidx.vectordrawable.graphics.drawable.AnimatedVectorDrawableCompat
+import app.akaread.di.fromAppGraph
 import com.google.android.material.bottomsheet.BottomSheetBehavior
 import app.akaread.R
 import app.akaread.data.database.models.Manga
@@ -41,7 +42,6 @@ import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import uy.kohesive.injekt.injectLazy
 import kotlin.math.max
 import kotlin.math.roundToInt
 import kotlin.time.Duration.Companion.seconds
@@ -56,11 +56,11 @@ class FilterBottomSheet
         /**
          * Preferences helper.
          */
-        private val preferences: PreferencesHelper by injectLazy()
+        private val preferences: PreferencesHelper by fromAppGraph { it.preferencesHelper }
 
         private lateinit var binding: FilterBottomSheetBinding
 
-        private val trackManager: TrackManager by injectLazy()
+        private val trackManager: TrackManager by fromAppGraph { it.trackManager }
 
         private val hasTracking
             get() = trackManager.hasLoggedServices()

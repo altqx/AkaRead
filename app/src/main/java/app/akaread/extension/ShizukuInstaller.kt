@@ -19,6 +19,7 @@ import app.akaread.extension.shizuku.IShellInterface
 import app.akaread.extension.shizuku.ShellInterface
 import app.akaread.extension.util.ExtensionInstaller.Companion.EXTRA_DOWNLOAD_ID
 import app.akaread.util.system.isPackageInstalled
+import app.akaread.di.fromAppGraph
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -27,7 +28,6 @@ import kotlinx.coroutines.launch
 import rikka.shizuku.Shizuku
 import rikka.sui.Sui
 import timber.log.Timber
-import uy.kohesive.injekt.injectLazy
 import java.util.Collections
 import java.util.concurrent.atomic.AtomicReference
 
@@ -35,7 +35,7 @@ class ShizukuInstaller(
     private val context: Context,
     val finishedQueue: (ShizukuInstaller) -> Unit,
 ) {
-    private val extensionManager: ExtensionManager by injectLazy()
+    private val extensionManager: ExtensionManager by fromAppGraph { it.extensionManager }
 
     private var waitingInstall = AtomicReference<Entry>(null)
     private val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)

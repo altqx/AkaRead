@@ -4,13 +4,13 @@ import android.content.res.Resources
 import android.os.Bundle
 import androidx.appcompat.app.AppCompatActivity
 import app.akaread.data.preference.PreferencesHelper
+import app.akaread.di.fromAppGraph
 import app.akaread.util.system.getThemeWithExtras
 import app.akaread.util.system.setLocaleByAppCompat
 import app.akaread.util.system.setThemeByPref
-import uy.kohesive.injekt.injectLazy
 
 abstract class BaseThemedActivity : AppCompatActivity() {
-    val preferences: PreferencesHelper by injectLazy()
+    val preferences: PreferencesHelper by fromAppGraph { it.preferencesHelper }
     private var updatedTheme: Resources.Theme? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {

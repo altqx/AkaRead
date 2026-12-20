@@ -16,6 +16,7 @@ import androidx.core.view.isVisible
 import androidx.recyclerview.widget.RecyclerView
 import androidx.recyclerview.widget.WebtoonLayoutManager
 import app.akaread.data.download.DownloadManager
+import app.akaread.di.fromAppGraph
 import app.akaread.ui.reader.ReaderActivity
 import app.akaread.ui.reader.ReaderHost
 import app.akaread.ui.reader.model.ChapterTransition
@@ -41,7 +42,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import timber.log.Timber
-import uy.kohesive.injekt.injectLazy
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
@@ -59,7 +59,7 @@ class WebtoonViewer(
     private val host: ReaderHost
         get() = activity
 
-    val downloadManager: DownloadManager by injectLazy()
+    val downloadManager: DownloadManager by fromAppGraph { it.downloadManager }
 
     override val supportsCropBorders: Boolean = true
     override val isContinuous: Boolean = true

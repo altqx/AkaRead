@@ -12,10 +12,10 @@ import android.widget.TextView
 import androidx.compose.runtime.Composable
 import androidx.core.content.getSystemService
 import androidx.core.net.toUri
+import app.akaread.di.AppGraph
 import com.google.android.gms.oss.licenses.OssLicensesMenuActivity
 import app.akaread.BuildConfig
 import app.akaread.R
-import app.akaread.data.preference.PreferencesHelper
 import app.akaread.data.updater.AppDownloadInstallJob
 import app.akaread.data.updater.AppUpdateChecker
 import app.akaread.data.updater.AppUpdateNotifier
@@ -38,8 +38,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import timber.log.Timber
-import uy.kohesive.injekt.Injekt
-import uy.kohesive.injekt.api.get
 import java.text.DateFormat
 import java.text.ParseException
 import java.text.SimpleDateFormat
@@ -209,7 +207,7 @@ class AboutController : ComposeSettingsController() {
                 .apply {
                     if (version.isNotBlank()) {
                         setNeutralButton(R.string.skip_this_version) { _, _ ->
-                            Injekt.get<PreferencesHelper>().skipUpdateVersion().set(version)
+                            AppGraph.get().preferencesHelper.skipUpdateVersion().set(version)
                             activity?.let { AppUpdateNotifier(it.localeContext).cancel() }
                         }
                     }

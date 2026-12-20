@@ -72,6 +72,8 @@ import dev.chrisbanes.haze.ExperimentalHazeApi
 import dev.chrisbanes.haze.rememberHazeState
 import app.akaread.R
 import app.akaread.ui.main.MainActivity
+import app.akaread.ui.navigation.AkaNavDisplay
+import app.akaread.ui.navigation.AkaNavKey
 import kotlinx.coroutines.flow.collectLatest
 
 @OptIn(ExperimentalHazeApi::class)
@@ -80,6 +82,7 @@ fun MainShellHost(
     activity: MainActivity,
     state: MainShellState,
     containerHost: View,
+    navBackStack: List<AkaNavKey> = activity.navigator.backStack,
 ) {
     val lifecycleOwner = LocalLifecycleOwner.current
     LaunchedEffect(lifecycleOwner, activity) {
@@ -175,6 +178,19 @@ fun MainShellHost(
         ) {
             val mainContentPane: @Composable (Modifier) -> Unit = { paneModifier ->
                 Box(paneModifier.windowInsetsPadding(horizontalSystemInsets)) {
+                    AkaNavDisplay(
+                        backStack = navBackStack,
+                        onPop = { activity.handleNavBack() },
+                        entryContent = { key, _ ->
+                            SideEffect {
+                                if (state.currentNavKey != key) {
+                                    state.currentNavKey = key
+                                }
+                            }
+                        },
+                        modifier = Modifier.fillMaxSize(),
+                    )
+
                     AndroidView(
                         factory = {
                             (containerHost.parent as? ViewGroup)?.removeView(containerHost)

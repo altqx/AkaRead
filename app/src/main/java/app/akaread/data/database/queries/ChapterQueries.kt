@@ -1,160 +1,205 @@
 package app.akaread.data.database.queries
 
-import com.pushtorefresh.storio.Queries
-import com.pushtorefresh.storio.sqlite.queries.Query
-import com.pushtorefresh.storio.sqlite.queries.RawQuery
+import app.akaread.data.database.DbDeleteResult
+import app.akaread.data.database.DbOperation
 import app.akaread.data.database.DbProvider
+import app.akaread.data.database.DbPutResult
+import app.akaread.data.database.DbPutResults
+import app.akaread.data.database.SQLITE_BATCH_SIZE
+import app.akaread.data.database.inTransactionReturn
 import app.akaread.data.database.models.Chapter
 import app.akaread.data.database.models.Manga
 import app.akaread.data.database.models.MangaChapter
-import app.akaread.data.database.resolvers.ChapterBackupPutResolver
-import app.akaread.data.database.resolvers.ChapterKnownBackupPutResolver
-import app.akaread.data.database.resolvers.ChapterProgressPutResolver
-import app.akaread.data.database.resolvers.ChapterSourceOrderPutResolver
-import app.akaread.data.database.resolvers.MangaChapterGetResolver
-import app.akaread.data.database.tables.ChapterTable
+import app.akaread.data.database.queryRaw
+import app.akaread.data.database.toAppModel
+import app.akaread.data.database.toDbPutResult
+import app.akaread.data.database.toMangaChapter
+import app.akaread.data.database.toRoomEntity
 import app.akaread.util.lang.sqLite
 
 interface ChapterQueries : DbProvider {
-    fun getChapters(manga: Manga) = getChapters(manga.id)
+    fun getChapters(manga: Manga): DbOperation<List<Chapter>> = getChapters(manga.id)
 
-    fun getChapters(mangaId: Long?) =
-        db
-            .get()
-            .listOfObjects(Chapter::class.java)
-            .withQuery(
-                Query
-                    .builder()
-                    .table(ChapterTable.TABLE)
-                    .where("${ChapterTable.COL_MANGA_ID} = ?")
-                    .whereArgs(mangaId)
-                    .build(),
-            ).prepare()
+    fun getChapters(mangaId: Long?): DbOperation<List<Chapter>> =
+        DbOperation {
+            if (mangaId == null) return@DbOperation emptyList()
+            roomDb.chapterDao().getByMangaIdBlocking(mangaId).map { it.toAppModel() }
+        }
 
     /** Batched variant of [getChapters] for callers that would otherwise query per-manga in a loop. */
-    fun getChapters(mangaIds: List<Long>) =
-        db
-            .get()
-            .listOfObjects(Chapter::class.java)
-            .withQuery(
-                Query
-                    .builder()
-                    .table(ChapterTable.TABLE)
-                    .where("${ChapterTable.COL_MANGA_ID} IN (${Queries.placeholders(mangaIds.size)})")
-                    .whereArgs(*mangaIds.toTypedArray())
-                    .build(),
-            ).prepare()
+    fun getChapters(mangaIds: List<Long>): DbOperation<List<Chapter>> =
+        DbOperation {
+            if (mangaIds.isEmpty()) return@DbOperation emptyList()
+            val dao = roomDb.chapterDao()
+            mangaIds.chunked(SQLITE_BATCH_SIZE).flatMap { chunk ->
+                dao.getByMangaIdsBlocking(chunk).map { it.toAppModel() }
+            }
+        }
 
     fun getRecentChapters(
         search: String = "",
         offset: Int,
         isResuming: Boolean,
-    ) = db
-        .get()
-        .listOfObjects(MangaChapter::class.java)
-        .withQuery(
-            RawQuery
-                .builder()
-                .query(getRecentsQuery(search.sqLite, offset, isResuming))
-                .observesTables(ChapterTable.TABLE)
-                .build(),
-        ).withGetResolver(MangaChapterGetResolver.INSTANCE)
-        .prepare()
+    ): DbOperation<List<MangaChapter>> =
+        DbOperation {
+            roomDb.queryRaw(getRecentsQuery(search.sqLite, offset, isResuming)) { it.toMangaChapter() }
+        }
 
-    fun getChapter(id: Long) =
-        db
-            .get()
-            .`object`(Chapter::class.java)
-            .withQuery(
-                Query
-                    .builder()
-                    .table(ChapterTable.TABLE)
-                    .where("${ChapterTable.COL_ID} = ?")
-                    .whereArgs(id)
-                    .build(),
-            ).prepare()
+    fun getChapter(id: Long): DbOperation<Chapter?> =
+        DbOperation {
+            roomDb.chapterDao().getByIdBlocking(id)?.toAppModel()
+        }
 
-    fun getChapter(url: String) =
-        db
-            .get()
-            .`object`(Chapter::class.java)
-            .withQuery(
-                Query
-                    .builder()
-                    .table(ChapterTable.TABLE)
-                    .where("${ChapterTable.COL_URL} = ?")
-                    .whereArgs(url)
-                    .build(),
-            ).prepare()
+    fun getChapter(url: String): DbOperation<Chapter?> =
+        DbOperation {
+            roomDb.chapterDao().getByUrlBlocking(url)?.toAppModel()
+        }
 
-    fun getChapters(url: String) =
-        db
-            .get()
-            .listOfObjects(Chapter::class.java)
-            .withQuery(
-                Query
-                    .builder()
-                    .table(ChapterTable.TABLE)
-                    .where("${ChapterTable.COL_URL} = ?")
-                    .whereArgs(url)
-                    .build(),
-            ).prepare()
+    fun getChapters(url: String): DbOperation<List<Chapter>> =
+        DbOperation {
+            roomDb.chapterDao().getAllByUrlBlocking(url).map { it.toAppModel() }
+        }
 
     fun getChapter(
         url: String,
         mangaId: Long,
-    ) = db
-        .get()
-        .`object`(Chapter::class.java)
-        .withQuery(
-            Query
-                .builder()
-                .table(ChapterTable.TABLE)
-                .where("${ChapterTable.COL_URL} = ? AND ${ChapterTable.COL_MANGA_ID} = ?")
-                .whereArgs(url, mangaId)
-                .build(),
-        ).prepare()
+    ): DbOperation<Chapter?> =
+        DbOperation {
+            roomDb.chapterDao().getByUrlAndMangaIdBlocking(url, mangaId)?.toAppModel()
+        }
 
-    fun insertChapter(chapter: Chapter) = db.put().`object`(chapter).prepare()
+    fun insertChapter(chapter: Chapter): DbOperation<DbPutResult> =
+        DbOperation {
+            roomDb.chapterDao().upsertBlocking(chapter.toRoomEntity()).toDbPutResult()
+        }
 
-    fun insertChapters(chapters: List<Chapter>) = db.put().objects(chapters).prepare()
+    fun insertChapters(chapters: List<Chapter>): DbOperation<DbPutResults<Chapter>> =
+        DbOperation {
+            roomDb.inTransactionReturn {
+                val dao = roomDb.chapterDao()
+                val results = LinkedHashMap<Chapter, DbPutResult>(chapters.size)
+                chapters.forEach { chapter ->
+                    results[chapter] = dao.upsertBlocking(chapter.toRoomEntity()).toDbPutResult()
+                }
+                DbPutResults(results)
+            }
+        }
 
-    fun deleteChapter(chapter: Chapter) = db.delete().`object`(chapter).prepare()
+    fun deleteChapter(chapter: Chapter): DbOperation<DbDeleteResult> =
+        DbOperation {
+            val id = chapter.id ?: return@DbOperation DbDeleteResult(0)
+            DbDeleteResult(roomDb.chapterDao().deleteByIdBlocking(id))
+        }
 
-    fun deleteChapters(chapters: List<Chapter>) = db.delete().objects(chapters).prepare()
+    fun deleteChapters(chapters: List<Chapter>): DbOperation<DbDeleteResult> =
+        DbOperation {
+            val ids = chapters.mapNotNull { it.id }
+            if (ids.isEmpty()) return@DbOperation DbDeleteResult(0)
+            roomDb.inTransactionReturn {
+                val dao = roomDb.chapterDao()
+                val deleted = ids.chunked(SQLITE_BATCH_SIZE).sumOf { dao.deleteByIdsBlocking(it) }
+                DbDeleteResult(deleted)
+            }
+        }
 
-    fun updateChaptersBackup(chapters: List<Chapter>) =
-        db
-            .put()
-            .objects(chapters)
-            .withPutResolver(ChapterBackupPutResolver())
-            .prepare()
+    fun updateChaptersBackup(chapters: List<Chapter>): DbOperation<DbPutResults<Chapter>> =
+        DbOperation {
+            roomDb.inTransactionReturn {
+                val dao = roomDb.chapterDao()
+                val results = LinkedHashMap<Chapter, DbPutResult>(chapters.size)
+                chapters.forEach { chapter ->
+                    val updated =
+                        dao.updateBackupByUrlBlocking(
+                            url = chapter.url,
+                            read = chapter.read,
+                            bookmark = chapter.bookmark,
+                            lastPageRead = chapter.last_page_read,
+                        )
+                    results[chapter] = DbPutResult(numberOfRowsUpdated = updated)
+                }
+                DbPutResults(results)
+            }
+        }
 
-    fun updateKnownChaptersBackup(chapters: List<Chapter>) =
-        db
-            .put()
-            .objects(chapters)
-            .withPutResolver(ChapterKnownBackupPutResolver())
-            .prepare()
+    fun updateKnownChaptersBackup(chapters: List<Chapter>): DbOperation<DbPutResults<Chapter>> =
+        DbOperation {
+            roomDb.inTransactionReturn {
+                val dao = roomDb.chapterDao()
+                val results = LinkedHashMap<Chapter, DbPutResult>(chapters.size)
+                chapters.forEach { chapter ->
+                    val id = chapter.id
+                    val updated =
+                        if (id != null) {
+                            dao.updateKnownBackupByIdBlocking(
+                                id = id,
+                                read = chapter.read,
+                                bookmark = chapter.bookmark,
+                                lastPageRead = chapter.last_page_read,
+                            )
+                        } else {
+                            0
+                        }
+                    results[chapter] = DbPutResult(numberOfRowsUpdated = updated)
+                }
+                DbPutResults(results)
+            }
+        }
 
-    fun updateChapterProgress(chapter: Chapter) =
-        db
-            .put()
-            .`object`(chapter)
-            .withPutResolver(ChapterProgressPutResolver())
-            .prepare()
+    fun updateChapterProgress(chapter: Chapter): DbOperation<DbPutResult> =
+        DbOperation {
+            val id = chapter.id ?: return@DbOperation DbPutResult(numberOfRowsUpdated = 0)
+            val updated =
+                roomDb.chapterDao().updateProgressByIdBlocking(
+                    id = id,
+                    read = chapter.read,
+                    bookmark = chapter.bookmark,
+                    lastPageRead = chapter.last_page_read,
+                    pagesLeft = chapter.pages_left,
+                )
+            DbPutResult(numberOfRowsUpdated = updated)
+        }
 
-    fun updateChaptersProgress(chapters: List<Chapter>) =
-        db
-            .put()
-            .objects(chapters)
-            .withPutResolver(ChapterProgressPutResolver())
-            .prepare()
+    fun updateChaptersProgress(chapters: List<Chapter>): DbOperation<DbPutResults<Chapter>> =
+        DbOperation {
+            roomDb.inTransactionReturn {
+                val dao = roomDb.chapterDao()
+                val results = LinkedHashMap<Chapter, DbPutResult>(chapters.size)
+                chapters.forEach { chapter ->
+                    val id = chapter.id
+                    val updated =
+                        if (id != null) {
+                            dao.updateProgressByIdBlocking(
+                                id = id,
+                                read = chapter.read,
+                                bookmark = chapter.bookmark,
+                                lastPageRead = chapter.last_page_read,
+                                pagesLeft = chapter.pages_left,
+                            )
+                        } else {
+                            0
+                        }
+                    results[chapter] = DbPutResult(numberOfRowsUpdated = updated)
+                }
+                DbPutResults(results)
+            }
+        }
 
-    fun fixChaptersSourceOrder(chapters: List<Chapter>) =
-        db
-            .put()
-            .objects(chapters)
-            .withPutResolver(ChapterSourceOrderPutResolver())
-            .prepare()
+    fun fixChaptersSourceOrder(chapters: List<Chapter>): DbOperation<DbPutResults<Chapter>> =
+        DbOperation {
+            roomDb.inTransactionReturn {
+                val dao = roomDb.chapterDao()
+                val results = LinkedHashMap<Chapter, DbPutResult>(chapters.size)
+                chapters.forEach { chapter ->
+                    val mangaId = chapter.manga_id
+                    val updated =
+                        if (mangaId != null) {
+                            dao.updateSourceOrderBlocking(chapter.url, mangaId, chapter.source_order)
+                        } else {
+                            0
+                        }
+                    results[chapter] = DbPutResult(numberOfRowsUpdated = updated)
+                }
+                DbPutResults(results)
+            }
+        }
 }

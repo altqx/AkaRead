@@ -14,6 +14,7 @@ import app.akaread.data.notification.Notifications
 import app.akaread.data.preference.PreferenceKeys
 import app.akaread.data.preference.asImmediateFlowIn
 import app.akaread.data.updater.AppDownloadInstallJob
+import app.akaread.di.fromAppGraph
 import app.akaread.extension.ExtensionManager
 import app.akaread.extension.ExtensionUpdateJob
 import app.akaread.extension.model.ContentRating
@@ -28,12 +29,11 @@ import app.akaread.ui.source.browse.repos.RepoController
 import app.akaread.ui.source.searchhistory.clearSearchHistory
 import app.akaread.util.view.snack
 import app.akaread.util.view.withFadeTransaction
-import uy.kohesive.injekt.injectLazy
 
 class SettingsBrowseController : ComposeSettingsController() {
     override val settingsTitleRes: Int = R.string.browse
 
-    val sourceManager: SourceManager by injectLazy()
+    val sourceManager: SourceManager by fromAppGraph { it.sourceManager }
 
     private var notifyExtUpdatedRefreshKey by mutableIntStateOf(0)
 

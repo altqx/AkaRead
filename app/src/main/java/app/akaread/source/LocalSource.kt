@@ -24,6 +24,8 @@ import app.akaread.util.storage.archive.ArchiveFormat
 import app.akaread.util.storage.archive.ArchiveReader
 import app.akaread.util.storage.archive.archiveReader
 import app.akaread.util.system.ImageUtil
+import app.akaread.di.AppGraph
+import app.akaread.di.fromAppGraph
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -35,9 +37,6 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.decodeFromStream
 import timber.log.Timber
-import uy.kohesive.injekt.Injekt
-import uy.kohesive.injekt.api.get
-import uy.kohesive.injekt.injectLazy
 import java.io.File
 import java.io.IOException
 import java.io.InputStream
@@ -500,8 +499,7 @@ class LocalSource(
         private fun getBaseDirectories(context: Context): List<File> {
             val unifiedDir =
                 runCatching {
-                    Injekt
-                        .get<StorageManager>()
+                    AppGraph.get().storageManager
                         .getLocalSourceDirectory()
                         ?.filePath
                         ?.let(::File)
@@ -510,7 +508,7 @@ class LocalSource(
         }
     }
 
-    private val json: Json by injectLazy()
+    private val json: Json by fromAppGraph { it.json }
 
     override val id = ID
     override val name = context.getString(R.string.local_source)

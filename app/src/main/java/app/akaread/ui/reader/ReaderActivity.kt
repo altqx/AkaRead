@@ -832,9 +832,9 @@ class ReaderActivity :
             viewModel.state.value.viewerChapters?.let {
                 pViewer.updateShifting(page)
                 pViewer.setChaptersDoubleShift(it)
-                invalidateOptionsMenu()
             }
         }
+        invalidateOptionsMenu()
     }
 
     private fun popToMain() {

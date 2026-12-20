@@ -9,12 +9,13 @@ import app.akaread.data.database.models.Track
 import app.akaread.data.track.EnhancedTrackService
 import app.akaread.data.track.TrackService
 import app.akaread.data.track.model.TrackSearch
+import app.akaread.data.track.searchAcceptedSources
 import app.akaread.data.track.updateNewTrackInfo
 import eu.kanade.tachiyomi.source.ConfigurableSource
 import eu.kanade.tachiyomi.source.Source
 import app.akaread.source.SourceManager
+import app.akaread.di.fromAppGraph
 import eu.kanade.tachiyomi.source.sourcePreferences
-import uy.kohesive.injekt.injectLazy
 import java.security.MessageDigest
 
 class Kavita(
@@ -33,7 +34,7 @@ class Kavita(
     private val interceptor by lazy { KavitaInterceptor(this) }
     val api by lazy { KavitaApi(client, interceptor) }
 
-    private val sourceManager: SourceManager by injectLazy()
+    private val sourceManager: SourceManager by fromAppGraph { it.sourceManager }
 
     @StringRes
     override fun nameRes() = R.string.kavita
@@ -94,9 +95,12 @@ class Kavita(
 
     override suspend fun bind(track: Track): Track = track
 
-    override suspend fun search(query: String): List<TrackSearch> {
-        TODO("Not yet implemented: search")
-    }
+    override suspend fun search(query: String): List<TrackSearch> =
+        searchAcceptedSources(
+            query = query,
+            acceptedSources = sourceManager.getCatalogueSources().filter(::accept),
+            fetchTrack = api::getTrackSearch,
+        )
 
     override suspend fun refresh(track: Track): Track {
         val remoteTrack = api.getTrackSearch(track.tracking_url)

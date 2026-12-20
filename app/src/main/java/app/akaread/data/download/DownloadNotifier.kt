@@ -18,7 +18,7 @@ import app.akaread.util.system.launcherIconBitmap
 import app.akaread.util.system.localeContext
 import app.akaread.util.system.notificationBuilder
 import app.akaread.util.system.notificationManager
-import uy.kohesive.injekt.injectLazy
+import app.akaread.di.fromAppGraph
 import java.util.regex.Pattern
 
 /**
@@ -29,7 +29,7 @@ import java.util.regex.Pattern
 internal class DownloadNotifier(
     private val context: Context,
 ) : DownloadEventSink {
-    private val preferences: PreferencesHelper by injectLazy()
+    private val preferences: PreferencesHelper by fromAppGraph { it.preferencesHelper }
 
     /**
      * Notification builder.

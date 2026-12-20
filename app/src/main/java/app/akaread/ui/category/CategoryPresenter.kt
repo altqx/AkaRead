@@ -3,6 +3,7 @@ package app.akaread.ui.category
 import app.akaread.R
 import app.akaread.data.database.DatabaseHelper
 import app.akaread.data.database.models.Category
+import app.akaread.di.AppGraph
 import app.akaread.ui.library.LibrarySort
 import app.akaread.util.system.executeOnIO
 import kotlinx.coroutines.CoroutineScope
@@ -11,15 +12,13 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import uy.kohesive.injekt.Injekt
-import uy.kohesive.injekt.api.get
 
 /**
  * Presenter of [CategoryController]. Used to manage the categories of the library.
  */
 class CategoryPresenter(
     private val controller: CategoryController,
-    private val db: DatabaseHelper = Injekt.get(),
+    private val db: DatabaseHelper = AppGraph.get().databaseHelper,
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 

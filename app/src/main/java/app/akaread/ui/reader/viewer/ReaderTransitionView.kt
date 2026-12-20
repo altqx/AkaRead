@@ -16,12 +16,11 @@ import app.akaread.data.database.models.Manga
 import app.akaread.data.download.DownloadManager
 import app.akaread.data.preference.PreferencesHelper
 import app.akaread.databinding.ReaderTransitionViewBinding
+import app.akaread.di.fromAppGraph
 import app.akaread.ui.reader.model.ChapterTransition
 import app.akaread.util.chapter.ChapterUtil.Companion.preferredChapterName
 import app.akaread.util.system.contextCompatDrawable
 import app.akaread.util.system.dpToPx
-import uy.kohesive.injekt.api.get
-import uy.kohesive.injekt.injectLazy
 import kotlin.math.roundToInt
 
 class ReaderTransitionView
@@ -32,7 +31,7 @@ class ReaderTransitionView
     ) : LinearLayout(context, attrs) {
         private val binding: ReaderTransitionViewBinding =
             ReaderTransitionViewBinding.inflate(LayoutInflater.from(context), this, true)
-        private val preferences: PreferencesHelper by injectLazy()
+        private val preferences: PreferencesHelper by fromAppGraph { it.preferencesHelper }
 
         init {
             layoutParams = LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT)

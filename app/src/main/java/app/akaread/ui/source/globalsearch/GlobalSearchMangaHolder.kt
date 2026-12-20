@@ -22,9 +22,9 @@ import app.akaread.data.image.coil.CoverViewTarget
 import app.akaread.data.image.coil.useCustomCover
 import app.akaread.data.preference.PreferencesHelper
 import app.akaread.databinding.SourceGlobalSearchControllerCardItemBinding
+import app.akaread.di.fromAppGraph
 import app.akaread.ui.base.holder.BaseFlexibleViewHolder
 import app.akaread.util.system.isLTR
-import uy.kohesive.injekt.injectLazy
 import java.text.DecimalFormat
 
 @SuppressLint("RestrictedApi")
@@ -156,7 +156,7 @@ class GlobalSearchMangaHolder(
     }
 
     private companion object {
-        private val db: DatabaseHelper by injectLazy()
-        private val preferences: PreferencesHelper by injectLazy()
+        private val db: DatabaseHelper by fromAppGraph { it.databaseHelper }
+        private val preferences: PreferencesHelper by fromAppGraph { it.preferencesHelper }
     }
 }

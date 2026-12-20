@@ -3,10 +3,10 @@ package app.akaread.data.database.models
 import app.akaread.data.download.DownloadManager
 import app.akaread.data.download.DownloadProvider
 import app.akaread.data.library.CustomMangaManager
+import app.akaread.di.fromAppGraph
 import eu.kanade.tachiyomi.source.model.SManga
 import eu.kanade.tachiyomi.source.model.UpdateStrategy
 import kotlinx.serialization.json.JsonObject
-import uy.kohesive.injekt.injectLazy
 
 open class MangaImpl : Manga {
     override var id: Long? = null
@@ -15,7 +15,7 @@ open class MangaImpl : Manga {
 
     override lateinit var url: String
 
-    private val customMangaManager: CustomMangaManager by injectLazy()
+    private val customMangaManager: CustomMangaManager by fromAppGraph { it.customMangaManager }
 
     override var title: String
         get() =
@@ -146,7 +146,7 @@ open class MangaImpl : Manga {
         if (updateTitle && !otherTitle.isNullOrBlank() && otherTitle != ogTitle) {
             val oldTitle = ogTitle
             title = otherTitle
-            val db: DownloadManager by injectLazy()
+            val db: DownloadManager by fromAppGraph { it.downloadManager }
             val provider = DownloadProvider(db.context)
             provider.renameMangaFolder(oldTitle, ogTitle, source)
         }

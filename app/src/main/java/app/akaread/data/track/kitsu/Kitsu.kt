@@ -9,11 +9,11 @@ import app.akaread.data.track.TrackService
 import app.akaread.data.track.extractTrackSearchId
 import app.akaread.data.track.model.TrackSearch
 import app.akaread.data.track.updateNewTrackInfo
+import app.akaread.di.fromAppGraph
 import eu.kanade.tachiyomi.network.HttpException
 import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.Json
 import timber.log.Timber
-import uy.kohesive.injekt.injectLazy
 import java.text.DecimalFormat
 
 class Kitsu(
@@ -109,7 +109,7 @@ class Kitsu(
 
     override val supportsPrivateTracking: Boolean = true
 
-    private val json: Json by injectLazy()
+    private val json: Json by fromAppGraph { it.json }
 
     private val interceptor by lazy { KitsuInterceptor(this, json) }
 

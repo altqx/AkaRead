@@ -18,7 +18,6 @@ import app.akaread.data.database.models.Manga
 import app.akaread.data.database.models.MangaCategory
 import app.akaread.data.preference.PreferencesHelper
 import app.akaread.data.track.EnhancedTrackService
-import app.akaread.data.track.TrackManager
 import app.akaread.data.track.TrackService
 import app.akaread.presentation.manga.DuplicateMangaBottomSheet
 import app.akaread.source.LocalSource
@@ -35,13 +34,12 @@ import app.akaread.util.manga.getDuplicateLibraryMangaItems
 import app.akaread.util.system.launchIO
 import app.akaread.util.system.materialAlertDialog
 import app.akaread.util.system.toast
+import app.akaread.di.AppGraph
 import app.akaread.util.system.withUIContext
 import app.akaread.util.view.snack
 import app.akaread.util.view.withFadeTransaction
 import app.akaread.widget.TriStateCheckBox
 import timber.log.Timber
-import uy.kohesive.injekt.Injekt
-import uy.kohesive.injekt.api.get
 import java.util.Date
 import java.util.Locale
 
@@ -419,14 +417,14 @@ private fun showMigrationFlagsDialog(
             enabled.foldIndexed(0) { index, accumulated, checked ->
                 accumulated or (if (checked) migrationFlags[index] else 0)
             }
-        val enhancedServices = Injekt.get<TrackManager>().services.filterIsInstance<EnhancedTrackService>()
+        val enhancedServices = AppGraph.get().trackManager.services.filterIsInstance<EnhancedTrackService>()
         MigrationProcessAdapter.migrateMangaInternal(
             flags = flags,
             db = db,
             enhancedServices = enhancedServices,
-            coverCache = Injekt.get(),
-            customMangaManager = Injekt.get(),
-            downloadManager = Injekt.get(),
+            coverCache = AppGraph.get().coverCache,
+            customMangaManager = AppGraph.get().customMangaManager,
+            downloadManager = AppGraph.get().downloadManager,
             prevSource = source,
             source = sourceManager.getOrStub(newManga.source),
             prevManga = libraryManga,
@@ -460,8 +458,8 @@ fun Manga.autoAddTrack(
     db: DatabaseHelper,
     onMangaMoved: () -> Unit,
 ) {
-    val loggedServices = Injekt.get<TrackManager>().services.filter { it.isLogged }
-    val source = Injekt.get<SourceManager>().getOrStub(this.source)
+    val loggedServices = AppGraph.get().trackManager.services.filter { it.isLogged }
+    val source = AppGraph.get().sourceManager.getOrStub(this.source)
     loggedServices
         .filterIsInstance<EnhancedTrackService>()
         .filter { it.accept(source) }

@@ -9,11 +9,10 @@ import androidx.recyclerview.widget.RecyclerView
 import com.bluelinelabs.conductor.Controller
 import app.akaread.R
 import app.akaread.data.preference.PreferencesHelper
+import app.akaread.di.AppGraph
 import app.akaread.util.view.activityBinding
 import app.akaread.util.view.moveRecyclerViewUp
 import app.akaread.util.view.snack
-import uy.kohesive.injekt.Injekt
-import uy.kohesive.injekt.api.get
 
 /**
  * Wires a [SearchHistoryView] for a controller
@@ -47,7 +46,7 @@ class SearchHistoryDelegate(
     private val onHidden: () -> Unit = {},
     private val collapseSearchOnSnapshot: Boolean = true,
 ) {
-    private val preferences: PreferencesHelper by lazy { Injekt.get() }
+    private val preferences: PreferencesHelper by lazy { AppGraph.get().preferencesHelper }
 
     var view: SearchHistoryView? = null
         private set

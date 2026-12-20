@@ -15,15 +15,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
-import app.akaread.data.preference.PreferencesHelper
+import app.akaread.di.AppGraph
 import app.akaread.util.system.powerManager
-import uy.kohesive.injekt.Injekt
-import uy.kohesive.injekt.api.get
 
 @Composable
 fun rememberBlurBarsEnabled(): Boolean {
     val context = LocalContext.current
-    val pref = remember { Injekt.get<PreferencesHelper>().blurBarsEnabled() }
+    val pref = remember { AppGraph.get().preferencesHelper.blurBarsEnabled() }
     val enabled by pref.asFlow().collectAsState(initial = pref.get())
     var powerSave by remember(context) { mutableStateOf(context.powerManager.isPowerSaveMode) }
     DisposableEffect(context) {

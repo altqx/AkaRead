@@ -2,6 +2,7 @@ package app.akaread.ui.reader.viewer.webtoon
 
 import app.akaread.data.preference.PreferenceValues
 import app.akaread.data.preference.PreferencesHelper
+import app.akaread.di.AppGraph
 import app.akaread.ui.reader.settings.PageLayout
 import app.akaread.ui.reader.viewer.ViewerConfig
 import app.akaread.ui.reader.viewer.ViewerNavigation
@@ -14,15 +15,13 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
-import uy.kohesive.injekt.Injekt
-import uy.kohesive.injekt.api.get
 
 /**
  * Configuration used by webtoon viewers.
  */
 class WebtoonConfig(
     scope: CoroutineScope,
-    preferences: PreferencesHelper = Injekt.get(),
+    preferences: PreferencesHelper = AppGraph.get().preferencesHelper,
 ) : ViewerConfig(preferences, scope) {
     var usePageTransitions = false
         private set

@@ -1,107 +1,57 @@
 package app.akaread.data.database.queries
 
-import com.pushtorefresh.storio.sqlite.queries.DeleteQuery
-import com.pushtorefresh.storio.sqlite.queries.RawQuery
+import app.akaread.core.database.entity.HistoryEntity
+import app.akaread.data.database.DbDeleteResult
+import app.akaread.data.database.DbOperation
 import app.akaread.data.database.DbProvider
+import app.akaread.data.database.DbPutResult
+import app.akaread.data.database.DbPutResults
+import app.akaread.data.database.inTransactionReturn
 import app.akaread.data.database.models.History
 import app.akaread.data.database.models.MangaChapterHistory
-import app.akaread.data.database.resolvers.HistoryUpsertResolver
-import app.akaread.data.database.resolvers.MangaChapterHistoryGetResolver
-import app.akaread.data.database.tables.HistoryTable
+import app.akaread.data.database.queryRaw
+import app.akaread.data.database.toAppModel
+import app.akaread.data.database.toMangaChapterHistory
 import app.akaread.util.lang.sqLite
 
 interface HistoryQueries : DbProvider {
-    /**
-     * Insert history into database
-     * @param history object containing history information
-     */
-//    fun insertHistory(history: History) = db.put().`object`(history).prepare()
+    fun getAllHistory(): DbOperation<List<History>> =
+        DbOperation {
+            roomDb.historyDao().getAllBlocking().map { it.toAppModel() }
+        }
 
-//    /**
-//     * Returns history of recent manga containing last read chapter in 25s
-//     * @param date recent date range
-//     * @offset offset the db by
-//     */
-//    fun getRecentManga(date: Date, offset: Int = 0, search: String = "") = db.get()
-//        .listOfObjects(MangaChapterHistory::class.java)
-//        .withQuery(
-//            RawQuery.builder()
-//                .query(getRecentMangasQuery(offset, search.sqLite))
-//                .args(date.time)
-//                .observesTables(HistoryTable.TABLE)
-//                .build()
-//        )
-//        .withGetResolver(MangaChapterHistoryGetResolver.INSTANCE)
-//        .prepare()
-
-    /**
-     * Returns history of recent manga containing last read chapter in 25s
-     * @param date recent date range
-     * @offset offset the db by
-     */
     fun getHistoryUngrouped(
         search: String = "",
         offset: Int,
         isResuming: Boolean,
-    ) = db
-        .get()
-        .listOfObjects(MangaChapterHistory::class.java)
-        .withQuery(
-            RawQuery
-                .builder()
-                .query(getRecentHistoryUngrouped(search.sqLite, offset, isResuming))
-                .observesTables(HistoryTable.TABLE)
-                .build(),
-        ).withGetResolver(MangaChapterHistoryGetResolver.INSTANCE)
-        .prepare()
+    ): DbOperation<List<MangaChapterHistory>> =
+        DbOperation {
+            roomDb.queryRaw(getRecentHistoryUngrouped(search.sqLite, offset, isResuming)) {
+                it.toMangaChapterHistory()
+            }
+        }
 
-    /**
-     * Returns history of recent manga containing last read chapter in 25s
-     * @param date recent date range
-     * @offset offset the db by
-     */
     fun getRecentMangaLimit(
         search: String = "",
         offset: Int,
         isResuming: Boolean,
-    ) = db
-        .get()
-        .listOfObjects(MangaChapterHistory::class.java)
-        .withQuery(
-            RawQuery
-                .builder()
-                .query(getRecentMangasLimitQuery(search.sqLite, offset, isResuming))
-                .observesTables(HistoryTable.TABLE)
-                .build(),
-        ).withGetResolver(MangaChapterHistoryGetResolver.INSTANCE)
-        .prepare()
+    ): DbOperation<List<MangaChapterHistory>> =
+        DbOperation {
+            roomDb.queryRaw(getRecentMangasLimitQuery(search.sqLite, offset, isResuming)) {
+                it.toMangaChapterHistory()
+            }
+        }
 
-    /**
-     * Returns history of manga read during period
-     * @param startDate start date of the period
-     * @param endDate end date of the period
-     * @offset offset the db by
-     */
     fun getHistoryPerPeriod(
         startDate: Long,
         endDate: Long,
-    ) = db
-        .get()
-        .listOfObjects(MangaChapterHistory::class.java)
-        .withQuery(
-            RawQuery
-                .builder()
-                .query(getHistoryPerPeriodQuery(startDate, endDate))
-                .observesTables(HistoryTable.TABLE)
-                .build(),
-        ).withGetResolver(MangaChapterHistoryGetResolver.INSTANCE)
-        .prepare()
+    ): DbOperation<List<MangaChapterHistory>> =
+        DbOperation {
+            roomDb.queryRaw(getHistoryPerPeriodQuery(startDate, endDate)) {
+                it.toMangaChapterHistory()
+            }
+        }
 
-    /**
-     * Returns history of recent manga containing last read chapter in 25s
-     * @param date recent date range
-     * @offset offset the db by
-     */
     fun getAllRecentsTypes(
         search: String = "",
         includeRead: Boolean,
@@ -109,121 +59,97 @@ interface HistoryQueries : DbProvider {
         offset: Int,
         isResuming: Boolean,
         customLimit: Int = 0,
-    ) = db
-        .get()
-        .listOfObjects(MangaChapterHistory::class.java)
-        .withQuery(
-            RawQuery
-                .builder()
-                .query(
-                    getAllRecentsType(
-                        search.sqLite,
-                        includeRead,
-                        endless,
-                        offset,
-                        isResuming,
-                        customLimit,
+    ): DbOperation<List<MangaChapterHistory>> =
+        DbOperation {
+            roomDb.queryRaw(
+                getAllRecentsType(
+                    search.sqLite,
+                    includeRead,
+                    endless,
+                    offset,
+                    isResuming,
+                    customLimit,
+                ),
+            ) {
+                it.toMangaChapterHistory()
+            }
+        }
+
+    fun getHistoryByMangaId(mangaId: Long): DbOperation<List<History>> =
+        DbOperation {
+            roomDb.historyDao().getByMangaIdBlocking(mangaId).map { it.toAppModel() }
+        }
+
+    fun getTotalReadDuration(): Long =
+        roomDb.historyDao().getTotalReadDurationBlocking()?.coerceAtLeast(0L) ?: 0L
+
+    fun getHistoryByChapterUrl(chapterUrl: String): DbOperation<History?> =
+        DbOperation {
+            roomDb.historyDao().getByChapterUrlBlocking(chapterUrl)?.toAppModel()
+        }
+
+    fun upsertHistoryLastRead(history: History): DbOperation<DbPutResult> =
+        DbOperation {
+            roomDb.inTransactionReturn {
+                upsertHistoryInternal(history, accumulateTimeRead = false)
+            }
+        }
+
+    fun upsertHistoryReadingProgress(history: History): DbOperation<DbPutResult> =
+        DbOperation {
+            roomDb.inTransactionReturn {
+                upsertHistoryInternal(history, accumulateTimeRead = true)
+            }
+        }
+
+    fun upsertHistoryLastRead(historyList: List<History>): DbOperation<DbPutResults<History>> =
+        DbOperation {
+            roomDb.inTransactionReturn {
+                val results = LinkedHashMap<History, DbPutResult>(historyList.size)
+                historyList.forEach { history ->
+                    results[history] = upsertHistoryInternal(history, accumulateTimeRead = false)
+                }
+                DbPutResults(results)
+            }
+        }
+
+    private fun upsertHistoryInternal(
+        history: History,
+        accumulateTimeRead: Boolean,
+    ): DbPutResult {
+        val dao = roomDb.historyDao()
+        val existing = dao.getByChapterIdBlocking(history.chapter_id)
+        return if (existing == null) {
+            val timeRead = if (accumulateTimeRead) history.time_read.coerceAtLeast(0L) else history.time_read
+            val insertedId =
+                dao.insertBlocking(
+                    HistoryEntity(
+                        id = history.id ?: 0L,
+                        chapterId = history.chapter_id,
+                        lastRead = history.last_read,
+                        timeRead = timeRead,
                     ),
                 )
-//                .args(date.time, startDate.time)
-                .observesTables(HistoryTable.TABLE)
-                .build(),
-        ).withGetResolver(MangaChapterHistoryGetResolver.INSTANCE)
-        .prepare()
-
-    fun getHistoryByMangaId(mangaId: Long) =
-        db
-            .get()
-            .listOfObjects(History::class.java)
-            .withQuery(
-                RawQuery
-                    .builder()
-                    .query(getHistoryByMangaId())
-                    .args(mangaId)
-                    .observesTables(HistoryTable.TABLE)
-                    .build(),
-            ).prepare()
-
-    fun getTotalReadDuration(): Long {
-        val cursor =
-            db
-                .lowLevel()
-                .rawQuery(
-                    RawQuery
-                        .builder()
-                        .query("SELECT SUM(${HistoryTable.COL_TIME_READ}) FROM ${HistoryTable.TABLE}")
-                        .observesTables(HistoryTable.TABLE)
-                        .build(),
-                )
-        return cursor.use {
-            if (it.moveToFirst() && !it.isNull(0)) it.getLong(0).coerceAtLeast(0L) else 0L
+            DbPutResult(insertedId = insertedId)
+        } else {
+            val newTimeRead =
+                if (accumulateTimeRead) {
+                    existing.timeRead.coerceAtLeast(0L) + history.time_read.coerceAtLeast(0L)
+                } else {
+                    history.time_read
+                }
+            val updated = dao.updateByChapterIdBlocking(history.chapter_id, history.last_read, newTimeRead)
+            DbPutResult(numberOfRowsUpdated = updated)
         }
     }
 
-    fun getHistoryByChapterUrl(chapterUrl: String) =
-        db
-            .get()
-            .`object`(History::class.java)
-            .withQuery(
-                RawQuery
-                    .builder()
-                    .query(getHistoryByChapterUrl())
-                    .args(chapterUrl)
-                    .observesTables(HistoryTable.TABLE)
-                    .build(),
-            ).prepare()
+    fun deleteHistory(): DbOperation<DbDeleteResult> =
+        DbOperation {
+            DbDeleteResult(roomDb.historyDao().deleteAllBlocking())
+        }
 
-    /**
-     * Updates the history last read.
-     * Inserts history object if not yet in database
-     * @param history history object
-     */
-    fun upsertHistoryLastRead(history: History) =
-        db
-            .put()
-            .`object`(history)
-            .withPutResolver(HistoryUpsertResolver())
-            .prepare()
-
-    fun upsertHistoryReadingProgress(history: History) =
-        db
-            .put()
-            .`object`(history)
-            .withPutResolver(HistoryUpsertResolver(accumulateTimeRead = true))
-            .prepare()
-
-    /**
-     * Updates the history last read.
-     * Inserts history object if not yet in database
-     * @param historyList history object list
-     */
-    fun upsertHistoryLastRead(historyList: List<History>) =
-        db
-            .put()
-            .objects(historyList)
-            .withPutResolver(HistoryUpsertResolver())
-            .useTransaction(true)
-            .prepare()
-
-    fun deleteHistory() =
-        db
-            .delete()
-            .byQuery(
-                DeleteQuery
-                    .builder()
-                    .table(HistoryTable.TABLE)
-                    .build(),
-            ).prepare()
-
-    fun deleteHistoryNoLastRead() =
-        db
-            .delete()
-            .byQuery(
-                DeleteQuery
-                    .builder()
-                    .table(HistoryTable.TABLE)
-                    .where("${HistoryTable.COL_LAST_READ} = ?")
-                    .whereArgs(0)
-                    .build(),
-            ).prepare()
+    fun deleteHistoryNoLastRead(): DbOperation<DbDeleteResult> =
+        DbOperation {
+            DbDeleteResult(roomDb.historyDao().deleteNoLastReadBlocking())
+        }
 }

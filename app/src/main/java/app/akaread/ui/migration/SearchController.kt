@@ -5,8 +5,9 @@ import android.view.Menu
 import android.view.MenuInflater
 import androidx.core.os.bundleOf
 import app.akaread.R
-import app.akaread.data.database.DatabaseHelper
 import app.akaread.data.database.models.Manga
+import app.akaread.di.AppGraph
+import app.akaread.di.fromAppGraph
 import eu.kanade.tachiyomi.source.CatalogueSource
 import app.akaread.source.SourceManager
 import app.akaread.ui.main.BottomNavBarInterface
@@ -16,9 +17,6 @@ import app.akaread.ui.source.globalsearch.GlobalSearchCardAdapter
 import app.akaread.ui.source.globalsearch.GlobalSearchController
 import app.akaread.util.view.activityBinding
 import app.akaread.util.view.setOnQueryTextChangeListener
-import uy.kohesive.injekt.Injekt
-import uy.kohesive.injekt.api.get
-import uy.kohesive.injekt.injectLazy
 
 class SearchController(
     private var manga: Manga? = null,
@@ -41,8 +39,8 @@ class SearchController(
 
     constructor(mangaId: Long, sources: LongArray) :
         this(
-            Injekt.get<DatabaseHelper>().getManga(mangaId).executeAsBlocking(),
-            sources.map { Injekt.get<SourceManager>().getOrStub(it) }.filterIsInstance<CatalogueSource>(),
+            AppGraph.get().databaseHelper.getManga(mangaId).executeAsBlocking(),
+            sources.map { AppGraph.get().sourceManager.getOrStub(it) }.filterIsInstance<CatalogueSource>(),
         )
 
     @Suppress("unused")
@@ -59,7 +57,7 @@ class SearchController(
     override fun onMangaClick(manga: Manga) {
         if (targetController is MigrationListController) {
             val migrationListController = targetController as? MigrationListController
-            val sourceManager: SourceManager by injectLazy()
+            val sourceManager: SourceManager by fromAppGraph { it.sourceManager }
             val source = sourceManager.get(manga.source) ?: return
             migrationListController?.useMangaForMigration(manga, source)
             router.popCurrentController()

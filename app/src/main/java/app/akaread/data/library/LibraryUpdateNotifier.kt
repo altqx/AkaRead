@@ -36,20 +36,20 @@ import app.akaread.util.system.launcherIconBitmap
 import app.akaread.util.system.notification
 import app.akaread.util.system.notificationBuilder
 import app.akaread.util.system.notificationManager
+import app.akaread.di.fromAppGraph
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
-import uy.kohesive.injekt.injectLazy
 import java.util.ArrayList
 
 class LibraryUpdateNotifier(
     private val context: Context,
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
 ) {
-    private val preferences: PreferencesHelper by injectLazy()
+    private val preferences: PreferencesHelper by fromAppGraph { it.preferencesHelper }
 
     /**
      * Pending intent of action that cancels the library update

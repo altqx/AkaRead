@@ -1,6 +1,7 @@
 package app.akaread.ui.source
 
 import app.akaread.data.preference.PreferencesHelper
+import app.akaread.di.AppGraph
 import app.akaread.extension.ExtensionManager
 import eu.kanade.tachiyomi.source.CatalogueSource
 import app.akaread.source.LocalSource
@@ -13,8 +14,6 @@ import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
-import uy.kohesive.injekt.Injekt
-import uy.kohesive.injekt.api.get
 import java.util.TreeMap
 
 /**
@@ -26,9 +25,9 @@ import java.util.TreeMap
  */
 class SourcePresenter(
     val controller: BrowseController,
-    val sourceManager: SourceManager = Injekt.get(),
-    val extensionManager: ExtensionManager = Injekt.get(),
-    private val preferences: PreferencesHelper = Injekt.get(),
+    val sourceManager: SourceManager = AppGraph.get().sourceManager,
+    val extensionManager: ExtensionManager = AppGraph.get().extensionManager,
+    private val preferences: PreferencesHelper = AppGraph.get().preferencesHelper,
 ) {
     private var scope = CoroutineScope(Job() + Dispatchers.Default)
     var sources = getEnabledSources()

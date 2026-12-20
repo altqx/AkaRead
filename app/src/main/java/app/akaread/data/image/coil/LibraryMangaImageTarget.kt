@@ -13,7 +13,7 @@ import coil3.target.ImageViewTarget
 import app.akaread.data.cache.CoverCache
 import app.akaread.data.database.models.Manga
 import app.akaread.util.system.launchIO
-import uy.kohesive.injekt.injectLazy
+import app.akaread.di.fromAppGraph
 
 open class LibraryMangaImageTarget(
     override val view: ImageView,
@@ -35,7 +35,7 @@ fun checkForCorruptedCover(
     manga: Manga,
 ) {
     if (!manga.favorite) return
-    val coverCache: CoverCache by injectLazy()
+    val coverCache: CoverCache by fromAppGraph { it.coverCache }
     launchIO {
         coverCache.deleteCorruptCover(manga)
     }

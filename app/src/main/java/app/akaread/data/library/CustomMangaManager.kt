@@ -82,7 +82,7 @@ class CustomMangaManager(
             author = custom.author,
             artist = custom.artist,
             description = custom.description,
-            genre = custom.getGenres()?.toTypedArray(),
+            genre = custom.genres.takeIf { it.isNotEmpty() }?.toTypedArray(),
             status = custom.status.takeUnless { it == -1 },
         )
     }

@@ -5,6 +5,7 @@ import app.akaread.R
 import app.akaread.data.download.DownloadManager
 import app.akaread.data.download.model.Download
 import app.akaread.data.download.model.DownloadQueue
+import app.akaread.di.AppGraph
 import app.akaread.extension.ExtensionInstallerJob
 import app.akaread.extension.ExtensionManager
 import app.akaread.extension.model.Extension
@@ -27,8 +28,6 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import uy.kohesive.injekt.Injekt
-import uy.kohesive.injekt.api.get
 
 typealias ExtensionIntallInfo = Pair<InstallStep, PackageInstaller.SessionInfo?>
 
@@ -46,7 +45,7 @@ class ExtensionBottomPresenter :
     BaseMigrationPresenter<ExtensionBottomSheet>(),
     DownloadQueue.DownloadListener {
     private var extensions = emptyList<ExtensionItem>()
-    val downloadManager: DownloadManager = Injekt.get()
+    val downloadManager: DownloadManager = AppGraph.get().downloadManager
 
     private var currentDownloads = hashMapOf<String, ExtensionIntallInfo>()
 

@@ -1,6 +1,6 @@
 package app.akaread.data.database.queries
 
-import app.akaread.data.database.resolvers.SourceIdMangaCountGetResolver
+import app.akaread.data.database.COL_MANGA_COUNT
 import app.akaread.data.track.TrackManager
 import app.akaread.ui.recents.RecentsPresenter
 import app.akaread.data.database.tables.CategoryTable as Category
@@ -362,7 +362,7 @@ fun getCategoriesForMangaQuery() =
  */
 fun getSourceIdsWithNonLibraryMangaQuery() =
     """
-    SELECT ${Manga.COL_SOURCE}, COUNT(*) as ${SourceIdMangaCountGetResolver.COL_COUNT}
+    SELECT ${Manga.COL_SOURCE}, COUNT(*) as $COL_MANGA_COUNT
     FROM ${Manga.TABLE}
     WHERE ${Manga.COL_FAVORITE} = 0
     GROUP BY ${Manga.COL_SOURCE}

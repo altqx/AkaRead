@@ -1,6 +1,8 @@
 package app.akaread.ui.migration.manga.process
 
 import android.view.MenuItem
+import app.akaread.di.AppGraph
+import app.akaread.di.fromAppGraph
 import eu.davidea.flexibleadapter.FlexibleAdapter
 import app.akaread.data.cache.CoverCache
 import app.akaread.data.database.DatabaseHelper
@@ -12,7 +14,6 @@ import app.akaread.data.library.CustomMangaManager
 import app.akaread.data.library.CustomMangaManager.Companion.toJson
 import app.akaread.data.preference.PreferencesHelper
 import app.akaread.data.track.EnhancedTrackService
-import app.akaread.data.track.TrackManager
 import eu.kanade.tachiyomi.source.Source
 import app.akaread.source.SourceManager
 import app.akaread.ui.migration.MigrationFlags
@@ -25,26 +26,23 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import timber.log.Timber
-import uy.kohesive.injekt.Injekt
-import uy.kohesive.injekt.api.get
-import uy.kohesive.injekt.injectLazy
 import java.util.Date
 
 class MigrationProcessAdapter(
     val controller: MigrationListController,
 ) : FlexibleAdapter<MigrationProcessItem>(null, controller, true) {
-    private val db: DatabaseHelper by injectLazy()
+    private val db: DatabaseHelper by fromAppGraph { it.databaseHelper }
     var items: List<MigrationProcessItem> = emptyList()
-    val preferences: PreferencesHelper by injectLazy()
-    val sourceManager: SourceManager by injectLazy()
-    val coverCache: CoverCache by injectLazy()
-    val customMangaManager: CustomMangaManager by injectLazy()
-    val downloadManager: DownloadManager by injectLazy()
+    val preferences: PreferencesHelper by fromAppGraph { it.preferencesHelper }
+    val sourceManager: SourceManager by fromAppGraph { it.sourceManager }
+    val coverCache: CoverCache by fromAppGraph { it.coverCache }
+    val customMangaManager: CustomMangaManager by fromAppGraph { it.customMangaManager }
+    val downloadManager: DownloadManager by fromAppGraph { it.downloadManager }
 
     var showOutline = preferences.outlineOnCovers().get()
     val menuItemListener: MigrationProcessInterface = controller
 
-    private val enhancedServices by lazy { Injekt.get<TrackManager>().services.filterIsInstance<EnhancedTrackService>() }
+    private val enhancedServices by lazy { AppGraph.get().trackManager.services.filterIsInstance<EnhancedTrackService>() }
 
     override fun updateDataSet(items: List<MigrationProcessItem>?) {
         this.items = items ?: emptyList()

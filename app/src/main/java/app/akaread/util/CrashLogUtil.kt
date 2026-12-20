@@ -11,6 +11,8 @@ import app.akaread.R
 import app.akaread.data.notification.NotificationReceiver
 import app.akaread.data.notification.Notifications
 import app.akaread.data.preference.PreferencesHelper
+import app.akaread.di.AppGraph
+import app.akaread.di.fromAppGraph
 import app.akaread.extension.ExtensionManager
 import app.akaread.extension.model.Extension
 import app.akaread.util.storage.getUriCompat
@@ -18,9 +20,6 @@ import app.akaread.util.system.createFileInCacheDir
 import app.akaread.util.system.notificationBuilder
 import app.akaread.util.system.notificationManager
 import app.akaread.util.system.toast
-import uy.kohesive.injekt.Injekt
-import uy.kohesive.injekt.api.get
-import uy.kohesive.injekt.injectLazy
 import java.io.File
 import java.io.IOException
 import java.time.ZonedDateTime
@@ -29,7 +28,7 @@ import java.time.format.DateTimeFormatter
 class CrashLogUtil(
     private val context: Context,
 ) {
-    private val preferences: PreferencesHelper by injectLazy()
+    private val preferences: PreferencesHelper by fromAppGraph { it.preferencesHelper }
 
     private val notificationBuilder =
         context.notificationBuilder(Notifications.CHANNEL_CRASH_LOGS) {
@@ -101,7 +100,7 @@ class CrashLogUtil(
         }
 
     private fun getExtensionsInfo(): String {
-        val extensionManager: ExtensionManager = Injekt.get()
+        val extensionManager: ExtensionManager = AppGraph.get().extensionManager
         val installedExtensions = extensionManager.installedExtensionsFlow.value
         val availableExtensions = extensionManager.availableExtensionsFlow.value
         val notLoadedExtensions = extensionManager.notLoadedExtensionsFlow.value

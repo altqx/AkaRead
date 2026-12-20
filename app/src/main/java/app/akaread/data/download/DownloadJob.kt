@@ -20,13 +20,12 @@ import app.akaread.extension.ExtensionUpdateJob
 import app.akaread.util.system.isConnectedToWifi
 import app.akaread.util.system.isOnline
 import app.akaread.util.system.tryToSetForeground
+import app.akaread.di.AppGraph
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
-import uy.kohesive.injekt.Injekt
-import uy.kohesive.injekt.api.get
 import kotlin.time.Duration.Companion.milliseconds
 
 /**
@@ -37,8 +36,8 @@ class DownloadJob(
     val context: Context,
     workerParams: WorkerParameters,
 ) : CoroutineWorker(context, workerParams) {
-    private val downloadManager: DownloadManager = Injekt.get()
-    private val preferences: PreferencesHelper = Injekt.get()
+    private val downloadManager: DownloadManager = AppGraph.get().downloadManager
+    private val preferences: PreferencesHelper = AppGraph.get().preferencesHelper
 
     override suspend fun getForegroundInfo(): ForegroundInfo {
         val firstDL = downloadManager.queue.firstOrNull()
@@ -130,7 +129,7 @@ class DownloadJob(
             downloading: Boolean? = null,
             downloadManager: DownloadManager? = null,
         ) {
-            val dManager by lazy { downloadManager ?: Injekt.get() }
+            val dManager by lazy { downloadManager ?: AppGraph.get().downloadManager }
             downloadChannel.tryEmit(downloading ?: !dManager.isPaused())
         }
 

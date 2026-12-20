@@ -77,7 +77,6 @@ imagedecoder = "18"
 
 # Persistence & Compat (legacy being retired / extension ABI)
 requerySqlite = "3.49.0"
-storio = "8be19de"
 rxjava = "1.3.8"
 rxandroid = "1.2.1"
 injekt = "91edab2317"
@@ -214,8 +213,6 @@ imagedecoder = { module = "ca.mpreg:imagedecoder", version.ref = "imagedecoder" 
 rxjava = { module = "io.reactivex:rxjava", version.ref = "rxjava" }
 rxandroid = { module = "io.reactivex:rxandroid", version.ref = "rxandroid" }
 injekt = { module = "com.github.mihonapp:injekt", version.ref = "injekt" }
-storio-common = { module = "com.github.inorichi.storio:storio-common", version.ref = "storio" }
-storio-sqlite = { module = "com.github.inorichi.storio:storio-sqlite", version.ref = "storio" }
 flow-preferences = { module = "com.fredporciuncula:flow-preferences", version.ref = "flowPreferences" }
 
 # Legacy UI (to be removed in Phase 6)

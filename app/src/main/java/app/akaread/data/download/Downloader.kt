@@ -29,6 +29,7 @@ import app.akaread.util.storage.archive.ZipWriter
 import app.akaread.util.storage.archive.openFileDescriptorOrNull
 import app.akaread.util.storage.saveTo
 import app.akaread.util.system.ImageUtil
+import app.akaread.di.fromAppGraph
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -54,7 +55,6 @@ import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import okhttp3.Response
 import timber.log.Timber
-import uy.kohesive.injekt.injectLazy
 import java.io.BufferedOutputStream
 import java.io.File
 import java.io.IOException
@@ -87,9 +87,9 @@ class Downloader(
     private val sourceManager: SourceManager,
     private val eventSink: DownloadEventSink = DownloadNotifier(context),
 ) {
-    private val preferences: PreferencesHelper by injectLazy()
-    private val chapterCache: ChapterCache by injectLazy()
-    private val db: DatabaseHelper by injectLazy()
+    private val preferences: PreferencesHelper by fromAppGraph { it.preferencesHelper }
+    private val chapterCache: ChapterCache by fromAppGraph { it.chapterCache }
+    private val db: DatabaseHelper by fromAppGraph { it.databaseHelper }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 

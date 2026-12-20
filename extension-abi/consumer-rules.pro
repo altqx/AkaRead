@@ -1,7 +1,11 @@
 -keep class eu.kanade.tachiyomi.source.** { public protected *; }
+-keep class eu.kanade.tachiyomi.source.ResolvableSource { public protected *; }
+-keep class eu.kanade.tachiyomi.source.model.SChapter$* { public protected *; }
+-keep class eu.kanade.tachiyomi.source.model.SManga$* { public protected *; }
 -keep,allowoptimization class eu.kanade.tachiyomi.network.* { public protected *; }
 -keep,allowoptimization class eu.kanade.tachiyomi.network.interceptor.* { public protected *; }
 -keep,allowoptimization class eu.kanade.tachiyomi.AppInfo { public protected *; }
+-keep,allowoptimization class eu.kanade.tachiyomi.util.ImageDecoder { public protected *; }
 -keep,allowoptimization class eu.kanade.tachiyomi.util.JsoupExtensionsKt { public protected *; }
 -keep,allowoptimization class eu.kanade.tachiyomi.util.system.RxCoroutineBridgeKt { public protected *; }
 

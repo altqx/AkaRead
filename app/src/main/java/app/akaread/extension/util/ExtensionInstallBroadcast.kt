@@ -20,8 +20,8 @@ import app.akaread.util.system.activityOptionsBackgroundOptions
 import app.akaread.util.system.hasMiuiPackageInstaller
 import app.akaread.util.system.isAppInForeground
 import app.akaread.util.system.toast
+import app.akaread.di.fromAppGraph
 import timber.log.Timber
-import uy.kohesive.injekt.injectLazy
 import kotlin.time.Duration.Companion.seconds
 
 /**
@@ -53,7 +53,7 @@ class ExtensionInstallBroadcast : BroadcastReceiver() {
                         flags,
                     )
                 }
-            val extensionManager: ExtensionManager by injectLazy()
+            val extensionManager: ExtensionManager by fromAppGraph { it.extensionManager }
             extensionManager.setInstalling(downloadId, sessionId)
         } catch (error: Exception) {
             // Either install package can't be found (probably bots) or there's a security exception
@@ -77,7 +77,7 @@ class ExtensionInstallBroadcast : BroadcastReceiver() {
             val extras = intent.extras ?: return
             if (PACKAGE_INSTALLED_ACTION == intent.action) {
                 val downloadId = extras.getLong(ExtensionInstaller.EXTRA_DOWNLOAD_ID)
-                val extensionManager: ExtensionManager by injectLazy()
+                val extensionManager: ExtensionManager by fromAppGraph { it.extensionManager }
                 when (val status = extras.getInt(PackageInstaller.EXTRA_STATUS)) {
                     PackageInstaller.STATUS_PENDING_USER_ACTION -> {
                         val confirmIntent = extras[Intent.EXTRA_INTENT] as? Intent ?: return
@@ -158,7 +158,7 @@ class ExtensionInstallActivity : Activity() {
                         activityOptionsBackgroundOptions()?.toBundle(),
                     )
                 }
-            val extensionManager: ExtensionManager by injectLazy()
+            val extensionManager: ExtensionManager by fromAppGraph { it.extensionManager }
             extensionManager.setInstalling(downloadId, sessionId)
         } catch (error: Exception) {
             // Either install package can't be found (probably bots) or there's a security exception
@@ -218,7 +218,7 @@ class ExtensionInstallActivity : Activity() {
 
     private fun checkLegacyInstallationResult(resultCode: Int) {
         val downloadId = intent.extras?.getLong(ExtensionInstaller.EXTRA_DOWNLOAD_ID) ?: return
-        val extensionManager: ExtensionManager by injectLazy()
+        val extensionManager: ExtensionManager by fromAppGraph { it.extensionManager }
         when (resultCode) {
             RESULT_OK -> extensionManager.setInstallationResult(downloadId, true)
             RESULT_CANCELED -> extensionManager.setInstallationResult(downloadId, false)

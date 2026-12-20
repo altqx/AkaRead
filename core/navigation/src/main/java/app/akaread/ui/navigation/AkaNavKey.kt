@@ -149,4 +149,7 @@ sealed interface AkaNavKey : NavKey {
         val mangaId: Long,
         val sourceIds: List<Long> = emptyList(),
     ) : AkaNavKey
+
+    @Serializable
+    data object Onboarding : AkaNavKey
 }

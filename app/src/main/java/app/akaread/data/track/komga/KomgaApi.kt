@@ -7,6 +7,7 @@ import eu.kanade.tachiyomi.network.GET
 import eu.kanade.tachiyomi.network.awaitSuccess
 import eu.kanade.tachiyomi.network.parseAs
 import app.akaread.util.system.withIOContext
+import app.akaread.di.fromAppGraph
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import okhttp3.MediaType.Companion.toMediaType
@@ -14,14 +15,13 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import timber.log.Timber
-import uy.kohesive.injekt.injectLazy
 
 const val READLIST_API = "/api/v1/readlists"
 
 class KomgaApi(
     private val client: OkHttpClient,
 ) {
-    private val json: Json by injectLazy()
+    private val json: Json by fromAppGraph { it.json }
 
     suspend fun getTrackSearch(url: String): TrackSearch =
         withIOContext {

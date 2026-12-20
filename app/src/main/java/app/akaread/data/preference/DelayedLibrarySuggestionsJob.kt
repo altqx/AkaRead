@@ -7,8 +7,7 @@ import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import app.akaread.ui.library.LibraryPresenter
-import uy.kohesive.injekt.Injekt
-import uy.kohesive.injekt.api.get
+import app.akaread.di.AppGraph
 import java.util.concurrent.TimeUnit
 
 class DelayedLibrarySuggestionsJob(
@@ -16,10 +15,10 @@ class DelayedLibrarySuggestionsJob(
     workerParams: WorkerParameters,
 ) : CoroutineWorker(context, workerParams) {
     override suspend fun doWork(): Result {
-        val preferences = Injekt.get<PreferencesHelper>()
+        val preferences = AppGraph.get().preferencesHelper
         if (preferences.showLibrarySearchSuggestions().isNotSet()) {
             preferences.showLibrarySearchSuggestions().set(true)
-            LibraryPresenter.setSearchSuggestion(preferences, Injekt.get(), Injekt.get())
+            LibraryPresenter.setSearchSuggestion(preferences, AppGraph.get().databaseHelper, AppGraph.get().sourceManager)
         }
         return Result.success()
     }

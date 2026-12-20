@@ -10,11 +10,11 @@ import app.akaread.data.track.extractTrackSearchId
 import app.akaread.data.track.model.TrackSearch
 import app.akaread.data.track.parseTrackIntId
 import app.akaread.data.track.updateNewTrackInfo
+import app.akaread.di.fromAppGraph
 import eu.kanade.tachiyomi.network.HttpException
 import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.Json
 import timber.log.Timber
-import uy.kohesive.injekt.injectLazy
 
 class MangaBaka(
     private val context: Context,
@@ -59,7 +59,7 @@ class MangaBaka(
     @StringRes
     override fun nameRes() = R.string.mangabaka
 
-    private val json: Json by injectLazy()
+    private val json: Json by fromAppGraph { it.json }
 
     private val interceptor by lazy { MangaBakaInterceptor(this, json) }
     private val api by lazy { MangaBakaApi(id, client, interceptor) }

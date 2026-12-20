@@ -15,11 +15,11 @@ import android.view.Gravity
 import android.view.LayoutInflater
 import androidx.core.view.isVisible
 import androidx.core.view.updateLayoutParams
+import app.akaread.di.fromAppGraph
 import com.davemorrissey.labs.subscaleview.SubsamplingScaleImageView
 import com.github.chrisbanes.photoview.PhotoView
 import com.google.android.material.progressindicator.CircularProgressIndicator
 import app.akaread.R
-import app.akaread.data.preference.PreferencesHelper
 import app.akaread.databinding.ReaderErrorBinding
 import eu.kanade.tachiyomi.source.model.Page
 import app.akaread.ui.reader.model.ReaderPage
@@ -50,7 +50,6 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import timber.log.Timber
-import uy.kohesive.injekt.injectLazy
 import java.io.InputStream
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -679,7 +678,7 @@ class PagerPageHolder(
 
     private suspend fun setBG(bytesArray: ByteArray): Drawable =
         withContext(Default) {
-            val preferences by injectLazy<PreferencesHelper>()
+            val preferences by fromAppGraph { it.preferencesHelper }
             ImageUtil.autoSetBackground(
                 BitmapFactory.decodeByteArray(
                     bytesArray,

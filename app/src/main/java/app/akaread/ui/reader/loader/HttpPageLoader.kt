@@ -2,6 +2,7 @@ package app.akaread.ui.reader.loader
 
 import app.akaread.data.cache.ChapterCache
 import app.akaread.data.preference.PreferencesHelper
+import app.akaread.di.AppGraph
 import eu.kanade.tachiyomi.source.model.Page
 import eu.kanade.tachiyomi.source.online.HttpSource
 import app.akaread.ui.reader.model.ReaderChapter
@@ -22,8 +23,6 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
-import uy.kohesive.injekt.Injekt
-import uy.kohesive.injekt.api.get
 import java.io.FileNotFoundException
 import java.util.concurrent.ConcurrentHashMap
 
@@ -33,8 +32,8 @@ import java.util.concurrent.ConcurrentHashMap
 class HttpPageLoader(
     private val chapter: ReaderChapter,
     private val source: HttpSource,
-    private val chapterCache: ChapterCache = Injekt.get(),
-    private val preferences: PreferencesHelper = Injekt.get(),
+    private val chapterCache: ChapterCache = AppGraph.get().chapterCache,
+    private val preferences: PreferencesHelper = AppGraph.get().preferencesHelper,
     private val canLoadAhead: () -> Boolean = {
         !PageLoadScheduler.isLoadAheadCapped(
             loadAheadOnlyOverWifi = preferences.loadAheadOnlyOverWifi().get(),

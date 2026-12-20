@@ -9,9 +9,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import app.akaread.R
-import app.akaread.data.database.DatabaseHelper
 import app.akaread.data.preference.PreferenceValues
-import app.akaread.data.preference.PreferencesHelper
+import app.akaread.di.AppGraph
 import app.akaread.ui.base.controller.BaseCoroutineController
 import app.akaread.ui.main.compose.mainShellState
 import app.akaread.ui.main.compose.recordAppBarScrollProgress
@@ -28,8 +27,6 @@ import app.akaread.util.system.launchUI
 import app.akaread.util.system.openInBrowser
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import uy.kohesive.injekt.Injekt
-import uy.kohesive.injekt.api.get
 
 class MigrationController :
     BaseCoroutineController<ComposeViewBinding, MigrationPresenter>(),
@@ -58,7 +55,7 @@ class MigrationController :
                     onSourceAllClick = { item -> onAllClick(item) },
                     onMangaClick = { item ->
                         PreMigrationController.navigateToMigration(
-                            Injekt.get<PreferencesHelper>().skipPreMigration().get(),
+                            AppGraph.get().preferencesHelper.skipPreMigration().get(),
                             router,
                             listOf(item.manga.id!!),
                         )
@@ -83,7 +80,7 @@ class MigrationController :
 
     private fun onAllClick(item: SourceItem) {
         launchUI {
-            val manga = Injekt.get<DatabaseHelper>().getFavoriteMangas().executeAsBlocking()
+            val manga = AppGraph.get().databaseHelper.getFavoriteMangas().executeAsBlocking()
             val sourceMangas =
                 manga
                     .asSequence()
@@ -92,7 +89,7 @@ class MigrationController :
                     .toList()
             withContext(Dispatchers.Main) {
                 PreMigrationController.navigateToMigration(
-                    Injekt.get<PreferencesHelper>().skipPreMigration().get(),
+                    AppGraph.get().preferencesHelper.skipPreMigration().get(),
                     router,
                     sourceMangas,
                 )

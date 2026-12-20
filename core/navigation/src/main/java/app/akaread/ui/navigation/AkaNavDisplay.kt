@@ -52,6 +52,7 @@ fun AkaNavDisplay(
             entry<AkaNavKey.PreMigration> { key -> entryContent(key, onPop) }
             entry<AkaNavKey.MigrationList> { key -> entryContent(key, onPop) }
             entry<AkaNavKey.MigrationMangaSearch> { key -> entryContent(key, onPop) }
+            entry<AkaNavKey.Onboarding> { entryContent(AkaNavKey.Onboarding, onPop) }
         }
     NavDisplay(
         backStack = backStack,

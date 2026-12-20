@@ -23,7 +23,7 @@ class ExtensionIndexTest {
         """
         [
             {"name":"Reader","pkg":"app.reader","apk":"reader.apk","lang":"en","code":4,"version":"1.5.4","nsfw":0},
-            {"name":"Future","pkg":"app.next","apk":"next.apk","lang":"en","code":5,"version":"1.7.5","nsfw":0}
+            {"name":"Future","pkg":"app.next","apk":"next.apk","lang":"en","code":5,"version":"1.8.5","nsfw":0}
         ]
         """.encodeToByteArray()
 

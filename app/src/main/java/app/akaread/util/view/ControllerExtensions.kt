@@ -69,6 +69,7 @@ import app.akaread.ui.main.compose.recordBottomBarHiddenProgress
 import app.akaread.ui.manga.MangaDetailsController
 import app.akaread.ui.setting.SettingsController
 import app.akaread.util.system.dpToPx
+import app.akaread.di.fromAppGraph
 import app.akaread.util.system.getResourceColor
 import app.akaread.util.system.ignoredSystemInsets
 import app.akaread.util.system.materialAlertDialog
@@ -76,7 +77,6 @@ import app.akaread.util.system.rootWindowInsetsCompat
 import app.akaread.util.system.toInt
 import app.akaread.util.system.toast
 import app.akaread.widget.StatefulNestedScrollView
-import uy.kohesive.injekt.injectLazy
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.pow
@@ -341,7 +341,7 @@ fun Controller.scrollViewWith(
 
     var lastY = 0f
     var fakeToolbarView: View? = null
-    val preferences: PreferencesHelper by injectLazy()
+    val preferences: PreferencesHelper by fromAppGraph { it.preferencesHelper }
     var fakeBottomNavView: View? = null
     if (!customPadding) {
         recycler.updatePaddingRelative(

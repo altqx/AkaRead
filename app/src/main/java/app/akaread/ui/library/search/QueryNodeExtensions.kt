@@ -71,7 +71,7 @@ private fun FieldQueryNode.matches(item: LibraryItem): Boolean {
         MangaField.GENRE -> {
             val match =
                 if (value.isEmpty()) {
-                    manga.getGenres().isNullOrEmpty()
+                    manga.genres.isEmpty()
                 } else {
                     item.matchesGenreOrType(value)
                 }

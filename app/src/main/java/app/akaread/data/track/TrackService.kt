@@ -8,15 +8,15 @@ import app.akaread.data.database.models.Track
 import app.akaread.data.track.model.TrackSearch
 import eu.kanade.tachiyomi.network.NetworkHelper
 import app.akaread.util.system.executeOnIO
+import app.akaread.di.fromAppGraph
 import okhttp3.OkHttpClient
-import uy.kohesive.injekt.injectLazy
 
 abstract class TrackService(
     val id: Int,
 ) {
-    val trackPreferences: TrackPreferences by injectLazy()
-    val networkService: NetworkHelper by injectLazy()
-    val db: DatabaseHelper by injectLazy()
+    val trackPreferences: TrackPreferences by fromAppGraph { it.trackPreferences }
+    val networkService: NetworkHelper by fromAppGraph { it.networkHelper }
+    val db: DatabaseHelper by fromAppGraph { it.databaseHelper }
 
     open fun canRemoveFromService() = false
 

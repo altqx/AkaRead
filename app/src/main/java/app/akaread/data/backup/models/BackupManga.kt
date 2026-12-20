@@ -146,7 +146,7 @@ data class BackupManga(
                     backupManga.customArtist = it.artist
                     backupManga.customAuthor = it.author
                     backupManga.customDescription = it.description
-                    backupManga.customGenre = it.getGenres()
+                    backupManga.customGenre = it.genres.takeIf { g -> g.isNotEmpty() }
                     backupManga.customStatus = it.status
                 }
             }

@@ -37,6 +37,8 @@ import app.akaread.util.system.notificationManager
 import app.akaread.util.system.toast
 import app.akaread.util.system.tryToSetForeground
 import app.akaread.util.system.withIOContext
+import app.akaread.di.AppGraph
+import app.akaread.di.fromAppGraph
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.DelicateCoroutinesApi
 import kotlinx.coroutines.Dispatchers
@@ -49,9 +51,6 @@ import okhttp3.Call
 import okhttp3.internal.http2.ErrorCode
 import okhttp3.internal.http2.StreamResetException
 import timber.log.Timber
-import uy.kohesive.injekt.Injekt
-import uy.kohesive.injekt.api.get
-import uy.kohesive.injekt.injectLazy
 import java.io.File
 import java.lang.ref.WeakReference
 import kotlin.time.Duration.Companion.seconds
@@ -62,9 +61,9 @@ class AppDownloadInstallJob(
     workerParams: WorkerParameters,
 ) : CoroutineWorker(context, workerParams) {
     private val notifier = AppUpdateNotifier(context.localeContext)
-    private val network: NetworkHelper by injectLazy()
+    private val network: NetworkHelper by fromAppGraph { it.networkHelper }
     private var runningCall: Call? = null
-    val preferences = Injekt.get<PreferencesHelper>()
+    val preferences = AppGraph.get().preferencesHelper
 
     override suspend fun getForegroundInfo(): ForegroundInfo {
         val notification = notifier.onDownloadStarted().build()
@@ -290,7 +289,7 @@ class AppDownloadInstallJob(
                     .apply {
                         if (waitUntilIdle) {
                             data.putBoolean(IDLE_RUN, true)
-                            val shouldAutoUpdate = Injekt.get<PreferencesHelper>().appShouldAutoUpdate()
+                            val shouldAutoUpdate = AppGraph.get().preferencesHelper.appShouldAutoUpdate()
                             val constraints =
                                 Constraints
                                     .Builder()

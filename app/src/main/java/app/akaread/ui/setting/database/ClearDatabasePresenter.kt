@@ -1,17 +1,15 @@
 package app.akaread.ui.setting.database
 
-import app.akaread.data.database.DatabaseHelper
+import app.akaread.di.AppGraph
 import app.akaread.source.SourceManager
 import app.akaread.ui.base.presenter.BaseCoroutinePresenter
 import app.akaread.util.system.launchUI
 import app.akaread.util.system.withUIContext
-import uy.kohesive.injekt.Injekt
-import uy.kohesive.injekt.api.get
 
 class ClearDatabasePresenter : BaseCoroutinePresenter<ClearDatabaseController>() {
-    private val db = Injekt.get<DatabaseHelper>()
+    private val db = AppGraph.get().databaseHelper
 
-    private val sourceManager = Injekt.get<SourceManager>()
+    private val sourceManager = AppGraph.get().sourceManager
 
     var sortBy = SortSources.ALPHA
         private set

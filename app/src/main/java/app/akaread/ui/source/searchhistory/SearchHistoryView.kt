@@ -39,15 +39,14 @@ import app.akaread.util.system.clipboardManager
 import app.akaread.util.system.getResourceColor
 import app.akaread.util.view.snack
 import kotlinx.coroutines.CoroutineScope
+import app.akaread.di.AppGraph
+import app.akaread.di.fromAppGraph
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.launch
-import uy.kohesive.injekt.Injekt
-import uy.kohesive.injekt.api.get
-import uy.kohesive.injekt.injectLazy
 
 class SearchHistoryView
     @JvmOverloads
@@ -55,7 +54,7 @@ class SearchHistoryView
         context: Context,
         attrs: AttributeSet? = null,
     ) : LinearLayout(context, attrs) {
-        private val preferences: PreferencesHelper by injectLazy()
+        private val preferences: PreferencesHelper by fromAppGraph { it.preferencesHelper }
         private val binding: SearchHistoryViewBinding
         private var scope: CoroutineScope? = null
         private var visibilityAnimator: ViewPropertyAnimator? = null
@@ -272,7 +271,7 @@ class SearchHistoryView
             private var savedSearchesCollapsed by mutableStateOf(false)
 
             fun hasHistory(
-                preferences: PreferencesHelper = Injekt.get(),
+                preferences: PreferencesHelper = AppGraph.get().preferencesHelper,
                 includeFilterSnapshots: Boolean = true,
                 sourceId: Long? = null,
             ): Boolean =

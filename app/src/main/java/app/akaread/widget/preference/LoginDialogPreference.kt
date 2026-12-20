@@ -8,6 +8,7 @@ import com.bluelinelabs.conductor.ControllerChangeHandler
 import com.bluelinelabs.conductor.ControllerChangeType
 import app.akaread.data.preference.PreferencesHelper
 import app.akaread.databinding.PrefAccountLoginBinding
+import app.akaread.di.fromAppGraph
 import app.akaread.ui.base.controller.DialogController
 import app.akaread.util.system.materialAlertDialog
 import kotlinx.coroutines.CoroutineScope
@@ -15,7 +16,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
 import rx.Subscription
-import uy.kohesive.injekt.injectLazy
 
 abstract class LoginDialogPreference(
     @StringRes private val usernameLabelRes: Int? = null,
@@ -25,7 +25,7 @@ abstract class LoginDialogPreference(
         private set
 
     protected lateinit var binding: PrefAccountLoginBinding
-    val preferences: PreferencesHelper by injectLazy()
+    val preferences: PreferencesHelper by fromAppGraph { it.preferencesHelper }
 
     val scope = CoroutineScope(Job() + Dispatchers.Main)
 

@@ -4,6 +4,8 @@ import app.akaread.data.database.DatabaseHelper
 import app.akaread.data.database.models.Manga
 import app.akaread.data.preference.PreferenceValues
 import app.akaread.data.preference.PreferencesHelper
+import app.akaread.di.AppGraph
+import app.akaread.di.fromAppGraph
 import app.akaread.extension.ExtensionManager
 import app.akaread.source.LocalSource
 import eu.kanade.tachiyomi.source.Source
@@ -14,14 +16,11 @@ import app.akaread.util.system.withUIContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import uy.kohesive.injekt.Injekt
-import uy.kohesive.injekt.api.get
-import uy.kohesive.injekt.injectLazy
 
 abstract class BaseMigrationPresenter<T : BaseMigrationInterface>(
-    protected val sourceManager: SourceManager = Injekt.get(),
-    protected val db: DatabaseHelper = Injekt.get(),
-    val preferences: PreferencesHelper = Injekt.get(),
+    protected val sourceManager: SourceManager = AppGraph.get().sourceManager,
+    protected val db: DatabaseHelper = AppGraph.get().databaseHelper,
+    val preferences: PreferencesHelper = AppGraph.get().preferencesHelper,
 ) : BaseCoroutinePresenter<T>() {
     private var selectedSource: Pair<String, Long>? = null
     var sourceItems = emptyList<SourceItem>()
@@ -29,7 +28,7 @@ abstract class BaseMigrationPresenter<T : BaseMigrationInterface>(
 
     var mangaItems = hashMapOf<Long, List<MangaItem>>()
         protected set
-    protected val extensionManager: ExtensionManager by injectLazy()
+    protected val extensionManager: ExtensionManager by fromAppGraph { it.extensionManager }
 
     fun refreshMigrations() {
         presenterScope.launch {

@@ -5,6 +5,7 @@ import app.akaread.data.database.models.Manga
 import eu.kanade.tachiyomi.source.CatalogueSource
 import eu.kanade.tachiyomi.source.model.SManga
 import app.akaread.util.lang.toNormalized
+import app.akaread.di.fromAppGraph
 import info.debatty.java.stringsimilarity.NormalizedLevenshtein
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -13,7 +14,6 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.supervisorScope
-import uy.kohesive.injekt.injectLazy
 import java.util.Locale
 import kotlin.coroutines.CoroutineContext
 
@@ -23,7 +23,7 @@ class SmartSearchEngine(
 ) : CoroutineScope {
     override val coroutineContext: CoroutineContext = parentContext + Job() + Dispatchers.Default
 
-    private val db: DatabaseHelper by injectLazy()
+    private val db: DatabaseHelper by fromAppGraph { it.databaseHelper }
 
     suspend fun normalSearch(
         source: CatalogueSource,

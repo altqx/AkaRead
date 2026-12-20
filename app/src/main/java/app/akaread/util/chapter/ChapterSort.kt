@@ -3,15 +3,14 @@ package app.akaread.util.chapter
 import app.akaread.data.database.models.Chapter
 import app.akaread.data.database.models.Manga
 import app.akaread.data.preference.PreferencesHelper
+import app.akaread.di.AppGraph
 import app.akaread.util.chapter.ChapterFilter.Companion.filterChaptersByScanlators
 import app.akaread.util.lang.compareToCaseInsensitiveNaturalOrder
-import uy.kohesive.injekt.Injekt
-import uy.kohesive.injekt.api.get
 
 class ChapterSort(
     val manga: Manga,
-    val chapterFilter: ChapterFilter = Injekt.get(),
-    val preferences: PreferencesHelper = Injekt.get(),
+    val chapterFilter: ChapterFilter = AppGraph.get().chapterFilter,
+    val preferences: PreferencesHelper = AppGraph.get().preferencesHelper,
 ) {
     fun <T : Chapter> getChaptersSorted(
         rawChapters: List<T>,

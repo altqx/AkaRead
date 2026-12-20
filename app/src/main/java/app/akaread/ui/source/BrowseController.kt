@@ -95,14 +95,13 @@ import app.akaread.util.view.setOnQueryTextChangeListener
 import app.akaread.util.view.snack
 import app.akaread.util.view.toolbarHeight
 import app.akaread.util.view.updateGradiantBGRadius
+import app.akaread.di.AppGraph
+import app.akaread.di.fromAppGraph
 import app.akaread.util.view.withFadeTransaction
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import kotlinx.parcelize.Parcelize
-import uy.kohesive.injekt.Injekt
-import uy.kohesive.injekt.api.get
-import uy.kohesive.injekt.injectLazy
 import java.util.Date
 import java.util.Locale
 import kotlin.math.max
@@ -115,8 +114,8 @@ class BrowseController :
     RootSearchInterface,
     FloatingSearchInterface,
     BottomSheetController {
-    private val preferences: PreferencesHelper = Injekt.get()
-    private val extensionManager: ExtensionManager by injectLazy()
+    private val preferences: PreferencesHelper = AppGraph.get().preferencesHelper
+    private val extensionManager: ExtensionManager by fromAppGraph { it.extensionManager }
 
     private var adapter: SourceAdapter? = null
 

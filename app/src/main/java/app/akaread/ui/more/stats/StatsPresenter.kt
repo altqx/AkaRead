@@ -12,13 +12,12 @@ import app.akaread.data.preference.MANGA_NON_READ
 import app.akaread.data.preference.PreferencesHelper
 import app.akaread.data.track.TrackManager
 import app.akaread.data.track.TrackService
+import app.akaread.di.AppGraph
 import eu.kanade.tachiyomi.source.CatalogueSource
 import app.akaread.source.SourceManager
 import eu.kanade.tachiyomi.source.model.SManga
 import app.akaread.ui.more.stats.StatsHelper.getReadDuration
 import app.akaread.util.manga.FetchInterval
-import uy.kohesive.injekt.Injekt
-import uy.kohesive.injekt.api.get
 import java.time.LocalDate
 import java.time.ZoneId
 
@@ -26,18 +25,18 @@ import java.time.ZoneId
  * Presenter of [StatsController].
  */
 class StatsPresenter(
-    private val db: DatabaseHelper = Injekt.get(),
-    private val prefs: PreferencesHelper = Injekt.get(),
-    private val trackManager: TrackManager = Injekt.get(),
-    private val downloadManager: DownloadManager = Injekt.get(),
-    private val sourceManager: SourceManager = Injekt.get(),
+    private val db: DatabaseHelper = AppGraph.get().databaseHelper,
+    private val prefs: PreferencesHelper = AppGraph.get().preferencesHelper,
+    private val trackManager: TrackManager = AppGraph.get().trackManager,
+    private val downloadManager: DownloadManager = AppGraph.get().downloadManager,
+    private val sourceManager: SourceManager = AppGraph.get().sourceManager,
 ) {
     private val libraryMangas = getLibrary()
     val mangaDistinct = libraryMangas.distinct()
 
-    private fun getLibrary(): MutableList<LibraryManga> = db.getLibraryMangas().executeAsBlocking()
+    private fun getLibrary(): List<LibraryManga> = db.getLibraryMangas().executeAsBlocking()
 
-    fun getTracks(manga: Manga): MutableList<Track> = db.getTracks(manga).executeAsBlocking()
+    fun getTracks(manga: Manga): List<Track> = db.getTracks(manga).executeAsBlocking()
 
     fun getLoggedTrackers(): List<TrackService> = trackManager.services.filter { it.isLogged }
 

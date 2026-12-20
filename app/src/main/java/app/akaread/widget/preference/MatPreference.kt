@@ -11,9 +11,8 @@ import androidx.preference.Preference
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import app.akaread.data.preference.PreferencesHelper
 import app.akaread.data.preference.TypeSafeSharedPreferences
+import app.akaread.di.AppGraph
 import app.akaread.util.system.materialAlertDialog
-import uy.kohesive.injekt.Injekt
-import uy.kohesive.injekt.api.get
 
 open class MatPreference
     @JvmOverloads
@@ -23,7 +22,7 @@ open class MatPreference
         attrs: AttributeSet? =
             null,
     ) : Preference(context, attrs) {
-        protected val prefs: PreferencesHelper = Injekt.get()
+        protected val prefs: PreferencesHelper = AppGraph.get().preferencesHelper
 
         // Settings widgets read/write via the AndroidX Preference framework's own
         // SharedPreferences instance, bypassing PreferencesHelper/TypeSafeSharedPreferences

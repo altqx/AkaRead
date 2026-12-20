@@ -16,9 +16,10 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringArrayResource
 import androidx.core.graphics.drawable.toBitmap
+import app.akaread.di.AppGraph
+import app.akaread.di.fromAppGraph
 import coil3.request.ImageRequest
 import app.akaread.R
-import app.akaread.data.database.DatabaseHelper
 import app.akaread.data.database.models.Manga
 import app.akaread.data.image.coil.useCustomCover
 import app.akaread.extension.ExtensionManager
@@ -34,9 +35,6 @@ import app.akaread.util.system.LocaleHelper
 import app.akaread.util.system.clipboardHasImage
 import app.akaread.util.system.dpToPx
 import app.akaread.util.system.getClipboardImageUri
-import uy.kohesive.injekt.Injekt
-import uy.kohesive.injekt.api.get
-import uy.kohesive.injekt.injectLazy
 
 class EditMangaDialog : ComposeDialogController {
     private val manga: Manga
@@ -46,7 +44,7 @@ class EditMangaDialog : ComposeDialogController {
     private var willResetCover by mutableStateOf(false)
 
     private val originalGenres by lazy { manga.getOriginalGenres().orEmpty() }
-    private val extensionManager: ExtensionManager by injectLazy()
+    private val extensionManager: ExtensionManager by fromAppGraph { it.extensionManager }
 
     private val infoController: MangaDetailsController?
         get() = targetController as? MangaDetailsController
@@ -64,8 +62,7 @@ class EditMangaDialog : ComposeDialogController {
     @Suppress("unused")
     constructor(bundle: Bundle) : super(bundle) {
         manga =
-            Injekt
-                .get<DatabaseHelper>()
+            AppGraph.get().databaseHelper
                 .getManga(bundle.getLong(KEY_MANGA))
                 .executeAsBlocking()!!
     }
@@ -223,7 +220,7 @@ class EditMangaDialog : ComposeDialogController {
             showLanguage = isLocal,
             languageEntries = languageEntries,
             initialLanguagePosition = initialLanguagePosition,
-            initialTags = manga.getGenres().orEmpty(),
+            initialTags = manga.genres,
             tagIsCustom = { tag -> originalGenres.none { it.equals(tag, ignoreCase = true) } },
             seriesTypeForTags = { currentTags -> manga.seriesType(customTags = currentTags.joinToString(", ")) },
             originalSeriesTypePosition = manga.seriesType(true) - 1,

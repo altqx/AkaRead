@@ -1,23 +1,20 @@
 package app.akaread.ui.setting.debug
 
-import android.app.Application
 import androidx.lifecycle.asFlow
 import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import androidx.work.WorkQuery
-import app.akaread.data.preference.PreferencesHelper
+import app.akaread.di.AppGraph
 import app.akaread.ui.base.presenter.BaseCoroutinePresenter
 import app.akaread.util.lang.toTimestampString
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
-import uy.kohesive.injekt.Injekt
-import uy.kohesive.injekt.api.get
 import java.util.Date
 
 class WorkerInfoPresenter : BaseCoroutinePresenter<WorkerInfoController>() {
-    private val workManager by lazy { WorkManager.getInstance(Injekt.get<Application>()) }
-    private val preferences by lazy { Injekt.get<PreferencesHelper>() }
+    private val workManager by lazy { WorkManager.getInstance(AppGraph.get().application) }
+    private val preferences by lazy { AppGraph.get().preferencesHelper }
 
     val finished by lazy {
         workManager

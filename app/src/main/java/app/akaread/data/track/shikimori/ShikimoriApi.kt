@@ -3,6 +3,7 @@ package app.akaread.data.track.shikimori
 import androidx.core.net.toUri
 import app.akaread.data.database.models.Track
 import app.akaread.data.track.TrackManager
+import app.akaread.data.track.auth.OAuthStateValidator
 import app.akaread.data.track.model.TrackSearch
 import eu.kanade.tachiyomi.network.DELETE
 import eu.kanade.tachiyomi.network.GET
@@ -12,6 +13,7 @@ import eu.kanade.tachiyomi.network.awaitSuccess
 import eu.kanade.tachiyomi.network.jsonMime
 import eu.kanade.tachiyomi.network.parseAs
 import app.akaread.util.system.withIOContext
+import app.akaread.di.fromAppGraph
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -29,13 +31,12 @@ import okhttp3.FormBody
 import okhttp3.OkHttpClient
 import okhttp3.RequestBody.Companion.toRequestBody
 import timber.log.Timber
-import uy.kohesive.injekt.injectLazy
 
 class ShikimoriApi(
     private val client: OkHttpClient,
     interceptor: ShikimoriInterceptor,
 ) {
-    private val json: Json by injectLazy()
+    private val json: Json by fromAppGraph { it.json }
 
     private val authClient = client.newBuilder().addInterceptor(interceptor).build()
 
@@ -265,6 +266,8 @@ class ShikimoriApi(
                 start_date = obj["aired_on"]?.jsonPrimitive?.contentOrNull ?: ""
             }
 
+        private val oauthState = OAuthStateValidator()
+
         fun authUrl() =
             loginUrl
                 .toUri()
@@ -272,7 +275,10 @@ class ShikimoriApi(
                 .appendQueryParameter("client_id", clientId)
                 .appendQueryParameter("redirect_uri", redirectUrl)
                 .appendQueryParameter("response_type", "code")
+                .appendQueryParameter("state", oauthState.createState())
                 .build()
+
+        fun verifyOAuthState(state: String?): Boolean = oauthState.verify(state)
 
         fun refreshTokenRequest(token: String) =
             POST(

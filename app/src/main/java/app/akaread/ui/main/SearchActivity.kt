@@ -8,8 +8,8 @@ import androidx.core.view.isVisible
 import com.bluelinelabs.conductor.Controller
 import com.bluelinelabs.conductor.RouterTransaction
 import com.bluelinelabs.conductor.changehandler.SimpleSwapChangeHandler
-import app.akaread.data.database.DatabaseHelper
 import app.akaread.data.notification.NotificationReceiver
+import app.akaread.di.AppGraph
 import app.akaread.ui.base.SmallToolbarInterface
 import app.akaread.ui.base.controller.BaseController
 import app.akaread.ui.base.controller.DialogController
@@ -25,8 +25,6 @@ import app.akaread.ui.source.globalsearch.GlobalSearchController
 import app.akaread.util.chapter.ChapterSort
 import app.akaread.util.system.extensionIntentForText
 import app.akaread.util.view.withFadeTransaction
-import uy.kohesive.injekt.Injekt
-import uy.kohesive.injekt.api.get
 
 class SearchActivity : MainActivity() {
     private var backToMain = false
@@ -176,7 +174,7 @@ class SearchActivity : MainActivity() {
                 if (intent.action == SHORTCUT_MANGA_BACK && preferences.openChapterInShortcuts()) {
                     val mangaId = extras.getLong(MangaDetailsController.MANGA_EXTRA)
                     if (mangaId != 0L) {
-                        val db = Injekt.get<DatabaseHelper>()
+                        val db = AppGraph.get().databaseHelper
                         val chapters = db.getChapters(mangaId).executeAsBlocking()
                         db.getManga(mangaId).executeAsBlocking()?.let { manga ->
                             val nextUnreadChapter = ChapterSort(manga).getNextUnreadChapter(chapters, false)

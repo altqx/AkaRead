@@ -22,16 +22,16 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import timber.log.Timber
-import uy.kohesive.injekt.injectLazy
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 import app.akaread.data.database.models.StubSource as DbStubSource
+import app.akaread.di.fromAppGraph
 
 class SourceManager(
     private val context: Context,
     private val extensionManager: ExtensionManager,
 ) {
-    private val db: DatabaseHelper by injectLazy()
+    private val db: DatabaseHelper by fromAppGraph { it.databaseHelper }
 
     private val scope = CoroutineScope(Job() + Dispatchers.IO)
 

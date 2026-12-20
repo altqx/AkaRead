@@ -4,11 +4,11 @@ import android.content.Context
 import androidx.core.content.edit
 import app.akaread.data.database.models.Chapter
 import app.akaread.data.database.models.Manga
+import app.akaread.di.fromAppGraph
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
-import uy.kohesive.injekt.injectLazy
 
 /**
  * Class used to keep a list of chapters for future deletion.
@@ -18,7 +18,7 @@ import uy.kohesive.injekt.injectLazy
 class DownloadPendingDeleter(
     context: Context,
 ) {
-    private val json: Json by injectLazy()
+    private val json: Json by fromAppGraph { it.json }
 
     /**
      * Preferences used to store the list of chapters to delete.

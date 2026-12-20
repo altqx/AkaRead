@@ -9,17 +9,16 @@ import app.akaread.data.backup.models.BackupTracking
 import app.akaread.data.track.TrackManager
 import app.akaread.source.SourceManager
 import app.akaread.util.BackupUtil
+import app.akaread.di.AppGraph
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.protobuf.ProtoBuf
 import kotlinx.serialization.protobuf.ProtoNumber
 import okio.buffer
 import okio.source
-import uy.kohesive.injekt.Injekt
-import uy.kohesive.injekt.api.get
 
 class BackupFileValidator(
-    private val sourceManager: SourceManager = Injekt.get(),
-    private val trackManager: TrackManager = Injekt.get(),
+    private val sourceManager: SourceManager = AppGraph.get().sourceManager,
+    private val trackManager: TrackManager = AppGraph.get().trackManager,
 ) {
     /**
      * Checks for critical backup file data.

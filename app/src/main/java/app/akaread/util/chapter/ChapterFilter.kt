@@ -4,12 +4,11 @@ import app.akaread.data.database.models.Chapter
 import app.akaread.data.database.models.Manga
 import app.akaread.data.download.DownloadManager
 import app.akaread.data.preference.PreferencesHelper
-import uy.kohesive.injekt.Injekt
-import uy.kohesive.injekt.api.get
+import app.akaread.di.AppGraph
 
 class ChapterFilter(
-    val preferences: PreferencesHelper = Injekt.get(),
-    val downloadManager: DownloadManager = Injekt.get(),
+    val preferences: PreferencesHelper = AppGraph.get().preferencesHelper,
+    val downloadManager: DownloadManager = AppGraph.get().downloadManager,
 ) {
     /** filters chapters based on the manga values */
     fun <T : Chapter> filterChapters(

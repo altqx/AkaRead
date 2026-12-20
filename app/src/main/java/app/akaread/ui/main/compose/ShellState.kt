@@ -9,6 +9,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
+import app.akaread.ui.navigation.AkaNavKey
 
 data class ShellMenuItem(
     val id: Int,
@@ -47,6 +48,7 @@ class MainShellState {
     var title by mutableStateOf("")
     var searchTitleText by mutableStateOf<String?>(null)
     var stackSize by mutableIntStateOf(1)
+    var currentNavKey by mutableStateOf<AkaNavKey>(AkaNavKey.Library)
     var isSearchActivity by mutableStateOf(false)
     var appBarVisible by mutableStateOf(true)
     var appBarSolid by mutableStateOf(true)

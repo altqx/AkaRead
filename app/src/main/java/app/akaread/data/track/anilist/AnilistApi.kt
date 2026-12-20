@@ -2,6 +2,7 @@ package app.akaread.data.track.anilist
 
 import androidx.core.net.toUri
 import app.akaread.data.database.models.Track
+import app.akaread.data.track.auth.OAuthStateValidator
 import app.akaread.data.track.model.TrackSearch
 import eu.kanade.tachiyomi.network.HttpException
 import eu.kanade.tachiyomi.network.POST
@@ -10,6 +11,7 @@ import eu.kanade.tachiyomi.network.interceptor.rateLimit
 import eu.kanade.tachiyomi.network.jsonMime
 import eu.kanade.tachiyomi.network.parseAs
 import app.akaread.util.system.withIOContext
+import app.akaread.di.fromAppGraph
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -28,7 +30,6 @@ import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonObject
 import okhttp3.OkHttpClient
 import okhttp3.RequestBody.Companion.toRequestBody
-import uy.kohesive.injekt.injectLazy
 import java.util.Calendar
 import java.util.concurrent.TimeUnit
 import kotlin.time.Duration.Companion.minutes
@@ -37,7 +38,7 @@ class AnilistApi(
     val client: OkHttpClient,
     interceptor: AnilistInterceptor,
 ) {
-    private val json: Json by injectLazy()
+    private val json: Json by fromAppGraph { it.json }
 
     private val authClient =
         client
@@ -312,13 +313,18 @@ class AnilistApi(
                 0L
             }
 
+        private val oauthState = OAuthStateValidator()
+
         fun authUrl() =
             "${baseUrl.toUri()}oauth/authorize"
                 .toUri()
                 .buildUpon()
                 .appendQueryParameter("client_id", clientId)
                 .appendQueryParameter("response_type", "token")
+                .appendQueryParameter("state", oauthState.createState())
                 .build()!!
+
+        fun verifyOAuthState(state: String?): Boolean = oauthState.verify(state)
 
         fun addToLibraryQuery() =
             """

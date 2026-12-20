@@ -10,8 +10,8 @@ import app.akaread.data.track.extractTrackSearchId
 import app.akaread.data.track.model.TrackSearch
 import app.akaread.data.track.parseTrackIntId
 import app.akaread.data.track.updateNewTrackInfo
+import app.akaread.di.fromAppGraph
 import kotlinx.serialization.json.Json
-import uy.kohesive.injekt.injectLazy
 
 class Shikimori(
     private val context: Context,
@@ -32,7 +32,7 @@ class Shikimori(
     @StringRes
     override fun nameRes() = R.string.shikimori
 
-    private val json: Json by injectLazy()
+    private val json: Json by fromAppGraph { it.json }
 
     private val interceptor by lazy { ShikimoriInterceptor(this, json) }
 
@@ -138,6 +138,8 @@ class Shikimori(
             throw e
         }
     }
+
+    fun verifyOAuthState(state: String?): Boolean = ShikimoriApi.verifyOAuthState(state)
 
     override fun logout() {
         super.logout()

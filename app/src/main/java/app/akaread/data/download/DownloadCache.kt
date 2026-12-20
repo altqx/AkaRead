@@ -10,6 +10,8 @@ import app.akaread.data.database.models.Manga
 import app.akaread.data.preference.PreferencesHelper
 import app.akaread.data.storage.StorageManager
 import app.akaread.source.SourceManager
+import app.akaread.di.AppGraph
+import app.akaread.di.fromAppGraph
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -40,9 +42,6 @@ import kotlinx.serialization.decodeFromByteArray
 import kotlinx.serialization.encodeToByteArray
 import kotlinx.serialization.protobuf.ProtoBuf
 import timber.log.Timber
-import uy.kohesive.injekt.Injekt
-import uy.kohesive.injekt.api.get
-import uy.kohesive.injekt.injectLazy
 import java.io.File
 import java.io.FileNotFoundException
 import java.nio.ByteBuffer
@@ -65,9 +64,9 @@ class DownloadCache(
     private val context: Context,
     private val provider: DownloadProvider,
     private val sourceManager: SourceManager,
-    private val preferences: PreferencesHelper = Injekt.get(),
-    private val protoBuf: ProtoBuf = Injekt.get(),
-    private val storageManager: StorageManager = Injekt.get(),
+    private val preferences: PreferencesHelper = AppGraph.get().preferencesHelper,
+    private val protoBuf: ProtoBuf = AppGraph.get().protoBuf,
+    private val storageManager: StorageManager = AppGraph.get().storageManager,
 ) {
     /**
      * The interval after which this cache should be invalidated. 1 hour shouldn't cause major
@@ -366,7 +365,7 @@ class DownloadCache(
                         sourceId to dir
                     }.groupBy({ it.first }, { it.second })
 
-            val db: DatabaseHelper by injectLazy()
+            val db: DatabaseHelper by fromAppGraph { it.databaseHelper }
             val knownMangaBySource =
                 db
                     .getMangas()

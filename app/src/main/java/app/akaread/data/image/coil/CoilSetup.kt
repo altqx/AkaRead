@@ -14,15 +14,14 @@ import coil3.request.allowHardware
 import coil3.request.allowRgb565
 import coil3.request.crossfade
 import eu.kanade.tachiyomi.network.NetworkHelper
-import uy.kohesive.injekt.Injekt
-import uy.kohesive.injekt.api.get
+import app.akaread.di.AppGraph
 
 class CoilSetup(
     context: Context,
 ) {
     init {
         SingletonImageLoader.setSafe {
-            val callFactoryInit = { Injekt.get<NetworkHelper>().client }
+            val callFactoryInit = { AppGraph.get().networkHelper.client }
             val diskCacheInit = { CoilDiskCache.get(context) }
             ImageLoader
                 .Builder(context)

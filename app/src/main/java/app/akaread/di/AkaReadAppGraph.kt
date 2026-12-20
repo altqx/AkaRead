@@ -210,7 +210,7 @@ interface AkaReadAppGraph {
 
     @Provides
     @SingleIn(AppScope::class)
-    fun provideDatabaseHelper(database: AkaReadDatabase): DatabaseHelper = DatabaseHelper(database.openHelper)
+    fun provideDatabaseHelper(database: AkaReadDatabase): DatabaseHelper = DatabaseHelper(database)
 
     @Provides
     @SingleIn(AppScope::class)

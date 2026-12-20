@@ -23,6 +23,7 @@ import app.akaread.R
 import app.akaread.data.database.DatabaseHelper
 import app.akaread.data.database.models.Manga
 import app.akaread.data.preference.PreferencesHelper
+import app.akaread.di.fromAppGraph
 import app.akaread.smartsearch.SmartSearchEngine
 import eu.kanade.tachiyomi.source.CatalogueSource
 import eu.kanade.tachiyomi.source.Source
@@ -71,7 +72,6 @@ import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import timber.log.Timber
-import uy.kohesive.injekt.injectLazy
 import java.text.DecimalFormat
 import kotlin.coroutines.CoroutineContext
 
@@ -92,9 +92,9 @@ class MigrationListController(
 
     val config: MigrationProcedureConfig? = args.getParcelable(CONFIG_EXTRA)
 
-    private val db: DatabaseHelper by injectLazy()
-    private val preferences: PreferencesHelper by injectLazy()
-    private val sourceManager: SourceManager by injectLazy()
+    private val db: DatabaseHelper by fromAppGraph { it.databaseHelper }
+    private val preferences: PreferencesHelper by fromAppGraph { it.preferencesHelper }
+    private val sourceManager: SourceManager by fromAppGraph { it.sourceManager }
 
     private val smartSearchEngine = SmartSearchEngine(coroutineContext, config?.extraSearchParams)
 

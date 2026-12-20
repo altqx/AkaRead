@@ -34,6 +34,8 @@ import androidx.preference.PreferenceScreen
 import androidx.preference.SwitchPreferenceCompat
 import androidx.recyclerview.widget.ConcatAdapter
 import androidx.recyclerview.widget.RecyclerView
+import app.akaread.di.AppGraph
+import app.akaread.di.fromAppGraph
 import com.google.android.material.snackbar.Snackbar
 import app.akaread.R
 import app.akaread.data.preference.PreferencesHelper
@@ -83,9 +85,6 @@ import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import timber.log.Timber
-import uy.kohesive.injekt.Injekt
-import uy.kohesive.injekt.api.get
-import uy.kohesive.injekt.injectLazy
 
 @SuppressLint("RestrictedApi")
 class ExtensionDetailsController(
@@ -107,8 +106,8 @@ class ExtensionDetailsController(
     private var bottomPaddingPx by mutableIntStateOf(0)
     private var webViewSource: HttpSource? = null
 
-    private val preferences: PreferencesHelper = Injekt.get()
-    private val network: NetworkHelper by injectLazy()
+    private val preferences: PreferencesHelper = AppGraph.get().preferencesHelper
+    private val network: NetworkHelper by fromAppGraph { it.networkHelper }
     private val sourceId = args.getLong(SOURCE_ID_KEY)
 
     init {

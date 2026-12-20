@@ -41,6 +41,8 @@ import app.akaread.ui.library.LibrarySort
 import app.akaread.util.BackupUtil
 import app.akaread.util.chapter.ChapterUtil
 import app.akaread.util.system.createFileInCacheDir
+import app.akaread.di.AppGraph
+import app.akaread.di.fromAppGraph
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.coroutineScope
@@ -49,9 +51,6 @@ import kotlinx.serialization.protobuf.ProtoBuf
 import okio.buffer
 import okio.source
 import timber.log.Timber
-import uy.kohesive.injekt.Injekt
-import uy.kohesive.injekt.api.get
-import uy.kohesive.injekt.injectLazy
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -62,12 +61,12 @@ class BackupRestorer(
     val context: Context,
     val notifier: BackupNotifier,
 ) {
-    private val db: DatabaseHelper by injectLazy()
-    private val customMangaManager: CustomMangaManager by injectLazy()
-    private val downloadManager: DownloadManager by injectLazy()
-    private val preferenceStore: PreferenceStore = Injekt.get()
-    private val preferences: PreferencesHelper by injectLazy()
-    private val sourceManager: SourceManager by injectLazy()
+    private val db: DatabaseHelper by fromAppGraph { it.databaseHelper }
+    private val customMangaManager: CustomMangaManager by fromAppGraph { it.customMangaManager }
+    private val downloadManager: DownloadManager by fromAppGraph { it.downloadManager }
+    private val preferenceStore: PreferenceStore = AppGraph.get().preferenceStore
+    private val preferences: PreferencesHelper by fromAppGraph { it.preferencesHelper }
+    private val sourceManager: SourceManager by fromAppGraph { it.sourceManager }
     private val parser = ProtoBuf
 
     private var restoreAmount = 0

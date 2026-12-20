@@ -20,6 +20,7 @@ import app.akaread.data.preference.MANGA_OUTSIDE_RELEASE_PERIOD
 import app.akaread.data.preference.MARK_DUPLICATE_CHAPTER_READ_EXISTING
 import app.akaread.data.preference.MARK_DUPLICATE_CHAPTER_READ_NEW
 import app.akaread.data.preference.asImmediateFlowIn
+import app.akaread.di.AppGraph
 import app.akaread.ui.category.CategoryController
 import app.akaread.ui.library.LibraryGridColumns
 import app.akaread.ui.library.LibraryPresenter
@@ -30,14 +31,12 @@ import app.akaread.ui.setting.compose.librarysettings.SettingsLibraryScreen
 import app.akaread.util.system.launchIO
 import app.akaread.util.system.launchUI
 import app.akaread.util.view.withFadeTransaction
-import uy.kohesive.injekt.Injekt
-import uy.kohesive.injekt.api.get
 import app.akaread.data.preference.PreferenceKeys as Keys
 
 class SettingsLibraryController : ComposeSettingsController() {
     override val settingsTitleRes: Int = R.string.library
 
-    private val db: DatabaseHelper = Injekt.get()
+    private val db: DatabaseHelper = AppGraph.get().databaseHelper
 
     @Composable
     override fun ComposeContent() {
@@ -58,7 +57,7 @@ class SettingsLibraryController : ComposeSettingsController() {
         val ctx = activity ?: applicationContext ?: return
         if (enabled) {
             launchIO {
-                LibraryPresenter.setSearchSuggestion(preferences, db, Injekt.get())
+                LibraryPresenter.setSearchSuggestion(preferences, db, AppGraph.get().sourceManager)
             }
         } else {
             DelayedLibrarySuggestionsJob.setupTask(ctx, false)
@@ -105,7 +104,7 @@ class SettingsLibraryController : ComposeSettingsController() {
                         it as Boolean
                         if (it) {
                             launchIO {
-                                LibraryPresenter.setSearchSuggestion(preferences, db, Injekt.get())
+                                LibraryPresenter.setSearchSuggestion(preferences, db, AppGraph.get().sourceManager)
                             }
                         } else {
                             DelayedLibrarySuggestionsJob.setupTask(context, false)

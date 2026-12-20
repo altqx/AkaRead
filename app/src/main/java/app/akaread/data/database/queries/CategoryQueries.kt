@@ -1,42 +1,61 @@
 package app.akaread.data.database.queries
 
-import com.pushtorefresh.storio.sqlite.queries.Query
-import com.pushtorefresh.storio.sqlite.queries.RawQuery
+import app.akaread.data.database.DbDeleteResult
+import app.akaread.data.database.DbOperation
 import app.akaread.data.database.DbProvider
+import app.akaread.data.database.DbPutResult
+import app.akaread.data.database.DbPutResults
+import app.akaread.data.database.SQLITE_BATCH_SIZE
+import app.akaread.data.database.inTransactionReturn
 import app.akaread.data.database.models.Category
 import app.akaread.data.database.models.Manga
-import app.akaread.data.database.tables.CategoryTable
+import app.akaread.data.database.toAppModel
+import app.akaread.data.database.toDbPutResult
+import app.akaread.data.database.toRoomEntity
 
 interface CategoryQueries : DbProvider {
-    fun getCategories() =
-        db
-            .get()
-            .listOfObjects(Category::class.java)
-            .withQuery(
-                Query
-                    .builder()
-                    .table(CategoryTable.TABLE)
-                    .orderBy(CategoryTable.COL_ORDER)
-                    .build(),
-            ).prepare()
+    fun getCategories(): DbOperation<List<Category>> =
+        DbOperation {
+            roomDb.categoryDao().getAllBlocking().map { it.toAppModel() }
+        }
 
-    fun getCategoriesForManga(manga: Manga) =
-        db
-            .get()
-            .listOfObjects(Category::class.java)
-            .withQuery(
-                RawQuery
-                    .builder()
-                    .query(getCategoriesForMangaQuery())
-                    .args(manga.id)
-                    .build(),
-            ).prepare()
+    fun getCategoriesForManga(manga: Manga): DbOperation<List<Category>> =
+        DbOperation {
+            val mangaId = manga.id ?: return@DbOperation emptyList()
+            roomDb.categoryDao().getCategoriesForMangaBlocking(mangaId).map { it.toAppModel() }
+        }
 
-    fun insertCategory(category: Category) = db.put().`object`(category).prepare()
+    fun insertCategory(category: Category): DbOperation<DbPutResult> =
+        DbOperation {
+            roomDb.categoryDao().upsertBlocking(category.toRoomEntity()).toDbPutResult()
+        }
 
-    fun insertCategories(categories: List<Category>) = db.put().objects(categories).prepare()
+    fun insertCategories(categories: List<Category>): DbOperation<DbPutResults<Category>> =
+        DbOperation {
+            roomDb.inTransactionReturn {
+                val dao = roomDb.categoryDao()
+                val results = LinkedHashMap<Category, DbPutResult>(categories.size)
+                categories.forEach { category ->
+                    results[category] = dao.upsertBlocking(category.toRoomEntity()).toDbPutResult()
+                }
+                DbPutResults(results)
+            }
+        }
 
-    fun deleteCategory(category: Category) = db.delete().`object`(category).prepare()
+    fun deleteCategory(category: Category): DbOperation<DbDeleteResult> =
+        DbOperation {
+            val id = category.id ?: return@DbOperation DbDeleteResult(0)
+            DbDeleteResult(roomDb.categoryDao().deleteByIdBlocking(id))
+        }
 
-    fun deleteCategories(categories: List<Category>) = db.delete().objects(categories).prepare()
+    fun deleteCategories(categories: List<Category>): DbOperation<DbDeleteResult> =
+        DbOperation {
+            val ids = categories.mapNotNull { it.id }
+            if (ids.isEmpty()) return@DbOperation DbDeleteResult(0)
+            roomDb.inTransactionReturn {
+                val dao = roomDb.categoryDao()
+                val deleted = ids.chunked(SQLITE_BATCH_SIZE).sumOf { dao.deleteByIdsBlocking(it) }
+                DbDeleteResult(deleted)
+            }
+        }
 }

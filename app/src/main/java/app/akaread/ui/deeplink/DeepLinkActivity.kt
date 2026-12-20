@@ -49,6 +49,7 @@ import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import app.akaread.R
 import app.akaread.data.database.DatabaseHelper
 import app.akaread.data.database.models.Manga
+import app.akaread.di.fromAppGraph
 import app.akaread.presentation.core.components.LoadingScreen
 import app.akaread.source.SourceManager
 import app.akaread.ui.base.activity.BaseThemedActivity
@@ -63,11 +64,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import uy.kohesive.injekt.injectLazy
 
 class DeepLinkActivity : BaseThemedActivity() {
-    private val sourceManager: SourceManager by injectLazy()
-    private val db: DatabaseHelper by injectLazy()
+    private val sourceManager: SourceManager by fromAppGraph { it.sourceManager }
+    private val db: DatabaseHelper by fromAppGraph { it.databaseHelper }
 
     private val resolver by lazy {
         DeepLinkResolver(

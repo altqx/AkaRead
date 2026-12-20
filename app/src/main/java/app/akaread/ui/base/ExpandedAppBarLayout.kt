@@ -19,6 +19,7 @@ import androidx.core.view.marginTop
 import androidx.core.view.updateLayoutParams
 import androidx.core.widget.TextViewCompat
 import androidx.recyclerview.widget.RecyclerView
+import app.akaread.di.fromAppGraph
 import com.bluelinelabs.conductor.Controller
 import com.google.android.material.appbar.AppBarLayout
 import com.google.android.material.button.MaterialButton
@@ -34,7 +35,6 @@ import app.akaread.util.view.backgroundColor
 import app.akaread.util.view.isControllerVisible
 import app.akaread.util.view.setTextColorAlpha
 import app.akaread.widget.StatefulNestedScrollView
-import uy.kohesive.injekt.injectLazy
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
@@ -54,7 +54,7 @@ ExpandedAppBarLayout@JvmOverloads
         private var showingCardShadow = false
         var mainToolbar: CenteredToolbar? = null
         var bigTitleView: TextView? = null
-        val preferences: PreferencesHelper by injectLazy()
+        val preferences: PreferencesHelper by fromAppGraph { it.preferencesHelper }
         var bigView: View? = null
         var imageView: ImageView? = null
         var imageLayout: FrameLayout? = null

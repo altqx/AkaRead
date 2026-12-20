@@ -21,7 +21,6 @@ class DohProvidersTest {
                 PREF_DOH_DNSPOD,
                 PREF_DOH_360,
                 PREF_DOH_QUAD101,
-                PREF_DOH_MULLVAD,
                 PREF_DOH_CONTROLD,
                 PREF_DOH_NJALLA,
                 PREF_DOH_SHECAN,
@@ -36,8 +35,10 @@ class DohProvidersTest {
             spec.bootstrapHosts.forEach(InetAddress::getByName)
         }
         assertNull(dohProviderSpec(-1))
+        assertNull(dohProviderSpec(9))
         assertNull(dohProviderSpec(999))
         val client = OkHttpClient.Builder().withDoh(-1).build()
         assertEquals(okhttp3.Dns.SYSTEM, client.dns)
+        assertEquals(okhttp3.Dns.SYSTEM, OkHttpClient.Builder().withDoh(9).build().dns)
     }
 }

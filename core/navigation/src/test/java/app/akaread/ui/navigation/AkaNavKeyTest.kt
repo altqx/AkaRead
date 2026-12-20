@@ -37,6 +37,7 @@ class AkaNavKeyTest {
                 AkaNavKey.PreMigration(mangaIds = listOf(1L, 2L, 3L)),
                 AkaNavKey.MigrationList(mangaIds = emptyList(), extraSearchParams = "lang:en"),
                 AkaNavKey.MigrationMangaSearch(mangaId = 99L, sourceIds = listOf(100L, 200L)),
+                AkaNavKey.Onboarding,
             )
 
         keys.forEach { original ->

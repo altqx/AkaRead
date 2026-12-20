@@ -13,7 +13,7 @@ const val PREF_DOH_ALIDNS = 5
 const val PREF_DOH_DNSPOD = 6
 const val PREF_DOH_360 = 7
 const val PREF_DOH_QUAD101 = 8
-const val PREF_DOH_MULLVAD = 9
+// ID 9 (Mullvad) was retired after Mullvad shut down its public DoH service on 2026-11-02.
 const val PREF_DOH_CONTROLD = 10
 const val PREF_DOH_NJALLA = 11
 const val PREF_DOH_SHECAN = 12
@@ -115,11 +115,6 @@ val DOH_PROVIDERS: List<DohProviderSpec> =
                     "2001:de4::101",
                     "2001:de4::102",
                 ),
-        ),
-        DohProviderSpec(
-            id = PREF_DOH_MULLVAD,
-            url = "https://dns.mullvad.net/dns-query",
-            bootstrapHosts = listOf("194.242.2.2", "2a07:e340::2"),
         ),
         DohProviderSpec(
             id = PREF_DOH_CONTROLD,

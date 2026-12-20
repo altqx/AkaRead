@@ -62,6 +62,7 @@ import app.akaread.util.system.isConnectedToWifi
 import app.akaread.util.system.localeContext
 import app.akaread.util.system.tryToSetForeground
 import app.akaread.util.system.withIOContext
+import app.akaread.di.AppGraph
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
@@ -79,8 +80,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import timber.log.Timber
-import uy.kohesive.injekt.Injekt
-import uy.kohesive.injekt.api.get
 import java.io.File
 import java.lang.ref.WeakReference
 import java.time.LocalDate
@@ -95,14 +94,14 @@ class LibraryUpdateJob(
     private val context: Context,
     workerParams: WorkerParameters,
 ) : CoroutineWorker(context, workerParams) {
-    private val db: DatabaseHelper = Injekt.get()
-    private val coverCache: CoverCache = Injekt.get()
-    private val sourceManager: SourceManager = Injekt.get()
-    private val preferences: PreferencesHelper = Injekt.get()
-    private val downloadManager: DownloadManager = Injekt.get()
-    private val trackManager: TrackManager = Injekt.get()
-    private val mangaShortcutManager: MangaShortcutManager = Injekt.get()
-    private val customMangaManager: CustomMangaManager = Injekt.get()
+    private val db: DatabaseHelper = AppGraph.get().databaseHelper
+    private val coverCache: CoverCache = AppGraph.get().coverCache
+    private val sourceManager: SourceManager = AppGraph.get().sourceManager
+    private val preferences: PreferencesHelper = AppGraph.get().preferencesHelper
+    private val downloadManager: DownloadManager = AppGraph.get().downloadManager
+    private val trackManager: TrackManager = AppGraph.get().trackManager
+    private val mangaShortcutManager: MangaShortcutManager = AppGraph.get().mangaShortcutManager
+    private val customMangaManager: CustomMangaManager = AppGraph.get().customMangaManager
 
     private var extraDeferredJobs = mutableListOf<Deferred<Any>>()
 
@@ -148,7 +147,7 @@ class LibraryUpdateJob(
 
     override suspend fun doWork(): Result {
         if (tags.contains(WORK_NAME_AUTO)) {
-            val preferences = Injekt.get<PreferencesHelper>()
+            val preferences = AppGraph.get().preferencesHelper
             val restrictions = preferences.libraryUpdateDeviceRestriction().get()
             if (
                 shouldRetryForNetworkRestrictions(
@@ -808,7 +807,7 @@ class LibraryUpdateJob(
             context: Context,
             prefInterval: Int? = null,
         ) {
-            val preferences = Injekt.get<PreferencesHelper>()
+            val preferences = AppGraph.get().preferencesHelper
             val interval = prefInterval ?: preferences.libraryUpdateInterval().get()
             if (interval > 0) {
                 val restrictions = preferences.libraryUpdateDeviceRestriction().get()

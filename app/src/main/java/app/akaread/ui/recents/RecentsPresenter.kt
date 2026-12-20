@@ -14,8 +14,8 @@ import app.akaread.data.download.model.Download
 import app.akaread.data.download.model.DownloadQueue
 import app.akaread.data.library.LibraryUpdateJob
 import app.akaread.data.preference.PreferencesHelper
+import app.akaread.di.AppGraph
 import app.akaread.presentation.browse.TriStateFilterState
-import app.akaread.source.SourceManager
 import app.akaread.ui.base.presenter.BaseCoroutinePresenter
 import app.akaread.util.chapter.ChapterFilter
 import app.akaread.util.chapter.ChapterFilter.Companion.filterChaptersByScanlators
@@ -32,8 +32,6 @@ import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import uy.kohesive.injekt.Injekt
-import uy.kohesive.injekt.api.get
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
@@ -44,10 +42,10 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 
 class RecentsPresenter(
-    val preferences: PreferencesHelper = Injekt.get(),
-    val downloadManager: DownloadManager = Injekt.get(),
-    val db: DatabaseHelper = Injekt.get(),
-    private val chapterFilter: ChapterFilter = Injekt.get(),
+    val preferences: PreferencesHelper = AppGraph.get().preferencesHelper,
+    val downloadManager: DownloadManager = AppGraph.get().downloadManager,
+    val db: DatabaseHelper = AppGraph.get().databaseHelper,
+    private val chapterFilter: ChapterFilter = AppGraph.get().chapterFilter,
 ) : BaseCoroutinePresenter<RecentsController>(),
     DownloadQueue.DownloadListener {
     private var recentsJob: Job? = null
@@ -684,7 +682,7 @@ class RecentsPresenter(
         manga: Manga,
         update: Boolean = true,
     ) {
-        val source = Injekt.get<SourceManager>().getOrStub(manga.source)
+        val source = AppGraph.get().sourceManager.getOrStub(manga.source)
         launchIO {
             downloadManager.deleteChapters(listOf(chapter), manga, source, true)
             if (viewType.isUpdates && preferences.filterUpdatesDownloaded().get() != TriStateFilterState.IGNORE) {
@@ -792,7 +790,7 @@ class RecentsPresenter(
                 }
             db.updateChaptersProgress(chapters).executeAsBlocking()
             if (read && preferences.removeAfterMarkedAsRead()) {
-                val sourceManager = Injekt.get<SourceManager>()
+                val sourceManager = AppGraph.get().sourceManager
                 entries.groupBy { it.first.id }.values.forEach { group ->
                     val manga = group.first().first
                     val source = sourceManager.getOrStub(manga.source)
@@ -827,7 +825,7 @@ class RecentsPresenter(
 
     fun deleteChapters(entries: List<Pair<Manga, Chapter>>) {
         if (entries.isEmpty()) return
-        val sourceManager = Injekt.get<SourceManager>()
+        val sourceManager = AppGraph.get().sourceManager
         presenterScope.launch(Dispatchers.IO) {
             entries.groupBy { it.first.id }.values.forEach { group ->
                 val manga = group.first().first

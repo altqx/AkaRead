@@ -10,9 +10,9 @@ import androidx.compose.ui.platform.LocalContext
 import com.bluelinelabs.conductor.ControllerChangeHandler
 import com.bluelinelabs.conductor.ControllerChangeType
 import app.akaread.R
-import app.akaread.data.track.TrackManager
 import app.akaread.data.track.TrackService
 import app.akaread.data.track.kitsu.Kitsu
+import app.akaread.di.AppGraph
 import app.akaread.ui.base.controller.compose.ComposeDialogController
 import app.akaread.util.system.toast
 import app.akaread.util.system.withIOContext
@@ -23,13 +23,11 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import timber.log.Timber
-import uy.kohesive.injekt.Injekt
-import uy.kohesive.injekt.api.get
 
 class TrackLoginDialog(
     bundle: Bundle? = null,
 ) : ComposeDialogController(bundle) {
-    private val service = Injekt.get<TrackManager>().getService(args.getInt(KEY_SERVICE_ID))!!
+    private val service = AppGraph.get().trackManager.getService(args.getInt(KEY_SERVICE_ID))!!
 
     @StringRes
     private val usernameLabelRes: Int? =

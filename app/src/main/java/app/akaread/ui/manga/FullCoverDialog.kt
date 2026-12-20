@@ -42,6 +42,7 @@ import androidx.transition.ChangeBounds
 import androidx.transition.ChangeImageTransform
 import androidx.transition.TransitionManager
 import androidx.transition.TransitionSet
+import app.akaread.di.fromAppGraph
 import com.google.android.material.shape.CornerFamily
 import app.akaread.R
 import app.akaread.data.preference.PreferencesHelper
@@ -56,7 +57,6 @@ import app.akaread.util.system.powerManager
 import app.akaread.util.system.rootWindowInsetsCompat
 import app.akaread.util.view.animateBlur
 import app.akaread.util.view.doOnApplyWindowInsetsCompat
-import uy.kohesive.injekt.injectLazy
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
@@ -68,7 +68,7 @@ class FullCoverDialog(
 ) : ComponentDialog(controller.activity!!, R.style.FullCoverDialogTheme) {
     val activity = controller.activity
     val binding = FullCoverDialogBinding.inflate(LayoutInflater.from(context), null, false)
-    val preferences: PreferencesHelper by injectLazy()
+    val preferences: PreferencesHelper by fromAppGraph { it.preferencesHelper }
 
     val velocityTracker: VelocityTracker by lazy { VelocityTracker.obtain() }
     private val ratio = 5f.dpToPx

@@ -62,12 +62,12 @@ import app.akaread.util.system.launchIO
 import app.akaread.util.system.withUIContext
 import app.akaread.util.view.activityBinding
 import app.akaread.util.view.fullAppBarHeight
+import app.akaread.di.fromAppGraph
 import app.akaread.util.view.isControllerVisible
 import app.akaread.util.view.requestApplyInsetsWhenAttached
 import app.akaread.util.view.setOnQueryTextChangeListener
 import app.akaread.util.view.snack
 import app.akaread.util.view.withFadeTransaction
-import uy.kohesive.injekt.injectLazy
 import java.text.DecimalFormat
 
 open class GlobalSearchController(
@@ -78,7 +78,7 @@ open class GlobalSearchController(
     SearchControllerInterface,
     GlobalSearchAdapter.OnTitleClickListener,
     GlobalSearchCardAdapter.OnMangaClickListener {
-    private val preferences: PreferencesHelper by injectLazy()
+    private val preferences: PreferencesHelper by fromAppGraph { it.preferencesHelper }
 
     protected var adapter: GlobalSearchAdapter? = null
 

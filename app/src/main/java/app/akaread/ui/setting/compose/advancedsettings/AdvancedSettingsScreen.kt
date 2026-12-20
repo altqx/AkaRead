@@ -45,7 +45,6 @@ import app.akaread.network.PREF_DOH_CLOUDFLARE
 import app.akaread.network.PREF_DOH_CONTROLD
 import app.akaread.network.PREF_DOH_DNSPOD
 import app.akaread.network.PREF_DOH_GOOGLE
-import app.akaread.network.PREF_DOH_MULLVAD
 import app.akaread.network.PREF_DOH_NJALLA
 import app.akaread.network.PREF_DOH_QUAD101
 import app.akaread.network.PREF_DOH_QUAD9
@@ -128,7 +127,6 @@ fun AdvancedSettingsScreen(
             PREF_DOH_DNSPOD to stringResource(R.string.dnsPod),
             PREF_DOH_360 to stringResource(R.string.dns_360),
             PREF_DOH_QUAD101 to stringResource(R.string.quad_101),
-            PREF_DOH_MULLVAD to stringResource(R.string.mullvad),
             PREF_DOH_CONTROLD to stringResource(R.string.control_d),
             PREF_DOH_NJALLA to stringResource(R.string.njalla),
             PREF_DOH_SHECAN to stringResource(R.string.shecan),

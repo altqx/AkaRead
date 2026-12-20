@@ -25,6 +25,7 @@ import com.mikepenz.fastadapter.select.SelectExtension
 import com.mikepenz.fastadapter.select.getSelectExtension
 import app.akaread.R
 import app.akaread.data.preference.PreferencesHelper
+import app.akaread.di.fromAppGraph
 import app.akaread.databinding.ThemeItemBinding
 import app.akaread.databinding.ThemesPreferenceBinding
 import app.akaread.ui.main.MainActivity
@@ -34,7 +35,6 @@ import app.akaread.util.system.appDelegateNightMode
 import app.akaread.util.system.dpToPx
 import app.akaread.util.system.getResourceColor
 import app.akaread.util.system.isInNightMode
-import uy.kohesive.injekt.injectLazy
 import kotlin.math.max
 
 class ThemePreference
@@ -49,7 +49,7 @@ class ThemePreference
         private val itemAdapterDark = ItemAdapter<ThemeItem>()
         private var selectExtensionLight: SelectExtension<ThemeItem>
         private var selectExtensionDark: SelectExtension<ThemeItem>
-        private val preferences: PreferencesHelper by injectLazy()
+        private val preferences: PreferencesHelper by fromAppGraph { it.preferencesHelper }
         var activity: Activity? = null
         private var isRecreating = false
         var lastScrollPostionLight: Int? = null

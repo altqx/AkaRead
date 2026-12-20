@@ -1,55 +1,55 @@
 package app.akaread.data.database.queries
 
-import com.pushtorefresh.storio.sqlite.queries.DeleteQuery
-import com.pushtorefresh.storio.sqlite.queries.Query
+import app.akaread.data.database.DbDeleteResult
+import app.akaread.data.database.DbOperation
 import app.akaread.data.database.DbProvider
+import app.akaread.data.database.DbPutResult
+import app.akaread.data.database.DbPutResults
+import app.akaread.data.database.inTransactionReturn
 import app.akaread.data.database.models.Manga
 import app.akaread.data.database.models.Track
-import app.akaread.data.database.tables.TrackTable
+import app.akaread.data.database.toAppModel
+import app.akaread.data.database.toDbPutResult
+import app.akaread.data.database.toRoomEntity
 import app.akaread.data.track.TrackService
 
 interface TrackQueries : DbProvider {
-    fun getTracks() =
-        db
-            .get()
-            .listOfObjects(Track::class.java)
-            .withQuery(
-                Query
-                    .builder()
-                    .table(TrackTable.TABLE)
-                    .build(),
-            ).prepare()
+    fun getTracks(): DbOperation<List<Track>> =
+        DbOperation {
+            roomDb.trackDao().getAllBlocking().map { it.toAppModel() }
+        }
 
-    fun getTracks(manga: Manga) = getTracks(manga.id)
+    fun getTracks(manga: Manga): DbOperation<List<Track>> = getTracks(manga.id)
 
-    fun getTracks(mangaId: Long?) =
-        db
-            .get()
-            .listOfObjects(Track::class.java)
-            .withQuery(
-                Query
-                    .builder()
-                    .table(TrackTable.TABLE)
-                    .where("${TrackTable.COL_MANGA_ID} = ?")
-                    .whereArgs(mangaId)
-                    .build(),
-            ).prepare()
+    fun getTracks(mangaId: Long?): DbOperation<List<Track>> =
+        DbOperation {
+            if (mangaId == null) return@DbOperation emptyList()
+            roomDb.trackDao().getByMangaIdBlocking(mangaId).map { it.toAppModel() }
+        }
 
-    fun insertTrack(track: Track) = db.put().`object`(track).prepare()
+    fun insertTrack(track: Track): DbOperation<DbPutResult> =
+        DbOperation {
+            roomDb.trackDao().upsertBlocking(track.toRoomEntity()).toDbPutResult()
+        }
 
-    fun insertTracks(tracks: List<Track>) = db.put().objects(tracks).prepare()
+    fun insertTracks(tracks: List<Track>): DbOperation<DbPutResults<Track>> =
+        DbOperation {
+            roomDb.inTransactionReturn {
+                val dao = roomDb.trackDao()
+                val results = LinkedHashMap<Track, DbPutResult>(tracks.size)
+                tracks.forEach { track ->
+                    results[track] = dao.upsertBlocking(track.toRoomEntity()).toDbPutResult()
+                }
+                DbPutResults(results)
+            }
+        }
 
     fun deleteTrackForManga(
         manga: Manga,
         sync: TrackService,
-    ) = db
-        .delete()
-        .byQuery(
-            DeleteQuery
-                .builder()
-                .table(TrackTable.TABLE)
-                .where("${TrackTable.COL_MANGA_ID} = ? AND ${TrackTable.COL_SYNC_ID} = ?")
-                .whereArgs(manga.id, sync.id)
-                .build(),
-        ).prepare()
+    ): DbOperation<DbDeleteResult> =
+        DbOperation {
+            val mangaId = manga.id ?: return@DbOperation DbDeleteResult(0)
+            DbDeleteResult(roomDb.trackDao().deleteByMangaIdAndSyncIdBlocking(mangaId, sync.id))
+        }
 }

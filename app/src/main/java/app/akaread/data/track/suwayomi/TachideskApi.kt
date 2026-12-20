@@ -11,21 +11,20 @@ import eu.kanade.tachiyomi.network.PUT
 import eu.kanade.tachiyomi.network.awaitSuccess
 import eu.kanade.tachiyomi.network.parseAs
 import app.akaread.util.system.withIOContext
+import app.akaread.di.AppGraph
+import app.akaread.di.fromAppGraph
 import kotlinx.serialization.json.Json
 import okhttp3.Credentials
 import okhttp3.Dns
 import okhttp3.FormBody
 import okhttp3.Headers
 import okhttp3.OkHttpClient
-import uy.kohesive.injekt.Injekt
-import uy.kohesive.injekt.api.get
-import uy.kohesive.injekt.injectLazy
 import java.nio.charset.Charset
 import java.security.MessageDigest
 
 class TachideskApi {
-    private val json: Json by injectLazy()
-    private val network by injectLazy<NetworkHelper>()
+    private val json: Json by fromAppGraph { it.json }
+    private val network by fromAppGraph { it.networkHelper }
     val client: OkHttpClient =
         network.client
             .newBuilder()
@@ -110,7 +109,7 @@ class TachideskApi {
     }
 
     private val preferences: SharedPreferences by lazy {
-        Injekt.get<Application>().getSharedPreferences("source_$tachideskExtensionId", 0x0000)
+        AppGraph.get().application.getSharedPreferences("source_$tachideskExtensionId", 0x0000)
     }
 
     companion object {

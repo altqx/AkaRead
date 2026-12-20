@@ -24,6 +24,7 @@ import app.akaread.util.system.localeContext
 import app.akaread.util.system.notificationManager
 import app.akaread.util.system.toast
 import app.akaread.util.system.tryToSetForeground
+import app.akaread.di.AppGraph
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -39,8 +40,6 @@ import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import timber.log.Timber
-import uy.kohesive.injekt.Injekt
-import uy.kohesive.injekt.api.get
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.math.max
@@ -51,9 +50,9 @@ class ExtensionInstallerJob(
 ) : CoroutineWorker(context, workerParams) {
     private val notifier = ExtensionInstallNotifier(context.localeContext)
 
-    private val preferences: PreferencesHelper = Injekt.get()
+    private val preferences: PreferencesHelper = AppGraph.get().preferencesHelper
 
-    val extensionManager: ExtensionManager = Injekt.get()
+    val extensionManager: ExtensionManager = AppGraph.get().extensionManager
 
     private var emitScope = CoroutineScope(Job() + Dispatchers.Default)
 

@@ -13,6 +13,7 @@ import androidx.core.view.isVisible
 import androidx.viewpager.widget.ViewPager
 import app.akaread.R
 import app.akaread.data.download.DownloadManager
+import app.akaread.di.fromAppGraph
 import app.akaread.ui.reader.ReaderActivity
 import app.akaread.ui.reader.ReaderHost
 import app.akaread.ui.reader.model.ChapterTransition
@@ -40,7 +41,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import timber.log.Timber
-import uy.kohesive.injekt.injectLazy
 import kotlin.math.abs
 import kotlin.math.pow
 import kotlin.time.Duration.Companion.milliseconds
@@ -55,7 +55,7 @@ abstract class PagerViewer(
     protected val host: ReaderHost
         get() = activity
 
-    val downloadManager: DownloadManager by injectLazy()
+    val downloadManager: DownloadManager by fromAppGraph { it.downloadManager }
 
     override val supportsCropBorders: Boolean = true
     override val supportsDoublePages: Boolean = true

@@ -9,9 +9,9 @@ import app.akaread.data.track.TrackService
 import app.akaread.data.track.extractTrackSearchId
 import app.akaread.data.track.model.TrackSearch
 import app.akaread.data.track.updateNewTrackInfo
+import app.akaread.di.fromAppGraph
 import kotlinx.serialization.json.Json
 import timber.log.Timber
-import uy.kohesive.injekt.injectLazy
 
 class Hikka(
     private val context: Context,
@@ -32,7 +32,7 @@ class Hikka(
     @StringRes
     override fun nameRes() = R.string.hikka
 
-    private val json: Json by injectLazy()
+    private val json: Json by fromAppGraph { it.json }
 
     private val interceptor by lazy { HikkaInterceptor(this, json) }
 
@@ -161,6 +161,8 @@ class Hikka(
             throw e
         }
     }
+
+    fun consumePendingLogin(): Boolean = HikkaApi.consumePendingLogin()
 
     override fun logout() {
         super.logout()

@@ -32,13 +32,11 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.setViewTreeLifecycleOwner
 import androidx.lifecycle.setViewTreeViewModelStoreOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
-import app.akaread.data.preference.PreferencesHelper
+import app.akaread.di.AppGraph
 import app.akaread.ui.base.controller.DialogController
 import app.akaread.ui.main.compose.rememberBlurBarsEnabled
 import app.akaread.util.compose.AppComposeTheme
 import app.akaread.util.system.powerManager
-import uy.kohesive.injekt.Injekt
-import uy.kohesive.injekt.api.get
 import java.util.WeakHashMap
 
 abstract class ComposeDialogController(
@@ -174,7 +172,7 @@ private val activeDialogBlurCount = WeakHashMap<Activity, Int>()
 
 internal fun applyDialogWindowBlur(activity: Activity) {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
-    val blurEnabled = runCatching { Injekt.get<PreferencesHelper>().blurBarsEnabled().get() }.getOrDefault(false)
+    val blurEnabled = runCatching { AppGraph.get().preferencesHelper.blurBarsEnabled().get() }.getOrDefault(false)
     if (!blurEnabled) return
     try {
         if (activity.powerManager.isPowerSaveMode) return

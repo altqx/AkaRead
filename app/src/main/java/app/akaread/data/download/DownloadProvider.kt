@@ -12,6 +12,7 @@ import eu.kanade.tachiyomi.source.Source
 import app.akaread.source.SourceManager
 import app.akaread.util.lang.Hash
 import app.akaread.util.storage.DiskUtil
+import app.akaread.di.fromAppGraph
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -21,7 +22,6 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.onEach
 import timber.log.Timber
-import uy.kohesive.injekt.injectLazy
 
 /**
  * This class is used to provide the directories where the downloads should be saved.
@@ -35,9 +35,9 @@ class DownloadProvider(
     /**
      * Preferences helper.
      */
-    private val preferences: PreferencesHelper by injectLazy()
+    private val preferences: PreferencesHelper by fromAppGraph { it.preferencesHelper }
 
-    private val storageManager: StorageManager by injectLazy()
+    private val storageManager: StorageManager by fromAppGraph { it.storageManager }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
@@ -172,8 +172,8 @@ class DownloadProvider(
      * @param source the source of the chapter.
      */
     fun renameChapters() {
-        val db by injectLazy<DatabaseHelper>()
-        val sourceManager by injectLazy<SourceManager>()
+        val db by fromAppGraph { it.databaseHelper }
+        val sourceManager by fromAppGraph { it.sourceManager }
         val mangas = db.getFavoriteMangas().executeAsBlocking()
         mangas.forEach sfor@{ manga ->
             val sourceId = manga.source
@@ -195,7 +195,7 @@ class DownloadProvider(
         to: String,
         sourceId: Long,
     ) {
-        val sourceManager by injectLazy<SourceManager>()
+        val sourceManager by fromAppGraph { it.sourceManager }
         val source = sourceManager.get(sourceId) ?: return
         val sourceDir = findSourceDir(source)
         val mangaDir = sourceDir?.findFile(DiskUtil.buildValidFilename(from))

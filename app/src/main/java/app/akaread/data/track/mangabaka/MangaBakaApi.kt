@@ -5,6 +5,7 @@ import androidx.core.net.toUri
 import app.akaread.BuildConfig
 import app.akaread.data.database.models.Track
 import app.akaread.data.track.TrackManager
+import app.akaread.data.track.auth.OAuthStateValidator
 import app.akaread.data.track.mangabaka.dto.MangaBakaItem
 import app.akaread.data.track.mangabaka.dto.MangaBakaItemResult
 import app.akaread.data.track.mangabaka.dto.MangaBakaListResult
@@ -23,6 +24,7 @@ import eu.kanade.tachiyomi.network.jsonMime
 import eu.kanade.tachiyomi.network.parseAs
 import app.akaread.util.PkceUtil
 import app.akaread.util.system.withIOContext
+import app.akaread.di.fromAppGraph
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -30,11 +32,8 @@ import okhttp3.FormBody
 import okhttp3.Headers.Companion.headersOf
 import okhttp3.OkHttpClient
 import okhttp3.RequestBody.Companion.toRequestBody
-import uy.kohesive.injekt.injectLazy
 import java.math.RoundingMode
-import java.security.SecureRandom
 import java.text.SimpleDateFormat
-import java.util.Base64
 import java.util.Locale
 
 class MangaBakaApi(
@@ -42,7 +41,7 @@ class MangaBakaApi(
     baseClient: OkHttpClient,
     interceptor: MangaBakaInterceptor,
 ) {
-    private val json: Json by injectLazy()
+    private val json: Json by fromAppGraph { it.json }
 
     private val client =
         baseClient
@@ -276,7 +275,7 @@ class MangaBakaApi(
             }
         }
 
-    fun verifyOAuthState(state: String): Boolean = state == oauthStateParam
+    fun verifyOAuthState(state: String): Boolean = oauthState.verify(state)
 
     companion object {
         private const val CLIENT_ID = "ppVWLKHpvCXGgHnuCMBPqnbGTrVRmpqh"
@@ -290,7 +289,7 @@ class MangaBakaApi(
         private const val REDIRECT_URI = "tachiyomij2k://mangabaka-auth"
 
         private var codeVerifier: String = ""
-        private var oauthStateParam: String = ""
+        private val oauthState = OAuthStateValidator()
 
         private val isoDateFormat = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US)
         private val dateOnlyFormat = SimpleDateFormat("yyyy-MM-dd", Locale.US)
@@ -320,7 +319,7 @@ class MangaBakaApi(
                 .appendQueryParameter("response_type", "code")
                 .appendQueryParameter("scope", SCOPES)
                 .appendQueryParameter("redirect_uri", REDIRECT_URI)
-                .appendQueryParameter("state", getOAuthStateParam())
+                .appendQueryParameter("state", oauthState.createState())
                 .build()
 
         fun refreshTokenRequest(token: String) =
@@ -335,18 +334,6 @@ class MangaBakaApi(
                         .add("redirect_uri", REDIRECT_URI)
                         .build(),
             )
-
-        private fun getOAuthStateParam(): String {
-            val bytes = ByteArray(16)
-            SecureRandom().nextBytes(bytes)
-            oauthStateParam =
-                Base64
-                    .getUrlEncoder()
-                    .withoutPadding()
-                    .encodeToString(bytes)
-
-            return oauthStateParam
-        }
 
         private fun getPkceS256ChallengeCode(): String {
             // MangaBaka requires an actually conformant PKCE process, unlike MAL

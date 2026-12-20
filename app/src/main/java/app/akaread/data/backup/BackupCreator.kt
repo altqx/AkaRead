@@ -3,7 +3,6 @@ package app.akaread.data.backup
 import android.content.Context
 import android.net.Uri
 import com.hippo.unifile.UniFile
-import com.pushtorefresh.storio.sqlite.queries.Query
 import app.akaread.R
 import app.akaread.data.backup.BackupConst.BACKUP_APP_PREFS
 import app.akaread.data.backup.BackupConst.BACKUP_APP_PREFS_MASK
@@ -50,8 +49,6 @@ import app.akaread.data.database.models.History
 import app.akaread.data.database.models.Manga
 import app.akaread.data.database.models.MangaCategory
 import app.akaread.data.database.models.Track
-import app.akaread.data.database.tables.HistoryTable
-import app.akaread.data.database.tables.MangaCategoryTable
 import app.akaread.data.library.CustomMangaManager
 import app.akaread.data.preference.Preference
 import app.akaread.data.preference.PreferenceStore
@@ -61,24 +58,23 @@ import app.akaread.source.SourceManager
 import eu.kanade.tachiyomi.source.preferenceKey
 import eu.kanade.tachiyomi.source.sourcePreferences
 import app.akaread.ui.library.LibrarySort
+import app.akaread.di.AppGraph
 import kotlinx.serialization.protobuf.ProtoBuf
 import okio.buffer
 import okio.gzip
 import okio.sink
 import timber.log.Timber
-import uy.kohesive.injekt.Injekt
-import uy.kohesive.injekt.api.get
 import java.io.FileOutputStream
 
 class BackupCreator(
     val context: Context,
 ) {
-    private val preferenceStore: PreferenceStore = Injekt.get()
+    private val preferenceStore: PreferenceStore = AppGraph.get().preferenceStore
     val parser = ProtoBuf
-    private val db: DatabaseHelper = Injekt.get()
-    private val sourceManager: SourceManager = Injekt.get()
-    private val preferences: PreferencesHelper = Injekt.get()
-    private val customMangaManager: CustomMangaManager = Injekt.get()
+    private val db: DatabaseHelper = AppGraph.get().databaseHelper
+    private val sourceManager: SourceManager = AppGraph.get().sourceManager
+    private val preferences: PreferencesHelper = AppGraph.get().preferencesHelper
+    private val customMangaManager: CustomMangaManager = AppGraph.get().customMangaManager
 
     /**
      * Create backup Json file from database
@@ -259,21 +255,9 @@ class BackupCreator(
         return result
     }
 
-    private fun loadAllMangaCategories(): List<MangaCategory> =
-        db.db
-            .get()
-            .listOfObjects(MangaCategory::class.java)
-            .withQuery(Query.builder().table(MangaCategoryTable.TABLE).build())
-            .prepare()
-            .executeAsBlocking()
+    private fun loadAllMangaCategories(): List<MangaCategory> = db.getAllMangaCategories().executeAsBlocking()
 
-    private fun loadAllHistory(): List<History> =
-        db.db
-            .get()
-            .listOfObjects(History::class.java)
-            .withQuery(Query.builder().table(HistoryTable.TABLE).build())
-            .prepare()
-            .executeAsBlocking()
+    private fun loadAllHistory(): List<History> = db.getAllHistory().executeAsBlocking()
 
     private fun backupManga(
         manga: Manga,

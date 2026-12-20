@@ -32,6 +32,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
+import app.akaread.di.fromAppGraph
 import com.bluelinelabs.conductor.Controller
 import com.google.android.material.bottomsheet.BottomSheetBehavior
 import app.akaread.R
@@ -46,13 +47,12 @@ import app.akaread.presentation.core.components.SheetSwitchRow
 import app.akaread.ui.migration.MigrationFlags
 import app.akaread.util.system.toast
 import app.akaread.widget.ComposeBottomSheetDialog
-import uy.kohesive.injekt.injectLazy
 
 class MigrationBottomSheetDialog(
     activity: Activity,
     private val listener: StartMigrationListener,
 ) : ComposeBottomSheetDialog(activity as ComponentActivity) {
-    private val preferences by injectLazy<PreferencesHelper>()
+    private val preferences by fromAppGraph { it.preferencesHelper }
 
     init {
         setContent {

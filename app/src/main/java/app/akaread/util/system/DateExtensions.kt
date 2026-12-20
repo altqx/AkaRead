@@ -4,10 +4,9 @@ import android.content.Context
 import android.text.format.DateUtils
 import app.akaread.R
 import app.akaread.data.preference.PreferencesHelper
+import app.akaread.di.AppGraph
 import app.akaread.util.lang.relativeDayDifference
 import app.akaread.util.lang.toTimestampString
-import uy.kohesive.injekt.Injekt
-import uy.kohesive.injekt.api.get
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
@@ -25,7 +24,7 @@ fun Long.timeSpanFromNow(
     if (this <= 0L) {
         return context.getString(R.string.a_while_ago).lowercase(Locale.ROOT)
     }
-    val prefs = preferences ?: Injekt.get()
+    val prefs = preferences ?: AppGraph.get().preferencesHelper
     val dayDiff = relativeDayDifference(this, nowMillis, prefs.relativeTime().get())
     if (dayDiff != null) {
         return when {

@@ -13,17 +13,17 @@ import androidx.compose.ui.platform.LocalContext
 import app.akaread.R
 import app.akaread.data.preference.minusAssign
 import app.akaread.data.preference.plusAssign
+import app.akaread.di.fromAppGraph
 import app.akaread.extension.ExtensionManager
 import app.akaread.ui.setting.compose.ComposeSettingsController
 import app.akaread.ui.setting.compose.SwitchPreferenceRow
 import app.akaread.ui.setting.compose.collectAsState
 import app.akaread.util.system.LocaleHelper
-import uy.kohesive.injekt.injectLazy
 
 class ExtensionFilterController : ComposeSettingsController() {
     override val settingsTitleRes: Int = R.string.extensions
 
-    private val extensionManager: ExtensionManager by injectLazy()
+    private val extensionManager: ExtensionManager by fromAppGraph { it.extensionManager }
 
     @Composable
     override fun ComposeContent() {

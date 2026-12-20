@@ -36,6 +36,7 @@ import androidx.compose.runtime.setValue
 import androidx.core.graphics.ColorUtils
 import androidx.core.net.toUri
 import androidx.palette.graphics.Palette
+import app.akaread.di.AppGraph
 import coil3.asDrawable
 import coil3.imageLoader
 import coil3.request.CachePolicy
@@ -47,7 +48,6 @@ import com.google.android.material.chip.Chip
 import com.google.android.material.snackbar.BaseTransientBottomBar
 import com.google.android.material.snackbar.Snackbar
 import app.akaread.R
-import app.akaread.data.database.DatabaseHelper
 import app.akaread.data.database.models.Category
 import app.akaread.data.database.models.Chapter
 import app.akaread.data.database.models.Manga
@@ -69,7 +69,6 @@ import app.akaread.presentation.manga.TagMenuAction
 import app.akaread.presentation.manga.TextMenuAction
 import eu.kanade.tachiyomi.source.CatalogueSource
 import eu.kanade.tachiyomi.source.Source
-import app.akaread.source.SourceManager
 import app.akaread.source.icon
 import eu.kanade.tachiyomi.source.online.HttpSource
 import app.akaread.ui.base.SelectionRangeHelper
@@ -146,8 +145,6 @@ import app.akaread.util.view.withFadeTransaction
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
 import timber.log.Timber
-import uy.kohesive.injekt.Injekt
-import uy.kohesive.injekt.api.get
 import java.io.File
 import java.io.IOException
 import java.util.Locale
@@ -179,14 +176,14 @@ class MangaDetailsController :
     ) {
         this.manga = manga
         if (manga != null) {
-            source = Injekt.get<SourceManager>().getOrStub(manga.source)
+            source = AppGraph.get().sourceManager.getOrStub(manga.source)
         }
         this.shouldLockIfNeeded = shouldLockIfNeeded
         presenter = MangaDetailsPresenter(manga!!, source!!)
     }
 
     constructor(mangaId: Long) : this(
-        Injekt.get<DatabaseHelper>().getManga(mangaId).executeAsBlocking(),
+        AppGraph.get().databaseHelper.getManga(mangaId).executeAsBlocking(),
     )
 
     constructor(bundle: Bundle) : this(bundle.getLong(MANGA_EXTRA)) {
@@ -1948,7 +1945,7 @@ class MangaDetailsController :
     }
 
     fun showFloatingActionModeForAllTags() {
-        val tags = presenter.manga.getGenres().orEmpty()
+        val tags = presenter.manga.genres
         if (tags.isEmpty()) return
         showTagPopup(tags.joinToString(", "), tags)
     }

@@ -3,6 +3,7 @@ package app.akaread.data.track.hikka
 import android.net.Uri
 import androidx.core.net.toUri
 import app.akaread.data.database.models.Track
+import app.akaread.data.track.auth.PendingLoginGuard
 import app.akaread.data.track.hikka.dto.HKManga
 import app.akaread.data.track.hikka.dto.HKMangaPagination
 import app.akaread.data.track.hikka.dto.HKOAuth
@@ -18,6 +19,7 @@ import eu.kanade.tachiyomi.network.awaitSuccess
 import eu.kanade.tachiyomi.network.jsonMime
 import eu.kanade.tachiyomi.network.parseAs
 import app.akaread.util.system.withIOContext
+import app.akaread.di.fromAppGraph
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.add
 import kotlinx.serialization.json.buildJsonArray
@@ -27,7 +29,6 @@ import okhttp3.Headers
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
-import uy.kohesive.injekt.injectLazy
 
 class HikkaApi(
     private val trackId: Int,
@@ -226,7 +227,7 @@ class HikkaApi(
 
     suspend fun updateUserManga(track: Track): Track = addUserManga(track)
 
-    private val json: Json by injectLazy()
+    private val json: Json by fromAppGraph { it.json }
     private val authClient = client.newBuilder().addInterceptor(interceptor).build()
 
     companion object {
@@ -237,13 +238,19 @@ class HikkaApi(
         private const val CLIENT_SECRET =
             "ZQR9eSZiYg_T1-xlVQcfXRMzCeEmBj9GLfEwlM5ASEwVh6d2T_KBuXCKx9A818vKT155Bot6NpB61yIx8S_CaEJxDLh4L7xw5oxuOjAs8QFw7THwY-lS8uYfdVLE4zZ6"
 
-        fun authUrl(): Uri =
-            "$BASE_URL/oauth"
+        private val pendingLogin = PendingLoginGuard()
+
+        fun authUrl(): Uri {
+            pendingLogin.markPending()
+            return "$BASE_URL/oauth"
                 .toUri()
                 .buildUpon()
                 .appendQueryParameter("reference", CLIENT_REFERENCE)
                 .appendQueryParameter("scope", SCOPE)
                 .build()
+        }
+
+        fun consumePendingLogin(): Boolean = pendingLogin.consumePending()
 
         fun refreshTokenRequest(accessToken: String): Request {
             val headers =

@@ -16,6 +16,7 @@ import app.akaread.data.cache.CoverCache
 import app.akaread.data.database.DatabaseHelper
 import app.akaread.data.database.models.Manga
 import app.akaread.data.preference.PreferencesHelper
+import app.akaread.di.AppGraph
 import eu.kanade.tachiyomi.source.Source
 import app.akaread.source.SourceManager
 import app.akaread.source.icon
@@ -26,15 +27,13 @@ import app.akaread.ui.source.browse.BrowseSourceController
 import app.akaread.util.system.launchIO
 import kotlinx.coroutines.Job
 import timber.log.Timber
-import uy.kohesive.injekt.Injekt
-import uy.kohesive.injekt.api.get
 import kotlin.math.min
 
 class MangaShortcutManager(
-    val preferences: PreferencesHelper = Injekt.get(),
-    val db: DatabaseHelper = Injekt.get(),
-    val coverCache: CoverCache = Injekt.get(),
-    val sourceManager: SourceManager = Injekt.get(),
+    val preferences: PreferencesHelper = AppGraph.get().preferencesHelper,
+    val db: DatabaseHelper = AppGraph.get().databaseHelper,
+    val coverCache: CoverCache = AppGraph.get().coverCache,
+    val sourceManager: SourceManager = AppGraph.get().sourceManager,
 ) {
     private var updateShortcutsJob: Job? = null
 

@@ -3,6 +3,7 @@ package app.akaread.data.track.bangumi
 import android.net.Uri
 import androidx.core.net.toUri
 import app.akaread.data.database.models.Track
+import app.akaread.data.track.auth.OAuthStateValidator
 import app.akaread.data.track.model.TrackSearch
 import eu.kanade.tachiyomi.network.GET
 import eu.kanade.tachiyomi.network.HttpException
@@ -10,6 +11,7 @@ import eu.kanade.tachiyomi.network.POST
 import eu.kanade.tachiyomi.network.awaitSuccess
 import eu.kanade.tachiyomi.network.parseAs
 import app.akaread.util.system.withIOContext
+import app.akaread.di.fromAppGraph
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.add
 import kotlinx.serialization.json.buildJsonObject
@@ -22,13 +24,12 @@ import okhttp3.Headers.Companion.headersOf
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
-import uy.kohesive.injekt.injectLazy
 
 class BangumiApi(
     private val client: OkHttpClient,
     interceptor: BangumiInterceptor,
 ) {
-    private val json: Json by injectLazy()
+    private val json: Json by fromAppGraph { it.json }
 
     private val authClient = client.newBuilder().addInterceptor(interceptor).build()
 
@@ -191,6 +192,8 @@ class BangumiApi(
 
         private const val APP_JSON = "application/json"
 
+        private val oauthState = OAuthStateValidator()
+
         fun authUrl(): Uri =
             loginUrl
                 .toUri()
@@ -198,7 +201,10 @@ class BangumiApi(
                 .appendQueryParameter("client_id", clientId)
                 .appendQueryParameter("response_type", "code")
                 .appendQueryParameter("redirect_uri", redirectUrl)
+                .appendQueryParameter("state", oauthState.createState())
                 .build()
+
+        fun verifyOAuthState(state: String?): Boolean = oauthState.verify(state)
 
         fun refreshTokenRequest(token: String) =
             POST(

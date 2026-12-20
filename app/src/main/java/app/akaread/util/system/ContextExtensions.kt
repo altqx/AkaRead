@@ -46,12 +46,10 @@ import androidx.work.CoroutineWorker
 import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import app.akaread.R
-import app.akaread.data.preference.PreferencesHelper
+import app.akaread.di.AppGraph
 import app.akaread.extension.util.ExtensionLoader
 import app.akaread.ui.main.MainActivity
 import timber.log.Timber
-import uy.kohesive.injekt.Injekt
-import uy.kohesive.injekt.api.get
 import java.io.File
 import java.util.Locale
 import kotlin.math.max
@@ -257,7 +255,7 @@ fun Context.notificationBuilder(
 fun Context.prepareSideNavContext(): Context {
     val configuration = resources.configuration
     val expected =
-        when (Injekt.get<PreferencesHelper>().sideNavMode().get()) {
+        when (AppGraph.get().preferencesHelper.sideNavMode().get()) {
             SideNavMode.ALWAYS.prefValue -> true
             SideNavMode.NEVER.prefValue -> false
             else -> null
@@ -524,7 +522,7 @@ fun Context.createFileInCacheDir(name: String): File {
 val Context.localeContext: Context
     get() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) return this
-        val pref = Injekt.get<PreferencesHelper>()
+        val pref = AppGraph.get().preferencesHelper
         val prefsLang =
             if (pref.appLanguage().isSet()) {
                 Locale.forLanguageTag(pref.appLanguage().get())

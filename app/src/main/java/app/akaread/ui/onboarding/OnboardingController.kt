@@ -32,6 +32,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.setViewTreeLifecycleOwner
 import androidx.lifecycle.setViewTreeViewModelStoreOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
+import app.akaread.di.fromAppGraph
 import com.google.android.material.color.DynamicColors
 import app.akaread.data.preference.PreferencesHelper
 import app.akaread.ui.base.controller.BaseController
@@ -48,10 +49,9 @@ import app.akaread.util.system.Themes
 import app.akaread.util.system.appDelegateNightMode
 import app.akaread.util.system.isInNightMode
 import app.akaread.util.view.withFadeTransaction
-import uy.kohesive.injekt.injectLazy
 
 class OnboardingController : BaseController<ComposeViewBinding>() {
-    private val preferences: PreferencesHelper by injectLazy()
+    private val preferences: PreferencesHelper by fromAppGraph { it.preferencesHelper }
 
     private var onboardingState by mutableStateOf(OnboardingState())
     private var isThemeRecreating = false

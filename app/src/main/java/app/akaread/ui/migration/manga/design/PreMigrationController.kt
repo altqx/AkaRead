@@ -10,6 +10,7 @@ import android.widget.FrameLayout
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import app.akaread.di.fromAppGraph
 import com.bluelinelabs.conductor.Router
 import com.google.android.material.bottomsheet.BottomSheetBehavior
 import com.google.android.material.bottomsheet.BottomSheetDialog
@@ -35,17 +36,15 @@ import app.akaread.ui.migration.manga.process.MigrationProcedureConfig
 import app.akaread.util.compose.AppComposeTheme
 import app.akaread.util.view.expand
 import app.akaread.util.view.withFadeTransaction
-import uy.kohesive.injekt.api.get
-import uy.kohesive.injekt.injectLazy
 
 class PreMigrationController(
     bundle: Bundle? = null,
 ) : BaseController<ComposeViewBinding>(bundle),
     SmallToolbarInterface,
     StartMigrationListener {
-    private val sourceManager: SourceManager by injectLazy()
-    private val prefs: PreferencesHelper by injectLazy()
-    private val extensionManager: ExtensionManager by injectLazy()
+    private val sourceManager: SourceManager by fromAppGraph { it.sourceManager }
+    private val prefs: PreferencesHelper by fromAppGraph { it.preferencesHelper }
+    private val extensionManager: ExtensionManager by fromAppGraph { it.extensionManager }
 
     private var items: MutableList<MigrationSourceItem>? = null
     private var pendingRestore: List<MigrationSourceItem.ParcelableSI>? = null

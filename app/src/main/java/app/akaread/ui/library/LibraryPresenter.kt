@@ -18,6 +18,7 @@ import app.akaread.data.preference.PreferencesHelper
 import app.akaread.data.preference.minusAssign
 import app.akaread.data.preference.plusAssign
 import app.akaread.data.track.TrackManager
+import app.akaread.di.AppGraph
 import app.akaread.presentation.browse.TriStateFilterState
 import app.akaread.source.LocalSource
 import app.akaread.source.SourceManager
@@ -57,8 +58,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
-import uy.kohesive.injekt.Injekt
-import uy.kohesive.injekt.api.get
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
@@ -83,14 +82,14 @@ data class BulkSharedTag(
  * Presenter of [LibraryController].
  */
 class LibraryPresenter(
-    val db: DatabaseHelper = Injekt.get(),
-    private val preferences: PreferencesHelper = Injekt.get(),
-    private val coverCache: CoverCache = Injekt.get(),
-    val sourceManager: SourceManager = Injekt.get(),
-    private val downloadManager: DownloadManager = Injekt.get(),
-    private val chapterFilter: ChapterFilter = Injekt.get(),
-    private val trackManager: TrackManager = Injekt.get(),
-    private val customMangaManager: CustomMangaManager = Injekt.get(),
+    val db: DatabaseHelper = AppGraph.get().databaseHelper,
+    private val preferences: PreferencesHelper = AppGraph.get().preferencesHelper,
+    private val coverCache: CoverCache = AppGraph.get().coverCache,
+    val sourceManager: SourceManager = AppGraph.get().sourceManager,
+    private val downloadManager: DownloadManager = AppGraph.get().downloadManager,
+    private val chapterFilter: ChapterFilter = AppGraph.get().chapterFilter,
+    private val trackManager: TrackManager = AppGraph.get().trackManager,
+    private val customMangaManager: CustomMangaManager = AppGraph.get().customMangaManager,
 ) : BaseCoroutinePresenter<LibraryController>(),
     DownloadQueue.DownloadListener {
     private val context = preferences.context
@@ -638,8 +637,8 @@ class LibraryPresenter(
         }
         val tags = customFilters.filterTags
         if (tags.isNotEmpty()) {
-            val genres = item.manga.getGenres() ?: return false
-            if (tags.any { tag -> genres.none { it.equals(tag, true) } }) return false
+            val genres = item.manga.genres
+            if (genres.isEmpty() || tags.any { tag -> genres.none { it.equals(tag, true) } }) return false
         }
         return true
     }
@@ -1352,11 +1351,10 @@ class LibraryPresenter(
         val sharedTagNames =
             mangas
                 .first()
-                .getGenres()
-                .orEmpty()
+                .genres
                 .filter { tag ->
                     mangas.drop(1).all { manga ->
-                        manga.getGenres().orEmpty().any { it.equals(tag, ignoreCase = true) }
+                        manga.genres.any { it.equals(tag, ignoreCase = true) }
                     }
                 }.distinctBy { it.lowercase(Locale.ROOT) }
 
@@ -1415,7 +1413,7 @@ class LibraryPresenter(
             val updates =
                 mangas.mapNotNull { manga ->
                     val existing = customMangaManager.getCustomInfo(manga)
-                    var genres = manga.getGenres().orEmpty()
+                    var genres = manga.genres
                     var genreChanged = false
                     var changed = false
 
@@ -1639,7 +1637,7 @@ class LibraryPresenter(
             if (category.id == 0) {
                 preferences.defaultMangaOrder().set(category.mangaSort.toString())
             } else {
-                Injekt.get<DatabaseHelper>().insertCategory(category).executeAsBlocking()
+                AppGraph.get().databaseHelper.insertCategory(category).executeAsBlocking()
             }
         }
         requestSortUpdate()
@@ -2002,7 +2000,7 @@ class LibraryPresenter(
 
         /** Give library manga to a date added based on min chapter fetch */
         fun updateDB() {
-            val db: DatabaseHelper = Injekt.get()
+            val db: DatabaseHelper = AppGraph.get().databaseHelper
             db.inTransaction {
                 val libraryManga = db.getLibraryMangas().executeAsBlocking()
                 libraryManga.forEach { manga ->
@@ -2016,7 +2014,7 @@ class LibraryPresenter(
         }
 
         suspend fun updateRatiosAndColors() {
-            val db: DatabaseHelper = Injekt.get()
+            val db: DatabaseHelper = AppGraph.get().databaseHelper
             val libraryManga = db.getFavoriteMangas().executeOnIO()
             libraryManga.forEach { manga ->
                 try {
@@ -2028,8 +2026,8 @@ class LibraryPresenter(
         }
 
         fun updateCustoms() {
-            val db: DatabaseHelper = Injekt.get()
-            val cc: CoverCache = Injekt.get()
+            val db: DatabaseHelper = AppGraph.get().databaseHelper
+            val cc: CoverCache = AppGraph.get().coverCache
             db.inTransaction {
                 val libraryManga = db.getLibraryMangas().executeAsBlocking()
                 libraryManga.forEach { manga ->

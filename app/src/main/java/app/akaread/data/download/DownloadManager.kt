@@ -10,6 +10,7 @@ import app.akaread.data.download.model.DownloadQueue
 import app.akaread.data.preference.PreferencesHelper
 import eu.kanade.tachiyomi.source.Source
 import app.akaread.source.SourceManager
+import app.akaread.di.fromAppGraph
 import eu.kanade.tachiyomi.source.model.Page
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -17,7 +18,6 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import timber.log.Timber
-import uy.kohesive.injekt.injectLazy
 
 /**
  * This class is used to manage chapter downloads in the application. It must be instantiated once
@@ -32,9 +32,9 @@ class DownloadManager(
     /**
      * The sources manager.
      */
-    private val sourceManager by injectLazy<SourceManager>()
+    private val sourceManager by fromAppGraph { it.sourceManager }
 
-    private val preferences by injectLazy<PreferencesHelper>()
+    private val preferences by fromAppGraph { it.preferencesHelper }
 
     /**
      * Downloads provider, used to retrieve the folders where the chapters are or should be stored.

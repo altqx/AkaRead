@@ -14,17 +14,17 @@ import app.akaread.R
 import app.akaread.data.database.models.Track
 import app.akaread.data.preference.PreferencesHelper
 import app.akaread.databinding.TrackItemBinding
+import app.akaread.di.fromAppGraph
 import app.akaread.ui.base.holder.BaseViewHolder
 import app.akaread.util.system.dpToPx
 import app.akaread.util.system.getResourceColor
-import uy.kohesive.injekt.injectLazy
 import java.text.DateFormat
 
 class TrackHolder(
     view: View,
     adapter: TrackAdapter,
 ) : BaseViewHolder(view) {
-    private val preferences: PreferencesHelper by injectLazy()
+    private val preferences: PreferencesHelper by fromAppGraph { it.preferencesHelper }
     private val binding = TrackItemBinding.bind(view)
     private val listener = adapter.rowClickListener
     private val dateFormat: DateFormat by lazy {

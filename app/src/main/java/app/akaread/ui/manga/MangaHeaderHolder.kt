@@ -635,7 +635,7 @@ class MangaHeaderHolder(
                 )
             val colorStateList = ColorStateList(states, colors)
             if (manga.genre.isNullOrBlank().not()) {
-                (manga.getGenres() ?: emptyList()).forEach { genreText ->
+                manga.genres.forEach { genreText ->
                     val chip =
                         LayoutInflater.from(binding.root.context).inflate(
                             R.layout.genre_chip,

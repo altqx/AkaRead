@@ -5,6 +5,7 @@ import androidx.appcompat.widget.PopupMenu
 import androidx.constraintlayout.widget.ConstraintLayout
 import androidx.core.view.isInvisible
 import androidx.core.view.isVisible
+import app.akaread.di.fromAppGraph
 import coil3.dispose
 import coil3.imageLoader
 import coil3.request.ImageRequest
@@ -28,15 +29,14 @@ import app.akaread.util.view.setVectorCompat
 import app.akaread.util.view.withFadeTransaction
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.MainScope
-import uy.kohesive.injekt.injectLazy
 import java.text.DecimalFormat
 
 class MigrationProcessHolder(
     private val view: View,
     private val adapter: MigrationProcessAdapter,
 ) : BaseFlexibleViewHolder(view, adapter) {
-    private val db: DatabaseHelper by injectLazy()
-    private val sourceManager: SourceManager by injectLazy()
+    private val db: DatabaseHelper by fromAppGraph { it.databaseHelper }
+    private val sourceManager: SourceManager by fromAppGraph { it.sourceManager }
     private var item: MigrationProcessItem? = null
     private val binding = MigrationProcessItemBinding.bind(view)
     private var migrationJob: Job? = null

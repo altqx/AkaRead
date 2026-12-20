@@ -15,14 +15,35 @@ interface ChapterDao {
     @Query("SELECT * FROM chapters WHERE _id = :id")
     suspend fun getById(id: Long): ChapterEntity?
 
+    @Query("SELECT * FROM chapters WHERE _id = :id")
+    fun getByIdBlocking(id: Long): ChapterEntity?
+
     @Query("SELECT * FROM chapters WHERE manga_id = :mangaId ORDER BY source_order ASC")
     suspend fun getByMangaId(mangaId: Long): List<ChapterEntity>
+
+    @Query("SELECT * FROM chapters WHERE manga_id = :mangaId ORDER BY source_order ASC")
+    fun getByMangaIdBlocking(mangaId: Long): List<ChapterEntity>
 
     @Query("SELECT * FROM chapters WHERE manga_id IN (:mangaIds) ORDER BY manga_id ASC, source_order ASC")
     suspend fun getByMangaIds(mangaIds: List<Long>): List<ChapterEntity>
 
+    @Query("SELECT * FROM chapters WHERE manga_id IN (:mangaIds) ORDER BY manga_id ASC, source_order ASC")
+    fun getByMangaIdsBlocking(mangaIds: List<Long>): List<ChapterEntity>
+
+    @Query("SELECT * FROM chapters WHERE url = :url LIMIT 1")
+    fun getByUrlBlocking(url: String): ChapterEntity?
+
+    @Query("SELECT * FROM chapters WHERE url = :url")
+    fun getAllByUrlBlocking(url: String): List<ChapterEntity>
+
     @Query("SELECT * FROM chapters WHERE url = :url AND manga_id = :mangaId LIMIT 1")
     suspend fun getByUrlAndMangaId(
+        url: String,
+        mangaId: Long,
+    ): ChapterEntity?
+
+    @Query("SELECT * FROM chapters WHERE url = :url AND manga_id = :mangaId LIMIT 1")
+    fun getByUrlAndMangaIdBlocking(
         url: String,
         mangaId: Long,
     ): ChapterEntity?
@@ -31,10 +52,32 @@ interface ChapterDao {
     suspend fun upsert(chapter: ChapterEntity): Long
 
     @Upsert
+    fun upsertBlocking(chapter: ChapterEntity): Long
+
+    @Upsert
     suspend fun upsertAll(chapters: List<ChapterEntity>): List<Long>
+
+    @Upsert
+    fun upsertAllBlocking(chapters: List<ChapterEntity>): List<Long>
 
     @Update
     suspend fun update(chapter: ChapterEntity)
+
+    @Query("UPDATE chapters SET read = :read, bookmark = :bookmark, last_page_read = :lastPageRead WHERE url = :url")
+    fun updateBackupByUrlBlocking(
+        url: String,
+        read: Boolean,
+        bookmark: Boolean,
+        lastPageRead: Int,
+    ): Int
+
+    @Query("UPDATE chapters SET read = :read, bookmark = :bookmark, last_page_read = :lastPageRead WHERE _id = :id")
+    fun updateKnownBackupByIdBlocking(
+        id: Long,
+        read: Boolean,
+        bookmark: Boolean,
+        lastPageRead: Int,
+    ): Int
 
     @Query(
         "UPDATE chapters SET read = :read, last_page_read = :lastPageRead, pages_left = :pagesLeft WHERE _id = :id",
@@ -46,6 +89,24 @@ interface ChapterDao {
         pagesLeft: Int,
     )
 
+    @Query(
+        "UPDATE chapters SET read = :read, bookmark = :bookmark, last_page_read = :lastPageRead, pages_left = :pagesLeft WHERE _id = :id",
+    )
+    fun updateProgressByIdBlocking(
+        id: Long,
+        read: Boolean,
+        bookmark: Boolean,
+        lastPageRead: Int,
+        pagesLeft: Int,
+    ): Int
+
+    @Query("UPDATE chapters SET source_order = :sourceOrder WHERE url = :url AND manga_id = :mangaId")
+    fun updateSourceOrderBlocking(
+        url: String,
+        mangaId: Long,
+        sourceOrder: Int,
+    ): Int
+
     @Query("UPDATE chapters SET bookmark = :bookmark WHERE _id = :id")
     suspend fun updateBookmark(
         id: Long,
@@ -55,8 +116,14 @@ interface ChapterDao {
     @Query("DELETE FROM chapters WHERE _id = :id")
     suspend fun deleteById(id: Long)
 
+    @Query("DELETE FROM chapters WHERE _id = :id")
+    fun deleteByIdBlocking(id: Long): Int
+
     @Query("DELETE FROM chapters WHERE _id IN (:ids)")
     suspend fun deleteByIds(ids: List<Long>)
+
+    @Query("DELETE FROM chapters WHERE _id IN (:ids)")
+    fun deleteByIdsBlocking(ids: List<Long>): Int
 
     @Query("DELETE FROM chapters WHERE manga_id = :mangaId")
     suspend fun deleteByMangaId(mangaId: Long)

@@ -7,6 +7,7 @@ import androidx.core.view.inputmethod.EditorInfoCompat
 import com.google.android.material.textfield.TextInputEditText
 import app.akaread.R
 import app.akaread.data.preference.PreferencesHelper
+import app.akaread.di.AppGraph
 import app.akaread.source.isIncognitoModeForSource
 import app.akaread.ui.base.controller.currentIncognitoSourceId
 import kotlinx.coroutines.CoroutineScope
@@ -16,8 +17,6 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.onEach
-import uy.kohesive.injekt.Injekt
-import uy.kohesive.injekt.api.get
 
 /**
  * A custom [TextInputEditText] that sets [EditorInfoCompat.IME_FLAG_NO_PERSONALIZED_LEARNING] to imeOptions
@@ -57,7 +56,7 @@ class AkaTextInputEditText
                 sourceId: () -> Long? = { null },
             ) {
                 try {
-                    val preferences = Injekt.get<PreferencesHelper>()
+                    val preferences = AppGraph.get().preferencesHelper
 
                     fun applyIncognito(incognito: Boolean) {
                         imeOptions =

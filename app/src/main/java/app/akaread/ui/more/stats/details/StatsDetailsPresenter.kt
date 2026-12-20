@@ -13,7 +13,8 @@ import app.akaread.data.database.models.MangaChapterHistory
 import app.akaread.data.database.models.Track
 import app.akaread.data.preference.PreferencesHelper
 import app.akaread.data.track.TrackManager
-import app.akaread.extension.ExtensionManager
+import app.akaread.di.AppGraph
+import app.akaread.di.fromAppGraph
 import app.akaread.source.LocalSource
 import eu.kanade.tachiyomi.source.Source
 import app.akaread.source.SourceManager
@@ -28,19 +29,16 @@ import app.akaread.util.system.LocaleHelper
 import app.akaread.util.system.launchIO
 import app.akaread.util.system.roundToTwoDecimal
 import app.akaread.util.system.withUIContext
-import uy.kohesive.injekt.Injekt
-import uy.kohesive.injekt.api.get
-import uy.kohesive.injekt.injectLazy
 import java.util.Calendar
 import java.util.Locale
 import java.util.concurrent.TimeUnit
 import kotlin.math.roundToInt
 
 class StatsDetailsPresenter(
-    private val db: DatabaseHelper = Injekt.get(),
-    private val prefs: PreferencesHelper = Injekt.get(),
-    val trackManager: TrackManager = Injekt.get(),
-    private val sourceManager: SourceManager = Injekt.get(),
+    private val db: DatabaseHelper = AppGraph.get().databaseHelper,
+    private val prefs: PreferencesHelper = AppGraph.get().preferencesHelper,
+    val trackManager: TrackManager = AppGraph.get().trackManager,
+    private val sourceManager: SourceManager = AppGraph.get().sourceManager,
 ) : BaseCoroutinePresenter<StatsDetailsController>() {
     private val context
         get() = view?.view?.context ?: prefs.context
@@ -51,7 +49,7 @@ class StatsDetailsPresenter(
         }
     private var mangasDistinct = libraryMangas.distinct()
     val sources = getEnabledSources()
-    val extensionManager by injectLazy<ExtensionManager>()
+    val extensionManager by fromAppGraph { it.extensionManager }
     val enabledLanguages = prefs.enabledLanguages().get()
 
     var selectedStat: Stats? = null
@@ -492,7 +490,7 @@ class StatsDetailsPresenter(
         }
     }
 
-    private fun Manga.getTags(): List<String> = getGenres() ?: emptyList()
+    private fun Manga.getTags(): List<String> = genres
 
     /**
      * Get language name of a manga
@@ -574,11 +572,11 @@ class StatsDetailsPresenter(
             .map { context.getString(it.resourceId) }
             .toTypedArray()
 
-    fun getTracks(manga: Manga): MutableList<Track> = db.getTracks(manga).executeAsBlocking()
+    fun getTracks(manga: Manga): List<Track> = db.getTracks(manga).executeAsBlocking()
 
-    fun getLibrary(): MutableList<LibraryManga> = db.getLibraryMangas().executeAsBlocking()
+    fun getLibrary(): List<LibraryManga> = db.getLibraryMangas().executeAsBlocking()
 
-    private fun getCategories(): MutableList<Category> = db.getCategories().executeAsBlocking()
+    private fun getCategories(): List<Category> = db.getCategories().executeAsBlocking()
 
     private fun List<LibraryManga>.getReadDuration(): Long =
         sumOf { manga ->

@@ -4,7 +4,7 @@ import androidx.recyclerview.widget.RecyclerView
 import eu.davidea.flexibleadapter.FlexibleAdapter
 import app.akaread.data.database.models.Manga
 import app.akaread.data.preference.PreferencesHelper
-import uy.kohesive.injekt.injectLazy
+import app.akaread.di.fromAppGraph
 
 /**
  * Adapter that holds the manga items from search results.
@@ -18,7 +18,7 @@ class GlobalSearchCardAdapter(
      * Listen for browse item clicks.
      */
     val mangaClickListener: OnMangaClickListener = controller
-    private val preferences: PreferencesHelper by injectLazy()
+    private val preferences: PreferencesHelper by fromAppGraph { it.preferencesHelper }
     val showOutlines = preferences.outlineOnCovers().get()
 
     /**

@@ -4,15 +4,13 @@ import android.graphics.BitmapFactory
 import android.os.Process
 import androidx.annotation.ColorInt
 import androidx.palette.graphics.Palette
-import app.akaread.data.cache.CoverCache
 import app.akaread.data.database.models.Manga
 import app.akaread.data.image.coil.getBestColor
-import app.akaread.data.preference.PreferencesHelper
+import app.akaread.di.fromAppGraph
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.launch
-import uy.kohesive.injekt.injectLazy
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
@@ -21,8 +19,8 @@ import java.util.concurrent.Executors
 object MangaCoverMetadata {
     private var coverRatioMap = ConcurrentHashMap<Long, Float>()
     private var coverColorMap = ConcurrentHashMap<Long, Pair<Int, Int>>()
-    private val preferences by injectLazy<PreferencesHelper>()
-    private val coverCache by injectLazy<CoverCache>()
+    private val preferences by fromAppGraph { it.preferencesHelper }
+    private val coverCache by fromAppGraph { it.coverCache }
 
     /**
      * Decoding a cover and running a palette over it is CPU work. The old per-fetcher scope ran it

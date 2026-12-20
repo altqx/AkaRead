@@ -5,16 +5,14 @@ import android.content.DialogInterface
 import androidx.core.view.isVisible
 import androidx.core.widget.addTextChangedListener
 import app.akaread.R
-import app.akaread.data.preference.PreferencesHelper
 import app.akaread.databinding.SaveSearchDialogBinding
-import app.akaread.source.SourceManager
+import app.akaread.di.fromAppGraph
 import app.akaread.util.system.materialAlertDialog
-import uy.kohesive.injekt.injectLazy
 
 /** Shows a dialog that creates a new or edit an existing [SearchHistoryEntry]. */
 object SaveSearchDialog {
-    private val preferences by injectLazy<PreferencesHelper>()
-    private val sourceManager by injectLazy<SourceManager>()
+    private val preferences by fromAppGraph { it.preferencesHelper }
+    private val sourceManager by fromAppGraph { it.sourceManager }
 
     fun show(
         activity: Activity,

@@ -4,6 +4,7 @@ import android.content.Context
 import android.view.View
 import androidx.recyclerview.widget.RecyclerView
 import androidx.recyclerview.widget.StaggeredGridLayoutManager
+import app.akaread.di.fromAppGraph
 import eu.davidea.flexibleadapter.FlexibleAdapter
 import eu.davidea.flexibleadapter.items.AbstractSectionableItem
 import eu.davidea.flexibleadapter.items.IFilterable
@@ -18,7 +19,6 @@ import app.akaread.ui.library.search.matches
 import app.akaread.util.lang.toNormalized
 import app.akaread.util.view.groupEdges
 import app.akaread.widget.AutofitRecyclerView
-import uy.kohesive.injekt.injectLazy
 
 class LibraryItem(
     val manga: LibraryManga,
@@ -121,7 +121,7 @@ class LibraryItem(
             (value.equals("local", ignoreCase = true) && manga.source == LocalSource.ID)
 
     internal fun matchesGenreOrType(value: String): Boolean =
-        manga.getGenres()?.any { it.toNormalized().contains(value, ignoreCase = true) } == true ||
+        manga.genres.any { it.toNormalized().contains(value, ignoreCase = true) } ||
             matchesSeriesType(value)
 
     internal fun matchesSeriesType(value: String): Boolean {
@@ -148,8 +148,8 @@ class LibraryItem(
         const val LAYOUT_COMFORTABLE_GRID = 2
         const val LAYOUT_COVER_ONLY_GRID = 3
 
-        private val preferences: PreferencesHelper by injectLazy()
-        private val sourceManager: SourceManager by injectLazy()
+        private val preferences: PreferencesHelper by fromAppGraph { it.preferencesHelper }
+        private val sourceManager: SourceManager by fromAppGraph { it.sourceManager }
 
         /**
          * Read on every view type lookup and bind, so they're kept as a snapshot rather than

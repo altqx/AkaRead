@@ -17,6 +17,7 @@ import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.ViewCompositionStrategy
 import ca.mpreg.imagedecoder.ImageDecoder
 import ca.mpreg.webgpuviewer.closeTo
+import ca.mpreg.webgpuviewer.filter.FilterLut3d
 import ca.mpreg.webgpuviewer.renderer.GainmapInput
 import ca.mpreg.webgpuviewer.renderer.Image
 import ca.mpreg.webgpuviewer.renderer.Sampler
@@ -101,7 +102,15 @@ open class WebGpuViewer(
     override val supportsCropBorders: Boolean = true
     override val supportsDoublePages: Boolean
         get() = !isContinuous
+    override val supportsShiftDoublePage: Boolean
+        get() = !isContinuous
     override val isContinuous: Boolean = false
+
+    @Volatile
+    private var doublePageShifted: Boolean = false
+
+    override val isDoublePageShifted: Boolean
+        get() = doublePageShifted
 
     protected val preferences get() = activity.preferences
 
@@ -134,6 +143,8 @@ open class WebGpuViewer(
 
     var pageColorFilter: ColorFilter? = null
         private set
+
+    private val colorFilterPass = FilterLut3d()
 
     private var navigator: ViewerNavigation = buildNavigator()
 
@@ -566,6 +577,11 @@ open class WebGpuViewer(
 
     override fun setPageColorFilter(filter: ColorFilter?) {
         pageColorFilter = filter
+        val lut = buildLutFromColorFilter(filter)
+        colorFilterPass.lut = lut
+        colorFilterPass.enabled = lut != null
+        viewerState.filters.filters = if (lut != null) listOf(colorFilterPass) else emptyList()
+        viewerState.invalidate()
     }
 
     override fun isAtEndOfReader(): Boolean {
@@ -638,6 +654,7 @@ open class WebGpuViewer(
             chapterPreloadsInFlight.clear()
             lock.notifyAll()
         }
+        colorFilterPass.cleanup()
     }
 
     open val preloadAhead = 3
@@ -680,18 +697,24 @@ open class WebGpuViewer(
     private val anchorPosition get() = if (isReversed) SpreadPosition.RIGHT else SpreadPosition.LEFT
     private val partnerPosition get() = if (isReversed) SpreadPosition.LEFT else SpreadPosition.RIGHT
 
-    private fun derivedSpreadPosition(page: ReaderPage): SpreadPosition {
-        if (!isDualPageMode()) return SpreadPosition.SINGLE
-        val offset = page.index - spreadStartIndex(page.chapter.chapter.id, page.index)
-        return if (offset >= 0 && offset % 2 == 0) anchorPosition else partnerPosition
+    override fun toggleDoublePageShift() {
+        doublePageShifted = !doublePageShifted
+        synchronized(lock) {
+            pageCache.values.forEach { (it as? ViewerReaderPage)?.spreadPage = null }
+            currentPage = currentPage?.let { getSpreadAnchor(it) }
+        }
+        currentPage?.let {
+            reportPageSelected(it)
+            preloadPages(it)
+        }
+        viewerState.invalidate()
     }
 
-    private fun spreadStartIndex(
-        chapterId: Long?,
-        index: Int,
-    ): Int {
-        val lone = synchronized(lock) { loneIndices[chapterId]?.lower(index) } ?: return 1
-        return lone + 1
+    private fun derivedSpreadPosition(page: ReaderPage): SpreadPosition {
+        if (!isDualPageMode()) return SpreadPosition.SINGLE
+        val previousLone = synchronized(lock) { loneIndices[page.chapter.chapter.id]?.lower(page.index) }
+        val offset = spreadOffset(page.index, previousLone, doublePageShifted)
+        return if (offset >= 0 && offset % 2 == 0) anchorPosition else partnerPosition
     }
 
     private fun noteIfLone(page: ViewerReaderPage) {

@@ -13,9 +13,9 @@ import coil3.request.Options
 import app.akaread.data.cache.CoverCache
 import app.akaread.data.database.models.Manga
 import app.akaread.util.system.launchIO
+import app.akaread.di.fromAppGraph
 import okio.Path
 import timber.log.Timber
-import uy.kohesive.injekt.injectLazy
 
 /**
  * Makes a cover that fails to decode not stick.
@@ -30,7 +30,7 @@ import uy.kohesive.injekt.injectLazy
 class CoverDecodeErrorListener(
     private val diskCacheLazy: Lazy<DiskCache>,
 ) : EventListener() {
-    private val coverCache: CoverCache by injectLazy()
+    private val coverCache: CoverCache by fromAppGraph { it.coverCache }
 
     private var fetchedFile: Path? = null
     private var diskCacheKey: String? = null

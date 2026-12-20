@@ -64,6 +64,7 @@ import androidx.compose.ui.unit.dp
 import app.akaread.R
 import app.akaread.data.database.DatabaseHelper
 import app.akaread.data.database.models.Manga
+import app.akaread.di.AppGraph
 import app.akaread.presentation.manga.DescriptionMarkdownParser
 import app.akaread.presentation.manga.MangaDescriptionMarkdown
 import app.akaread.ui.base.controller.compose.ComposeDialogController
@@ -75,12 +76,10 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import uy.kohesive.injekt.Injekt
-import uy.kohesive.injekt.api.get
 
 class MangaNotesDialog : ComposeDialogController {
     private val manga: Manga
-    private val db: DatabaseHelper = Injekt.get()
+    private val db: DatabaseHelper = AppGraph.get().databaseHelper
     private val saveMutex = Mutex()
     private val initialNotes: String
     private var lastSavedNotes: String

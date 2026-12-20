@@ -10,19 +10,18 @@ import eu.kanade.tachiyomi.network.GET
 import eu.kanade.tachiyomi.network.NetworkHelper
 import eu.kanade.tachiyomi.network.awaitSuccess
 import app.akaread.util.system.withIOContext
+import app.akaread.di.AppGraph
+import app.akaread.di.fromAppGraph
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.protobuf.ProtoBuf
 import timber.log.Timber
-import uy.kohesive.injekt.Injekt
-import uy.kohesive.injekt.api.get
-import uy.kohesive.injekt.injectLazy
 import kotlin.coroutines.cancellation.CancellationException
 
 class ExtensionApi {
-    private val json: Json by injectLazy()
-    private val protoBuf: ProtoBuf by injectLazy()
-    private val networkService: NetworkHelper by injectLazy()
-    private val preferences: PreferencesHelper by injectLazy()
+    private val json: Json by fromAppGraph { it.json }
+    private val protoBuf: ProtoBuf by fromAppGraph { it.protoBuf }
+    private val networkService: NetworkHelper by fromAppGraph { it.networkHelper }
+    private val preferences: PreferencesHelper by fromAppGraph { it.preferencesHelper }
 
     private val reader by lazy {
         ExtensionIndexReader(json, protoBuf) { url ->
@@ -83,7 +82,7 @@ class ExtensionApi {
         withIOContext {
             val extensions = (prefetchedExtensions?.newestByPackage() ?: findExtensions()).associateBy { it.pkgName }
 
-            val extensionManager: ExtensionManager = Injekt.get()
+            val extensionManager: ExtensionManager = AppGraph.get().extensionManager
             val installedExtensions =
                 extensionManager.installedExtensionsFlow.value.ifEmpty {
                     ExtensionLoader

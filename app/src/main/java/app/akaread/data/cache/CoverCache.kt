@@ -11,12 +11,11 @@ import app.akaread.util.storage.DiskUtil
 import app.akaread.util.system.ImageUtil
 import app.akaread.util.system.executeOnIO
 import app.akaread.util.system.withIOContext
+import app.akaread.di.AppGraph
 import coil3.disk.DiskCache
 import coil3.imageLoader
 import coil3.memory.MemoryCache
 import timber.log.Timber
-import uy.kohesive.injekt.Injekt
-import uy.kohesive.injekt.api.get
 import java.io.File
 import java.io.IOException
 import java.io.InputStream
@@ -74,7 +73,7 @@ class CoverCache(
     fun getOnlineCoverCacheSize(): String = Formatter.formatFileSize(context, storage.onlineCoverCacheSizeBytes())
 
     suspend fun deleteOldCovers(): Long {
-        val db = Injekt.get<DatabaseHelper>()
+        val db = AppGraph.get().databaseHelper
         val favoriteHashes =
             db
                 .getFavoriteMangas()

@@ -39,6 +39,7 @@ import androidx.lifecycle.setViewTreeViewModelStoreOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import app.akaread.R
 import app.akaread.data.track.TrackManager
+import app.akaread.di.fromAppGraph
 import app.akaread.ui.base.activity.BaseThemedActivity
 import app.akaread.ui.main.MainActivity
 import app.akaread.util.compose.AppComposeTheme
@@ -47,10 +48,9 @@ import app.akaread.util.system.launchIO
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import timber.log.Timber
-import uy.kohesive.injekt.injectLazy
 
 abstract class BaseOAuthLoginActivity : BaseThemedActivity() {
-    internal val trackManager: TrackManager by injectLazy()
+    internal val trackManager: TrackManager by fromAppGraph { it.trackManager }
 
     abstract fun handleResult(data: Uri?)
 

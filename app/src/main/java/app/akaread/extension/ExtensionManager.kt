@@ -17,6 +17,7 @@ import app.akaread.extension.util.TrustExtension
 import eu.kanade.tachiyomi.source.Source
 import app.akaread.ui.extension.ExtensionIntallInfo
 import app.akaread.util.system.launchNow
+import app.akaread.di.AppGraph
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -32,8 +33,6 @@ import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.launch
 import kotlinx.parcelize.Parcelize
 import timber.log.Timber
-import uy.kohesive.injekt.Injekt
-import uy.kohesive.injekt.api.get
 import java.util.Locale
 
 /**
@@ -48,8 +47,8 @@ import java.util.Locale
  */
 class ExtensionManager(
     private val context: Context,
-    private val preferences: PreferencesHelper = Injekt.get(),
-    private val trustExtension: TrustExtension = Injekt.get(),
+    private val preferences: PreferencesHelper = AppGraph.get().preferencesHelper,
+    private val trustExtension: TrustExtension = AppGraph.get().trustExtension,
     private val api: ExtensionApi = ExtensionApi(),
 ) {
     /**
@@ -548,7 +547,7 @@ class ExtensionManager(
 
     companion object {
         fun canAutoInstallUpdates(checkIfShizukuIsRunning: Boolean = false): Boolean {
-            val prefs = Injekt.get<PreferencesHelper>().extensionInstaller().get()
+            val prefs = AppGraph.get().preferencesHelper.extensionInstaller().get()
             return Build.VERSION.SDK_INT >= Build.VERSION_CODES.S ||
                 (
                     prefs == ExtensionInstaller.SHIZUKU &&

@@ -4,6 +4,7 @@ import android.net.Uri
 import androidx.core.net.toUri
 import app.akaread.BuildConfig
 import app.akaread.data.database.models.Track
+import app.akaread.data.track.auth.OAuthStateValidator
 import app.akaread.data.track.comick.dto.ComickLibraryEntry
 import app.akaread.data.track.comick.dto.ComickOAuth
 import app.akaread.data.track.comick.dto.ComickSearchResult
@@ -32,8 +33,6 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import java.math.RoundingMode
-import java.security.SecureRandom
-import java.util.Base64
 import kotlin.time.Duration.Companion.minutes
 
 class ComickApi(
@@ -258,7 +257,7 @@ class ComickApi(
             oauth
         }
 
-    fun verifyOAuthState(state: String): Boolean = state == oauthStateParam
+    fun verifyOAuthState(state: String): Boolean = oauthState.verify(state)
 
     companion object {
         private const val CLIENT_ID = "SGrUojDvbgqfhSCQbwfCjUPIccYMJdBH"
@@ -274,7 +273,7 @@ class ComickApi(
         private const val RESOURCE_URL = "$API_BASE_URL/integrations/v1"
 
         private var codeVerifier: String = ""
-        private var oauthStateParam: String = ""
+        private val oauthState = OAuthStateValidator()
 
         fun authUrl(): Uri =
             "$OAUTH_URL/authorize"
@@ -285,7 +284,7 @@ class ComickApi(
                 .appendQueryParameter("redirect_uri", REDIRECT_URI)
                 .appendQueryParameter("scope", SCOPES)
                 .appendQueryParameter("resource", RESOURCE_URL)
-                .appendQueryParameter("state", getOAuthStateParam())
+                .appendQueryParameter("state", oauthState.createState())
                 .appendQueryParameter("code_challenge", getPkceS256ChallengeCode())
                 .appendQueryParameter("code_challenge_method", "S256")
                 .build()
@@ -311,17 +310,6 @@ class ComickApi(
                 .setScale(2, RoundingMode.HALF_UP)
                 .stripTrailingZeros()
                 .toPlainString()
-
-        private fun getOAuthStateParam(): String {
-            val bytes = ByteArray(16)
-            SecureRandom().nextBytes(bytes)
-            oauthStateParam =
-                Base64
-                    .getUrlEncoder()
-                    .withoutPadding()
-                    .encodeToString(bytes)
-            return oauthStateParam
-        }
 
         private fun getPkceS256ChallengeCode(): String {
             val codes = PkceUtil.generateS256Codes()

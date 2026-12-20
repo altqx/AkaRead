@@ -21,6 +21,7 @@ import app.akaread.source.SourceManager
 import eu.kanade.tachiyomi.source.online.HttpSource
 import app.akaread.util.manga.MangaCoverMetadata
 import app.akaread.util.system.ImageUtil
+import app.akaread.di.fromAppGraph
 import okhttp3.CacheControl
 import okhttp3.Call
 import okhttp3.Headers
@@ -33,8 +34,6 @@ import okio.buffer
 import okio.sink
 import okio.source
 import timber.log.Timber
-import uy.kohesive.injekt.api.get
-import uy.kohesive.injekt.injectLazy
 import java.io.File
 import java.io.IOException
 import java.net.HttpURLConnection
@@ -362,8 +361,8 @@ class MangaCoverFetcher(
         private val callFactoryLazy: Lazy<Call.Factory>,
         private val diskCacheLazy: Lazy<DiskCache>,
     ) : Fetcher.Factory<Manga> {
-        private val coverCache: CoverCache by injectLazy()
-        private val sourceManager: SourceManager by injectLazy()
+        private val coverCache: CoverCache by fromAppGraph { it.coverCache }
+        private val sourceManager: SourceManager by fromAppGraph { it.sourceManager }
 
         override fun create(
             data: Manga,

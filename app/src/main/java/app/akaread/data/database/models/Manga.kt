@@ -9,8 +9,7 @@ import eu.kanade.tachiyomi.source.model.SManga
 import app.akaread.ui.reader.settings.OrientationType
 import app.akaread.ui.reader.settings.ReadingModeType
 import app.akaread.util.manga.MangaCoverMetadata
-import uy.kohesive.injekt.Injekt
-import uy.kohesive.injekt.api.get
+import app.akaread.di.AppGraph
 import java.util.Locale
 
 interface Manga : SManga {
@@ -126,10 +125,15 @@ interface Manga : SManga {
                 },
             ).lowercase(Locale.getDefault())
 
-    fun getGenres(): List<String>? =
-        genre
-            ?.split(",")
-            ?.mapNotNull { tag -> tag.trim().takeUnless { it.isBlank() } }
+    override var genres: List<String>
+        get() =
+            genre
+                ?.split(",")
+                ?.mapNotNull { tag -> tag.trim().takeUnless { it.isBlank() } }
+                ?: emptyList()
+        set(value) {
+            genre = value.joinToString().ifEmpty { null }
+        }
 
     fun getOriginalGenres(): List<String>? =
         (originalGenre ?: genre)
@@ -144,7 +148,7 @@ interface Manga : SManga {
         customTags: String? = null,
         sourceManager: SourceManager? = null,
     ): Int {
-        val sourceName by lazy { (sourceManager ?: Injekt.get()).getOrStub(source).name }
+        val sourceName by lazy { (sourceManager ?: AppGraph.get().sourceManager).getOrStub(source).name }
         val tags = customTags ?: if (useOriginalTags) originalGenre else genre
         val currentTags = tags?.split(",")?.map { it.trim().lowercase(Locale.US) } ?: emptyList()
         return if (currentTags.any { tag -> isMangaTag(tag) }) {
@@ -180,7 +184,7 @@ interface Manga : SManga {
      * read types
      */
     fun defaultReaderType(): Int {
-        val sourceName = Injekt.get<SourceManager>().getOrStub(source).name
+        val sourceName = AppGraph.get().sourceManager.getOrStub(source).name
         val currentTags = genre?.split(",")?.map { it.trim().lowercase(Locale.US) } ?: emptyList()
         return if (currentTags.any
                 { tag ->

@@ -32,10 +32,9 @@ import app.akaread.util.system.connectivityManager
 import app.akaread.util.system.localeContext
 import app.akaread.util.system.notification
 import app.akaread.util.system.toInt
+import app.akaread.di.AppGraph
+import app.akaread.di.fromAppGraph
 import kotlinx.coroutines.coroutineScope
-import uy.kohesive.injekt.Injekt
-import uy.kohesive.injekt.api.get
-import uy.kohesive.injekt.injectLazy
 import java.util.concurrent.TimeUnit
 
 class ExtensionUpdateJob
@@ -57,7 +56,7 @@ class ExtensionUpdateJob
             if (pendingUpdates.isNotEmpty()) {
                 createUpdateNotification(pendingUpdates)
             } else {
-                val preferences: PreferencesHelper by injectLazy()
+                val preferences: PreferencesHelper by fromAppGraph { it.preferencesHelper }
                 preferences.extensionUpdatesCount().set(0)
             }
 
@@ -66,7 +65,7 @@ class ExtensionUpdateJob
 
     private fun createUpdateNotification(extensionsList: List<Extension.Available>) {
         val extensions = extensionsList.toMutableList()
-        val preferences: PreferencesHelper by injectLazy()
+        val preferences: PreferencesHelper by fromAppGraph { it.preferencesHelper }
         preferences.extensionUpdatesCount().set(extensions.size)
         val extensionsInstalledByApp by lazy {
             if (preferences.extensionInstaller().get() == ExtensionInstaller.SHIZUKU) {
@@ -76,7 +75,7 @@ class ExtensionUpdateJob
                     emptyList()
                 }
             } else {
-                val extManager = Injekt.get<ExtensionManager>()
+                val extManager = AppGraph.get().extensionManager
                 val isOnA12 = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
                 extensions.filter {
                     (isOnA12 && extManager.isInstalledByApp(it)) ||
@@ -192,7 +191,7 @@ class ExtensionUpdateJob
             context: Context,
             forceAutoUpdateJob: Boolean? = null,
         ) {
-            val preferences = Injekt.get<PreferencesHelper>()
+            val preferences = AppGraph.get().preferencesHelper
             val autoUpdateJob = forceAutoUpdateJob ?: preferences.automaticExtUpdates().get()
             if (autoUpdateJob) {
                 val constraints =

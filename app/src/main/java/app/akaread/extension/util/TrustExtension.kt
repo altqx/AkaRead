@@ -4,12 +4,11 @@ import android.content.pm.PackageInfo
 import androidx.core.content.pm.PackageInfoCompat
 import app.akaread.data.preference.PreferencesHelper
 import app.akaread.extension.model.RepoMetadata
-import uy.kohesive.injekt.Injekt
-import uy.kohesive.injekt.api.get
+import app.akaread.di.AppGraph
 import java.util.Locale
 
 class TrustExtension(
-    private val preferences: PreferencesHelper = Injekt.get(),
+    private val preferences: PreferencesHelper = AppGraph.get().preferencesHelper,
 ) {
     fun isTrusted(
         pkgInfo: PackageInfo,

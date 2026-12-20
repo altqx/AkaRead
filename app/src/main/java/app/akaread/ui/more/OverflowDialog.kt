@@ -6,16 +6,16 @@ import android.view.View
 import app.akaread.R
 import app.akaread.data.preference.PreferencesHelper
 import app.akaread.databinding.TachiOverflowLayoutBinding
+import app.akaread.di.fromAppGraph
 import app.akaread.ui.main.MainActivity
 import app.akaread.ui.more.compose.OverflowDialogContent
 import app.akaread.util.system.openInBrowser
 import app.akaread.widget.ComposeAnchoredDialog
-import uy.kohesive.injekt.injectLazy
 
 class OverflowDialog(
     private val activity: MainActivity,
 ) : Dialog(activity, R.style.OverflowDialogTheme) {
-    val preferences: PreferencesHelper by injectLazy()
+    val preferences: PreferencesHelper by fromAppGraph { it.preferencesHelper }
 
     // MainActivity still updates binding.overflowCardView margins on insets changes; the anchored dialog positions itself.
     val binding = TachiOverflowLayoutBinding.inflate(activity.layoutInflater, null, false)

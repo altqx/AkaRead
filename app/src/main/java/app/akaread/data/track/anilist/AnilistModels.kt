@@ -4,7 +4,7 @@ import app.akaread.data.database.models.Track
 import app.akaread.data.preference.PreferencesHelper
 import app.akaread.data.track.TrackManager
 import app.akaread.data.track.model.TrackSearch
-import uy.kohesive.injekt.injectLazy
+import app.akaread.di.fromAppGraph
 import java.text.SimpleDateFormat
 import java.util.Locale
 
@@ -87,7 +87,7 @@ fun Track.toAnilistStatus() =
         else -> "CURRENT"
     }
 
-private val preferences: PreferencesHelper by injectLazy()
+private val preferences: PreferencesHelper by fromAppGraph { it.preferencesHelper }
 
 fun Track.toAnilistScore(): String =
     when (preferences.anilistScoreType().get()) {

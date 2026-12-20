@@ -15,8 +15,7 @@ import android.webkit.WebViewClient
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.addCallback
 import app.akaread.R
-import eu.kanade.tachiyomi.network.NetworkHelper
-import app.akaread.source.SourceManager
+import app.akaread.di.fromAppGraph
 import eu.kanade.tachiyomi.source.online.HttpSource
 import app.akaread.util.system.clipboardManager
 import app.akaread.util.system.extensionIntentForText
@@ -28,11 +27,10 @@ import app.akaread.util.system.webViewOrigin
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import timber.log.Timber
-import uy.kohesive.injekt.injectLazy
 
 open class WebViewActivity : BaseWebViewActivity() {
-    private val sourceManager by injectLazy<SourceManager>()
-    private val network by injectLazy<NetworkHelper>()
+    private val sourceManager by fromAppGraph { it.sourceManager }
+    private val network by fromAppGraph { it.networkHelper }
     private var bundle: Bundle? = null
     private var originalOrigin: String? = null
     private var lastSourceUrl: String? = null

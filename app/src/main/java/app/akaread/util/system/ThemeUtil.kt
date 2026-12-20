@@ -10,8 +10,8 @@ import androidx.preference.PreferenceManager
 import app.akaread.R
 import app.akaread.data.preference.PreferenceKeys
 import app.akaread.data.preference.PreferencesHelper
+import app.akaread.di.fromAppGraph
 import app.akaread.ui.reader.settings.ReaderBackgroundColor
-import uy.kohesive.injekt.injectLazy
 
 object ThemeUtil {
     /** Migration method */
@@ -41,7 +41,7 @@ object ThemeUtil {
     }
 
     fun isPitchBlack(context: Context): Boolean {
-        val preferences: PreferencesHelper by injectLazy()
+        val preferences: PreferencesHelper by fromAppGraph { it.preferencesHelper }
         return context.isInNightMode() && preferences.themeDarkAmoled().get()
     }
 

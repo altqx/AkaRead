@@ -11,11 +11,10 @@ import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import app.akaread.data.database.DatabaseHelper
 import app.akaread.data.preference.PreferencesHelper
+import app.akaread.di.AppGraph
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import timber.log.Timber
-import uy.kohesive.injekt.Injekt
-import uy.kohesive.injekt.api.get
 import java.util.concurrent.TimeUnit
 
 class DelayedTrackingUpdateJob(
@@ -23,9 +22,9 @@ class DelayedTrackingUpdateJob(
     workerParams: WorkerParameters,
 ) : CoroutineWorker(context, workerParams) {
     override suspend fun doWork(): Result {
-        val preferences = Injekt.get<PreferencesHelper>()
-        val db = Injekt.get<DatabaseHelper>()
-        val trackManager = Injekt.get<TrackManager>()
+        val preferences = AppGraph.get().preferencesHelper
+        val db = AppGraph.get().databaseHelper
+        val trackManager = AppGraph.get().trackManager
         val trackings =
             preferences
                 .trackingsToAddOnline()

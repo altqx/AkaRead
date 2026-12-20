@@ -27,6 +27,8 @@ import app.akaread.data.track.model.AutoTrackState
 import app.akaread.data.track.myanimelist.MyAnimeListApi
 import app.akaread.data.track.shikimori.ShikimoriApi
 import app.akaread.source.SourceManager
+import app.akaread.di.AppGraph
+import app.akaread.di.fromAppGraph
 import app.akaread.ui.setting.compose.ComposeSettingsController
 import app.akaread.ui.setting.compose.trackingsettings.TrackingScreen
 import app.akaread.ui.setting.compose.trackingsettings.enhancedSourceLabel
@@ -38,9 +40,6 @@ import app.akaread.widget.preference.TrackLoginDialog
 import app.akaread.widget.preference.TrackLogoutDialog
 import app.akaread.widget.preference.TrackerPreference
 import kotlinx.coroutines.launch
-import uy.kohesive.injekt.Injekt
-import uy.kohesive.injekt.api.get
-import uy.kohesive.injekt.injectLazy
 import app.akaread.data.preference.PreferenceKeys as Keys
 
 class SettingsTrackingController :
@@ -49,9 +48,9 @@ class SettingsTrackingController :
     TrackLogoutDialog.Listener {
     override val settingsTitleRes: Int = R.string.tracking
 
-    private val trackManager: TrackManager by injectLazy()
-    val trackPreferences: TrackPreferences by injectLazy()
-    private val sourceManager: SourceManager by injectLazy()
+    private val trackManager: TrackManager by fromAppGraph { it.trackManager }
+    val trackPreferences: TrackPreferences by fromAppGraph { it.trackPreferences }
+    private val sourceManager: SourceManager by fromAppGraph { it.sourceManager }
 
     private val flowPrefs by lazy {
         FlowSharedPreferences(
@@ -352,7 +351,7 @@ class SettingsTrackingController :
             }
             preferenceCategory {
                 titleRes = R.string.enhanced_services
-                val sourceManager = Injekt.get<SourceManager>()
+                val sourceManager = AppGraph.get().sourceManager
                 val enhancedTrackers =
                     trackManager.services
                         .filter { service ->

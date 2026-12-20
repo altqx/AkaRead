@@ -292,20 +292,12 @@ dependencies {
     implementation(libs.androidx.work.runtime)
     implementation(libs.guava)
 
-    // Database (Room + SQLite; StorIO retired in Phase 3)
+    // Database (Room + SQLite)
     implementation(libs.androidx.sqlite.ktx)
     implementation(libs.requery.sqlite)
     implementation(libs.androidx.room.runtime)
     implementation(libs.androidx.room.ktx)
     ksp(libs.androidx.room.compiler)
-    implementation(libs.storio.common) {
-        artifact { type = "aar" }
-        isTransitive = false
-    }
-    implementation(libs.storio.sqlite) {
-        artifact { type = "aar" }
-        isTransitive = false
-    }
 
     // DI (Injekt retained only for extension ABI; Metro replaces app DI)
     implementation(libs.injekt)

@@ -28,6 +28,7 @@ import androidx.core.view.doOnLayout
 import androidx.core.view.isInvisible
 import androidx.core.view.isVisible
 import androidx.recyclerview.widget.RecyclerView
+import app.akaread.di.AppGraph
 import com.bluelinelabs.conductor.ControllerChangeHandler
 import com.bluelinelabs.conductor.ControllerChangeType
 import com.google.android.material.snackbar.BaseTransientBottomBar
@@ -103,8 +104,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
-import uy.kohesive.injekt.Injekt
-import uy.kohesive.injekt.api.get
 import java.util.Locale
 import kotlin.math.max
 
@@ -770,7 +769,7 @@ class RecentsController(
                 preferences = presenter.preferences,
                 view = view,
                 activity = activity,
-                sourceManager = Injekt.get(),
+                sourceManager = AppGraph.get().sourceManager,
                 controller = this,
                 onMangaAdded = { migrationInfo ->
                     if (migrationInfo != null) {
@@ -1148,7 +1147,7 @@ class RecentsController(
                 ReleaseScheduleFormatter.buildUpcomingGroups(
                     context = context,
                     mangas = favorites,
-                    sourceManager = Injekt.get(),
+                    sourceManager = AppGraph.get().sourceManager,
                 )
             withUIContext {
                 if (!isBindingInitialized) return@withUIContext

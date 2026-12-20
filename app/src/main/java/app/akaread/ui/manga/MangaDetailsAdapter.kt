@@ -4,6 +4,7 @@ import android.view.ActionMode
 import android.view.View
 import android.widget.TextView
 import androidx.recyclerview.widget.ItemTouchHelper
+import app.akaread.di.fromAppGraph
 import eu.davidea.flexibleadapter.items.IFlexible
 import app.akaread.R
 import app.akaread.data.preference.ChapterSwipeAction
@@ -13,7 +14,6 @@ import app.akaread.ui.manga.chapter.ChapterItem
 import app.akaread.ui.manga.chapter.MissingChaptersItem
 import app.akaread.util.chapter.ChapterUtil
 import app.akaread.util.system.isLTR
-import uy.kohesive.injekt.injectLazy
 import java.text.DecimalFormat
 import java.text.DecimalFormatSymbols
 
@@ -27,7 +27,7 @@ data class MangaDetailsColors(
 class MangaDetailsAdapter(
     val controller: MangaDetailsController,
 ) : BaseChapterAdapter<IFlexible<*>>(controller) {
-    val preferences: PreferencesHelper by injectLazy()
+    val preferences: PreferencesHelper by fromAppGraph { it.preferencesHelper }
 
     val hasShownSwipeTut
         get() = preferences.shownChapterSwipeTutorial()

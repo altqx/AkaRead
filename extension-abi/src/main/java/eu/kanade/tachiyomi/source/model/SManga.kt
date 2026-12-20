@@ -16,6 +16,116 @@ interface SManga : Serializable {
 
     var genre: String?
 
+    /**
+     * Genres or tags associated with the manga.
+     *
+     * @since extensions-lib 1.7
+     */
+    var genres: List<String>
+        get() = parseGenres(genre)
+        set(value) {
+            genre = formatGenres(value)
+        }
+
+    /**
+     * Alternative titles for the manga.
+     *
+     * @since extensions-lib 1.7
+     */
+    var altTitles: List<String>
+        get() = emptyList()
+        set(_) {}
+
+    /**
+     * Optional banner image URL for the manga.
+     *
+     * @since extensions-lib 1.7
+     */
+    var banner: String?
+        get() = null
+        set(_) {}
+
+    /**
+     * Optional BCP 47 language tag for this manga release.
+     *
+     * @since extensions-lib 1.7
+     */
+    var language: String?
+        get() = null
+        set(_) {}
+
+    /**
+     * Optional BCP 47 language tag for the original work.
+     *
+     * @since extensions-lib 1.7
+     */
+    var originalLanguage: String?
+        get() = null
+        set(_) {}
+
+    /**
+     * Optional content rating for the manga.
+     *
+     * @since extensions-lib 1.7
+     */
+    var contentRating: ContentRating?
+        get() = null
+        set(_) {}
+
+    /**
+     * Optional rating metadata for the manga.
+     *
+     * @since extensions-lib 1.7
+     */
+    var rating: Rating?
+        get() = null
+        set(_) {}
+
+    /**
+     * External links related to the manga.
+     *
+     * @since extensions-lib 1.7
+     */
+    var externalLinks: List<ExternalLink>
+        get() = emptyList()
+        set(_) {}
+
+    /**
+     * Additional key-value metadata displayed for the manga.
+     *
+     * @since extensions-lib 1.7
+     */
+    var extraInfo: List<ExtraInfo>
+        get() = emptyList()
+        set(_) {}
+
+    /**
+     * External tracker IDs mapped by tracker service.
+     *
+     * @since extensions-lib 1.7
+     */
+    var trackers: Map<Tracker, String>
+        get() = emptyMap()
+        set(_) {}
+
+    /**
+     * Optional manga engagement statistics.
+     *
+     * @since extensions-lib 1.7
+     */
+    var stats: Stats
+        get() = Stats()
+        set(_) {}
+
+    /**
+     * Optional preferred reading mode hint from the source.
+     *
+     * @since extensions-lib 1.7
+     */
+    var readingMode: ReadingMode?
+        get() = null
+        set(_) {}
+
     var status: Int
 
     var thumbnail_url: String?
@@ -67,12 +177,60 @@ interface SManga : Serializable {
             description = other.originalDescription
         }
 
-        if (other.genre != null) {
+        if (other.originalGenre != other.genre) {
+            if (other.genre != null) {
+                genre = other.originalGenre
+            }
+        } else if (other.genres.isNotEmpty()) {
+            genres = other.genres
+        } else if (other.genre != null) {
             genre = other.originalGenre
         }
 
         if (other.thumbnail_url != null) {
             thumbnail_url = other.thumbnail_url
+        }
+
+        if (other.altTitles.isNotEmpty()) {
+            altTitles = other.altTitles
+        }
+
+        if (other.banner != null) {
+            banner = other.banner
+        }
+
+        if (other.language != null) {
+            language = other.language
+        }
+
+        if (other.originalLanguage != null) {
+            originalLanguage = other.originalLanguage
+        }
+
+        if (other.contentRating != null) {
+            contentRating = other.contentRating
+        }
+
+        if (other.rating != null) {
+            rating = other.rating
+        }
+
+        if (other.externalLinks.isNotEmpty()) {
+            externalLinks = other.externalLinks
+        }
+
+        if (other.extraInfo.isNotEmpty()) {
+            extraInfo = other.extraInfo
+        }
+
+        if (other.trackers.isNotEmpty()) {
+            trackers = other.trackers
+        }
+
+        stats = other.stats
+
+        if (other.readingMode != null) {
+            readingMode = other.readingMode
         }
 
         status = other.originalStatus
@@ -93,12 +251,109 @@ interface SManga : Serializable {
             it.artist = artist
             it.author = author
             it.description = description
-            it.genre = genre
+            it.genres = genres
+            it.altTitles = altTitles
+            it.banner = banner
+            it.language = language
+            it.originalLanguage = originalLanguage
+            it.contentRating = contentRating
+            it.rating = rating
+            it.externalLinks = externalLinks
+            it.extraInfo = extraInfo
+            it.trackers = trackers
+            it.stats = stats
+            it.readingMode = readingMode
             it.status = status
             it.thumbnail_url = thumbnail_url
+            it.update_strategy = update_strategy
             it.initialized = initialized
             it.memo = memo
         }
+
+    /**
+     * Rating score for a manga.
+     *
+     * @since extensions-lib 1.7
+     */
+    data class Rating(
+        val value: Double,
+        val scale: Double = 5.0,
+        val count: Long? = null,
+    ) : Serializable
+
+    /**
+     * External link related to a manga.
+     *
+     * @since extensions-lib 1.7
+     */
+    data class ExternalLink(
+        val name: String,
+        val url: String,
+    ) : Serializable
+
+    /**
+     * Additional key-value metadata for a manga.
+     *
+     * @since extensions-lib 1.7
+     */
+    data class ExtraInfo(
+        val key: String,
+        val value: String,
+    ) : Serializable
+
+    /**
+     * Engagement statistics for a manga.
+     *
+     * @since extensions-lib 1.7
+     */
+    data class Stats(
+        val followers: Long? = null,
+        val views: Long? = null,
+        val likes: Long? = null,
+    ) : Serializable
+
+    /**
+     * External tracker services supported by [trackers].
+     *
+     * @since extensions-lib 1.7
+     */
+    enum class Tracker {
+        MY_ANIME_LIST,
+        ANILIST,
+        KITSU,
+        SHIKIMORI,
+        BANGUMI,
+        KOMGA,
+        MANGA_UPDATES,
+        KAVITA,
+        SUWAYOMI,
+        MANGADEX,
+    }
+
+    /**
+     * Content rating classification for a manga.
+     *
+     * @since extensions-lib 1.7
+     */
+    enum class ContentRating {
+        SAFE,
+        SUGGESTIVE,
+        EROTICA,
+        PORNOGRAPHIC,
+    }
+
+    /**
+     * Preferred reading mode hint for a manga.
+     *
+     * @since extensions-lib 1.7
+     */
+    enum class ReadingMode {
+        LEFT_TO_RIGHT,
+        RIGHT_TO_LEFT,
+        VERTICAL,
+        WEBTOON,
+        CONTINUOUS_VERTICAL,
+    }
 
     companion object {
         const val UNKNOWN = 0
@@ -114,3 +369,16 @@ interface SManga : Serializable {
         fun create(): SManga = SMangaImpl()
     }
 }
+
+internal fun parseGenres(raw: String?): List<String> =
+    raw
+        ?.split(",")
+        ?.mapNotNull { it.trim().takeIf(String::isNotEmpty) }
+        .orEmpty()
+
+internal fun formatGenres(values: List<String>): String? =
+    values
+        .map(String::trim)
+        .filter(String::isNotEmpty)
+        .takeIf(List<String>::isNotEmpty)
+        ?.joinToString(", ")

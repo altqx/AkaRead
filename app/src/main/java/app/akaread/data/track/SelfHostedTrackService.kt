@@ -6,6 +6,9 @@ import app.akaread.R
 import app.akaread.data.database.models.Manga
 import app.akaread.data.database.models.Track
 import app.akaread.data.track.model.TrackSearch
+import app.akaread.source.SourceManager
+import app.akaread.di.fromAppGraph
+import eu.kanade.tachiyomi.source.CatalogueSource
 import kotlinx.coroutines.CancellationException
 
 abstract class SelfHostedTrackService(
@@ -13,8 +16,13 @@ abstract class SelfHostedTrackService(
     id: Int,
 ) : TrackService(id),
     EnhancedTrackService {
+    private val sourceManager: SourceManager by fromAppGraph { it.sourceManager }
+
     @StringRes
     protected open fun readingStatusRes(): Int = R.string.reading
+
+    protected open fun acceptedCatalogueSources(): List<CatalogueSource> =
+        sourceManager.getCatalogueSources().filter(::accept)
 
     protected abstract suspend fun fetchTrackSearch(url: String): TrackSearch
 
@@ -70,9 +78,12 @@ abstract class SelfHostedTrackService(
 
     override suspend fun bind(track: Track): Track = track
 
-    override suspend fun search(query: String): List<TrackSearch> {
-        TODO("Not yet implemented: search")
-    }
+    override suspend fun search(query: String): List<TrackSearch> =
+        searchAcceptedSources(
+            query = query,
+            acceptedSources = acceptedCatalogueSources(),
+            fetchTrack = ::fetchTrackSearch,
+        )
 
     override suspend fun refresh(track: Track): Track {
         val remoteTrack = fetchTrackSearch(track.tracking_url)
@@ -109,4 +120,58 @@ abstract class SelfHostedTrackService(
         private const val NOOP_USER = "user"
         private const val NOOP_PASS = "pass"
     }
+}
+
+private const val MAX_SELF_HOSTED_SEARCH_RESULTS = 20
+
+internal suspend fun searchAcceptedSources(
+    query: String,
+    acceptedSources: List<CatalogueSource>,
+    fetchTrack: suspend (String) -> TrackSearch,
+): List<TrackSearch> {
+    val trimmed = query.trim()
+    if (trimmed.isEmpty()) return emptyList()
+
+    if (trimmed.startsWith("http://", ignoreCase = true) || trimmed.startsWith("https://", ignoreCase = true)) {
+        try {
+            return listOf(fetchTrack(trimmed))
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+        }
+    }
+
+    val seenCandidateUrls = mutableSetOf<String>()
+    val seenTrackUrls = mutableSetOf<String>()
+    val results = mutableListOf<TrackSearch>()
+    var attempts = 0
+    for (source in acceptedSources) {
+        if (attempts >= MAX_SELF_HOSTED_SEARCH_RESULTS) break
+        val page =
+            try {
+                source.getSearchManga(1, trimmed, source.getFilterList())
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                continue
+            }
+        for (manga in page.mangas) {
+            if (attempts >= MAX_SELF_HOSTED_SEARCH_RESULTS) break
+            if (!seenCandidateUrls.add(manga.url)) continue
+            attempts++
+            val resolved =
+                try {
+                    fetchTrack(manga.url)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    continue
+                }
+            val key = resolved.tracking_url.ifEmpty { manga.url }
+            if (seenTrackUrls.add(key)) {
+                results.add(resolved)
+            }
+        }
+    }
+    return results
 }

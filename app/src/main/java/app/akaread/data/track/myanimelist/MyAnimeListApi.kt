@@ -11,6 +11,7 @@ import eu.kanade.tachiyomi.network.awaitSuccess
 import eu.kanade.tachiyomi.network.parseAs
 import app.akaread.util.PkceUtil
 import app.akaread.util.system.withIOContext
+import app.akaread.di.fromAppGraph
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.serialization.json.Json
@@ -29,7 +30,6 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody
 import timber.log.Timber
-import uy.kohesive.injekt.injectLazy
 import java.text.SimpleDateFormat
 import java.util.Locale
 
@@ -38,7 +38,7 @@ class MyAnimeListApi(
     interceptor: MyAnimeListInterceptor,
 ) {
     private val authClient = client.newBuilder().addInterceptor(interceptor).build()
-    private val json: Json by injectLazy()
+    private val json: Json by fromAppGraph { it.json }
 
     suspend fun getAccessToken(authCode: String): OAuth =
         withIOContext {

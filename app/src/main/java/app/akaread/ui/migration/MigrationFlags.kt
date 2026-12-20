@@ -7,7 +7,7 @@ import app.akaread.data.database.DatabaseHelper
 import app.akaread.data.database.models.Manga
 import app.akaread.data.download.DownloadManager
 import app.akaread.data.library.CustomMangaManager
-import uy.kohesive.injekt.injectLazy
+import app.akaread.di.fromAppGraph
 
 object MigrationFlags {
     internal const val CHAPTERS = 0b00001
@@ -19,10 +19,10 @@ object MigrationFlags {
 
     const val DEFAULT = CHAPTERS or CATEGORIES or TRACK or CUSTOM_MANGA_INFO or NOTES
 
-    private val coverCache: CoverCache by injectLazy()
-    private val db: DatabaseHelper by injectLazy()
-    private val customMangaManager: CustomMangaManager by injectLazy()
-    private val downloadManager: DownloadManager by injectLazy()
+    private val coverCache: CoverCache by fromAppGraph { it.coverCache }
+    private val db: DatabaseHelper by fromAppGraph { it.databaseHelper }
+    private val customMangaManager: CustomMangaManager by fromAppGraph { it.customMangaManager }
+    private val downloadManager: DownloadManager by fromAppGraph { it.downloadManager }
 
     val titles
         get() =

@@ -22,6 +22,7 @@ import com.bluelinelabs.conductor.ControllerChangeType
 import app.akaread.R
 import app.akaread.data.preference.PreferencesHelper
 import app.akaread.data.preference.asImmediateFlowIn
+import app.akaread.di.AppGraph
 import app.akaread.ui.base.controller.BaseController
 import app.akaread.ui.main.FloatingSearchInterface
 import app.akaread.ui.main.MainActivity
@@ -33,15 +34,13 @@ import app.akaread.util.view.isControllerVisible
 import app.akaread.util.view.scrollViewWith
 import app.akaread.widget.LinearLayoutManagerAccurateOffset
 import kotlinx.coroutines.MainScope
-import uy.kohesive.injekt.Injekt
-import uy.kohesive.injekt.api.get
 import java.util.Locale
 
 abstract class SettingsController :
     PreferenceController(),
     BackHandlerControllerInterface {
     var preferenceKey: String? = null
-    val preferences: PreferencesHelper = Injekt.get()
+    val preferences: PreferencesHelper = AppGraph.get().preferencesHelper
     val viewScope = MainScope()
 
     override fun onViewCreated(

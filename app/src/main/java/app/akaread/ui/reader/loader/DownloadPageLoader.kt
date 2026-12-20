@@ -2,6 +2,7 @@ package app.akaread.ui.reader.loader
 
 import android.app.Application
 import android.net.Uri
+import app.akaread.di.fromAppGraph
 import com.hippo.unifile.UniFile
 import app.akaread.data.database.models.Manga
 import app.akaread.data.download.DownloadManager
@@ -11,7 +12,6 @@ import eu.kanade.tachiyomi.source.model.Page
 import app.akaread.ui.reader.model.ReaderChapter
 import app.akaread.ui.reader.model.ReaderPage
 import app.akaread.util.storage.archive.archiveReader
-import uy.kohesive.injekt.injectLazy
 
 /**
  * Loader used to load a chapter from the downloaded chapters.
@@ -24,7 +24,7 @@ class DownloadPageLoader(
     private val downloadProvider: DownloadProvider,
 ) : PageLoader() {
     // Needed to open input streams
-    private val context: Application by injectLazy()
+    private val context: Application by fromAppGraph { it.application }
 
     private var archivePageLoader: ArchivePageLoader? = null
 

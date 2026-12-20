@@ -6,12 +6,12 @@ import app.akaread.data.database.DatabaseHelper
 import app.akaread.data.database.models.Manga
 import app.akaread.data.download.model.Download
 import app.akaread.source.SourceManager
+import app.akaread.di.fromAppGraph
 import eu.kanade.tachiyomi.source.online.HttpSource
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
-import uy.kohesive.injekt.injectLazy
 
 /**
  * This class is used to persist active downloads across application restarts.
@@ -27,8 +27,8 @@ class DownloadStore(
      */
     private val preferences = context.getSharedPreferences("active_downloads", Context.MODE_PRIVATE)
 
-    private val json: Json by injectLazy()
-    private val db: DatabaseHelper by injectLazy()
+    private val json: Json by fromAppGraph { it.json }
+    private val db: DatabaseHelper by fromAppGraph { it.databaseHelper }
 
     /**
      * Counter used to keep the queue order.

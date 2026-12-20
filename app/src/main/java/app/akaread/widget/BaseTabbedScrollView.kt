@@ -4,12 +4,11 @@ import android.content.Context
 import android.util.AttributeSet
 import androidx.core.widget.NestedScrollView
 import androidx.viewbinding.ViewBinding
-import app.akaread.data.preference.PreferencesHelper
+import app.akaread.di.fromAppGraph
 import app.akaread.ui.library.LibraryController
 import app.akaread.ui.reader.ReaderActivity
 import app.akaread.ui.recents.RecentsController
 import app.akaread.util.view.RecyclerWindowInsetsListener
-import uy.kohesive.injekt.injectLazy
 
 abstract class BaseTabbedScrollView<VB : ViewBinding>
     @JvmOverloads
@@ -24,7 +23,7 @@ abstract class BaseTabbedScrollView<VB : ViewBinding>
             clipToPadding = false
         }
 
-        internal val preferences by injectLazy<PreferencesHelper>()
+        internal val preferences by fromAppGraph { it.preferencesHelper }
 
         abstract fun initGeneralPreferences()
 

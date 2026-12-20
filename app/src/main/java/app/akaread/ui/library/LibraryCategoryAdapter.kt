@@ -2,13 +2,13 @@ package app.akaread.ui.library
 
 import android.view.HapticFeedbackConstants
 import android.view.View
+import app.akaread.di.fromAppGraph
 import eu.davidea.flexibleadapter.FlexibleAdapter
 import eu.davidea.flexibleadapter.items.IFlexible
 import app.akaread.R
 import app.akaread.data.database.DatabaseHelper
 import app.akaread.data.database.models.Manga
 import app.akaread.data.preference.PreferencesHelper
-import app.akaread.source.SourceManager
 import app.akaread.ui.library.search.QueryNode
 import app.akaread.ui.library.search.matches
 import app.akaread.util.lang.chop
@@ -17,7 +17,6 @@ import app.akaread.util.system.isLTR
 import app.akaread.util.system.timeSpanFromNow
 import app.akaread.util.system.withDefContext
 import kotlinx.coroutines.runBlocking
-import uy.kohesive.injekt.injectLazy
 import java.util.Locale
 
 /**
@@ -28,9 +27,9 @@ import java.util.Locale
 class LibraryCategoryAdapter(
     val controller: LibraryController?,
 ) : FlexibleAdapter<IFlexible<*>>(null, controller, true) {
-    val sourceManager by injectLazy<SourceManager>()
+    val sourceManager by fromAppGraph { it.sourceManager }
 
-    private val preferences: PreferencesHelper by injectLazy()
+    private val preferences: PreferencesHelper by fromAppGraph { it.preferencesHelper }
 
     var showNumber = preferences.categoryNumberOfItems().get()
 
@@ -204,8 +203,8 @@ class LibraryCategoryAdapter(
     }
 
     override fun onCreateBubbleText(position: Int): String {
-        val preferences: PreferencesHelper by injectLazy()
-        val db: DatabaseHelper by injectLazy()
+        val preferences: PreferencesHelper by fromAppGraph { it.preferencesHelper }
+        val db: DatabaseHelper by fromAppGraph { it.databaseHelper }
         val context = recyclerView.context
         if (position == itemCount - 1) return context.getString(R.string.bottom)
         return when (val item: IFlexible<*>? = getItem(position)) {

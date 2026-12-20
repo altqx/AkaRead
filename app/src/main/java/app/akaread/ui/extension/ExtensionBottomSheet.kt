@@ -34,12 +34,12 @@ import androidx.recyclerview.widget.RecyclerView
 import androidx.savedstate.SavedStateRegistryOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import androidx.viewpager.widget.ViewPager
+import app.akaread.di.AppGraph
 import com.google.android.material.bottomsheet.BottomSheetBehavior
 import com.google.android.material.tabs.TabLayout
 import eu.davidea.flexibleadapter.FlexibleAdapter
 import eu.davidea.flexibleadapter.items.IFlexible
 import app.akaread.R
-import app.akaread.data.preference.PreferencesHelper
 import app.akaread.databinding.ExtensionsBottomSheetBinding
 import app.akaread.databinding.RecyclerWithScrollerBinding
 import app.akaread.extension.matchesExtensionQuery
@@ -77,8 +77,6 @@ import app.akaread.util.view.isExpanded
 import app.akaread.util.view.popupMenu
 import app.akaread.util.view.smoothScrollToTop
 import app.akaread.util.view.withFadeTransaction
-import uy.kohesive.injekt.Injekt
-import uy.kohesive.injekt.api.get
 
 class ExtensionBottomSheet
     @JvmOverloads
@@ -389,7 +387,7 @@ class ExtensionBottomSheet
 
                     if (item is MangaItem) {
                         PreMigrationController.navigateToMigration(
-                            Injekt.get<PreferencesHelper>().skipPreMigration().get(),
+                            AppGraph.get().preferencesHelper.skipPreMigration().get(),
                             controller.router,
                             listOf(item.manga.id!!),
                         )
@@ -417,7 +415,7 @@ class ExtensionBottomSheet
                 presenter.mangaItems[item.source.id]?.mapNotNull { it.manga.id }?.toList()
                     ?: emptyList()
             PreMigrationController.navigateToMigration(
-                Injekt.get<PreferencesHelper>().skipPreMigration().get(),
+                AppGraph.get().preferencesHelper.skipPreMigration().get(),
                 controller.router,
                 sourceMangas,
             )

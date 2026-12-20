@@ -10,16 +10,15 @@ import eu.kanade.tachiyomi.network.await
 import eu.kanade.tachiyomi.network.parseAs
 import app.akaread.util.system.localeContext
 import app.akaread.util.system.withIOContext
+import app.akaread.di.AppGraph
 import kotlinx.serialization.json.Json
-import uy.kohesive.injekt.Injekt
-import uy.kohesive.injekt.api.get
 import java.util.Date
 import java.util.concurrent.TimeUnit
 
 class AppUpdateChecker(
-    private val networkService: NetworkHelper = Injekt.get(),
-    private val preferences: PreferencesHelper = Injekt.get(),
-    private val json: Json = Injekt.get(),
+    private val networkService: NetworkHelper = AppGraph.get().networkHelper,
+    private val preferences: PreferencesHelper = AppGraph.get().preferencesHelper,
+    private val json: Json = AppGraph.get().json,
 ) {
 
     suspend fun checkForUpdate(

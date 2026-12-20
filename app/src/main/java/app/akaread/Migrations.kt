@@ -5,6 +5,7 @@ import androidx.preference.PreferenceManager
 import androidx.work.WorkManager
 import app.akaread.data.backup.BackupCreatorJob
 import app.akaread.data.library.LibraryUpdateJob
+import app.akaread.data.preference.PreferenceKeys
 import app.akaread.data.preference.PreferenceStore
 import app.akaread.data.preference.PreferencesHelper
 import app.akaread.data.updater.AppDownloadInstallJob
@@ -33,6 +34,9 @@ object Migrations {
                 val wm = WorkManager.getInstance(context)
                 wm.cancelAllWork()
                 wm.pruneWork()
+            }
+            if (oldVersion < 4 && preferences.dohProvider() == 9) {
+                prefs.edit { remove(PreferenceKeys.dohProvider) }
             }
 
             if (BuildConfig.INCLUDE_UPDATER) {

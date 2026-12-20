@@ -6,13 +6,12 @@ import app.akaread.data.database.models.Manga
 import app.akaread.data.download.DownloadManager
 import app.akaread.data.preference.MARK_DUPLICATE_CHAPTER_READ_NEW
 import app.akaread.data.preference.PreferencesHelper
+import app.akaread.di.AppGraph
 import eu.kanade.tachiyomi.source.Source
 import eu.kanade.tachiyomi.source.model.SChapter
 import eu.kanade.tachiyomi.source.online.HttpSource
 import app.akaread.util.chapter.ChapterFilter.Companion.filterChaptersByScanlators
 import app.akaread.util.manga.FetchInterval
-import uy.kohesive.injekt.Injekt
-import uy.kohesive.injekt.api.get
 import java.time.LocalDate
 import java.time.ZoneId
 import java.util.Date
@@ -38,8 +37,8 @@ fun syncChaptersWithSource(
         throw Exception("No chapters found")
     }
 
-    val downloadManager: DownloadManager = Injekt.get()
-    val preferences: PreferencesHelper = Injekt.get()
+    val downloadManager: DownloadManager = AppGraph.get().downloadManager
+    val preferences: PreferencesHelper = AppGraph.get().preferencesHelper
     // Chapters from db.
     val dbChapters = db.getChapters(manga).executeAsBlocking()
 

@@ -18,9 +18,8 @@ import app.akaread.data.preference.PreferencesHelper
 import app.akaread.data.storage.StorageManager
 import app.akaread.util.system.localeContext
 import app.akaread.util.system.notificationManager
+import app.akaread.di.AppGraph
 import timber.log.Timber
-import uy.kohesive.injekt.Injekt
-import uy.kohesive.injekt.api.get
 import java.util.concurrent.TimeUnit
 
 class BackupCreatorJob(
@@ -28,8 +27,8 @@ class BackupCreatorJob(
     workerParams: WorkerParameters,
 ) : Worker(context, workerParams) {
     override fun doWork(): Result {
-        val preferences = Injekt.get<PreferencesHelper>()
-        val storageManager = Injekt.get<StorageManager>()
+        val preferences = AppGraph.get().preferencesHelper
+        val storageManager = AppGraph.get().storageManager
         val notifier = BackupNotifier(context.localeContext)
         val explicitUri = inputData.getString(LOCATION_URI_KEY)?.let { Uri.parse(it) }
         val flags = inputData.getInt(BACKUP_FLAGS_KEY, BackupConst.BACKUP_ALL)
@@ -75,7 +74,7 @@ class BackupCreatorJob(
             context: Context,
             prefInterval: Int? = null,
         ) {
-            val preferences = Injekt.get<PreferencesHelper>()
+            val preferences = AppGraph.get().preferencesHelper
             val interval = prefInterval ?: preferences.backupInterval().get()
             val workManager = WorkManager.getInstance(context)
             if (interval > 0) {

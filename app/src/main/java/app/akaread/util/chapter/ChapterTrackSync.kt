@@ -5,16 +5,14 @@ import app.akaread.data.database.models.Chapter
 import app.akaread.data.database.models.Track
 import app.akaread.data.preference.PreferencesHelper
 import app.akaread.data.track.DelayedTrackingUpdateJob
-import app.akaread.data.track.TrackManager
 import app.akaread.data.track.TrackService
 import app.akaread.data.track.model.AutoTrackState
+import app.akaread.di.AppGraph
 import app.akaread.util.system.isOnline
 import app.akaread.util.system.launchIO
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import timber.log.Timber
-import uy.kohesive.injekt.Injekt
-import uy.kohesive.injekt.api.get
 
 /**
  * Helper method for syncing a remote track with the local chapters, and back
@@ -97,7 +95,7 @@ suspend fun updateTrackChapterRead(
     newChapterRead: Float,
     retryWhenOnline: Boolean = false,
 ): List<Pair<TrackService, String?>> {
-    val trackManager = Injekt.get<TrackManager>()
+    val trackManager = AppGraph.get().trackManager
     val trackList = db.getTracks(mangaId).executeAsBlocking()
     val failures = mutableListOf<Pair<TrackService, String?>>()
     trackList.map { track ->

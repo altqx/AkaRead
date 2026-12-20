@@ -1,6 +1,7 @@
 package app.akaread.core.database.dao
 
 import androidx.room.Dao
+import androidx.room.Insert
 import androidx.room.Query
 import androidx.room.Upsert
 import app.akaread.core.database.entity.HistoryEntity
@@ -13,6 +14,9 @@ interface HistoryDao {
 
     @Query("SELECT * FROM history WHERE history_chapter_id = :chapterId LIMIT 1")
     suspend fun getByChapterId(chapterId: Long): HistoryEntity?
+
+    @Query("SELECT * FROM history WHERE history_chapter_id = :chapterId LIMIT 1")
+    fun getByChapterIdBlocking(chapterId: Long): HistoryEntity?
 
     @Query(
         """
@@ -28,6 +32,29 @@ interface HistoryDao {
         """
         SELECT history.* FROM history
         INNER JOIN chapters ON history.history_chapter_id = chapters._id
+        WHERE chapters.manga_id = :mangaId
+        ORDER BY history.history_last_read DESC
+        """,
+    )
+    fun getByMangaIdBlocking(mangaId: Long): List<HistoryEntity>
+
+    @Query(
+        """
+        SELECT history.* FROM history
+        INNER JOIN chapters ON history.history_chapter_id = chapters._id
+        WHERE chapters.url = :chapterUrl
+        LIMIT 1
+        """,
+    )
+    fun getByChapterUrlBlocking(chapterUrl: String): HistoryEntity?
+
+    @Query("SELECT SUM(history_time_read) FROM history")
+    fun getTotalReadDurationBlocking(): Long?
+
+    @Query(
+        """
+        SELECT history.* FROM history
+        INNER JOIN chapters ON history.history_chapter_id = chapters._id
         WHERE chapters.manga_id IN (:mangaIds)
         ORDER BY history.history_last_read DESC
         """,
@@ -36,6 +63,19 @@ interface HistoryDao {
 
     @Query("SELECT * FROM history ORDER BY history_last_read DESC")
     suspend fun getAll(): List<HistoryEntity>
+
+    @Query("SELECT * FROM history ORDER BY history_last_read DESC")
+    fun getAllBlocking(): List<HistoryEntity>
+
+    @Insert
+    fun insertBlocking(history: HistoryEntity): Long
+
+    @Query("UPDATE history SET history_last_read = :lastRead, history_time_read = :timeRead WHERE history_chapter_id = :chapterId")
+    fun updateByChapterIdBlocking(
+        chapterId: Long,
+        lastRead: Long,
+        timeRead: Long,
+    ): Int
 
     @Upsert
     suspend fun upsert(history: HistoryEntity): Long
@@ -57,4 +97,10 @@ interface HistoryDao {
 
     @Query("DELETE FROM history")
     suspend fun deleteAll()
+
+    @Query("DELETE FROM history")
+    fun deleteAllBlocking(): Int
+
+    @Query("DELETE FROM history WHERE history_last_read = 0")
+    fun deleteNoLastReadBlocking(): Int
 }

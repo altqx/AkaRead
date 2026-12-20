@@ -27,6 +27,19 @@ interface Source {
         get() = ""
 
     /**
+     * BCP 47 language tag for the source, normalizing legacy tachiyomix values.
+     *
+     * @since extensions-lib 1.7
+     */
+    val language: String
+        get() =
+            when (lang) {
+                "all" -> "mul"
+                "", "other" -> "und"
+                else -> lang
+            }
+
+    /**
      * Get the updated details for a manga.
      *
      * @since extensions-lib 1.5

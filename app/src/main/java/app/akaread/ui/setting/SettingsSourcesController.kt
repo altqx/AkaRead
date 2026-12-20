@@ -12,6 +12,7 @@ import androidx.compose.runtime.setValue
 import app.akaread.R
 import app.akaread.data.preference.minusAssign
 import app.akaread.data.preference.plusAssign
+import app.akaread.di.fromAppGraph
 import app.akaread.source.SourceManager
 import eu.kanade.tachiyomi.source.online.HttpSource
 import app.akaread.ui.main.FloatingSearchInterface
@@ -20,7 +21,6 @@ import app.akaread.ui.setting.compose.ComposeSettingsController
 import app.akaread.ui.setting.compose.sourcessettings.SourcesScreen
 import app.akaread.util.view.activityBinding
 import app.akaread.util.view.setOnQueryTextChangeListener
-import uy.kohesive.injekt.injectLazy
 
 class SettingsSourcesController :
     ComposeSettingsController(),
@@ -31,7 +31,7 @@ class SettingsSourcesController :
 
     override val settingsTitleRes: Int = R.string.filter
 
-    private val sourceManager: SourceManager by injectLazy()
+    private val sourceManager: SourceManager by fromAppGraph { it.sourceManager }
 
     private var query by mutableStateOf("")
     private var sorting by mutableStateOf(SourcesSort.from(preferences.sourceSorting().get()) ?: SourcesSort.Alpha)

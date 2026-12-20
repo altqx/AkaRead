@@ -13,19 +13,14 @@ import timber.log.Timber
 class ComickLoginActivity : BaseOAuthLoginActivity() {
     override fun handleResult(data: Uri?) {
         val state = data?.getQueryParameter("state")
-        val code = data?.getQueryParameter("code")
-        if (state == null) {
-            Timber.w("Did not receive state parameter from Comick OAuth")
+        if (state == null || !trackManager.comick.verifyOAuthState(state)) {
+            Timber.w("Invalid or missing OAuth state from Comick")
             returnToSettings()
             return
         }
+        val code = data?.getQueryParameter("code")
         if (code == null) {
             trackManager.comick.logout()
-            returnToSettings()
-            return
-        }
-        if (!trackManager.comick.verifyOAuthState(state)) {
-            Timber.w("Received wrong OAuth state back from Comick")
             returnToSettings()
             return
         }

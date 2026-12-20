@@ -1,6 +1,5 @@
 package app.akaread.ui.reader
 
-import android.app.Application
 import android.graphics.BitmapFactory
 import android.net.Uri
 import android.os.Environment
@@ -23,6 +22,7 @@ import app.akaread.data.notification.Notifications
 import app.akaread.data.preference.MARK_DUPLICATE_CHAPTER_READ_EXISTING
 import app.akaread.data.preference.PreferencesHelper
 import app.akaread.data.track.TrackService
+import app.akaread.di.AppGraph
 import app.akaread.source.LocalSource
 import eu.kanade.tachiyomi.source.Source
 import app.akaread.source.SourceManager
@@ -74,8 +74,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import timber.log.Timber
-import uy.kohesive.injekt.Injekt
-import uy.kohesive.injekt.api.get
 import java.io.File
 import java.util.Date
 import java.util.concurrent.CancellationException
@@ -85,12 +83,12 @@ import java.util.concurrent.CancellationException
  */
 class ReaderViewModel(
     private val savedState: SavedStateHandle = SavedStateHandle(),
-    private val db: DatabaseHelper = Injekt.get(),
-    private val sourceManager: SourceManager = Injekt.get(),
-    private val downloadManager: DownloadManager = Injekt.get(),
-    private val coverCache: CoverCache = Injekt.get(),
-    private val preferences: PreferencesHelper = Injekt.get(),
-    private val chapterFilter: ChapterFilter = Injekt.get(),
+    private val db: DatabaseHelper = AppGraph.get().databaseHelper,
+    private val sourceManager: SourceManager = AppGraph.get().sourceManager,
+    private val downloadManager: DownloadManager = AppGraph.get().downloadManager,
+    private val coverCache: CoverCache = AppGraph.get().coverCache,
+    private val preferences: PreferencesHelper = AppGraph.get().preferencesHelper,
+    private val chapterFilter: ChapterFilter = AppGraph.get().chapterFilter,
 ) : ViewModel() {
     private val mutableState = MutableStateFlow(State())
     val state = mutableState.asStateFlow()
@@ -246,7 +244,7 @@ class ReaderViewModel(
                     )
 
                     val source = sourceManager.getOrStub(manga.source)
-                    val context = Injekt.get<Application>()
+                    val context = AppGraph.get().application
                     loader =
                         ChapterLoader(
                             context = context,
@@ -314,7 +312,7 @@ class ReaderViewModel(
     @Suppress("DEPRECATION")
     suspend fun loadChapterURL(url: Uri) {
         val host = url.host ?: return
-        val context = Injekt.get<Application>()
+        val context = AppGraph.get().application
         val delegatedSource =
             sourceManager.getDelegatedSource(host) ?: error(
                 context.getString(R.string.source_not_installed),
@@ -911,7 +909,7 @@ class ReaderViewModel(
     ): File {
         val stream = page.stream!!
         val type = ImageUtil.findImageType(stream) ?: throw Exception("Not an image")
-        val context = Injekt.get<Application>()
+        val context = AppGraph.get().application
 
         directory.mkdirs()
 
@@ -957,7 +955,7 @@ class ReaderViewModel(
         directory.mkdirs()
 
         val chapter = page1.chapter.chapter
-        val context = Injekt.get<Application>()
+        val context = AppGraph.get().application
 
         // Build destination file.
         val filename =
@@ -982,7 +980,7 @@ class ReaderViewModel(
     fun saveImage(page: ReaderPage) {
         if (page.status != Page.State.READY) return
         val manga = manga ?: return
-        val context = Injekt.get<Application>()
+        val context = AppGraph.get().application
 
         val notifier = SaveImageNotifier(context.localeContext)
         notifier.onClear()
@@ -1023,7 +1021,7 @@ class ReaderViewModel(
             if (firstPage.status != Page.State.READY) return@launch
             if (secondPage.status != Page.State.READY) return@launch
             val manga = manga ?: return@launch
-            val context = Injekt.get<Application>()
+            val context = AppGraph.get().application
 
             val notifier = SaveImageNotifier(context.localeContext)
             notifier.onClear()
@@ -1061,7 +1059,7 @@ class ReaderViewModel(
     fun shareImage(page: ReaderPage) {
         if (page.status != Page.State.READY) return
         val manga = manga ?: return
-        val context = Injekt.get<Application>()
+        val context = AppGraph.get().application
 
         val destDir = File(context.cacheDir, "shared_image")
 
@@ -1075,7 +1073,7 @@ class ReaderViewModel(
     fun copyImage(page: ReaderPage) {
         if (page.status != Page.State.READY) return
         val manga = manga ?: return
-        val context = Injekt.get<Application>()
+        val context = AppGraph.get().application
 
         val destDir = File(context.cacheDir, "shared_image")
 
@@ -1100,7 +1098,7 @@ class ReaderViewModel(
             if (firstPage.status != Page.State.READY) return@launch
             if (secondPage.status != Page.State.READY) return@launch
             val manga = manga ?: return@launch
-            val context = Injekt.get<Application>()
+            val context = AppGraph.get().application
 
             val destDir = File(context.cacheDir, "shared_image")
             destDir.deleteRecursively()
@@ -1124,7 +1122,7 @@ class ReaderViewModel(
             val result =
                 try {
                     if (manga.isLocal()) {
-                        val context = Injekt.get<Application>()
+                        val context = AppGraph.get().application
                         coverCache.deleteFromCache(manga)
                         LocalSource.updateCover(context, manga, stream())
                         R.string.cover_updated

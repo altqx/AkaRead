@@ -31,11 +31,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import timber.log.Timber
-import uy.kohesive.injekt.Injekt
-import uy.kohesive.injekt.api.get
-import uy.kohesive.injekt.injectLazy
 import java.io.File
 import app.akaread.BuildConfig.APPLICATION_ID as ID
+import app.akaread.di.AppGraph
+import app.akaread.di.fromAppGraph
 
 /**
  * Global [BroadcastReceiver] that runs on UI thread
@@ -46,7 +45,7 @@ class NotificationReceiver : BroadcastReceiver() {
     /**
      * Download manager.
      */
-    private val downloadManager: DownloadManager by injectLazy()
+    private val downloadManager: DownloadManager by fromAppGraph { it.downloadManager }
 
     override fun onReceive(
         context: Context,
@@ -241,8 +240,8 @@ class NotificationReceiver : BroadcastReceiver() {
         chapterUrls: Array<String>,
         mangaId: Long,
     ) {
-        val db: DatabaseHelper = Injekt.get()
-        val preferences: PreferencesHelper = Injekt.get()
+        val db: DatabaseHelper = AppGraph.get().databaseHelper
+        val preferences: PreferencesHelper = AppGraph.get().preferencesHelper
         val manga = db.getManga(mangaId).executeAsBlocking() ?: return
         val chapters =
             chapterUrls.map {
@@ -250,7 +249,7 @@ class NotificationReceiver : BroadcastReceiver() {
                 chapter.read = true
                 db.updateChapterProgress(chapter).executeAsBlocking()
                 if (preferences.removeAfterMarkedAsRead()) {
-                    val sourceManager: SourceManager = Injekt.get()
+                    val sourceManager: SourceManager = AppGraph.get().sourceManager
                     val source = sourceManager.get(manga.source) ?: return
                     downloadManager.deleteChapters(listOf(chapter), manga, source)
                 }
@@ -265,7 +264,7 @@ class NotificationReceiver : BroadcastReceiver() {
         chapterUrls: Array<String>,
         mangaId: Long,
     ) {
-        val db: DatabaseHelper = Injekt.get()
+        val db: DatabaseHelper = AppGraph.get().databaseHelper
         val manga = db.getManga(mangaId).executeAsBlocking() ?: return
         val chapters = chapterUrls.mapNotNull { db.getChapter(it, mangaId).executeAsBlocking() }
         if (chapters.isNotEmpty()) {

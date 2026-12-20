@@ -17,19 +17,18 @@ import app.akaread.data.database.DatabaseHelper
 import app.akaread.data.database.models.Category
 import app.akaread.data.preference.PreferencesHelper
 import app.akaread.data.preference.asImmediateFlowIn
+import app.akaread.di.AppGraph
+import app.akaread.di.fromAppGraph
 import app.akaread.ui.setting.compose.ComposeSettingsController
 import app.akaread.ui.setting.compose.downloads.DownloadsSettingsScreen
 import app.akaread.util.system.withOriginalWidth
-import uy.kohesive.injekt.Injekt
-import uy.kohesive.injekt.api.get
-import uy.kohesive.injekt.injectLazy
 import java.io.File
 import app.akaread.data.preference.PreferenceKeys as Keys
 
 class SettingsDownloadController : ComposeSettingsController() {
     override val settingsTitleRes: Int = R.string.downloads
 
-    private val db: DatabaseHelper by injectLazy()
+    private val db: DatabaseHelper by fromAppGraph { it.databaseHelper }
 
     @Composable
     override fun ComposeContent() {
@@ -241,7 +240,7 @@ class SettingsDownloadController : ComposeSettingsController() {
     class DownloadDirectoriesDialog(
         val controller: SettingsDownloadController,
     ) : MaterialAlertDialogBuilder(controller.activity!!.withOriginalWidth()) {
-        private val preferences: PreferencesHelper = Injekt.get()
+        private val preferences: PreferencesHelper = AppGraph.get().preferencesHelper
 
         val activity = controller.activity!!
 

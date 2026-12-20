@@ -7,17 +7,17 @@ import app.akaread.data.database.DatabaseHelper
 import app.akaread.data.database.models.Chapter
 import app.akaread.data.database.models.Manga
 import app.akaread.data.database.models.MangaImpl
+import app.akaread.di.fromAppGraph
 import eu.kanade.tachiyomi.network.NetworkHelper
 import eu.kanade.tachiyomi.source.model.SChapter
-import uy.kohesive.injekt.injectLazy
 
 abstract class DelegatedHttpSource {
     var delegate: HttpSource? = null
     abstract val domainName: String
 
-    protected val db: DatabaseHelper by injectLazy()
+    protected val db: DatabaseHelper by fromAppGraph { it.databaseHelper }
 
-    protected val network: NetworkHelper by injectLazy()
+    protected val network: NetworkHelper by fromAppGraph { it.networkHelper }
 
     abstract fun canOpenUrl(uri: Uri): Boolean
 

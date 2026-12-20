@@ -27,13 +27,12 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
+import app.akaread.di.AppGraph
+import app.akaread.di.fromAppGraph
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import timber.log.Timber
-import uy.kohesive.injekt.Injekt
-import uy.kohesive.injekt.api.get
-import uy.kohesive.injekt.injectLazy
 import java.util.Date
 
 /**
@@ -48,10 +47,10 @@ open class GlobalSearchPresenter(
     private val initialQuery: String? = "",
     private val initialExtensionFilter: String? = null,
     private val sourcesToUse: List<CatalogueSource>? = null,
-    val sourceManager: SourceManager = Injekt.get(),
-    val db: DatabaseHelper = Injekt.get(),
-    private val preferences: PreferencesHelper = Injekt.get(),
-    private val coverCache: CoverCache = Injekt.get(),
+    val sourceManager: SourceManager = AppGraph.get().sourceManager,
+    val db: DatabaseHelper = AppGraph.get().databaseHelper,
+    private val preferences: PreferencesHelper = AppGraph.get().preferencesHelper,
+    private val coverCache: CoverCache = AppGraph.get().coverCache,
 ) : BaseCoroutinePresenter<GlobalSearchController>() {
     /** Enabled sources. */
     lateinit var sources: List<CatalogueSource>
@@ -92,7 +91,7 @@ open class GlobalSearchPresenter(
 
     private var fetchImageJob: Job? = null
 
-    private val extensionManager: ExtensionManager by injectLazy()
+    private val extensionManager: ExtensionManager by fromAppGraph { it.extensionManager }
 
     private var extensionFilter: String? = null
 
@@ -183,7 +182,7 @@ open class GlobalSearchPresenter(
 
     fun confirmDeletion(manga: Manga) {
         coverCache.deleteFromCache(manga)
-        val downloadManager: DownloadManager = Injekt.get()
+        val downloadManager: DownloadManager = AppGraph.get().downloadManager
         sourceManager.get(manga.source)?.let { source ->
             downloadManager.deleteManga(manga, source)
         }

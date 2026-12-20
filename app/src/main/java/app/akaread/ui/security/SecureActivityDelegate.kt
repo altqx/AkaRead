@@ -7,15 +7,14 @@ import android.view.Window
 import android.view.WindowManager
 import androidx.biometric.BiometricManager
 import app.akaread.data.preference.PreferenceValues
-import app.akaread.data.preference.PreferencesHelper
+import app.akaread.di.fromAppGraph
 import app.akaread.source.isIncognitoModeForSource
 import app.akaread.ui.main.SearchActivity
 import app.akaread.util.system.AuthenticatorUtil
-import uy.kohesive.injekt.injectLazy
 import java.util.Date
 
 object SecureActivityDelegate {
-    private val preferences by injectLazy<PreferencesHelper>()
+    private val preferences by fromAppGraph { it.preferencesHelper }
 
     var locked: Boolean = true
 

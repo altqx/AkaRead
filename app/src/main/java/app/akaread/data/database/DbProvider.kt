@@ -1,7 +1,7 @@
 package app.akaread.data.database
 
-import com.pushtorefresh.storio.sqlite.impl.DefaultStorIOSQLite
+import app.akaread.core.database.AkaReadDatabase
 
 interface DbProvider {
-    val db: DefaultStorIOSQLite
+    val roomDb: AkaReadDatabase
 }

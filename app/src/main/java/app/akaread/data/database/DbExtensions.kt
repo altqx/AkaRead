@@ -1,24 +1,11 @@
 package app.akaread.data.database
 
-import com.pushtorefresh.storio.sqlite.StorIOSQLite
+import app.akaread.core.database.AkaReadDatabase
+import java.util.concurrent.Callable
 
-inline fun StorIOSQLite.inTransaction(block: () -> Unit) {
-    lowLevel().beginTransaction()
-    try {
-        block()
-        lowLevel().setTransactionSuccessful()
-    } finally {
-        lowLevel().endTransaction()
-    }
+inline fun AkaReadDatabase.inTransaction(crossinline block: () -> Unit) {
+    runInTransaction { block() }
 }
 
-inline fun <T> StorIOSQLite.inTransactionReturn(block: () -> T): T {
-    lowLevel().beginTransaction()
-    try {
-        val result = block()
-        lowLevel().setTransactionSuccessful()
-        return result
-    } finally {
-        lowLevel().endTransaction()
-    }
-}
+inline fun <T> AkaReadDatabase.inTransactionReturn(crossinline block: () -> T): T =
+    runInTransaction(Callable { block() })

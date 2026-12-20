@@ -1,8 +1,9 @@
 package app.akaread.ui.manga
 
-import android.app.Application
 import android.net.Uri
 import android.os.Environment
+import app.akaread.di.AppGraph
+import app.akaread.di.fromAppGraph
 import coil3.imageLoader
 import coil3.request.CachePolicy
 import coil3.request.ImageRequest
@@ -23,7 +24,6 @@ import app.akaread.data.library.CustomMangaManager
 import app.akaread.data.library.LibraryUpdateJob
 import app.akaread.data.preference.PreferencesHelper
 import app.akaread.data.track.EnhancedTrackService
-import app.akaread.data.track.TrackManager
 import app.akaread.data.track.TrackService
 import app.akaread.data.track.model.AutoTrackState
 import app.akaread.source.LocalSource
@@ -69,25 +69,22 @@ import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
-import uy.kohesive.injekt.Injekt
-import uy.kohesive.injekt.api.get
-import uy.kohesive.injekt.injectLazy
 import java.io.File
 import java.util.Locale
 
 class MangaDetailsPresenter(
     val manga: Manga,
     val source: Source,
-    val preferences: PreferencesHelper = Injekt.get(),
-    val coverCache: CoverCache = Injekt.get(),
-    val db: DatabaseHelper = Injekt.get(),
-    private val downloadManager: DownloadManager = Injekt.get(),
-    chapterFilter: ChapterFilter = Injekt.get(),
+    val preferences: PreferencesHelper = AppGraph.get().preferencesHelper,
+    val coverCache: CoverCache = AppGraph.get().coverCache,
+    val db: DatabaseHelper = AppGraph.get().databaseHelper,
+    private val downloadManager: DownloadManager = AppGraph.get().downloadManager,
+    chapterFilter: ChapterFilter = AppGraph.get().chapterFilter,
 ) : BaseCoroutinePresenter<MangaDetailsController>(),
     DownloadQueue.DownloadListener {
-    private val customMangaManager: CustomMangaManager by injectLazy()
-    private val mangaShortcutManager: MangaShortcutManager by injectLazy()
-    val sourceManager: SourceManager by injectLazy()
+    private val customMangaManager: CustomMangaManager by fromAppGraph { it.customMangaManager }
+    private val mangaShortcutManager: MangaShortcutManager by fromAppGraph { it.mangaShortcutManager }
+    val sourceManager: SourceManager by fromAppGraph { it.sourceManager }
 
     private val chapterSort = ChapterSort(manga, chapterFilter, preferences)
     val extension by lazy { (source as? HttpSource)?.getExtension() }
@@ -97,7 +94,7 @@ class MangaDetailsPresenter(
     var isLoading = false
     var scrollType = 0
 
-    private val loggedServices by lazy { Injekt.get<TrackManager>().services.filter { it.isLogged } }
+    private val loggedServices by lazy { AppGraph.get().trackManager.services.filter { it.isLogged } }
     private var tracks = emptyList<Track>()
 
     var trackList: List<TrackItem> = emptyList()
@@ -608,7 +605,7 @@ class MangaDetailsPresenter(
                 if (chapterNumber <= 0f) return
                 val shouldPrompt =
                     withContext(Dispatchers.IO) {
-                        val trackManager = Injekt.get<TrackManager>()
+                        val trackManager = AppGraph.get().trackManager
                         db.getTracks(mangaId).executeAsBlocking().any { track ->
                             val service = trackManager.getService(track.sync_id)
                             service != null && service.isLogged && chapterNumber > track.last_chapter_read
@@ -897,7 +894,7 @@ class MangaDetailsPresenter(
     }
 
     fun shareManga() {
-        val context = Injekt.get<Application>()
+        val context = AppGraph.get().application
 
         val destDir = File(context.cacheDir, "shared_image")
 

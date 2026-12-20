@@ -20,6 +20,7 @@ import app.akaread.util.system.isOnline
 import app.akaread.util.system.isPackageInstalled
 import app.akaread.util.system.launchUI
 import app.akaread.util.system.toast
+import app.akaread.di.fromAppGraph
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -39,7 +40,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runInterruptible
 import okhttp3.Request
 import timber.log.Timber
-import uy.kohesive.injekt.injectLazy
 import java.io.File
 import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
@@ -54,9 +54,9 @@ import kotlin.time.Duration.Companion.milliseconds
 internal class ExtensionInstaller(
     private val context: Context,
 ) {
-    private val preferences: PreferencesHelper by injectLazy()
-    private val networkHelper: NetworkHelper by injectLazy()
-    private val extensionManager: ExtensionManager by injectLazy()
+    private val preferences: PreferencesHelper by fromAppGraph { it.preferencesHelper }
+    private val networkHelper: NetworkHelper by fromAppGraph { it.networkHelper }
+    private val extensionManager: ExtensionManager by fromAppGraph { it.extensionManager }
 
     private val installTracker = ExtensionInstallTracker<MutableStateFlow<ExtensionIntallInfo>>()
     private val activeJobs = ConcurrentHashMap<String, Job>()

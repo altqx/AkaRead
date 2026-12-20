@@ -21,9 +21,9 @@ import androidx.lifecycle.setViewTreeViewModelStoreOwner
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
+import app.akaread.di.fromAppGraph
 import eu.davidea.flexibleadapter.FlexibleAdapter
 import app.akaread.R
-import app.akaread.data.preference.PreferencesHelper
 import app.akaread.databinding.ExpandedFilterSheetBinding
 import app.akaread.presentation.browse.TriStateFilterState
 import app.akaread.ui.library.filter.compose.ExpandedFilterSheetContent
@@ -34,7 +34,6 @@ import app.akaread.util.system.materialAlertDialog
 import app.akaread.util.view.checkHeightThen
 import app.akaread.util.view.expand
 import app.akaread.widget.StickyFooterBottomSheetDialog
-import uy.kohesive.injekt.injectLazy
 
 class ExpandedFilterSheet(
     private val activity: Activity,
@@ -51,7 +50,7 @@ class ExpandedFilterSheet(
     override val stickyFooterView: View
         get() = binding.buttonLayout
 
-    internal val preferences by injectLazy<PreferencesHelper>()
+    internal val preferences by fromAppGraph { it.preferencesHelper }
 
     private val readProgressName: String by lazy { context.getString(R.string.read_progress) }
     private val unreadName: String by lazy { context.getString(R.string.unread) }

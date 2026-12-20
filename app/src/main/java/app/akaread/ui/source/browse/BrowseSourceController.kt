@@ -75,11 +75,11 @@ import app.akaread.util.view.isControllerVisible
 import app.akaread.util.view.previousController
 import app.akaread.util.view.requestApplyInsetsWhenAttached
 import app.akaread.util.view.requestFilePermissionsSafe
+import app.akaread.di.fromAppGraph
 import app.akaread.util.view.setOnQueryTextChangeListener
 import app.akaread.util.view.snack
 import app.akaread.util.view.withFadeTransaction
 import timber.log.Timber
-import uy.kohesive.injekt.injectLazy
 
 open class BrowseSourceController(
     bundle: Bundle,
@@ -111,7 +111,7 @@ open class BrowseSourceController(
         },
     )
 
-    private val preferences: PreferencesHelper by injectLazy()
+    private val preferences: PreferencesHelper by fromAppGraph { it.preferencesHelper }
 
     private var snack: Snackbar? = null
 

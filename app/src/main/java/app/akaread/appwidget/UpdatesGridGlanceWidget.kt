@@ -46,15 +46,15 @@ import app.akaread.data.database.models.MangaImpl
 import app.akaread.data.preference.PreferencesHelper
 import app.akaread.ui.recents.RecentsPresenter
 import app.akaread.util.system.dpToPx
+import app.akaread.di.fromAppGraph
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
-import uy.kohesive.injekt.injectLazy
 import kotlin.math.min
 
 open class UpdatesGridGlanceWidget : GlanceAppWidget() {
-    private val app: Application by injectLazy()
-    private val preferences: PreferencesHelper by injectLazy()
+    private val app: Application by fromAppGraph { it.application }
+    private val preferences: PreferencesHelper by fromAppGraph { it.preferencesHelper }
 
     protected open val containerModifier: GlanceModifier get() = ContainerModifier
     protected open val foregroundColor: ColorProvider? get() = null

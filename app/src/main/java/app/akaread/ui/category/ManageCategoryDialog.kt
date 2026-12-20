@@ -5,18 +5,16 @@ import android.os.Bundle
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
+import app.akaread.di.fromAppGraph
 import com.fredporciuncula.flow.preferences.Preference
 import app.akaread.R
-import app.akaread.data.database.DatabaseHelper
 import app.akaread.data.database.models.Category
 import app.akaread.data.library.LibraryUpdateJob
-import app.akaread.data.preference.PreferencesHelper
 import app.akaread.ui.base.controller.compose.ComposeDialogController
 import app.akaread.ui.category.compose.ManageCategoryDialogContent
 import app.akaread.ui.library.LibrarySort
 import app.akaread.util.view.withFadeTransaction
 import app.akaread.widget.TriStateCheckBox
-import uy.kohesive.injekt.injectLazy
 
 class ManageCategoryDialog(
     bundle: Bundle? = null,
@@ -29,8 +27,8 @@ class ManageCategoryDialog(
     private var updateLibrary: ((Int?) -> Unit)? = null
     private var category: Category? = null
 
-    private val preferences by injectLazy<PreferencesHelper>()
-    private val db by injectLazy<DatabaseHelper>()
+    private val preferences by fromAppGraph { it.preferencesHelper }
+    private val db by fromAppGraph { it.databaseHelper }
 
     fun show(activity: Activity) {
         showStandaloneDialog(activity)

@@ -20,13 +20,13 @@ import eu.kanade.tachiyomi.source.Source
 import eu.kanade.tachiyomi.source.SourceFactory
 import app.akaread.util.lang.Hash
 import app.akaread.util.system.ChildFirstPathClassLoader
+import app.akaread.di.fromAppGraph
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import timber.log.Timber
-import uy.kohesive.injekt.injectLazy
 import java.io.File
 import java.io.IOException
 import java.nio.file.Files
@@ -38,8 +38,8 @@ import java.util.concurrent.ConcurrentHashMap
  */
 @SuppressLint("PackageManagerGetSignatures")
 internal object ExtensionLoader {
-    private val preferences: PreferencesHelper by injectLazy()
-    private val trustExtension: TrustExtension by injectLazy()
+    private val preferences: PreferencesHelper by fromAppGraph { it.preferencesHelper }
+    private val trustExtension: TrustExtension by fromAppGraph { it.trustExtension }
 
     private const val EXTENSION_FEATURE = "tachiyomi.extension"
     private const val METADATA_SOURCE_CLASS = "tachiyomi.extension.class"

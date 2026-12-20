@@ -103,6 +103,8 @@ import app.akaread.data.updater.AppUpdateNotifier
 import app.akaread.data.updater.AppUpdateResult
 import app.akaread.data.updater.RELEASE_URL
 import app.akaread.databinding.MainActivityBinding
+import app.akaread.di.AppGraph
+import app.akaread.di.fromAppGraph
 import app.akaread.extension.ExtensionManager
 import app.akaread.extension.api.ExtensionApi
 import app.akaread.source.isIncognitoModeForSource
@@ -123,7 +125,10 @@ import app.akaread.ui.main.compose.resolveRecentsBadge
 import app.akaread.ui.manga.MangaDetailsController
 import app.akaread.ui.more.AboutController
 import app.akaread.ui.more.OverflowDialog
-import app.akaread.ui.more.stats.StatsController
+import app.akaread.ui.navigation.AkaNavKey
+import app.akaread.ui.navigation.AkaNavigator
+import app.akaread.ui.navigation.controllerToNavKey
+import app.akaread.ui.navigation.navKeyToController
 import app.akaread.ui.onboarding.OnboardingController
 import app.akaread.ui.onboarding.OnboardingPolicy
 import app.akaread.ui.reader.ReaderActivity
@@ -131,11 +136,8 @@ import app.akaread.ui.recents.RecentsController
 import app.akaread.ui.recents.RecentsViewType
 import app.akaread.ui.security.SecureActivityDelegate
 import app.akaread.ui.setting.SettingsController
-import app.akaread.ui.setting.SettingsMainController
 import app.akaread.ui.source.BrowseController
 import app.akaread.ui.source.browse.BrowseSourceController
-import app.akaread.ui.source.browse.repos.RepoController
-import app.akaread.ui.source.globalsearch.GlobalSearchController
 import app.akaread.util.compose.AppComposeTheme
 import app.akaread.util.manga.MangaCoverMetadata
 import app.akaread.util.manga.MangaShortcutManager
@@ -179,9 +181,6 @@ import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import timber.log.Timber
-import uy.kohesive.injekt.Injekt
-import uy.kohesive.injekt.api.get
-import uy.kohesive.injekt.injectLazy
 import java.util.Date
 import java.util.concurrent.TimeUnit
 import kotlin.math.abs
@@ -195,6 +194,7 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
     private var recreatingForSettingsChange = false
 
     val shellState = MainShellState()
+    val navigator = AkaNavigator()
     private val shellSyncRequests =
         MutableSharedFlow<Unit>(
             replay = 0,
@@ -241,10 +241,10 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
     private var canDismissSnackBar = false
 
     private var animationSet: AnimatorSet? = null
-    private val downloadManager: DownloadManager by injectLazy()
-    private val mangaShortcutManager: MangaShortcutManager by injectLazy()
-    private val extensionManager: ExtensionManager by injectLazy()
-    private val db: DatabaseHelper by injectLazy()
+    private val downloadManager: DownloadManager by fromAppGraph { it.downloadManager }
+    private val mangaShortcutManager: MangaShortcutManager by fromAppGraph { it.mangaShortcutManager }
+    private val extensionManager: ExtensionManager by fromAppGraph { it.extensionManager }
+    private val db: DatabaseHelper by fromAppGraph { it.databaseHelper }
     private val hideBottomNav
         get() = router.backstackSize > 1 && router.backstack[1].controller !is DialogController
 
@@ -320,6 +320,10 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
     private var actionMode: ActionMode? = null
     private var backPressedCallback: OnBackPressedCallback? = null
     private val backCallback = {
+        handleNavBack()
+    }
+
+    fun handleNavBack() {
         // Predictive back can deliver a queued back-completed event after the
         // activity has already started finishing/destroying, at which point
         // Conductor's router no longer has a live host and pressingBack() ->
@@ -328,6 +332,38 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
             pressingBack()
             reEnableBackPressedCallBack()
         }
+    }
+
+    fun navigate(key: AkaNavKey) {
+        navigator.push(key)
+        router.pushController(navKeyToController(key).withFadeTransaction())
+    }
+
+    fun replaceRoot(key: AkaNavKey) {
+        val tag =
+            when (key) {
+                AkaNavKey.Library -> R.id.nav_library
+                is AkaNavKey.Recents -> R.id.nav_recents
+                AkaNavKey.Browse -> R.id.nav_browse
+                else -> null
+            }
+        val transaction = navKeyToController(key).withFadeInTransaction()
+        if (tag != null) {
+            transaction.tag(tag.toString())
+        }
+        navigator.replaceRoot(key)
+        router.setRoot(transaction)
+    }
+
+    fun popNavBack(): Boolean {
+        val popped = router.handleBack()
+        syncNavigatorFromRouter()
+        return popped
+    }
+
+    protected fun syncNavigatorFromRouter() {
+        if (!this::router.isInitialized) return
+        navigator.syncFromKeys(router.backstack.mapNotNull { controllerToNavKey(it.controller) })
     }
 
     fun bigToolbarHeight(
@@ -508,6 +544,7 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
                             activity = this@MainActivity,
                             state = shellState,
                             containerHost = containerHost,
+                            navBackStack = navigator.backStack,
                         )
                     }
                 }
@@ -678,6 +715,7 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
                 goToStartingTab()
             }
         }
+        syncNavigatorFromRouter()
 
         binding.toolbar.setNavigationOnClickListener {
             onMainNavIconClick()
@@ -767,6 +805,7 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
                     handler: ControllerChangeHandler,
                 ) {
                     to?.view?.alpha = 1f
+                    syncNavigatorFromRouter()
                     syncActivityViewWithController(to, from, isPush)
                     updateIncognitoBadge()
                     binding.appBar.isVisible = true
@@ -858,7 +897,7 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
                                     !isDestroyed &&
                                     router.backstack.lastOrNull()?.controller !is OnboardingController
                                 ) {
-                                    router.pushController(OnboardingController().withFadeTransaction())
+                                    navigate(AkaNavKey.Onboarding)
                                 }
                             }
                         }
@@ -866,7 +905,7 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
                 }
             }
 
-            if (Migrations.upgrade(preferences, Injekt.get(), lifecycleScope) && previousVersionCode > 0) {
+            if (Migrations.upgrade(preferences, AppGraph.get().preferenceStore, lifecycleScope) && previousVersionCode > 0) {
                 if (!BuildConfig.DEBUG) {
                     content.post {
                         whatsNewSheet().show()
@@ -1466,7 +1505,12 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
             SHORTCUT_MANGA -> {
                 val extras = intent.extras ?: return false
                 if (router.backstack.isEmpty()) selectNavId(R.id.nav_library)
-                router.pushController(MangaDetailsController(extras).withFadeTransaction())
+                navigate(
+                    AkaNavKey.MangaDetails(
+                        mangaId = extras.getLong(MangaDetailsController.MANGA_EXTRA),
+                        fromCatalogue = extras.getBoolean(MangaDetailsController.FROM_CATALOGUE_EXTRA, false),
+                    ),
+                )
             }
             SHORTCUT_UPDATE_NOTES -> {
                 val extras = intent.extras ?: return false
@@ -1478,7 +1522,13 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
             SHORTCUT_SOURCE -> {
                 val extras = intent.extras ?: return false
                 if (router.backstack.isEmpty()) selectNavId(R.id.nav_library)
-                router.pushController(BrowseSourceController(extras).withFadeTransaction())
+                navigate(
+                    AkaNavKey.SourceBrowse(
+                        sourceId = extras.getLong(BrowseSourceController.SOURCE_ID_KEY),
+                        query = extras.getString(BrowseSourceController.SEARCH_QUERY_KEY),
+                        useLatest = extras.getBoolean(BrowseSourceController.USE_LATEST_KEY),
+                    ),
+                )
             }
             SHORTCUT_DOWNLOADS -> {
                 selectNavId(R.id.nav_recents)
@@ -1495,7 +1545,7 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
                     intent.data?.getQueryParameter("url")?.let { repoUrl ->
                         if (!router.hasRootController()) goToStartingTab()
                         router.popToRoot()
-                        router.pushController(RepoController(repoUrl).withFadeTransaction())
+                        navigate(AkaNavKey.Repo(repoUrl))
                     }
                 }
             }
@@ -1628,13 +1678,6 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
 
     private fun goToStartingTab() {
         selectNavId(startingTab())
-    }
-
-    private fun setRoot(
-        controller: Controller,
-        id: Int,
-    ) {
-        router.setRoot(controller.withFadeInTransaction().tag(id.toString()))
     }
 
     override fun invalidateOptionsMenu() {
@@ -1817,15 +1860,15 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
     }
 
     fun showSettings() {
-        router.pushController(SettingsMainController().withFadeTransaction())
+        navigate(AkaNavKey.SettingsMain)
     }
 
     fun showAbout() {
-        router.pushController(AboutController().withFadeTransaction())
+        navigate(AkaNavKey.About)
     }
 
     fun showStats() {
-        router.pushController(StatsController().withFadeTransaction())
+        navigate(AkaNavKey.Stats)
     }
 
     override fun dispatchTouchEvent(ev: MotionEvent?): Boolean {
@@ -2160,7 +2203,7 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
                     }
                 }
                 if (currentRoot?.tag()?.toIntOrNull() != R.id.nav_recents) {
-                    setRoot(RecentsController(launchWithType = recentsType), R.id.nav_recents)
+                    replaceRoot(AkaNavKey.Recents(viewType = recentsType.mainValue))
                 } else {
                     val controller =
                         router.backstack.firstOrNull()?.controller as? RecentsController
@@ -2174,13 +2217,12 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
             }
         }
         if (currentRoot?.tag()?.toIntOrNull() != id) {
-            setRoot(
+            replaceRoot(
                 when (id) {
-                    R.id.nav_library -> LibraryController()
-                    R.id.nav_recents -> RecentsController()
-                    else -> BrowseController()
+                    R.id.nav_library -> AkaNavKey.Library
+                    R.id.nav_recents -> AkaNavKey.Recents()
+                    else -> AkaNavKey.Browse
                 },
-                id,
             )
         } else if (currentRoot.tag()?.toIntOrNull() == id) {
             if (router.backstackSize == 1) {
@@ -2280,7 +2322,7 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
                 if (currentTabId() != R.id.nav_browse) {
                     selectNavId(R.id.nav_browse)
                 }
-                router.pushController(GlobalSearchController().withFadeTransaction())
+                navigate(AkaNavKey.GlobalSearch())
             }
         }
     }

@@ -45,7 +45,6 @@ import app.akaread.network.PREF_DOH_CLOUDFLARE
 import app.akaread.network.PREF_DOH_CONTROLD
 import app.akaread.network.PREF_DOH_DNSPOD
 import app.akaread.network.PREF_DOH_GOOGLE
-import app.akaread.network.PREF_DOH_MULLVAD
 import app.akaread.network.PREF_DOH_NJALLA
 import app.akaread.network.PREF_DOH_QUAD101
 import app.akaread.network.PREF_DOH_QUAD9
@@ -73,31 +72,30 @@ import app.akaread.util.view.openInBrowser
 import app.akaread.util.view.withFadeTransaction
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import app.akaread.di.AppGraph
+import app.akaread.di.fromAppGraph
 import kotlinx.coroutines.GlobalScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import okhttp3.Headers
 import rikka.sui.Sui
 import timber.log.Timber
-import uy.kohesive.injekt.Injekt
-import uy.kohesive.injekt.api.get
-import uy.kohesive.injekt.injectLazy
 import java.io.File
 
 class SettingsAdvancedController : ComposeSettingsController() {
     override val settingsTitleRes: Int = R.string.advanced
 
-    private val network: NetworkHelper by injectLazy()
+    private val network: NetworkHelper by fromAppGraph { it.networkHelper }
 
-    private val chapterCache: ChapterCache by injectLazy()
+    private val chapterCache: ChapterCache by fromAppGraph { it.chapterCache }
 
-    private val db: DatabaseHelper by injectLazy()
+    private val db: DatabaseHelper by fromAppGraph { it.databaseHelper }
 
-    private val coverCache: CoverCache by injectLazy()
+    private val coverCache: CoverCache by fromAppGraph { it.coverCache }
 
-    private val downloadManager: DownloadManager by injectLazy()
+    private val downloadManager: DownloadManager by fromAppGraph { it.downloadManager }
 
-    val trustExtension: TrustExtension by injectLazy()
+    val trustExtension: TrustExtension by fromAppGraph { it.trustExtension }
 
     private var chapterCacheSizeState by mutableStateOf<String?>(null)
 
@@ -528,7 +526,6 @@ class SettingsAdvancedController : ComposeSettingsController() {
                             R.string.dnsPod,
                             R.string.dns_360,
                             R.string.quad_101,
-                            R.string.mullvad,
                             R.string.control_d,
                             R.string.njalla,
                             R.string.shecan,
@@ -544,7 +541,6 @@ class SettingsAdvancedController : ComposeSettingsController() {
                             PREF_DOH_DNSPOD,
                             PREF_DOH_360,
                             PREF_DOH_QUAD101,
-                            PREF_DOH_MULLVAD,
                             PREF_DOH_CONTROLD,
                             PREF_DOH_NJALLA,
                             PREF_DOH_SHECAN,
@@ -741,7 +737,7 @@ class SettingsAdvancedController : ComposeSettingsController() {
         job =
             GlobalScope.launch(Dispatchers.IO, CoroutineStart.DEFAULT) {
                 val mangaList = db.getMangas().executeAsBlocking()
-                val sourceManager: SourceManager = Injekt.get()
+                val sourceManager: SourceManager = AppGraph.get().sourceManager
                 val downloadProvider = DownloadProvider(activity!!)
                 var foldersCleared = 0
                 val sources = sourceManager.getOnlineSources()

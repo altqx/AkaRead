@@ -2,9 +2,7 @@ package app.akaread.ui.source
 
 import eu.davidea.flexibleadapter.FlexibleAdapter
 import eu.davidea.flexibleadapter.items.IFlexible
-import app.akaread.data.preference.PreferencesHelper
-import uy.kohesive.injekt.Injekt
-import uy.kohesive.injekt.api.get
+import app.akaread.di.AppGraph
 
 /**
  * Adapter that holds the catalogue cards.
@@ -20,7 +18,7 @@ class SourceAdapter(
 
     val sourceListener: SourceListener = controller
 
-    val enabledLanguages = Injekt.get<PreferencesHelper>().enabledLanguages().get()
+    val enabledLanguages = AppGraph.get().preferencesHelper.enabledLanguages().get()
 
     val extensionManager = controller.presenter.extensionManager
 

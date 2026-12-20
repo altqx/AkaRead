@@ -21,4 +21,5 @@ dependencies {
     implementation(libs.quickjs)
     implementation(libs.rxandroid)
     implementation(libs.androidx.webkit)
+    implementation(libs.imagedecoder)
 }

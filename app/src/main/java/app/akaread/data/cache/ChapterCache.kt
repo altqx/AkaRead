@@ -3,21 +3,20 @@ package app.akaread.data.cache
 import android.content.Context
 import app.akaread.data.database.models.Chapter
 import app.akaread.data.preference.PreferencesHelper
+import app.akaread.di.AppGraph
 import eu.kanade.tachiyomi.source.model.Page
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.serialization.json.Json
 import okhttp3.Response
-import uy.kohesive.injekt.Injekt
-import uy.kohesive.injekt.api.get
 import java.io.File
 import java.io.IOException
 
 class ChapterCache(
     context: Context,
-    json: Json = Injekt.get(),
-    preferences: PreferencesHelper = Injekt.get(),
+    json: Json = AppGraph.get().json,
+    preferences: PreferencesHelper = AppGraph.get().preferencesHelper,
     scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
 ) {
     companion object {

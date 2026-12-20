@@ -3,6 +3,7 @@ package app.akaread.ui.reader.chapter
 import android.graphics.Typeface
 import android.view.View
 import androidx.core.graphics.drawable.DrawableCompat
+import app.akaread.di.fromAppGraph
 import com.mikepenz.fastadapter.FastAdapter
 import com.mikepenz.fastadapter.items.AbstractItem
 import app.akaread.R
@@ -12,7 +13,6 @@ import app.akaread.data.preference.PreferencesHelper
 import app.akaread.databinding.ReaderChapterItemBinding
 import app.akaread.util.chapter.ChapterUtil
 import app.akaread.util.chapter.ChapterUtil.Companion.preferredChapterName
-import uy.kohesive.injekt.injectLazy
 
 class ReaderChapterItem(
     val chapter: Chapter,
@@ -20,7 +20,7 @@ class ReaderChapterItem(
     val isCurrent: Boolean,
 ) : AbstractItem<ReaderChapterItem.ViewHolder>(),
     Chapter by chapter {
-    val preferences: PreferencesHelper by injectLazy()
+    val preferences: PreferencesHelper by fromAppGraph { it.preferencesHelper }
 
     /** defines the type defining this item. must be unique. preferably an id */
     override val type: Int = R.id.reader_chapter_layout

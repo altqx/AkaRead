@@ -26,6 +26,7 @@ import app.akaread.data.database.models.Category
 import app.akaread.data.database.models.Manga
 import app.akaread.data.database.models.MangaCategory
 import app.akaread.databinding.SetCategoriesSheetBinding
+import app.akaread.di.fromAppGraph
 import app.akaread.ui.category.ManageCategoryDialog
 import app.akaread.ui.category.addtolibrary.compose.CategorySelection
 import app.akaread.ui.category.addtolibrary.compose.SetCategoriesSheetContent
@@ -36,7 +37,6 @@ import app.akaread.util.view.checkHeightThen
 import app.akaread.util.view.expand
 import app.akaread.widget.StickyFooterBottomSheetDialog
 import app.akaread.widget.TriStateCheckBox
-import uy.kohesive.injekt.injectLazy
 import java.util.Date
 import java.util.Locale
 
@@ -71,7 +71,7 @@ class SetCategoriesSheet(
         onMangaAdded,
     )
 
-    private val db: DatabaseHelper by injectLazy()
+    private val db: DatabaseHelper by fromAppGraph { it.databaseHelper }
 
     private val preCheckedCategories =
         categories.mapIndexedNotNull { index, category ->
@@ -268,7 +268,7 @@ class SetCategoriesSheet(
         binding.cancelButton.setOnClickListener { dismiss() }
         binding.newCategoryButton.setOnClickListener {
             ManageCategoryDialog(null) {
-                categories = db.getCategories().executeAsBlocking()
+                categories = db.getCategories().executeAsBlocking().toMutableList()
                 val map = selections.associate { it.category.id to it.state }
                 selections =
                     categories.map { category ->

@@ -42,6 +42,7 @@ import app.akaread.util.storage.DiskUtil
 import app.akaread.util.system.DeviceUtil
 import app.akaread.util.system.materialAlertDialog
 import app.akaread.util.system.openInBrowser
+import app.akaread.di.AppGraph
 import app.akaread.util.system.timeSpanFromNow
 import app.akaread.util.system.toast
 import app.akaread.util.view.requestFilePermissionsSafe
@@ -51,8 +52,6 @@ import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import uy.kohesive.injekt.Injekt
-import uy.kohesive.injekt.api.get
 
 class SettingsBackupController : ComposeSettingsController() {
     override val settingsTitleRes: Int = R.string.backup_and_restore
@@ -369,8 +368,8 @@ class SettingsBackupController : ComposeSettingsController() {
             try {
                 val entries =
                     withContext(Dispatchers.IO) {
-                        val db: DatabaseHelper = Injekt.get()
-                        val sourceManager: SourceManager = Injekt.get()
+                        val db: DatabaseHelper = AppGraph.get().databaseHelper
+                        val sourceManager: SourceManager = AppGraph.get().sourceManager
                         db.getFavoriteMangas().executeAsBlocking().map { manga ->
                             val source = sourceManager.getOrStub(manga.source)
                             val url =

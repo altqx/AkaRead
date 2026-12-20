@@ -35,13 +35,12 @@ import app.akaread.util.system.withUIContext
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.asFlow
 import kotlinx.coroutines.flow.catch
+import app.akaread.di.AppGraph
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
 import timber.log.Timber
-import uy.kohesive.injekt.Injekt
-import uy.kohesive.injekt.api.get
 
 /**
  * Presenter of [BrowseSourceController].
@@ -50,10 +49,10 @@ open class BrowseSourcePresenter(
     private val sourceId: Long,
     searchQuery: String? = null,
     var useLatest: Boolean = false,
-    val sourceManager: SourceManager = Injekt.get(),
-    val db: DatabaseHelper = Injekt.get(),
-    val prefs: PreferencesHelper = Injekt.get(),
-    private val coverCache: CoverCache = Injekt.get(),
+    val sourceManager: SourceManager = AppGraph.get().sourceManager,
+    val db: DatabaseHelper = AppGraph.get().databaseHelper,
+    val prefs: PreferencesHelper = AppGraph.get().preferencesHelper,
+    private val coverCache: CoverCache = AppGraph.get().coverCache,
 ) : BaseCoroutinePresenter<BrowseSourceController>() {
     /**
      * Selected source.
@@ -336,7 +335,7 @@ open class BrowseSourcePresenter(
     fun confirmDeletion(manga: Manga) {
         launchIO {
             coverCache.deleteFromCache(manga)
-            val downloadManager: DownloadManager = Injekt.get()
+            val downloadManager: DownloadManager = AppGraph.get().downloadManager
             downloadManager.deleteManga(manga, source)
         }
     }

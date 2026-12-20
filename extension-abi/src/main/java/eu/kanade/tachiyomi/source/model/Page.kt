@@ -14,6 +14,24 @@ open class Page(
     var imageUrl: String? = null,
     @Transient var uri: Uri? = null, // Deprecated but can't be deleted due to extensions
 ) : ProgressListener {
+    /**
+     * @since extensions-lib 1.7
+     */
+    constructor(
+        url: String = "",
+        imageUrl: String? = null,
+        musicKey: String? = null,
+    ) : this(index = 0, url = url, imageUrl = imageUrl, uri = null) {
+        this.musicKey = musicKey
+    }
+
+    /**
+     * Optional source key used to fetch background music for the page.
+     *
+     * @since extensions-lib 1.7
+     */
+    var musicKey: String? = null
+
     val number: Int
         get() = index + 1
 

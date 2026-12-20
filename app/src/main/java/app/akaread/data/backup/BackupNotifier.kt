@@ -11,14 +11,14 @@ import app.akaread.util.storage.getUriCompat
 import app.akaread.util.system.launcherIconBitmap
 import app.akaread.util.system.notificationBuilder
 import app.akaread.util.system.notificationManager
-import uy.kohesive.injekt.injectLazy
+import app.akaread.di.fromAppGraph
 import java.io.File
 import java.util.concurrent.TimeUnit
 
 class BackupNotifier(
     private val context: Context,
 ) {
-    private val preferences: PreferencesHelper by injectLazy()
+    private val preferences: PreferencesHelper by fromAppGraph { it.preferencesHelper }
 
     private val progressNotificationBuilder =
         context.notificationBuilder(Notifications.CHANNEL_BACKUP_RESTORE_PROGRESS) {

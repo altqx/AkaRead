@@ -5,15 +5,15 @@ import android.os.Bundle
 import androidx.appcompat.app.AppCompatActivity
 import androidx.viewbinding.ViewBinding
 import app.akaread.data.preference.PreferencesHelper
+import app.akaread.di.fromAppGraph
 import app.akaread.ui.main.SearchActivity
 import app.akaread.ui.security.SecureActivityDelegate
 import app.akaread.util.system.getThemeWithExtras
 import app.akaread.util.system.setLocaleByAppCompat
 import app.akaread.util.system.setThemeByPref
-import uy.kohesive.injekt.injectLazy
 
 abstract class BaseActivity<VB : ViewBinding> : AppCompatActivity() {
-    val preferences: PreferencesHelper by injectLazy()
+    val preferences: PreferencesHelper by fromAppGraph { it.preferencesHelper }
     lateinit var binding: VB
     val isBindingInitialized get() = this::binding.isInitialized
 

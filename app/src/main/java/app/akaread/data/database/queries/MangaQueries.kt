@@ -1,359 +1,284 @@
 package app.akaread.data.database.queries
 
-import com.pushtorefresh.storio.Queries
-import com.pushtorefresh.storio.sqlite.queries.DeleteQuery
-import com.pushtorefresh.storio.sqlite.queries.Query
-import com.pushtorefresh.storio.sqlite.queries.RawQuery
+import app.akaread.data.database.DbDeleteResult
+import app.akaread.data.database.DbOperation
 import app.akaread.data.database.DbProvider
+import app.akaread.data.database.DbPutResult
+import app.akaread.data.database.DbPutResults
+import app.akaread.data.database.SQLITE_BATCH_SIZE
+import app.akaread.data.database.inTransactionReturn
 import app.akaread.data.database.models.LibraryManga
 import app.akaread.data.database.models.Manga
+import app.akaread.data.database.models.MangaImpl
 import app.akaread.data.database.models.SourceIdMangaCount
-import app.akaread.data.database.resolvers.LibraryMangaGetResolver
-import app.akaread.data.database.resolvers.MangaDateAddedPutResolver
-import app.akaread.data.database.resolvers.MangaFavoritePutResolver
-import app.akaread.data.database.resolvers.MangaFetchIntervalPutResolver
-import app.akaread.data.database.resolvers.MangaFilteredScanlatorsPutResolver
-import app.akaread.data.database.resolvers.MangaFlagsPutResolver
-import app.akaread.data.database.resolvers.MangaInfoPutResolver
-import app.akaread.data.database.resolvers.MangaLastUpdatedPutResolver
-import app.akaread.data.database.resolvers.MangaNotesPutResolver
-import app.akaread.data.database.resolvers.MangaThumbnailPutResolver
-import app.akaread.data.database.resolvers.MangaTitlePutResolver
-import app.akaread.data.database.resolvers.SourceIdMangaCountGetResolver
-import app.akaread.data.database.tables.CategoryTable
-import app.akaread.data.database.tables.ChapterTable
-import app.akaread.data.database.tables.MangaCategoryTable
-import app.akaread.data.database.tables.MangaTable
-import app.akaread.data.database.tables.TrackTable
+import app.akaread.data.database.queryRaw
+import app.akaread.data.database.toAppModel
+import app.akaread.data.database.toDbPutResult
+import app.akaread.data.database.toLibraryManga
+import app.akaread.data.database.toRoomEntity
 import java.util.Locale
 
 interface MangaQueries : DbProvider {
-    fun getMangas() =
-        db
-            .get()
-            .listOfObjects(Manga::class.java)
-            .withQuery(
-                Query
-                    .builder()
-                    .table(MangaTable.TABLE)
-                    .build(),
-            ).prepare()
+    fun getMangas(): DbOperation<List<Manga>> =
+        DbOperation {
+            roomDb.mangaDao().getAllBlocking().map { it.toAppModel() }
+        }
 
-    fun getLibraryMangas() =
-        db
-            .get()
-            .listOfObjects(LibraryManga::class.java)
-            .withQuery(
-                RawQuery
-                    .builder()
-                    .query(libraryQuery)
-                    .observesTables(MangaTable.TABLE, ChapterTable.TABLE, MangaCategoryTable.TABLE, CategoryTable.TABLE, TrackTable.TABLE)
-                    .build(),
-            ).withGetResolver(LibraryMangaGetResolver.INSTANCE)
-            .prepare()
+    fun getLibraryMangas(): DbOperation<List<LibraryManga>> =
+        DbOperation {
+            roomDb.queryRaw(libraryQuery) { it.toLibraryManga() }
+        }
 
-    fun getDuplicateLibraryManga(manga: Manga) =
-        db
-            .get()
-            .`object`(Manga::class.java)
-            .withQuery(
-                Query
-                    .builder()
-                    .table(MangaTable.TABLE)
-                    .where("${MangaTable.COL_FAVORITE} = 1 AND LOWER(${MangaTable.COL_TITLE}) = ? AND ${MangaTable.COL_SOURCE} != ?")
-                    .whereArgs(
-                        manga.title.lowercase(),
-                        manga.source,
-                    ).limit(1)
-                    .build(),
-            ).prepare()
+    fun getDuplicateLibraryManga(manga: Manga): DbOperation<Manga?> =
+        DbOperation {
+            roomDb
+                .mangaDao()
+                .getDuplicateLibraryMangaBlocking(manga.title.lowercase(), manga.source)
+                ?.toAppModel()
+        }
 
-    fun getDuplicateLibraryMangas(manga: Manga) =
-        db
-            .get()
-            .listOfObjects(Manga::class.java)
-            .withQuery(
-                Query
-                    .builder()
-                    .table(MangaTable.TABLE)
-                    .where(
-                        "${MangaTable.COL_FAVORITE} = 1 AND " +
-                            "LOWER(TRIM(${MangaTable.COL_TITLE})) = ? AND " +
-                            "${MangaTable.COL_ID} != ?",
-                    ).whereArgs(
-                        ((manga as? app.akaread.data.database.models.MangaImpl)?.ogTitle ?: manga.title)
-                            .trim()
-                            .lowercase(Locale.ROOT),
-                        manga.id ?: -1L,
-                    ).build(),
-            ).prepare()
+    fun getDuplicateLibraryMangas(manga: Manga): DbOperation<List<Manga>> =
+        DbOperation {
+            val normalizedTitle =
+                ((manga as? MangaImpl)?.ogTitle ?: manga.title)
+                    .trim()
+                    .lowercase(Locale.ROOT)
+            roomDb
+                .mangaDao()
+                .getDuplicateLibraryMangasByTitleBlocking(normalizedTitle, manga.id ?: -1L)
+                .map { it.toAppModel() }
+        }
 
-    fun getDuplicateLibraryMangas(mangas: List<Manga>) =
-        mangas
-            .map { it.title.lowercase() }
-            .distinct()
-            .let { titles ->
-                db
-                    .get()
-                    .listOfObjects(Manga::class.java)
-                    .withQuery(
-                        Query
-                            .builder()
-                            .table(MangaTable.TABLE)
-                            .where(
-                                "${MangaTable.COL_FAVORITE} = 1 AND " +
-                                    "LOWER(${MangaTable.COL_TITLE}) IN (${Queries.placeholders(titles.size)})",
-                            ).whereArgs(*titles.toTypedArray())
-                            .build(),
-                    ).prepare()
+    fun getDuplicateLibraryMangas(mangas: List<Manga>): DbOperation<List<Manga>> =
+        DbOperation {
+            val titles = mangas.map { it.title.lowercase() }.distinct()
+            if (titles.isEmpty()) return@DbOperation emptyList()
+            val dao = roomDb.mangaDao()
+            titles.chunked(SQLITE_BATCH_SIZE).flatMap { chunk ->
+                dao.getDuplicateLibraryMangasByTitlesBlocking(chunk).map { it.toAppModel() }
             }
+        }
 
-    fun getFavoriteMangas() =
-        db
-            .get()
-            .listOfObjects(Manga::class.java)
-            .withQuery(
-                Query
-                    .builder()
-                    .table(MangaTable.TABLE)
-                    .where("${MangaTable.COL_FAVORITE} = ?")
-                    .whereArgs(1)
-                    .orderBy(MangaTable.COL_TITLE)
-                    .build(),
-            ).prepare()
+    fun getFavoriteMangas(): DbOperation<List<Manga>> =
+        DbOperation {
+            roomDb.mangaDao().getFavoritesBlocking().map { it.toAppModel() }
+        }
 
     fun getManga(
         url: String,
         sourceId: Long,
-    ) = db
-        .get()
-        .`object`(Manga::class.java)
-        .withQuery(
-            Query
-                .builder()
-                .table(MangaTable.TABLE)
-                .where("${MangaTable.COL_URL} = ? AND ${MangaTable.COL_SOURCE} = ?")
-                .whereArgs(url, sourceId)
-                .build(),
-        ).prepare()
+    ): DbOperation<Manga?> =
+        DbOperation {
+            roomDb.mangaDao().getByUrlAndSourceBlocking(url, sourceId)?.toAppModel()
+        }
 
-    fun getManga(id: Long) =
-        db
-            .get()
-            .`object`(Manga::class.java)
-            .withQuery(
-                Query
-                    .builder()
-                    .table(MangaTable.TABLE)
-                    .where("${MangaTable.COL_ID} = ?")
-                    .whereArgs(id)
-                    .build(),
-            ).prepare()
+    fun getManga(id: Long): DbOperation<Manga?> =
+        DbOperation {
+            roomDb.mangaDao().getByIdBlocking(id)?.toAppModel()
+        }
 
-    fun getSourceIdsWithNonLibraryManga() =
-        db
-            .get()
-            .listOfObjects(SourceIdMangaCount::class.java)
-            .withQuery(
-                RawQuery
-                    .builder()
-                    .query(getSourceIdsWithNonLibraryMangaQuery())
-                    .observesTables(MangaTable.TABLE)
-                    .build(),
-            ).withGetResolver(SourceIdMangaCountGetResolver.INSTANCE)
-            .prepare()
+    fun getSourceIdsWithNonLibraryManga(): DbOperation<List<SourceIdMangaCount>> =
+        DbOperation {
+            roomDb
+                .mangaDao()
+                .getSourceIdsWithNonLibraryMangaBlocking()
+                .map { SourceIdMangaCount(it.source, it.mangaCount) }
+        }
 
-    fun insertManga(manga: Manga) = db.put().`object`(manga).prepare()
+    fun insertManga(manga: Manga): DbOperation<DbPutResult> =
+        DbOperation {
+            roomDb.mangaDao().upsertBlocking(manga.toRoomEntity()).toDbPutResult()
+        }
 
-    fun insertMangas(mangas: List<Manga>) = db.put().objects(mangas).prepare()
+    fun insertMangas(mangas: List<Manga>): DbOperation<DbPutResults<Manga>> =
+        DbOperation {
+            roomDb.inTransactionReturn {
+                val dao = roomDb.mangaDao()
+                val results = LinkedHashMap<Manga, DbPutResult>(mangas.size)
+                mangas.forEach { manga ->
+                    results[manga] = dao.upsertBlocking(manga.toRoomEntity()).toDbPutResult()
+                }
+                DbPutResults(results)
+            }
+        }
 
-    fun updateChapterFlags(manga: Manga) =
-        db
-            .put()
-            .`object`(manga)
-            .withPutResolver(MangaFlagsPutResolver(MangaTable.COL_CHAPTER_FLAGS, Manga::chapter_flags))
-            .prepare()
+    fun updateChapterFlags(manga: Manga): DbOperation<DbPutResult> =
+        DbOperation {
+            val id = manga.id ?: return@DbOperation DbPutResult(numberOfRowsUpdated = 0)
+            DbPutResult(numberOfRowsUpdated = roomDb.mangaDao().updateChapterFlagsBlocking(id, manga.chapter_flags))
+        }
 
-    fun updateChapterFlags(manga: List<Manga>) =
-        db
-            .put()
-            .objects(manga)
-            .withPutResolver(MangaFlagsPutResolver(MangaTable.COL_CHAPTER_FLAGS, Manga::chapter_flags, true))
-            .prepare()
+    fun updateChapterFlags(manga: List<Manga>): DbOperation<DbPutResults<Manga>> =
+        DbOperation {
+            roomDb.inTransactionReturn {
+                val dao = roomDb.mangaDao()
+                val results = LinkedHashMap<Manga, DbPutResult>(manga.size)
+                manga.forEach { item ->
+                    val id = item.id
+                    val updated = if (id != null) dao.updateChapterFlagsBlocking(id, item.chapter_flags) else 0
+                    results[item] = DbPutResult(numberOfRowsUpdated = updated)
+                }
+                DbPutResults(results)
+            }
+        }
 
-    fun updateViewerFlags(manga: Manga) =
-        db
-            .put()
-            .`object`(manga)
-            .withPutResolver(MangaFlagsPutResolver(MangaTable.COL_VIEWER, Manga::viewer_flags))
-            .prepare()
+    fun updateViewerFlags(manga: Manga): DbOperation<DbPutResult> =
+        DbOperation {
+            val id = manga.id ?: return@DbOperation DbPutResult(numberOfRowsUpdated = 0)
+            DbPutResult(numberOfRowsUpdated = roomDb.mangaDao().updateViewerFlagsBlocking(id, manga.viewer_flags))
+        }
 
-    fun updateViewerFlags(manga: List<Manga>) =
-        db
-            .put()
-            .objects(manga)
-            .withPutResolver(MangaFlagsPutResolver(MangaTable.COL_VIEWER, Manga::viewer_flags, true))
-            .prepare()
+    fun updateViewerFlags(manga: List<Manga>): DbOperation<DbPutResults<Manga>> =
+        DbOperation {
+            roomDb.inTransactionReturn {
+                val dao = roomDb.mangaDao()
+                val results = LinkedHashMap<Manga, DbPutResult>(manga.size)
+                manga.forEach { item ->
+                    val id = item.id
+                    val updated = if (id != null) dao.updateViewerFlagsBlocking(id, item.viewer_flags) else 0
+                    results[item] = DbPutResult(numberOfRowsUpdated = updated)
+                }
+                DbPutResults(results)
+            }
+        }
 
-    fun resetViewerFlags() =
-        db
-            .put()
-            .`object`(Manga.create(0L).apply { viewer_flags = 0 })
-            .withPutResolver(MangaFlagsPutResolver(MangaTable.COL_VIEWER, Manga::viewer_flags, updateAll = true))
-            .prepare()
+    fun resetViewerFlags(): DbOperation<DbPutResult> =
+        DbOperation {
+            DbPutResult(numberOfRowsUpdated = roomDb.mangaDao().resetViewerFlagsBlocking())
+        }
 
-    fun updateLastUpdated(manga: Manga) =
-        db
-            .put()
-            .`object`(manga)
-            .withPutResolver(MangaLastUpdatedPutResolver())
-            .prepare()
+    fun updateLastUpdated(manga: Manga): DbOperation<DbPutResult> =
+        DbOperation {
+            val id = manga.id ?: return@DbOperation DbPutResult(numberOfRowsUpdated = 0)
+            DbPutResult(numberOfRowsUpdated = roomDb.mangaDao().updateLastUpdatedBlocking(id, manga.last_update))
+        }
 
-    fun updateMangaFetchInterval(manga: Manga) =
-        db
-            .put()
-            .`object`(manga)
-            .withPutResolver(MangaFetchIntervalPutResolver())
-            .prepare()
+    fun updateMangaFetchInterval(manga: Manga): DbOperation<DbPutResult> =
+        DbOperation {
+            val id = manga.id ?: return@DbOperation DbPutResult(numberOfRowsUpdated = 0)
+            DbPutResult(
+                numberOfRowsUpdated =
+                    roomDb.mangaDao().updateFetchIntervalBlocking(id, manga.fetch_interval, manga.next_update),
+            )
+        }
 
-    fun updateMangaFavorite(manga: Manga) =
-        db
-            .put()
-            .`object`(manga)
-            .withPutResolver(MangaFavoritePutResolver())
-            .prepare()
+    fun updateMangaFavorite(manga: Manga): DbOperation<DbPutResult> =
+        DbOperation {
+            val id = manga.id ?: return@DbOperation DbPutResult(numberOfRowsUpdated = 0)
+            DbPutResult(numberOfRowsUpdated = roomDb.mangaDao().updateFavoriteBlocking(id, manga.favorite))
+        }
 
-    fun updateMangaAdded(manga: Manga) =
-        db
-            .put()
-            .`object`(manga)
-            .withPutResolver(MangaDateAddedPutResolver())
-            .prepare()
+    fun updateMangaAdded(manga: Manga): DbOperation<DbPutResult> =
+        DbOperation {
+            val id = manga.id ?: return@DbOperation DbPutResult(numberOfRowsUpdated = 0)
+            DbPutResult(numberOfRowsUpdated = roomDb.mangaDao().updateDateAddedBlocking(id, manga.date_added))
+        }
 
-    fun updateMangaTitle(manga: Manga) =
-        db
-            .put()
-            .`object`(manga)
-            .withPutResolver(MangaTitlePutResolver())
-            .prepare()
+    fun updateMangaTitle(manga: Manga): DbOperation<DbPutResult> =
+        DbOperation {
+            val id = manga.id ?: return@DbOperation DbPutResult(numberOfRowsUpdated = 0)
+            DbPutResult(numberOfRowsUpdated = roomDb.mangaDao().updateTitleBlocking(id, manga.title))
+        }
 
-    fun updateMangaInfo(manga: Manga) =
-        db
-            .put()
-            .`object`(manga)
-            .withPutResolver(MangaInfoPutResolver())
-            .prepare()
+    fun updateMangaInfo(manga: Manga): DbOperation<DbPutResult> =
+        DbOperation {
+            val id = manga.id ?: return@DbOperation DbPutResult(numberOfRowsUpdated = 0)
+            DbPutResult(
+                numberOfRowsUpdated =
+                    roomDb.mangaDao().updateInfoBlocking(
+                        id = id,
+                        title = manga.originalTitle,
+                        genre = manga.originalGenre,
+                        author = manga.originalAuthor,
+                        artist = manga.originalArtist,
+                        description = manga.originalDescription,
+                        status = manga.originalStatus,
+                    ),
+            )
+        }
 
-    fun updateMangaThumbnail(manga: Manga) =
-        db
-            .put()
-            .`object`(manga)
-            .withPutResolver(MangaThumbnailPutResolver())
-            .prepare()
+    fun updateMangaThumbnail(manga: Manga): DbOperation<DbPutResult> =
+        DbOperation {
+            val id = manga.id ?: return@DbOperation DbPutResult(numberOfRowsUpdated = 0)
+            DbPutResult(numberOfRowsUpdated = roomDb.mangaDao().updateThumbnailBlocking(id, manga.thumbnail_url))
+        }
 
-    fun deleteManga(manga: Manga) = db.delete().`object`(manga).prepare()
+    fun deleteManga(manga: Manga): DbOperation<DbDeleteResult> =
+        DbOperation {
+            val id = manga.id ?: return@DbOperation DbDeleteResult(0)
+            DbDeleteResult(roomDb.mangaDao().deleteByIdBlocking(id))
+        }
 
-    fun deleteMangas(mangas: List<Manga>) = db.delete().objects(mangas).prepare()
+    fun deleteMangas(mangas: List<Manga>): DbOperation<DbDeleteResult> =
+        DbOperation {
+            val ids = mangas.mapNotNull { it.id }
+            if (ids.isEmpty()) return@DbOperation DbDeleteResult(0)
+            roomDb.inTransactionReturn {
+                val dao = roomDb.mangaDao()
+                val deleted = ids.chunked(SQLITE_BATCH_SIZE).sumOf { dao.deleteByIdsBlocking(it) }
+                DbDeleteResult(deleted)
+            }
+        }
 
-    fun deleteMangasNotInLibraryBySourceIds(sourceIds: List<Long>) =
-        db
-            .delete()
-            .byQuery(
-                DeleteQuery
-                    .builder()
-                    .table(MangaTable.TABLE)
-                    .where("${MangaTable.COL_FAVORITE} = ? AND ${MangaTable.COL_SOURCE} IN (${Queries.placeholders(sourceIds.size)})")
-                    .whereArgs(0, *sourceIds.toTypedArray())
-                    .build(),
-            ).prepare()
+    fun deleteMangasNotInLibraryBySourceIds(sourceIds: List<Long>): DbOperation<DbDeleteResult> =
+        DbOperation {
+            if (sourceIds.isEmpty()) return@DbOperation DbDeleteResult(0)
+            roomDb.inTransactionReturn {
+                val dao = roomDb.mangaDao()
+                val deleted = sourceIds.chunked(SQLITE_BATCH_SIZE).sumOf { dao.deleteNotInLibraryBySourceIdsBlocking(it) }
+                DbDeleteResult(deleted)
+            }
+        }
 
-    fun deleteMangasNotInLibraryAndNotReadBySourceIds(sourceIds: List<Long>) =
-        db
-            .delete()
-            .byQuery(
-                DeleteQuery
-                    .builder()
-                    .table(MangaTable.TABLE)
-                    .where(
-                        """
-                        ${MangaTable.COL_FAVORITE} = ? AND ${MangaTable.COL_SOURCE} IN (${Queries.placeholders(
-                            sourceIds.size,
-                        )}) AND ${MangaTable.COL_ID} NOT IN (
-                            SELECT ${ChapterTable.COL_MANGA_ID} FROM ${ChapterTable.TABLE} WHERE ${ChapterTable.COL_READ} = 1 OR ${ChapterTable.COL_LAST_PAGE_READ} != 0
-                        )
-                        """.trimIndent(),
-                    ).whereArgs(0, *sourceIds.toTypedArray())
-                    .build(),
-            ).prepare()
+    fun deleteMangasNotInLibraryAndNotReadBySourceIds(sourceIds: List<Long>): DbOperation<DbDeleteResult> =
+        DbOperation {
+            if (sourceIds.isEmpty()) return@DbOperation DbDeleteResult(0)
+            roomDb.inTransactionReturn {
+                val dao = roomDb.mangaDao()
+                val deleted =
+                    sourceIds.chunked(SQLITE_BATCH_SIZE).sumOf {
+                        dao.deleteNotInLibraryAndNotReadBySourceIdsBlocking(it)
+                    }
+                DbDeleteResult(deleted)
+            }
+        }
 
-    fun deleteMangas() =
-        db
-            .delete()
-            .byQuery(
-                DeleteQuery
-                    .builder()
-                    .table(MangaTable.TABLE)
-                    .build(),
-            ).prepare()
+    fun deleteMangas(): DbOperation<DbDeleteResult> =
+        DbOperation {
+            DbDeleteResult(roomDb.mangaDao().deleteAllBlocking())
+        }
 
-    fun getReadNotInLibraryMangas() =
-        db
-            .get()
-            .listOfObjects(Manga::class.java)
-            .withQuery(
-                RawQuery
-                    .builder()
-                    .query(getReadMangaNotInLibraryQuery())
-                    .build(),
-            ).prepare()
+    fun getReadNotInLibraryMangas(): DbOperation<List<Manga>> =
+        DbOperation {
+            roomDb.mangaDao().getReadNotInLibraryBlocking().map { it.toAppModel() }
+        }
 
-    fun getLastReadManga() =
-        db
-            .get()
-            .listOfObjects(Manga::class.java)
-            .withQuery(
-                RawQuery
-                    .builder()
-                    .query(getLastReadMangaQuery())
-                    .observesTables(MangaTable.TABLE)
-                    .build(),
-            ).prepare()
+    fun getLastReadManga(): DbOperation<List<Manga>> =
+        DbOperation {
+            roomDb.mangaDao().getLastReadMangaBlocking().map { it.toAppModel() }
+        }
 
-    fun getLastFetchedManga() =
-        db
-            .get()
-            .listOfObjects(Manga::class.java)
-            .withQuery(
-                RawQuery
-                    .builder()
-                    .query(getLastFetchedMangaQuery())
-                    .observesTables(MangaTable.TABLE)
-                    .build(),
-            ).prepare()
+    fun getLastFetchedManga(): DbOperation<List<Manga>> =
+        DbOperation {
+            roomDb.mangaDao().getLastFetchedMangaBlocking().map { it.toAppModel() }
+        }
 
-    fun getTotalChapterManga() =
-        db
-            .get()
-            .listOfObjects(Manga::class.java)
-            .withQuery(
-                RawQuery
-                    .builder()
-                    .query(getTotalChapterMangaQuery())
-                    .observesTables(MangaTable.TABLE)
-                    .build(),
-            ).prepare()
+    fun getTotalChapterManga(): DbOperation<List<Manga>> =
+        DbOperation {
+            roomDb.mangaDao().getTotalChapterMangaBlocking().map { it.toAppModel() }
+        }
 
-    fun updateMangaFilteredScanlators(manga: Manga) =
-        db
-            .put()
-            .`object`(manga)
-            .withPutResolver(MangaFilteredScanlatorsPutResolver())
-            .prepare()
+    fun updateMangaFilteredScanlators(manga: Manga): DbOperation<DbPutResult> =
+        DbOperation {
+            val id = manga.id ?: return@DbOperation DbPutResult(numberOfRowsUpdated = 0)
+            DbPutResult(
+                numberOfRowsUpdated = roomDb.mangaDao().updateFilteredScanlatorsBlocking(id, manga.filtered_scanlators),
+            )
+        }
 
-    fun updateMangaNotes(manga: Manga) =
-        db
-            .put()
-            .`object`(manga)
-            .withPutResolver(MangaNotesPutResolver())
-            .prepare()
+    fun updateMangaNotes(manga: Manga): DbOperation<DbPutResult> =
+        DbOperation {
+            val id = manga.id ?: return@DbOperation DbPutResult(numberOfRowsUpdated = 0)
+            DbPutResult(numberOfRowsUpdated = roomDb.mangaDao().updateNotesBlocking(id, manga.notes))
+        }
 }

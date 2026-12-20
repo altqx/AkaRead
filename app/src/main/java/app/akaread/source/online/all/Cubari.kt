@@ -9,11 +9,10 @@ import eu.kanade.tachiyomi.source.model.SChapter
 import app.akaread.source.model.toChapter
 import app.akaread.source.online.DelegatedHttpSource
 import app.akaread.util.system.executeOnIO
+import app.akaread.di.AppGraph
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.withContext
-import uy.kohesive.injekt.Injekt
-import uy.kohesive.injekt.api.get
 import java.util.Locale
 
 class Cubari : DelegatedHttpSource() {
@@ -52,7 +51,7 @@ class Cubari : DelegatedHttpSource() {
                 }
             val manga = deferredManga.await()
             val chapters = deferredChapters.await()
-            val context = Injekt.get<PreferencesHelper>().context
+            val context = AppGraph.get().preferencesHelper.context
             val trueChapter =
                 findChapter(chapters, cubariType, chapterNumber)?.toChapter()
                     ?: error(

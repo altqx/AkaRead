@@ -31,6 +31,7 @@ import app.akaread.data.preference.PreferencesHelper
 import app.akaread.data.preference.asImmediateFlow
 import app.akaread.data.telemetry.TelemetryManager
 import app.akaread.di.AkaReadAppGraph
+import app.akaread.di.AppGraph
 import app.akaread.ui.library.LibraryPresenter
 import app.akaread.ui.recents.RecentsPresenter
 import app.akaread.ui.security.SecureActivityDelegate
@@ -79,6 +80,7 @@ open class App :
         }
 
         appGraph = createGraphFactory<AkaReadAppGraph.Factory>().create(this)
+        AppGraph.init(appGraph)
         ExtensionAbiRuntime.initialize(
             application = this,
             versionCode = BuildConfig.VERSION_CODE,

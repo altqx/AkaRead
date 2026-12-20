@@ -36,6 +36,7 @@ import androidx.core.view.isInvisible
 import androidx.core.view.isVisible
 import androidx.core.view.updatePaddingRelative
 import androidx.recyclerview.widget.RecyclerView
+import app.akaread.di.AppGraph
 import com.bluelinelabs.conductor.ControllerChangeHandler
 import com.bluelinelabs.conductor.ControllerChangeType
 import com.github.florent37.viewtooltip.ViewTooltip
@@ -124,14 +125,12 @@ import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
-import uy.kohesive.injekt.Injekt
-import uy.kohesive.injekt.api.get
 import java.util.Locale
 import kotlin.time.Duration.Companion.milliseconds
 
 open class LibraryController(
     bundle: Bundle? = null,
-    val preferences: PreferencesHelper = Injekt.get(),
+    val preferences: PreferencesHelper = AppGraph.get().preferencesHelper,
 ) : BaseCoroutineController<LibraryComposeBinding, LibraryPresenter>(bundle),
     ActionMode.Callback,
     FlexibleAdapter.OnItemClickListener,
