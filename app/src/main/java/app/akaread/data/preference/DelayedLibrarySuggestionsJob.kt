@@ -17,8 +17,10 @@ class DelayedLibrarySuggestionsJob(
     override suspend fun doWork(): Result {
         val preferences = AppGraph.get().preferencesHelper
         if (preferences.showLibrarySearchSuggestions().isNotSet()) {
+            val sourceManager = AppGraph.get().sourceManager
+            sourceManager.awaitLoaded()
             preferences.showLibrarySearchSuggestions().set(true)
-            LibraryPresenter.setSearchSuggestion(preferences, AppGraph.get().databaseHelper, AppGraph.get().sourceManager)
+            LibraryPresenter.setSearchSuggestion(preferences, AppGraph.get().databaseHelper, sourceManager)
         }
         return Result.success()
     }

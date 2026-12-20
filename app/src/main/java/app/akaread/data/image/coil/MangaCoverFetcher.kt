@@ -47,6 +47,7 @@ class MangaCoverFetcher(
     private val coverCache: CoverCache,
     private val callFactoryLazy: Lazy<Call.Factory>,
     private val diskCacheLazy: Lazy<DiskCache>,
+    private val sourceManager: SourceManager? = null,
 ) : Fetcher {
     // For non-custom cover
     private val diskCacheKey: String? by lazy { MangaCoverKeyer().key(manga, options) }
@@ -162,9 +163,17 @@ class MangaCoverFetcher(
         }
     }
 
+    private suspend fun resolveSource(): HttpSource? {
+        sourceLazy.value?.let { return it }
+        val manager = sourceManager ?: return null
+        manager.awaitLoaded()
+        return manager.get(manga.source) as? HttpSource
+    }
+
     private suspend fun executeNetworkRequest(): Response {
-        val client = sourceLazy.value?.client ?: callFactoryLazy.value
-        val response = client.newCall(newRequest()).await()
+        val source = resolveSource()
+        val client = source?.client ?: callFactoryLazy.value
+        val response = client.newCall(newRequest(source)).await()
         if (!response.isSuccessful && response.code != HttpURLConnection.HTTP_NOT_MODIFIED) {
             response.body?.closeQuietly()
             throw IOException("HTTP ${response.code}: ${response.message}")
@@ -172,12 +181,12 @@ class MangaCoverFetcher(
         return response
     }
 
-    private fun newRequest(): Request {
+    private fun newRequest(source: HttpSource?): Request {
         val request =
             Request
                 .Builder()
                 .url(url)
-                .headers(sourceLazy.value?.headers ?: options.httpHeaders.toOkHttpHeaders())
+                .headers(source?.headers ?: options.httpHeaders.toOkHttpHeaders())
 
         val diskRead = options.diskCachePolicy.readEnabled
         val networkRead = options.networkCachePolicy.readEnabled
@@ -394,7 +403,7 @@ class MangaCoverFetcher(
             imageLoader: ImageLoader,
         ): Fetcher {
             val source = lazy { sourceManager.get(data.source) as? HttpSource }
-            return MangaCoverFetcher(data, source, options, coverCache, callFactoryLazy, diskCacheLazy)
+            return MangaCoverFetcher(data, source, options, coverCache, callFactoryLazy, diskCacheLazy, sourceManager)
         }
     }
 
