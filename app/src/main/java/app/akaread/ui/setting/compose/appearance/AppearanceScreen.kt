@@ -29,6 +29,7 @@ import androidx.compose.ui.unit.dp
 import app.akaread.R
 import app.akaread.data.preference.PreferenceValues.RelativeTime
 import app.akaread.data.preference.PreferenceValues.TimeFormat
+import app.akaread.ui.setting.compose.AnimatedPreferenceVisibility
 import app.akaread.ui.setting.compose.CategoryHeader
 import app.akaread.ui.setting.compose.ListPreferenceRow
 import app.akaread.ui.setting.compose.SingleChoiceDialog
@@ -111,15 +112,13 @@ fun AppearanceScreen(
     Box(modifier = modifier.fillMaxSize()) {
         val listState = rememberLazyListState()
         val keyToIndex =
-            remember(nightMode, showSideNavIconAlignment) {
+            remember {
                 buildMap {
                     var index = 0
                     put("pref_category_app_theme", index++)
                     put("theme_preference", index++)
                     put("night_mode_switch", index++)
-                    if (nightMode != AppCompatDelegate.MODE_NIGHT_NO) {
-                        put(Keys.themeDarkAmoled, index++)
-                    }
+                    put(Keys.themeDarkAmoled, index++)
                     put("use_large_toolbar", index++)
                     put("pref_category_details_page", index++)
                     put(Keys.showChapterMissingWarnings, index++)
@@ -128,9 +127,7 @@ fun AppearanceScreen(
                     put("pref_category_navigation", index++)
                     put(Keys.hideBottomNavOnScroll, index++)
                     put("blur_bars", index++)
-                    if (showSideNavIconAlignment) {
-                        put(Keys.sideNavIconAlignment, index++)
-                    }
+                    put(Keys.sideNavIconAlignment, index++)
                     put(Keys.sideNavMode, index++)
                     put("by_default_side_nav_info", index++)
                     put("pref_category_date_time", index++)
@@ -173,8 +170,8 @@ fun AppearanceScreen(
                     onCheckedChange = onFollowSystemThemeChange,
                 )
             }
-            if (nightMode != AppCompatDelegate.MODE_NIGHT_NO) {
-                item(key = Keys.themeDarkAmoled) {
+            item(key = Keys.themeDarkAmoled) {
+                AnimatedPreferenceVisibility(visible = nightMode != AppCompatDelegate.MODE_NIGHT_NO) {
                     SwitchPreferenceRow(
                         modifier = if (highlightedKey == Keys.themeDarkAmoled) Modifier.background(highlightedBackground) else Modifier,
                         title = stringResource(R.string.pure_black_dark_mode),
@@ -255,8 +252,8 @@ fun AppearanceScreen(
                     onCheckedChange = onBlurBarsEnabledChange,
                 )
             }
-            if (showSideNavIconAlignment) {
-                item(key = Keys.sideNavIconAlignment) {
+            item(key = Keys.sideNavIconAlignment) {
+                AnimatedPreferenceVisibility(visible = showSideNavIconAlignment) {
                     ListPreferenceRow(
                         modifier =
                             if (highlightedKey ==

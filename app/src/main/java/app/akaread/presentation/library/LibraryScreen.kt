@@ -26,11 +26,13 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -134,6 +136,7 @@ import app.akaread.ui.main.compose.blurBarBackground
 import app.akaread.util.compose.AppComposeTheme
 import app.akaread.util.view.numberOfRowsForValue
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
@@ -171,6 +174,8 @@ fun LibraryScreen(
     modifier: Modifier = Modifier,
     hopperVisible: Boolean = state.hopperVisible,
     contentPadding: PaddingValues = PaddingValues(0.dp),
+    collapsibleBottomBarHeight: Dp? = null,
+    snackbarBottomOffset: Dp = 0.dp,
     onCategorySelected: (Int) -> Unit = {},
     onVisibleCategoryChanged: (Int) -> Unit = {},
     onCategoryLongPress: (Int) -> Unit = {},
@@ -220,18 +225,90 @@ fun LibraryScreen(
     var appBarScrollOffsetPx by remember { mutableFloatStateOf(0f) }
     var bottomBarScrollOffsetPx by remember { mutableFloatStateOf(0f) }
 
-    val nestedScrollConnection =
+    val barScrollAnimator =
         remember(appBarScrollDistancePx, bottomBarScrollDistancePx, coroutineScope) {
-            object : NestedScrollConnection {
-                private var snapJob: Job? = null
+            object {
+                var snapJob: Job? = null
+                var snapToken: Int = 0
+                var resettingToZero: Boolean = false
 
+                fun cancel() {
+                    snapToken++
+                    snapJob?.cancel()
+                    snapJob = null
+                    resettingToZero = false
+                }
+
+                fun snapTo(
+                    targetAppBar: Float,
+                    targetBottomBar: Float,
+                ) {
+                    val startAppBar = (appBarScrollOffsetPx / appBarScrollDistancePx).coerceIn(0f, 1f)
+                    val startBottomBar = (bottomBarScrollOffsetPx / bottomBarScrollDistancePx).coerceIn(0f, 1f)
+                    val snapAppBar = startAppBar != targetAppBar
+                    val snapBottomBar = startBottomBar != targetBottomBar
+                    if (!snapAppBar && !snapBottomBar) {
+                        cancel()
+                        return
+                    }
+                    val toZero = targetAppBar == 0f && targetBottomBar == 0f
+                    if (toZero && resettingToZero && snapJob?.isActive == true) return
+                    val token = ++snapToken
+                    snapJob?.cancel()
+                    resettingToZero = toZero
+                    snapJob =
+                        coroutineScope.launch {
+                            try {
+                                if (snapAppBar) {
+                                    launch {
+                                        animate(
+                                            initialValue = startAppBar,
+                                            targetValue = targetAppBar,
+                                            animationSpec = tween(durationMillis = 180),
+                                        ) { value, _ ->
+                                            appBarScrollOffsetPx = value * appBarScrollDistancePx
+                                            currentOnScrollProgressChanged(
+                                                value,
+                                                (bottomBarScrollOffsetPx / bottomBarScrollDistancePx).coerceIn(0f, 1f),
+                                            )
+                                        }
+                                    }
+                                }
+                                if (snapBottomBar) {
+                                    launch {
+                                        animate(
+                                            initialValue = startBottomBar,
+                                            targetValue = targetBottomBar,
+                                            animationSpec = tween(durationMillis = 180),
+                                        ) { value, _ ->
+                                            bottomBarScrollOffsetPx = value * bottomBarScrollDistancePx
+                                            currentOnScrollProgressChanged(
+                                                (appBarScrollOffsetPx / appBarScrollDistancePx).coerceIn(0f, 1f),
+                                                value,
+                                            )
+                                        }
+                                    }
+                                }
+                            } finally {
+                                if (snapToken == token) {
+                                    snapJob = null
+                                    resettingToZero = false
+                                }
+                            }
+                        }
+                }
+            }
+        }
+
+    val nestedScrollConnection =
+        remember(appBarScrollDistancePx, bottomBarScrollDistancePx, barScrollAnimator) {
+            object : NestedScrollConnection {
                 override fun onPreScroll(
                     available: Offset,
                     source: NestedScrollSource,
                 ): Offset {
                     if (available.y != 0f) {
-                        snapJob?.cancel()
-                        snapJob = null
+                        barScrollAnimator.cancel()
                     }
                     return Offset.Zero
                 }
@@ -243,20 +320,15 @@ fun LibraryScreen(
                 ): Offset {
                     val dy = -consumed.y
                     if (dy != 0f) {
-                        snapJob?.cancel()
-                        snapJob = null
+                        barScrollAnimator.cancel()
                         appBarScrollOffsetPx = (appBarScrollOffsetPx + dy).coerceIn(0f, appBarScrollDistancePx)
                         bottomBarScrollOffsetPx = (bottomBarScrollOffsetPx + dy).coerceIn(0f, bottomBarScrollDistancePx)
                         currentOnScrollProgressChanged(
                             appBarScrollOffsetPx / appBarScrollDistancePx,
                             bottomBarScrollOffsetPx / bottomBarScrollDistancePx,
                         )
-                    } else if (available.y > 0f) {
-                        snapJob?.cancel()
-                        snapJob = null
-                        appBarScrollOffsetPx = 0f
-                        bottomBarScrollOffsetPx = 0f
-                        currentOnScrollProgressChanged(0f, 0f)
+                    } else if (available.y > 0f && (appBarScrollOffsetPx != 0f || bottomBarScrollOffsetPx != 0f)) {
+                        barScrollAnimator.snapTo(0f, 0f)
                     }
                     return Offset.Zero
                 }
@@ -271,42 +343,17 @@ fun LibraryScreen(
                     val snapBottomBar = startBottomBar in 0.01f..0.99f
                     if (!snapAppBar && !snapBottomBar) return Velocity.Zero
 
-                    val targetAppBar = if (startAppBar >= 0.5f) 1f else 0f
-                    val targetBottomBar = if (startBottomBar >= 0.5f) 1f else 0f
-                    snapJob?.cancel()
-                    snapJob =
-                        coroutineScope.launch {
-                            if (snapAppBar) {
-                                launch {
-                                    animate(
-                                        initialValue = startAppBar,
-                                        targetValue = targetAppBar,
-                                        animationSpec = tween(durationMillis = 180),
-                                    ) { value, _ ->
-                                        appBarScrollOffsetPx = value * appBarScrollDistancePx
-                                        currentOnScrollProgressChanged(
-                                            value,
-                                            (bottomBarScrollOffsetPx / bottomBarScrollDistancePx).coerceIn(0f, 1f),
-                                        )
-                                    }
-                                }
-                            }
-                            if (snapBottomBar) {
-                                launch {
-                                    animate(
-                                        initialValue = startBottomBar,
-                                        targetValue = targetBottomBar,
-                                        animationSpec = tween(durationMillis = 180),
-                                    ) { value, _ ->
-                                        bottomBarScrollOffsetPx = value * bottomBarScrollDistancePx
-                                        currentOnScrollProgressChanged(
-                                            (appBarScrollOffsetPx / appBarScrollDistancePx).coerceIn(0f, 1f),
-                                            value,
-                                        )
-                                    }
-                                }
-                            }
-                        }
+                    val targetAppBar = if (snapAppBar) {
+                        if (startAppBar >= 0.5f) 1f else 0f
+                    } else {
+                        startAppBar
+                    }
+                    val targetBottomBar = if (snapBottomBar) {
+                        if (startBottomBar >= 0.5f) 1f else 0f
+                    } else {
+                        startBottomBar
+                    }
+                    barScrollAnimator.snapTo(targetAppBar, targetBottomBar)
                     return Velocity.Zero
                 }
             }
@@ -350,9 +397,7 @@ fun LibraryScreen(
             val pending = pendingTargetPage
             if (pending != null && page != pending) return@collect
             if (page != currentSelected) {
-                appBarScrollOffsetPx = 0f
-                bottomBarScrollOffsetPx = 0f
-                currentOnScrollProgressChanged(0f, 0f)
+                barScrollAnimator.snapTo(0f, 0f)
                 currentOnCategorySelected(page)
             }
         }
@@ -396,9 +441,7 @@ fun LibraryScreen(
     val handlePageScrollStateChanged: (Int, Boolean, Boolean) -> Unit = { categoryIndex, isAtTop, isScrolling ->
         if ((!state.useCategoryTabs || categoryIndex == currentSelected) && isAtTop) {
             if (appBarScrollOffsetPx != 0f || bottomBarScrollOffsetPx != 0f) {
-                appBarScrollOffsetPx = 0f
-                bottomBarScrollOffsetPx = 0f
-                currentOnScrollProgressChanged(0f, 0f)
+                barScrollAnimator.snapTo(0f, 0f)
             }
         }
         onPageScrollStateChanged(categoryIndex, isAtTop, isScrolling)
@@ -411,15 +454,11 @@ fun LibraryScreen(
     }
     val handleTabClick: (Int) -> Unit = { index ->
         if (state.useCategoryTabs) {
-            appBarScrollOffsetPx = 0f
-            bottomBarScrollOffsetPx = 0f
-            currentOnScrollProgressChanged(0f, 0f)
+            barScrollAnimator.snapTo(0f, 0f)
             onCategorySelected(index)
         } else {
             if (index == 0) {
-                appBarScrollOffsetPx = 0f
-                bottomBarScrollOffsetPx = 0f
-                currentOnScrollProgressChanged(0f, 0f)
+                barScrollAnimator.snapTo(0f, 0f)
             }
             continuousSelectedIndex = index
             pendingScrollCategoryIndex = index
@@ -621,6 +660,15 @@ fun LibraryScreen(
                         .padding(top = topPadding + tabRowHeight + 4.dp),
             )
 
+            val navBarBottomDp = with(density) { WindowInsets.navigationBars.getBottom(density).toDp() }
+            val resolvedCollapsibleBottomBarHeight =
+                collapsibleBottomBarHeight ?: (bottomPadding - navBarBottomDp).coerceAtLeast(0.dp)
+            val hopperBottomBarScrollDistancePx = with(density) { resolvedCollapsibleBottomBarHeight.toPx() }
+            val animatedHopperBottomPadding by animateDpAsState(
+                targetValue = bottomPadding + 16.dp + snackbarBottomOffset,
+                animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+                label = "hopperBottomPadding",
+            )
             val isLeftHopper = state.hopperGravity == LibraryHopperGravity.START
             val hopperAlignment = if (isLeftHopper) Alignment.BottomStart else Alignment.BottomEnd
             AnimatedVisibility(
@@ -630,11 +678,15 @@ fun LibraryScreen(
                 modifier =
                     Modifier
                         .align(hopperAlignment)
-                        .graphicsLayer { translationY = bottomBarScrollOffsetPx }
+                        .graphicsLayer {
+                            translationY =
+                                (bottomBarScrollOffsetPx / bottomBarScrollDistancePx).coerceIn(0f, 1f) *
+                                    hopperBottomBarScrollDistancePx
+                        }
                         .padding(
                             start = startPadding + 14.dp,
                             end = endPadding + 14.dp,
-                            bottom = bottomPadding + 16.dp,
+                            bottom = animatedHopperBottomPadding,
                         ),
             ) {
                 CategoryHopper(
@@ -993,7 +1045,6 @@ private fun LibraryContinuousContent(
     val categoryHeaderIndices = remember(sections) { sections.map { it.headerItemIndex } }
     val currentHeaderIndices by rememberUpdatedState(categoryHeaderIndices)
     val currentOnVisibleCategoryChanged by rememberUpdatedState(onVisibleCategoryChanged)
-    val scope = rememberCoroutineScope()
 
     val globalSearchQuery = state.globalSearchQuery
     val selectedIds = state.selectionMode.selectedIds
@@ -1106,6 +1157,7 @@ private fun LibraryContinuousContent(
                                 onShuffleClick = { category.id?.let(onCategoryShuffleClick) },
                                 onRefreshClick = { category.id?.let(onCategoryRefreshClick) },
                                 onManageClick = { category.id?.let(onCategoryManageClick) },
+                                modifier = Modifier.animateItem(),
                             )
                         }
                     }
@@ -1127,6 +1179,7 @@ private fun LibraryContinuousContent(
                             outlineOnCovers = state.outlineOnCovers,
                             hideStartReadingButton = state.hideStartReadingButton,
                             selected = selectionActive && item.id in selectedIds,
+                            modifier = Modifier.animateItem(),
                             shape = shape,
                             onClick = onItemClick,
                             onLongClick = onItemLongClick,
@@ -1140,7 +1193,6 @@ private fun LibraryContinuousContent(
                 topPadding = baseTop,
                 bottomPadding = baseBottom,
                 labelForIndex = labelForContinuousIndex,
-                onScrollToIndex = { target -> scope.launch { listState.scrollToItem(target) } },
                 onDraggingChanged = onFastScrollDraggingChanged,
                 blurState = blurState,
             )
@@ -1249,6 +1301,7 @@ private fun LibraryContinuousContent(
                                     onShuffleClick = { category.id?.let(onCategoryShuffleClick) },
                                     onRefreshClick = { category.id?.let(onCategoryRefreshClick) },
                                     onManageClick = { category.id?.let(onCategoryManageClick) },
+                                    modifier = Modifier.animateItem(),
                                 )
                             }
                         }
@@ -1265,6 +1318,7 @@ private fun LibraryContinuousContent(
                                 outlineOnCovers = state.outlineOnCovers,
                                 hideStartReadingButton = state.hideStartReadingButton,
                                 selected = selectionActive && item.id in selectedIds,
+                                modifier = Modifier.animateItem(),
                                 staggered = true,
                                 onClick = onItemClick,
                                 onLongClick = onItemLongClick,
@@ -1278,7 +1332,6 @@ private fun LibraryContinuousContent(
                     topPadding = baseTop,
                     bottomPadding = baseBottom,
                     labelForIndex = labelForContinuousIndex,
-                    onScrollToIndex = { target -> scope.launch { staggeredState.scrollToItem(target) } },
                     onDraggingChanged = onFastScrollDraggingChanged,
                     blurState = blurState,
                 )
@@ -1365,6 +1418,7 @@ private fun LibraryContinuousContent(
                                     onShuffleClick = { category.id?.let(onCategoryShuffleClick) },
                                     onRefreshClick = { category.id?.let(onCategoryRefreshClick) },
                                     onManageClick = { category.id?.let(onCategoryManageClick) },
+                                    modifier = Modifier.animateItem(),
                                 )
                             }
                         }
@@ -1381,6 +1435,7 @@ private fun LibraryContinuousContent(
                                 outlineOnCovers = state.outlineOnCovers,
                                 hideStartReadingButton = state.hideStartReadingButton,
                                 selected = selectionActive && item.id in selectedIds,
+                                modifier = Modifier.animateItem(),
                                 onClick = onItemClick,
                                 onLongClick = onItemLongClick,
                                 onStartReadingClick = onStartReadingClick,
@@ -1393,7 +1448,6 @@ private fun LibraryContinuousContent(
                     topPadding = baseTop,
                     bottomPadding = baseBottom,
                     labelForIndex = labelForContinuousIndex,
-                    onScrollToIndex = { target -> scope.launch { gridState.scrollToItem(target) } },
                     onDraggingChanged = onFastScrollDraggingChanged,
                     blurState = blurState,
                 )
@@ -1408,10 +1462,15 @@ private fun LazyListFastScrollbar(
     topPadding: Dp,
     bottomPadding: Dp,
     labelForIndex: (Int) -> String,
-    onScrollToIndex: (Int) -> Unit,
     onDraggingChanged: (Boolean) -> Unit,
     blurState: HazeState?,
 ) {
+    val scrollRequests = remember(listState) { Channel<Int>(Channel.CONFLATED) }
+    LaunchedEffect(listState, scrollRequests) {
+        for (target in scrollRequests) {
+            listState.scrollToItem(target)
+        }
+    }
     val totalItemsCount by remember(listState) { derivedStateOf { listState.layoutInfo.totalItemsCount } }
     val visibleItemsCount by remember(listState) { derivedStateOf { listState.layoutInfo.visibleItemsInfo.size } }
     val firstVisibleItemIndex by remember(listState) { derivedStateOf { listState.firstVisibleItemIndex } }
@@ -1428,7 +1487,7 @@ private fun LazyListFastScrollbar(
         topPadding = topPadding,
         bottomPadding = bottomPadding,
         labelForIndex = labelForIndex,
-        onScrollToIndex = onScrollToIndex,
+        onScrollToIndex = { target -> scrollRequests.trySend(target) },
         onDraggingChanged = onDraggingChanged,
         blurState = blurState,
     )
@@ -1440,10 +1499,15 @@ private fun LazyGridFastScrollbar(
     topPadding: Dp,
     bottomPadding: Dp,
     labelForIndex: (Int) -> String,
-    onScrollToIndex: (Int) -> Unit,
     onDraggingChanged: (Boolean) -> Unit,
     blurState: HazeState?,
 ) {
+    val scrollRequests = remember(gridState) { Channel<Int>(Channel.CONFLATED) }
+    LaunchedEffect(gridState, scrollRequests) {
+        for (target in scrollRequests) {
+            gridState.scrollToItem(target)
+        }
+    }
     val totalItemsCount by remember(gridState) { derivedStateOf { gridState.layoutInfo.totalItemsCount } }
     val visibleItemsCount by remember(gridState) { derivedStateOf { gridState.layoutInfo.visibleItemsInfo.size } }
     val firstVisibleItemIndex by remember(gridState) { derivedStateOf { gridState.firstVisibleItemIndex } }
@@ -1460,7 +1524,7 @@ private fun LazyGridFastScrollbar(
         topPadding = topPadding,
         bottomPadding = bottomPadding,
         labelForIndex = labelForIndex,
-        onScrollToIndex = onScrollToIndex,
+        onScrollToIndex = { target -> scrollRequests.trySend(target) },
         onDraggingChanged = onDraggingChanged,
         blurState = blurState,
     )
@@ -1472,10 +1536,15 @@ private fun LazyStaggeredGridFastScrollbar(
     topPadding: Dp,
     bottomPadding: Dp,
     labelForIndex: (Int) -> String,
-    onScrollToIndex: (Int) -> Unit,
     onDraggingChanged: (Boolean) -> Unit,
     blurState: HazeState?,
 ) {
+    val scrollRequests = remember(staggeredState) { Channel<Int>(Channel.CONFLATED) }
+    LaunchedEffect(staggeredState, scrollRequests) {
+        for (target in scrollRequests) {
+            staggeredState.scrollToItem(target)
+        }
+    }
     val totalItemsCount by remember(staggeredState) { derivedStateOf { staggeredState.layoutInfo.totalItemsCount } }
     val visibleItemsCount by remember(staggeredState) { derivedStateOf { staggeredState.layoutInfo.visibleItemsInfo.size } }
     val firstVisibleItemIndex by remember(staggeredState) { derivedStateOf { staggeredState.firstVisibleItemIndex } }
@@ -1492,7 +1561,7 @@ private fun LazyStaggeredGridFastScrollbar(
         topPadding = topPadding,
         bottomPadding = bottomPadding,
         labelForIndex = labelForIndex,
-        onScrollToIndex = onScrollToIndex,
+        onScrollToIndex = { target -> scrollRequests.trySend(target) },
         onDraggingChanged = onDraggingChanged,
         blurState = blurState,
     )
@@ -1531,7 +1600,6 @@ private fun LibraryCategoryPage(
 ) {
     val items = state.itemsFor(categoryIndex)
     val globalSearchQuery = state.globalSearchQuery
-    val scope = rememberCoroutineScope()
     val layoutDirection = LocalLayoutDirection.current
     val baseStart = contentPadding.calculateStartPadding(layoutDirection)
     val baseEnd = contentPadding.calculateEndPadding(layoutDirection)
@@ -1638,7 +1706,6 @@ private fun LibraryCategoryPage(
                 topPadding = baseTop,
                 bottomPadding = baseBottom,
                 labelForIndex = labelForPageIndex,
-                onScrollToIndex = { target -> scope.launch { listState.scrollToItem(target) } },
                 onDraggingChanged = onFastScrollDraggingChanged,
                 blurState = blurState,
             )
@@ -1719,7 +1786,6 @@ private fun LibraryCategoryPage(
                     topPadding = baseTop,
                     bottomPadding = baseBottom,
                     labelForIndex = labelForPageIndex,
-                    onScrollToIndex = { target -> scope.launch { staggeredState.scrollToItem(target) } },
                     onDraggingChanged = onFastScrollDraggingChanged,
                     blurState = blurState,
                 )
@@ -1777,7 +1843,6 @@ private fun LibraryCategoryPage(
                     topPadding = baseTop,
                     bottomPadding = baseBottom,
                     labelForIndex = labelForPageIndex,
-                    onScrollToIndex = { target -> scope.launch { gridState.scrollToItem(target) } },
                     onDraggingChanged = onFastScrollDraggingChanged,
                     blurState = blurState,
                 )

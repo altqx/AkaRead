@@ -163,6 +163,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import timber.log.Timber
 import java.io.File
+import java.io.IOException
 import java.text.DecimalFormat
 import java.text.DecimalFormatSymbols
 import java.util.Locale
@@ -397,7 +398,9 @@ class ReaderActivity :
                 lifecycleScope.launchNonCancellable {
                     val initResult = viewModel.init(manga, chapter)
                     if (!initResult.getOrDefault(false)) {
-                        val exception = initResult.exceptionOrNull() ?: IllegalStateException("Unknown err")
+                        val exception =
+                            initResult.exceptionOrNull()
+                                ?: IllegalStateException(getString(R.string.unknown_error))
                         withUIContext {
                             setInitialChapterError(exception)
                         }
@@ -2297,8 +2300,30 @@ class ReaderActivity :
      */
     private fun setInitialChapterError(error: Throwable) {
         Timber.e(error)
+        applicationContext.toast(formatInitialChapterError(error))
         finish()
-        toast(error.message)
+    }
+
+    private fun formatInitialChapterError(error: Throwable): String {
+        val unwrapped =
+            if (error is IOException && error.cause != null && error.message == error.cause?.toString()) {
+                error.cause!!
+            } else {
+                error
+            }
+        val raw = unwrapped.message?.trim().orEmpty()
+        val isObfuscatedToken =
+            raw.length <= 3 && raw.all { it.isLetterOrDigit() || it == '$' || it == '_' }
+        return if (raw.isNotEmpty() && !isObfuscatedToken) {
+            raw
+        } else {
+            val causeMessage = unwrapped.cause?.message?.trim().orEmpty()
+            if (causeMessage.isNotEmpty() && causeMessage.length > 3) {
+                causeMessage
+            } else {
+                getString(R.string.unknown_error)
+            }
+        }
     }
 
     /**

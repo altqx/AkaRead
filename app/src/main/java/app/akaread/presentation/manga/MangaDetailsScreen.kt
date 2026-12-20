@@ -72,6 +72,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.akaread.R
+import app.akaread.presentation.library.FastListScrollbar
 import app.akaread.data.preference.ChapterSwipeAction
 import app.akaread.presentation.core.components.ErrorScreen
 import app.akaread.presentation.core.components.LoadingScreen
@@ -308,6 +309,20 @@ fun MangaDetailsScreen(
             }
         } else {
             content()
+        }
+
+        if (state.chapters.size > 10) {
+            val headerItemOffset = if (isTablet) 1 else 2
+            FastListScrollbar(
+                listState = listState,
+                topPadding = topPadding,
+                bottomPadding = bottomPadding + 16.dp,
+                labelForIndex = { idx ->
+                    val chapterIdx = (idx - headerItemOffset).coerceIn(0, state.chapters.lastIndex)
+                    val ch = state.chapters.getOrNull(chapterIdx) ?: return@FastListScrollbar ""
+                    ch.title.take(18)
+                },
+            )
         }
     }
 }

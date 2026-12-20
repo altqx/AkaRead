@@ -1,5 +1,14 @@
 package app.akaread.presentation.core.components
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -24,6 +33,10 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -127,7 +140,10 @@ fun SheetCardGroup(
                 .padding(horizontal = 16.dp),
     ) {
         Column(
-            modifier = Modifier.fillMaxWidth(),
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .animateContentSize(animationSpec = spring(stiffness = Spring.StiffnessMediumLow)),
             content = content,
         )
     }
@@ -150,6 +166,31 @@ fun SheetSwitchRow(
     subtitle: String? = null,
     enabled: Boolean = true,
 ) {
+    val labelColor by animateColorAsState(
+        targetValue =
+            if (enabled) {
+                MaterialTheme.colorScheme.onSurface
+            } else {
+                MaterialTheme.colorScheme.onSurface.copy(alpha = 0.45f)
+            },
+        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        label = "sheetSwitchLabelColor",
+    )
+    val subtitleColor by animateColorAsState(
+        targetValue =
+            if (enabled) {
+                MaterialTheme.colorScheme.onSurfaceVariant
+            } else {
+                MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
+            },
+        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        label = "sheetSwitchSubtitleColor",
+    )
+    val hasSubtitle = !subtitle.isNullOrBlank()
+    var lastSubtitle by remember { mutableStateOf(subtitle.orEmpty()) }
+    if (hasSubtitle) {
+        lastSubtitle = subtitle.orEmpty()
+    }
     Row(
         modifier =
             modifier
@@ -166,23 +207,17 @@ fun SheetSwitchRow(
             Text(
                 text = label,
                 style = MaterialTheme.typography.bodyLarge,
-                color =
-                    if (enabled) {
-                        MaterialTheme.colorScheme.onSurface
-                    } else {
-                        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.45f)
-                    },
+                color = labelColor,
             )
-            if (!subtitle.isNullOrBlank()) {
+            AnimatedVisibility(
+                visible = hasSubtitle,
+                enter = expandVertically(spring(stiffness = Spring.StiffnessMediumLow)) + fadeIn(),
+                exit = shrinkVertically(spring(stiffness = Spring.StiffnessMediumLow)) + fadeOut(),
+            ) {
                 Text(
-                    text = subtitle,
+                    text = lastSubtitle,
                     style = MaterialTheme.typography.bodySmall,
-                    color =
-                        if (enabled) {
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                        } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
-                        },
+                    color = subtitleColor,
                     modifier = Modifier.padding(top = 2.dp),
                 )
             }

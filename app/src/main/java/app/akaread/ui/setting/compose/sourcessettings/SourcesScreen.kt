@@ -1,5 +1,8 @@
 package app.akaread.ui.setting.compose.sourcessettings
 
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.PaddingValues
@@ -109,7 +112,15 @@ fun SourcesScreen(
                 LanguageHeaderRow(
                     lang = lang,
                     checked = lang in enabledLangs,
-                    modifier = if (highlightedKey == langKey) Modifier.background(highlightedBackground) else Modifier,
+                    modifier =
+                        Modifier
+                            .animateItem(
+                                fadeInSpec = tween(180),
+                                placementSpec = spring(stiffness = Spring.StiffnessMediumLow),
+                                fadeOutSpec = tween(140),
+                            ).then(
+                                if (highlightedKey == langKey) Modifier.background(highlightedBackground) else Modifier,
+                            ),
                     onCheckedChange = { onLanguageCheckedChange(lang, it) },
                 )
             }
@@ -121,7 +132,15 @@ fun SourcesScreen(
                         CheckPreferenceRow(
                             title = stringResource(R.string.all_sources),
                             checked = langSources.all { it.id.toString() !in hidden },
-                            modifier = if (highlightedKey == allKey) Modifier.background(highlightedBackground) else Modifier,
+                            modifier =
+                                Modifier
+                                    .animateItem(
+                                        fadeInSpec = tween(180),
+                                        placementSpec = spring(stiffness = Spring.StiffnessMediumLow),
+                                        fadeOutSpec = tween(140),
+                                    ).then(
+                                        if (highlightedKey == allKey) Modifier.background(highlightedBackground) else Modifier,
+                                    ),
                             onCheckedChange = { onAllSourcesCheckedChange(langSources, it) },
                             titleStartPadding = 32.dp,
                         )
@@ -131,7 +150,15 @@ fun SourcesScreen(
                         SourceRow(
                             source = source,
                             checked = source.id.toString() !in hidden,
-                            modifier = if (highlightedKey == sourceKey) Modifier.background(highlightedBackground) else Modifier,
+                            modifier =
+                                Modifier
+                                    .animateItem(
+                                        fadeInSpec = tween(180),
+                                        placementSpec = spring(stiffness = Spring.StiffnessMediumLow),
+                                        fadeOutSpec = tween(140),
+                                    ).then(
+                                        if (highlightedKey == sourceKey) Modifier.background(highlightedBackground) else Modifier,
+                                    ),
                             onCheckedChange = { onSourceCheckedChange(source, it) },
                         )
                     }
@@ -144,7 +171,15 @@ fun SourcesScreen(
                         SourceRow(
                             source = source,
                             checked = source.id.toString() !in hidden,
-                            modifier = if (highlightedKey == sourceKey) Modifier.background(highlightedBackground) else Modifier,
+                            modifier =
+                                Modifier
+                                    .animateItem(
+                                        fadeInSpec = tween(180),
+                                        placementSpec = spring(stiffness = Spring.StiffnessMediumLow),
+                                        fadeOutSpec = tween(140),
+                                    ).then(
+                                        if (highlightedKey == sourceKey) Modifier.background(highlightedBackground) else Modifier,
+                                    ),
                             onCheckedChange = { onSourceCheckedChange(source, it) },
                         )
                     }

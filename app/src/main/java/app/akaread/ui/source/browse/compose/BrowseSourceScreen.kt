@@ -79,6 +79,9 @@ import dev.chrisbanes.haze.rememberHazeState
 import app.akaread.R
 import app.akaread.presentation.core.components.EmptyScreen
 import app.akaread.presentation.core.components.MangaCover
+import app.akaread.presentation.library.FastGridScrollbar
+import app.akaread.presentation.library.FastListScrollbar
+import app.akaread.presentation.library.initialBubbleLabel
 import app.akaread.ui.library.LibraryGridColumns
 import app.akaread.ui.library.LibraryItem
 import app.akaread.ui.main.compose.LocalBlurBarsEnabled
@@ -286,6 +289,27 @@ fun BrowseSourceScreen(
                 }
             }
         }
+        }
+
+        if (state.items.isNotEmpty()) {
+            val scrollbarBottom = bottomPadding + if (state.showFloatingBar) 72.dp else 8.dp
+            if (state.isListMode) {
+                FastListScrollbar(
+                    listState = listState,
+                    topPadding = topPadding,
+                    bottomPadding = scrollbarBottom,
+                    labelForIndex = { idx -> state.items.getOrNull(idx)?.title?.let(::initialBubbleLabel).orEmpty() },
+                    blurState = blurState,
+                )
+            } else {
+                FastGridScrollbar(
+                    gridState = gridState,
+                    topPadding = topPadding,
+                    bottomPadding = scrollbarBottom,
+                    labelForIndex = { idx -> state.items.getOrNull(idx)?.title?.let(::initialBubbleLabel).orEmpty() },
+                    blurState = blurState,
+                )
+            }
         }
 
         if (state.showFloatingBar) {

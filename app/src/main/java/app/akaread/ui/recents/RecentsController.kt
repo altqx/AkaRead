@@ -933,6 +933,7 @@ class RecentsController(
     }
 
     private fun onResumeDownloads() {
+        if (!presenter.downloadManager.hasQueue()) return
         val context = activity ?: return
         DownloadJob.start(context)
         updateDownloadStatus(!presenter.downloadManager.isPaused())

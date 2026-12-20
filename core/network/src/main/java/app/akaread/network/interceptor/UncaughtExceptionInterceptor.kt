@@ -15,6 +15,11 @@ class UncaughtExceptionInterceptor : Interceptor {
         } catch (e: IOException) {
             throw e
         } catch (e: Exception) {
-            throw IOException(e)
+            val message = e.message?.takeIf { it.isNotBlank() }
+            if (message != null) {
+                throw IOException(message, e)
+            } else {
+                throw IOException(e)
+            }
         }
 }

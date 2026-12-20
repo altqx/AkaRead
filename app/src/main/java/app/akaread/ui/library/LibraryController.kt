@@ -24,12 +24,16 @@ import android.widget.ImageView
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.view.ActionMode
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.dp
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsAnimationCompat
 import androidx.core.view.WindowInsetsCompat
@@ -189,6 +193,11 @@ open class LibraryController(
     var searchItem = SearchGlobalItem()
 
     var snack: Snackbar? = null
+        set(value) {
+            field = value
+            trackSnackbarOffset(value)
+        }
+    private var snackbarBottomOffsetPx by mutableIntStateOf(0)
     var displaySheet: TabbedLibraryDisplaySheet? = null
 
     private var hasExpanded = false
@@ -288,6 +297,49 @@ open class LibraryController(
         if (hopperVisibleState != next) {
             hopperVisibleState = next
         }
+    }
+
+    private fun trackSnackbarOffset(snackbar: Snackbar?) {
+        if (snackbar == null) {
+            snackbarBottomOffsetPx = 0
+            return
+        }
+        val snackView = snackbar.view
+        val updateOffset: () -> Unit = {
+            if (snack === snackbar) {
+                val lp = snackView.layoutParams as? ViewGroup.MarginLayoutParams
+                val bottomMargin = lp?.bottomMargin ?: 0
+                snackbarBottomOffsetPx =
+                    if (snackView.height > 0) {
+                        snackView.height + bottomMargin
+                    } else {
+                        0
+                    }
+            }
+        }
+        val layoutListener =
+            View.OnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+                updateOffset()
+            }
+        snackView.addOnLayoutChangeListener(layoutListener)
+        snackbar.addCallback(
+            object : BaseTransientBottomBar.BaseCallback<Snackbar>() {
+                override fun onShown(transientBottomBar: Snackbar?) {
+                    updateOffset()
+                }
+
+                override fun onDismissed(
+                    transientBottomBar: Snackbar?,
+                    event: Int,
+                ) {
+                    snackView.removeOnLayoutChangeListener(layoutListener)
+                    if (snack === snackbar) {
+                        snackbarBottomOffsetPx = 0
+                    }
+                }
+            },
+        )
+        snackView.post(updateOffset)
     }
 
     private fun rebuildUiState() {
@@ -605,10 +657,22 @@ open class LibraryController(
                         shellState = shellState,
                         extraBottom = with(density) { composeHolder.filterSheetExtraBottomPx.toDp() },
                     )
+                val navBarBottomPx = WindowInsets.navigationBars.getBottom(density)
+                val collapsibleBottomBarDp =
+                    with(density) {
+                        if (shellState != null && !shellState.isTablet && shellState.bottomNavVisible) {
+                            (shellState.restingBottomPaddingPx - navBarBottomPx).coerceAtLeast(0).toDp()
+                        } else {
+                            0.dp
+                        }
+                    }
+                val snackbarBottomOffsetDp = with(density) { snackbarBottomOffsetPx.toDp() }
                 LibraryScreen(
                     state = state,
                     hopperVisible = hopperVisibleState,
                     contentPadding = contentPadding,
+                    collapsibleBottomBarHeight = collapsibleBottomBarDp,
+                    snackbarBottomOffset = snackbarBottomOffsetDp,
                     onCategorySelected = ::onComposeCategorySelected,
                     onVisibleCategoryChanged = ::onComposeVisibleCategoryChanged,
                     onCategoryLongPress = ::onComposeCategoryLongPress,
@@ -798,6 +862,7 @@ open class LibraryController(
         destroyActionModeIfNeeded()
         displaySheet?.dismiss()
         displaySheet = null
+        snackbarBottomOffsetPx = 0
 
         showAllCategoriesView?.let {
             (activityBinding?.searchToolbar?.searchView as? MiniSearchView)?.removeSearchModifierIcon(it)
@@ -1047,7 +1112,9 @@ open class LibraryController(
         isAtTop: Boolean,
         isScrolling: Boolean,
     ) {
-        if (categoryIndex != composeHolder.uiState.selectedCategoryIndex) return
+        if (composeHolder.uiState.useCategoryTabs && categoryIndex != composeHolder.uiState.selectedCategoryIndex) {
+            return
+        }
         val changed = currentPageAtTop != isAtTop || currentPageScrolling != isScrolling
         currentPageAtTop = isAtTop
         currentPageScrolling = isScrolling

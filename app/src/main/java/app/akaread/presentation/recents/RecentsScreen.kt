@@ -1,6 +1,14 @@
 package app.akaread.presentation.recents
 
 import android.content.res.Configuration
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -35,7 +43,6 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.outlined.FavoriteBorder
@@ -65,11 +72,13 @@ import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.res.colorResource
@@ -557,6 +566,7 @@ private fun RecentsList(
                     filter = state.updatesFilter,
                     onFilterClick = onUpdatesFilterClick,
                     onFilterChange = onUpdatesFilterChange,
+                    modifier = Modifier.animateItem(),
                 )
             }
         }
@@ -567,7 +577,7 @@ private fun RecentsList(
                         (sectionIndex == 0 && state.lastUpdatedText != null)
                 if (showHeader) {
                     item(key = "section-${section.id}", contentType = CONTENT_TYPE_SECTION_HEADER) {
-                        Column(modifier = Modifier.fillMaxWidth()) {
+                        Column(modifier = Modifier.fillMaxWidth().animateItem()) {
                             if (sectionIndex == 0 && state.lastUpdatedText != null) {
                                 Text(
                                     text = state.lastUpdatedText,
@@ -601,6 +611,7 @@ private fun RecentsList(
                     val showAddToLibrary = shouldShowInlineAddToLibrary(item, state.viewType, state.selectionMode)
                     RecentChapterRow(
                         item = item,
+                        modifier = Modifier.animateItem(),
                         activeDownloadMenuKey = activeDownloadMenuKey,
                         onDismissDownloadMenu = onDismissDownloadMenu,
                         onStartDownloadNow = onStartDownloadNow,
@@ -624,6 +635,7 @@ private fun RecentsList(
                         RecentsSectionFooter(
                             text = section.footerText,
                             onClick = { onSectionFooterClick(section) },
+                            modifier = Modifier.animateItem(),
                         )
                     }
                 }
@@ -637,6 +649,7 @@ private fun RecentsList(
                 val showAddToLibrary = shouldShowInlineAddToLibrary(item, state.viewType, state.selectionMode)
                 RecentChapterRow(
                     item = item,
+                    modifier = Modifier.animateItem(),
                     activeDownloadMenuKey = activeDownloadMenuKey,
                     onDismissDownloadMenu = onDismissDownloadMenu,
                     onStartDownloadNow = onStartDownloadNow,
@@ -662,6 +675,7 @@ private fun RecentsList(
                     modifier =
                         Modifier
                             .fillMaxWidth()
+                            .animateItem()
                             .padding(16.dp),
                     contentAlignment = Alignment.Center,
                 ) {
@@ -676,11 +690,12 @@ private fun RecentsList(
 private fun RecentsSectionFooter(
     text: String,
     onClick: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     Surface(
         color = Color.Transparent,
         modifier =
-            Modifier
+            modifier
                 .fillMaxWidth()
                 .clickable { onClick() },
     ) {
@@ -962,21 +977,26 @@ private fun RecentChapterRowSurface(
                     }
                 }
                 if (item.showExpandToggle) {
+                    val chevronRotation by animateFloatAsState(
+                        targetValue = if (item.extraChaptersExpanded) 180f else 0f,
+                        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+                        label = "recentsChevronRotation",
+                    )
                     IconButton(onClick = onToggleExtraChapters) {
                         Icon(
-                            imageVector =
-                                if (item.extraChaptersExpanded) {
-                                    Icons.Filled.KeyboardArrowUp
-                                } else {
-                                    Icons.Filled.KeyboardArrowDown
-                                },
+                            imageVector = Icons.Filled.KeyboardArrowDown,
                             contentDescription = stringResource(R.string.show_more_chapters),
                             tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.graphicsLayer { rotationZ = chevronRotation },
                         )
                     }
                 }
             }
-            if (item.extraChaptersExpanded && item.extraChapters.isNotEmpty()) {
+            AnimatedVisibility(
+                visible = item.extraChaptersExpanded && item.extraChapters.isNotEmpty(),
+                enter = expandVertically(spring(stiffness = Spring.StiffnessMediumLow)) + fadeIn(),
+                exit = shrinkVertically(spring(stiffness = Spring.StiffnessMediumLow)) + fadeOut(),
+            ) {
                 Column(
                     modifier =
                         Modifier.padding(

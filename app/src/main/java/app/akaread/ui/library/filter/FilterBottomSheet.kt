@@ -320,11 +320,10 @@ class FilterBottomSheet
                 return
             }
             val barHeight = resolveBottomBarHeight()
-            val percent = (trueProgress * 100).roundToInt()
-            val value = (percent * (maxHeight - minHeight) / 100) + minHeight
+            val value = minHeight + (maxHeight - minHeight) * trueProgress
             val extraBottom =
                 if (trueProgress >= 0f) {
-                    (value - barHeight).coerceAtLeast(0) + 10.dpToPx
+                    (value.roundToInt() - barHeight).coerceAtLeast(0) + 10.dpToPx
                 } else {
                     val peekAboveBar = (minHeight - barHeight).coerceAtLeast(0)
                     (peekAboveBar * (1f + trueProgress)).roundToInt().coerceAtLeast(0)

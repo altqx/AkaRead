@@ -43,6 +43,7 @@ import app.akaread.extension.ExtensionUpdateJob
 import app.akaread.extension.model.ContentRating
 import app.akaread.extension.model.ContentWarning
 import app.akaread.extension.util.ExtensionInstaller
+import app.akaread.ui.setting.compose.AnimatedPreferenceVisibility
 import app.akaread.ui.setting.compose.CategoryHeader
 import app.akaread.ui.setting.compose.ClickPreferenceRow
 import app.akaread.ui.setting.compose.ListPreferenceRow
@@ -120,7 +121,7 @@ fun BrowseSettingsScreen(
 
     val listState = rememberLazyListState()
     val keyToIndex =
-        remember(canAutoInstallUpdates, automaticExtUpdates, extensionInstaller, browseSearchHistory, skipPreMigrationIncluded) {
+        remember(canAutoInstallUpdates, skipPreMigrationIncluded) {
             buildMap {
                 var index = 0
                 put("browse_hide_in_library_items", index++)
@@ -129,11 +130,9 @@ fun BrowseSettingsScreen(
                 put("category_extensions", index++)
                 put(PreferenceKeys.automaticExtUpdates, index++)
                 put("pref_edit_extension_repos", index++)
-                if (canAutoInstallUpdates && automaticExtUpdates) {
+                if (canAutoInstallUpdates) {
                     put(PreferenceKeys.autoUpdateExtensions, index++)
-                    if (extensionInstaller != ExtensionInstaller.SHIZUKU) {
-                        put("some_extensions_may_not_update", index++)
-                    }
+                    put("some_extensions_may_not_update", index++)
                     put("notify_ext_updated", index++)
                 }
                 put("category_label_global_search", index++)
@@ -141,9 +140,7 @@ fun BrowseSettingsScreen(
                 put(PreferenceKeys.fetchMangaChapters, index++)
                 put("category_search_history", index++)
                 put(PreferenceKeys.showBrowseSearchHistory, index++)
-                if (browseSearchHistory.isNotEmpty()) {
-                    put("pref_clear_search_history", index++)
-                }
+                put("pref_clear_search_history", index++)
                 put("category_migration", index++)
                 put("source_migration", index++)
                 if (skipPreMigrationIncluded) {
@@ -241,24 +238,26 @@ fun BrowseSettingsScreen(
                 onClick = onExtensionReposClick,
             )
         }
-        if (canAutoInstallUpdates && automaticExtUpdates) {
+        if (canAutoInstallUpdates) {
             item(key = PreferenceKeys.autoUpdateExtensions) {
-                ListPreferenceRow(
-                    modifier =
-                        if (highlightedKey ==
-                            PreferenceKeys.autoUpdateExtensions
-                        ) {
-                            Modifier.background(highlightedBackground)
-                        } else {
-                            Modifier
-                        },
-                    title = stringResource(R.string.auto_update_extensions),
-                    summary = autoUpdateEntries.getOrNull(autoUpdateValues.indexOf(autoUpdateExtensions)) ?: "",
-                    onClick = { showAutoUpdateDialog = true },
-                )
+                AnimatedPreferenceVisibility(visible = automaticExtUpdates) {
+                    ListPreferenceRow(
+                        modifier =
+                            if (highlightedKey ==
+                                PreferenceKeys.autoUpdateExtensions
+                            ) {
+                                Modifier.background(highlightedBackground)
+                            } else {
+                                Modifier
+                            },
+                        title = stringResource(R.string.auto_update_extensions),
+                        summary = autoUpdateEntries.getOrNull(autoUpdateValues.indexOf(autoUpdateExtensions)) ?: "",
+                        onClick = { showAutoUpdateDialog = true },
+                    )
+                }
             }
-            if (extensionInstaller != ExtensionInstaller.SHIZUKU) {
-                item(key = "some_extensions_may_not_update") {
+            item(key = "some_extensions_may_not_update") {
+                AnimatedPreferenceVisibility(visible = automaticExtUpdates && extensionInstaller != ExtensionInstaller.SHIZUKU) {
                     InfoPreferenceRow(
                         modifier =
                             if (highlightedKey ==
@@ -273,12 +272,14 @@ fun BrowseSettingsScreen(
                 }
             }
             item(key = "notify_ext_updated") {
-                NotifyExtUpdatedRow(
-                    modifier = if (highlightedKey == "notify_ext_updated") Modifier.background(highlightedBackground) else Modifier,
-                    title = stringResource(R.string.notify_extension_updated),
-                    checked = notifyExtUpdatedChecked,
-                    onClick = onNotifyExtUpdatedClick,
-                )
+                AnimatedPreferenceVisibility(visible = automaticExtUpdates) {
+                    NotifyExtUpdatedRow(
+                        modifier = if (highlightedKey == "notify_ext_updated") Modifier.background(highlightedBackground) else Modifier,
+                        title = stringResource(R.string.notify_extension_updated),
+                        checked = notifyExtUpdatedChecked,
+                        onClick = onNotifyExtUpdatedClick,
+                    )
+                }
             }
         }
 
@@ -336,8 +337,8 @@ fun BrowseSettingsScreen(
                 onCheckedChange = { preferences.showBrowseSearchHistory().set(it) },
             )
         }
-        if (browseSearchHistory.isNotEmpty()) {
-            item(key = "pref_clear_search_history") {
+        item(key = "pref_clear_search_history") {
+            AnimatedPreferenceVisibility(visible = browseSearchHistory.isNotEmpty()) {
                 ClickPreferenceRow(
                     modifier = if (highlightedKey == "pref_clear_search_history") Modifier.background(highlightedBackground) else Modifier,
                     title = stringResource(R.string.clear_history),

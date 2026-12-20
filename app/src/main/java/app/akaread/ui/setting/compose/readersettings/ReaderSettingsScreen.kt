@@ -56,6 +56,7 @@ import app.akaread.ui.reader.viewer.ViewerNavigation
 import app.akaread.ui.reader.viewer.webgpu.WebGpuDownscaler
 import app.akaread.ui.reader.viewer.webgpu.WebGpuTransitionAnimation
 import app.akaread.ui.reader.viewer.webgpu.WebGpuUpscaler
+import app.akaread.ui.setting.compose.AnimatedPreferenceVisibility
 import app.akaread.ui.setting.compose.CategoryHeader
 import app.akaread.ui.setting.compose.ListPreferenceRow
 import app.akaread.ui.setting.compose.SwitchPreferenceRow
@@ -412,17 +413,8 @@ fun ReaderSettingsScreen(
     val listState = rememberLazyListState()
     val keyToIndex =
         remember(
-            highQualityRenderer,
             showLandscapeCutout,
-            flashOnPageChange,
             showPagerCutout,
-            imageScaleType,
-            pageLayout,
-            dualPageRotateToFit,
-            webtoonPageLayout,
-            dualPageRotateToFitWebtoon,
-            readWithVolumeKeys,
-            readerVerticalSeekbarModes,
         ) {
             buildMap {
                 var index = 0
@@ -432,11 +424,9 @@ fun ReaderSettingsScreen(
                 put(Keys.showNavigationOverlayOnStart, index++)
                 put(Keys.enableTransitions, index++)
                 put(Keys.highQualityRenderer, index++)
-                if (highQualityRenderer) {
-                    put(Keys.webgpuUpscaler, index++)
-                    put(Keys.webgpuDownscaler, index++)
-                    put(Keys.webgpuTransitionAnimation, index++)
-                }
+                put(Keys.webgpuUpscaler, index++)
+                put(Keys.webgpuDownscaler, index++)
+                put(Keys.webgpuTransitionAnimation, index++)
                 put(Keys.readerShowFullMenuOnTap, index++)
                 put(Keys.readerBottomButtons, index++)
                 put("info_certain_buttons_can_be_found", index++)
@@ -451,11 +441,9 @@ fun ReaderSettingsScreen(
                 }
                 put("category_e_ink", index++)
                 put(Keys.flashOnPageChange, index++)
-                if (flashOnPageChange) {
-                    put(Keys.flashDurationMillis, index++)
-                    put(Keys.flashPageInterval, index++)
-                    put(Keys.flashColor, index++)
-                }
+                put(Keys.flashDurationMillis, index++)
+                put(Keys.flashPageInterval, index++)
+                put(Keys.flashColor, index++)
                 put("category_reading", index++)
                 put(Keys.skipRead, index++)
                 put(Keys.skipFiltered, index++)
@@ -468,24 +456,16 @@ fun ReaderSettingsScreen(
                 if (showPagerCutout) {
                     put(Keys.pagerCutoutBehavior, index++)
                 }
-                if (imageScaleType == 1) {
-                    put("landscape_zoom", index++)
-                }
+                put("landscape_zoom", index++)
                 put(Keys.zoomStart, index++)
                 put(Keys.cropBorders, index++)
                 put("navigate_pan", index++)
                 put(Keys.pageLayout, index++)
-                if (pageLayout == PageLayout.AUTOMATIC.value) {
-                    put("info_automatic_can_still_switch", index++)
-                    put(Keys.automaticSplitsPage, index++)
-                }
-                if (pageLayout != PageLayout.SINGLE_PAGE.value) {
-                    put(Keys.invertDoublePages, index++)
-                }
+                put("info_automatic_can_still_switch", index++)
+                put(Keys.automaticSplitsPage, index++)
+                put(Keys.invertDoublePages, index++)
                 put(Keys.dualPageRotateToFit, index++)
-                if (dualPageRotateToFit) {
-                    put(Keys.dualPageRotateToFitInvert, index++)
-                }
+                put(Keys.dualPageRotateToFitInvert, index++)
                 put("category_long_strip", index++)
                 put(Keys.navigationModeWebtoon, index++)
                 put(Keys.webtoonNavInverted, index++)
@@ -493,25 +473,17 @@ fun ReaderSettingsScreen(
                 put(Keys.cropBordersWebtoon, index++)
                 put(Keys.webtoonSidePadding, index++)
                 put(Keys.webtoonPageLayout, index++)
-                if (webtoonPageLayout != PageLayout.SINGLE_PAGE.webtoonValue) {
-                    put(Keys.webtoonInvertDoublePages, index++)
-                }
+                put(Keys.webtoonInvertDoublePages, index++)
                 put(Keys.dualPageRotateToFitWebtoon, index++)
-                if (dualPageRotateToFitWebtoon) {
-                    put(Keys.dualPageRotateToFitInvertWebtoon, index++)
-                }
+                put(Keys.dualPageRotateToFitInvertWebtoon, index++)
                 put(Keys.webtoonDoubleTapZoomEnabled, index++)
                 put(Keys.webtoonEnableZoomOut, index++)
                 put("category_navigation", index++)
                 put(Keys.readWithVolumeKeys, index++)
-                if (readWithVolumeKeys) {
-                    put(Keys.readWithVolumeKeysInverted, index++)
-                }
+                put(Keys.readWithVolumeKeysInverted, index++)
                 put(Keys.readerVerticalSeekbarModes, index++)
-                if (readerVerticalSeekbarModes.isNotEmpty()) {
-                    put(Keys.readerVerticalSeekbarHeightPercent, index++)
-                    put(Keys.readerVerticalSeekbarDockLeft, index++)
-                }
+                put(Keys.readerVerticalSeekbarHeightPercent, index++)
+                put(Keys.readerVerticalSeekbarDockLeft, index++)
                 put("category_downloading", index++)
                 put(Keys.preloadSize, index++)
                 put(Keys.loadAheadOnlyOverWifi, index++)
@@ -601,8 +573,8 @@ fun ReaderSettingsScreen(
                 onCheckedChange = { highQualityRendererPref.set(it) },
             )
         }
-        if (highQualityRenderer) {
-            item(key = Keys.webgpuUpscaler) {
+        item(key = Keys.webgpuUpscaler) {
+            AnimatedPreferenceVisibility(visible = highQualityRenderer) {
                 val title = stringResource(R.string.webgpu_upscaler)
                 ListPreferenceRow(
                     modifier = if (highlightedKey == Keys.webgpuUpscaler) Modifier.background(highlightedBackground) else Modifier,
@@ -619,7 +591,9 @@ fun ReaderSettingsScreen(
                     },
                 )
             }
-            item(key = Keys.webgpuDownscaler) {
+        }
+        item(key = Keys.webgpuDownscaler) {
+            AnimatedPreferenceVisibility(visible = highQualityRenderer) {
                 val title = stringResource(R.string.webgpu_downscaler)
                 ListPreferenceRow(
                     modifier = if (highlightedKey == Keys.webgpuDownscaler) Modifier.background(highlightedBackground) else Modifier,
@@ -636,7 +610,9 @@ fun ReaderSettingsScreen(
                     },
                 )
             }
-            item(key = Keys.webgpuTransitionAnimation) {
+        }
+        item(key = Keys.webgpuTransitionAnimation) {
+            AnimatedPreferenceVisibility(visible = highQualityRenderer) {
                 val title = stringResource(R.string.webgpu_transition_animation)
                 ListPreferenceRow(
                     modifier =
@@ -808,8 +784,8 @@ fun ReaderSettingsScreen(
                 onCheckedChange = { flashOnPageChangePref.set(it) },
             )
         }
-        if (flashOnPageChange) {
-            item(key = Keys.flashDurationMillis) {
+        item(key = Keys.flashDurationMillis) {
+            AnimatedPreferenceVisibility(visible = flashOnPageChange) {
                 ReaderSliderPreferenceRow(
                     modifier = if (highlightedKey == Keys.flashDurationMillis) Modifier.background(highlightedBackground) else Modifier,
                     title = stringResource(R.string.flash_duration),
@@ -819,7 +795,9 @@ fun ReaderSettingsScreen(
                     onValueChange = { flashDurationMillisPref.set(it) },
                 )
             }
-            item(key = Keys.flashPageInterval) {
+        }
+        item(key = Keys.flashPageInterval) {
+            AnimatedPreferenceVisibility(visible = flashOnPageChange) {
                 ReaderSliderPreferenceRow(
                     modifier = if (highlightedKey == Keys.flashPageInterval) Modifier.background(highlightedBackground) else Modifier,
                     title = stringResource(R.string.flash_page_interval),
@@ -829,7 +807,9 @@ fun ReaderSettingsScreen(
                     onValueChange = { flashPageIntervalPref.set(it) },
                 )
             }
-            item(key = Keys.flashColor) {
+        }
+        item(key = Keys.flashColor) {
+            AnimatedPreferenceVisibility(visible = flashOnPageChange) {
                 val title = stringResource(R.string.flash_with)
                 ListPreferenceRow(
                     modifier = if (highlightedKey == Keys.flashColor) Modifier.background(highlightedBackground) else Modifier,
@@ -964,8 +944,8 @@ fun ReaderSettingsScreen(
                 )
             }
         }
-        if (imageScaleType == 1) {
-            item(key = "landscape_zoom") {
+        item(key = "landscape_zoom") {
+            AnimatedPreferenceVisibility(visible = imageScaleType == 1) {
                 SwitchPreferenceRow(
                     modifier = if (highlightedKey == "landscape_zoom") Modifier.background(highlightedBackground) else Modifier,
                     title = stringResource(R.string.zoom_double_page_spreads),
@@ -1024,8 +1004,8 @@ fun ReaderSettingsScreen(
                 },
             )
         }
-        if (pageLayout == PageLayout.AUTOMATIC.value) {
-            item(key = "info_automatic_can_still_switch") {
+        item(key = "info_automatic_can_still_switch") {
+            AnimatedPreferenceVisibility(visible = pageLayout == PageLayout.AUTOMATIC.value) {
                 ReaderInfoRow(
                     modifier =
                         if (highlightedKey ==
@@ -1038,7 +1018,9 @@ fun ReaderSettingsScreen(
                     text = stringResource(R.string.automatic_can_still_switch),
                 )
             }
-            item(key = Keys.automaticSplitsPage) {
+        }
+        item(key = Keys.automaticSplitsPage) {
+            AnimatedPreferenceVisibility(visible = pageLayout == PageLayout.AUTOMATIC.value) {
                 SwitchPreferenceRow(
                     modifier = if (highlightedKey == Keys.automaticSplitsPage) Modifier.background(highlightedBackground) else Modifier,
                     title = stringResource(R.string.split_double_pages_portrait),
@@ -1047,8 +1029,8 @@ fun ReaderSettingsScreen(
                 )
             }
         }
-        if (pageLayout != PageLayout.SINGLE_PAGE.value) {
-            item(key = Keys.invertDoublePages) {
+        item(key = Keys.invertDoublePages) {
+            AnimatedPreferenceVisibility(visible = pageLayout != PageLayout.SINGLE_PAGE.value) {
                 SwitchPreferenceRow(
                     modifier = if (highlightedKey == Keys.invertDoublePages) Modifier.background(highlightedBackground) else Modifier,
                     title = stringResource(R.string.invert_double_pages),
@@ -1065,8 +1047,8 @@ fun ReaderSettingsScreen(
                 onCheckedChange = { dualPageRotateToFitPref.set(it) },
             )
         }
-        if (dualPageRotateToFit) {
-            item(key = Keys.dualPageRotateToFitInvert) {
+        item(key = Keys.dualPageRotateToFitInvert) {
+            AnimatedPreferenceVisibility(visible = dualPageRotateToFit) {
                 SwitchPreferenceRow(
                     modifier =
                         if (highlightedKey == Keys.dualPageRotateToFitInvert) {
@@ -1173,8 +1155,8 @@ fun ReaderSettingsScreen(
                 },
             )
         }
-        if (webtoonPageLayout != PageLayout.SINGLE_PAGE.webtoonValue) {
-            item(key = Keys.webtoonInvertDoublePages) {
+        item(key = Keys.webtoonInvertDoublePages) {
+            AnimatedPreferenceVisibility(visible = webtoonPageLayout != PageLayout.SINGLE_PAGE.webtoonValue) {
                 SwitchPreferenceRow(
                     modifier =
                         if (highlightedKey ==
@@ -1198,8 +1180,8 @@ fun ReaderSettingsScreen(
                 onCheckedChange = { dualPageRotateToFitWebtoonPref.set(it) },
             )
         }
-        if (dualPageRotateToFitWebtoon) {
-            item(key = Keys.dualPageRotateToFitInvertWebtoon) {
+        item(key = Keys.dualPageRotateToFitInvertWebtoon) {
+            AnimatedPreferenceVisibility(visible = dualPageRotateToFitWebtoon) {
                 SwitchPreferenceRow(
                     modifier =
                         if (highlightedKey == Keys.dualPageRotateToFitInvertWebtoon) {
@@ -1244,8 +1226,8 @@ fun ReaderSettingsScreen(
                 onCheckedChange = { readWithVolumeKeysPref.set(it) },
             )
         }
-        if (readWithVolumeKeys) {
-            item(key = Keys.readWithVolumeKeysInverted) {
+        item(key = Keys.readWithVolumeKeysInverted) {
+            AnimatedPreferenceVisibility(visible = readWithVolumeKeys) {
                 SwitchPreferenceRow(
                     modifier =
                         if (highlightedKey ==
@@ -1286,8 +1268,8 @@ fun ReaderSettingsScreen(
                 },
             )
         }
-        if (readerVerticalSeekbarModes.isNotEmpty()) {
-            item(key = Keys.readerVerticalSeekbarHeightPercent) {
+        item(key = Keys.readerVerticalSeekbarHeightPercent) {
+            AnimatedPreferenceVisibility(visible = readerVerticalSeekbarModes.isNotEmpty()) {
                 ReaderSliderPreferenceRow(
                     modifier =
                         if (highlightedKey ==
@@ -1304,7 +1286,9 @@ fun ReaderSettingsScreen(
                     onValueChange = { readerVerticalSeekbarHeightPercentPref.set(it) },
                 )
             }
-            item(key = Keys.readerVerticalSeekbarDockLeft) {
+        }
+        item(key = Keys.readerVerticalSeekbarDockLeft) {
+            AnimatedPreferenceVisibility(visible = readerVerticalSeekbarModes.isNotEmpty()) {
                 ReaderDockRow(
                     modifier =
                         if (highlightedKey ==

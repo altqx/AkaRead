@@ -121,7 +121,8 @@ fun DownloadsSheetContent(
     var sortMenuExpanded by remember { mutableStateOf(false) }
     var headerMenuExpanded by remember { mutableStateOf(false) }
     val showSortButton = onSort != null && downloads.isNotEmpty()
-    val showHeaderMenu = onClearQueueClick != null || onForceBypassClick != null
+    val showClearQueue = onClearQueueClick != null && downloads.isNotEmpty()
+    val showHeaderMenu = showClearQueue || onForceBypassClick != null
 
     Column(
         modifier = modifier.fillMaxWidth(),
@@ -169,39 +170,41 @@ fun DownloadsSheetContent(
                 }
             }
 
-            FilledTonalButton(
-                onClick = if (isPaused) onResumeClick else onPauseClick,
-                shape = RoundedCornerShape(20.dp),
-                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp),
-                colors =
-                    ButtonDefaults.filledTonalButtonColors(
-                        containerColor =
-                            if (isPaused) {
-                                MaterialTheme.colorScheme.primaryContainer
-                            } else {
-                                MaterialTheme.colorScheme.secondaryContainer
-                            },
-                        contentColor =
-                            if (isPaused) {
-                                MaterialTheme.colorScheme.onPrimaryContainer
-                            } else {
-                                MaterialTheme.colorScheme.onSecondaryContainer
-                            },
-                    ),
-                modifier = Modifier.height(38.dp),
-            ) {
-                Icon(
-                    imageVector = if (isPaused) Icons.Rounded.PlayArrow else Icons.Rounded.Pause,
-                    contentDescription = null,
-                    modifier = Modifier.size(18.dp),
-                )
-                Spacer(modifier = Modifier.width(6.dp))
-                Text(
-                    text = stringResource(if (isPaused) R.string.resume else R.string.pause),
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                )
+            if (downloads.isNotEmpty()) {
+                FilledTonalButton(
+                    onClick = if (isPaused) onResumeClick else onPauseClick,
+                    shape = RoundedCornerShape(20.dp),
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp),
+                    colors =
+                        ButtonDefaults.filledTonalButtonColors(
+                            containerColor =
+                                if (isPaused) {
+                                    MaterialTheme.colorScheme.primaryContainer
+                                } else {
+                                    MaterialTheme.colorScheme.secondaryContainer
+                                },
+                            contentColor =
+                                if (isPaused) {
+                                    MaterialTheme.colorScheme.onPrimaryContainer
+                                } else {
+                                    MaterialTheme.colorScheme.onSecondaryContainer
+                                },
+                        ),
+                    modifier = Modifier.height(38.dp),
+                ) {
+                    Icon(
+                        imageVector = if (isPaused) Icons.Rounded.PlayArrow else Icons.Rounded.Pause,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = stringResource(if (isPaused) R.string.resume else R.string.pause),
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                    )
+                }
             }
 
             if (showSortButton) {
@@ -290,7 +293,7 @@ fun DownloadsSheetContent(
                                 },
                             )
                         }
-                        if (onClearQueueClick != null) {
+                        if (showClearQueue && onClearQueueClick != null) {
                             DropdownMenuItem(
                                 text = {
                                     Text(

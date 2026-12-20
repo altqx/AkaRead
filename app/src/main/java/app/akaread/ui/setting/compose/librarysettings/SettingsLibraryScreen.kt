@@ -28,6 +28,7 @@ import app.akaread.data.preference.MARK_DUPLICATE_CHAPTER_READ_EXISTING
 import app.akaread.data.preference.MARK_DUPLICATE_CHAPTER_READ_NEW
 import app.akaread.data.preference.PreferencesHelper
 import app.akaread.ui.library.LibraryGridColumns
+import app.akaread.ui.setting.compose.AnimatedPreferenceVisibility
 import app.akaread.ui.setting.compose.CategoryHeader
 import app.akaread.ui.setting.compose.ClickPreferenceRow
 import app.akaread.ui.setting.compose.ListPreferenceRow
@@ -154,7 +155,7 @@ fun SettingsLibraryScreen(
 
     val listState = rememberLazyListState()
     val keyToIndex =
-        remember(libraryUpdateInterval) {
+        remember {
             buildMap {
                 var index = 0
                 put("category_general", index++)
@@ -176,9 +177,7 @@ fun SettingsLibraryScreen(
                 put("hopper_gravity", index++)
                 put("category_global_updates", index++)
                 put(Keys.libraryUpdateInterval, index++)
-                if (libraryUpdateInterval > 0) {
-                    put("library_update_restriction", index++)
-                }
+                put("library_update_restriction", index++)
                 put("library_update_manga_restriction", index++)
                 put("library_update_categories", index++)
                 put(Keys.refreshCoversToo, index++)
@@ -485,8 +484,8 @@ fun SettingsLibraryScreen(
                 },
             )
         }
-        if (libraryUpdateInterval > 0) {
-            item(key = "library_update_restriction") {
+        item(key = "library_update_restriction") {
+            AnimatedPreferenceVisibility(visible = libraryUpdateInterval > 0) {
                 ListPreferenceRow(
                     modifier = if (highlightedKey == "library_update_restriction") Modifier.background(highlightedBackground) else Modifier,
                     title = stringResource(R.string.library_update_restriction),

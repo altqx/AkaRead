@@ -41,10 +41,10 @@ open class MaterialFastScroll
         val isFastScrolling: Boolean
             get() = handle.isSelected
 
-        // Overriding to force a distance moved before scrolling
         override fun onTouchEvent(event: MotionEvent): Boolean {
+            val rv = recyclerView ?: return false
             if (controller?.isDragging == true ||
-                recyclerView.computeVerticalScrollRange() <= recyclerView.computeVerticalScrollExtent()
+                rv.computeVerticalScrollRange() <= rv.computeVerticalScrollExtent()
             ) {
                 return if (startY > -1f || controller?.isDragging == true) {
                     dispatchTouchToRecycler(event)
@@ -56,6 +56,8 @@ open class MaterialFastScroll
 
             when (event.action) {
                 MotionEvent.ACTION_DOWN -> {
+                    val isHandleVisible = handle.visibility == VISIBLE && handle.alpha > 0.05f
+                    if (!isHandleVisible) return false
                     if (
                         if (context.resources.isLTR) {
                             event.x < handle.x - handle.paddingStart
@@ -65,17 +67,11 @@ open class MaterialFastScroll
                     ) {
                         return false
                     }
-                    val y = event.y
-                    startY = event.y
-                    if (canScroll) {
-                        handle.isSelected = true
-                        notifyScrollStateChange(true)
-                        showBubble()
-                        showScrollbar()
-                        setBubbleAndHandlePosition(y)
-                        setRecyclerViewPosition(y)
-                        return true
+                    val hitPad = 16.dpToPx
+                    if (event.y < handle.y - hitPad || event.y > handle.y + handle.height + hitPad) {
+                        return false
                     }
+                    startY = event.y
                     dispatchTouchToRecycler(event)
                     return true
                 }
@@ -92,6 +88,8 @@ open class MaterialFastScroll
                     if (canScroll) {
                         setBubbleAndHandlePosition(y)
                         setRecyclerViewPosition(y)
+                    } else {
+                        dispatchTouchToRecycler(event)
                     }
                     return true
                 }
@@ -99,6 +97,7 @@ open class MaterialFastScroll
                     startY = -1f
                     if (!canScroll) {
                         dispatchTouchToRecycler(event)
+                        return true
                     }
                     canScroll = false
                 }
@@ -110,10 +109,11 @@ open class MaterialFastScroll
             event: MotionEvent,
             block: (MotionEvent.() -> Unit)? = null,
         ) {
+            val rv = recyclerView ?: return
             val ev2 = MotionEvent.obtain(event)
             ev2.offsetLocation(this.x, this.y)
             block?.invoke(ev2)
-            recyclerView.dispatchTouchEvent(ev2)
+            rv.dispatchTouchEvent(ev2)
             ev2.recycle()
         }
 
@@ -128,16 +128,9 @@ open class MaterialFastScroll
         override fun setRecyclerViewPosition(y: Float) {
             if (recyclerView != null) {
                 val targetPos = getTargetPos(y)
-                if (layoutManager is StaggeredGridLayoutManager) {
-                    (layoutManager as StaggeredGridLayoutManager).scrollToPositionWithOffset(
-                        targetPos,
-                        scrollOffset,
-                    )
-                } else {
-                    (layoutManager as LinearLayoutManager).scrollToPositionWithOffset(
-                        targetPos,
-                        scrollOffset,
-                    )
+                when (val lm = layoutManager) {
+                    is StaggeredGridLayoutManager -> lm.scrollToPositionWithOffset(targetPos, scrollOffset)
+                    is LinearLayoutManager -> lm.scrollToPositionWithOffset(targetPos, scrollOffset)
                 }
                 updateBubbleText(targetPos)
             }
@@ -154,10 +147,10 @@ open class MaterialFastScroll
                         if (!isEnabled || bubble == null || handle.isSelected) return
                         val verticalScrollOffset = recyclerView.computeVerticalScrollOffset()
                         val verticalScrollRange = recyclerView.computeVerticalScrollRange() - marginTop
-                        val proportion =
-                            verticalScrollOffset.toFloat() / (verticalScrollRange - height).toFloat()
+                        val scrollableRange = (verticalScrollRange - height).toFloat()
+                        if (scrollableRange <= 0f) return
+                        val proportion = (verticalScrollOffset.toFloat() / scrollableRange).coerceIn(0f, 1f)
                         setBubbleAndHandlePosition(height * proportion)
-                        // If scroll amount is small, don't show it
                         if (minimumScrollThreshold == 0 || dy == 0 || abs(dy) > minimumScrollThreshold || scrollbarAnimator.isAnimating) {
                             showScrollbar()
                             if (autoHideEnabled) hideScrollbar()

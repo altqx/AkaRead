@@ -51,6 +51,7 @@ import app.akaread.network.PREF_DOH_QUAD9
 import app.akaread.network.PREF_DOH_SHECAN
 import app.akaread.presentation.core.components.HostWindowBlurEffect
 import app.akaread.ui.main.compose.rememberBlurBarsEnabled
+import app.akaread.ui.setting.compose.AnimatedPreferenceVisibility
 import app.akaread.ui.setting.compose.CategoryHeader
 import app.akaread.ui.setting.compose.ClickPreferenceRow
 import app.akaread.ui.setting.compose.ListPreferenceRow
@@ -143,20 +144,16 @@ fun AdvancedSettingsScreen(
 
     val listState = rememberLazyListState()
     val keyToIndex =
-        remember(showBatteryOptimization, showExtensionInstallerInfo, verboseLogging) {
+        remember {
             buildMap {
                 var index = 0
                 put("dump_crash_logs", index++)
                 put(PreferenceKeys.verboseLogging, index++)
-                if (verboseLogging) {
-                    put(PreferenceKeys.redactSensitiveHeaders, index++)
-                }
+                put(PreferenceKeys.redactSensitiveHeaders, index++)
                 put("debug_info", index++)
                 put("onboarding_guide", index++)
                 put("label_background_activity", index++)
-                if (showBatteryOptimization) {
-                    put("disable_batt_opt", index++)
-                }
+                put("disable_batt_opt", index++)
                 put("pref_dont_kill_my_app", index++)
                 put("data_management", index++)
                 put("pref_clear_cache_key", index++)
@@ -179,9 +176,7 @@ fun AdvancedSettingsScreen(
                 put("__PRIVATE_flaresolverr_url", index++)
                 put("extensions", index++)
                 put("extension_installer", index++)
-                if (showExtensionInstallerInfo) {
-                    put("ext_installer_summary", index++)
-                }
+                put("ext_installer_summary", index++)
                 put("ext_revoke_trust", index++)
                 put("library", index++)
                 put("refresh_lib_meta", index++)
@@ -218,8 +213,8 @@ fun AdvancedSettingsScreen(
                 onCheckedChange = onVerboseLoggingChange,
             )
         }
-        if (verboseLogging) {
-            item(key = PreferenceKeys.redactSensitiveHeaders) {
+        item(key = PreferenceKeys.redactSensitiveHeaders) {
+            AnimatedPreferenceVisibility(visible = verboseLogging) {
                 SwitchPreferenceRow(
                     modifier =
                         if (highlightedKey == PreferenceKeys.redactSensitiveHeaders) {
@@ -255,8 +250,8 @@ fun AdvancedSettingsScreen(
                 title = stringResource(R.string.label_background_activity),
             )
         }
-        if (showBatteryOptimization) {
-            item(key = "disable_batt_opt") {
+        item(key = "disable_batt_opt") {
+            AnimatedPreferenceVisibility(visible = showBatteryOptimization) {
                 ClickPreferenceRow(
                     modifier = if (highlightedKey == "disable_batt_opt") Modifier.background(highlightedBackground) else Modifier,
                     title = stringResource(R.string.disable_battery_optimization),
@@ -456,8 +451,8 @@ fun AdvancedSettingsScreen(
                 onClick = { showExtensionInstallerDialog = true },
             )
         }
-        if (showExtensionInstallerInfo) {
-            item(key = "ext_installer_summary") {
+        item(key = "ext_installer_summary") {
+            AnimatedPreferenceVisibility(visible = showExtensionInstallerInfo) {
                 AdvancedInfoRow(summary = stringResource(R.string.ext_installer_summary))
             }
         }

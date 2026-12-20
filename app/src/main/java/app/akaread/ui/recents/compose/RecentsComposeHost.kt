@@ -67,6 +67,7 @@ import app.akaread.data.download.DownloadQueueSort
 import app.akaread.presentation.core.components.BulkActionBar
 import app.akaread.presentation.core.components.BulkActionItem
 import app.akaread.presentation.core.components.SheetDragHandle
+import app.akaread.presentation.library.FastListScrollbar
 import app.akaread.presentation.recents.DownloadUiState
 import app.akaread.presentation.recents.DownloadsSheetContent
 import app.akaread.presentation.recents.RecentChapterUiState
@@ -222,6 +223,11 @@ fun RecentsComposeHost(
             onDismissUpdatesFilterSheet = onDismissUpdatesFilterSheet,
             onUpdatesFilterChange = onUpdatesFilterChange,
             onResetUpdatesFilters = onResetUpdatesFilters,
+        )
+        FastListScrollbar(
+            listState = listState,
+            topPadding = contentPadding.calculateTopPadding(),
+            bottomPadding = listContentPadding.calculateBottomPadding(),
         )
         DownloadsPeekBar(
             visible = showDownloadsPeekBar,

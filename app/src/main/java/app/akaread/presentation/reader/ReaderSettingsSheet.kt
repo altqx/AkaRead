@@ -3,6 +3,16 @@ package app.akaread.presentation.reader
 import android.content.res.Configuration
 import android.os.Build
 import androidx.annotation.StringRes
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
@@ -266,69 +276,75 @@ fun ReaderSettingsSheetContent(
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             item {
-                when (selectedTab) {
-                    ReaderSettingsTab.General ->
-                        GeneralTab(
-                            state = state,
-                            onShowPageNumberChange = onShowPageNumberChange,
-                            onFullscreenChange = onFullscreenChange,
-                            onKeepScreenOnChange = onKeepScreenOnChange,
-                            onShowFullMenuOnTapChange = onShowFullMenuOnTapChange,
-                            onAlwaysShowChapterTransitionChange = onAlwaysShowChapterTransitionChange,
-                            onAutoScrollSpeedChange = onAutoScrollSpeedChange,
-                            onShowAutoScrollControlsChange = onShowAutoScrollControlsChange,
-                            onFlashEnabledChange = onFlashEnabledChange,
-                            onFlashDurationChange = onFlashDurationChange,
-                            onFlashIntervalChange = onFlashIntervalChange,
-                            onFlashColorChange = onFlashColorChange,
-                            onReadingModeChange = onReadingModeChange,
-                            onOrientationChange = onOrientationChange,
-                            onBackgroundColorChange = onBackgroundColorChange,
-                        )
-                    ReaderSettingsTab.Paged ->
-                        ViewerTab(
-                            state = state,
-                            onCropBordersChange = onCropBordersChange,
-                            onCropBordersWebtoonChange = onCropBordersWebtoonChange,
-                            onPageTransitionsChange = onPageTransitionsChange,
-                            onInvertDoublePagesChange = onInvertDoublePagesChange,
-                            onDualPageRotateToFitChange = onDualPageRotateToFitChange,
-                            onDualPageRotateToFitInvertChange = onDualPageRotateToFitInvertChange,
-                            onWebtoonInvertDoublePagesChange = onWebtoonInvertDoublePagesChange,
-                            onDualPageRotateToFitWebtoonChange = onDualPageRotateToFitWebtoonChange,
-                            onDualPageRotateToFitInvertWebtoonChange = onDualPageRotateToFitInvertWebtoonChange,
-                            onNavigationModePagerChange = onNavigationModePagerChange,
-                            onNavigationModeWebtoonChange = onNavigationModeWebtoonChange,
-                            onPagerNavInvertedChange = onPagerNavInvertedChange,
-                            onWebtoonNavInvertedChange = onWebtoonNavInvertedChange,
-                            onImageScaleTypeChange = onImageScaleTypeChange,
-                            onZoomStartChange = onZoomStartChange,
-                            onLandscapeZoomChange = onLandscapeZoomChange,
-                            onNavigateToPanChange = onNavigateToPanChange,
-                            onPageLayoutChange = onPageLayoutChange,
-                            onPagerCutoutChange = onPagerCutoutChange,
-                            onLandscapeCutoutChange = onLandscapeCutoutChange,
-                            onWebtoonSidePaddingChange = onWebtoonSidePaddingChange,
-                            onWebtoonDoubleTapZoomEnabledChange = onWebtoonDoubleTapZoomEnabledChange,
-                            onWebtoonEnableZoomOutChange = onWebtoonEnableZoomOutChange,
-                            onWebtoonPageLayoutChange = onWebtoonPageLayoutChange,
-                        )
-                    ReaderSettingsTab.Filter ->
-                        FilterTab(
-                            state = state,
-                            isPreviewActive = isPreviewActive,
-                            onPreviewToggle = onPreviewToggle,
-                            onCustomBrightnessEnabledChange = onCustomBrightnessEnabledChange,
-                            onBrightnessChange = onBrightnessChange,
-                            onColorFilterEnabledChange = onColorFilterEnabledChange,
-                            onColorFilterModeChange = onColorFilterModeChange,
-                            onRedChange = onRedChange,
-                            onGreenChange = onGreenChange,
-                            onBlueChange = onBlueChange,
-                            onAlphaChange = onAlphaChange,
-                            onGrayscaleChange = onGrayscaleChange,
-                            onInvertedChange = onInvertedChange,
-                        )
+                AnimatedContent(
+                    targetState = selectedTab,
+                    transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(120)) },
+                    label = "readerSettingsTab",
+                ) { tab ->
+                    when (tab) {
+                        ReaderSettingsTab.General ->
+                            GeneralTab(
+                                state = state,
+                                onShowPageNumberChange = onShowPageNumberChange,
+                                onFullscreenChange = onFullscreenChange,
+                                onKeepScreenOnChange = onKeepScreenOnChange,
+                                onShowFullMenuOnTapChange = onShowFullMenuOnTapChange,
+                                onAlwaysShowChapterTransitionChange = onAlwaysShowChapterTransitionChange,
+                                onAutoScrollSpeedChange = onAutoScrollSpeedChange,
+                                onShowAutoScrollControlsChange = onShowAutoScrollControlsChange,
+                                onFlashEnabledChange = onFlashEnabledChange,
+                                onFlashDurationChange = onFlashDurationChange,
+                                onFlashIntervalChange = onFlashIntervalChange,
+                                onFlashColorChange = onFlashColorChange,
+                                onReadingModeChange = onReadingModeChange,
+                                onOrientationChange = onOrientationChange,
+                                onBackgroundColorChange = onBackgroundColorChange,
+                            )
+                        ReaderSettingsTab.Paged ->
+                            ViewerTab(
+                                state = state,
+                                onCropBordersChange = onCropBordersChange,
+                                onCropBordersWebtoonChange = onCropBordersWebtoonChange,
+                                onPageTransitionsChange = onPageTransitionsChange,
+                                onInvertDoublePagesChange = onInvertDoublePagesChange,
+                                onDualPageRotateToFitChange = onDualPageRotateToFitChange,
+                                onDualPageRotateToFitInvertChange = onDualPageRotateToFitInvertChange,
+                                onWebtoonInvertDoublePagesChange = onWebtoonInvertDoublePagesChange,
+                                onDualPageRotateToFitWebtoonChange = onDualPageRotateToFitWebtoonChange,
+                                onDualPageRotateToFitInvertWebtoonChange = onDualPageRotateToFitInvertWebtoonChange,
+                                onNavigationModePagerChange = onNavigationModePagerChange,
+                                onNavigationModeWebtoonChange = onNavigationModeWebtoonChange,
+                                onPagerNavInvertedChange = onPagerNavInvertedChange,
+                                onWebtoonNavInvertedChange = onWebtoonNavInvertedChange,
+                                onImageScaleTypeChange = onImageScaleTypeChange,
+                                onZoomStartChange = onZoomStartChange,
+                                onLandscapeZoomChange = onLandscapeZoomChange,
+                                onNavigateToPanChange = onNavigateToPanChange,
+                                onPageLayoutChange = onPageLayoutChange,
+                                onPagerCutoutChange = onPagerCutoutChange,
+                                onLandscapeCutoutChange = onLandscapeCutoutChange,
+                                onWebtoonSidePaddingChange = onWebtoonSidePaddingChange,
+                                onWebtoonDoubleTapZoomEnabledChange = onWebtoonDoubleTapZoomEnabledChange,
+                                onWebtoonEnableZoomOutChange = onWebtoonEnableZoomOutChange,
+                                onWebtoonPageLayoutChange = onWebtoonPageLayoutChange,
+                            )
+                        ReaderSettingsTab.Filter ->
+                            FilterTab(
+                                state = state,
+                                isPreviewActive = isPreviewActive,
+                                onPreviewToggle = onPreviewToggle,
+                                onCustomBrightnessEnabledChange = onCustomBrightnessEnabledChange,
+                                onBrightnessChange = onBrightnessChange,
+                                onColorFilterEnabledChange = onColorFilterEnabledChange,
+                                onColorFilterModeChange = onColorFilterModeChange,
+                                onRedChange = onRedChange,
+                                onGreenChange = onGreenChange,
+                                onBlueChange = onBlueChange,
+                                onAlphaChange = onAlphaChange,
+                                onGrayscaleChange = onGrayscaleChange,
+                                onInvertedChange = onInvertedChange,
+                            )
+                    }
                 }
             }
         }
@@ -420,42 +436,48 @@ private fun GeneralTab(
         SheetSectionLabel(text = stringResource(R.string.e_ink))
         SheetCardGroup {
             SheetSwitchRow(stringResource(R.string.flash_page_on_change), state.flashEnabled, onFlashEnabledChange)
-            if (state.flashEnabled) {
-                SheetCardDivider()
-                SliderRow(
-                    label = stringResource(R.string.flash_duration),
-                    valueText = "${state.flashDurationMillis}ms",
-                    value = state.flashDurationMillis.toFloat(),
-                    valueRange = 100f..1500f,
-                    steps = 13,
-                    onValueChange = { onFlashDurationChange(it.roundToInt()) },
-                )
-                SheetCardDivider()
-                SliderRow(
-                    label = stringResource(R.string.flash_page_interval),
-                    valueText =
-                        pluralStringResource(
-                            R.plurals.pages_plural,
-                            state.flashInterval,
-                            state.flashInterval,
-                        ),
-                    value = state.flashInterval.toFloat(),
-                    valueRange = 1f..10f,
-                    steps = 8,
-                    onValueChange = { onFlashIntervalChange(it.roundToInt()) },
-                )
-                SheetCardDivider()
-                ChipGroupRow(
-                    label = stringResource(R.string.flash_with),
-                    options =
-                        listOf(
-                            ChipOption(FlashColor.BLACK.ordinal, stringResource(R.string.flash_black)),
-                            ChipOption(FlashColor.WHITE.ordinal, stringResource(R.string.flash_white)),
-                            ChipOption(FlashColor.WHITE_BLACK.ordinal, stringResource(R.string.flash_white_then_black)),
-                        ),
-                    selectedValue = state.flashColor.ordinal,
-                    onSelect = { onFlashColorChange(FlashColor.entries[it]) },
-                )
+            AnimatedVisibility(
+                visible = state.flashEnabled,
+                enter = expandVertically(spring(stiffness = Spring.StiffnessMediumLow)) + fadeIn(),
+                exit = shrinkVertically(spring(stiffness = Spring.StiffnessMediumLow)) + fadeOut(),
+            ) {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    SheetCardDivider()
+                    SliderRow(
+                        label = stringResource(R.string.flash_duration),
+                        valueText = "${state.flashDurationMillis}ms",
+                        value = state.flashDurationMillis.toFloat(),
+                        valueRange = 100f..1500f,
+                        steps = 13,
+                        onValueChange = { onFlashDurationChange(it.roundToInt()) },
+                    )
+                    SheetCardDivider()
+                    SliderRow(
+                        label = stringResource(R.string.flash_page_interval),
+                        valueText =
+                            pluralStringResource(
+                                R.plurals.pages_plural,
+                                state.flashInterval,
+                                state.flashInterval,
+                            ),
+                        value = state.flashInterval.toFloat(),
+                        valueRange = 1f..10f,
+                        steps = 8,
+                        onValueChange = { onFlashIntervalChange(it.roundToInt()) },
+                    )
+                    SheetCardDivider()
+                    ChipGroupRow(
+                        label = stringResource(R.string.flash_with),
+                        options =
+                            listOf(
+                                ChipOption(FlashColor.BLACK.ordinal, stringResource(R.string.flash_black)),
+                                ChipOption(FlashColor.WHITE.ordinal, stringResource(R.string.flash_white)),
+                                ChipOption(FlashColor.WHITE_BLACK.ordinal, stringResource(R.string.flash_white_then_black)),
+                            ),
+                        selectedValue = state.flashColor.ordinal,
+                        onSelect = { onFlashColorChange(FlashColor.entries[it]) },
+                    )
+                }
             }
         }
     }
@@ -561,13 +583,19 @@ private fun ViewerTab(
                 SheetSwitchRow(stringResource(R.string.enable_zoom_out), state.webtoonEnableZoomOut, onWebtoonEnableZoomOutChange)
                 SheetCardDivider()
                 SheetSwitchRow(stringResource(R.string.animate_page_transitions), state.pageTransitions, onPageTransitionsChange)
-                if (state.webtoonPageLayout != PageLayout.SINGLE_PAGE.webtoonValue) {
-                    SheetCardDivider()
-                    SheetSwitchRow(
-                        stringResource(R.string.invert_double_pages),
-                        state.webtoonInvertDoublePages,
-                        onWebtoonInvertDoublePagesChange,
-                    )
+                AnimatedVisibility(
+                    visible = state.webtoonPageLayout != PageLayout.SINGLE_PAGE.webtoonValue,
+                    enter = expandVertically(spring(stiffness = Spring.StiffnessMediumLow)) + fadeIn(),
+                    exit = shrinkVertically(spring(stiffness = Spring.StiffnessMediumLow)) + fadeOut(),
+                ) {
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        SheetCardDivider()
+                        SheetSwitchRow(
+                            stringResource(R.string.invert_double_pages),
+                            state.webtoonInvertDoublePages,
+                            onWebtoonInvertDoublePagesChange,
+                        )
+                    }
                 }
                 SheetCardDivider()
                 SheetSwitchRow(
@@ -575,13 +603,19 @@ private fun ViewerTab(
                     state.dualPageRotateToFitWebtoon,
                     onDualPageRotateToFitWebtoonChange,
                 )
-                if (state.dualPageRotateToFitWebtoon) {
-                    SheetCardDivider()
-                    SheetSwitchRow(
-                        stringResource(R.string.pref_page_rotate_invert),
-                        state.dualPageRotateToFitInvertWebtoon,
-                        onDualPageRotateToFitInvertWebtoonChange,
-                    )
+                AnimatedVisibility(
+                    visible = state.dualPageRotateToFitWebtoon,
+                    enter = expandVertically(spring(stiffness = Spring.StiffnessMediumLow)) + fadeIn(),
+                    exit = shrinkVertically(spring(stiffness = Spring.StiffnessMediumLow)) + fadeOut(),
+                ) {
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        SheetCardDivider()
+                        SheetSwitchRow(
+                            stringResource(R.string.pref_page_rotate_invert),
+                            state.dualPageRotateToFitInvertWebtoon,
+                            onDualPageRotateToFitInvertWebtoonChange,
+                        )
+                    }
                 }
             }
         } else {
@@ -653,26 +687,44 @@ private fun ViewerTab(
                 )
             }
             SheetCardGroup {
-                if (state.imageScaleType == 1) {
-                    SheetSwitchRow(stringResource(R.string.zoom_double_page_spreads), state.landscapeZoom, onLandscapeZoomChange)
-                    SheetCardDivider()
+                AnimatedVisibility(
+                    visible = state.imageScaleType == 1,
+                    enter = expandVertically(spring(stiffness = Spring.StiffnessMediumLow)) + fadeIn(),
+                    exit = shrinkVertically(spring(stiffness = Spring.StiffnessMediumLow)) + fadeOut(),
+                ) {
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        SheetSwitchRow(stringResource(R.string.zoom_double_page_spreads), state.landscapeZoom, onLandscapeZoomChange)
+                        SheetCardDivider()
+                    }
                 }
                 SheetSwitchRow(stringResource(R.string.crop_borders), state.cropBorders, onCropBordersChange)
                 SheetCardDivider()
                 SheetSwitchRow(stringResource(R.string.animate_page_transitions), state.pageTransitions, onPageTransitionsChange)
-                if (state.pageLayout != PageLayout.SINGLE_PAGE.value) {
-                    SheetCardDivider()
-                    SheetSwitchRow(stringResource(R.string.invert_double_pages), state.invertDoublePages, onInvertDoublePagesChange)
+                AnimatedVisibility(
+                    visible = state.pageLayout != PageLayout.SINGLE_PAGE.value,
+                    enter = expandVertically(spring(stiffness = Spring.StiffnessMediumLow)) + fadeIn(),
+                    exit = shrinkVertically(spring(stiffness = Spring.StiffnessMediumLow)) + fadeOut(),
+                ) {
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        SheetCardDivider()
+                        SheetSwitchRow(stringResource(R.string.invert_double_pages), state.invertDoublePages, onInvertDoublePagesChange)
+                    }
                 }
                 SheetCardDivider()
                 SheetSwitchRow(stringResource(R.string.pref_page_rotate), state.dualPageRotateToFit, onDualPageRotateToFitChange)
-                if (state.dualPageRotateToFit) {
-                    SheetCardDivider()
-                    SheetSwitchRow(
-                        stringResource(R.string.pref_page_rotate_invert),
-                        state.dualPageRotateToFitInvert,
-                        onDualPageRotateToFitInvertChange,
-                    )
+                AnimatedVisibility(
+                    visible = state.dualPageRotateToFit,
+                    enter = expandVertically(spring(stiffness = Spring.StiffnessMediumLow)) + fadeIn(),
+                    exit = shrinkVertically(spring(stiffness = Spring.StiffnessMediumLow)) + fadeOut(),
+                ) {
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        SheetCardDivider()
+                        SheetSwitchRow(
+                            stringResource(R.string.pref_page_rotate_invert),
+                            state.dualPageRotateToFitInvert,
+                            onDualPageRotateToFitInvertChange,
+                        )
+                    }
                 }
             }
         }

@@ -19,11 +19,14 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
+import eu.kanade.tachiyomi.network.HttpException
 import java.io.FileNotFoundException
+import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
 
 /**
@@ -82,23 +85,38 @@ class HttpPageLoader(
     }
 
     override suspend fun getPages(): List<ReaderPage> {
-        val pages =
+        val cached =
             try {
-                chapterCache.getPageListFromCache(chapter.chapter)
+                chapterCache.getPageListFromCache(chapter.chapter).takeIf { it.isNotEmpty() }
             } catch (e: Throwable) {
                 if (e is CancellationException) {
                     throw e
                 }
-                source.getPageList(chapter.chapter)
+                null
             }
+        val pages = cached ?: fetchPageListWithRetry()
         return pages
             .mapIndexed { index, page ->
-                // Don't trust sources and use our own indexing
                 ReaderPage(index, page.url, page.imageUrl)
             }.also {
                 selectedIndex = if (it.isEmpty()) -1 else chapter.requestedPage.coerceIn(0, it.lastIndex)
             }
     }
+
+    private suspend fun fetchPageListWithRetry(): List<Page> =
+        try {
+            source.getPageList(chapter.chapter)
+        } catch (e: Throwable) {
+            if (e is CancellationException || e is HttpException) {
+                throw e
+            }
+            if (e is IOException) {
+                delay(300L)
+                source.getPageList(chapter.chapter)
+            } else {
+                throw e
+            }
+        }
 
     override suspend fun loadPage(page: ReaderPage) {
         withIOContext {

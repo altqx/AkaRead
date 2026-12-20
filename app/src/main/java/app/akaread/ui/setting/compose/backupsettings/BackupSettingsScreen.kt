@@ -45,6 +45,7 @@ import app.akaread.data.export.LibraryExporter
 import app.akaread.data.preference.PreferenceKeys
 import app.akaread.presentation.core.components.HostWindowBlurEffect
 import app.akaread.ui.main.compose.rememberBlurBarsEnabled
+import app.akaread.ui.setting.compose.AnimatedPreferenceVisibility
 import app.akaread.ui.setting.compose.CategoryHeader
 import app.akaread.ui.setting.compose.ClickPreferenceRow
 import app.akaread.ui.setting.compose.ListPreferenceRow
@@ -106,24 +107,20 @@ fun BackupSettingsScreen(
     val listState = rememberLazyListState()
     val hasStorageUsages = storageUsages.isNotEmpty()
     val keyToIndex =
-        remember(backupInterval, hasStorageUsages) {
+        remember {
             buildMap {
                 var index = 0
                 put("storage", index++)
                 put(PreferenceKeys.baseStorageDirectory, index++)
-                if (hasStorageUsages) {
-                    put("storage_disk_usage", index++)
-                }
+                put("storage_disk_usage", index++)
                 put("storage_info", index++)
                 put("pref_create_backup", index++)
                 put("pref_restore_backup", index++)
                 put("pref_export_library_csv", index++)
                 put("automatic_backups", index++)
                 put("backup_interval", index++)
-                if (backupInterval > 0) {
-                    put("backup_directory", index++)
-                    put("backup_slots", index++)
-                }
+                put("backup_directory", index++)
+                put("backup_slots", index++)
                 put("backup_info", index++)
             }
         }
@@ -154,8 +151,8 @@ fun BackupSettingsScreen(
                 onClick = onStorageLocationClick,
             )
         }
-        if (hasStorageUsages) {
-            item(key = "storage_disk_usage") {
+        item(key = "storage_disk_usage") {
+            AnimatedPreferenceVisibility(visible = hasStorageUsages) {
                 StorageInfo(usages = storageUsages)
             }
         }
@@ -207,8 +204,8 @@ fun BackupSettingsScreen(
                 onClick = { showIntervalDialog = true },
             )
         }
-        if (backupInterval > 0) {
-            item(key = "backup_directory") {
+        item(key = "backup_directory") {
+            AnimatedPreferenceVisibility(visible = backupInterval > 0) {
                 ClickPreferenceRow(
                     modifier = if (highlightedKey == "backup_directory") Modifier.background(highlightedBackground) else Modifier,
                     title = stringResource(R.string.backup_location),
@@ -217,7 +214,9 @@ fun BackupSettingsScreen(
                     enabled = backupsDirectoryEnabled,
                 )
             }
-            item(key = "backup_slots") {
+        }
+        item(key = "backup_slots") {
+            AnimatedPreferenceVisibility(visible = backupInterval > 0) {
                 ListPreferenceRow(
                     modifier = if (highlightedKey == "backup_slots") Modifier.background(highlightedBackground) else Modifier,
                     title = stringResource(R.string.max_auto_backups),

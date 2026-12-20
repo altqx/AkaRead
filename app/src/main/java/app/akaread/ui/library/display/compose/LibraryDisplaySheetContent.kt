@@ -1,9 +1,17 @@
 package app.akaread.ui.library.display.compose
 
 import androidx.annotation.StringRes
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -169,10 +177,18 @@ fun LibraryDisplaySheetContent(
                     .verticalScroll(rememberScrollState())
                     .padding(top = 4.dp, bottom = 16.dp),
         ) {
-            when (selectedTab) {
-                LibraryDisplayTab.Display -> LibraryDisplayTabContent(preferences)
-                LibraryDisplayTab.Badges -> LibraryBadgesTabContent(preferences, libraryController)
-                LibraryDisplayTab.Categories -> LibraryCategoryTabContent(preferences, libraryController)
+            AnimatedContent(
+                targetState = selectedTab,
+                transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(120)) },
+                label = "libraryDisplayTab",
+            ) { tab ->
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    when (tab) {
+                        LibraryDisplayTab.Display -> LibraryDisplayTabContent(preferences)
+                        LibraryDisplayTab.Badges -> LibraryBadgesTabContent(preferences, libraryController)
+                        LibraryDisplayTab.Categories -> LibraryCategoryTabContent(preferences, libraryController)
+                    }
+                }
             }
         }
     }
@@ -439,6 +455,36 @@ private fun BadgeSwitchRow(
     enabled: Boolean,
     onCheckedChange: (Boolean) -> Unit,
 ) {
+    val labelColor by animateColorAsState(
+        targetValue =
+            if (enabled) {
+                MaterialTheme.colorScheme.onSurface
+            } else {
+                MaterialTheme.colorScheme.onSurface.copy(alpha = 0.45f)
+            },
+        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        label = "badgeSwitchLabelColor",
+    )
+    val badgeBgColor by animateColorAsState(
+        targetValue =
+            if (enabled) {
+                MaterialTheme.colorScheme.primaryContainer
+            } else {
+                MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.6f)
+            },
+        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        label = "badgeSwitchBadgeBg",
+    )
+    val badgeTextColor by animateColorAsState(
+        targetValue =
+            if (enabled) {
+                MaterialTheme.colorScheme.onPrimaryContainer
+            } else {
+                MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f)
+            },
+        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        label = "badgeSwitchBadgeFg",
+    )
     Row(
         modifier =
             Modifier
@@ -459,35 +505,20 @@ private fun BadgeSwitchRow(
             Text(
                 text = label,
                 style = MaterialTheme.typography.bodyLarge,
-                color =
-                    if (enabled) {
-                        MaterialTheme.colorScheme.onSurface
-                    } else {
-                        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.45f)
-                    },
+                color = labelColor,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f, fill = false),
             )
             Surface(
                 shape = RoundedCornerShape(6.dp),
-                color =
-                    if (enabled) {
-                        MaterialTheme.colorScheme.primaryContainer
-                    } else {
-                        MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.6f)
-                    },
+                color = badgeBgColor,
             ) {
                 Text(
                     text = badge,
                     style = MaterialTheme.typography.labelSmall,
                     fontWeight = FontWeight.Bold,
-                    color =
-                        if (enabled) {
-                            MaterialTheme.colorScheme.onPrimaryContainer
-                        } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f)
-                        },
+                    color = badgeTextColor,
                     modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
                 )
             }
@@ -714,39 +745,45 @@ private fun LibraryCategoryTabContent(
                 libraryController?.resetHopperY()
             },
         )
-        if (showHopper) {
-            SheetCardDivider()
-            SheetSwitchRow(
-                label = stringResource(R.string.hide_hopper_on_scroll),
-                checked = autohideHopper,
-                onCheckedChange = {
-                    autohideHopper = it
-                    preferences.autohideHopper().set(it)
-                    libraryController?.resetHopperY()
-                },
-            )
-            SheetCardDivider()
-            DropdownPreferenceRow(
-                label = stringResource(R.string.category_hopper_position),
-                entries = stringArrayResource(R.array.hopper_position).toList(),
-                selectedIndex = hopperPosition,
-                onSelect = {
-                    hopperPosition = it
-                    val gravity = if (it == 1) 2 else 0
-                    preferences.hopperGravity().set(gravity)
-                    libraryController?.hopperGravity = gravity
-                },
-            )
-            SheetCardDivider()
-            DropdownPreferenceRow(
-                label = stringResource(R.string.category_hopper_long_press),
-                entries = stringArrayResource(R.array.hopper_long_press).toList(),
-                selectedIndex = hopperLongPress,
-                onSelect = {
-                    hopperLongPress = it
-                    preferences.hopperLongPressAction().set(it)
-                },
-            )
+        AnimatedVisibility(
+            visible = showHopper,
+            enter = expandVertically(spring(stiffness = Spring.StiffnessMediumLow)) + fadeIn(),
+            exit = shrinkVertically(spring(stiffness = Spring.StiffnessMediumLow)) + fadeOut(),
+        ) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                SheetCardDivider()
+                SheetSwitchRow(
+                    label = stringResource(R.string.hide_hopper_on_scroll),
+                    checked = autohideHopper,
+                    onCheckedChange = {
+                        autohideHopper = it
+                        preferences.autohideHopper().set(it)
+                        libraryController?.resetHopperY()
+                    },
+                )
+                SheetCardDivider()
+                DropdownPreferenceRow(
+                    label = stringResource(R.string.category_hopper_position),
+                    entries = stringArrayResource(R.array.hopper_position).toList(),
+                    selectedIndex = hopperPosition,
+                    onSelect = {
+                        hopperPosition = it
+                        val gravity = if (it == 1) 2 else 0
+                        preferences.hopperGravity().set(gravity)
+                        libraryController?.hopperGravity = gravity
+                    },
+                )
+                SheetCardDivider()
+                DropdownPreferenceRow(
+                    label = stringResource(R.string.category_hopper_long_press),
+                    entries = stringArrayResource(R.array.hopper_long_press).toList(),
+                    selectedIndex = hopperLongPress,
+                    onSelect = {
+                        hopperLongPress = it
+                        preferences.hopperLongPressAction().set(it)
+                    },
+                )
+            }
         }
     }
 

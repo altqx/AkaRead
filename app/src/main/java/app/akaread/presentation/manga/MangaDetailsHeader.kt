@@ -3,6 +3,9 @@ package app.akaread.presentation.manga
 import android.content.res.Configuration
 import android.os.Build
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -31,7 +34,6 @@ import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.ContentPaste
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.OpenInNew
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SelectAll
@@ -243,6 +245,11 @@ fun MangaDetailsHeader(
         }
     var descriptionOverflows by remember(description, descriptionRaw) { mutableStateOf(false) }
     var descriptionMenuExpanded by remember(descriptionMenuText) { mutableStateOf(false) }
+    val chevronRotation by animateFloatAsState(
+        targetValue = if (descriptionExpanded) 180f else 0f,
+        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        label = "descriptionChevronRotation",
+    )
 
     Box(modifier = modifier.fillMaxWidth()) {
         if (showBackdrop) {
@@ -483,7 +490,7 @@ fun MangaDetailsHeader(
                 modifier =
                     Modifier
                         .fillMaxWidth()
-                        .animateContentSize(),
+                        .animateContentSize(animationSpec = spring(stiffness = Spring.StiffnessMediumLow)),
             ) {
                 val showDescription = !effectiveRawDescription.isNullOrBlank()
                 if (showDescription) {
@@ -601,7 +608,10 @@ fun MangaDetailsHeader(
                                                     imageVector = Icons.Filled.KeyboardArrowDown,
                                                     contentDescription = null,
                                                     tint = accent,
-                                                    modifier = Modifier.size(18.dp),
+                                                    modifier =
+                                                        Modifier
+                                                            .size(18.dp)
+                                                            .graphicsLayer { rotationZ = chevronRotation },
                                                 )
                                             }
                                         }
@@ -738,15 +748,13 @@ fun MangaDetailsHeader(
                                 color = accent,
                             )
                             Icon(
-                                imageVector =
-                                    if (descriptionExpanded) {
-                                        Icons.Filled.KeyboardArrowUp
-                                    } else {
-                                        Icons.Filled.KeyboardArrowDown
-                                    },
+                                imageVector = Icons.Filled.KeyboardArrowDown,
                                 contentDescription = null,
                                 tint = accent,
-                                modifier = Modifier.size(18.dp),
+                                modifier =
+                                    Modifier
+                                        .size(18.dp)
+                                        .graphicsLayer { rotationZ = chevronRotation },
                             )
                         }
                     }

@@ -36,6 +36,7 @@ import app.akaread.R
 import app.akaread.data.preference.PreferencesHelper
 import app.akaread.data.preference.TypeSafeSharedPreferences
 import app.akaread.data.storage.StorageManager
+import app.akaread.ui.setting.compose.AnimatedPreferenceVisibility
 import app.akaread.ui.setting.compose.CategoryHeader
 import app.akaread.ui.setting.compose.ListPreferenceRow
 import app.akaread.ui.setting.compose.SwitchPreferenceRow
@@ -129,7 +130,7 @@ fun DownloadsSettingsScreen(
 
     val listState = rememberLazyListState()
     val keyToIndex =
-        remember(removeAfterReadSlots, downloadNewChapters) {
+        remember {
             buildMap {
                 var index = 0
                 put(Keys.downloadsDirectory, index++)
@@ -143,16 +144,12 @@ fun DownloadsSettingsScreen(
                 put("category_remove_after_read", index++)
                 put(Keys.removeAfterMarkedAsRead, index++)
                 put(Keys.removeAfterReadSlots, index++)
-                if (removeAfterReadSlots != -1) {
-                    put("remove_exclude_categories", index++)
-                }
+                put("remove_exclude_categories", index++)
                 put("pref_remove_bookmarked", index++)
                 put("category_download_new_chapters", index++)
                 put(Keys.downloadNew, index++)
-                if (downloadNewChapters) {
-                    put(Keys.downloadNewUnreadChaptersOnly, index++)
-                    put("download_new_categories", index++)
-                }
+                put(Keys.downloadNewUnreadChaptersOnly, index++)
+                put("download_new_categories", index++)
                 put("category_download_ahead", index++)
                 put("auto_download_while_reading", index++)
                 put("download_ahead_info", index++)
@@ -264,8 +261,8 @@ fun DownloadsSettingsScreen(
                 onClick = { showRemoveAfterReadDialog = true },
             )
         }
-        if (removeAfterReadSlots != -1) {
-            item(key = "remove_exclude_categories") {
+        item(key = "remove_exclude_categories") {
+            AnimatedPreferenceVisibility(visible = removeAfterReadSlots != -1) {
                 ListPreferenceRow(
                     modifier = if (highlightedKey == "remove_exclude_categories") Modifier.background(highlightedBackground) else Modifier,
                     title = stringResource(R.string.pref_remove_exclude_categories),
@@ -297,8 +294,8 @@ fun DownloadsSettingsScreen(
                 onCheckedChange = { preferences.downloadNewChapters().set(it) },
             )
         }
-        if (downloadNewChapters) {
-            item(key = Keys.downloadNewUnreadChaptersOnly) {
+        item(key = Keys.downloadNewUnreadChaptersOnly) {
+            AnimatedPreferenceVisibility(visible = downloadNewChapters) {
                 SwitchPreferenceRow(
                     modifier =
                         if (highlightedKey == Keys.downloadNewUnreadChaptersOnly) {
@@ -312,7 +309,9 @@ fun DownloadsSettingsScreen(
                     onCheckedChange = { preferences.downloadNewUnreadChaptersOnly().set(it) },
                 )
             }
-            item(key = "download_new_categories") {
+        }
+        item(key = "download_new_categories") {
+            AnimatedPreferenceVisibility(visible = downloadNewChapters) {
                 ListPreferenceRow(
                     modifier = if (highlightedKey == "download_new_categories") Modifier.background(highlightedBackground) else Modifier,
                     title = stringResource(R.string.categories),

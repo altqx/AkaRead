@@ -43,6 +43,7 @@ import app.akaread.data.track.TrackService
 import app.akaread.data.track.kitsu.Kitsu
 import app.akaread.data.track.mangabaka.MangaBaka
 import app.akaread.data.track.model.AutoTrackState
+import app.akaread.ui.setting.compose.AnimatedPreferenceVisibility
 import app.akaread.ui.setting.compose.CategoryHeader
 import app.akaread.ui.setting.compose.ClickPreferenceRow
 import app.akaread.ui.setting.compose.ListPreferenceRow
@@ -355,7 +356,7 @@ private fun AniListScoringRow(
 ) {
     val usernamePref = remember(aniList.id) { preferences.getStringPref(TrackPreferences.trackUsername(aniList.id)) }
     val username by usernamePref.collectAsState()
-    if (username.isNotEmpty()) {
+    AnimatedPreferenceVisibility(visible = username.isNotEmpty()) {
         ClickPreferenceRow(
             modifier = modifier,
             title =
@@ -376,36 +377,37 @@ private fun KitsuScoreTypeRow(
 ) {
     val usernamePref = remember(kitsu.id) { preferences.getStringPref(TrackPreferences.trackUsername(kitsu.id)) }
     val username by usernamePref.collectAsState()
-    if (username.isNotEmpty()) {
-        val scoreTypePref = remember { preferences.kitsuScoreType() }
-        val scoreType by scoreTypePref.collectAsState()
-        var showDialog by remember { mutableStateOf(false) }
-        val options =
-            listOf(
-                Kitsu.RATING_SIMPLE to stringResource(R.string.kitsu_score_simple),
-                Kitsu.RATING_REGULAR to stringResource(R.string.kitsu_score_regular),
-                Kitsu.RATING_ADVANCED to stringResource(R.string.kitsu_score_advanced),
-            )
-        val normalizedScoreType = Kitsu.normalizeScoreType(scoreType)
-        val summary = options.firstOrNull { it.first == normalizedScoreType }?.second
+    val isLoggedIn = username.isNotEmpty()
+    val scoreTypePref = remember { preferences.kitsuScoreType() }
+    val scoreType by scoreTypePref.collectAsState()
+    var showDialog by remember { mutableStateOf(false) }
+    val options =
+        listOf(
+            Kitsu.RATING_SIMPLE to stringResource(R.string.kitsu_score_simple),
+            Kitsu.RATING_REGULAR to stringResource(R.string.kitsu_score_regular),
+            Kitsu.RATING_ADVANCED to stringResource(R.string.kitsu_score_advanced),
+        )
+    val normalizedScoreType = Kitsu.normalizeScoreType(scoreType)
+    val summary = options.firstOrNull { it.first == normalizedScoreType }?.second
+    AnimatedPreferenceVisibility(visible = isLoggedIn) {
         ListPreferenceRow(
             modifier = modifier,
             title = stringResource(R.string.kitsu_score_type),
             summary = summary,
             onClick = { showDialog = true },
         )
-        if (showDialog) {
-            SingleChoiceDialog(
-                title = stringResource(R.string.kitsu_score_type),
-                options = options,
-                selectedValue = normalizedScoreType,
-                onDismiss = { showDialog = false },
-                onSelect = { value ->
-                    scoreTypePref.set(value)
-                    showDialog = false
-                },
-            )
-        }
+    }
+    if (showDialog && isLoggedIn) {
+        SingleChoiceDialog(
+            title = stringResource(R.string.kitsu_score_type),
+            options = options,
+            selectedValue = normalizedScoreType,
+            onDismiss = { showDialog = false },
+            onSelect = { value ->
+                scoreTypePref.set(value)
+                showDialog = false
+            },
+        )
     }
 }
 
@@ -417,35 +419,36 @@ private fun MangaBakaDefaultStatusRow(
 ) {
     val usernamePref = remember(mangaBaka.id) { preferences.getStringPref(TrackPreferences.trackUsername(mangaBaka.id)) }
     val username by usernamePref.collectAsState()
-    if (username.isNotEmpty()) {
-        val defaultStatusPref = remember { preferences.mangabakaDefaultStatus() }
-        val defaultStatus by defaultStatusPref.collectAsState()
-        var showDialog by remember { mutableStateOf(false) }
-        val options =
-            listOf(
-                MangaBaka.PREF_PTR to stringResource(R.string.plan_to_read),
-                MangaBaka.PREF_CONSIDERING to stringResource(R.string.considering),
-            )
-        val normalizedDefaultStatus = MangaBaka.normalizeDefaultStatus(defaultStatus)
-        val summary = options.firstOrNull { it.first == normalizedDefaultStatus }?.second
+    val isLoggedIn = username.isNotEmpty()
+    val defaultStatusPref = remember { preferences.mangabakaDefaultStatus() }
+    val defaultStatus by defaultStatusPref.collectAsState()
+    var showDialog by remember { mutableStateOf(false) }
+    val options =
+        listOf(
+            MangaBaka.PREF_PTR to stringResource(R.string.plan_to_read),
+            MangaBaka.PREF_CONSIDERING to stringResource(R.string.considering),
+        )
+    val normalizedDefaultStatus = MangaBaka.normalizeDefaultStatus(defaultStatus)
+    val summary = options.firstOrNull { it.first == normalizedDefaultStatus }?.second
+    AnimatedPreferenceVisibility(visible = isLoggedIn) {
         ListPreferenceRow(
             modifier = modifier,
             title = stringResource(R.string.mangabaka_default_status),
             summary = summary,
             onClick = { showDialog = true },
         )
-        if (showDialog) {
-            SingleChoiceDialog(
-                title = stringResource(R.string.mangabaka_default_status),
-                options = options,
-                selectedValue = normalizedDefaultStatus,
-                onDismiss = { showDialog = false },
-                onSelect = { value ->
-                    defaultStatusPref.set(value)
-                    showDialog = false
-                },
-            )
-        }
+    }
+    if (showDialog && isLoggedIn) {
+        SingleChoiceDialog(
+            title = stringResource(R.string.mangabaka_default_status),
+            options = options,
+            selectedValue = normalizedDefaultStatus,
+            onDismiss = { showDialog = false },
+            onSelect = { value ->
+                defaultStatusPref.set(value)
+                showDialog = false
+            },
+        )
     }
 }
 

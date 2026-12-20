@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
@@ -48,6 +49,7 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import app.akaread.R
+import app.akaread.presentation.library.FastListScrollbar
 import app.akaread.util.compose.AppComposeTheme
 
 @Immutable
@@ -139,15 +141,18 @@ fun SourceListScreen(
             return@Column
         }
 
-        LazyColumn(
-            modifier = Modifier.fillMaxSize().then(scrollModifier),
-            contentPadding = contentPadding,
-        ) {
-            state.lastUsed?.let { lastUsed ->
-                item(key = "last_used_header", contentType = "header") {
-                    SourceSectionHeader(title = stringResource(R.string.last_used))
-                }
-                item(key = "last_used_${lastUsed.id}", contentType = "source") {
+        val listState = rememberLazyListState()
+        Box(modifier = Modifier.fillMaxSize()) {
+            LazyColumn(
+                state = listState,
+                modifier = Modifier.fillMaxSize().then(scrollModifier),
+                contentPadding = contentPadding,
+            ) {
+                state.lastUsed?.let { lastUsed ->
+                    item(key = "last_used_header", contentType = "header") {
+                        SourceSectionHeader(title = stringResource(R.string.last_used))
+                    }
+                    item(key = "last_used_${lastUsed.id}", contentType = "source") {
                     BrowseSourceRow(
                         source = lastUsed,
                         onClick = { onSourceClick(lastUsed) },
@@ -193,6 +198,12 @@ fun SourceListScreen(
                     )
                 }
             }
+            }
+            FastListScrollbar(
+                listState = listState,
+                topPadding = contentPadding.calculateTopPadding(),
+                bottomPadding = contentPadding.calculateBottomPadding(),
+            )
         }
     }
 }

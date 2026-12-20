@@ -27,6 +27,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import app.akaread.R
 import app.akaread.data.preference.PreferenceValues
+import app.akaread.ui.setting.compose.AnimatedPreferenceVisibility
 import app.akaread.ui.setting.compose.CategoryHeader
 import app.akaread.ui.setting.compose.ListPreferenceRow
 import app.akaread.ui.setting.compose.SingleChoiceDialog
@@ -74,14 +75,12 @@ fun SecuritySettingsScreen(
 
     val listState = rememberLazyListState()
     val keyToIndex =
-        remember(isAuthenticationSupported, useBiometrics) {
+        remember(isAuthenticationSupported) {
             buildMap {
                 var index = 0
                 if (isAuthenticationSupported) {
                     put("use_biometrics", index++)
-                    if (useBiometrics) {
-                        put("lock_after", index++)
-                    }
+                    put("lock_after", index++)
                 }
                 put("hide_notification_content", index++)
                 put("secure_screen_v2", index++)
@@ -109,8 +108,8 @@ fun SecuritySettingsScreen(
                     onCheckedChange = onUseBiometricsChange,
                 )
             }
-            if (useBiometrics) {
-                item(key = "lock_after") {
+            item(key = "lock_after") {
+                AnimatedPreferenceVisibility(visible = useBiometrics) {
                     ListPreferenceRow(
                         modifier = if (highlightedKey == "lock_after") Modifier.background(highlightedBackground) else Modifier,
                         title = stringResource(R.string.lock_when_idle),
