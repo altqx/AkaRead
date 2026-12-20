@@ -9,6 +9,7 @@ import app.akaread.data.backup.models.BackupExtensionStore
 import app.akaread.data.backup.models.BackupHistory
 import app.akaread.data.backup.models.BackupManga
 import app.akaread.data.backup.models.BackupPreference
+import app.akaread.data.backup.models.BackupProtoBuf
 import app.akaread.data.backup.models.BackupSource
 import app.akaread.data.backup.models.BackupSourcePreferences
 import app.akaread.data.backup.models.BooleanPreferenceValue
@@ -47,7 +48,6 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.isActive
-import kotlinx.serialization.protobuf.ProtoBuf
 import okio.buffer
 import okio.source
 import timber.log.Timber
@@ -67,7 +67,7 @@ class BackupRestorer(
     private val preferenceStore: PreferenceStore = AppGraph.get().preferenceStore
     private val preferences: PreferencesHelper by fromAppGraph { it.preferencesHelper }
     private val sourceManager: SourceManager by fromAppGraph { it.sourceManager }
-    private val parser = ProtoBuf
+    private val parser = BackupProtoBuf
 
     private var restoreAmount = 0
     private var restoreProgress = 0
@@ -312,16 +312,29 @@ class BackupRestorer(
                     customManga,
                 )
             } else {
-                // Manga in database
-                // Copy information from manga already in database
+                val backupMemo = manga.memo
                 manga.id = dbManga.id
                 manga.filtered_scanlators = dbManga.filtered_scanlators
                 manga.copyFrom(dbManga)
+                manga.favorite = manga.favorite || dbManga.favorite
+                manga.last_update = max(manga.last_update, dbManga.last_update)
+                manga.hide_title = dbManga.hide_title
+                if (manga.date_added == 0L) {
+                    manga.date_added = dbManga.date_added
+                }
+                if (manga.fetch_interval == 0) {
+                    manga.fetch_interval = dbManga.fetch_interval
+                }
+                if (manga.next_update == 0L) {
+                    manga.next_update = dbManga.next_update
+                }
+                if (dbManga.memo.isEmpty() && backupMemo.isNotEmpty()) {
+                    manga.memo = backupMemo
+                }
                 if (manga.notes.isBlank()) {
                     manga.notes = dbManga.notes
                 }
                 db.insertManga(manga).executeAsBlocking()
-                // Fetch rest of manga information
                 restoreNewManga(
                     manga,
                     chapters,
@@ -399,8 +412,12 @@ class BackupRestorer(
                 if (dbChapter.read && !chapter.read) {
                     chapter.read = dbChapter.read
                     chapter.last_page_read = dbChapter.last_page_read
+                    chapter.pages_left = dbChapter.pages_left
                 } else if (chapter.last_page_read == 0 && dbChapter.last_page_read != 0) {
                     chapter.last_page_read = dbChapter.last_page_read
+                    chapter.pages_left = dbChapter.pages_left
+                } else if (chapter.pages_left == 0 && dbChapter.pages_left != 0 && chapter.last_page_read == dbChapter.last_page_read) {
+                    chapter.pages_left = dbChapter.pages_left
                 }
                 if (!chapter.bookmark && dbChapter.bookmark) {
                     chapter.bookmark = dbChapter.bookmark
@@ -411,7 +428,7 @@ class BackupRestorer(
         }
 
         val newChapters = chapters.groupBy { it.id != null }
-        newChapters[true]?.let { db.updateKnownChaptersBackup(it).executeAsBlocking() }
+        newChapters[true]?.let { db.updateChaptersProgress(it).executeAsBlocking() }
         newChapters[false]?.let { db.insertChapters(it).executeAsBlocking() }
     }
 

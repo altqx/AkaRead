@@ -33,6 +33,7 @@ import app.akaread.data.backup.models.BackupExtensionStore
 import app.akaread.data.backup.models.BackupHistory
 import app.akaread.data.backup.models.BackupManga
 import app.akaread.data.backup.models.BackupPreference
+import app.akaread.data.backup.models.BackupProtoBuf
 import app.akaread.data.backup.models.BackupSource
 import app.akaread.data.backup.models.BackupSourcePreferences
 import app.akaread.data.backup.models.BackupTracking
@@ -59,7 +60,6 @@ import eu.kanade.tachiyomi.source.preferenceKey
 import eu.kanade.tachiyomi.source.sourcePreferences
 import app.akaread.ui.library.LibrarySort
 import app.akaread.di.AppGraph
-import kotlinx.serialization.protobuf.ProtoBuf
 import okio.buffer
 import okio.gzip
 import okio.sink
@@ -70,7 +70,7 @@ class BackupCreator(
     val context: Context,
 ) {
     private val preferenceStore: PreferenceStore = AppGraph.get().preferenceStore
-    val parser = ProtoBuf
+    val parser = BackupProtoBuf
     private val db: DatabaseHelper = AppGraph.get().databaseHelper
     private val sourceManager: SourceManager = AppGraph.get().sourceManager
     private val preferences: PreferencesHelper = AppGraph.get().preferencesHelper
