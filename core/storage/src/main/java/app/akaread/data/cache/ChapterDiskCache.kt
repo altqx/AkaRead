@@ -3,7 +3,6 @@ package app.akaread.data.cache
 import android.content.Context
 import android.text.format.Formatter
 import app.akaread.util.storage.DiskUtil
-import app.akaread.util.storage.saveTo
 import com.jakewharton.disklrucache.DiskLruCache
 import eu.kanade.tachiyomi.source.model.Page
 import kotlinx.coroutines.CoroutineScope
@@ -55,10 +54,14 @@ class ChapterDiskCache(
         const val PARAMETER_APP_VERSION = 1
         const val PARAMETER_VALUE_COUNT = 1
         const val PARAMETER_CACHE_SIZE = 50L * 1024 * 1024
+        private const val KEY_LOCK_STRIPES = 64
     }
 
     private val cacheLock = ReentrantReadWriteLock()
+    private val keyLocks = Array(KEY_LOCK_STRIPES) { Any() }
     private var diskCache: DiskLruCache = openDiskCache(initialPreloadSize)
+
+    private fun keyLock(key: String): Any = keyLocks[(key.hashCode() and Int.MAX_VALUE) % keyLocks.size]
 
     val cacheDir: File
         get() = cacheLock.read { diskCache.directory }
@@ -74,9 +77,8 @@ class ChapterDiskCache(
             .drop(1)
             .onEach { preloadSize ->
                 cacheLock.write {
-                    val oldCache = diskCache
+                    diskCache.close()
                     diskCache = openDiskCache(preloadSize)
-                    oldCache.close()
                 }
             }.launchIn(scope)
     }
@@ -172,15 +174,24 @@ class ChapterDiskCache(
         source: BufferedSource,
     ) {
         val key = DiskUtil.hashKeyForDisk(imageUrl)
-        cacheLock.read {
-            var editor: DiskLruCache.Editor? = null
-            try {
-                editor = diskCache.edit(key) ?: throw IOException("Unable to edit key")
-                source.saveTo(editor.newOutputStream(0))
-                editor.commit()
-            } finally {
-                source.close()
-                editor?.abortUnlessCommitted()
+        source.use { input ->
+            synchronized(keyLock(key)) {
+                cacheLock.read {
+                    var editor: DiskLruCache.Editor? = null
+                    try {
+                        editor = diskCache.edit(key) ?: throw IOException("Unable to edit key")
+                        val bytesWritten =
+                            editor.newOutputStream(0).sink().buffer().use { output ->
+                                output.writeAll(input).also { output.flush() }
+                            }
+                        if (bytesWritten <= 0L) {
+                            throw IOException("Empty image stream")
+                        }
+                        editor.commit()
+                    } finally {
+                        editor?.abortUnlessCommitted()
+                    }
+                }
             }
         }
     }

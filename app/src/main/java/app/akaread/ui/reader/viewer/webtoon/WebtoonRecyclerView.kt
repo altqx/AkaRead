@@ -58,8 +58,11 @@ open class WebtoonRecyclerView
             halfWidth = MeasureSpec.getSize(widthSpec) / 2
             halfHeight = MeasureSpec.getSize(heightSpec) / 2
             if (!heightSet) {
-                originalHeight = MeasureSpec.getSize(heightSpec)
-                heightSet = true
+                val measuredHeight = MeasureSpec.getSize(heightSpec)
+                if (measuredHeight > 0) {
+                    originalHeight = measuredHeight
+                    heightSet = true
+                }
             }
             super.onMeasure(widthSpec, heightSpec)
         }
@@ -215,13 +218,15 @@ open class WebtoonRecyclerView
 
             setScaleRate(currentScale)
 
-            layoutParams.height =
-                if (currentScale < 1) {
-                    (originalHeight / currentScale).toInt()
-                } else {
-                    originalHeight
-                }
-            halfHeight = layoutParams.height / 2
+            if (originalHeight > 0) {
+                layoutParams.height =
+                    if (currentScale < 1) {
+                        (originalHeight / currentScale).toInt()
+                    } else {
+                        originalHeight
+                    }
+                halfHeight = layoutParams.height / 2
+            }
 
             if (currentScale != DEFAULT_RATE) {
                 x = getPositionX(x)

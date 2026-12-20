@@ -4,6 +4,7 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.dnsoverhttps.DnsOverHttps
 import java.net.InetAddress
+import java.util.concurrent.TimeUnit
 
 const val PREF_DOH_CLOUDFLARE = 1
 const val PREF_DOH_GOOGLE = 2
@@ -143,10 +144,19 @@ fun dohProviderSpec(providerId: Int): DohProviderSpec? = DOH_PROVIDERS.firstOrNu
 
 fun OkHttpClient.Builder.withDoh(providerId: Int): OkHttpClient.Builder {
     val spec = dohProviderSpec(providerId) ?: return this
+    val configured = build()
+    val bootstrapClient =
+        OkHttpClient
+            .Builder()
+            .connectTimeout(configured.connectTimeoutMillis.toLong(), TimeUnit.MILLISECONDS)
+            .readTimeout(configured.readTimeoutMillis.toLong(), TimeUnit.MILLISECONDS)
+            .writeTimeout(configured.writeTimeoutMillis.toLong(), TimeUnit.MILLISECONDS)
+            .callTimeout(configured.callTimeoutMillis.toLong(), TimeUnit.MILLISECONDS)
+            .build()
     return dns(
         DnsOverHttps
             .Builder()
-            .client(build())
+            .client(bootstrapClient)
             .url(spec.url.toHttpUrl())
             .bootstrapDnsHosts(spec.bootstrapHosts.map(InetAddress::getByName))
             .build(),

@@ -1454,7 +1454,7 @@ open class WebGpuViewer(
 
         viewerChapters = chapters
 
-        val page = currentPage ?: getPage(pages[min(chapters.currChapter.requestedPage, pages.lastIndex)])
+        val page = currentPage ?: getPage(pages[chapters.currChapter.requestedPage.coerceIn(0, pages.lastIndex)])
         val anchor = getSpreadAnchor(page)
         currentPage = anchor
         reportPageSelected(anchor)

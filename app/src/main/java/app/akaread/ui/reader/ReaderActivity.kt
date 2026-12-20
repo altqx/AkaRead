@@ -393,8 +393,8 @@ class ReaderActivity :
         if (viewModel.needsInit()) {
             fromUrl = handleIntentAction(intent)
             if (!fromUrl) {
-                val manga = intent.extras!!.getLong("manga", -1)
-                val chapter = intent.extras!!.getLong("chapter", -1)
+                val manga = intent.extras?.getLong("manga", -1L) ?: -1L
+                val chapter = intent.extras?.getLong("chapter", -1L) ?: -1L
                 if (manga == -1L || chapter == -1L) {
                     finish()
                     return
@@ -492,7 +492,11 @@ class ReaderActivity :
                         onSaveImageResult(event.result)
                     }
                     is ReaderViewModel.Event.ShareImage -> {
-                        onShareImageResult(event.file, event.page)
+                        onShareImageResult(event.file, event.page, event.extraPage)
+                    }
+                    is ReaderViewModel.Event.ShareImageError -> {
+                        Timber.e(event.error)
+                        toast(event.error.message ?: getString(R.string.unknown_error))
                     }
                     is ReaderViewModel.Event.CopyImage -> {
                         onCopyImageResult(event.file)

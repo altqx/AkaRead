@@ -444,8 +444,8 @@ abstract class PagerViewer(
         setChaptersInternal(chapters)
         if (!hasMoved) {
             activity.isScrollingThroughPagesOrChapters = true
-            chapters.currChapter.pages?.let { pages ->
-                moveToPage(pages[chapters.currChapter.requestedPage], false)
+            chapters.currChapter.pages?.takeIf { it.isNotEmpty() }?.let { pages ->
+                moveToPage(pages[chapters.currChapter.requestedPage.coerceIn(0, pages.lastIndex)], false)
             }
             activity.isScrollingThroughPagesOrChapters = false
         }
@@ -489,8 +489,9 @@ abstract class PagerViewer(
         // Layout the pager once a chapter is being set
         if (pager.isGone) {
             Timber.d("Pager first layout")
-            val pages = chapters.currChapter.pages ?: return
-            moveToPage(pages[chapters.currChapter.requestedPage])
+            val pages = chapters.currChapter.pages
+            if (pages.isNullOrEmpty()) return
+            moveToPage(pages[chapters.currChapter.requestedPage.coerceIn(0, pages.lastIndex)])
             pager.isVisible = true
         }
         activity.invalidateOptionsMenu()

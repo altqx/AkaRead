@@ -1,13 +1,19 @@
 package app.akaread.ui.reader
 
+import android.content.ContentValues
+import android.content.Context
+import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
+import android.os.Build
 import android.os.Environment
 import android.os.SystemClock
+import android.provider.MediaStore
 import androidx.annotation.ColorInt
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import ca.mpreg.imagedecoder.ImageDecoder
 import app.akaread.R
 import app.akaread.data.cache.CoverCache
 import app.akaread.data.database.DatabaseHelper
@@ -48,6 +54,7 @@ import app.akaread.util.chapter.syncChaptersWithSource
 import app.akaread.util.chapter.updateTrackChapterRead
 import app.akaread.util.isLocal
 import app.akaread.util.storage.DiskUtil
+import app.akaread.util.storage.getUriCompat
 import app.akaread.util.system.ImageUtil
 import app.akaread.util.system.connectivityManager
 import app.akaread.util.system.executeOnIO
@@ -57,10 +64,11 @@ import app.akaread.util.system.launchNonCancellable
 import app.akaread.util.system.localeContext
 import app.akaread.util.system.withIOContext
 import app.akaread.util.system.withUIContext
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -75,7 +83,11 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import timber.log.Timber
+import java.io.ByteArrayInputStream
 import java.io.File
+import java.io.IOException
+import java.io.InputStream
+import java.io.OutputStream
 import java.util.Date
 import java.util.concurrent.CancellationException
 
@@ -125,6 +137,8 @@ class ReaderViewModel(
     @Volatile
     private var activeChapter: ReaderChapter? = null
 
+    private var chapterLoadJob: Job? = null
+
     private var nextChapterPreloadJob: Job? = null
 
     private val readingSessionTimer = ReadingSessionTimer(clockMs = { SystemClock.elapsedRealtime() })
@@ -158,8 +172,6 @@ class ReaderViewModel(
 
     private var chapterItems = emptyList<ReaderChapterItem>()
 
-    private var scope = CoroutineScope(Job() + Dispatchers.Default)
-
     private var hasTrackers: Boolean = false
     private val checkTrackers: (Manga) -> Unit = { manga ->
         val tracks = db.getTracks(manga).executeAsBlocking()
@@ -190,6 +202,7 @@ class ReaderViewModel(
     fun onBackPressed() {
         if (finished) return
         finished = true
+        chapterLoadJob?.cancel()
         nextChapterPreloadJob?.cancel()
         deletePendingChapters()
         val currentChapters = state.value.viewerChapters
@@ -210,7 +223,10 @@ class ReaderViewModel(
      */
     fun onSaveInstanceState() {
         val currentChapter = getCurrentChapter() ?: return
-        saveChapterProgress(currentChapter)
+        currentChapter.requestedPage = currentChapter.chapter.last_page_read
+        launchIO {
+            saveChapterProgressBlocking(currentChapter)
+        }
     }
 
     /**
@@ -415,6 +431,7 @@ class ReaderViewModel(
         chapter: ReaderChapter,
     ): ViewerChapters {
         loader.loadChapter(chapter)
+        currentCoroutineContext().ensureActive()
         activeChapter = chapter
 
         val chapterPos = chapterList.indexOf(chapter)
@@ -427,6 +444,7 @@ class ReaderViewModel(
         preloadNextChapterAfter(newChapters)
 
         withUIContext {
+            currentCoroutineContext().ensureActive()
             mutableState.update {
                 // Add new references first to avoid unnecessary recycling
                 newChapters.ref()
@@ -449,10 +467,14 @@ class ReaderViewModel(
      */
     suspend fun loadChapter(chapter: ReaderChapter): Int? {
         val loader = loader ?: return -1
+        chapterLoadJob?.cancel()
         val currentChapter = getCurrentChapter()
         if (currentChapter != null && currentChapter != chapter) {
+            currentChapter.requestedPage = currentChapter.chapter.last_page_read
+            val incognito = isIncognito()
+            val sessionReadDuration = readingSessionTimer.flush(keepRunning = false, incognito = incognito)
             withIOContext {
-                saveReadingProgress(currentChapter)
+                saveReadingProgressBlocking(currentChapter, incognito, sessionReadDuration)
             }
         }
 
@@ -589,7 +611,11 @@ class ReaderViewModel(
         if (selectedChapter != currentChapters.currChapter) {
             Timber.d("Setting ${selectedChapter.chapter.url} as active")
             saveReadingProgress(currentChapters.currChapter)
-            scope.launch { loadNewChapter(selectedChapter) }
+            chapterLoadJob?.cancel()
+            chapterLoadJob =
+                viewModelScope.launch {
+                    loadNewChapter(selectedChapter)
+                }
         }
         val inDownloadRange = page.number.toDouble() / pages.size > 0.2
         if (inDownloadRange) {
@@ -714,13 +740,23 @@ class ReaderViewModel(
         }
     }
 
-    /**
-     * Called when reader chapter is changed in reader or when activity is paused.
-     */
     private fun saveReadingProgress(readerChapter: ReaderChapter) {
+        readerChapter.requestedPage = readerChapter.chapter.last_page_read
+        val incognito = isIncognito()
+        val sessionReadDuration = readingSessionTimer.flush(keepRunning = false, incognito = incognito)
+        launchIO {
+            saveReadingProgressBlocking(readerChapter, incognito, sessionReadDuration)
+        }
+    }
+
+    private fun saveReadingProgressBlocking(
+        readerChapter: ReaderChapter,
+        incognito: Boolean,
+        sessionReadDuration: Long,
+    ) {
         db.inTransaction {
-            saveChapterProgress(readerChapter)
-            saveChapterHistory(readerChapter)
+            saveChapterProgressBlocking(readerChapter)
+            saveChapterHistoryBlocking(readerChapter, incognito, sessionReadDuration)
         }
     }
 
@@ -734,12 +770,7 @@ class ReaderViewModel(
         }
     }
 
-    /**
-     * Saves this [readerChapter]'s progress (last read page and whether it's read).
-     * If incognito mode isn't on or has at least 1 tracker
-     */
-    private fun saveChapterProgress(readerChapter: ReaderChapter) {
-        readerChapter.requestedPage = readerChapter.chapter.last_page_read
+    private fun saveChapterProgressBlocking(readerChapter: ReaderChapter) {
         db.getChapter(readerChapter.chapter.id!!).executeAsBlocking()?.let { dbChapter ->
             readerChapter.chapter.bookmark = dbChapter.bookmark
         }
@@ -748,12 +779,11 @@ class ReaderViewModel(
         }
     }
 
-    /**
-     * Saves this [readerChapter] last read history.
-     */
-    private fun saveChapterHistory(readerChapter: ReaderChapter) {
-        val incognito = isIncognito()
-        val sessionReadDuration = readingSessionTimer.flush(keepRunning = false, incognito = incognito)
+    private fun saveChapterHistoryBlocking(
+        readerChapter: ReaderChapter,
+        incognito: Boolean,
+        sessionReadDuration: Long,
+    ) {
         if (!incognito) {
             val readAt = Date().time
             val history =
@@ -908,28 +938,96 @@ class ReaderViewModel(
         }
     }
 
-    /**
-     * Saves the image of this [page] in the given [directory] and returns the file location.
-     */
+    private fun decodePageBitmap(bytes: ByteArray): Bitmap {
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.let { return it }
+        return ImageDecoder.open(ByteArrayInputStream(bytes)).use { it.decodeToBitmap() }
+    }
+
+    private fun buildPageFilename(
+        context: Context,
+        manga: Manga,
+        chapter: Chapter,
+        pageSuffix: String,
+        extension: String,
+    ): String =
+        DiskUtil.buildValidFilename(
+            "${manga.title} - ${chapter.preferredChapterName(context, manga, preferences)}".take(225),
+        ) + " - $pageSuffix.$extension"
+
+    private fun buildPicturesRelativePath(
+        context: Context,
+        manga: Manga,
+    ): String =
+        buildString {
+            append(Environment.DIRECTORY_PICTURES)
+            append(File.separator)
+            append(context.getString(R.string.app_name))
+            if (preferences.folderPerManga().get()) {
+                append(File.separator)
+                append(DiskUtil.buildValidFilename(manga.title))
+            }
+        }
+
+    private fun buildLegacyPicturesDir(
+        context: Context,
+        manga: Manga,
+    ): File {
+        @Suppress("DEPRECATION")
+        val baseDir =
+            Environment.getExternalStorageDirectory().absolutePath +
+                File.separator + Environment.DIRECTORY_PICTURES +
+                File.separator + context.getString(R.string.app_name)
+        return if (preferences.folderPerManga().get()) {
+            File(baseDir + File.separator + DiskUtil.buildValidFilename(manga.title))
+        } else {
+            File(baseDir)
+        }
+    }
+
+    private fun saveToMediaStore(
+        context: Context,
+        filename: String,
+        mimeType: String,
+        relativePath: String,
+        write: (OutputStream) -> Unit,
+    ): Uri {
+        val resolver = context.contentResolver
+        val values =
+            ContentValues().apply {
+                put(MediaStore.Images.Media.DISPLAY_NAME, filename)
+                put(MediaStore.Images.Media.MIME_TYPE, mimeType)
+                put(MediaStore.Images.Media.RELATIVE_PATH, relativePath)
+                put(MediaStore.Images.Media.IS_PENDING, 1)
+            }
+        val uri =
+            resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
+                ?: throw IOException("Failed to create MediaStore entry for $filename")
+        try {
+            val output =
+                resolver.openOutputStream(uri)
+                    ?: throw IOException("Failed to open output stream for $uri")
+            output.use(write)
+            val completed = ContentValues().apply { put(MediaStore.Images.Media.IS_PENDING, 0) }
+            resolver.update(uri, completed, null, null)
+            return uri
+        } catch (t: Throwable) {
+            runCatching { resolver.delete(uri, null, null) }
+            throw t
+        }
+    }
+
     private fun saveImage(
         page: ReaderPage,
         directory: File,
         manga: Manga,
     ): File {
-        val stream = page.stream!!
-        val type = ImageUtil.findImageType(stream) ?: throw Exception("Not an image")
+        val stream = page.stream ?: throw IOException("Page stream unavailable")
+        val type = ImageUtil.findImageType(stream) ?: throw IOException("Not an image")
         val context = AppGraph.get().application
 
         directory.mkdirs()
 
-        val chapter = page.chapter.chapter
-
-        // Build destination file.
-        val filename =
-            DiskUtil.buildValidFilename(
-                "${manga.title} - ${chapter.preferredChapterName(context, manga, preferences)}".take(225),
-            ) + " - ${page.number}.${type.extension}"
-
+        val filename = buildPageFilename(context, manga, page.chapter.chapter, "${page.number}", type.extension)
         val destFile = File(directory, filename)
         stream().use { input ->
             destFile.outputStream().use { output ->
@@ -939,9 +1037,32 @@ class ReaderViewModel(
         return destFile
     }
 
-    /**
-     * Saves the image of [page1] and [page2] in the given [directory] and returns the file location.
-     */
+    private fun mergePages(
+        page1: ReaderPage,
+        page2: ReaderPage,
+        isLTR: Boolean,
+        @ColorInt bg: Int,
+    ): InputStream {
+        val stream1 = page1.stream ?: throw IOException("Page stream unavailable")
+        ImageUtil.findImageType(stream1) ?: throw IOException("Not an image")
+        val stream2 = page2.stream ?: throw IOException("Page stream unavailable")
+        ImageUtil.findImageType(stream2) ?: throw IOException("Not an image")
+
+        val imageBytes = stream1().use { it.readBytes() }
+        val imageBytes2 = stream2().use { it.readBytes() }
+
+        var imageBitmap: Bitmap? = null
+        var imageBitmap2: Bitmap? = null
+        return try {
+            imageBitmap = decodePageBitmap(imageBytes)
+            imageBitmap2 = decodePageBitmap(imageBytes2)
+            ImageUtil.mergeBitmaps(imageBitmap, imageBitmap2, isLTR, bg)
+        } finally {
+            imageBitmap?.let { if (!it.isRecycled) it.recycle() }
+            imageBitmap2?.let { if (!it.isRecycled) it.recycle() }
+        }
+    }
+
     private fun saveImages(
         page1: ReaderPage,
         page2: ReaderPage,
@@ -950,42 +1071,19 @@ class ReaderViewModel(
         directory: File,
         manga: Manga,
     ): File {
-        val stream1 = page1.stream!!
-        ImageUtil.findImageType(stream1) ?: throw Exception("Not an image")
-        val stream2 = page2.stream!!
-        ImageUtil.findImageType(stream2) ?: throw Exception("Not an image")
-        val imageBytes = stream1().readBytes()
-        val imageBitmap = BitmapFactory.decodeByteArray(imageBytes, 0, imageBytes.size)
-
-        val imageBytes2 = stream2().readBytes()
-        val imageBitmap2 = BitmapFactory.decodeByteArray(imageBytes2, 0, imageBytes2.size)
-
-        val stream = ImageUtil.mergeBitmaps(imageBitmap, imageBitmap2, isLTR, bg)
-        directory.mkdirs()
-
-        val chapter = page1.chapter.chapter
         val context = AppGraph.get().application
-
-        // Build destination file.
+        directory.mkdirs()
         val filename =
-            DiskUtil.buildValidFilename(
-                "${manga.title} - ${chapter.preferredChapterName(context, manga, preferences)}".take(225),
-            ) + " - ${page1.number}-${page2.number}.jpg"
-
+            buildPageFilename(context, manga, page1.chapter.chapter, "${page1.number}-${page2.number}", "jpg")
         val destFile = File(directory, filename)
-        stream.use { input ->
+        mergePages(page1, page2, isLTR, bg).use { input ->
             destFile.outputStream().use { output ->
                 input.copyTo(output)
             }
         }
-        stream.close()
         return destFile
     }
 
-    /**
-     * Saves the image of this [page] on the pictures directory and notifies the UI of the result.
-     * There's also a notification to allow sharing the image somewhere else or deleting it.
-     */
     fun saveImage(page: ReaderPage) {
         if (page.status != Page.State.READY) return
         val manga = manga ?: return
@@ -994,25 +1092,30 @@ class ReaderViewModel(
         val notifier = SaveImageNotifier(context.localeContext)
         notifier.onClear()
 
-        // Pictures directory.
-        val baseDir =
-            Environment.getExternalStorageDirectory().absolutePath +
-                File.separator + Environment.DIRECTORY_PICTURES +
-                File.separator + context.getString(R.string.app_name)
-        val destDir =
-            if (preferences.folderPerManga().get()) {
-                File(baseDir + File.separator + DiskUtil.buildValidFilename(manga.title))
-            } else {
-                File(baseDir)
-            }
-
-        // Copy file in background.
         viewModelScope.launchNonCancellable {
             try {
-                val file = saveImage(page, destDir, manga)
-                DiskUtil.scanMedia(context, file)
-                notifier.onComplete(file)
-                eventChannel.send(Event.SavedImage(SaveImageResult.Success(file)))
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    val stream = page.stream ?: throw IOException("Page stream unavailable")
+                    val type = ImageUtil.findImageType(stream) ?: throw IOException("Not an image")
+                    val filename =
+                        buildPageFilename(context, manga, page.chapter.chapter, "${page.number}", type.extension)
+                    val uri =
+                        saveToMediaStore(
+                            context = context,
+                            filename = filename,
+                            mimeType = type.mime,
+                            relativePath = buildPicturesRelativePath(context, manga),
+                        ) { output ->
+                            stream().use { input -> input.copyTo(output) }
+                        }
+                    notifier.onComplete(uri)
+                    eventChannel.send(Event.SavedImage(SaveImageResult.Success(uri)))
+                } else {
+                    val file = saveImage(page, buildLegacyPicturesDir(context, manga), manga)
+                    DiskUtil.scanMedia(context, file)
+                    notifier.onComplete(file)
+                    eventChannel.send(Event.SavedImage(SaveImageResult.Success(file.getUriCompat(context))))
+                }
             } catch (e: Exception) {
                 notifier.onError(e.message)
                 eventChannel.send(Event.SavedImage(SaveImageResult.Error(e)))
@@ -1026,45 +1129,49 @@ class ReaderViewModel(
         isLTR: Boolean,
         @ColorInt bg: Int,
     ) {
-        scope.launch {
-            if (firstPage.status != Page.State.READY) return@launch
-            if (secondPage.status != Page.State.READY) return@launch
-            val manga = manga ?: return@launch
-            val context = AppGraph.get().application
+        if (firstPage.status != Page.State.READY) return
+        if (secondPage.status != Page.State.READY) return
+        val manga = manga ?: return
+        val context = AppGraph.get().application
 
-            val notifier = SaveImageNotifier(context.localeContext)
-            notifier.onClear()
+        val notifier = SaveImageNotifier(context.localeContext)
+        notifier.onClear()
 
-            // Pictures directory.
-            val baseDir =
-                Environment.getExternalStorageDirectory().absolutePath +
-                    File.separator + Environment.DIRECTORY_PICTURES +
-                    File.separator + context.getString(R.string.app_name)
-            val destDir =
-                if (preferences.folderPerManga().get()) {
-                    File(baseDir + File.separator + DiskUtil.buildValidFilename(manga.title))
-                } else {
-                    File(baseDir)
-                }
-
+        viewModelScope.launchNonCancellable {
             try {
-                val file = saveImages(firstPage, secondPage, isLTR, bg, destDir, manga)
-                DiskUtil.scanMedia(context, file)
-                notifier.onComplete(file)
-                eventChannel.send(Event.SavedImage(SaveImageResult.Success(file)))
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    val filename =
+                        buildPageFilename(
+                            context,
+                            manga,
+                            firstPage.chapter.chapter,
+                            "${firstPage.number}-${secondPage.number}",
+                            "jpg",
+                        )
+                    val uri =
+                        saveToMediaStore(
+                            context = context,
+                            filename = filename,
+                            mimeType = "image/jpeg",
+                            relativePath = buildPicturesRelativePath(context, manga),
+                        ) { output ->
+                            mergePages(firstPage, secondPage, isLTR, bg).use { input -> input.copyTo(output) }
+                        }
+                    notifier.onComplete(uri)
+                    eventChannel.send(Event.SavedImage(SaveImageResult.Success(uri)))
+                } else {
+                    val file = saveImages(firstPage, secondPage, isLTR, bg, buildLegacyPicturesDir(context, manga), manga)
+                    DiskUtil.scanMedia(context, file)
+                    notifier.onComplete(file)
+                    eventChannel.send(Event.SavedImage(SaveImageResult.Success(file.getUriCompat(context))))
+                }
             } catch (e: Exception) {
+                notifier.onError(e.message)
                 eventChannel.send(Event.SavedImage(SaveImageResult.Error(e)))
             }
         }
     }
 
-    /**
-     * Shares the image of this [page] and notifies the UI with the path of the file to share.
-     * The image must be first copied to the internal partition because there are many possible
-     * formats it can come from, like a zipped chapter, in which case it's not possible to directly
-     * get a path to the file and it has to be decompresssed somewhere first. Only the last shared
-     * image will be kept so it won't be taking lots of internal disk space.
-     */
     fun shareImage(page: ReaderPage) {
         if (page.status != Page.State.READY) return
         val manga = manga ?: return
@@ -1073,9 +1180,14 @@ class ReaderViewModel(
         val destDir = File(context.cacheDir, "shared_image")
 
         viewModelScope.launchNonCancellable {
-            destDir.deleteRecursively() // Keep only the last shared file
-            val file = saveImage(page, destDir, manga)
-            eventChannel.send(Event.ShareImage(file, page))
+            try {
+                destDir.deleteRecursively()
+                val file = saveImage(page, destDir, manga)
+                eventChannel.send(Event.ShareImage(file, page))
+            } catch (e: Exception) {
+                Timber.e(e)
+                eventChannel.send(Event.ShareImageError(e))
+            }
         }
     }
 
@@ -1103,18 +1215,21 @@ class ReaderViewModel(
         isLTR: Boolean,
         @ColorInt bg: Int,
     ) {
-        scope.launch {
-            if (firstPage.status != Page.State.READY) return@launch
-            if (secondPage.status != Page.State.READY) return@launch
-            val manga = manga ?: return@launch
-            val context = AppGraph.get().application
+        if (firstPage.status != Page.State.READY) return
+        if (secondPage.status != Page.State.READY) return
+        val manga = manga ?: return
+        val context = AppGraph.get().application
 
-            val destDir = File(context.cacheDir, "shared_image")
-            destDir.deleteRecursively()
+        val destDir = File(context.cacheDir, "shared_image")
+
+        viewModelScope.launchNonCancellable {
             try {
+                destDir.deleteRecursively()
                 val file = saveImages(firstPage, secondPage, isLTR, bg, destDir, manga)
                 eventChannel.send(Event.ShareImage(file, firstPage, secondPage))
-            } catch (_: Exception) {
+            } catch (e: Exception) {
+                Timber.e(e)
+                eventChannel.send(Event.ShareImageError(e))
             }
         }
     }
@@ -1165,7 +1280,7 @@ class ReaderViewModel(
      */
     sealed class SaveImageResult {
         class Success(
-            val file: File,
+            val uri: Uri,
         ) : SaveImageResult()
 
         class Error(
@@ -1244,6 +1359,10 @@ class ReaderViewModel(
             val file: File,
             val page: ReaderPage,
             val extraPage: ReaderPage? = null,
+        ) : Event()
+
+        data class ShareImageError(
+            val error: Throwable,
         ) : Event()
 
         data class CopyImage(

@@ -28,12 +28,12 @@ class FlareSolverr(
     private val client =
         OkHttpClient
             .Builder()
-            .withDoh(dohProvider)
             .followRedirects(false)
             .retryOnConnectionFailure(false)
             .connectTimeout(10.seconds)
             .readTimeout(65.seconds)
             .callTimeout(65.seconds)
+            .withDoh(dohProvider)
             .build()
 
     fun solve(

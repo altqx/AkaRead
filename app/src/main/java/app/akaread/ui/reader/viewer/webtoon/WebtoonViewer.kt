@@ -308,8 +308,9 @@ class WebtoonViewer(
 
         if (recycler.isGone) {
             Timber.d("Recycler first layout")
-            val pages = chapters.currChapter.pages ?: return
-            moveToPage(pages[min(chapters.currChapter.requestedPage, pages.lastIndex)])
+            val pages = chapters.currChapter.pages
+            if (pages.isNullOrEmpty()) return
+            moveToPage(pages[chapters.currChapter.requestedPage.coerceIn(0, pages.lastIndex)])
             recycler.isVisible = true
         }
     }
@@ -577,10 +578,17 @@ class WebtoonViewer(
      */
     private fun refreshAdapter() {
         val position = layoutManager.findLastEndVisibleItemPosition()
-        adapter.notifyItemRangeChanged(
-            max(0, position - 3),
-            min(position + 3, adapter.itemCount - 1),
-        )
+        val start = max(0, position - 3)
+        val end = min(adapter.itemCount, position + 4)
+        val count = end - start
+        if (count > 0) {
+            recycler.post {
+                val safeCount = min(count, adapter.itemCount - start)
+                if (start < adapter.itemCount && safeCount > 0) {
+                    adapter.notifyItemRangeChanged(start, safeCount)
+                }
+            }
+        }
     }
 }
 

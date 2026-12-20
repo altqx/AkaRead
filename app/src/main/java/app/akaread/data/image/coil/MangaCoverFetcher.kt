@@ -36,7 +36,6 @@ import okio.source
 import timber.log.Timber
 import java.io.File
 import java.io.IOException
-import java.net.HttpURLConnection
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 
@@ -49,15 +48,20 @@ class MangaCoverFetcher(
     private val diskCacheLazy: Lazy<DiskCache>,
     private val sourceManager: SourceManager? = null,
 ) : Fetcher {
-    // For non-custom cover
-    private val diskCacheKey: String? by lazy { MangaCoverKeyer().key(manga, options) }
+    private val diskCacheKey: String? by lazy { MangaCoverKeyer(coverCache).key(manga, options) }
     private lateinit var url: String
 
     /** Set when a cached copy turned out to be garbage, so the re-fetch skips the HTTP cache too. */
     private var cachedCopyWasCorrupt = false
 
     override suspend fun fetch(): FetchResult {
-        // diskCacheKey is thumbnail_url
+        val useCustomCover = options.extras.getOrDefault(useCustomCoverKey)
+        val shouldFetchRemotely = options.networkCachePolicy.readEnabled && !options.diskCachePolicy.readEnabled
+        val customCoverFile = coverCache.getCustomCoverFile(manga)
+        if (useCustomCover && (!shouldFetchRemotely || manga.thumbnail_url.isNullOrBlank()) && customCoverFile.exists()) {
+            setRatioAndColorsInScope(manga, customCoverFile)
+            return fileLoader(customCoverFile)
+        }
         url = manga.thumbnail_url ?: error("No cover specified")
         return when (getResourceType(url)) {
             Type.URL -> httpLoader()
@@ -73,15 +77,6 @@ class MangaCoverFetcher(
         val diskRead = options.diskCachePolicy.readEnabled
         val networkRead = options.networkCachePolicy.readEnabled
         val shouldFetchRemotely = networkRead && !diskRead
-        val useCustomCover = options.extras.getOrDefault(useCustomCoverKey)
-        // Use custom cover if exists
-        if (!shouldFetchRemotely) {
-            val customCoverFile by lazy { coverCache.getCustomCoverFile(manga) }
-            if (useCustomCover && customCoverFile.exists()) {
-                setRatioAndColorsInScope(manga, customCoverFile)
-                return fileLoader(customCoverFile)
-            }
-        }
         val coverFile = coverCache.getCoverFile(manga)
         if (!shouldFetchRemotely && coverFile.exists() && options.diskCachePolicy.readEnabled) {
             if (coverFile.length() > 0L) {
@@ -172,9 +167,16 @@ class MangaCoverFetcher(
 
     private suspend fun executeNetworkRequest(): Response {
         val source = resolveSource()
-        val client = source?.client ?: callFactoryLazy.value
+        val client =
+            try {
+                source?.client
+            } catch (t: Throwable) {
+                if (t is VirtualMachineError) throw t
+                Timber.w(t, "Failed to get client from source ${manga.source}")
+                null
+            } ?: callFactoryLazy.value
         val response = client.newCall(newRequest(source)).await()
-        if (!response.isSuccessful && response.code != HttpURLConnection.HTTP_NOT_MODIFIED) {
+        if (!response.isSuccessful) {
             response.body?.closeQuietly()
             throw IOException("HTTP ${response.code}: ${response.message}")
         }
@@ -182,11 +184,19 @@ class MangaCoverFetcher(
     }
 
     private fun newRequest(source: HttpSource?): Request {
+        val headers =
+            try {
+                source?.headers
+            } catch (t: Throwable) {
+                if (t is VirtualMachineError) throw t
+                Timber.w(t, "Failed to get headers from source ${manga.source}")
+                null
+            } ?: options.httpHeaders.toOkHttpHeaders()
         val request =
             Request
                 .Builder()
                 .url(url)
-                .headers(source?.headers ?: options.httpHeaders.toOkHttpHeaders())
+                .headers(headers)
 
         val diskRead = options.diskCachePolicy.readEnabled
         val networkRead = options.networkCachePolicy.readEnabled
@@ -250,8 +260,8 @@ class MangaCoverFetcher(
         if (cacheFile == null || !options.diskCachePolicy.writeEnabled) return null
         val body = response.body ?: return null
         return try {
-            body.source().use { input ->
-                writeSourceToCoverCache(input, cacheFile)
+            body.use { responseBody ->
+                writeSourceToCoverCache(responseBody.source(), cacheFile)
             }
             cacheFile.takeIf { it.exists() }
         } catch (e: Exception) {
@@ -314,8 +324,10 @@ class MangaCoverFetcher(
                 diskCacheLazy.value.openEditor(cacheKey)
             } ?: return null
         try {
-            diskCacheLazy.value.fileSystem.write(editor.data) {
-                response.body!!.source().readAll(this)
+            checkNotNull(response.body).use { body ->
+                diskCacheLazy.value.fileSystem.write(editor.data) {
+                    body.source().readAll(this)
+                }
             }
             return editor.commitAndOpenSnapshot()
         } catch (e: Exception) {

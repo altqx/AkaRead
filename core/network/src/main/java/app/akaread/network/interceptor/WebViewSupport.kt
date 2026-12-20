@@ -145,7 +145,19 @@ private const val MINIMUM_WEBVIEW_VERSION = 118
 
 // Chromium rejects unsafe request headers and can kill the renderer for a mismatched Origin.
 private val UNSAFE_HEADER_NAMES =
-    setOf("content-length", "host", "trailer", "te", "upgrade", "cookie2", "keep-alive", "transfer-encoding", "set-cookie", "origin")
+    setOf(
+        "accept-encoding",
+        "content-length",
+        "host",
+        "trailer",
+        "te",
+        "upgrade",
+        "cookie2",
+        "keep-alive",
+        "transfer-encoding",
+        "set-cookie",
+        "origin",
+    )
 private val GREASEY_CHARS = listOf(" ", "(", ":", "-", ".", "/", ")", ";", "=", "?", "_")
 private val GREASED_VERSIONS = listOf("8", "99", "24")
 private val BRAND_ORDERS =

@@ -107,15 +107,19 @@ object MangaCoverMetadata {
             }
             val bitmap = BitmapFactory.decodeFile(file.path, options)
             if (bitmap != null) {
-                val palette = Palette.from(bitmap).generate()
-                if (manga.favorite) {
-                    palette.dominantSwatch?.let { swatch ->
-                        manga.dominantCoverColors = swatch.rgb to swatch.titleTextColor
+                try {
+                    val palette = Palette.from(bitmap).generate()
+                    if (manga.favorite) {
+                        palette.dominantSwatch?.let { swatch ->
+                            manga.dominantCoverColors = swatch.rgb to swatch.titleTextColor
+                        }
                     }
+                    palette.getBestColor()?.let { manga.vibrantCoverColor = it }
+                } finally {
+                    bitmap.recycle()
                 }
-                palette.getBestColor()?.let { manga.vibrantCoverColor = it }
             }
-            if (manga.favorite && !(options.outWidth == -1 || options.outHeight == -1)) {
+            if (manga.favorite && options.outWidth > 0 && options.outHeight > 0) {
                 addCoverRatio(manga, options.outWidth / options.outHeight.toFloat())
             }
         }
@@ -128,7 +132,9 @@ object MangaCoverMetadata {
         force: Boolean = false,
     ) {
         metadataScope.launch {
-            setRatioAndColors(manga, ogFile, force)
+            runCatching {
+                setRatioAndColors(manga, ogFile, force)
+            }
         }
     }
 
@@ -155,9 +161,9 @@ object MangaCoverMetadata {
         coverColorMap[id] = color to textColor
     }
 
-    fun getColors(manga: Manga): Pair<Int, Int>? = coverColorMap[manga.id]
+    fun getColors(manga: Manga): Pair<Int, Int>? = manga.id?.let { coverColorMap[it] }
 
-    fun getRatio(manga: Manga): Float? = coverRatioMap[manga.id]
+    fun getRatio(manga: Manga): Float? = manga.id?.let { coverRatioMap[it] }
 
     fun savePrefs() {
         val mapCopy = coverRatioMap.toMap()

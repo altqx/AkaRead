@@ -20,6 +20,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.Headers
 import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import java.io.IOException
 import kotlin.time.Duration.Companion.seconds
 
@@ -114,7 +115,7 @@ class WebViewChallengeResolver(
                 CloudflareChallenge(
                     url = url,
                     requestHeaders = requestHeaders,
-                    isCleared = { isCleared(url, previousClearance) },
+                    isCleared = { candidate -> isCleared(candidate, previousClearance) },
                     onOutdatedWebView = {
                         onError?.invoke(
                             WebViewChallengeException(
@@ -149,7 +150,7 @@ private enum class Outcome { CLEARED, INTERACTIVE, FAILED }
 private class CloudflareChallenge(
     private val url: HttpUrl,
     private val requestHeaders: Headers,
-    private val isCleared: () -> Boolean,
+    private val isCleared: (HttpUrl) -> Boolean,
     private val onOutdatedWebView: () -> Unit,
 ) : WebViewClient() {
     private val targetUrl = url.toString()
@@ -167,7 +168,7 @@ private class CloudflareChallenge(
             return result.await()
         } finally {
             if (!rendererGone) {
-                if (!isCleared() && isWebViewOutdated()) {
+                if (!isCleared(url) && isWebViewOutdated()) {
                     onOutdatedWebView()
                 }
                 removeListener?.invoke()
@@ -215,11 +216,36 @@ private class CloudflareChallenge(
         url: String,
     ) {
         if (result.isCompleted) return
-        if (isCleared()) {
+        if (hasClearance(url)) {
             result.complete(Outcome.CLEARED)
-        } else if (url == targetUrl && script == null && removeListener != null) {
+            return
+        }
+        if (url == targetUrl && script == null && removeListener != null) {
             view.evaluateJavascript(LISTENER_SCRIPT, null)
         }
+        if (!challengeFound && url.isNotBlank() && url != "about:blank") {
+            view.evaluateJavascript(CHALLENGE_PRESENT_SCRIPT) { value ->
+                if (result.isCompleted || rendererGone) return@evaluateJavascript
+                when {
+                    value == "true" -> challengeFound = true
+                    hasClearance(url) -> result.complete(Outcome.CLEARED)
+                    else -> result.complete(Outcome.FAILED)
+                }
+            }
+        }
+    }
+
+    private fun hasClearance(loadedUrl: String): Boolean {
+        if (isCleared(this.url)) return true
+        val parsed = loadedUrl.toHttpUrlOrNull() ?: return false
+        return isSameSite(parsed) && isCleared(parsed)
+    }
+
+    private fun isSameSite(loadedUrl: HttpUrl): Boolean {
+        if (loadedUrl.host.equals(url.host, ignoreCase = true)) return true
+        val targetDomain = url.topPrivateDomain()
+        val loadedDomain = loadedUrl.topPrivateDomain()
+        return targetDomain != null && targetDomain.equals(loadedDomain, ignoreCase = true)
     }
 
     override fun onReceivedHttpError(
@@ -271,3 +297,5 @@ private const val LISTENER_SCRIPT = """
         }
     })
 """
+private const val CHALLENGE_PRESENT_SCRIPT =
+    """(function(){return !!(window._cf_chl_opt||document.querySelector('script[src*="challenge-platform"],script[src*="challenges.cloudflare.com"],iframe[src*="challenges.cloudflare.com"],#challenge-running,#challenge-form,#turnstile-wrapper'));})()"""

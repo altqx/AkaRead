@@ -338,16 +338,18 @@ class WebtoonPageHolder(
             }
 
             if (needsWideProcessing) {
-                val processedBytes = process(reopenIfNeeded()).use { it.readBytes() }
+                val processedBytes = process(reopenIfNeeded(), isWide = true).use { it.readBytes() }
                 val processedBounds =
                     BitmapFactory.Options().apply { inJustDecodeBounds = true }.also { options ->
                         BitmapFactory.decodeByteArray(processedBytes, 0, processedBytes.size, options)
                     }
-                if (shouldUseStripedRendering(processedBounds.outWidth, processedBounds.outHeight, isAnimated = false, maxStripHeight)) {
+                if (!cropBorders &&
+                    shouldUseStripedRendering(processedBounds.outWidth, processedBounds.outHeight, isAnimated = false, maxStripHeight)
+                ) {
                     val strips =
                         WebtoonStripDecoder.decode(
                             openStream = { ByteArrayInputStream(processedBytes) },
-                            cropBorders = cropBorders,
+                            cropBorders = false,
                             targetWidth = targetWidth,
                             maxStripHeight = maxStripHeight,
                         )
@@ -358,7 +360,9 @@ class WebtoonPageHolder(
                 return PreparedPage.Standard(ByteArrayInputStream(processedBytes))
             }
 
-            if (boundsKnown && !shouldUseStripedRendering(bounds.outWidth, bounds.outHeight, isAnimated = false, maxStripHeight)) {
+            if (cropBorders ||
+                (boundsKnown && !shouldUseStripedRendering(bounds.outWidth, bounds.outHeight, isAnimated = false, maxStripHeight))
+            ) {
                 return PreparedPage.Standard(reopenIfNeeded())
             }
 
@@ -503,7 +507,10 @@ class WebtoonPageHolder(
         const val BOUNDS_MARK_LIMIT = 1024 * 1024
     }
 
-    private fun process(imageStream: BufferedInputStream): InputStream {
+    private fun process(
+        imageStream: InputStream,
+        isWide: Boolean? = null,
+    ): InputStream {
         if (viewer.config.rotateToFit) {
             return ImageUtil.rotateDualPage(imageStream, viewer.config.rotateToFitInvert)
         }
@@ -512,12 +519,27 @@ class WebtoonPageHolder(
             return imageStream
         }
 
-        val isDoublePage = ImageUtil.isWideImage(imageStream)
-        if (!isDoublePage) {
+        if (isWide == false) {
             return imageStream
         }
 
-        return ImageUtil.splitAndStackBitmap(imageStream, viewer.config.invertDoublePages, viewer.hasMargins)
+        if (isWide == true) {
+            return imageStream.use {
+                ImageUtil.splitAndStackBitmap(it, viewer.config.invertDoublePages, viewer.hasMargins)
+            }
+        }
+
+        val bytes = imageStream.use { it.readBytes() }
+        val options =
+            BitmapFactory.Options().apply {
+                inJustDecodeBounds = true
+                BitmapFactory.decodeByteArray(bytes, 0, bytes.size, this)
+            }
+        if (options.outWidth <= options.outHeight) {
+            return ByteArrayInputStream(bytes)
+        }
+
+        return ImageUtil.splitAndStackBitmap(ByteArrayInputStream(bytes), viewer.config.invertDoublePages, viewer.hasMargins)
     }
 
     /**

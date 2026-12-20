@@ -42,12 +42,15 @@ import app.akaread.ui.security.SecureActivityDelegate
 import app.akaread.ui.webview.compose.WebViewComposeBinding
 import app.akaread.ui.webview.compose.WebViewScreen
 import app.akaread.util.compose.toComposeColorScheme
+import app.akaread.util.system.WebViewUtil
 import app.akaread.util.system.getPrefTheme
 import app.akaread.util.system.getResourceColor
 import app.akaread.util.system.isInNightMode
 import app.akaread.util.system.openInBrowser
 import app.akaread.util.system.setDefaultSettings
+import app.akaread.util.system.toast
 import app.akaread.util.view.setStyle
+import timber.log.Timber
 
 open class BaseWebViewActivity : BaseActivity<WebViewComposeBinding>() {
     private var bundle: Bundle? = null
@@ -84,9 +87,23 @@ open class BaseWebViewActivity : BaseActivity<WebViewComposeBinding>() {
         super.onCreate(savedInstanceState)
         WindowCompat.setDecorFitsSystemWindows(window, false)
 
+        if (!WebViewUtil.supportsWebView(this)) {
+            toast(R.string.webview_is_required)
+            finish()
+            return
+        }
+
         val webView =
-            WebView(this).apply {
-                isNestedScrollingEnabled = true
+            try {
+                WebView(this).apply {
+                    isNestedScrollingEnabled = true
+                }
+            } catch (t: Throwable) {
+                if (t is VirtualMachineError) throw t
+                Timber.e(t, "Failed to create WebView")
+                toast(R.string.webview_is_required)
+                finish()
+                return
             }
         webViewContainer =
             FrameLayout(this).apply {
@@ -274,13 +291,19 @@ open class BaseWebViewActivity : BaseActivity<WebViewComposeBinding>() {
         }
 
     private fun createPopupWebView(): WebView? {
-        if (isFinishing || isDestroyed || isRendererGone) return null
+        if (isFinishing || isDestroyed || isRendererGone || !WebViewUtil.supportsWebView(this)) return null
         val previous = activeWebViewOrNull()
         val popup =
-            WebView(this).apply {
-                isNestedScrollingEnabled = true
-                setDefaultSettings()
-                webChromeClient = createWebChromeClient()
+            try {
+                WebView(this).apply {
+                    isNestedScrollingEnabled = true
+                    setDefaultSettings()
+                    webChromeClient = createWebChromeClient()
+                }
+            } catch (t: Throwable) {
+                if (t is VirtualMachineError) throw t
+                Timber.e(t, "Failed to create popup WebView")
+                return null
             }
         configurePopupWebView(popup)
         previous?.visibility = View.INVISIBLE

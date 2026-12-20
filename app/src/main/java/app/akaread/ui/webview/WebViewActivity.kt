@@ -71,13 +71,14 @@ open class WebViewActivity : BaseWebViewActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (isFinishing || activeWebViewOrNull() == null) return
         val initialTitle = intent.extras?.getString(TITLE_KEY)
         title = initialTitle
         pageTitle = initialTitle
 
         swipeRefreshEnabled = false
 
-        backPressedCallback = onBackPressedDispatcher.addCallback { backCallback() }
+        backPressedCallback = onBackPressedDispatcher.addCallback(enabled = false) { backCallback() }
         if (bundle == null) {
             val extras = intent.extras ?: return
             val url = extras.getString(URL_KEY) ?: return
@@ -107,8 +108,9 @@ open class WebViewActivity : BaseWebViewActivity() {
             (sourceManager.get(sourceId) as? HttpSource)?.let { source ->
                 try {
                     webViewHeaders = source.headers.toWebViewHeaders()
-                } catch (e: Exception) {
-                    Timber.e(e, "Failed to build headers")
+                } catch (t: Throwable) {
+                    if (t is VirtualMachineError) throw t
+                    Timber.e(t, "Failed to build headers")
                 }
             }
         }
@@ -131,6 +133,8 @@ open class WebViewActivity : BaseWebViewActivity() {
             ): Boolean {
                 if (!request.isForMainFrame) return false
                 if (request.url.scheme.equals("intent", ignoreCase = true)) return true
+                if (request.isRedirect || !request.method.equals("GET", ignoreCase = true)) return false
+                if (!hasCustomWebViewHeaders()) return false
                 val target = request.url.toString()
                 if (target == view.url || !isSourceOrigin(target)) return false
                 view.loadUrl(target, webViewHeaders)
@@ -281,6 +285,8 @@ open class WebViewActivity : BaseWebViewActivity() {
     private fun reEnableBackPressedCallBack() {
         backPressedCallback?.isEnabled = (activeWebViewOrNull()?.canGoBack() == true) || hasPopupTabs()
     }
+
+    private fun hasCustomWebViewHeaders(): Boolean = webViewHeaders.keys.any { !it.equals("user-agent", ignoreCase = true) }
 
     private fun isSourceOrigin(url: String?): Boolean = originalOrigin != null && url?.toHttpUrlOrNull()?.webViewOrigin() == originalOrigin
 

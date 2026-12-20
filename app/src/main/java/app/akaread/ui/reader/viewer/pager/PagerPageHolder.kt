@@ -16,6 +16,7 @@ import android.view.LayoutInflater
 import androidx.core.view.isVisible
 import androidx.core.view.updateLayoutParams
 import app.akaread.di.fromAppGraph
+import ca.mpreg.imagedecoder.ImageDecoder
 import com.davemorrissey.labs.subscaleview.SubsamplingScaleImageView
 import com.github.chrisbanes.photoview.PhotoView
 import com.google.android.material.progressindicator.CircularProgressIndicator
@@ -51,6 +52,7 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import timber.log.Timber
+import java.io.ByteArrayInputStream
 import java.io.InputStream
 import java.nio.ByteBuffer
 import kotlin.math.min
@@ -118,8 +120,8 @@ class PagerPageHolder(
      */
     private var readImageHeaderJob: Job? = null
 
-    private var status = Page.State.READY
-    private var extraStatus = Page.State.READY
+    private var status = page.status
+    private var extraStatus = extraPage?.status ?: Page.State.READY
     private var progress: Int = 0
     private var extraProgress: Int = 0
 
@@ -207,6 +209,8 @@ class PagerPageHolder(
     private fun launchLoadJob() {
         loadJob?.cancel()
         statusJob?.cancel()
+        extraLoadJob?.cancel()
+        extraStatusJob?.cancel()
 
         val loader = page.chapter.pageLoader ?: return
         loadJob =
@@ -349,11 +353,11 @@ class PagerPageHolder(
         (pageView as? SubsamplingScaleImageView)?.let { view ->
             val target = (view.scale * factor).coerceIn(view.minScale, view.maxScale)
             view
-                .animateScale(target)!!
-                .withEasing(SubsamplingScaleImageView.EASE_OUT_QUAD)
-                .withDuration(200)
-                .withInterruptible(true)
-                .start()
+                .animateScale(target)
+                ?.withEasing(SubsamplingScaleImageView.EASE_OUT_QUAD)
+                ?.withDuration(200)
+                ?.withInterruptible(true)
+                ?.start()
         }
     }
 
@@ -402,11 +406,11 @@ class PagerPageHolder(
                     center.y + view.height * dyRatio / view.scale,
                 )
             view
-                .animateCenter(target)!!
-                .withEasing(SubsamplingScaleImageView.EASE_OUT_QUAD)
-                .withDuration(100)
-                .withInterruptible(true)
-                .start()
+                .animateCenter(target)
+                ?.withEasing(SubsamplingScaleImageView.EASE_OUT_QUAD)
+                ?.withDuration(100)
+                ?.withInterruptible(true)
+                ?.start()
         }
     }
 
@@ -418,11 +422,11 @@ class PagerPageHolder(
         (pageView as? SubsamplingScaleImageView)?.let { view ->
             val target = fn(view.center ?: return, view)
             view
-                .animateCenter(target)!!
-                .withEasing(SubsamplingScaleImageView.EASE_OUT_QUAD)
-                .withDuration(250)
-                .withInterruptible(true)
-                .start()
+                .animateCenter(target)
+                ?.withEasing(SubsamplingScaleImageView.EASE_OUT_QUAD)
+                ?.withDuration(250)
+                ?.withInterruptible(true)
+                ?.start()
         }
     }
 
@@ -433,8 +437,9 @@ class PagerPageHolder(
             sWidth > sHeight &&
             scale == minScale
         ) {
-            handler.postDelayed(
+            postDelayed(
                 {
+                    if (!isAttachedToWindow || !isReady || sHeight <= 0) return@postDelayed
                     val point =
                         when (viewer.config.imageZoomType) {
                             ZoomType.Left -> if (forward) PointF(0F, 0F) else PointF(sWidth.toFloat(), 0F)
@@ -456,11 +461,11 @@ class PagerPageHolder(
                             rootInsets?.bottomCutoutInset()?.toFloat() ?: 0f
                         }
                     val targetScale = (height.toFloat() - topInsets - bottomInsets) / sHeight.toFloat()
-                    animateScaleAndCenter(min(targetScale, minScale * 2), point)!!
-                        .withDuration(500)
-                        .withEasing(SubsamplingScaleImageView.EASE_IN_OUT_QUAD)
-                        .withInterruptible(true)
-                        .start()
+                    animateScaleAndCenter(min(targetScale, minScale * 2), point)
+                        ?.withDuration(500)
+                        ?.withEasing(SubsamplingScaleImageView.EASE_IN_OUT_QUAD)
+                        ?.withInterruptible(true)
+                        ?.start()
                 },
                 500,
             )
@@ -473,6 +478,7 @@ class PagerPageHolder(
      * @param status the new status of the page.
      */
     private fun processStatus(status: Page.State) {
+        this.status = status
         when (status) {
             Page.State.QUEUE -> setQueued()
             Page.State.LOAD_PAGE -> setLoading()
@@ -499,6 +505,7 @@ class PagerPageHolder(
      * @param status the new status of the page.
      */
     private fun processStatus2(status: Page.State) {
+        this.extraStatus = status
         when (status) {
             Page.State.QUEUE -> setQueued()
             Page.State.LOAD_PAGE -> setLoading()
@@ -779,7 +786,19 @@ class PagerPageHolder(
             errorLayout = ReaderErrorBinding.inflate(LayoutInflater.from(context), this, true).root
             errorLayout?.viewer = viewer
             errorLayout?.binding?.actionRetry?.setOnClickListener {
-                page.chapter.pageLoader?.retryPage(page)
+                val loader = page.chapter.pageLoader ?: return@setOnClickListener
+                val extra = extraPage
+                if (page.status == Page.State.ERROR || extra?.status == Page.State.ERROR) {
+                    if (page.status == Page.State.ERROR) {
+                        loader.retryPage(page)
+                    }
+                    if (extra != null && extra.status == Page.State.ERROR) {
+                        loader.retryPage(extra)
+                    }
+                } else {
+                    loader.retryPage(page)
+                    extra?.let(loader::retryPage)
+                }
             }
         }
         val imageUrl =
@@ -1106,17 +1125,24 @@ class PagerPageHolder(
         imageBytes2: ByteArray,
         isLTR: Boolean,
     ): Bitmap? {
-        val earlyImageBitmap2 =
-            try {
-                BitmapFactory.decodeByteArray(imageBytes2, 0, imageBytes2.size)
-            } catch (_: Exception) {
-                return null
-            }
+        val earlyImageBitmap2 = decodeBitmapOrNull(imageBytes2) ?: return null
         val paddedPageConfidence = earlyImageBitmap2.isPagePadded(rightSide = !isLTR)
         if (paddedPageConfidence == 3) {
             extraPage?.endPageConfidence = paddedPageConfidence
         }
         return earlyImageBitmap2
+    }
+
+    private fun decodeBitmapOrNull(bytes: ByteArray): Bitmap? {
+        try {
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.let { return it }
+        } catch (_: Exception) {
+        }
+        return try {
+            ImageDecoder.open(ByteArrayInputStream(bytes)).use { it.decodeToBitmap() }
+        } catch (_: Exception) {
+            null
+        }
     }
 
     private suspend fun supportHingeIfThere(imageStream: InputStream): InputStream {

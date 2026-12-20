@@ -152,7 +152,19 @@ fun Headers.toWebViewHeaders(): Map<String, String> =
 
 // Chromium rejects unsafe request headers and can kill the renderer for a mismatched Origin.
 private val unsafeHeaderNames =
-    setOf("content-length", "host", "trailer", "te", "upgrade", "cookie2", "keep-alive", "transfer-encoding", "set-cookie", "origin")
+    setOf(
+        "accept-encoding",
+        "content-length",
+        "host",
+        "trailer",
+        "te",
+        "upgrade",
+        "cookie2",
+        "keep-alive",
+        "transfer-encoding",
+        "set-cookie",
+        "origin",
+    )
 
 // Chromium derives client hint brands and their order from the advertised major version.
 internal fun chromeBrandVersions(

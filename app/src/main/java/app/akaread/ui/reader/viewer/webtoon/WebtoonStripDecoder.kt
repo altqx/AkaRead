@@ -27,12 +27,13 @@ object WebtoonStripDecoder {
         cropBorders: Boolean,
         targetWidth: Int,
         maxStripHeight: Int = WebtoonStripDecoder.maxStripHeight,
-    ): WebtoonStripImageView.StripsImage? =
-        decodeSemaphore.withPermit {
+    ): WebtoonStripImageView.StripsImage? {
+        if (cropBorders) return null
+        return decodeSemaphore.withPermit {
             currentCoroutineContext().ensureActive()
             val outcome =
                 try {
-                    decodeWithImageDecoder(openStream, cropBorders, targetWidth, maxStripHeight)
+                    decodeWithImageDecoder(openStream, targetWidth, maxStripHeight)
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Throwable) {
@@ -47,6 +48,7 @@ object WebtoonStripDecoder {
             currentCoroutineContext().ensureActive()
             decodeWithBitmapRegionDecoder(openStream, targetWidth, maxStripHeight)
         }
+    }
 
     private sealed interface StripDecodeOutcome {
         data class Decoded(
@@ -60,12 +62,11 @@ object WebtoonStripDecoder {
 
     private suspend fun decodeWithImageDecoder(
         openStream: () -> InputStream,
-        cropBorders: Boolean,
         targetWidth: Int,
         maxStripHeight: Int,
     ): StripDecodeOutcome =
         openStream().use { stream ->
-            ImageDecoder.open(stream, cropBorders).use { decoder ->
+            ImageDecoder.open(stream).use { decoder ->
                 if (!shouldUseStripedRendering(decoder.width, decoder.height, isAnimated = false, maxStripHeight)) {
                     return StripDecodeOutcome.NotTallEnough
                 }

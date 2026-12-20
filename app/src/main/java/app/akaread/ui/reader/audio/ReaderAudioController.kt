@@ -16,6 +16,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import timber.log.Timber
@@ -58,6 +59,9 @@ class ReaderAudioController(
     private var hasAudioFocus = false
 
     private var currentTrackId: String? = null
+    private var pendingTrackId: String? = null
+    private var pendingTrackVolumeMultiplier = 1f
+    private var pendingTrackLoop = true
     private var currentTrackVolumeMultiplier = 1f
     private var currentTrackLoop = true
     private var lastPage: ReaderPage? = null
@@ -82,31 +86,41 @@ class ReaderAudioController(
         }
 
         val nextTrackId = cue.bgmKey?.let { canonicalTrackId(loader, it) }
-        when (computeTrackTransition(currentTrackId, nextTrackId)) {
-            TrackTransition.KeepPlaying -> {
-                currentTrackVolumeMultiplier = cue.bgmVolumeMultiplier
-                currentTrackLoop = cue.bgmLoop
-                bgmPlayer?.let { player ->
-                    runCatching { player.isLooping = cue.bgmLoop }
-                    applyBgmVolume()
-                    if (!pausedForTransientFocusLoss && hasAudioFocus && !isPlayerPlaying(player)) {
-                        safeStart(player)
+        if (nextTrackId != null && nextTrackId == pendingTrackId && bgmTransitionJob?.isActive == true) {
+            pendingTrackVolumeMultiplier = cue.bgmVolumeMultiplier
+            pendingTrackLoop = cue.bgmLoop
+        } else {
+            when (computeTrackTransition(currentTrackId, nextTrackId)) {
+                TrackTransition.KeepPlaying -> {
+                    if (pendingTrackId != null && pendingTrackId != nextTrackId) {
+                        bgmTransitionJob?.cancel()
+                        bgmTransitionJob = null
+                        pendingTrackId = null
                     }
-                } ?: run {
+                    currentTrackVolumeMultiplier = cue.bgmVolumeMultiplier
+                    currentTrackLoop = cue.bgmLoop
+                    bgmPlayer?.let { player ->
+                        runCatching { player.isLooping = cue.bgmLoop }
+                        applyBgmVolume()
+                        if (!pausedForTransientFocusLoss && !isPlayerPlaying(player) && requestAudioFocus()) {
+                            safeStart(player)
+                        }
+                    } ?: run {
+                        val key = cue.bgmKey
+                        if (key != null && loader != null && nextTrackId != null) {
+                            startTrackTransition(page, loader, key, nextTrackId, cue.bgmVolumeMultiplier, cue.bgmLoop)
+                        }
+                    }
+                }
+                is TrackTransition.Switch -> {
                     val key = cue.bgmKey
                     if (key != null && loader != null && nextTrackId != null) {
                         startTrackTransition(page, loader, key, nextTrackId, cue.bgmVolumeMultiplier, cue.bgmLoop)
                     }
                 }
-            }
-            is TrackTransition.Switch -> {
-                val key = cue.bgmKey
-                if (key != null && loader != null && nextTrackId != null) {
-                    startTrackTransition(page, loader, key, nextTrackId, cue.bgmVolumeMultiplier, cue.bgmLoop)
+                TrackTransition.Stop -> {
+                    fadeOutAndStopBgm()
                 }
-            }
-            TrackTransition.Stop -> {
-                fadeOutAndStopBgm()
             }
         }
 
@@ -143,20 +157,22 @@ class ReaderAudioController(
         if (isReleased || isMuted == muted) return
         isMuted = muted
         if (muted) {
+            pendingTrackId = null
             bgmTransitionJob?.cancel()
             bgmTransitionJob = null
             bgmPlayer?.let(::safePause)
             releaseAllSfx()
             abandonAudioFocus()
         } else if (!isActivityPaused && isEnabled) {
-            val player = bgmPlayer
-            if (player != null && currentTrackId != null) {
-                if (requestAudioFocus()) {
+            val page = lastPage
+            if (page != null) {
+                onPageSelected(page)
+            } else {
+                val player = bgmPlayer
+                if (player != null && currentTrackId != null && requestAudioFocus()) {
                     applyBgmVolume()
                     safeStart(player)
                 }
-            } else {
-                lastPage?.let(::onPageSelected)
             }
         }
     }
@@ -170,6 +186,8 @@ class ReaderAudioController(
     fun onPause() {
         if (isReleased) return
         isActivityPaused = true
+        pausedForTransientFocusLoss = false
+        pendingTrackId = null
         bgmTransitionJob?.cancel()
         bgmTransitionJob = null
         bgmPlayer?.let(::safePause)
@@ -180,15 +198,17 @@ class ReaderAudioController(
     fun onResume() {
         if (isReleased) return
         isActivityPaused = false
+        pausedForTransientFocusLoss = false
         if (!isEnabled || isMuted) return
-        val player = bgmPlayer
-        if (player != null && currentTrackId != null && !pausedForTransientFocusLoss) {
-            if (requestAudioFocus()) {
+        val page = lastPage
+        if (page != null) {
+            onPageSelected(page)
+        } else {
+            val player = bgmPlayer
+            if (player != null && currentTrackId != null && requestAudioFocus()) {
                 applyBgmVolume()
                 safeStart(player)
             }
-        } else {
-            lastPage?.let(::onPageSelected)
         }
     }
 
@@ -214,99 +234,96 @@ class ReaderAudioController(
         loop: Boolean,
     ) {
         bgmTransitionJob?.cancel()
-        currentTrackId = nextTrackId
-        currentTrackVolumeMultiplier = volumeMultiplier
-        currentTrackLoop = loop
+        pendingTrackId = nextTrackId
+        pendingTrackVolumeMultiplier = volumeMultiplier
+        pendingTrackLoop = loop
 
         bgmTransitionJob =
             scope.launch {
-                val audioFile = loader.resolveAudioFile(page, trackKey)
-                if (audioFile == null || !isEnabled || isMuted || isActivityPaused || isReleased) {
-                    if (audioFile == null) {
-                        fadeOutAndStopBgmLocked()
-                    }
-                    return@launch
-                }
-
-                val nextPlayer = prepareMediaPlayer(audioFile, loop)
-                if (nextPlayer == null) {
-                    if (currentTrackId == nextTrackId) {
-                        currentTrackId = null
-                    }
-                    return@launch
-                }
-
-                if (!isEnabled || isMuted || isActivityPaused || isReleased || currentTrackId != nextTrackId) {
-                    safeRelease(nextPlayer)
-                    return@launch
-                }
-
-                if (!requestAudioFocus()) {
-                    safeRelease(nextPlayer)
-                    return@launch
-                }
-
-                val outgoingPlayer = bgmPlayer
-                bgmPlayer = nextPlayer
-                pausedForTransientFocusLoss = false
-
-                nextPlayer.setOnErrorListener { mp, what, extra ->
-                    Timber.w("Reader BGM MediaPlayer error: what=%d extra=%d", what, extra)
-                    if (bgmPlayer === mp) {
-                        bgmPlayer = null
-                        currentTrackId = null
-                    }
-                    safeRelease(mp)
-                    abandonAudioFocusIfIdle()
-                    true
-                }
-                nextPlayer.setOnCompletionListener { mp ->
-                    if (!currentTrackLoop && bgmPlayer === mp) {
-                        abandonAudioFocusIfIdle()
-                    }
-                }
-
-                if (outgoingPlayer != null) {
-                    safeSetVolume(nextPlayer, 0f)
-                    if (!safeStart(nextPlayer)) {
-                        bgmPlayer = null
-                        currentTrackId = null
-                        safeRelease(nextPlayer)
-                        safeRelease(outgoingPlayer)
+                try {
+                    val audioFile = loader.resolveAudioFile(page, trackKey)
+                    if (audioFile == null || !isEnabled || isMuted || isActivityPaused || isReleased) {
+                        if (audioFile == null && isEnabled && !isMuted && !isActivityPaused && !isReleased) {
+                            fadeOutAndStopBgmLocked()
+                        }
                         return@launch
                     }
+
+                    val nextPlayer = prepareMediaPlayer(audioFile, pendingTrackLoop) ?: return@launch
+
+                    if (!isEnabled || isMuted || isActivityPaused || isReleased || pendingTrackId != nextTrackId) {
+                        safeRelease(nextPlayer)
+                        return@launch
+                    }
+
+                    if (!requestAudioFocus()) {
+                        safeRelease(nextPlayer)
+                        return@launch
+                    }
+
+                    nextPlayer.setOnErrorListener { mp, what, extra ->
+                        Timber.w("Reader BGM MediaPlayer error: what=%d extra=%d", what, extra)
+                        if (bgmPlayer === mp) {
+                            bgmPlayer = null
+                            currentTrackId = null
+                        }
+                        safeRelease(mp)
+                        abandonAudioFocusIfIdle()
+                        true
+                    }
+                    nextPlayer.setOnCompletionListener { mp ->
+                        if (!currentTrackLoop && bgmPlayer === mp) {
+                            abandonAudioFocusIfIdle()
+                        }
+                    }
+
+                    safeSetVolume(nextPlayer, 0f)
+                    runCatching { nextPlayer.isLooping = pendingTrackLoop }
+                    if (!safeStart(nextPlayer)) {
+                        safeRelease(nextPlayer)
+                        abandonAudioFocusIfIdle()
+                        return@launch
+                    }
+
+                    val outgoingPlayer = bgmPlayer
                     val outgoingStart = effectiveBgmVolume()
-                    try {
+                    bgmPlayer = nextPlayer
+                    currentTrackId = nextTrackId
+                    currentTrackVolumeMultiplier = pendingTrackVolumeMultiplier
+                    currentTrackLoop = pendingTrackLoop
+                    pausedForTransientFocusLoss = false
+
+                    if (outgoingPlayer != null) {
+                        try {
+                            val stepDelay = FADE_DURATION_MS / FADE_STEPS
+                            for (step in 1..FADE_STEPS) {
+                                delay(stepDelay)
+                                val fraction = step.toFloat() / FADE_STEPS
+                                safeSetVolume(outgoingPlayer, (outgoingStart * (1f - fraction)).coerceIn(0f, 1f))
+                                safeSetVolume(nextPlayer, (effectiveBgmVolume() * fraction).coerceIn(0f, 1f))
+                            }
+                        } finally {
+                            safeStopAndRelease(outgoingPlayer)
+                        }
+                    } else {
                         val stepDelay = FADE_DURATION_MS / FADE_STEPS
                         for (step in 1..FADE_STEPS) {
                             delay(stepDelay)
                             val fraction = step.toFloat() / FADE_STEPS
-                            safeSetVolume(outgoingPlayer, (outgoingStart * (1f - fraction)).coerceIn(0f, 1f))
                             safeSetVolume(nextPlayer, (effectiveBgmVolume() * fraction).coerceIn(0f, 1f))
                         }
-                    } finally {
-                        safeStopAndRelease(outgoingPlayer)
                     }
-                } else {
-                    safeSetVolume(nextPlayer, 0f)
-                    if (!safeStart(nextPlayer)) {
-                        bgmPlayer = null
-                        currentTrackId = null
-                        safeRelease(nextPlayer)
-                        return@launch
-                    }
-                    val stepDelay = FADE_DURATION_MS / FADE_STEPS
-                    for (step in 1..FADE_STEPS) {
-                        delay(stepDelay)
-                        val fraction = step.toFloat() / FADE_STEPS
-                        safeSetVolume(nextPlayer, (effectiveBgmVolume() * fraction).coerceIn(0f, 1f))
+                    applyBgmVolume()
+                } finally {
+                    if (pendingTrackId == nextTrackId) {
+                        pendingTrackId = null
                     }
                 }
-                applyBgmVolume()
             }
     }
 
     private fun fadeOutAndStopBgm() {
+        pendingTrackId = null
         bgmTransitionJob?.cancel()
         bgmTransitionJob =
             scope.launch {
@@ -389,14 +406,18 @@ class ReaderAudioController(
         withContext(Dispatchers.IO) {
             var player: MediaPlayer? = null
             try {
-                player =
-                    MediaPlayer().apply {
-                        setAudioAttributes(audioAttributes)
-                        isLooping = looping
-                        setDataSource(file.absolutePath)
-                        prepare()
-                    }
-                player
+                val created = MediaPlayer()
+                player = created
+                created.setAudioAttributes(audioAttributes)
+                created.isLooping = looping
+                created.setDataSource(file.absolutePath)
+                created.prepare()
+                if (!isActive) {
+                    safeRelease(created)
+                    player = null
+                    throw CancellationException()
+                }
+                created
             } catch (e: CancellationException) {
                 player?.let(::safeRelease)
                 throw e
@@ -409,6 +430,7 @@ class ReaderAudioController(
                 player?.let(::safeRelease)
                 null
             } catch (e: Throwable) {
+                if (e is VirtualMachineError) throw e
                 Timber.w(e, "Unexpected error preparing reader audio file %s", file.name)
                 player?.let(::safeRelease)
                 null
@@ -422,6 +444,7 @@ class ReaderAudioController(
                 hasAudioFocus = false
                 isDucked = false
                 pausedForTransientFocusLoss = false
+                pendingTrackId = null
                 bgmTransitionJob?.cancel()
                 bgmTransitionJob = null
                 bgmPlayer?.let(::safePause)
@@ -490,6 +513,7 @@ class ReaderAudioController(
     }
 
     private fun stopAllImmediately() {
+        pendingTrackId = null
         bgmTransitionJob?.cancel()
         bgmTransitionJob = null
         sfxJob?.cancel()
