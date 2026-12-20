@@ -30,7 +30,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Sort
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ArrowUpward
-import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.material.icons.rounded.DeleteSweep
@@ -45,11 +44,8 @@ import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.VerticalAlignBottom
 import androidx.compose.material.icons.rounded.VerticalAlignTop
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilledTonalIconButton
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
@@ -88,6 +84,9 @@ import app.akaread.data.download.DownloadSourceGroup
 import app.akaread.data.download.groupDownloadsBySource
 import app.akaread.data.download.reorderItemWithinSource
 import app.akaread.data.download.reorderSourceSections
+import app.akaread.presentation.core.components.AkaDropdownMenu
+import app.akaread.presentation.core.components.AkaDropdownMenuDivider
+import app.akaread.presentation.core.components.AkaDropdownMenuItem
 import app.akaread.presentation.core.components.IndexingDownloadsBanner
 import app.akaread.presentation.manga.ChapterDownloadUiState
 import app.akaread.util.compose.AppComposeTheme
@@ -254,60 +253,41 @@ fun DownloadsSheetContent(
                             modifier = Modifier.size(20.dp),
                         )
                     }
-                    DropdownMenu(
+                    AkaDropdownMenu(
                         expanded = headerMenuExpanded,
                         onDismissRequest = { headerMenuExpanded = false },
-                        shape = RoundedCornerShape(16.dp),
                     ) {
                         if (onForceBypassClick != null) {
-                            DropdownMenuItem(
-                                text = { Text(stringResource(R.string.toggle_force_bypass_cloudflare)) },
+                            AkaDropdownMenuItem(
+                                text = stringResource(R.string.toggle_force_bypass_cloudflare),
                                 leadingIcon = {
                                     Icon(
                                         imageVector = Icons.Rounded.Cloud,
                                         contentDescription = null,
-                                        tint =
-                                            if (forceBypassEnabled) {
-                                                MaterialTheme.colorScheme.primary
-                                            } else {
-                                                MaterialTheme.colorScheme.onSurfaceVariant
-                                            },
+                                        modifier = Modifier.size(20.dp),
                                     )
                                 },
-                                trailingIcon =
-                                    if (forceBypassEnabled) {
-                                        {
-                                            Icon(
-                                                imageVector = Icons.Rounded.Check,
-                                                contentDescription = null,
-                                                tint = MaterialTheme.colorScheme.primary,
-                                                modifier = Modifier.size(18.dp),
-                                            )
-                                        }
-                                    } else {
-                                        null
-                                    },
+                                selected = forceBypassEnabled,
                                 onClick = {
                                     headerMenuExpanded = false
                                     onForceBypassClick()
                                 },
                             )
                         }
+                        if (onForceBypassClick != null && showClearQueue && onClearQueueClick != null) {
+                            AkaDropdownMenuDivider()
+                        }
                         if (showClearQueue && onClearQueueClick != null) {
-                            DropdownMenuItem(
-                                text = {
-                                    Text(
-                                        text = stringResource(R.string.cancel_all),
-                                        color = MaterialTheme.colorScheme.error,
-                                    )
-                                },
+                            AkaDropdownMenuItem(
+                                text = stringResource(R.string.cancel_all),
                                 leadingIcon = {
                                     Icon(
                                         imageVector = Icons.Rounded.DeleteSweep,
                                         contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.error,
+                                        modifier = Modifier.size(20.dp),
                                     )
                                 },
+                                destructive = true,
                                 onClick = {
                                     headerMenuExpanded = false
                                     onClearQueueClick()
@@ -374,43 +354,39 @@ private fun DownloadQueueSortMenu(
     onDismissRequest: () -> Unit,
     onSelectSort: (DownloadQueueSort) -> Unit,
 ) {
-    DropdownMenu(
+    AkaDropdownMenu(
         expanded = expanded,
         onDismissRequest = onDismissRequest,
-        shape = RoundedCornerShape(16.dp),
     ) {
         Text(
             text = stringResource(R.string.by_upload_date),
             style = MaterialTheme.typography.labelMedium,
             fontWeight = FontWeight.SemiBold,
             color = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+            modifier = Modifier.padding(horizontal = 18.dp, vertical = 6.dp),
         )
-        DropdownMenuItem(
-            text = { Text(stringResource(R.string.newest)) },
+        AkaDropdownMenuItem(
+            text = stringResource(R.string.newest),
             onClick = { onSelectSort(DownloadQueueSort.UploadDateNewest) },
         )
-        DropdownMenuItem(
-            text = { Text(stringResource(R.string.oldest)) },
+        AkaDropdownMenuItem(
+            text = stringResource(R.string.oldest),
             onClick = { onSelectSort(DownloadQueueSort.UploadDateOldest) },
         )
-        HorizontalDivider(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
-            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
-        )
+        AkaDropdownMenuDivider()
         Text(
             text = stringResource(R.string.by_chapter_number),
             style = MaterialTheme.typography.labelMedium,
             fontWeight = FontWeight.SemiBold,
             color = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+            modifier = Modifier.padding(horizontal = 18.dp, vertical = 6.dp),
         )
-        DropdownMenuItem(
-            text = { Text(stringResource(R.string.ascending)) },
+        AkaDropdownMenuItem(
+            text = stringResource(R.string.ascending),
             onClick = { onSelectSort(DownloadQueueSort.ChapterNumberAscending) },
         )
-        DropdownMenuItem(
-            text = { Text(stringResource(R.string.descending)) },
+        AkaDropdownMenuItem(
+            text = stringResource(R.string.descending),
             onClick = { onSelectSort(DownloadQueueSort.ChapterNumberDescending) },
         )
     }
@@ -904,18 +880,18 @@ private fun ReorderableCollectionItemScope.DownloadRow(
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
-                    DropdownMenu(
+                    AkaDropdownMenu(
                         expanded = menuExpanded,
                         onDismissRequest = { menuExpanded = false },
-                        shape = RoundedCornerShape(16.dp),
                     ) {
                         if (showMoveToTop) {
-                            DropdownMenuItem(
-                                text = { Text(stringResource(R.string.move_to_top)) },
+                            AkaDropdownMenuItem(
+                                text = stringResource(R.string.move_to_top),
                                 leadingIcon = {
                                     Icon(
                                         imageVector = Icons.Rounded.ArrowUpward,
                                         contentDescription = null,
+                                        modifier = Modifier.size(20.dp),
                                     )
                                 },
                                 onClick = {
@@ -925,12 +901,13 @@ private fun ReorderableCollectionItemScope.DownloadRow(
                             )
                         }
                         if (onMoveSeriesToTop != null) {
-                            DropdownMenuItem(
-                                text = { Text(stringResource(R.string.move_series_to_top)) },
+                            AkaDropdownMenuItem(
+                                text = stringResource(R.string.move_series_to_top),
                                 leadingIcon = {
                                     Icon(
                                         imageVector = Icons.Rounded.VerticalAlignTop,
                                         contentDescription = null,
+                                        modifier = Modifier.size(20.dp),
                                     )
                                 },
                                 onClick = {
@@ -940,12 +917,13 @@ private fun ReorderableCollectionItemScope.DownloadRow(
                             )
                         }
                         if (showMoveToBottom) {
-                            DropdownMenuItem(
-                                text = { Text(stringResource(R.string.move_to_bottom)) },
+                            AkaDropdownMenuItem(
+                                text = stringResource(R.string.move_to_bottom),
                                 leadingIcon = {
                                     Icon(
                                         imageVector = Icons.Rounded.ArrowDownward,
                                         contentDescription = null,
+                                        modifier = Modifier.size(20.dp),
                                     )
                                 },
                                 onClick = {
@@ -955,12 +933,13 @@ private fun ReorderableCollectionItemScope.DownloadRow(
                             )
                         }
                         if (onMoveSeriesToBottom != null) {
-                            DropdownMenuItem(
-                                text = { Text(stringResource(R.string.move_series_to_bottom)) },
+                            AkaDropdownMenuItem(
+                                text = stringResource(R.string.move_series_to_bottom),
                                 leadingIcon = {
                                     Icon(
                                         imageVector = Icons.Rounded.VerticalAlignBottom,
                                         contentDescription = null,
+                                        modifier = Modifier.size(20.dp),
                                     )
                                 },
                                 onClick = {
@@ -970,45 +949,34 @@ private fun ReorderableCollectionItemScope.DownloadRow(
                             )
                         }
                         if (showAnyMoveAction) {
-                            HorizontalDivider(
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
-                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
-                            )
+                            AkaDropdownMenuDivider()
                         }
-                        DropdownMenuItem(
-                            text = {
-                                Text(
-                                    text = stringResource(R.string.cancel),
-                                    color = MaterialTheme.colorScheme.error,
-                                )
-                            },
+                        AkaDropdownMenuItem(
+                            text = stringResource(R.string.cancel),
                             leadingIcon = {
                                 Icon(
                                     imageVector = Icons.Rounded.Close,
                                     contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.error,
+                                    modifier = Modifier.size(20.dp),
                                 )
                             },
+                            destructive = true,
                             onClick = {
                                 menuExpanded = false
                                 onCancelClick()
                             },
                         )
                         if (onCancelSeries != null) {
-                            DropdownMenuItem(
-                                text = {
-                                    Text(
-                                        text = stringResource(R.string.cancel_all_for_series),
-                                        color = MaterialTheme.colorScheme.error,
-                                    )
-                                },
+                            AkaDropdownMenuItem(
+                                text = stringResource(R.string.cancel_all_for_series),
                                 leadingIcon = {
                                     Icon(
                                         imageVector = Icons.Rounded.DeleteSweep,
                                         contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.error,
+                                        modifier = Modifier.size(20.dp),
                                     )
                                 },
+                                destructive = true,
                                 onClick = {
                                     menuExpanded = false
                                     onCancelSeries.invoke()

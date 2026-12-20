@@ -1,6 +1,7 @@
 package app.akaread.ui.base
 
 import android.app.Activity
+import android.content.DialogInterface
 import android.graphics.Color
 import android.view.View
 import androidx.activity.ComponentActivity
@@ -61,11 +62,14 @@ import app.akaread.presentation.core.components.SheetCardDivider
 import app.akaread.presentation.core.components.SheetCardGroup
 import app.akaread.presentation.core.components.SheetDragHandle
 import app.akaread.presentation.core.components.SheetHeader
+import app.akaread.ui.base.controller.compose.applyDialogWindowBlur
+import app.akaread.ui.base.controller.compose.clearDialogWindowBlur
+import app.akaread.ui.main.compose.rememberBlurBarsEnabled
 import app.akaread.util.compose.AppComposeTheme
 import app.akaread.util.view.expand
 
 class MaterialMenuSheet(
-    activity: Activity,
+    private val activity: Activity,
     private val items: List<MenuSheetItem>,
     title: String? = null,
     selectedId: Int? = null,
@@ -82,6 +86,22 @@ class MaterialMenuSheet(
     )
 
     private val composeView = ComposeView(activity)
+    private var blurApplied = false
+    private var externalShowListener: DialogInterface.OnShowListener? = null
+    private var externalDismissListener: DialogInterface.OnDismissListener? = null
+    private var externalCancelListener: DialogInterface.OnCancelListener? = null
+
+    private fun acquireBlur() {
+        if (blurApplied) return
+        blurApplied = true
+        applyDialogWindowBlur(activity)
+    }
+
+    private fun releaseBlur() {
+        if (!blurApplied) return
+        blurApplied = false
+        clearDialogWindowBlur(activity)
+    }
 
     init {
         composeView.setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnDetachedFromWindow)
@@ -98,7 +118,7 @@ class MaterialMenuSheet(
 
         setContentView(composeView)
 
-        setOnShowListener {
+        super.setOnShowListener { dialog ->
             findViewById<View>(com.google.android.material.R.id.design_bottom_sheet)?.let { sheet ->
                 sheet.setBackgroundColor(Color.TRANSPARENT)
                 BottomSheetBehavior.from(sheet).apply {
@@ -106,6 +126,16 @@ class MaterialMenuSheet(
                     expand()
                 }
             }
+            acquireBlur()
+            externalShowListener?.onShow(dialog)
+        }
+        super.setOnCancelListener { dialog ->
+            releaseBlur()
+            externalCancelListener?.onCancel(dialog)
+        }
+        super.setOnDismissListener { dialog ->
+            releaseBlur()
+            externalDismissListener?.onDismiss(dialog)
         }
 
         val activityWic = WindowInsetsControllerCompat(activity.window, activity.window.decorView)
@@ -119,10 +149,16 @@ class MaterialMenuSheet(
 
         composeView.setContent {
             AppComposeTheme {
+                val blurEnabled = rememberBlurBarsEnabled()
                 Surface(
                     shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerLow,
-                    border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)),
+                    color =
+                        if (blurEnabled) {
+                            MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.9f)
+                        } else {
+                            MaterialTheme.colorScheme.surfaceContainerLow
+                        },
+                    border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)),
                 ) {
                     MaterialMenuSheetContent(
                         items = items,
@@ -142,6 +178,18 @@ class MaterialMenuSheet(
                 }
             }
         }
+    }
+
+    override fun setOnShowListener(listener: DialogInterface.OnShowListener?) {
+        externalShowListener = listener
+    }
+
+    override fun setOnDismissListener(listener: DialogInterface.OnDismissListener?) {
+        externalDismissListener = listener
+    }
+
+    override fun setOnCancelListener(listener: DialogInterface.OnCancelListener?) {
+        externalCancelListener = listener
     }
 
     fun setDrawable(

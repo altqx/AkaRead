@@ -29,8 +29,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Delete
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilledTonalIconButton
@@ -65,6 +63,9 @@ import coil3.request.allowHardware
 import app.akaread.R
 import app.akaread.data.database.models.Track
 import app.akaread.data.track.model.TrackSearch
+import app.akaread.presentation.core.components.AkaDropdownMenu
+import app.akaread.presentation.core.components.AkaDropdownMenuDivider
+import app.akaread.presentation.core.components.AkaDropdownMenuItem
 import app.akaread.presentation.core.components.SheetDragHandle
 import app.akaread.presentation.core.components.SheetHeader
 import app.akaread.ui.manga.track.TrackItem
@@ -396,41 +397,40 @@ private fun TrackedServiceCard(
                                 modifier = Modifier.size(18.dp),
                             )
                         }
-                        DropdownMenu(
+                        AkaDropdownMenu(
                             expanded = menuExpanded,
                             onDismissRequest = { menuExpanded = false },
                         ) {
-                            DropdownMenuItem(
-                                text = { Text(stringResource(R.string.open_in_browser)) },
+                            AkaDropdownMenuItem(
+                                text = stringResource(R.string.open_in_browser),
                                 onClick = {
                                     menuExpanded = false
                                     onOverflowAction(TrackOverflowAction.OPEN_IN_BROWSER)
                                 },
                             )
-                            DropdownMenuItem(
-                                text = { Text(stringResource(R.string.copy_link)) },
+                            AkaDropdownMenuItem(
+                                text = stringResource(R.string.copy_link),
                                 onClick = {
                                     menuExpanded = false
                                     onOverflowAction(TrackOverflowAction.COPY_LINK)
                                 },
                             )
                             if (item.service.supportsPrivateTracking) {
-                                DropdownMenuItem(
-                                    text = {
-                                        Text(
-                                            stringResource(
-                                                if (track.private) R.string.track_publicly else R.string.track_privately,
-                                            ),
-                                        )
-                                    },
+                                AkaDropdownMenuItem(
+                                    text =
+                                        stringResource(
+                                            if (track.private) R.string.track_publicly else R.string.track_privately,
+                                        ),
                                     onClick = {
                                         menuExpanded = false
                                         onOverflowAction(TrackOverflowAction.TOGGLE_PRIVATE)
                                     },
                                 )
                             }
-                            DropdownMenuItem(
-                                text = { Text(stringResource(R.string.remove)) },
+                            AkaDropdownMenuDivider()
+                            AkaDropdownMenuItem(
+                                text = stringResource(R.string.remove),
+                                destructive = true,
                                 onClick = {
                                     menuExpanded = false
                                     onOverflowAction(TrackOverflowAction.REMOVE)
@@ -845,32 +845,30 @@ private fun TrackDateDropdownMenu(
     onUseSuggestedClick: () -> Unit,
     onRemoveClick: () -> Unit,
 ) {
-    DropdownMenu(
+    AkaDropdownMenu(
         expanded = expanded,
         onDismissRequest = onDismiss,
     ) {
-        DropdownMenuItem(
-            text = { Text(stringResource(R.string.edit)) },
+        AkaDropdownMenuItem(
+            text = stringResource(R.string.edit),
             onClick = {
                 onDismiss()
                 onEditClick()
             },
         )
         if (suggestedLabel != null) {
-            DropdownMenuItem(
-                text = {
-                    Text(
-                        stringResource(R.string.use_suggested_date) + ": " + suggestedLabel,
-                    )
-                },
+            AkaDropdownMenuItem(
+                text = stringResource(R.string.use_suggested_date) + ": " + suggestedLabel,
                 onClick = {
                     onDismiss()
                     onUseSuggestedClick()
                 },
             )
         }
-        DropdownMenuItem(
-            text = { Text(stringResource(R.string.remove)) },
+        AkaDropdownMenuDivider()
+        AkaDropdownMenuItem(
+            text = stringResource(R.string.remove),
+            destructive = true,
             onClick = {
                 onDismiss()
                 onRemoveClick()

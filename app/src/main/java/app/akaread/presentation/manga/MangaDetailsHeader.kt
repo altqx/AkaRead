@@ -42,8 +42,6 @@ import androidx.compose.material.icons.outlined.EditNote
 import androidx.compose.material.icons.outlined.Event
 import androidx.compose.material.icons.outlined.Translate
 import androidx.compose.material.icons.rounded.Star
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -83,6 +81,8 @@ import coil3.request.ImageRequest
 import coil3.request.crossfade
 import coil3.size.Precision
 import app.akaread.R
+import app.akaread.presentation.core.components.AkaDropdownMenu
+import app.akaread.presentation.core.components.AkaDropdownMenuItem
 import app.akaread.presentation.core.components.MangaCover
 import app.akaread.util.compose.AppComposeTheme
 import java.util.Locale
@@ -329,22 +329,34 @@ fun MangaDetailsHeader(
                         )
                     }
                     if (onCoverMenuAction != null) {
-                        DropdownMenu(
+                        AkaDropdownMenu(
                             expanded = coverMenuExpanded,
                             onDismissRequest = { coverMenuExpanded = false },
                         ) {
-                            DropdownMenuItem(
-                                text = { Text(stringResource(android.R.string.copy)) },
-                                leadingIcon = { Icon(Icons.Filled.ContentCopy, contentDescription = null) },
+                            AkaDropdownMenuItem(
+                                text = stringResource(android.R.string.copy),
+                                leadingIcon = {
+                                    Icon(
+                                        Icons.Filled.ContentCopy,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(20.dp),
+                                    )
+                                },
                                 onClick = {
                                     coverMenuExpanded = false
                                     onCoverMenuAction(CoverMenuAction.COPY)
                                 },
                             )
                             if (coverMenuConfig.canPaste) {
-                                DropdownMenuItem(
-                                    text = { Text(stringResource(android.R.string.paste)) },
-                                    leadingIcon = { Icon(Icons.Filled.ContentPaste, contentDescription = null) },
+                                AkaDropdownMenuItem(
+                                    text = stringResource(android.R.string.paste),
+                                    leadingIcon = {
+                                        Icon(
+                                            Icons.Filled.ContentPaste,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(20.dp),
+                                        )
+                                    },
                                     onClick = {
                                         coverMenuExpanded = false
                                         onCoverMenuAction(CoverMenuAction.PASTE)
@@ -352,9 +364,15 @@ fun MangaDetailsHeader(
                                 )
                             }
                             if (coverMenuConfig.canEdit) {
-                                DropdownMenuItem(
-                                    text = { Text(stringResource(R.string.edit)) },
-                                    leadingIcon = { Icon(Icons.Filled.Edit, contentDescription = null) },
+                                AkaDropdownMenuItem(
+                                    text = stringResource(R.string.edit),
+                                    leadingIcon = {
+                                        Icon(
+                                            Icons.Filled.Edit,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(20.dp),
+                                        )
+                                    },
                                     onClick = {
                                         coverMenuExpanded = false
                                         onCoverMenuAction(CoverMenuAction.EDIT)
@@ -755,31 +773,49 @@ fun MangaDetailsHeader(
                             }
                         }
                         if (canOpenDescriptionMenu) {
-                            DropdownMenu(
+                            AkaDropdownMenu(
                                 expanded = descriptionMenuExpanded,
                                 onDismissRequest = { descriptionMenuExpanded = false },
                             ) {
-                                DropdownMenuItem(
-                                    text = { Text(stringResource(R.string.copy_value)) },
-                                    leadingIcon = { Icon(Icons.Filled.ContentCopy, contentDescription = null) },
+                                AkaDropdownMenuItem(
+                                    text = stringResource(R.string.copy_value),
+                                    leadingIcon = {
+                                        Icon(
+                                            Icons.Filled.ContentCopy,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(20.dp),
+                                        )
+                                    },
                                     onClick = {
                                         descriptionMenuExpanded = false
                                         onTextMenuAction?.invoke(descriptionMenuText, TextMenuAction.COPY)
                                     },
                                 )
                                 if (textMenuConfig.canSearchLocal) {
-                                    DropdownMenuItem(
-                                        text = { Text(stringResource(R.string.search_, libraryLower)) },
-                                        leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
+                                    AkaDropdownMenuItem(
+                                        text = stringResource(R.string.search_, libraryLower),
+                                        leadingIcon = {
+                                            Icon(
+                                                Icons.Filled.Search,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(20.dp),
+                                            )
+                                        },
                                         onClick = {
                                             descriptionMenuExpanded = false
                                             onTextMenuAction?.invoke(descriptionMenuText, TextMenuAction.SEARCH_LOCAL)
                                         },
                                     )
                                 }
-                                DropdownMenuItem(
-                                    text = { Text(stringResource(R.string.label_global_search)) },
-                                    leadingIcon = { Icon(Icons.Filled.OpenInNew, contentDescription = null) },
+                                AkaDropdownMenuItem(
+                                    text = stringResource(R.string.label_global_search),
+                                    leadingIcon = {
+                                        Icon(
+                                            Icons.Filled.OpenInNew,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(20.dp),
+                                        )
+                                    },
                                     onClick = {
                                         descriptionMenuExpanded = false
                                         onTextMenuAction?.invoke(descriptionMenuText, TextMenuAction.SEARCH_GLOBAL)
@@ -1146,22 +1182,34 @@ private fun GenreChip(
             )
         }
         if (onTagAction != null) {
-            DropdownMenu(
+            AkaDropdownMenu(
                 expanded = tagMenuExpanded,
                 onDismissRequest = { tagMenuExpanded = false },
             ) {
-                DropdownMenuItem(
-                    text = { Text(stringResource(R.string.copy_value)) },
-                    leadingIcon = { Icon(Icons.Filled.ContentCopy, contentDescription = null) },
+                AkaDropdownMenuItem(
+                    text = stringResource(R.string.copy_value),
+                    leadingIcon = {
+                        Icon(
+                            Icons.Filled.ContentCopy,
+                            contentDescription = null,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    },
                     onClick = {
                         tagMenuExpanded = false
                         onTagAction(genre, TagMenuAction.COPY)
                     },
                 )
                 if (tagMenuConfig.canSearchLocal) {
-                    DropdownMenuItem(
-                        text = { Text(stringResource(R.string.search_, libraryLower)) },
-                        leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
+                    AkaDropdownMenuItem(
+                        text = stringResource(R.string.search_, libraryLower),
+                        leadingIcon = {
+                            Icon(
+                                Icons.Filled.Search,
+                                contentDescription = null,
+                                modifier = Modifier.size(20.dp),
+                            )
+                        },
                         onClick = {
                             tagMenuExpanded = false
                             onTagAction(genre, TagMenuAction.SEARCH_LOCAL)
@@ -1169,27 +1217,45 @@ private fun GenreChip(
                     )
                 }
                 if (tagMenuConfig.canSearchSource && !tagMenuConfig.sourceName.isNullOrBlank()) {
-                    DropdownMenuItem(
-                        text = { Text(stringResource(R.string.search_, tagMenuConfig.sourceName)) },
-                        leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
+                    AkaDropdownMenuItem(
+                        text = stringResource(R.string.search_, tagMenuConfig.sourceName),
+                        leadingIcon = {
+                            Icon(
+                                Icons.Filled.Search,
+                                contentDescription = null,
+                                modifier = Modifier.size(20.dp),
+                            )
+                        },
                         onClick = {
                             tagMenuExpanded = false
                             onTagAction(genre, TagMenuAction.SEARCH_SOURCE)
                         },
                     )
                 }
-                DropdownMenuItem(
-                    text = { Text(stringResource(R.string.label_global_search)) },
-                    leadingIcon = { Icon(Icons.Filled.OpenInNew, contentDescription = null) },
+                AkaDropdownMenuItem(
+                    text = stringResource(R.string.label_global_search),
+                    leadingIcon = {
+                        Icon(
+                            Icons.Filled.OpenInNew,
+                            contentDescription = null,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    },
                     onClick = {
                         tagMenuExpanded = false
                         onTagAction(genre, TagMenuAction.SEARCH_GLOBAL)
                     },
                 )
                 if (genresCount > 1) {
-                    DropdownMenuItem(
-                        text = { Text(stringResource(R.string.select_all)) },
-                        leadingIcon = { Icon(Icons.Filled.SelectAll, contentDescription = null) },
+                    AkaDropdownMenuItem(
+                        text = stringResource(R.string.select_all),
+                        leadingIcon = {
+                            Icon(
+                                Icons.Filled.SelectAll,
+                                contentDescription = null,
+                                modifier = Modifier.size(20.dp),
+                            )
+                        },
                         onClick = {
                             tagMenuExpanded = false
                             onTagAction(genre, TagMenuAction.SELECT_ALL)
@@ -1242,31 +1308,49 @@ private fun TextMenuChip(
             )
         }
         if (onTextMenuAction != null) {
-            DropdownMenu(
+            AkaDropdownMenu(
                 expanded = menuExpanded,
                 onDismissRequest = { menuExpanded = false },
             ) {
-                DropdownMenuItem(
-                    text = { Text(stringResource(R.string.copy_value)) },
-                    leadingIcon = { Icon(Icons.Filled.ContentCopy, contentDescription = null) },
+                AkaDropdownMenuItem(
+                    text = stringResource(R.string.copy_value),
+                    leadingIcon = {
+                        Icon(
+                            Icons.Filled.ContentCopy,
+                            contentDescription = null,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    },
                     onClick = {
                         menuExpanded = false
                         onTextMenuAction(menuText, TextMenuAction.COPY)
                     },
                 )
                 if (textMenuConfig.canSearchLocal) {
-                    DropdownMenuItem(
-                        text = { Text(stringResource(R.string.search_, libraryLower)) },
-                        leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
+                    AkaDropdownMenuItem(
+                        text = stringResource(R.string.search_, libraryLower),
+                        leadingIcon = {
+                            Icon(
+                                Icons.Filled.Search,
+                                contentDescription = null,
+                                modifier = Modifier.size(20.dp),
+                            )
+                        },
                         onClick = {
                             menuExpanded = false
                             onTextMenuAction(menuText, TextMenuAction.SEARCH_LOCAL)
                         },
                     )
                 }
-                DropdownMenuItem(
-                    text = { Text(stringResource(R.string.label_global_search)) },
-                    leadingIcon = { Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = null) },
+                AkaDropdownMenuItem(
+                    text = stringResource(R.string.label_global_search),
+                    leadingIcon = {
+                        Icon(
+                            Icons.AutoMirrored.Filled.OpenInNew,
+                            contentDescription = null,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    },
                     onClick = {
                         menuExpanded = false
                         onTextMenuAction(menuText, TextMenuAction.SEARCH_GLOBAL)
@@ -1329,31 +1413,49 @@ private fun ExtraInfoChip(
             )
         }
         if (onTextMenuAction != null) {
-            DropdownMenu(
+            AkaDropdownMenu(
                 expanded = menuExpanded,
                 onDismissRequest = { menuExpanded = false },
             ) {
-                DropdownMenuItem(
-                    text = { Text(stringResource(R.string.copy_value)) },
-                    leadingIcon = { Icon(Icons.Filled.ContentCopy, contentDescription = null) },
+                AkaDropdownMenuItem(
+                    text = stringResource(R.string.copy_value),
+                    leadingIcon = {
+                        Icon(
+                            Icons.Filled.ContentCopy,
+                            contentDescription = null,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    },
                     onClick = {
                         menuExpanded = false
                         onTextMenuAction(infoValue, TextMenuAction.COPY)
                     },
                 )
                 if (textMenuConfig.canSearchLocal) {
-                    DropdownMenuItem(
-                        text = { Text(stringResource(R.string.search_, libraryLower)) },
-                        leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
+                    AkaDropdownMenuItem(
+                        text = stringResource(R.string.search_, libraryLower),
+                        leadingIcon = {
+                            Icon(
+                                Icons.Filled.Search,
+                                contentDescription = null,
+                                modifier = Modifier.size(20.dp),
+                            )
+                        },
                         onClick = {
                             menuExpanded = false
                             onTextMenuAction(infoValue, TextMenuAction.SEARCH_LOCAL)
                         },
                     )
                 }
-                DropdownMenuItem(
-                    text = { Text(stringResource(R.string.label_global_search)) },
-                    leadingIcon = { Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = null) },
+                AkaDropdownMenuItem(
+                    text = stringResource(R.string.label_global_search),
+                    leadingIcon = {
+                        Icon(
+                            Icons.AutoMirrored.Filled.OpenInNew,
+                            contentDescription = null,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    },
                     onClick = {
                         menuExpanded = false
                         onTextMenuAction(infoValue, TextMenuAction.SEARCH_GLOBAL)
@@ -1581,31 +1683,49 @@ private fun MangaContextText(
                 },
         )
         if (onTextMenuAction != null) {
-            DropdownMenu(
+            AkaDropdownMenu(
                 expanded = menuExpanded,
                 onDismissRequest = { menuExpanded = false },
             ) {
-                DropdownMenuItem(
-                    text = { Text(stringResource(R.string.copy_value)) },
-                    leadingIcon = { Icon(Icons.Filled.ContentCopy, contentDescription = null) },
+                AkaDropdownMenuItem(
+                    text = stringResource(R.string.copy_value),
+                    leadingIcon = {
+                        Icon(
+                            Icons.Filled.ContentCopy,
+                            contentDescription = null,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    },
                     onClick = {
                         menuExpanded = false
                         onTextMenuAction(text, TextMenuAction.COPY)
                     },
                 )
                 if (textMenuConfig.canSearchLocal) {
-                    DropdownMenuItem(
-                        text = { Text(stringResource(R.string.search_, libraryLower)) },
-                        leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
+                    AkaDropdownMenuItem(
+                        text = stringResource(R.string.search_, libraryLower),
+                        leadingIcon = {
+                            Icon(
+                                Icons.Filled.Search,
+                                contentDescription = null,
+                                modifier = Modifier.size(20.dp),
+                            )
+                        },
                         onClick = {
                             menuExpanded = false
                             onTextMenuAction(text, TextMenuAction.SEARCH_LOCAL)
                         },
                     )
                 }
-                DropdownMenuItem(
-                    text = { Text(stringResource(R.string.label_global_search)) },
-                    leadingIcon = { Icon(Icons.Filled.OpenInNew, contentDescription = null) },
+                AkaDropdownMenuItem(
+                    text = stringResource(R.string.label_global_search),
+                    leadingIcon = {
+                        Icon(
+                            Icons.Filled.OpenInNew,
+                            contentDescription = null,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    },
                     onClick = {
                         menuExpanded = false
                         onTextMenuAction(text, TextMenuAction.SEARCH_GLOBAL)

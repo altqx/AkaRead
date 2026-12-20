@@ -51,8 +51,6 @@ import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.LockOpen
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Schedule
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalIconButton
@@ -102,6 +100,8 @@ import app.akaread.R
 import app.akaread.data.download.DownloadQueueSort
 import app.akaread.presentation.browse.TriStateCheckboxRow
 import app.akaread.presentation.browse.TriStateFilterState
+import app.akaread.presentation.core.components.AkaDropdownMenu
+import app.akaread.presentation.core.components.AkaDropdownMenuItem
 import app.akaread.presentation.core.components.EmptyScreen
 import app.akaread.presentation.core.components.ErrorScreen
 import app.akaread.presentation.core.components.HostWindowBlurEffect
@@ -1391,38 +1391,36 @@ private fun AnchoredDownloadButton(
             progress = progress,
             onClick = onClick,
         )
-        DropdownMenu(
+        AkaDropdownMenu(
             expanded = menuExpanded,
             onDismissRequest = onDismissMenu,
         ) {
             if (state == ChapterDownloadUiState.Pending) {
-                DropdownMenuItem(
-                    text = { Text(stringResource(R.string.finding_downloads)) },
+                AkaDropdownMenuItem(
+                    text = stringResource(R.string.finding_downloads),
                     onClick = {},
                     enabled = false,
                 )
             } else {
                 if (state == ChapterDownloadUiState.Queued) {
-                    DropdownMenuItem(
-                        text = { Text(stringResource(R.string.start_downloading_now)) },
+                    AkaDropdownMenuItem(
+                        text = stringResource(R.string.start_downloading_now),
                         onClick = {
                             onDismissMenu()
                             onStartNow()
                         },
                     )
                 }
-                DropdownMenuItem(
-                    text = {
-                        Text(
-                            stringResource(
-                                if (state == ChapterDownloadUiState.Downloaded) {
-                                    R.string.remove_download
-                                } else {
-                                    R.string.cancel
-                                },
-                            ),
-                        )
-                    },
+                AkaDropdownMenuItem(
+                    text =
+                        stringResource(
+                            if (state == ChapterDownloadUiState.Downloaded) {
+                                R.string.remove_download
+                            } else {
+                                R.string.cancel
+                            },
+                        ),
+                    destructive = true,
                     onClick = {
                         onDismissMenu()
                         onDelete()

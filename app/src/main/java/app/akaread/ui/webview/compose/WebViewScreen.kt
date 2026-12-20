@@ -25,8 +25,6 @@ import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -51,6 +49,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
 import app.akaread.R
+import app.akaread.presentation.core.components.AkaDropdownMenu
+import app.akaread.presentation.core.components.AkaDropdownMenuDivider
+import app.akaread.presentation.core.components.AkaDropdownMenuItem
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -192,40 +193,42 @@ fun WebViewScreen(
                             contentDescription = stringResource(R.string.more),
                         )
                     }
-                    DropdownMenu(
+                    AkaDropdownMenu(
                         expanded = menuExpanded,
                         onDismissRequest = { menuExpanded = false },
                     ) {
-                        DropdownMenuItem(
-                            text = { Text(text = stringResource(R.string.webview_refresh)) },
+                        AkaDropdownMenuItem(
+                            text = stringResource(R.string.webview_refresh),
                             onClick = {
                                 menuExpanded = false
                                 onRefreshClick()
                             },
                         )
-                        DropdownMenuItem(
-                            text = { Text(text = stringResource(R.string.share)) },
+                        AkaDropdownMenuItem(
+                            text = stringResource(R.string.share),
                             onClick = {
                                 menuExpanded = false
                                 onShareClick()
                             },
                         )
-                        DropdownMenuItem(
-                            text = { Text(text = stringResource(R.string.webview_copy_url)) },
+                        AkaDropdownMenuItem(
+                            text = stringResource(R.string.webview_copy_url),
                             onClick = {
                                 menuExpanded = false
                                 onCopyUrlClick()
                             },
                         )
-                        DropdownMenuItem(
-                            text = { Text(text = stringResource(R.string.open_in_browser)) },
+                        AkaDropdownMenuItem(
+                            text = stringResource(R.string.open_in_browser),
                             onClick = {
                                 menuExpanded = false
                                 onOpenInBrowserClick()
                             },
                         )
-                        DropdownMenuItem(
-                            text = { Text(text = stringResource(R.string.clear_cookies)) },
+                        AkaDropdownMenuDivider()
+                        AkaDropdownMenuItem(
+                            text = stringResource(R.string.clear_cookies),
+                            destructive = true,
                             onClick = {
                                 menuExpanded = false
                                 onClearCookiesClick()

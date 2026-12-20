@@ -21,8 +21,6 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -53,6 +51,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
 import app.akaread.R
 import app.akaread.data.database.models.Manga
+import app.akaread.presentation.core.components.AkaDropdownMenu
+import app.akaread.presentation.core.components.AkaDropdownMenuItem
 import app.akaread.presentation.core.components.HostWindowBlurEffect
 import app.akaread.presentation.core.components.MangaCover
 import app.akaread.ui.main.compose.rememberBlurBarsEnabled
@@ -325,31 +325,31 @@ private fun MigrationProcessRow(
                         contentDescription = null,
                     )
                 }
-                DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
-                    DropdownMenuItem(
-                        text = { Text(stringResource(R.string.search_manually)) },
+                AkaDropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
+                    AkaDropdownMenuItem(
+                        text = stringResource(R.string.search_manually),
                         onClick = {
                             menuExpanded = false
                             onAction(MigrationProcessAction.SEARCH_MANUALLY)
                         },
                     )
-                    DropdownMenuItem(
-                        text = { Text(stringResource(R.string.dont_migrate)) },
+                    AkaDropdownMenuItem(
+                        text = stringResource(R.string.dont_migrate),
                         onClick = {
                             menuExpanded = false
                             onAction(MigrationProcessAction.SKIP)
                         },
                     )
                     if (ui?.hasResult == true) {
-                        DropdownMenuItem(
-                            text = { Text(stringResource(R.string.migrate_now)) },
+                        AkaDropdownMenuItem(
+                            text = stringResource(R.string.migrate_now),
                             onClick = {
                                 menuExpanded = false
                                 onAction(MigrationProcessAction.MIGRATE_NOW)
                             },
                         )
-                        DropdownMenuItem(
-                            text = { Text(stringResource(R.string.copy_now)) },
+                        AkaDropdownMenuItem(
+                            text = stringResource(R.string.copy_now),
                             onClick = {
                                 menuExpanded = false
                                 onAction(MigrationProcessAction.COPY_NOW)

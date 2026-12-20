@@ -31,8 +31,6 @@ import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDefaults
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.DateRangePicker
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -72,6 +70,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import app.akaread.R
+import app.akaread.presentation.core.components.AkaDropdownMenu
+import app.akaread.presentation.core.components.AkaDropdownMenuItem
 import app.akaread.util.compose.AppComposeTheme
 import java.time.Instant
 import java.time.LocalDate
@@ -448,10 +448,9 @@ private fun LibrarySearchComparisonChip(
                 )
             },
         )
-        DropdownMenu(
+        AkaDropdownMenu(
             expanded = expanded,
             onDismissRequest = { expanded = false },
-            shape = RoundedCornerShape(14.dp),
         ) {
             field.moreLabelRes?.let { moreRes ->
                 OperatorDropdownItem(
@@ -501,8 +500,8 @@ private fun OperatorDropdownItem(
     label: String,
     onClick: () -> Unit,
 ) {
-    DropdownMenuItem(
-        text = { Text(text = label, style = MaterialTheme.typography.bodyMedium) },
+    AkaDropdownMenuItem(
+        text = label,
         leadingIcon = {
             Box(
                 contentAlignment = Alignment.Center,
@@ -545,14 +544,13 @@ private fun LibrarySearchValueDropdownChip(
                 )
             },
         )
-        DropdownMenu(
+        AkaDropdownMenu(
             expanded = expanded,
             onDismissRequest = { expanded = false },
-            shape = RoundedCornerShape(14.dp),
         ) {
             options.forEach { option ->
-                DropdownMenuItem(
-                    text = { Text(option.replaceFirstChar { it.uppercase() }) },
+                AkaDropdownMenuItem(
+                    text = option.replaceFirstChar { it.uppercase() },
                     onClick = {
                         expanded = false
                         onSelectValue(option)

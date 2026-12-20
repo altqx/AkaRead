@@ -23,11 +23,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Sort
-import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.Button
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
@@ -63,6 +60,8 @@ import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import app.akaread.R
 import app.akaread.extension.model.ContentWarning
+import app.akaread.presentation.core.components.AkaDropdownMenu
+import app.akaread.presentation.core.components.AkaDropdownMenuItem
 import app.akaread.util.compose.AppComposeTheme
 import java.util.Locale
 
@@ -450,25 +449,14 @@ private fun SortOrderMenuButton(
                 modifier = Modifier.size(20.dp),
             )
         }
-        DropdownMenu(
+        AkaDropdownMenu(
             expanded = menuExpanded,
             onDismissRequest = { menuExpanded = false },
         ) {
             sortOptions.forEach { (value, labelRes) ->
-                DropdownMenuItem(
-                    text = { Text(stringResource(labelRes)) },
-                    trailingIcon =
-                        if (value == sortOrderValue) {
-                            {
-                                Icon(
-                                    imageVector = Icons.Filled.Check,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(18.dp),
-                                )
-                            }
-                        } else {
-                            null
-                        },
+                AkaDropdownMenuItem(
+                    text = stringResource(labelRes),
+                    selected = value == sortOrderValue,
                     onClick = {
                         menuExpanded = false
                         onSortOrderChange(value)

@@ -14,18 +14,14 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.MusicNote
 import androidx.compose.material.icons.outlined.MusicOff
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -39,6 +35,8 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import app.akaread.R
+import app.akaread.presentation.core.components.AkaDropdownMenu
+import app.akaread.presentation.core.components.AkaDropdownMenuItem
 import app.akaread.presentation.core.components.HostWindowBlurEffect
 import app.akaread.presentation.reader.ReaderAutoScrollControls
 import app.akaread.presentation.reader.ReaderBottomBar
@@ -293,19 +291,19 @@ fun ReaderComposeChromeRoot(
                                 contentDescription = stringResource(R.string.more),
                             )
                         }
-                        DropdownMenu(
+                        AkaDropdownMenu(
                             expanded = overflowExpanded,
                             onDismissRequest = { overflowExpanded = false },
                         ) {
-                            DropdownMenuItem(
-                                text = { Text(stringResource(R.string.open_in_browser)) },
+                            AkaDropdownMenuItem(
+                                text = stringResource(R.string.open_in_browser),
                                 onClick = {
                                     overflowExpanded = false
                                     handlers.onOpenInBrowser()
                                 },
                             )
-                            DropdownMenuItem(
-                                text = { Text(stringResource(R.string.share_chapter)) },
+                            AkaDropdownMenuItem(
+                                text = stringResource(R.string.share_chapter),
                                 onClick = {
                                     overflowExpanded = false
                                     handlers.onShareChapterUrl()
@@ -489,22 +487,16 @@ private fun ReaderBottomButtonDropdown(
     handlers: ReaderChromeHandlers,
 ) {
     if (state.activeMenuButton != buttonId) return
-    DropdownMenu(
+    AkaDropdownMenu(
         expanded = true,
         onDismissRequest = handlers.onMenuDismiss,
     ) {
         when (buttonId) {
             ReaderBottomButtonId.ReadingMode -> {
                 ReadingModeType.entries.forEach { mode ->
-                    val selected = mode.flagValue == state.selectedReadingModeFlag
-                    DropdownMenuItem(
-                        text = { Text(stringResource(mode.stringRes)) },
-                        trailingIcon =
-                            if (selected) {
-                                { Icon(Icons.Outlined.Check, contentDescription = null) }
-                            } else {
-                                null
-                            },
+                    AkaDropdownMenuItem(
+                        text = stringResource(mode.stringRes),
+                        selected = mode.flagValue == state.selectedReadingModeFlag,
                         onClick = {
                             handlers.onMenuDismiss()
                             handlers.onSelectReadingModeFlag(mode.flagValue)
@@ -514,15 +506,9 @@ private fun ReaderBottomButtonDropdown(
             }
             ReaderBottomButtonId.Rotation -> {
                 OrientationType.entries.forEach { orientation ->
-                    val selected = orientation.flagValue == state.selectedOrientationFlag
-                    DropdownMenuItem(
-                        text = { Text(stringResource(orientation.stringRes)) },
-                        trailingIcon =
-                            if (selected) {
-                                { Icon(Icons.Outlined.Check, contentDescription = null) }
-                            } else {
-                                null
-                            },
+                    AkaDropdownMenuItem(
+                        text = stringResource(orientation.stringRes),
+                        selected = orientation.flagValue == state.selectedOrientationFlag,
                         onClick = {
                             handlers.onMenuDismiss()
                             handlers.onSelectOrientationFlag(orientation.flagValue)
@@ -536,15 +522,9 @@ private fun ReaderBottomButtonDropdown(
                     PageLayout.DOUBLE_PAGES,
                     PageLayout.SPLIT_PAGES,
                 ).forEach { layout ->
-                    val selected = layout.value == state.selectedPageLayoutValue
-                    DropdownMenuItem(
-                        text = { Text(stringResource(layout.stringRes)) },
-                        trailingIcon =
-                            if (selected) {
-                                { Icon(Icons.Outlined.Check, contentDescription = null) }
-                            } else {
-                                null
-                            },
+                    AkaDropdownMenuItem(
+                        text = stringResource(layout.stringRes),
+                        selected = layout.value == state.selectedPageLayoutValue,
                         onClick = {
                             handlers.onMenuDismiss()
                             handlers.onSelectPageLayoutValue(layout.value)

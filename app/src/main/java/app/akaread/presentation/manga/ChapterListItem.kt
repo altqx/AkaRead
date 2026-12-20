@@ -48,8 +48,6 @@ import androidx.compose.material.icons.rounded.LockOpen
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material3.CircularWavyProgressIndicator
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
@@ -88,6 +86,8 @@ import coil3.compose.AsyncImage
 import coil3.compose.AsyncImagePainter
 import app.akaread.R
 import app.akaread.data.preference.ChapterSwipeAction
+import app.akaread.presentation.core.components.AkaDropdownMenu
+import app.akaread.presentation.core.components.AkaDropdownMenuItem
 import app.akaread.util.compose.AppComposeTheme
 
 private val DOWNLOAD_MENU_STATES =
@@ -321,22 +321,26 @@ fun ChapterDownloadButton(
             }
         }
         if (hasMenu) {
-            DropdownMenu(
+            AkaDropdownMenu(
                 expanded = menuExpanded,
                 onDismissRequest = { menuExpanded = false },
             ) {
                 if (state == ChapterDownloadUiState.Pending) {
-                    DropdownMenuItem(
-                        text = { Text(stringResource(R.string.finding_downloads)) },
+                    AkaDropdownMenuItem(
+                        text = stringResource(R.string.finding_downloads),
                         enabled = false,
                         onClick = {},
                     )
                 } else {
                     if (state == ChapterDownloadUiState.Queued) {
-                        DropdownMenuItem(
-                            text = { Text(stringResource(R.string.start_downloading_now)) },
+                        AkaDropdownMenuItem(
+                            text = stringResource(R.string.start_downloading_now),
                             leadingIcon = {
-                                Icon(Icons.Filled.Download, contentDescription = null)
+                                Icon(
+                                    Icons.Filled.Download,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(20.dp),
+                                )
                             },
                             onClick = {
                                 menuExpanded = false
@@ -344,18 +348,15 @@ fun ChapterDownloadButton(
                             },
                         )
                     }
-                    DropdownMenuItem(
-                        text = {
-                            Text(
-                                stringResource(
-                                    if (state == ChapterDownloadUiState.Downloaded) {
-                                        R.string.remove_download
-                                    } else {
-                                        R.string.cancel
-                                    },
-                                ),
-                            )
-                        },
+                    AkaDropdownMenuItem(
+                        text =
+                            stringResource(
+                                if (state == ChapterDownloadUiState.Downloaded) {
+                                    R.string.remove_download
+                                } else {
+                                    R.string.cancel
+                                },
+                            ),
                         leadingIcon = {
                             Icon(
                                 if (state == ChapterDownloadUiState.Downloaded) {
@@ -364,8 +365,10 @@ fun ChapterDownloadButton(
                                     Icons.Filled.Close
                                 },
                                 contentDescription = null,
+                                modifier = Modifier.size(20.dp),
                             )
                         },
+                        destructive = true,
                         onClick = {
                             menuExpanded = false
                             onMenuAction?.invoke(

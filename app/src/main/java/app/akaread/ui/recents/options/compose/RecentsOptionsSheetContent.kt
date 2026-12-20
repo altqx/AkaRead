@@ -33,8 +33,6 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -61,6 +59,8 @@ import androidx.compose.ui.unit.dp
 import com.fredporciuncula.flow.preferences.Preference
 import app.akaread.R
 import app.akaread.data.preference.PreferencesHelper
+import app.akaread.presentation.core.components.AkaDropdownMenu
+import app.akaread.presentation.core.components.AkaDropdownMenuItem
 import app.akaread.presentation.core.components.ExpressiveSegmentedTabRow
 import app.akaread.presentation.core.components.ExpressiveTabItem
 import app.akaread.presentation.core.components.SheetCardDivider
@@ -397,45 +397,14 @@ private fun SheetDropdownRow(
                     )
                 }
             }
-            DropdownMenu(
+            AkaDropdownMenu(
                 expanded = expanded,
                 onDismissRequest = { expanded = false },
-                shape = RoundedCornerShape(16.dp),
             ) {
                 entries.forEachIndexed { index, entry ->
-                    val isSelected = index == selectedIndex
-                    DropdownMenuItem(
-                        text = {
-                            Text(
-                                text = entry,
-                                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
-                                color =
-                                    if (isSelected) {
-                                        MaterialTheme.colorScheme.onSecondaryContainer
-                                    } else {
-                                        MaterialTheme.colorScheme.onSurface
-                                    },
-                            )
-                        },
-                        trailingIcon =
-                            if (isSelected) {
-                                {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Check,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.size(18.dp),
-                                    )
-                                }
-                            } else {
-                                null
-                            },
-                        modifier =
-                            if (isSelected) {
-                                Modifier.background(MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f))
-                            } else {
-                                Modifier
-                            },
+                    AkaDropdownMenuItem(
+                        text = entry,
+                        selected = index == selectedIndex,
                         onClick = {
                             expanded = false
                             onSelect(index)

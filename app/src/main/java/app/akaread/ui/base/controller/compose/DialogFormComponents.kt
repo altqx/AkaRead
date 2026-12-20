@@ -16,13 +16,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.AssistChipDefaults
 import androidx.compose.material3.Button
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -49,6 +46,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.graphics.ColorUtils
 import app.akaread.R
+import app.akaread.presentation.core.components.AkaDropdownMenu
+import app.akaread.presentation.core.components.AkaDropdownMenuItem
 import app.akaread.util.system.getResourceColor
 import app.akaread.util.view.TagChipColors
 import app.akaread.widget.TriStateCheckBox
@@ -97,16 +96,6 @@ fun DialogSpinnerField(
     originalIcon: Bitmap? = null,
 ) {
     val context = LocalContext.current
-    val blendedAccent =
-        remember(context) {
-            Color(
-                ColorUtils.blendARGB(
-                    context.getResourceColor(R.attr.colorPrimary),
-                    context.getResourceColor(R.attr.colorOnBackground),
-                    0.5f,
-                ),
-            )
-        }
     val slightAccent =
         remember(context) {
             Color(
@@ -158,45 +147,34 @@ fun DialogSpinnerField(
                 )
             }
         }
-        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+        AkaDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
             entries.forEachIndexed { index, entry ->
-                DropdownMenuItem(
-                    text = {
-                        Text(
-                            text = entry,
-                            color =
-                                if (index == selectedIndex) {
-                                    blendedAccent
-                                } else {
-                                    MaterialTheme.colorScheme.onSurface
-                                },
-                        )
-                    },
-                    leadingIcon = {
-                        when {
-                            index == selectedIndex ->
-                                Icon(
-                                    imageVector = Icons.Filled.Check,
-                                    contentDescription = null,
-                                    tint = blendedAccent,
-                                    modifier = Modifier.size(24.dp),
-                                )
-                            index == originalIndex && originalIcon != null ->
-                                androidx.compose.foundation.Image(
-                                    bitmap = originalIcon.asImageBitmap(),
-                                    contentDescription = null,
-                                    modifier = Modifier.size(24.dp),
-                                )
-                            index == originalIndex ->
-                                Icon(
-                                    painter = painterResource(R.drawable.ic_browse_outline_24dp),
-                                    contentDescription = null,
-                                    tint = slightAccent,
-                                    modifier = Modifier.size(24.dp),
-                                )
-                            else -> Spacer(modifier = Modifier.size(24.dp))
-                        }
-                    },
+                AkaDropdownMenuItem(
+                    text = entry,
+                    selected = index == selectedIndex,
+                    leadingIcon =
+                        if (originalIndex != null) {
+                            {
+                                when {
+                                    index == originalIndex && originalIcon != null ->
+                                        androidx.compose.foundation.Image(
+                                            bitmap = originalIcon.asImageBitmap(),
+                                            contentDescription = null,
+                                            modifier = Modifier.size(20.dp),
+                                        )
+                                    index == originalIndex ->
+                                        Icon(
+                                            painter = painterResource(R.drawable.ic_browse_outline_24dp),
+                                            contentDescription = null,
+                                            tint = slightAccent,
+                                            modifier = Modifier.size(20.dp),
+                                        )
+                                    else -> Spacer(modifier = Modifier.size(20.dp))
+                                }
+                            }
+                        } else {
+                            null
+                        },
                     onClick = {
                         expanded = false
                         onSelect(index)

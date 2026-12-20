@@ -23,8 +23,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -60,6 +58,9 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.akaread.R
+import app.akaread.presentation.core.components.AkaDropdownMenu
+import app.akaread.presentation.core.components.AkaDropdownMenuDivider
+import app.akaread.presentation.core.components.AkaDropdownMenuItem
 import app.akaread.ui.source.searchhistory.SavedFilter
 import app.akaread.ui.source.searchhistory.SearchHistoryEntry
 
@@ -394,32 +395,31 @@ private fun SearchHistoryRow(
                             )
                         }
                     }
-                    DropdownMenu(
+                    AkaDropdownMenu(
                         expanded = menuExpanded,
                         onDismissRequest = { menuExpanded = false },
                     ) {
-                        DropdownMenuItem(
-                            text = {
-                                Text(
-                                    stringResource(
-                                        if (entry.name != null) R.string.edit else R.string.save,
-                                    ),
-                                )
-                            },
+                        AkaDropdownMenuItem(
+                            text =
+                                stringResource(
+                                    if (entry.name != null) R.string.edit else R.string.save,
+                                ),
                             onClick = {
                                 menuExpanded = false
                                 onTrailingClick()
                             },
                         )
-                        DropdownMenuItem(
-                            text = { Text(stringResource(R.string.copy_value)) },
+                        AkaDropdownMenuItem(
+                            text = stringResource(R.string.copy_value),
                             onClick = {
                                 menuExpanded = false
                                 onCopyClick()
                             },
                         )
-                        DropdownMenuItem(
-                            text = { Text(stringResource(R.string.remove)) },
+                        AkaDropdownMenuDivider()
+                        AkaDropdownMenuItem(
+                            text = stringResource(R.string.remove),
+                            destructive = true,
                             onClick = {
                                 menuExpanded = false
                                 onDeleteClick()
