@@ -14,9 +14,12 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.addCallback
+import androidx.lifecycle.lifecycleScope
 import app.akaread.R
 import app.akaread.di.fromAppGraph
+import app.akaread.source.LocalSource
 import eu.kanade.tachiyomi.source.online.HttpSource
+import kotlinx.coroutines.launch
 import app.akaread.util.system.clipboardManager
 import app.akaread.util.system.extensionIntentForText
 import app.akaread.util.system.openInBrowser
@@ -76,21 +79,43 @@ open class WebViewActivity : BaseWebViewActivity() {
 
         backPressedCallback = onBackPressedDispatcher.addCallback { backCallback() }
         if (bundle == null) {
-            val url = intent.extras!!.getString(URL_KEY) ?: return
+            val extras = intent.extras ?: return
+            val url = extras.getString(URL_KEY) ?: return
             originalOrigin = url.toHttpUrlOrNull()?.webViewOrigin()
             lastSourceUrl = url
-            (sourceManager.get(intent.extras!!.getLong(SOURCE_KEY)) as? HttpSource)?.let { source ->
+            val sourceId = extras.getLong(SOURCE_KEY, -1L)
+            if (sourceId != -1L && sourceId != LocalSource.ID && !sourceManager.isLoaded && sourceManager.get(sourceId) == null) {
+                progressIndeterminate = true
+                progressVisible = true
+                lifecycleScope.launch {
+                    sourceManager.awaitLoaded()
+                    if (!isRendererGone && !isFinishing && !isDestroyed) {
+                        loadInitialUrl(url, sourceId)
+                    }
+                }
+            } else {
+                loadInitialUrl(url, sourceId)
+            }
+        }
+    }
+
+    private fun loadInitialUrl(
+        url: String,
+        sourceId: Long,
+    ) {
+        if (sourceId != -1L) {
+            (sourceManager.get(sourceId) as? HttpSource)?.let { source ->
                 try {
                     webViewHeaders = source.headers.toWebViewHeaders()
                 } catch (e: Exception) {
                     Timber.e(e, "Failed to build headers")
                 }
             }
-
-            webView.setUserAgent(webViewHeaders["user-agent"] ?: network.defaultUserAgent)
-            webView.webViewClient = createWebViewClient()
-            webView.loadUrl(url, webViewHeaders)
         }
+
+        webView.setUserAgent(webViewHeaders["user-agent"] ?: network.defaultUserAgent)
+        webView.webViewClient = createWebViewClient()
+        webView.loadUrl(url, webViewHeaders)
     }
 
     override fun configurePopupWebView(webView: WebView) {

@@ -149,6 +149,9 @@ class DeepLinkActivity : BaseThemedActivity() {
         uiState = DeepLinkUiState.Loading
         resolveJob =
             lifecycleScope.launch(Dispatchers.IO) {
+                if (!sourceManager.isLoaded) {
+                    sourceManager.awaitLoaded()
+                }
                 val result = resolver.resolve(rawText)
                 withContext(Dispatchers.Main) {
                     handleResult(result)

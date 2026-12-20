@@ -399,6 +399,7 @@ class ReaderActivity :
                     finish()
                     return
                 }
+                binding.pleaseWait.isVisible = true
                 lifecycleScope.launchNonCancellable {
                     val initResult = viewModel.init(manga, chapter)
                     if (!initResult.getOrDefault(false)) {
@@ -410,6 +411,10 @@ class ReaderActivity :
                         }
                     } else {
                         withUIContext {
+                            if (viewModel.state.value.viewerChapters != null) {
+                                binding.pleaseWait.clearAnimation()
+                                binding.pleaseWait.isVisible = false
+                            }
                             SecureActivityDelegate.setSecure(this@ReaderActivity, viewModel.manga?.source)
                         }
                     }
@@ -2321,6 +2326,8 @@ class ReaderActivity :
      * this case the activity is closed and a toast is shown to the user.
      */
     private fun setInitialChapterError(error: Throwable) {
+        binding.pleaseWait.clearAnimation()
+        binding.pleaseWait.isVisible = false
         Timber.e(error)
         applicationContext.toast(formatInitialChapterError(error))
         finish()

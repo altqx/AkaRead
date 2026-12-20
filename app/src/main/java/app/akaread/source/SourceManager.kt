@@ -37,11 +37,22 @@ class SourceManager(
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
-    private val sourcesMapFlow = MutableStateFlow(ConcurrentHashMap<Long, Source>())
+    private val localSource = LocalSource(context)
+    private val sourcesMapFlow = MutableStateFlow(ConcurrentHashMap<Long, Source>(mapOf(LocalSource.ID to localSource)))
     private val initialSourcesLoaded = CompletableDeferred<Unit>()
+
+    val isLoaded: Boolean
+        get() = initialSourcesLoaded.isCompleted
 
     suspend fun awaitLoaded() {
         initialSourcesLoaded.await()
+    }
+
+    suspend fun awaitOrStub(sourceKey: Long): Source {
+        if (sourceKey != LocalSource.ID && !isLoaded && get(sourceKey) == null) {
+            awaitLoaded()
+        }
+        return getOrStub(sourceKey)
     }
 
     private val stubSourcesMap = ConcurrentHashMap<Long, StubSource>()
@@ -76,7 +87,7 @@ class SourceManager(
             combine(extensionManager.installedExtensionsFlow, extensionManager.isInitialized) { extensions, initialized ->
                 extensions to initialized
             }.collectLatest { (extensions, initialized) ->
-                val mutableMap = ConcurrentHashMap<Long, Source>(mapOf(LocalSource.ID to LocalSource(context)))
+                val mutableMap = ConcurrentHashMap<Long, Source>(mapOf(LocalSource.ID to localSource))
                 val stubs = mutableListOf<DbStubSource>()
                 extensions.forEach { extension ->
                     extension.sources.forEach {

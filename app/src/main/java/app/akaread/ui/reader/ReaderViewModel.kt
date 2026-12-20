@@ -244,7 +244,7 @@ class ReaderViewModel(
                         Notifications.ID_NEW_CHAPTERS,
                     )
 
-                    val source = sourceManager.getOrStub(manga.source)
+                    val source = sourceManager.awaitOrStub(manga.source)
                     val context = AppGraph.get().application
                     loader =
                         ChapterLoader(
@@ -318,6 +318,9 @@ class ReaderViewModel(
             sourceManager.getDelegatedSource(host) ?: error(
                 context.getString(R.string.source_not_installed),
             )
+        if (delegatedSource.delegate == null || !sourceManager.isLoaded) {
+            sourceManager.awaitLoaded()
+        }
         val chapterUrl = delegatedSource.chapterUrl(url)
         val sourceId =
             delegatedSource.delegate?.id ?: error(

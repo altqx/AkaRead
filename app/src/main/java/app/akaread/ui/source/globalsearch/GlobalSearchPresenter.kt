@@ -53,12 +53,13 @@ open class GlobalSearchPresenter(
     private val coverCache: CoverCache = AppGraph.get().coverCache,
 ) : BaseCoroutinePresenter<GlobalSearchController>() {
     /** Enabled sources. */
-    lateinit var sources: List<CatalogueSource>
+    var sources: List<CatalogueSource> = emptyList()
         private set
 
     /** false for migration searches & extension intent searches */
     val sourceFilterEnabled: Boolean = sourcesToUse == null && initialExtensionFilter.isNullOrEmpty()
 
+    private var awaitSourcesJob: Job? = null
     private var fetchSourcesJob: Job? = null
 
     private var loadTime = hashMapOf<Long, Long>()
@@ -103,6 +104,28 @@ open class GlobalSearchPresenter(
         super.onCreate()
 
         extensionFilter = initialExtensionFilter
+        if (sourcesToUse == null && !sourceManager.isLoaded) {
+            awaitSourcesJob?.cancel()
+            awaitSourcesJob =
+                presenterScope.launch {
+                    sourceManager.awaitLoaded()
+                    sources = getSourcesToQuery()
+                    if (items.isEmpty()) {
+                        val targetQuery = query.ifEmpty { initialQuery.orEmpty() }
+                        if (targetQuery.isNotEmpty() || hasFilters) {
+                            if (pendingFilters == null) {
+                                stageFilters(savedFilters, filtersSourceId)
+                            }
+                            search(targetQuery, force = true)
+                        } else {
+                            withUIContext { view?.setItems(items) }
+                        }
+                    } else {
+                        withUIContext { view?.setItems(items) }
+                    }
+                }
+            return
+        }
         sources = getSourcesToQuery()
 
         if (items.isEmpty()) {
@@ -116,6 +139,20 @@ open class GlobalSearchPresenter(
 
     fun refreshSourceFilter() {
         if (!sourceFilterEnabled) return
+        if (!sourceManager.isLoaded) {
+            awaitSourcesJob?.cancel()
+            awaitSourcesJob =
+                presenterScope.launch {
+                    sourceManager.awaitLoaded()
+                    if (query.isEmpty() && !initialQuery.isNullOrEmpty() && items.isEmpty()) {
+                        sources = getSourcesToQuery()
+                        search(initialQuery, force = true)
+                    } else {
+                        refreshSourceFilter()
+                    }
+                }
+            return
+        }
         sources = getSourcesToQuery()
         // changing which sources get queried isn't a new search, so carry the filters over -
         // nothing else stages them, and [search] clears whatever isn't staged
@@ -211,6 +248,21 @@ open class GlobalSearchPresenter(
 
         val shouldReuse = reuseExisting && sameQueryAndFilters
         if (shouldReuse && query.isBlank() && newFilters.isEmpty() && items.isEmpty()) {
+            return
+        }
+
+        if (sourcesToUse == null && !sourceManager.isLoaded) {
+            this.query = query
+            savedFilters = newFilters
+            filtersSourceId = newFiltersSourceId
+            awaitSourcesJob?.cancel()
+            awaitSourcesJob =
+                presenterScope.launch {
+                    sourceManager.awaitLoaded()
+                    sources = getSourcesToQuery()
+                    stageFilters(savedFilters, filtersSourceId)
+                    search(this@GlobalSearchPresenter.query, force = true)
+                }
             return
         }
 

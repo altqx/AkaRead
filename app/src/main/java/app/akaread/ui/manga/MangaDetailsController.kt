@@ -871,6 +871,11 @@ class MangaDetailsController :
         }
     }
 
+    fun onSourceResolved(resolved: Source) {
+        source = resolved
+        updateHeader()
+    }
+
     fun updateHeader() {
         refreshing = presenter.isLoading
         rebuildUiState()
@@ -1961,19 +1966,16 @@ class MangaDetailsController :
     fun sourceSearch(text: String) = sourceSearch(listOf(text))
 
     fun sourceSearch(tags: List<String>) {
+        val catalogueSource = presenter.source as? CatalogueSource ?: return
         when (val previousController = previousController) {
             is BrowseSourceController -> {
-                if (presenter.source is CatalogueSource) {
-                    router.getOnBackPressedDispatcher()?.onBackPressed()
-                    previousController.searchGenres(tags)
-                }
+                router.getOnBackPressedDispatcher()?.onBackPressed()
+                previousController.searchGenres(tags)
             }
             else -> {
-                if (presenter.source is CatalogueSource) {
-                    val controller = BrowseSourceController(presenter.source)
-                    router.pushController(controller.withFadeTransaction())
-                    controller.searchGenres(tags)
-                }
+                val controller = BrowseSourceController(catalogueSource)
+                router.pushController(controller.withFadeTransaction())
+                controller.searchGenres(tags)
             }
         }
     }

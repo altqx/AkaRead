@@ -225,6 +225,9 @@ class MigrationListController(
     }
 
     private suspend fun loadRow(migrating: MigratingManga): MigrationProcessRowUi {
+        if (!sourceManager.isLoaded) {
+            sourceManager.awaitLoaded()
+        }
         val fromManga = migrating.manga()
         val fromSource = migrating.mangaSource()
         val fromCard = fromManga?.let { buildCard(it, fromSource.toString()) }
@@ -275,6 +278,9 @@ class MigrationListController(
     }
 
     private suspend fun runMigrations(mangas: List<MigratingManga>) {
+        if (!sourceManager.isLoaded) {
+            sourceManager.awaitLoaded()
+        }
         val useSourceWithMost = preferences.useSourceWithMost().get()
         val deepSearchMode = preferences.migrationDeepSearch().get()
         val hideUnmatched = preferences.migrationHideUnmatched().get()
@@ -560,6 +566,9 @@ class MigrationListController(
         when (action) {
             MigrationProcessAction.SEARCH_MANUALLY -> {
                 launchUI {
+                    if (!sourceManager.isLoaded) {
+                        sourceManager.awaitLoaded()
+                    }
                     val manga = adapter?.getItem(position)?.manga?.manga() ?: return@launchUI
                     selectedPosition = position
                     val sources =

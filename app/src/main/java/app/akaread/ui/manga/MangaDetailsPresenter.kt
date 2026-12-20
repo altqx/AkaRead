@@ -77,7 +77,8 @@ import java.util.Locale
 
 class MangaDetailsPresenter(
     val manga: Manga,
-    val source: Source,
+    @field:Volatile
+    var source: Source,
     val preferences: PreferencesHelper = AppGraph.get().preferencesHelper,
     val coverCache: CoverCache = AppGraph.get().coverCache,
     val db: DatabaseHelper = AppGraph.get().databaseHelper,
@@ -90,7 +91,8 @@ class MangaDetailsPresenter(
     val sourceManager: SourceManager by fromAppGraph { it.sourceManager }
 
     private val chapterSort = ChapterSort(manga, chapterFilter, preferences)
-    val extension by lazy { (source as? HttpSource)?.getExtension() }
+    val extension
+        get() = (source as? HttpSource)?.getExtension()
 
     var isLockedFromSearch = false
     var hasRequested = false
@@ -170,11 +172,13 @@ class MangaDetailsPresenter(
             tracks = withContext(Dispatchers.IO) { db.getTracks(manga).executeAsBlocking() }
             setTrackItems()
             if (needsRemoteRefresh) {
+                ensureSourceLoaded()
                 refreshAll()
             } else {
                 getChapters()
                 withContext(Dispatchers.Main) { view?.updateChapters(this@MangaDetailsPresenter.chapters) }
                 getHistory()
+                ensureSourceLoaded()
                 probeRelatedMangaIfSupported()
             }
             refreshTracking(false)
@@ -419,6 +423,20 @@ class MangaDetailsPresenter(
         return dbManga
     }
 
+    private suspend fun ensureSourceLoaded(): Boolean {
+        if (source !is SourceManager.StubSource || manga.isLocal()) return false
+        val resolved = sourceManager.awaitOrStub(manga.source)
+        if (resolved !is SourceManager.StubSource) {
+            source = resolved
+            setTrackItems()
+            withContext(Dispatchers.Main) {
+                view?.onSourceResolved(resolved)
+            }
+            return true
+        }
+        return false
+    }
+
     /** Refresh Manga Info and Chapter List (not tracking) */
     fun refreshAll() {
         if (view?.isNotOnline() == true && !manga.isLocal()) {
@@ -428,6 +446,7 @@ class MangaDetailsPresenter(
         }
         presenterScope.launch {
             isLoading = true
+            ensureSourceLoaded()
             var error: java.lang.Exception? = null
             val thumbnailUrl = manga.thumbnail_url
             val (networkManga, finChapters, fetchedRelated) =
@@ -672,6 +691,7 @@ class MangaDetailsPresenter(
 
         presenterScope.launch(Dispatchers.IO) {
             try {
+                ensureSourceLoaded()
                 val chapters =
                     source
                         .getMangaUpdate(
