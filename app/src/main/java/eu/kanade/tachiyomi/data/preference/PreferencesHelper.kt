@@ -497,6 +497,10 @@ class PreferencesHelper(
 
     fun refreshCoversToo() = flowPrefs.getBoolean(Keys.refreshCoversToo, true)
 
+    fun autoUpdateMetadata() = flowPrefs.getBoolean(Keys.autoUpdateMetadata, false)
+
+    fun autoUpdateMangaTitles() = flowPrefs.getBoolean(Keys.autoUpdateMangaTitles, false)
+
     fun extensionUpdatesCount() = flowPrefs.getInt("ext_updates_count", 0)
 
     fun recentsViewType() = flowPrefs.getInt("recents_view_type", 0)

@@ -256,6 +256,20 @@ class SettingsLibraryController : ComposeSettingsController() {
                     summaryRes = R.string.auto_refresh_covers_summary
                     defaultValue = true
                 }
+
+                switchPreference {
+                    key = Keys.autoUpdateMetadata
+                    titleRes = R.string.pref_library_update_refresh_metadata
+                    summaryRes = R.string.pref_library_update_refresh_metadata_summary
+                    defaultValue = false
+                }
+
+                switchPreference {
+                    key = Keys.autoUpdateMangaTitles
+                    titleRes = R.string.pref_update_library_manga_titles
+                    summaryRes = R.string.pref_update_library_manga_titles_summary
+                    defaultValue = false
+                }
             }
         }
 }

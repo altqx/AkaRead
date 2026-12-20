@@ -65,6 +65,8 @@ fun SettingsLibraryScreen(
     val libraryUpdateCategories by preferences.libraryUpdateCategories().collectAsState()
     val libraryUpdateCategoriesExclude by preferences.libraryUpdateCategoriesExclude().collectAsState()
     val refreshCoversToo by preferences.refreshCoversToo().collectAsState()
+    val autoUpdateMetadata by preferences.autoUpdateMetadata().collectAsState()
+    val autoUpdateMangaTitles by preferences.autoUpdateMangaTitles().collectAsState()
 
     val markDuplicateEntries =
         listOf(
@@ -149,6 +151,8 @@ fun SettingsLibraryScreen(
                 put("library_update_manga_restriction", index++)
                 put("library_update_categories", index++)
                 put(Keys.refreshCoversToo, index++)
+                put(Keys.autoUpdateMetadata, index++)
+                put(Keys.autoUpdateMangaTitles, index++)
             }
         }
     val highlightedKey = rememberScrollToKeyEffect(listState, keyToIndex)
@@ -469,6 +473,24 @@ fun SettingsLibraryScreen(
                 summary = stringResource(R.string.auto_refresh_covers_summary),
                 checked = refreshCoversToo,
                 onCheckedChange = { preferences.refreshCoversToo().set(it) },
+            )
+        }
+        item(key = Keys.autoUpdateMetadata) {
+            SwitchPreferenceRow(
+                modifier = if (highlightedKey == Keys.autoUpdateMetadata) Modifier.background(highlightedBackground) else Modifier,
+                title = stringResource(R.string.pref_library_update_refresh_metadata),
+                summary = stringResource(R.string.pref_library_update_refresh_metadata_summary),
+                checked = autoUpdateMetadata,
+                onCheckedChange = { preferences.autoUpdateMetadata().set(it) },
+            )
+        }
+        item(key = Keys.autoUpdateMangaTitles) {
+            SwitchPreferenceRow(
+                modifier = if (highlightedKey == Keys.autoUpdateMangaTitles) Modifier.background(highlightedBackground) else Modifier,
+                title = stringResource(R.string.pref_update_library_manga_titles),
+                summary = stringResource(R.string.pref_update_library_manga_titles_summary),
+                checked = autoUpdateMangaTitles,
+                onCheckedChange = { preferences.autoUpdateMangaTitles().set(it) },
             )
         }
     }

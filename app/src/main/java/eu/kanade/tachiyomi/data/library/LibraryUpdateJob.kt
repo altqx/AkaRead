@@ -97,6 +97,7 @@ class LibraryUpdateJob(
     private val downloadManager: DownloadManager = Injekt.get()
     private val trackManager: TrackManager = Injekt.get()
     private val mangaShortcutManager: MangaShortcutManager = Injekt.get()
+    private val customMangaManager: CustomMangaManager = Injekt.get()
 
     private var extraDeferredJobs = mutableListOf<Deferred<Any>>()
 
@@ -237,12 +238,15 @@ class LibraryUpdateJob(
     private suspend fun updateChaptersJob(mangaToAdd: List<LibraryManga>) {
         // Initialize the variables holding the progress of the updates.
         mangaToUpdate.addAll(mangaToAdd)
-        mangaToUpdateMap.putAll(mangaToAdd.groupBy { it.source })
+        val orderedGroups = orderLibraryUpdateGroups(mangaToAdd)
+        orderedGroups.forEach { (source, list) ->
+            mangaToUpdateMap[source] = list
+        }
         loggedServices = trackManager.services.filter { it.isLogged }
         // checkIfMassiveUpdate()
         coroutineScope {
             val list =
-                mangaToUpdateMap.keys.map { source ->
+                orderedGroups.map { (source, _) ->
                     async {
                         try {
                             requestSemaphore.withPermit { updateMangaInSource(source) }
@@ -271,7 +275,7 @@ class LibraryUpdateJob(
             // Initialize the variables holding the progress of the updates.
             val count = AtomicInteger(0)
             val asyncList =
-                mangaToUpdate.groupBy { it.source }.values.map { list ->
+                orderLibraryUpdateGroups(mangaToUpdate).map { (_, list) ->
                     async {
                         requestSemaphore.withPermit {
                             list.forEach { manga ->
@@ -317,7 +321,14 @@ class LibraryUpdateJob(
         networkManga: SManga,
     ) {
         val thumbnailUrl = manga.thumbnail_url
-        manga.copyFrom(networkManga)
+        val hasCustomTitle = !customMangaManager.getManga(manga)?.title.isNullOrBlank()
+        val updateTitle =
+            shouldUpdateMangaTitle(
+                autoUpdateMangaTitles = preferences.autoUpdateMangaTitles().get(),
+                hasCustomTitle = hasCustomTitle,
+                isFavorite = manga.favorite,
+            )
+        manga.copyFrom(networkManga, updateTitle = updateTitle)
         manga.initialized = true
         if (thumbnailUrl != manga.thumbnail_url) {
             coverCache.deleteFromCache(thumbnailUrl)
@@ -384,20 +395,26 @@ class LibraryUpdateJob(
         }
         if (newUpdates.isNotEmpty()) {
             notifier.showResultNotification(newUpdates)
-            if (!wasStopped && preferences.refreshCoversToo().get() && !isStopped) {
-                val remainingDetails = newUpdates.keys.filterNot { it.id?.let(detailsRefreshedMangaIds::contains) == true }
-                if (remainingDetails.isNotEmpty()) {
-                    updateDetails(remainingDetails)
-                }
+        }
+        val shouldRunFollowUps = !wasStopped && !isStopped
+        if (shouldRunFollowUps) {
+            val remainingDetails =
+                selectRemainingDetailsToRefresh(
+                    autoUpdateMetadata = preferences.autoUpdateMetadata().get(),
+                    refreshCoversToo = preferences.refreshCoversToo().get(),
+                    updatedManga = mangaToUpdate.toList(),
+                    mangaWithNewChapters = newUpdates.keys,
+                    failedManga = failedUpdates.keys,
+                    alreadyRefreshedIds = detailsRefreshedMangaIds,
+                )
+            if (remainingDetails.isNotEmpty()) {
+                updateDetails(remainingDetails)
                 notifier.cancelProgressNotification()
-                if (downloadNew && hasDownloads) {
-                    DownloadJob.start(context, runExtensionUpdatesAfter)
-                    runExtensionUpdatesAfter = false
-                }
-            } else if (downloadNew && hasDownloads) {
-                DownloadJob.start(applicationContext, runExtensionUpdatesAfter)
-                runExtensionUpdatesAfter = false
             }
+        }
+        if (newUpdates.isNotEmpty() && downloadNew && hasDownloads) {
+            DownloadJob.start(if (shouldRunFollowUps) context else applicationContext, runExtensionUpdatesAfter)
+            runExtensionUpdatesAfter = false
         }
         newUpdates.clear()
         detailsRefreshedMangaIds.clear()
@@ -467,7 +484,12 @@ class LibraryUpdateJob(
                 // own implementation of getMangaUpdate; otherwise it's still two separate
                 // network calls under the hood, and refreshing details is better left to the
                 // dedicated pass that runs once everything else has finished.
-                val fetchDetails = preferences.refreshCoversToo().get() && source.overridesGetMangaUpdate
+                val fetchDetails =
+                    shouldFetchDetailsDuringChapterUpdate(
+                        autoUpdateMetadata = preferences.autoUpdateMetadata().get(),
+                        refreshCoversToo = preferences.refreshCoversToo().get(),
+                        sourceOverridesGetMangaUpdate = source.overridesGetMangaUpdate,
+                    )
                 val update =
                     source.getMangaUpdate(
                         if (fetchDetails) manga.copy() else manga,
@@ -923,3 +945,39 @@ internal fun shouldRetryForNetworkRestrictions(
     if (DEVICE_NETWORK_NOT_METERED in restrictions && isActiveNetworkMetered()) return true
     return false
 }
+
+internal fun <T : Manga> orderLibraryUpdateGroups(mangaList: List<T>): List<Pair<Long, List<T>>> =
+    mangaList
+        .groupBy { it.source }
+        .entries
+        .sortedByDescending { it.value.size }
+        .map { it.key to it.value }
+
+internal fun shouldFetchDetailsDuringChapterUpdate(
+    autoUpdateMetadata: Boolean,
+    refreshCoversToo: Boolean,
+    sourceOverridesGetMangaUpdate: Boolean,
+): Boolean = (autoUpdateMetadata || refreshCoversToo) && sourceOverridesGetMangaUpdate
+
+internal fun <T : Manga> selectRemainingDetailsToRefresh(
+    autoUpdateMetadata: Boolean,
+    refreshCoversToo: Boolean,
+    updatedManga: List<T>,
+    mangaWithNewChapters: Collection<T>,
+    failedManga: Set<Manga>,
+    alreadyRefreshedIds: Set<Long>,
+): List<T> {
+    val candidates =
+        when {
+            autoUpdateMetadata -> updatedManga.filterNot { it in failedManga }
+            refreshCoversToo -> mangaWithNewChapters.toList()
+            else -> emptyList()
+        }
+    return candidates.filterNot { it.id?.let(alreadyRefreshedIds::contains) == true }
+}
+
+internal fun shouldUpdateMangaTitle(
+    autoUpdateMangaTitles: Boolean,
+    hasCustomTitle: Boolean,
+    isFavorite: Boolean,
+): Boolean = !hasCustomTitle && (!isFavorite || autoUpdateMangaTitles)

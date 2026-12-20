@@ -101,9 +101,17 @@ open class MangaImpl : Manga {
         private set
 
     override fun copyFrom(other: SManga) {
-        if (other is MangaImpl &&
+        copyFrom(other, updateTitle = true)
+    }
+
+    fun copyFrom(
+        other: SManga,
+        updateTitle: Boolean,
+    ) {
+        if (updateTitle &&
+            other is MangaImpl &&
             other::ogTitle.isInitialized &&
-            other.title.isNotBlank() &&
+            other.ogTitle.isNotBlank() &&
             other.ogTitle != ogTitle
         ) {
             val oldTitle = ogTitle
