@@ -1001,36 +1001,42 @@ class RecentsController(
 
     private fun startLibraryUpdate() {
         val view = view ?: return
-        val context = view.context
-        val appContext = context.applicationContext
-        (activity as? MainActivity)?.showNotificationPermissionPrompt(true)
-        viewScope.launch {
-            val wasRunning = withContext(Dispatchers.IO) { LibraryUpdateJob.isRunning(appContext) }
-            if (wasRunning) {
-                setRefreshing(true)
-                return@launch
-            }
-            val started = withContext(Dispatchers.IO) { LibraryUpdateJob.startNow(appContext) }
-            if (!started) {
-                setRefreshing(false)
-                return@launch
-            }
-            setRefreshing(true)
-            showShellSnackbar(
-                message = context.getString(R.string.updating_library),
-                actionLabel = context.getString(R.string.cancel),
-                duration = SnackbarDuration.Long,
-                onAction = {
+        val appContext = view.context.applicationContext
+        val launchUpdate: () -> Unit = {
+            viewScope.launch {
+                val wasRunning = withContext(Dispatchers.IO) { LibraryUpdateJob.isRunning(appContext) }
+                if (wasRunning) {
+                    setRefreshing(true)
+                    return@launch
+                }
+                val started = withContext(Dispatchers.IO) { LibraryUpdateJob.startNow(appContext) }
+                if (!started) {
                     setRefreshing(false)
-                    viewScope.launchIO {
-                        LibraryUpdateJob.stop(appContext)
-                        NotificationReceiver.dismissNotification(
-                            appContext,
-                            Notifications.ID_LIBRARY_PROGRESS,
-                        )
-                    }
-                },
-            )
+                    return@launch
+                }
+                setRefreshing(true)
+                showShellSnackbar(
+                    message = appContext.getString(R.string.updating_library),
+                    actionLabel = appContext.getString(R.string.cancel),
+                    duration = SnackbarDuration.Long,
+                    onAction = {
+                        setRefreshing(false)
+                        viewScope.launchIO {
+                            LibraryUpdateJob.stop(appContext)
+                            NotificationReceiver.dismissNotification(
+                                appContext,
+                                Notifications.ID_LIBRARY_PROGRESS,
+                            )
+                        }
+                    },
+                )
+            }
+        }
+        val mainActivity = activity as? MainActivity
+        if (mainActivity != null) {
+            mainActivity.showNotificationPermissionPrompt(true, onResult = launchUpdate)
+        } else {
+            launchUpdate()
         }
     }
 

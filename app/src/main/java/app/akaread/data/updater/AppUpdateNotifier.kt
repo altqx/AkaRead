@@ -44,6 +44,7 @@ internal class AppUpdateNotifier(
      * @param id id of the notification channel.
      */
     private fun NotificationCompat.Builder.show(id: Int = Notifications.ID_UPDATER) {
+        Notifications.ensureChannelsCreated(context)
         context.notificationManager.notify(id, build())
     }
 
@@ -115,9 +116,11 @@ internal class AppUpdateNotifier(
             setProgress(0, 0, true)
             setAutoCancel(false)
             setOngoing(true)
+            setCategory(NotificationCompat.CATEGORY_PROGRESS)
+            setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
             clearActions()
             addAction(
-                R.drawable.ic_close_24dp,
+                R.drawable.ic_notification_close_24dp,
                 context.getString(R.string.cancel),
                 NotificationReceiver.cancelUpdateDownloadPendingBroadcast(context),
             )
@@ -141,7 +144,7 @@ internal class AppUpdateNotifier(
             setOnlyAlertOnce(true)
             clearActions()
             addAction(
-                R.drawable.ic_close_24dp,
+                R.drawable.ic_notification_close_24dp,
                 context.getString(R.string.cancel),
                 NotificationReceiver.cancelUpdateDownloadPendingBroadcast(context),
             )
@@ -184,7 +187,7 @@ internal class AppUpdateNotifier(
                 pendingIntent,
             )
             addAction(
-                R.drawable.ic_close_24dp,
+                R.drawable.ic_notification_close_24dp,
                 context.getString(R.string.cancel),
                 NotificationReceiver.dismissNotificationPendingBroadcast(context, Notifications.ID_UPDATER),
             )
@@ -214,7 +217,7 @@ internal class AppUpdateNotifier(
                 NotificationHandler.installApkPendingActivity(context, uri),
             )
             addAction(
-                R.drawable.ic_close_24dp,
+                R.drawable.ic_notification_close_24dp,
                 context.getString(R.string.cancel),
                 NotificationReceiver.dismissNotificationPendingBroadcast(context, Notifications.ID_INSTALL),
             )
@@ -268,12 +271,12 @@ internal class AppUpdateNotifier(
             setProgress(0, 0, false)
             color = ContextCompat.getColor(context, R.color.primaryAkaRead)
             addAction(
-                R.drawable.ic_refresh_24dp,
+                R.drawable.ic_notification_refresh_24dp,
                 context.getString(R.string.retry),
                 NotificationReceiver.startAppUpdatePendingJob(context, url),
             )
             addAction(
-                R.drawable.ic_close_24dp,
+                R.drawable.ic_notification_close_24dp,
                 context.getString(R.string.cancel),
                 NotificationReceiver.dismissNotificationPendingBroadcast(context, Notifications.ID_UPDATER),
             )
@@ -293,12 +296,12 @@ internal class AppUpdateNotifier(
             setProgress(0, 0, false)
             color = ContextCompat.getColor(context, R.color.primaryAkaRead)
             addAction(
-                R.drawable.ic_refresh_24dp,
+                R.drawable.ic_notification_refresh_24dp,
                 context.getString(R.string.retry),
                 NotificationHandler.installApkPendingActivity(context, uri),
             )
             addAction(
-                R.drawable.ic_close_24dp,
+                R.drawable.ic_notification_close_24dp,
                 context.getString(R.string.cancel),
                 NotificationReceiver.dismissNotificationPendingBroadcast(context, Notifications.ID_UPDATER),
             )

@@ -544,13 +544,17 @@ fun setLocaleByAppCompat() {
     }
 }
 
-suspend fun CoroutineWorker.tryToSetForeground() {
+suspend fun CoroutineWorker.tryToSetForeground(): Boolean =
     try {
         setForeground(getForegroundInfo())
+        true
     } catch (e: IllegalStateException) {
         Timber.e(e, "Not allowed to set foreground job")
+        false
+    } catch (e: SecurityException) {
+        Timber.e(e, "Not allowed to set foreground job")
+        false
     }
-}
 
 fun WorkManager.jobIsRunning(tag: String): Boolean =
     getWorkInfosForUniqueWork(tag)

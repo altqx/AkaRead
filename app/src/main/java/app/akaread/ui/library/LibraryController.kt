@@ -1151,26 +1151,24 @@ open class LibraryController(
         if (LibraryUpdateJob.isRunning(context)) return
         isRefreshingCompose = true
         rebuildUiState()
-        when {
-            !presenter.showAllCategories && presenter.groupType == BY_DEFAULT -> {
-                presenter.allCategories.find { it.id == presenter.currentCategory }?.let {
-                    updateLibrary(it)
-                } ?: run {
+        when (
+            val target =
+                resolveLibraryRefreshTarget(
+                    showAllCategories = presenter.showAllCategories,
+                    groupType = presenter.groupType,
+                    currentCategoryId = presenter.currentCategory,
+                    categories = presenter.categories,
+                    allCategories = presenter.allCategories,
+                )
+        ) {
+            LibraryRefreshTarget.FullLibrary -> updateLibrary()
+            is LibraryRefreshTarget.DefaultCategory -> updateLibrary(target.category)
+            is LibraryRefreshTarget.GroupedCategory -> {
+                if (!updateCategoryInternal(target.category)) {
                     isRefreshingCompose = false
                     rebuildUiState()
                 }
             }
-            !presenter.showAllCategories -> {
-                val started =
-                    presenter.categories.find { it.id == presenter.currentCategory }?.let {
-                        updateCategoryInternal(it)
-                    } ?: false
-                if (!started) {
-                    isRefreshingCompose = false
-                    rebuildUiState()
-                }
-            }
-            else -> updateLibrary()
         }
     }
 
@@ -1655,40 +1653,47 @@ open class LibraryController(
         if (dynamicManga != null && dynamicManga.isEmpty()) {
             return false
         }
-        (activity as? MainActivity)?.showNotificationPermissionPrompt(true)
-        val inQueue = LibraryUpdateJob.categoryInQueue(category.id)
-        val message =
-            resources!!.getString(
-                when {
-                    inQueue -> R.string._already_in_queue
-                    LibraryUpdateJob.isRunning(context) -> R.string.adding_category_to_queue
-                    else -> R.string.updating_
-                },
-                category.name,
-            )
         val appContext = context.applicationContext
-        showShellSnackbar(
-            message = message,
-            actionLabel = context.getString(R.string.cancel),
-            duration = SnackbarDuration.Long,
-            onAction = {
-                isRefreshingCompose = false
-                rebuildUiState()
-                viewScope.launch(Dispatchers.IO) {
-                    LibraryUpdateJob.stop(appContext)
-                    NotificationReceiver.dismissNotification(
-                        appContext,
-                        Notifications.ID_LIBRARY_PROGRESS,
-                    )
-                }
-            },
-        )
-        if (!inQueue) {
-            LibraryUpdateJob.startNow(
-                context,
-                category,
-                mangaToUse = dynamicManga,
+        val startUpdate = {
+            val inQueue = LibraryUpdateJob.categoryInQueue(category.id)
+            val message =
+                appContext.getString(
+                    when {
+                        inQueue -> R.string._already_in_queue
+                        LibraryUpdateJob.isRunning(appContext) -> R.string.adding_category_to_queue
+                        else -> R.string.updating_
+                    },
+                    category.name,
+                )
+            showShellSnackbar(
+                message = message,
+                actionLabel = appContext.getString(R.string.cancel),
+                duration = SnackbarDuration.Long,
+                onAction = {
+                    isRefreshingCompose = false
+                    rebuildUiState()
+                    viewScope.launch(Dispatchers.IO) {
+                        LibraryUpdateJob.stop(appContext)
+                        NotificationReceiver.dismissNotification(
+                            appContext,
+                            Notifications.ID_LIBRARY_PROGRESS,
+                        )
+                    }
+                },
             )
+            if (!inQueue) {
+                LibraryUpdateJob.startNow(
+                    appContext,
+                    category,
+                    mangaToUse = dynamicManga,
+                )
+            }
+        }
+        val mainActivity = activity as? MainActivity
+        if (mainActivity != null) {
+            mainActivity.showNotificationPermissionPrompt(true, onResult = startUpdate)
+        } else {
+            startUpdate()
         }
         return true
     }
@@ -1784,25 +1789,32 @@ open class LibraryController(
             rebuildUiState()
             return
         }
-        (activity as? MainActivity)?.showNotificationPermissionPrompt(true)
-        LibraryUpdateJob.startNow(context, category, mangaToUse = dynamicManga)
         val appContext = context.applicationContext
-        showShellSnackbar(
-            message = context.getString(R.string.updating_library),
-            actionLabel = context.getString(R.string.cancel),
-            duration = SnackbarDuration.Long,
-            onAction = {
-                isRefreshingCompose = false
-                rebuildUiState()
-                viewScope.launch(Dispatchers.IO) {
-                    LibraryUpdateJob.stop(appContext)
-                    NotificationReceiver.dismissNotification(
-                        appContext,
-                        Notifications.ID_LIBRARY_PROGRESS,
-                    )
-                }
-            },
-        )
+        val startUpdate = {
+            LibraryUpdateJob.startNow(appContext, category, mangaToUse = dynamicManga)
+            showShellSnackbar(
+                message = appContext.getString(R.string.updating_library),
+                actionLabel = appContext.getString(R.string.cancel),
+                duration = SnackbarDuration.Long,
+                onAction = {
+                    isRefreshingCompose = false
+                    rebuildUiState()
+                    viewScope.launch(Dispatchers.IO) {
+                        LibraryUpdateJob.stop(appContext)
+                        NotificationReceiver.dismissNotification(
+                            appContext,
+                            Notifications.ID_LIBRARY_PROGRESS,
+                        )
+                    }
+                },
+            )
+        }
+        val mainActivity = activity as? MainActivity
+        if (mainActivity != null) {
+            mainActivity.showNotificationPermissionPrompt(true, onResult = startUpdate)
+        } else {
+            startUpdate()
+        }
     }
 
     fun onSideNavWidthChanged() { }
@@ -2364,5 +2376,40 @@ open class LibraryController(
 
     fun updateDownloadStatus(isRunning: Boolean) {
         (activity as? MainActivity)?.downloadStatusChanged(isRunning)
+    }
+}
+
+internal sealed interface LibraryRefreshTarget {
+    data object FullLibrary : LibraryRefreshTarget
+
+    data class DefaultCategory(
+        val category: Category,
+    ) : LibraryRefreshTarget
+
+    data class GroupedCategory(
+        val category: Category,
+    ) : LibraryRefreshTarget
+}
+
+internal fun resolveLibraryRefreshTarget(
+    showAllCategories: Boolean,
+    groupType: Int,
+    currentCategoryId: Int,
+    categories: List<Category>,
+    allCategories: List<Category>,
+): LibraryRefreshTarget {
+    if (showAllCategories || categories.size <= 1) {
+        return LibraryRefreshTarget.FullLibrary
+    }
+    return if (groupType == BY_DEFAULT) {
+        allCategories
+            .find { it.id == currentCategoryId }
+            ?.let { LibraryRefreshTarget.DefaultCategory(it) }
+            ?: LibraryRefreshTarget.FullLibrary
+    } else {
+        categories
+            .find { it.id == currentCategoryId }
+            ?.let { LibraryRefreshTarget.GroupedCategory(it) }
+            ?: LibraryRefreshTarget.FullLibrary
     }
 }

@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.pm.ServiceInfo
 import android.net.Uri
 import android.os.Build
+import androidx.core.app.NotificationCompat
 import androidx.core.net.toUri
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingPeriodicWorkPolicy
@@ -47,6 +48,8 @@ class BackupCreatorJob(
                     setAutoCancel(false)
                     setOngoing(true)
                     setOnlyAlertOnce(true)
+                    setCategory(NotificationCompat.CATEGORY_PROGRESS)
+                    setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
                 }.build()
         val id = Notifications.ID_BACKUP_PROGRESS
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {

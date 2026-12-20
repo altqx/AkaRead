@@ -26,6 +26,8 @@ class BackupNotifier(
             setSmallIcon(R.drawable.ic_akaread_notification)
             setAutoCancel(false)
             setOngoing(true)
+            setCategory(NotificationCompat.CATEGORY_PROGRESS)
+            setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
         }
 
     private val completeNotificationBuilder =
@@ -36,6 +38,7 @@ class BackupNotifier(
         }
 
     private fun NotificationCompat.Builder.show(id: Int) {
+        Notifications.ensureChannelsCreated(context)
         context.notificationManager.notify(id, build())
     }
 
@@ -73,7 +76,7 @@ class BackupNotifier(
             clearActions()
 
             addAction(
-                R.drawable.ic_share_24dp,
+                R.drawable.ic_notification_share_24dp,
                 context.getString(R.string.share),
                 NotificationReceiver.shareBackupPendingActivity(context, unifile.uri, Notifications.ID_BACKUP_COMPLETE),
             )
@@ -102,7 +105,7 @@ class BackupNotifier(
                 clearActions()
 
                 addAction(
-                    R.drawable.ic_close_24dp,
+                    R.drawable.ic_notification_close_24dp,
                     context.getString(R.string.stop),
                     NotificationReceiver.cancelRestorePendingBroadcast(context, Notifications.ID_RESTORE_PROGRESS),
                 )

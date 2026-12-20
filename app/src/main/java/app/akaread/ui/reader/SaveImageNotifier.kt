@@ -80,13 +80,13 @@ class SaveImageNotifier(
             setContentIntent(NotificationHandler.openImagePendingActivity(context, file))
             // Share action
             addAction(
-                R.drawable.ic_share_24dp,
+                R.drawable.ic_notification_share_24dp,
                 context.getString(R.string.share),
                 NotificationReceiver.shareImagePendingBroadcast(context, file.absolutePath, notificationId),
             )
             // Delete action
             addAction(
-                R.drawable.ic_delete_24dp,
+                R.drawable.ic_notification_delete_24dp,
                 context.getString(R.string.delete),
                 NotificationReceiver.deleteImagePendingBroadcast(context, file.absolutePath, notificationId),
             )

@@ -35,9 +35,12 @@ internal class DownloadNotifier(
      * Notification builder.
      */
     private val notification by lazy {
+        Notifications.ensureChannelsCreated(context)
         NotificationCompat
             .Builder(context, Notifications.CHANNEL_DOWNLOADER)
             .setLargeIcon(context.launcherIconBitmap())
+            .setCategory(NotificationCompat.CATEGORY_PROGRESS)
+            .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
     }
 
     /**
@@ -56,6 +59,7 @@ internal class DownloadNotifier(
      * @param id the id of the notification.
      */
     private fun NotificationCompat.Builder.show(id: Int = Notifications.ID_DOWNLOAD_CHAPTER) {
+        Notifications.ensureChannelsCreated(context)
         context.notificationManager.notify(id, build())
     }
 
@@ -87,7 +91,7 @@ internal class DownloadNotifier(
                 isDownloading = true
                 // Pause action
                 addAction(
-                    R.drawable.ic_pause_24dp,
+                    R.drawable.ic_notification_pause_24dp,
                     context.getString(R.string.pause),
                     NotificationReceiver.pauseDownloadsPendingBroadcast(context),
                 )
@@ -137,7 +141,7 @@ internal class DownloadNotifier(
                 isDownloading = true
                 // Pause action
                 addAction(
-                    R.drawable.ic_pause_24dp,
+                    R.drawable.ic_notification_pause_24dp,
                     context.getString(R.string.pause),
                     NotificationReceiver.pauseDownloadsPendingBroadcast(context),
                 )
@@ -178,7 +182,7 @@ internal class DownloadNotifier(
         with(notification) {
             setContentTitle(context.getString(R.string.paused))
             setContentText(context.getString(R.string.download_paused))
-            setSmallIcon(R.drawable.ic_pause_24dp)
+            setSmallIcon(R.drawable.ic_notification_pause_24dp)
             setAutoCancel(false)
             setOngoing(false)
             setProgress(0, 0, false)
@@ -188,13 +192,13 @@ internal class DownloadNotifier(
             setContentIntent(NotificationHandler.openDownloadManagerPendingActivity(context))
             // Resume action
             addAction(
-                R.drawable.ic_play_arrow_24dp,
+                R.drawable.ic_notification_play_24dp,
                 context.getString(R.string.resume),
                 NotificationReceiver.resumeDownloadsPendingBroadcast(context),
             )
             // Clear action
             addAction(
-                R.drawable.ic_close_24dp,
+                R.drawable.ic_notification_close_24dp,
                 context.getString(R.string.cancel_all),
                 NotificationReceiver.clearDownloadsPendingBroadcast(context),
             )

@@ -159,13 +159,13 @@ class CrashLogUtil(
             clearActions()
 
             addAction(
-                R.drawable.ic_bug_report_24dp,
+                R.drawable.ic_notification_bug_report_24dp,
                 context.getString(R.string.open_log),
                 NotificationReceiver.openErrorOrSkippedLogPendingActivity(context, uri),
             )
 
             addAction(
-                R.drawable.ic_share_24dp,
+                R.drawable.ic_notification_share_24dp,
                 context.getString(R.string.share),
                 NotificationReceiver.shareCrashLogPendingActivity(context, uri, Notifications.ID_CRASH_LOGS),
             )

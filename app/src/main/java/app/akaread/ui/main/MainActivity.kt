@@ -17,6 +17,7 @@ import android.graphics.Rect
 import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
+import android.provider.Settings
 import android.text.Editable
 import android.text.TextWatcher
 import android.view.GestureDetector
@@ -278,15 +279,22 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
         dimenW to dimenH
     }
 
+    private var pendingNotificationPermissionCallback: (() -> Unit)? = null
+
     private val requestNotificationPermissionLauncher =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { isGranted ->
+            val callback = pendingNotificationPermissionCallback
+            pendingNotificationPermissionCallback = null
             if (!isGranted) {
                 materialAlertDialog()
                     .setTitle(R.string.warning)
                     .setMessage(R.string.allow_notifications_recommended)
-                    .setPositiveButton(android.R.string.ok, null)
+                    .setPositiveButton(R.string.settings) { _, _ ->
+                        openNotificationSettings()
+                    }.setNegativeButton(android.R.string.ok, null)
                     .show()
             }
+            callback?.invoke()
         }
 
     fun setUndoSnackBar(
@@ -1468,15 +1476,48 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
         }
     }
 
-    fun showNotificationPermissionPrompt(showAnyway: Boolean = false) {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
+    fun showNotificationPermissionPrompt(
+        showAnyway: Boolean = false,
+        onResult: (() -> Unit)? = null,
+    ) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+            onResult?.invoke()
+            return
+        }
         val notificationPermission = Manifest.permission.POST_NOTIFICATIONS
         val hasPermission = ActivityCompat.checkSelfPermission(this, notificationPermission)
         if (hasPermission != PackageManager.PERMISSION_GRANTED &&
             (!preferences.hasShownNotifPermission().get() || showAnyway)
         ) {
             preferences.hasShownNotifPermission().set(true)
-            requestNotificationPermissionLauncher.launch((notificationPermission))
+            val previous = pendingNotificationPermissionCallback
+            pendingNotificationPermissionCallback =
+                if (previous != null && onResult != null) {
+                    {
+                        previous()
+                        onResult()
+                    }
+                } else {
+                    onResult ?: previous
+                }
+            requestNotificationPermissionLauncher.launch(notificationPermission)
+        } else {
+            onResult?.invoke()
+        }
+    }
+
+    private fun openNotificationSettings() {
+        val intent =
+            Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+                putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
+            }
+        runCatching { startActivity(intent) }.onFailure {
+            val fallback =
+                Intent(
+                    Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                    "package:$packageName".toUri(),
+                )
+            runCatching { startActivity(fallback) }
         }
     }
 
@@ -2358,23 +2399,24 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
     fun onMainTabLongPress(tab: MainTab) {
         when (tab) {
             MainTab.Library -> {
-                showNotificationPermissionPrompt(true)
-                if (!LibraryUpdateJob.isRunning(this)) {
-                    LibraryUpdateJob.startNow(this)
-                    lifecycleScope.launch {
-                        val result =
-                            shellState.snackbarHostState.showSnackbar(
-                                message = getString(R.string.updating_library),
-                                actionLabel = getString(R.string.cancel),
-                                duration = SnackbarDuration.Long,
-                            )
-                        if (result == SnackbarResult.ActionPerformed) {
-                            LibraryUpdateJob.stop(this@MainActivity)
-                            lifecycleScope.launchUI {
-                                NotificationReceiver.dismissNotification(
-                                    this@MainActivity,
-                                    Notifications.ID_LIBRARY_PROGRESS,
+                showNotificationPermissionPrompt(true) {
+                    if (!LibraryUpdateJob.isRunning(this)) {
+                        LibraryUpdateJob.startNow(this)
+                        lifecycleScope.launch {
+                            val result =
+                                shellState.snackbarHostState.showSnackbar(
+                                    message = getString(R.string.updating_library),
+                                    actionLabel = getString(R.string.cancel),
+                                    duration = SnackbarDuration.Long,
                                 )
+                            if (result == SnackbarResult.ActionPerformed) {
+                                LibraryUpdateJob.stop(this@MainActivity)
+                                lifecycleScope.launchUI {
+                                    NotificationReceiver.dismissNotification(
+                                        this@MainActivity,
+                                        Notifications.ID_LIBRARY_PROGRESS,
+                                    )
+                                }
                             }
                         }
                     }

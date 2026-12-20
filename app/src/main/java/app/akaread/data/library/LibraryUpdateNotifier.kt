@@ -1,16 +1,13 @@
 package app.akaread.data.library
 
-import android.Manifest
 import android.app.Notification
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.drawable.BitmapDrawable
 import android.net.Uri
 import android.os.SystemClock
-import androidx.core.app.ActivityCompat
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
@@ -65,24 +62,45 @@ class LibraryUpdateNotifier(
         context.launcherIconBitmap()
     }
 
-    /**
-     * Cached progress notification to avoid creating a lot.
-     */
-    val progressNotificationBuilder by lazy {
+    private var lastProgressNotificationTime: Long? = null
+
+    fun buildProgressNotification(
+        title: String = context.getString(R.string.updating_library),
+        contentText: String? = null,
+        max: Int = 0,
+        progress: Int = 0,
+        indeterminate: Boolean = true,
+    ): Notification {
         Notifications.ensureChannelsCreated(context)
-        context.notificationBuilder(Notifications.CHANNEL_LIBRARY_PROGRESS) {
-            setContentTitle(context.getString(R.string.updating_library))
-            setSmallIcon(R.drawable.ic_refresh_24dp)
-            setLargeIcon(notificationBitmap)
-            setOngoing(true)
-            setOnlyAlertOnce(true)
-            setProgress(0, 0, true)
-            color = ContextCompat.getColor(context, R.color.primaryAkaRead)
-            addAction(R.drawable.ic_close_24dp, context.getString(android.R.string.cancel), cancelIntent)
-        }
+        return context
+            .notificationBuilder(Notifications.CHANNEL_LIBRARY_PROGRESS) {
+                setContentTitle(title)
+                setContentText(contentText)
+                setSmallIcon(R.drawable.ic_notification_refresh_24dp)
+                setLargeIcon(notificationBitmap)
+                setOngoing(true)
+                setOnlyAlertOnce(true)
+                setCategory(NotificationCompat.CATEGORY_PROGRESS)
+                setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
+                setContentIntent(getLibraryIntent())
+                setProgress(max, progress, indeterminate)
+                color = ContextCompat.getColor(context, R.color.primaryAkaRead)
+                addAction(
+                    R.drawable.ic_notification_close_24dp,
+                    context.getString(android.R.string.cancel),
+                    cancelIntent,
+                )
+            }.build()
     }
 
-    private var lastProgressNotificationTime: Long? = null
+    @Synchronized
+    fun showInitialProgressNotification() {
+        Notifications.ensureChannelsCreated(context)
+        context.notificationManager.notify(
+            Notifications.ID_LIBRARY_PROGRESS,
+            buildProgressNotification(),
+        )
+    }
 
     /**
      * Shows the notification containing the currently updating manga and the progress.
@@ -103,13 +121,16 @@ class LibraryUpdateNotifier(
         }
         lastProgressNotificationTime = now
 
+        Notifications.ensureChannelsCreated(context)
         context.notificationManager.notify(
             Notifications.ID_LIBRARY_PROGRESS,
-            progressNotificationBuilder
-                .setContentTitle("${context.getString(R.string.updating_library)} (${current + 1}/$total)")
-                .setContentText(if (preferences.hideNotificationContent()) null else manga.title)
-                .setProgress(total, current, false)
-                .build(),
+            buildProgressNotification(
+                title = "${context.getString(R.string.updating_library)} (${current + 1}/$total)",
+                contentText = if (preferences.hideNotificationContent()) null else manga.title,
+                max = total,
+                progress = current,
+                indeterminate = false,
+            ),
         )
     }
 
@@ -126,6 +147,7 @@ class LibraryUpdateNotifier(
         if (errors.isEmpty()) {
             return
         }
+        Notifications.ensureChannelsCreated(context)
         val pendingIntent = NotificationReceiver.openErrorOrSkippedLogPendingActivity(context, uri)
         context.notificationManager.notify(
             Notifications.ID_LIBRARY_ERROR,
@@ -165,6 +187,7 @@ class LibraryUpdateNotifier(
             return
         }
 
+        Notifications.ensureChannelsCreated(context)
         context.notificationManager.notify(
             Notifications.ID_LIBRARY_SKIPPED,
             context
@@ -186,7 +209,7 @@ class LibraryUpdateNotifier(
                         NotificationReceiver.openErrorOrSkippedLogPendingActivity(context, uri),
                     )
                     addAction(
-                        R.drawable.ic_help_outline_24dp,
+                        R.drawable.ic_notification_help_24dp,
                         context.getString(R.string.learn_why),
                         NotificationHandler.openUrl(context, HELP_SKIPPED_URL),
                     )
@@ -229,6 +252,7 @@ class LibraryUpdateNotifier(
                             if (!Notifications.hasNotificationPermission(context)) {
                                 return@launch
                             }
+                            Notifications.ensureChannelsCreated(context)
                             NotificationManagerCompat.from(context).notify(
                                 notificationId,
                                 buildNewChaptersNotification(manga, chapters, chapterNames, networkIcon),
@@ -366,7 +390,7 @@ class LibraryUpdateNotifier(
                 ),
             )
             addAction(
-                R.drawable.ic_book_24dp,
+                R.drawable.ic_notification_book_24dp,
                 context.getString(R.string.view_chapters),
                 NotificationReceiver.openChapterPendingActivity(
                     context,
@@ -390,6 +414,7 @@ class LibraryUpdateNotifier(
         }
 
     fun showQueueSizeWarningNotification() {
+        Notifications.ensureChannelsCreated(context)
         val notification =
             context
                 .notificationBuilder(Notifications.CHANNEL_LIBRARY_PROGRESS) {
@@ -414,6 +439,19 @@ class LibraryUpdateNotifier(
     fun cancelProgressNotification() {
         lastProgressNotificationTime = null
         context.notificationManager.cancel(Notifications.ID_LIBRARY_PROGRESS)
+    }
+
+    private fun getLibraryIntent(): PendingIntent {
+        val intent =
+            Intent(context, MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+            }
+        return PendingIntent.getActivity(
+            context,
+            Notifications.ID_LIBRARY_PROGRESS,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
     }
 
     /**

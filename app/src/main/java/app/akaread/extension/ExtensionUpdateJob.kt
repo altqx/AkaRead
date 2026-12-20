@@ -144,7 +144,7 @@ class ExtensionUpdateJob
                         val pendingIntent =
                             NotificationReceiver.openExtensionsAndUpdateAllPendingActivity(context)
                         addAction(
-                            R.drawable.ic_file_download_24dp,
+                            R.drawable.ic_notification_download_24dp,
                             context.getString(R.string.update_all),
                             pendingIntent,
                         )

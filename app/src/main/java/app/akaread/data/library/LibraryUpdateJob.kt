@@ -168,47 +168,46 @@ class LibraryUpdateJob(
             }
         }
 
-        Notifications.ensureChannelsCreated(context)
-        tryToSetForeground()
-        sourceManager.awaitLoaded()
-
-        instance = WeakReference(this)
-
-        val target = inputData.getString(KEY_TARGET)?.let { Target.valueOf(it) } ?: Target.CHAPTERS
-
-        // If this is a chapter update, set the last update time to now
-        if (target == Target.CHAPTERS) {
-            preferences.libraryUpdateLastTimestamp().set(Date().time)
-        }
-
-        val savedMangasSet = inputData.getLongArray(KEY_MANGAS)?.asList()?.plus(extraManga)?.toHashSet()
-        extraManga = emptyList()
-
-        val mangaList =
-            (
-                if (savedMangasSet != null) {
-                    val mangas =
-                        db
-                            .getLibraryMangas()
-                            .executeAsBlocking()
-                            .filter {
-                                it.id in savedMangasSet
-                            }.distinctBy { it.id }
-                    val categoryId = inputData.getInt(KEY_CATEGORY, -1)
-                    if (categoryId > -1) categoryIds.add(categoryId)
-                    mangas
-                } else {
-                    getMangaToUpdate()
-                }
-            ).sortedBy { it.title }
-
         return withIOContext {
+            instance = WeakReference(this@LibraryUpdateJob)
             try {
+                Notifications.ensureChannelsCreated(context)
+                if (!tryToSetForeground()) {
+                    notifier.showInitialProgressNotification()
+                }
+                sourceManager.awaitLoaded()
+
+                val target = inputData.getString(KEY_TARGET)?.let { Target.valueOf(it) } ?: Target.CHAPTERS
+
+                if (target == Target.CHAPTERS) {
+                    preferences.libraryUpdateLastTimestamp().set(Date().time)
+                }
+
+                val savedMangasSet = inputData.getLongArray(KEY_MANGAS)?.asList()?.plus(extraManga)?.toHashSet()
+                extraManga = emptyList()
+
+                val mangaList =
+                    (
+                        if (savedMangasSet != null) {
+                            val mangas =
+                                db
+                                    .getLibraryMangas()
+                                    .executeAsBlocking()
+                                    .filter {
+                                        it.id in savedMangasSet
+                                    }.distinctBy { it.id }
+                            val categoryId = inputData.getInt(KEY_CATEGORY, -1)
+                            if (categoryId > -1) categoryIds.add(categoryId)
+                            mangas
+                        } else {
+                            getMangaToUpdate()
+                        }
+                    ).sortedBy { it.title }
+
                 launchTarget(target, mangaList)
                 Result.success()
             } catch (e: Exception) {
                 if (e is CancellationException) {
-                    // Assume success although cancelled
                     finishUpdates(true)
                     Result.success()
                 } else {
@@ -216,7 +215,9 @@ class LibraryUpdateJob(
                     Result.failure()
                 }
             } finally {
-                instance = null
+                if (instance?.get() === this@LibraryUpdateJob) {
+                    instance = null
+                }
                 updateMutableFlow.tryEmit(null)
                 extraScope.cancel()
                 notifier.cancelProgressNotification()
@@ -286,6 +287,9 @@ class LibraryUpdateJob(
         val orderedGroups = orderLibraryUpdateGroups(mangaToAdd)
         orderedGroups.forEach { (source, list) ->
             mangaToUpdateMap[source] = list
+        }
+        orderedGroups.firstOrNull()?.second?.firstOrNull()?.let { firstManga ->
+            notifier.showProgressNotification(firstManga, 0, mangaToAdd.size)
         }
         loggedServices = trackManager.services.filter { it.isLogged }
         // checkIfMassiveUpdate()
@@ -762,8 +766,7 @@ class LibraryUpdateJob(
     }
 
     override suspend fun getForegroundInfo(): ForegroundInfo {
-        Notifications.ensureChannelsCreated(context)
-        val notification = notifier.progressNotificationBuilder.build()
+        val notification = notifier.buildProgressNotification()
         val id = Notifications.ID_LIBRARY_PROGRESS
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             ForegroundInfo(id, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)

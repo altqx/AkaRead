@@ -1,6 +1,7 @@
 package app.akaread.extension
 
 import android.content.Context
+import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import app.akaread.R
 import app.akaread.data.notification.NotificationReceiver
@@ -30,6 +31,7 @@ class ExtensionInstallNotifier(
      * Cached progress notification to avoid creating a lot.
      */
     val progressNotificationBuilder by lazy {
+        Notifications.ensureChannelsCreated(context)
         context.notificationBuilder(Notifications.CHANNEL_EXT_PROGRESS) {
             setContentTitle(context.getString(R.string.app_name))
             setSmallIcon(android.R.drawable.stat_sys_download)
@@ -39,8 +41,10 @@ class ExtensionInstallNotifier(
             setOngoing(true)
             setSilent(true)
             setOnlyAlertOnce(true)
+            setCategory(NotificationCompat.CATEGORY_PROGRESS)
+            setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
             color = ContextCompat.getColor(context, R.color.primaryAkaRead)
-            addAction(R.drawable.ic_close_24dp, context.getString(android.R.string.cancel), cancelIntent)
+            addAction(R.drawable.ic_notification_close_24dp, context.getString(android.R.string.cancel), cancelIntent)
         }
     }
 
