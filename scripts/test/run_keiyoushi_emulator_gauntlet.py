@@ -71,15 +71,23 @@ def dump_ui(adb):
 def find_node(root, text=None, text_contains=None, desc=None):
     if root is None:
         return None
+    parent_map = {child: parent for parent in root.iter("node") for child in parent}
     for n in root.iter("node"):
         t = n.attrib.get("text", "")
         d = n.attrib.get("content-desc", "")
-        if text is not None and t == text:
-            return n
-        if text_contains is not None and text_contains.lower() in t.lower():
-            return n
-        if desc is not None and desc.lower() in d.lower():
-            return n
+        matched = (
+            (text is not None and t == text)
+            or (text_contains is not None and text_contains.lower() in t.lower())
+            or (desc is not None and desc.lower() in d.lower())
+        )
+        if matched:
+            cur = n
+            while cur is not None and cur.attrib.get("clickable") != "true":
+                nxt = parent_map.get(cur)
+                if nxt is None or nxt.attrib.get("bounds") in (None, "[0,0][1080,2340]"):
+                    break
+                cur = nxt
+            return cur if cur.attrib.get("clickable") == "true" else n
     return None
 
 
@@ -316,6 +324,7 @@ def main() -> int:
             time.sleep(0.8)
 
         print("6. Testing Recents tabs and Library pull-to-update notification...")
+        ensure_on_browse(adb)
         assert tap_text(adb, text="Recents", wait=1.5)
         r_texts = list_texts(dump_ui(adb), 20)
         print("   Recents:", [t for t in r_texts if t in ("Recents", "Grouped", "All", "History", "Updates")])
