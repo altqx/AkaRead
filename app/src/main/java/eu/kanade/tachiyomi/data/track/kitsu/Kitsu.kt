@@ -12,6 +12,7 @@ import eu.kanade.tachiyomi.data.track.updateNewTrackInfo
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import timber.log.Timber
 import uy.kohesive.injekt.injectLazy
 import java.text.DecimalFormat
 
@@ -19,6 +20,12 @@ class Kitsu(
     private val context: Context,
     id: Int,
 ) : TrackService(id) {
+    private data class RatingSystem(
+        val name: String,
+        val scoreList: List<String>,
+        val twentyScale: List<Int>,
+    )
+
     companion object {
         const val READING = 1
         const val COMPLETED = 2
@@ -28,6 +35,71 @@ class Kitsu(
 
         const val DEFAULT_STATUS = READING
         const val DEFAULT_SCORE = 0f
+
+        const val RATING_SIMPLE = "simple"
+        const val RATING_REGULAR = "regular"
+        const val RATING_ADVANCED = "advanced"
+
+        internal val RATING_SYSTEMS = listOf(RATING_SIMPLE, RATING_REGULAR, RATING_ADVANCED)
+
+        private val ratingSystems =
+            mapOf(
+                RATING_SIMPLE to
+                    RatingSystem(
+                        name = RATING_SIMPLE,
+                        scoreList = listOf("-", "😡", "😐", "😊", "😀"),
+                        twentyScale = (2..20 step 6).toList(),
+                    ),
+                RATING_REGULAR to
+                    RatingSystem(
+                        name = RATING_REGULAR,
+                        scoreList =
+                            DecimalFormat("0.#").let { df ->
+                                (0..10).map { "${df.format(it / 2.0)} ★" }
+                            },
+                        twentyScale = (2..20 step 2).toList(),
+                    ),
+                RATING_ADVANCED to
+                    RatingSystem(
+                        name = RATING_ADVANCED,
+                        scoreList =
+                            DecimalFormat("0.#").let { df ->
+                                listOf("0") + (2..20).map { df.format(it / 2.0) }
+                            },
+                        twentyScale = (2..20).toList(),
+                    ),
+            )
+
+        private fun ratingSystemFor(scoreType: String): RatingSystem {
+            val normalized = scoreType.lowercase()
+            return ratingSystems[normalized] ?: throw IllegalArgumentException("Unknown score type $normalized")
+        }
+
+        internal fun normalizeScoreType(ratingSystem: String?): String {
+            val normalized = ratingSystem?.lowercase() ?: return RATING_ADVANCED
+            return if (normalized in RATING_SYSTEMS) normalized else RATING_ADVANCED
+        }
+
+        internal fun getScoreList(scoreType: String): List<String> = ratingSystemFor(scoreType).scoreList
+
+        internal fun indexToScore(
+            index: Int,
+            scoreType: String,
+        ): Float {
+            if (index == 0) return 0f
+            return ratingSystemFor(scoreType).twentyScale[index - 1] / 2f
+        }
+
+        internal fun displayScore(
+            score: Float,
+            scoreType: String,
+        ): String {
+            val ratingSystem = ratingSystemFor(scoreType)
+            val ratingTwenty = score * 2.0
+            return ratingSystem.scoreList[ratingSystem.twentyScale.indexOfLast { it <= ratingTwenty } + 1]
+        }
+
+        internal fun get10PointScore(score: Float): Float = score
     }
 
     @StringRes
@@ -42,6 +114,8 @@ class Kitsu(
     private val interceptor by lazy { KitsuInterceptor(this) }
 
     private val api by lazy { KitsuApi(client, interceptor) }
+
+    private val scorePreference by lazy { trackPreferences.kitsuScoreType() }
 
     override fun getLogo() = R.drawable.ic_tracker_kitsu
 
@@ -83,17 +157,13 @@ class Kitsu(
             }
         }
 
-    override fun getScoreList(): List<String> {
-        val df = DecimalFormat("0.#")
-        return listOf("0") + IntRange(2, 20).map { df.format(it / 2f) }
-    }
+    override fun getScoreList(): List<String> = getScoreList(scorePreference.get())
 
-    override fun indexToScore(index: Int): Float = if (index > 0) (index + 1) / 2f else 0f
+    override fun get10PointScore(score: Float): Float = Companion.get10PointScore(score)
 
-    override fun displayScore(track: Track): String {
-        val df = DecimalFormat("0.#")
-        return df.format(track.score)
-    }
+    override fun indexToScore(index: Int): Float = indexToScore(index, scorePreference.get())
+
+    override fun displayScore(track: Track): String = displayScore(track.score, scorePreference.get())
 
     override suspend fun update(
         track: Track,
@@ -147,7 +217,12 @@ class Kitsu(
     ) {
         val oauth = api.login(username, password)
         interceptor.newAuth(oauth)
-        val userId = api.getCurrentUser()
+        val (userId, ratingSystem) = api.getCurrentUser()
+        val normalized = normalizeScoreType(ratingSystem)
+        if (normalized != ratingSystem?.lowercase()) {
+            Timber.e("Unsupported Kitsu score type: $ratingSystem")
+        }
+        scorePreference.set(normalized)
         saveCredentials(username, userId)
     }
 

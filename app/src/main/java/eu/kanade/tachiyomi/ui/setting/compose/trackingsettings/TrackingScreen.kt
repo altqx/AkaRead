@@ -23,7 +23,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -35,8 +37,12 @@ import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.data.preference.PreferencesHelper
 import eu.kanade.tachiyomi.data.track.TrackPreferences
 import eu.kanade.tachiyomi.data.track.TrackService
+import eu.kanade.tachiyomi.data.track.kitsu.Kitsu
+import eu.kanade.tachiyomi.data.track.mangabaka.MangaBaka
 import eu.kanade.tachiyomi.ui.setting.compose.CategoryHeader
 import eu.kanade.tachiyomi.ui.setting.compose.ClickPreferenceRow
+import eu.kanade.tachiyomi.ui.setting.compose.ListPreferenceRow
+import eu.kanade.tachiyomi.ui.setting.compose.SingleChoiceDialog
 import eu.kanade.tachiyomi.ui.setting.compose.SwitchPreferenceRow
 import eu.kanade.tachiyomi.ui.setting.compose.collectAsState
 import eu.kanade.tachiyomi.ui.setting.compose.rememberScrollToKeyEffect
@@ -50,6 +56,8 @@ fun TrackingScreen(
     twowaySyncTracking: FlowPreference<Boolean>,
     services: List<TrackService>,
     aniList: TrackService,
+    kitsu: TrackService,
+    mangaBaka: TrackService,
     enhancedServices: List<TrackService>,
     preferences: PreferencesHelper,
     onServiceClick: (TrackService) -> Unit,
@@ -63,7 +71,7 @@ fun TrackingScreen(
 
     val listState = rememberLazyListState()
     val keyToIndex =
-        remember(services, enhancedServices, aniList) {
+        remember(services, enhancedServices, aniList, kitsu, mangaBaka) {
             buildMap {
                 var index = 0
                 put(Keys.autoUpdateTrack, index++)
@@ -75,6 +83,12 @@ fun TrackingScreen(
                     put(TrackPreferences.trackUsername(service.id), serviceIndex)
                     if (service === aniList) {
                         put("update_anilist_scoring", serviceIndex)
+                    }
+                    if (service === kitsu) {
+                        put("kitsu_score_type", serviceIndex)
+                    }
+                    if (service === mangaBaka) {
+                        put("mangabaka_default_status", serviceIndex)
                     }
                 }
                 put("tracking_info", index++)
@@ -138,6 +152,27 @@ fun TrackingScreen(
                         preferences = preferences,
                         modifier = if (highlightedKey == "update_anilist_scoring") Modifier.background(highlightedBackground) else Modifier,
                         onClick = onAniListScoringClick,
+                    )
+                }
+                if (service === kitsu) {
+                    KitsuScoreTypeRow(
+                        kitsu = kitsu,
+                        preferences = preferences,
+                        modifier = if (highlightedKey == "kitsu_score_type") Modifier.background(highlightedBackground) else Modifier,
+                    )
+                }
+                if (service === mangaBaka) {
+                    MangaBakaDefaultStatusRow(
+                        mangaBaka = mangaBaka,
+                        preferences = preferences,
+                        modifier =
+                            if (highlightedKey ==
+                                "mangabaka_default_status"
+                            ) {
+                                Modifier.background(highlightedBackground)
+                            } else {
+                                Modifier
+                            },
                     )
                 }
             }
@@ -242,6 +277,87 @@ private fun AniListScoringRow(
                 ),
             onClick = onClick,
         )
+    }
+}
+
+@Composable
+private fun KitsuScoreTypeRow(
+    kitsu: TrackService,
+    preferences: PreferencesHelper,
+    modifier: Modifier = Modifier,
+) {
+    val usernamePref = remember(kitsu.id) { preferences.getStringPref(TrackPreferences.trackUsername(kitsu.id)) }
+    val username by usernamePref.collectAsState()
+    if (username.isNotEmpty()) {
+        val scoreTypePref = remember { preferences.kitsuScoreType() }
+        val scoreType by scoreTypePref.collectAsState()
+        var showDialog by remember { mutableStateOf(false) }
+        val options =
+            listOf(
+                Kitsu.RATING_SIMPLE to stringResource(R.string.kitsu_score_simple),
+                Kitsu.RATING_REGULAR to stringResource(R.string.kitsu_score_regular),
+                Kitsu.RATING_ADVANCED to stringResource(R.string.kitsu_score_advanced),
+            )
+        val normalizedScoreType = Kitsu.normalizeScoreType(scoreType)
+        val summary = options.firstOrNull { it.first == normalizedScoreType }?.second
+        ListPreferenceRow(
+            modifier = modifier,
+            title = stringResource(R.string.kitsu_score_type),
+            summary = summary,
+            onClick = { showDialog = true },
+        )
+        if (showDialog) {
+            SingleChoiceDialog(
+                title = stringResource(R.string.kitsu_score_type),
+                options = options,
+                selectedValue = normalizedScoreType,
+                onDismiss = { showDialog = false },
+                onSelect = { value ->
+                    scoreTypePref.set(value)
+                    showDialog = false
+                },
+            )
+        }
+    }
+}
+
+@Composable
+private fun MangaBakaDefaultStatusRow(
+    mangaBaka: TrackService,
+    preferences: PreferencesHelper,
+    modifier: Modifier = Modifier,
+) {
+    val usernamePref = remember(mangaBaka.id) { preferences.getStringPref(TrackPreferences.trackUsername(mangaBaka.id)) }
+    val username by usernamePref.collectAsState()
+    if (username.isNotEmpty()) {
+        val defaultStatusPref = remember { preferences.mangabakaDefaultStatus() }
+        val defaultStatus by defaultStatusPref.collectAsState()
+        var showDialog by remember { mutableStateOf(false) }
+        val options =
+            listOf(
+                MangaBaka.PREF_PTR to stringResource(R.string.plan_to_read),
+                MangaBaka.PREF_CONSIDERING to stringResource(R.string.considering),
+            )
+        val normalizedDefaultStatus = MangaBaka.normalizeDefaultStatus(defaultStatus)
+        val summary = options.firstOrNull { it.first == normalizedDefaultStatus }?.second
+        ListPreferenceRow(
+            modifier = modifier,
+            title = stringResource(R.string.mangabaka_default_status),
+            summary = summary,
+            onClick = { showDialog = true },
+        )
+        if (showDialog) {
+            SingleChoiceDialog(
+                title = stringResource(R.string.mangabaka_default_status),
+                options = options,
+                selectedValue = normalizedDefaultStatus,
+                onDismiss = { showDialog = false },
+                onSelect = { value ->
+                    defaultStatusPref.set(value)
+                    showDialog = false
+                },
+            )
+        }
     }
 }
 

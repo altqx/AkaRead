@@ -3,6 +3,7 @@ package eu.kanade.tachiyomi.data.track
 import eu.kanade.tachiyomi.data.preference.Preference
 import eu.kanade.tachiyomi.data.preference.PreferenceStore
 import eu.kanade.tachiyomi.data.track.anilist.Anilist
+import eu.kanade.tachiyomi.data.track.kitsu.Kitsu
 import eu.kanade.tachiyomi.data.track.mangabaka.MangaBaka
 
 class TrackPreferences(
@@ -24,6 +25,10 @@ class TrackPreferences(
     fun trackToken(sync: TrackService) = preferenceStore.getString(trackToken(sync.id), "")
 
     fun anilistScoreType() = preferenceStore.getString("anilist_score_type", Anilist.POINT_10)
+
+    fun kitsuScoreType() = preferenceStore.getString("kitsu_score_type", Kitsu.RATING_ADVANCED)
+
+    fun mangabakaDefaultStatus() = preferenceStore.getString("mangabaka_default_status", MangaBaka.PREF_PTR)
 
     fun mangabakaScoreType() = preferenceStore.getString("mangabaka_score_type", MangaBaka.STEP_1)
 

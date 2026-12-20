@@ -724,6 +724,11 @@
     <string name="update_tracking_scoring_type">Update %1$s\'s scoring type</string>
     <string name="scoring_type_updated">Scoring type updated</string>
     <string name="could_not_update_scoring_">Could not update scoring type: %1$s</string>
+    <string name="kitsu_score_type">Kitsu scoring type</string>
+    <string name="kitsu_score_simple">Simple (Smileys)</string>
+    <string name="kitsu_score_regular">Regular (5 Stars)</string>
+    <string name="kitsu_score_advanced">Advanced (10-Point Decimal)</string>
+    <string name="mangabaka_default_status">MangaBaka default status</string>
     <string name="started_reading_date">Started reading date</string>
     <string name="finished_reading_date">Finished reading date</string>
     <string name="myanimelist_relogin">Please log in to MAL again</string>

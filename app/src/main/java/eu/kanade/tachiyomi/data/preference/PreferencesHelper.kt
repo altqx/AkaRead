@@ -279,6 +279,10 @@ class PreferencesHelper(
 
     fun anilistScoreType() = flowPrefs.getString("anilist_score_type", "POINT_10")
 
+    fun kitsuScoreType() = flowPrefs.getString("kitsu_score_type", "advanced")
+
+    fun mangabakaDefaultStatus() = flowPrefs.getString("mangabaka_default_status", "plan_to_read")
+
     fun backupsDirectory() = flowPrefs.getString(Keys.backupDirectory, defaultBackupDir.toString())
 
     fun dateFormat(format: String = flowPrefs.getString(Keys.dateFormat, "").get()): DateFormat =

@@ -33,11 +33,28 @@ class MangaBaka(
         const val DEFAULT_STATUS = READING
         const val DEFAULT_SCORE = 0
 
+        const val PREF_CONSIDERING = "considering"
+        const val PREF_PTR = "plan_to_read"
+
         const val STEP_1 = "STEP_1"
         const val STEP_5 = "STEP_5"
         const val STEP_10 = "STEP_10"
         const val STEP_20 = "STEP_20"
         const val STEP_25 = "STEP_25"
+
+        internal fun defaultStatusFromPref(pref: String?): Int =
+            when (pref?.lowercase()) {
+                PREF_CONSIDERING -> CONSIDERING
+                PREF_PTR -> PLAN_TO_READ
+                else -> PLAN_TO_READ
+            }
+
+        internal fun normalizeDefaultStatus(defaultStatus: String?): String =
+            when (defaultStatus?.lowercase()) {
+                PREF_CONSIDERING -> PREF_CONSIDERING
+                PREF_PTR -> PREF_PTR
+                else -> PREF_PTR
+            }
     }
 
     @StringRes
@@ -52,6 +69,7 @@ class MangaBaka(
 
     override val supportsPrivateTracking: Boolean = true
 
+    private val defaultStatusPreference = trackPreferences.mangabakaDefaultStatus()
     private val scorePreference = trackPreferences.mangabakaScoreType()
 
     override fun getLogo() = R.drawable.ic_tracker_mangabaka
@@ -107,6 +125,9 @@ class MangaBaka(
         track.status = DEFAULT_STATUS
         track.score = DEFAULT_SCORE.toFloat()
         updateNewTrackInfo(track)
+        if (track.last_chapter_read == 0f) {
+            track.status = defaultStatusFromPref(defaultStatusPreference.get())
+        }
         return api.addLibManga(track)
     }
 
@@ -176,6 +197,7 @@ class MangaBaka(
                     else -> throw Exception("Unknown score step size ${currentUser.ratingSteps}")
                 }
             scorePreference.set(scoreType)
+            defaultStatusPreference.set(normalizeDefaultStatus(currentUser.libraryDefaultStatus))
             saveCredentials(
                 currentUser.nickname ?: currentUser.preferredUsername ?: currentUser.id,
                 oauth.accessToken,

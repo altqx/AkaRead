@@ -18,6 +18,8 @@ import eu.kanade.tachiyomi.data.track.TrackService
 import eu.kanade.tachiyomi.data.track.anilist.AnilistApi
 import eu.kanade.tachiyomi.data.track.bangumi.BangumiApi
 import eu.kanade.tachiyomi.data.track.hikka.HikkaApi
+import eu.kanade.tachiyomi.data.track.kitsu.Kitsu
+import eu.kanade.tachiyomi.data.track.mangabaka.MangaBaka
 import eu.kanade.tachiyomi.data.track.mangabaka.MangaBakaApi
 import eu.kanade.tachiyomi.data.track.myanimelist.MyAnimeListApi
 import eu.kanade.tachiyomi.data.track.shikimori.ShikimoriApi
@@ -81,6 +83,8 @@ class SettingsTrackingController :
                     trackManager.mangaBaka,
                 ),
             aniList = trackManager.aniList,
+            kitsu = trackManager.kitsu,
+            mangaBaka = trackManager.mangaBaka,
             enhancedServices = enhancedServices,
             preferences = preferences,
             onServiceClick = ::onServiceClick,
@@ -236,6 +240,29 @@ class SettingsTrackingController :
                     dialog.targetController = this@SettingsTrackingController
                     dialog.showDialog(router)
                 }
+                listPreference(activity) {
+                    key = "kitsu_score_type"
+                    titleRes = R.string.kitsu_score_type
+                    entriesRes =
+                        arrayOf(
+                            R.string.kitsu_score_simple,
+                            R.string.kitsu_score_regular,
+                            R.string.kitsu_score_advanced,
+                        )
+                    entryValues =
+                        listOf(
+                            Kitsu.RATING_SIMPLE,
+                            Kitsu.RATING_REGULAR,
+                            Kitsu.RATING_ADVANCED,
+                        )
+                    defaultValue = Kitsu.RATING_ADVANCED
+
+                    preferences
+                        .getStringPref(TrackPreferences.trackUsername(trackManager.kitsu.id))
+                        .asImmediateFlowIn(viewScope) {
+                            isVisible = it.isNotEmpty()
+                        }
+                }
                 trackPreference(trackManager.mangaUpdates) {
                     val dialog = TrackLoginDialog(trackManager.mangaUpdates, R.string.username)
                     dialog.targetController = this@SettingsTrackingController
@@ -252,6 +279,27 @@ class SettingsTrackingController :
                 }
                 trackPreference(trackManager.mangaBaka) {
                     activity?.openInBrowser(MangaBakaApi.authUrl(), trackManager.mangaBaka.getLogoColor(), true)
+                }
+                listPreference(activity) {
+                    key = "mangabaka_default_status"
+                    titleRes = R.string.mangabaka_default_status
+                    entriesRes =
+                        arrayOf(
+                            R.string.plan_to_read,
+                            R.string.considering,
+                        )
+                    entryValues =
+                        listOf(
+                            MangaBaka.PREF_PTR,
+                            MangaBaka.PREF_CONSIDERING,
+                        )
+                    defaultValue = MangaBaka.PREF_PTR
+
+                    preferences
+                        .getStringPref(TrackPreferences.trackUsername(trackManager.mangaBaka.id))
+                        .asImmediateFlowIn(viewScope) {
+                            isVisible = it.isNotEmpty()
+                        }
                 }
                 infoPreference(R.string.tracking_info)
             }

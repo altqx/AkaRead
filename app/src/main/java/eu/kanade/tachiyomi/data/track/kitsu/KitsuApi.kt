@@ -362,7 +362,7 @@ class KitsuApi(
             }
         }
 
-    suspend fun getCurrentUser(): String =
+    suspend fun getCurrentUser(): Pair<String, String?> =
         withIOContext {
             val url =
                 "${baseUrl}users"
@@ -376,10 +376,14 @@ class KitsuApi(
                     .awaitSuccess()
                     .parseAs<JsonObject>()
                     .let {
-                        it["data"]!!
-                            .jsonArray[0]
-                            .jsonObject["id"]!!
-                            .jsonPrimitive.content
+                        val user = it["data"]!!.jsonArray[0].jsonObject
+                        val id = user["id"]!!.jsonPrimitive.content
+                        val ratingSystem =
+                            (user["attributes"] as? JsonObject)
+                                ?.get("ratingSystem")
+                                ?.jsonPrimitive
+                                ?.contentOrNull
+                        id to ratingSystem
                     }
             }
         }
