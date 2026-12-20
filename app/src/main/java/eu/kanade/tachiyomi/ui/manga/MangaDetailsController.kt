@@ -993,7 +993,7 @@ class MangaDetailsController :
         }
         val lastRead =
             presenter.allHistory.find { it.chapter_id == item.id }?.let {
-                activity.timeSpanFromNow(R.string.read_, it.last_read) + "\n"
+                activity.timeSpanFromNow(R.string.read_, it.last_read, presenter.preferences, includeTime = true) + "\n"
             }
         val menuSheet =
             MaterialMenuSheet(activity, items, item.name, subtitle = lastRead) { _, itemPos ->

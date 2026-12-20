@@ -28,6 +28,9 @@ import eu.kanade.tachiyomi.ui.reader.viewer.ViewerNavigation
 import eu.kanade.tachiyomi.ui.recents.RecentMangaAdapter
 import eu.kanade.tachiyomi.ui.recents.RecentsPresenter
 import eu.kanade.tachiyomi.ui.source.searchhistory.SearchHistoryEntry
+import eu.kanade.tachiyomi.util.lang.resolveUse24Hour
+import eu.kanade.tachiyomi.util.lang.textDateFormatFor
+import eu.kanade.tachiyomi.util.lang.textTimeFormatFor
 import eu.kanade.tachiyomi.util.system.Themes
 import eu.kanade.tachiyomi.util.system.WebViewUtil
 import kotlinx.coroutines.CoroutineScope
@@ -40,7 +43,6 @@ import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import java.io.File
 import java.text.DateFormat
-import java.text.SimpleDateFormat
 import java.util.Locale
 import eu.kanade.tachiyomi.data.preference.PreferenceKeys as Keys
 import eu.kanade.tachiyomi.data.preference.PreferenceValues as Values
@@ -290,10 +292,35 @@ class PreferencesHelper(
     fun backupsDirectory() = flowPrefs.getString(Keys.backupDirectory, defaultBackupDir.toString())
 
     fun dateFormat(format: String = flowPrefs.getString(Keys.dateFormat, "").get()): DateFormat =
-        when (format) {
-            "" -> DateFormat.getDateInstance(DateFormat.SHORT)
-            else -> SimpleDateFormat(format, Locale.getDefault())
-        }
+        textDateFormatFor(format, Locale.getDefault())
+
+    fun dateFormatPref() = flowPrefs.getString(Keys.dateFormat, "")
+
+    fun timeFormatPref() = flowPrefs.getEnum(Keys.timeFormat, Values.TimeFormat.FOLLOW_LANGUAGE)
+
+    fun timeFormat(
+        format: Values.TimeFormat = timeFormatPref().get(),
+        locale: Locale = Locale.getDefault(),
+        is24HourSystem: Boolean =
+            android.text.format.DateFormat
+                .is24HourFormat(context),
+    ): DateFormat {
+        val use24Hours =
+            resolveUse24Hour(
+                isFollowLanguage = format == Values.TimeFormat.FOLLOW_LANGUAGE,
+                isFollowSystem = format == Values.TimeFormat.FOLLOW_SYSTEM,
+                is24HourSystem = is24HourSystem,
+                force24Hour = format == Values.TimeFormat.HOURS_24,
+            )
+        val bestPattern =
+            use24Hours?.let {
+                android.text.format.DateFormat
+                    .getBestDateTimePattern(locale, if (it) "Hm" else "hm")
+            }
+        return textTimeFormatFor(use24Hours, locale, bestPattern)
+    }
+
+    fun relativeTime() = flowPrefs.getInt(Keys.relativeTime, Values.RelativeTime.LONG)
 
     fun appLanguage() = flowPrefs.getString("app_language", "")
 

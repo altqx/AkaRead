@@ -109,7 +109,7 @@ object MangaDetailsUiMapper {
                 ChapterUiState(
                     id = item.id ?: chapter.hashCode().toLong(),
                     title = chapter.preferredChapterName(context, manga, presenter.preferences),
-                    dateText = ChapterUtil.relativeDate(chapter),
+                    dateText = ChapterUtil.relativeDate(chapter, context, presenter.preferences),
                     subtitleText = subtitle,
                     selected = item.id != null && item.id == selectedChapterId,
                     bookmarked = chapter.bookmark && !itemLocked,

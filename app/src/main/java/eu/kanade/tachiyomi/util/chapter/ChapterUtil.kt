@@ -16,7 +16,7 @@ import eu.kanade.tachiyomi.util.system.dpToPxEnd
 import eu.kanade.tachiyomi.util.system.getResourceColor
 import eu.kanade.tachiyomi.util.system.hueShiftedTo
 import eu.kanade.tachiyomi.util.system.isHighTextContrastEnabled
-import eu.kanade.tachiyomi.util.system.timeSpanFromNow
+import eu.kanade.tachiyomi.util.system.relativeDayFromNow
 import java.text.DecimalFormat
 import java.text.DecimalFormatSymbols
 
@@ -29,9 +29,13 @@ class ChapterUtil {
                     .apply { decimalSeparator = '.' },
             )
 
-        fun relativeDate(chapter: Chapter): String? =
+        fun relativeDate(
+            chapter: Chapter,
+            context: Context,
+            preferences: PreferencesHelper,
+        ): String? =
             when (chapter.date_upload > 0) {
-                true -> chapter.date_upload.timeSpanFromNow
+                true -> chapter.date_upload.relativeDayFromNow(context, preferences)
                 false -> null
             }
 

@@ -338,6 +338,24 @@ class RecentsController(
             .drop(1)
             .onEach { rebuildUiState() }
             .launchIn(viewScope)
+        preferences
+            .relativeTime()
+            .asFlow()
+            .drop(1)
+            .onEach { rebuildUiState() }
+            .launchIn(viewScope)
+        preferences
+            .dateFormatPref()
+            .asFlow()
+            .drop(1)
+            .onEach { rebuildUiState() }
+            .launchIn(viewScope)
+        preferences
+            .timeFormatPref()
+            .asFlow()
+            .drop(1)
+            .onEach { rebuildUiState() }
+            .launchIn(viewScope)
     }
 
     private fun mapper(): RecentsUiStateMapper {

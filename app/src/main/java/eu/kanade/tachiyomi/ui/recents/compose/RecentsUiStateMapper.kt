@@ -1,7 +1,6 @@
 package eu.kanade.tachiyomi.ui.recents.compose
 
 import android.content.Context
-import android.text.format.DateUtils
 import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.data.database.models.ChapterHistory
 import eu.kanade.tachiyomi.data.download.model.Download
@@ -19,6 +18,7 @@ import eu.kanade.tachiyomi.ui.recents.RecentMangaItem
 import eu.kanade.tachiyomi.ui.recents.RecentsViewType
 import eu.kanade.tachiyomi.util.chapter.ChapterUtil.Companion.preferredChapterName
 import eu.kanade.tachiyomi.util.isLocal
+import eu.kanade.tachiyomi.util.system.relativeDayFromNow
 import eu.kanade.tachiyomi.util.system.timeSpanFromNow
 import java.text.DecimalFormat
 import java.text.DecimalFormatSymbols
@@ -156,7 +156,7 @@ class RecentsUiStateMapper(
 
         val lastUpdatedText =
             if (lastUpdatedTime > 0L && sections.any { it.type == RecentsSectionType.Date }) {
-                context.timeSpanFromNow(R.string.updates_last_update_info, lastUpdatedTime)
+                context.timeSpanFromNow(R.string.updates_last_update_info, lastUpdatedTime, preferences, includeTime = true)
             } else {
                 null
             }
@@ -378,30 +378,30 @@ class RecentsUiStateMapper(
         val baseText =
             when {
                 item.mch.chapter.id == null ->
-                    context.timeSpanFromNow(R.string.added_, item.mch.manga.date_added)
+                    context.timeSpanFromNow(R.string.added_, item.mch.manga.date_added, preferences, includeTime = true)
                 item.mch.history.id == null -> {
                     if (viewType.isUpdates) {
                         if (sortByFetched) {
-                            context.timeSpanFromNow(R.string.fetched_, item.chapter.date_fetch)
+                            context.timeSpanFromNow(R.string.fetched_, item.chapter.date_fetch, preferences, includeTime = true)
                         } else {
-                            context.timeSpanFromNow(R.string.updated_, item.chapter.date_upload)
+                            context.timeSpanFromNow(R.string.updated_, item.chapter.date_upload, preferences, includeTime = true)
                         }
                     } else {
-                        context.timeSpanFromNow(R.string.fetched_, item.chapter.date_fetch) +
+                        context.timeSpanFromNow(R.string.fetched_, item.chapter.date_fetch, preferences, includeTime = true) +
                             "\n" +
-                            context.timeSpanFromNow(R.string.updated_, item.chapter.date_upload)
+                            context.timeSpanFromNow(R.string.updated_, item.chapter.date_upload, preferences, includeTime = true)
                     }
                 }
                 item.chapter.id != item.mch.chapter.id -> readLastText(item, !expanded)
                 item.chapter.pages_left > 0 && !item.chapter.read ->
-                    context.timeSpanFromNow(R.string.read_, item.mch.history.last_read) +
+                    context.timeSpanFromNow(R.string.read_, item.mch.history.last_read, preferences, includeTime = true) +
                         "\n" +
                         context.resources.getQuantityString(
                             R.plurals.pages_left,
                             item.chapter.pages_left,
                             item.chapter.pages_left,
                         )
-                else -> context.timeSpanFromNow(R.string.read_, item.mch.history.last_read)
+                else -> context.timeSpanFromNow(R.string.read_, item.mch.history.last_read, preferences, includeTime = true)
             }
         val andMoreText =
             context.resources
@@ -441,7 +441,7 @@ class RecentsUiStateMapper(
         val notValidNum = item.mch.chapter.chapter_number <= 0
         return if (item.chapter.id != item.mch.chapter.id) {
             if (show) {
-                context.timeSpanFromNow(R.string.read_, item.mch.history.last_read) + "\n"
+                context.timeSpanFromNow(R.string.read_, item.mch.history.last_read, preferences, includeTime = true) + "\n"
             } else {
                 ""
             } +
@@ -463,7 +463,7 @@ class RecentsUiStateMapper(
         var subtitle =
             extra.history?.let { history ->
                 context
-                    .timeSpanFromNow(R.string.read_, history.last_read)
+                    .timeSpanFromNow(R.string.read_, history.last_read, preferences, includeTime = true)
                     .takeIf {
                         Date().time - history.last_read < TimeUnit.DAYS.toMillis(1) ||
                             notReadYet ||
@@ -555,12 +555,11 @@ class RecentsUiStateMapper(
         }
 
     private fun dateHeaderText(item: DateItem): String {
-        val dateString =
-            DateUtils.getRelativeTimeSpanString(item.date.time, Date().time, DateUtils.DAY_IN_MILLIS)
+        val dateString = item.date.time.relativeDayFromNow(context, preferences)
         return if (item.addedString) {
             context.getString(R.string.fetched_, dateString)
         } else {
-            dateString.toString()
+            dateString
         }
     }
 

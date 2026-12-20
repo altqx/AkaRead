@@ -51,4 +51,29 @@ object PreferenceValues {
             fun fromPreference(pref: PreferencesHelper) = fromValue(pref.migrationSourceOrder().get())
         }
     }
+
+    enum class TimeFormat(
+        @StringRes val titleResId: Int,
+    ) {
+        FOLLOW_LANGUAGE(R.string.follow_language),
+        FOLLOW_SYSTEM(R.string.follow_system),
+        HOURS_24(R.string.time_24_hours),
+        HOURS_12(R.string.time_12_hours),
+    }
+
+    object RelativeTime {
+        const val OFF = 0
+        const val SHORT = 2
+        const val LONG = 7
+
+        val entries = listOf(OFF, SHORT, LONG)
+
+        @StringRes
+        fun titleResId(days: Int): Int =
+            when (days) {
+                OFF -> R.string.relative_time_off
+                SHORT -> R.string.relative_time_short
+                else -> R.string.relative_time_long
+            }
+    }
 }

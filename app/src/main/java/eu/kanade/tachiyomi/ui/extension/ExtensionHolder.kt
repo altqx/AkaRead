@@ -61,7 +61,7 @@ class ExtensionHolder(
                         .takeUnless { it == 0L }
                         ?.let {
                             binding.date.isVisible = true
-                            binding.date.text = itemView.context.timeSpanFromNow(R.string.updated_, it)
+                            binding.date.text = itemView.context.timeSpanFromNow(R.string.updated_, it, adapter.preferences)
                             infoText.add("")
                         }
                 }
@@ -79,6 +79,7 @@ class ExtensionHolder(
                                         R.string.added_
                                     },
                                     it,
+                                    adapter.preferences,
                                 )
                             infoText.add("")
                         }

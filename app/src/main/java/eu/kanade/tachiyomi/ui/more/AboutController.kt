@@ -53,6 +53,10 @@ class AboutController : ComposeSettingsController() {
         preferences.dateFormat()
     }
 
+    private val timeFormat: DateFormat by lazy {
+        preferences.timeFormat()
+    }
+
     private val isUpdaterEnabled = BuildConfig.INCLUDE_UPDATER
 
     @Composable
@@ -64,7 +68,7 @@ class AboutController : ComposeSettingsController() {
                 } else {
                     BuildConfig.VERSION_NAME
                 },
-            buildTimeSummary = getFormattedBuildTime(dateFormat),
+            buildTimeSummary = getFormattedBuildTime(dateFormat, timeFormat),
             showCheckForUpdates = isUpdaterEnabled,
             onWhatsNewClick = ::onWhatsNewClick,
             onCheckForUpdatesClick = ::onCheckForUpdatesClick,
@@ -214,14 +218,17 @@ class AboutController : ComposeSettingsController() {
     }
 
     companion object {
-        fun getFormattedBuildTime(dateFormat: DateFormat): String {
+        fun getFormattedBuildTime(
+            dateFormat: DateFormat,
+            timeFormat: DateFormat = DateFormat.getTimeInstance(DateFormat.SHORT),
+        ): String {
             return try {
                 val inputDf = SimpleDateFormat("yyyy-MM-dd'T'HH:mm'Z'", Locale.getDefault())
                 inputDf.timeZone = TimeZone.getTimeZone("UTC")
                 val buildTime =
                     inputDf.parse(BuildConfig.BUILD_TIME) ?: return BuildConfig.BUILD_TIME
 
-                buildTime.toTimestampString(dateFormat)
+                buildTime.toTimestampString(dateFormat, timeFormat)
             } catch (e: ParseException) {
                 BuildConfig.BUILD_TIME
             }

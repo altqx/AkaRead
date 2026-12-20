@@ -57,7 +57,7 @@ class ChapterHolder(
 
         val statuses = mutableListOf<String>()
 
-        ChapterUtil.relativeDate(chapter)?.let { statuses.add(it) }
+        ChapterUtil.relativeDate(chapter, itemView.context, adapter.preferences)?.let { statuses.add(it) }
 
         val showPagesLeft = !chapter.read && chapter.last_page_read > 0 && !isLocked
 

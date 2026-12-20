@@ -27,6 +27,8 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import eu.kanade.tachiyomi.R
+import eu.kanade.tachiyomi.data.preference.PreferenceValues.RelativeTime
+import eu.kanade.tachiyomi.data.preference.PreferenceValues.TimeFormat
 import eu.kanade.tachiyomi.ui.setting.compose.CategoryHeader
 import eu.kanade.tachiyomi.ui.setting.compose.ListPreferenceRow
 import eu.kanade.tachiyomi.ui.setting.compose.SingleChoiceDialog
@@ -55,6 +57,10 @@ fun AppearanceScreen(
     showSideNavIconAlignment: Boolean,
     sideNavIconAlignment: Int,
     sideNavMode: Int,
+    timeFormat: TimeFormat,
+    timeFormatLabels: Map<TimeFormat, String>,
+    relativeTime: Int,
+    formattedDateNow: String,
     onLightThemeClick: (Themes) -> Unit,
     onDarkThemeClick: (Themes) -> Unit,
     onFollowSystemThemeChange: (Boolean) -> Unit,
@@ -67,11 +73,15 @@ fun AppearanceScreen(
     onBlurBarsEnabledChange: (Boolean) -> Unit,
     onSideNavIconAlignmentChange: (Int) -> Unit,
     onSideNavModeChange: (Int) -> Unit,
+    onTimeFormatChange: (TimeFormat) -> Unit,
+    onRelativeTimeChange: (Int) -> Unit,
     modifier: Modifier = Modifier,
     contentPadding: PaddingValues = PaddingValues(),
 ) {
     var showAlignmentDialog by remember { mutableStateOf(false) }
     var showSideNavModeDialog by remember { mutableStateOf(false) }
+    var showTimeFormatDialog by remember { mutableStateOf(false) }
+    var showRelativeTimeDialog by remember { mutableStateOf(false) }
 
     val alignmentValues = listOf(0, 1, 2)
     val alignmentLabels =
@@ -83,6 +93,19 @@ fun AppearanceScreen(
     val sideNavModeSummary =
         SideNavMode.entries.firstOrNull { it.prefValue == sideNavMode }?.let { sideNavEntry ->
             stringResource(sideNavEntry.stringRes)
+        }
+    val relativeTimeLabel = stringResource(RelativeTime.titleResId(relativeTime))
+    val relativeTimeSummary =
+        if (relativeTime == RelativeTime.OFF) {
+            relativeTimeLabel
+        } else {
+            val example =
+                stringResource(
+                    R.string.pref_relative_format_summary,
+                    stringResource(R.string.relative_time_today),
+                    formattedDateNow,
+                )
+            "$relativeTimeLabel • $example"
         }
 
     Box(modifier = modifier.fillMaxSize()) {
@@ -110,6 +133,9 @@ fun AppearanceScreen(
                     }
                     put(Keys.sideNavMode, index++)
                     put("by_default_side_nav_info", index++)
+                    put("pref_category_date_time", index++)
+                    put(Keys.timeFormat, index++)
+                    put(Keys.relativeTime, index++)
                 }
             }
         val highlightedKey = rememberScrollToKeyEffect(listState, keyToIndex)
@@ -257,6 +283,33 @@ fun AppearanceScreen(
             item(key = "by_default_side_nav_info") {
                 InfoPreferenceRow(text = stringResource(R.string.by_default_side_nav_info))
             }
+            item(key = "pref_category_date_time") {
+                CategoryHeader(
+                    modifier =
+                        if (highlightedKey == "pref_category_date_time") {
+                            Modifier.background(highlightedBackground)
+                        } else {
+                            Modifier
+                        },
+                    title = stringResource(R.string.pref_date_time),
+                )
+            }
+            item(key = Keys.timeFormat) {
+                ListPreferenceRow(
+                    modifier = if (highlightedKey == Keys.timeFormat) Modifier.background(highlightedBackground) else Modifier,
+                    title = stringResource(R.string.pref_time_format),
+                    summary = timeFormatLabels[timeFormat],
+                    onClick = { showTimeFormatDialog = true },
+                )
+            }
+            item(key = Keys.relativeTime) {
+                ListPreferenceRow(
+                    modifier = if (highlightedKey == Keys.relativeTime) Modifier.background(highlightedBackground) else Modifier,
+                    title = stringResource(R.string.pref_relative_format),
+                    summary = relativeTimeSummary,
+                    onClick = { showRelativeTimeDialog = true },
+                )
+            }
         }
 
         if (showAlignmentDialog) {
@@ -281,6 +334,30 @@ fun AppearanceScreen(
                     showSideNavModeDialog = false
                 },
                 onDismiss = { showSideNavModeDialog = false },
+            )
+        }
+        if (showTimeFormatDialog) {
+            SingleChoiceDialog(
+                title = stringResource(R.string.pref_time_format),
+                options = TimeFormat.entries.map { it to (timeFormatLabels[it] ?: stringResource(it.titleResId)) },
+                selectedValue = timeFormat,
+                onSelect = { value ->
+                    onTimeFormatChange(value)
+                    showTimeFormatDialog = false
+                },
+                onDismiss = { showTimeFormatDialog = false },
+            )
+        }
+        if (showRelativeTimeDialog) {
+            SingleChoiceDialog(
+                title = stringResource(R.string.pref_relative_format),
+                options = RelativeTime.entries.map { it to stringResource(RelativeTime.titleResId(it)) },
+                selectedValue = relativeTime,
+                onSelect = { value ->
+                    onRelativeTimeChange(value)
+                    showRelativeTimeDialog = false
+                },
+                onDismiss = { showRelativeTimeDialog = false },
             )
         }
     }

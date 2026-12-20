@@ -200,6 +200,10 @@ object PreferenceKeys {
 
     const val dateFormat = "app_date_format"
 
+    const val timeFormat = "app_time_format"
+
+    const val relativeTime = "relative_time"
+
     const val defaultCategory = "default_category"
 
     const val skipRead = "skip_read"

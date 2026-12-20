@@ -16,6 +16,8 @@ import androidx.preference.PreferenceManager
 import androidx.preference.PreferenceScreen
 import com.google.android.material.color.DynamicColors
 import eu.kanade.tachiyomi.R
+import eu.kanade.tachiyomi.data.preference.PreferenceValues.RelativeTime
+import eu.kanade.tachiyomi.data.preference.PreferenceValues.TimeFormat
 import eu.kanade.tachiyomi.data.preference.asImmediateFlow
 import eu.kanade.tachiyomi.data.preference.asImmediateFlowIn
 import eu.kanade.tachiyomi.ui.main.MainActivity
@@ -35,6 +37,7 @@ import eu.kanade.tachiyomi.util.system.isInNightMode
 import eu.kanade.tachiyomi.util.view.activityBinding
 import eu.kanade.tachiyomi.util.view.moveRecyclerViewUp
 import kotlinx.coroutines.flow.launchIn
+import java.util.Date
 import kotlin.math.max
 import eu.kanade.tachiyomi.data.preference.PreferenceKeys as Keys
 
@@ -61,8 +64,27 @@ class SettingsAppearanceController : ComposeSettingsController() {
         val blurBarsEnabled by preferences.blurBarsEnabled().collectAsState()
         val sideNavIconAlignment by preferences.sideNavIconAlignment().collectAsState()
         val sideNavMode by preferences.sideNavMode().collectAsState()
+        val dateFormat by preferences.dateFormatPref().collectAsState()
+        val timeFormat by preferences.timeFormatPref().collectAsState()
+        val relativeTime by preferences.relativeTime().collectAsState()
         var themeMangaDetails by remember { mutableStateOf(preferences.themeMangaDetails()) }
         val supportsDynamic = remember { DynamicColors.isDynamicColorAvailable() }
+        val previewNow = remember { Date() }
+        val is24HourSystem =
+            android.text.format.DateFormat
+                .is24HourFormat(context)
+        val formattedDateNow =
+            remember(dateFormat, previewNow) {
+                preferences.dateFormat(dateFormat).format(previewNow)
+            }
+        val timeFormatLabels =
+            remember(context, previewNow, is24HourSystem) {
+                TimeFormat.entries.associateWith { format ->
+                    val formattedTime =
+                        preferences.timeFormat(format, is24HourSystem = is24HourSystem).format(previewNow)
+                    "${context.getString(format.titleResId)} ($formattedTime)"
+                }
+            }
         val showSideNavIconAlignment =
             remember(context) {
                 max(
@@ -89,6 +111,10 @@ class SettingsAppearanceController : ComposeSettingsController() {
             showSideNavIconAlignment = showSideNavIconAlignment,
             sideNavIconAlignment = sideNavIconAlignment,
             sideNavMode = sideNavMode,
+            timeFormat = timeFormat,
+            timeFormatLabels = timeFormatLabels,
+            relativeTime = relativeTime,
+            formattedDateNow = formattedDateNow,
             onLightThemeClick = { onThemeClicked(it, isDarkList = false, context) },
             onDarkThemeClick = { onThemeClicked(it, isDarkList = true, context) },
             onFollowSystemThemeChange = { onFollowSystemChange(it, context) },
@@ -109,6 +135,8 @@ class SettingsAppearanceController : ComposeSettingsController() {
                 preferences.sideNavMode().set(value)
                 recreateActivity()
             },
+            onTimeFormatChange = { preferences.timeFormatPref().set(it) },
+            onRelativeTimeChange = { preferences.relativeTime().set(it) },
             contentPadding = contentPaddingValues(),
         )
     }
@@ -367,6 +395,27 @@ class SettingsAppearanceController : ComposeSettingsController() {
                 }
 
                 infoPreference(R.string.by_default_side_nav_info)
+            }
+
+            preferenceCategory {
+                titleRes = R.string.pref_date_time
+
+                listPreference(activity) {
+                    bindTo(preferences.timeFormatPref())
+                    titleRes = R.string.pref_time_format
+                    val enumValues = TimeFormat.entries
+                    entriesRes = enumValues.map { it.titleResId }.toTypedArray()
+                    entryValues = enumValues.map { it.name }
+                }
+
+                intListPreference(activity) {
+                    key = Keys.relativeTime
+                    titleRes = R.string.pref_relative_format
+                    val values = RelativeTime.entries
+                    entriesRes = values.map { RelativeTime.titleResId(it) }.toTypedArray()
+                    entryValues = values
+                    defaultValue = RelativeTime.LONG
+                }
             }
         }
 }

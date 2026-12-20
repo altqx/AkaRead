@@ -49,7 +49,7 @@ class ReaderChapterItem(
                 item.preferredChapterName(itemView.context, manga, item.preferences)
 
             val statuses = mutableListOf<String>()
-            ChapterUtil.relativeDate(item)?.let { statuses.add(it) }
+            ChapterUtil.relativeDate(item, itemView.context, item.preferences)?.let { statuses.add(it) }
             item.scanlator?.takeIf { it.isNotBlank() }?.let { statuses.add(item.scanlator ?: "") }
 
             if (item.isCurrent) {

@@ -1,6 +1,5 @@
 package eu.kanade.tachiyomi.ui.recents
 
-import android.text.format.DateUtils
 import android.view.View
 import android.widget.TextView
 import androidx.core.view.isVisible
@@ -12,6 +11,7 @@ import eu.davidea.flexibleadapter.items.IFlexible
 import eu.davidea.viewholders.FlexibleViewHolder
 import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.util.system.dpToPx
+import eu.kanade.tachiyomi.util.system.relativeDayFromNow
 import eu.kanade.tachiyomi.util.system.spToPx
 import eu.kanade.tachiyomi.util.system.timeSpanFromNow
 import java.util.Date
@@ -58,7 +58,7 @@ class DateItem(
         private val lastUpdatedText: TextView = view.findViewById(R.id.last_updated_text)
 
         fun bind(item: DateItem) {
-            val dateString = DateUtils.getRelativeTimeSpanString(item.date.time, now, DateUtils.DAY_IN_MILLIS)
+            val dateString = item.date.time.relativeDayFromNow(itemView.context, adapter.preferences, now)
             sectionText.text =
                 if (item.addedString) itemView.context.getString(R.string.fetched_, dateString) else dateString
             lastUpdatedText.isVisible = false
@@ -71,6 +71,8 @@ class DateItem(
                                 lastUpdatedText.context.timeSpanFromNow(
                                     R.string.updates_last_update_info,
                                     adapter.lastUpdatedTime,
+                                    adapter.preferences,
+                                    includeTime = true,
                                 )
                             18.spToPx + 8.dpToPx
                         } else {

@@ -19,6 +19,10 @@ class DebugController : ComposeSettingsController() {
         preferences.dateFormat()
     }
 
+    private val timeFormat: DateFormat by lazy {
+        preferences.timeFormat()
+    }
+
     @Composable
     override fun ComposeContent() {
         val androidVersion =
@@ -36,7 +40,7 @@ class DebugController : ComposeSettingsController() {
                 } else {
                     BuildConfig.VERSION_NAME
                 },
-            buildTimeSummary = AboutController.getFormattedBuildTime(dateFormat),
+            buildTimeSummary = AboutController.getFormattedBuildTime(dateFormat, timeFormat),
             webViewVersionSummary = getWebViewVersion(),
             deviceModelSummary = "${Build.MANUFACTURER} ${Build.MODEL} (${Build.DEVICE})",
             oneUiVersionSummary = DeviceUtil.oneUiVersion?.toString(),

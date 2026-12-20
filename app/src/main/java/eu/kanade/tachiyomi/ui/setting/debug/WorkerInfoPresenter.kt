@@ -62,7 +62,11 @@ class WorkerInfoPresenter : BaseCoroutinePresenter<WorkerInfoController>() {
                     }
                     appendLine("State: ${workInfo.state}")
                     if (workInfo.state == WorkInfo.State.ENQUEUED) {
-                        val timestamp = Date(workInfo.nextScheduleTimeMillis).toTimestampString(preferences.dateFormat())
+                        val timestamp =
+                            Date(workInfo.nextScheduleTimeMillis).toTimestampString(
+                                preferences.dateFormat(),
+                                preferences.timeFormat(),
+                            )
                         appendLine("Next scheduled run: $timestamp")
                         appendLine("Attempt #${workInfo.runAttemptCount + 1}")
                     }

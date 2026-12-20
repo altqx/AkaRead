@@ -244,13 +244,13 @@ class LibraryCategoryAdapter(
                                 val id = item.manga.id ?: return ""
                                 val history = db.getChapters(id).executeAsBlocking()
                                 val last = history.maxOfOrNull { it.date_fetch }
-                                context.timeSpanFromNow(R.string.fetched_, last ?: 0)
+                                context.timeSpanFromNow(R.string.fetched_, last ?: 0, preferences)
                             }
                             LibrarySort.LastRead -> {
                                 val id = item.manga.id ?: return ""
                                 val history = db.getHistoryByMangaId(id).executeAsBlocking()
                                 val last = history.maxOfOrNull { it.last_read }
-                                context.timeSpanFromNow(R.string.read_, last ?: 0)
+                                context.timeSpanFromNow(R.string.read_, last ?: 0, preferences)
                             }
                             LibrarySort.Unread -> {
                                 val unread = item.manga.unread
@@ -273,10 +273,10 @@ class LibraryCategoryAdapter(
                                 }
                             }
                             LibrarySort.LatestChapter -> {
-                                context.timeSpanFromNow(R.string.updated_, item.manga.last_update)
+                                context.timeSpanFromNow(R.string.updated_, item.manga.last_update, preferences)
                             }
                             LibrarySort.DateAdded -> {
-                                context.timeSpanFromNow(R.string.added_, item.manga.date_added)
+                                context.timeSpanFromNow(R.string.added_, item.manga.date_added, preferences)
                             }
                             LibrarySort.Title -> {
                                 val title =

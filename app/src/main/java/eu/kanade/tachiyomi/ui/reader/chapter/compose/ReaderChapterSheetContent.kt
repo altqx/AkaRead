@@ -117,7 +117,7 @@ private fun ReaderChapterListItem(
     val title = item.preferredChapterName(context, item.manga, item.preferences)
 
     val statuses = mutableListOf<String>()
-    ChapterUtil.relativeDate(item.chapter)?.let { statuses.add(it) }
+    ChapterUtil.relativeDate(item.chapter, context, item.preferences)?.let { statuses.add(it) }
     val totalPages = item.chapter.pages_left + item.chapter.last_page_read
     if (!isRead && item.chapter.last_page_read > 0 && totalPages > 0) {
         statuses.add(

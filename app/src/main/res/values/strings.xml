@@ -824,6 +824,26 @@
     <string name="last_used_library_recents">Last used (Library or Recents)</string>
     <string name="system_default">System default</string>
     <string name="date_format">Date format</string>
+    <string name="pref_date_time">Date &amp; time</string>
+    <string name="pref_time_format">Time format</string>
+    <string name="follow_language">Follow language</string>
+    <string name="follow_system">Follow system</string>
+    <string name="time_24_hours">24-hour</string>
+    <string name="time_12_hours">12-hour</string>
+    <string name="pref_relative_format">Relative timestamps</string>
+    <string name="pref_relative_format_summary">\"%1$s\" instead of \"%2$s\"</string>
+    <string name="relative_time_off">Off (absolute)</string>
+    <string name="relative_time_short">Short (2 days)</string>
+    <string name="relative_time_long">Long (7 days)</string>
+    <string name="relative_time_today">Today</string>
+    <plurals name="relative_time">
+        <item quantity="one">Yesterday</item>
+        <item quantity="other">%1$d days ago</item>
+    </plurals>
+    <plurals name="upcoming_relative_time">
+        <item quantity="one">Tomorrow</item>
+        <item quantity="other">In %1$d days</item>
+    </plurals>
     <string name="check_for_updates">Check for updates</string>
     <string name="app_updates">App updates</string>
     <string name="updated_to_">Updated to v%1$s</string>
