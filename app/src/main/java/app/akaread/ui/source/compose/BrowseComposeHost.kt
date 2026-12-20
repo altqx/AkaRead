@@ -6,11 +6,9 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -18,16 +16,15 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithCache
-import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.pointer.pointerInput
@@ -43,12 +40,16 @@ import app.akaread.presentation.browse.SourceListState
 import app.akaread.presentation.core.components.ExpressiveSegmentedTabRow
 import app.akaread.presentation.core.components.ExpressiveTabItem
 import app.akaread.presentation.core.components.SheetDragHandle
+import app.akaread.ui.main.compose.MainShellState
+import app.akaread.ui.main.compose.blurBarBackground
+import dev.chrisbanes.haze.HazeState
 
 private val EXTENSIONS_PEEK_BAR_HEIGHT = 68.dp
 
 @Composable
 fun BrowseComposeHost(
     state: SourceListState,
+    shellState: MainShellState? = null,
     contentPadding: PaddingValues = PaddingValues(0.dp),
     restingBottomPadding: Dp = 0.dp,
     bottomBarHiddenProgressProvider: () -> Float = { 0f },
@@ -66,8 +67,38 @@ fun BrowseComposeHost(
     onSwipeHide: ((BrowseSourceUi) -> Unit)? = null,
 ) {
     val density = LocalDensity.current
-    val systemNavBottomDp = with(density) { WindowInsets.navigationBars.getBottom(density).toDp() }
-    val navSlideRangePx = with(density) { (restingBottomPadding - systemNavBottomDp).coerceAtLeast(0.dp).toPx() }
+    val navSlideRangePx = with(density) { restingBottomPadding.coerceAtLeast(0.dp).toPx() }
+    val peekOwner = remember { Any() }
+    val selectedTabState = rememberUpdatedState(selectedSheetTab)
+    val badgeCountState = rememberUpdatedState(extensionUpdateBadgeCount)
+    val onOpenState = rememberUpdatedState(onOpenExtensionsSheet)
+
+    val peekOverlayContent: @Composable (HazeState?) -> Unit =
+        remember(peekOwner) {
+            { shellBlurState ->
+                ExtensionsPeekBar(
+                    selectedTab = selectedTabState.value,
+                    updateBadgeCount = badgeCountState.value,
+                    onOpenTab = onOpenState.value,
+                    blurState = shellBlurState,
+                )
+            }
+        }
+
+    LaunchedEffect(shellState, showExtensionsPeekBar) {
+        val shell = shellState ?: return@LaunchedEffect
+        if (showExtensionsPeekBar) {
+            shell.setBottomPeekOverlay(peekOwner, peekOverlayContent)
+        } else {
+            shell.clearBottomPeekOverlay(peekOwner)
+        }
+    }
+
+    DisposableEffect(shellState) {
+        onDispose {
+            shellState?.clearBottomPeekOverlay(peekOwner)
+        }
+    }
 
     Box(modifier = Modifier.fillMaxSize()) {
         SourceListScreen(
@@ -83,15 +114,19 @@ fun BrowseComposeHost(
             onLongPress = onLongPress,
             onSwipeHide = onSwipeHide,
         )
-        if (showExtensionsPeekBar) {
+        if (shellState == null && showExtensionsPeekBar) {
             ExtensionsPeekBar(
                 selectedTab = selectedSheetTab,
                 updateBadgeCount = extensionUpdateBadgeCount,
-                bottomBackingHeight = restingBottomPadding,
-                navSlideRangePx = navSlideRangePx,
-                bottomBarHiddenProgressProvider = bottomBarHiddenProgressProvider,
                 onOpenTab = onOpenExtensionsSheet,
-                modifier = Modifier.align(Alignment.BottomCenter),
+                blurState = null,
+                modifier =
+                    Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(bottom = restingBottomPadding)
+                        .graphicsLayer {
+                            translationY = navSlideRangePx * bottomBarHiddenProgressProvider().coerceIn(0f, 1f)
+                        },
             )
         }
     }
@@ -101,65 +136,30 @@ fun BrowseComposeHost(
 private fun ExtensionsPeekBar(
     selectedTab: Int,
     updateBadgeCount: Int,
-    bottomBackingHeight: Dp,
-    navSlideRangePx: Float,
-    bottomBarHiddenProgressProvider: () -> Float,
     onOpenTab: (Int) -> Unit,
+    blurState: HazeState?,
     modifier: Modifier = Modifier,
 ) {
     val peekShape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
-    val borderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
     val dragThresholdPx = with(LocalDensity.current) { 24.dp.toPx() }
     val currentOnOpen by rememberUpdatedState(onOpenTab)
     val currentSelected by rememberUpdatedState(selectedTab)
 
     Surface(
         shape = peekShape,
-        color = MaterialTheme.colorScheme.surfaceContainer,
+        color = if (blurState != null) Color.Transparent else MaterialTheme.colorScheme.surfaceContainer,
         contentColor = MaterialTheme.colorScheme.onSurface,
         tonalElevation = 0.dp,
-        shadowElevation = 4.dp,
+        shadowElevation = 0.dp,
         modifier =
             modifier
                 .fillMaxWidth()
-                .padding(bottom = bottomBackingHeight)
                 .height(EXTENSIONS_PEEK_BAR_HEIGHT)
-                .graphicsLayer {
-                    translationY = navSlideRangePx * bottomBarHiddenProgressProvider().coerceIn(0f, 1f)
-                }.clip(peekShape)
-                .drawWithCache {
-                    val strokePx = 0.75.dp.toPx()
-                    val half = strokePx / 2f
-                    val radius = 24.dp.toPx()
-                    val diameter = radius * 2f
-                    val borderPath =
-                        Path().apply {
-                            moveTo(half, size.height)
-                            lineTo(half, half + radius)
-                            arcTo(
-                                rect = Rect(half, half, half + diameter, half + diameter),
-                                startAngleDegrees = 180f,
-                                sweepAngleDegrees = 90f,
-                                forceMoveTo = false,
-                            )
-                            lineTo(size.width - half - radius, half)
-                            arcTo(
-                                rect = Rect(size.width - half - diameter, half, size.width - half, half + diameter),
-                                startAngleDegrees = 270f,
-                                sweepAngleDegrees = 90f,
-                                forceMoveTo = false,
-                            )
-                            lineTo(size.width - half, size.height)
-                        }
-                    onDrawWithContent {
-                        drawContent()
-                        drawPath(
-                            path = borderPath,
-                            color = borderColor,
-                            style = Stroke(width = strokePx),
-                        )
-                    }
-                }.pointerInput(dragThresholdPx) {
+                .clip(peekShape)
+                .blurBarBackground(
+                    blurState = blurState,
+                    tint = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.72f),
+                ).pointerInput(dragThresholdPx) {
                     var dragged = 0f
                     var triggered = false
                     detectVerticalDragGestures(

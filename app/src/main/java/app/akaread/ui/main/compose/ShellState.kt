@@ -104,6 +104,10 @@ class MainShellState {
     var bulkActionBarOverlay: (@Composable (HazeState?) -> Unit)? by mutableStateOf(null)
         private set
     private var bulkActionBarOwner: Any? = null
+    var bottomPeekOverlay: (@Composable (HazeState?) -> Unit)? by mutableStateOf(null)
+        private set
+    private var bottomPeekOwner: Any? = null
+    var bottomPeekHeightPx by mutableIntStateOf(0)
     var blurSourceRefreshTick by mutableLongStateOf(0L)
         internal set
 
@@ -160,6 +164,28 @@ class MainShellState {
         if (bulkActionBarOwner === owner) {
             bulkActionBarOwner = null
             bulkActionBarOverlay = null
+        }
+    }
+
+    fun setBottomPeekOverlay(
+        owner: Any,
+        content: (@Composable (HazeState?) -> Unit)?,
+    ) {
+        if (content != null) {
+            bottomPeekOwner = owner
+            bottomPeekOverlay = content
+        } else if (bottomPeekOwner === owner) {
+            bottomPeekOwner = null
+            bottomPeekOverlay = null
+            bottomPeekHeightPx = 0
+        }
+    }
+
+    fun clearBottomPeekOverlay(owner: Any) {
+        if (bottomPeekOwner === owner) {
+            bottomPeekOwner = null
+            bottomPeekOverlay = null
+            bottomPeekHeightPx = 0
         }
     }
 

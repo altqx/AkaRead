@@ -619,22 +619,52 @@ fun MainShellHost(
                     }
 
                     if (!state.isTablet) {
-                        MainBottomBar(
-                            selected = state.selectedMainTab,
-                            badges = badges,
-                            recentsBadgeMuted = state.recentsBadgeMuted,
-                            onSelect = { activity.onMainTabSelected(it) },
-                            onLongPress = { activity.onMainTabLongPress(it) },
-                            visible = state.bottomNavVisible,
-                            blurState = blurState,
+                        Column(
                             modifier =
                                 Modifier
                                     .align(Alignment.BottomCenter)
-                                    .onSizeChanged { state.bottomBarHeightPx = it.height }
+                                    .fillMaxWidth()
                                     .graphicsLayer {
-                                        translationY = size.height * state.bottomBarHiddenProgress
+                                        val barPx = state.bottomBarHeightPx.takeIf { it > 0 } ?: 0
+                                        translationY = barPx * state.bottomBarHiddenProgress
                                     },
-                        )
+                        ) {
+                            if (state.bottomNavVisible) {
+                                state.bottomPeekOverlay?.let { peek ->
+                                    Box(
+                                        modifier =
+                                            Modifier
+                                                .fillMaxWidth()
+                                                .onSizeChanged { state.bottomPeekHeightPx = it.height },
+                                    ) {
+                                        peek(blurState)
+                                    }
+                                }
+                            }
+                            MainBottomBar(
+                                selected = state.selectedMainTab,
+                                badges = badges,
+                                recentsBadgeMuted = state.recentsBadgeMuted,
+                                onSelect = { activity.onMainTabSelected(it) },
+                                onLongPress = { activity.onMainTabLongPress(it) },
+                                visible = state.bottomNavVisible,
+                                blurState = blurState,
+                                modifier = Modifier.onSizeChanged { state.bottomBarHeightPx = it.height },
+                            )
+                        }
+                    } else if (state.bottomNavVisible) {
+                        state.bottomPeekOverlay?.let { peek ->
+                            Box(
+                                modifier =
+                                    Modifier
+                                        .align(Alignment.BottomCenter)
+                                        .fillMaxWidth()
+                                        .navigationBarsPadding()
+                                        .onSizeChanged { state.bottomPeekHeightPx = it.height },
+                            ) {
+                                peek(blurState)
+                            }
+                        }
                     }
 
                     state.bulkActionBarOverlay?.let { overlay ->
@@ -650,7 +680,13 @@ fun MainShellHost(
                         } else {
                             0
                         }
-                    val restingBottomBarVisibleDp = with(density) { restingBottomBarVisiblePx.toDp() }
+                    val activePeekPx =
+                        if (state.bottomNavVisible && state.bottomPeekOverlay != null) {
+                            state.bottomPeekHeightPx.coerceAtLeast(0)
+                        } else {
+                            0
+                        }
+                    val restingBottomBarVisibleDp = with(density) { (restingBottomBarVisiblePx + activePeekPx).toDp() }
 
                     SnackbarHost(
                         hostState = state.snackbarHostState,

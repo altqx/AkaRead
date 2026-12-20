@@ -240,6 +240,7 @@ class BrowseController :
                 ) {
                     BrowseComposeHost(
                         state = sourceListState,
+                        shellState = shellState,
                         contentPadding = contentPadding,
                         restingBottomPadding = restingBottomDp,
                         bottomBarHiddenProgressProvider = { shellState?.bottomBarHiddenProgress ?: 0f },
