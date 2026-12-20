@@ -316,6 +316,9 @@ fun Context.isPackageInstalled(packageName: String): Boolean =
         false
     }
 
+val Context.hasMiuiPackageInstaller: Boolean
+    get() = isPackageInstalled("com.miui.packageinstaller")
+
 /**
  * Property to get the notification manager from the context.
  */

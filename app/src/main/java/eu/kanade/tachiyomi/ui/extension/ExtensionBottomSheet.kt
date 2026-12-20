@@ -42,6 +42,7 @@ import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.data.preference.PreferencesHelper
 import eu.kanade.tachiyomi.databinding.ExtensionsBottomSheetBinding
 import eu.kanade.tachiyomi.databinding.RecyclerWithScrollerBinding
+import eu.kanade.tachiyomi.extension.matchesExtensionQuery
 import eu.kanade.tachiyomi.extension.model.Extension
 import eu.kanade.tachiyomi.extension.model.InstallStep
 import eu.kanade.tachiyomi.extension.model.InstalledExtensionsOrder
@@ -506,7 +507,7 @@ class ExtensionBottomSheet
             val query = if (::controller.isInitialized) controller.extQuery else ""
             val filtered =
                 if (query.isNotBlank()) {
-                    extensions.filter { it.extension.name.contains(query, ignoreCase = true) }
+                    extensions.filter { matchesExtensionQuery(it.extension, query) }
                 } else {
                     extensions
                 }

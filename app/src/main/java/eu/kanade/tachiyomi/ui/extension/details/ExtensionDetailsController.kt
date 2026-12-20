@@ -67,6 +67,7 @@ import eu.kanade.tachiyomi.util.compose.AppComposeTheme
 import eu.kanade.tachiyomi.util.system.LocaleHelper
 import eu.kanade.tachiyomi.util.system.getResourceColor
 import eu.kanade.tachiyomi.util.view.activityBinding
+import eu.kanade.tachiyomi.util.view.copyToClipboard
 import eu.kanade.tachiyomi.util.view.fullAppBarHeight
 import eu.kanade.tachiyomi.util.view.openInBrowser
 import eu.kanade.tachiyomi.util.view.requestApplyInsetsWhenAttached
@@ -210,6 +211,9 @@ class ExtensionDetailsController(
                 name = extension.name,
                 pkgName = extension.pkgName,
                 versionName = extension.versionName,
+                versionCode = extension.versionCode,
+                libVersion = extension.libVersion,
+                repoUrl = extension.repoUrl,
                 langDisplayName = LocaleHelper.getSourceDisplayName(extension.lang, context),
                 isNsfw = extension.isNsfw,
                 isObsolete = extension.isObsolete,
@@ -228,6 +232,7 @@ class ExtensionDetailsController(
             headerState?.takeIf { showHeader }?.let { state ->
                 ExtensionHeaderAdapter(
                     state = state,
+                    onHeaderClick = ::copyExtensionDebugInfo,
                     onUninstallClick = ::onUninstallClick,
                     onAppInfoClick = ::openAppInfo,
                     onWebViewClick = ::openWebView,
@@ -276,6 +281,7 @@ class ExtensionDetailsController(
 
     private class ExtensionHeaderAdapter(
         private val state: ExtensionDetailsHeaderUiState,
+        private val onHeaderClick: () -> Unit,
         private val onUninstallClick: () -> Unit,
         private val onAppInfoClick: () -> Unit,
         private val onWebViewClick: () -> Unit,
@@ -315,6 +321,7 @@ class ExtensionDetailsController(
                         onUninstallClick = onUninstallClick,
                         onAppInfoClick = onAppInfoClick,
                         onWebViewClick = onWebViewClick,
+                        onHeaderClick = onHeaderClick,
                     )
                 }
             }
@@ -404,14 +411,42 @@ class ExtensionDetailsController(
     ) {
         inflater.inflate(R.menu.extension_details, menu)
         menu.findItem(R.id.action_open_repo)?.isVisible = presenter.extension?.repoUrl != null
+        val showBulkToggle = sourceId == 0L && (presenter.extension?.sources?.size ?: 0) > 1
+        menu.findItem(R.id.action_enable_all)?.isVisible = showBulkToggle
+        menu.findItem(R.id.action_disable_all)?.isVisible = showBulkToggle
     }
 
     override fun onOptionsItemSelected(item: MenuItem): Boolean {
         when (item.itemId) {
             R.id.action_open_repo -> openRepo()
+            R.id.action_enable_all -> presenter.toggleAllSources(true)
+            R.id.action_disable_all -> presenter.toggleAllSources(false)
             R.id.action_clear_cookies -> clearCookies()
         }
         return super.onOptionsItemSelected(item)
+    }
+
+    private fun copyExtensionDebugInfo() {
+        val extension = presenter.extension ?: return
+        val debugInfo =
+            buildString {
+                appendLine("Extension name: ${extension.name} (lang: ${extension.lang}; package: ${extension.pkgName})")
+                appendLine(
+                    "Extension version: ${extension.versionName} (lib: ${extension.libVersion}; version code: ${extension.versionCode})",
+                )
+                appendLine("NSFW: ${extension.isNsfw}")
+                appendLine("Update available: ${extension.hasUpdate}")
+                appendLine("Orphaned: ${extension.isObsolete}")
+                append("Shared: ${extension.isShared}")
+                extension.repoUrl?.let { repoUrl ->
+                    append("\nRepository: $repoUrl")
+                }
+            }
+        copyToClipboard(
+            content = debugInfo,
+            label = resources?.getString(R.string.extension_debug_info),
+            useToast = true,
+        )
     }
 
     private fun clearCookies() {
@@ -419,12 +454,19 @@ class ExtensionDetailsController(
             presenter.extension
                 ?.sources
                 ?.filterIsInstance<HttpSource>()
-                ?.map { it.baseUrl }
-                ?.distinct() ?: emptyList()
+                ?.flatMap { listOf(it.baseUrl, it.getHomeUrl()) }
+                ?.filter { it.isNotEmpty() }
+                ?.distinct()
+                .orEmpty()
 
         val cleared =
             urls.sumOf {
-                network.cookieJar.remove(it.toHttpUrl())
+                try {
+                    network.cookieJar.remove(it.toHttpUrl())
+                } catch (e: Exception) {
+                    Timber.e(e, "Failed to clear cookies for $it")
+                    0
+                }
             }
 
         Timber.d("Cleared $cleared cookies for: ${urls.joinToString()}")
@@ -564,6 +606,7 @@ class ExtensionDetailsController(
                     .onEach {
                         val enabled = source.isEnabled()
                         isChecked = enabled
+                        prefs.forEach { it.isVisible = enabled }
                     }.launchIn(viewScope)
             }
 

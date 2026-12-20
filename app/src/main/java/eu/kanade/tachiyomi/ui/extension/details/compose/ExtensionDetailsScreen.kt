@@ -2,6 +2,7 @@ package eu.kanade.tachiyomi.ui.extension.details.compose
 
 import android.widget.ImageView
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -114,6 +115,7 @@ fun ExtensionDetailsHeader(
     onAppInfoClick: () -> Unit,
     onWebViewClick: () -> Unit,
     modifier: Modifier = Modifier,
+    onHeaderClick: () -> Unit = {},
 ) {
     Column(modifier = modifier.fillMaxWidth()) {
         if (state.isObsolete) {
@@ -135,7 +137,14 @@ fun ExtensionDetailsHeader(
         }
 
         Column(modifier = Modifier.fillMaxWidth().padding(16.dp)) {
-            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
+            Row(
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable(onClick = onHeaderClick),
+                verticalAlignment = Alignment.Top,
+            ) {
                 if (state.icon != null) {
                     AndroidView(
                         factory = { context ->

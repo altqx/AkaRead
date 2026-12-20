@@ -1,5 +1,6 @@
 package eu.kanade.tachiyomi.ui.extension.details
 
+import eu.kanade.tachiyomi.data.preference.PreferencesHelper
 import eu.kanade.tachiyomi.extension.ExtensionManager
 import eu.kanade.tachiyomi.ui.base.presenter.BaseCoroutinePresenter
 import eu.kanade.tachiyomi.util.system.launchUI
@@ -12,6 +13,7 @@ import uy.kohesive.injekt.api.get
 class ExtensionDetailsPresenter(
     val pkgName: String,
     private val extensionManager: ExtensionManager = Injekt.get(),
+    private val preferences: PreferencesHelper = Injekt.get(),
 ) : BaseCoroutinePresenter<ExtensionDetailsController>() {
     val extension = extensionManager.installedExtensionsFlow.value.find { it.pkgName == pkgName }
 
@@ -32,5 +34,18 @@ class ExtensionDetailsPresenter(
     fun uninstallExtension() {
         val extension = extension ?: return
         extensionManager.uninstallExtension(extension.pkgName)
+    }
+
+    fun toggleAllSources(enable: Boolean) {
+        val sources = extension?.sources ?: return
+        val sourceIds = sources.map { it.id.toString() }.toSet()
+        val currentHidden = preferences.hiddenSources().get()
+        val updatedHidden =
+            if (enable) {
+                currentHidden - sourceIds
+            } else {
+                currentHidden + sourceIds
+            }
+        preferences.hiddenSources().set(updatedHidden)
     }
 }

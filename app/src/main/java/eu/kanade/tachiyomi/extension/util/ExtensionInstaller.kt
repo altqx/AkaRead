@@ -19,6 +19,7 @@ import eu.kanade.tachiyomi.extension.ShizukuInstaller
 import eu.kanade.tachiyomi.extension.model.InstallStep
 import eu.kanade.tachiyomi.ui.extension.ExtensionIntallInfo
 import eu.kanade.tachiyomi.util.storage.getUriCompat
+import eu.kanade.tachiyomi.util.system.hasMiuiPackageInstaller
 import eu.kanade.tachiyomi.util.system.isOnline
 import eu.kanade.tachiyomi.util.system.isPackageInstalled
 import eu.kanade.tachiyomi.util.system.launchUI
@@ -289,13 +290,34 @@ internal class ExtensionInstaller(
             (pkgName?.let { !ExtensionLoader.isExtensionInstalledByApp(context, pkgName) } ?: true) ||
                 Build.VERSION.SDK_INT < Build.VERSION_CODES.S
         val prefs: PreferencesHelper = Injekt.get()
-        when (prefs.extensionInstaller().get()) {
+        val installerMode =
+            prefs.extensionInstaller().get().let { mode ->
+                if (mode == PACKAGE_INSTALLER && context.hasMiuiPackageInstaller) LEGACY else mode
+            }
+        when (installerMode) {
             SHIZUKU -> {
                 pkgName ?: return
                 setInstalling(pkgName, uri.hashCode())
                 shizukuInstaller?.addToQueue(downloadId, pkgName, uri)
             }
             PRIVATE -> installPrivately(downloadId, pkgName, uri)
+            LEGACY -> {
+                val extensionManager = Injekt.get<ExtensionManager>()
+                if (extensionManager.installedExtensionsFlow.value
+                        .find { it.pkgName == pkgName }
+                        ?.isShared == false
+                ) {
+                    installPrivately(downloadId, pkgName, uri)
+                    return
+                }
+                val intent =
+                    Intent(context, ExtensionInstallActivity::class.java)
+                        .setAction(ExtensionInstallBroadcast.LEGACY_INSTALL_ACTION)
+                        .setDataAndType(uri, APK_MIME)
+                        .putExtra(EXTRA_DOWNLOAD_ID, downloadId)
+                        .setFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                context.startActivity(intent)
+            }
             else -> {
                 val extensionManager = Injekt.get<ExtensionManager>()
                 if (extensionManager.installedExtensionsFlow.value
@@ -523,5 +545,6 @@ internal class ExtensionInstaller(
         const val PACKAGE_INSTALLER = 0
         const val SHIZUKU = 1
         const val PRIVATE = 2
+        const val LEGACY = 3
     }
 }

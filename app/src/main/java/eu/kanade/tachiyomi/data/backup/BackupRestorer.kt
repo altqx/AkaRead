@@ -559,13 +559,14 @@ class BackupRestorer(
                 return@forEach
             }
             // Upstream stores the installer choice as a String enum name, J2K stores it
-            // as an Int (see ExtensionInstaller.PACKAGE_INSTALLER/SHIZUKU/PRIVATE).
+            // as an Int (see ExtensionInstaller.PACKAGE_INSTALLER/SHIZUKU/PRIVATE/LEGACY).
             if (key == "extension_installer" && value is StringPreferenceValue) {
                 val intValue =
                     when (value.value) {
                         "SHIZUKU" -> ExtensionInstaller.SHIZUKU
                         "PRIVATE" -> ExtensionInstaller.PRIVATE
-                        else -> ExtensionInstaller.PACKAGE_INSTALLER // PACKAGEINSTALLER, LEGACY
+                        "LEGACY" -> ExtensionInstaller.LEGACY
+                        else -> ExtensionInstaller.PACKAGE_INSTALLER
                     }
                 preferenceStore.getInt(key).set(intValue)
                 return@forEach

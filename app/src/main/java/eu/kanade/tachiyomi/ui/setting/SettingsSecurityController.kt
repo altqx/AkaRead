@@ -53,7 +53,7 @@ class SettingsSecurityController : ComposeSettingsController() {
             useBiometrics = useBiometrics,
             onUseBiometricsChange = ::onUseBiometricsChange,
             lockAfter = lockAfter,
-            onLockAfterChange = { preferences.lockAfter().set(it) },
+            onLockAfterChange = ::onLockAfterChange,
             hideNotificationContent = hideNotificationContent,
             onHideNotificationContentChange = { hideNotificationContentPref.set(it) },
             secureScreenMode = secureScreenMode,
@@ -182,18 +182,33 @@ class SettingsSecurityController : ComposeSettingsController() {
         }
 
     private fun onUseBiometricsChange(newValue: Boolean) {
+        authenticateAndApply(R.string.lock_with_biometrics) {
+            preferences.useBiometrics().set(newValue)
+        }
+    }
+
+    private fun onLockAfterChange(newValue: Int) {
+        authenticateAndApply(R.string.lock_when_idle) {
+            preferences.lockAfter().set(newValue)
+        }
+    }
+
+    private fun authenticateAndApply(
+        titleRes: Int,
+        onSuccess: () -> Unit,
+    ) {
         val fragmentActivity = activity as? FragmentActivity
         val context = activity ?: applicationContext
         if (fragmentActivity != null && context != null && context.isAuthenticationSupported()) {
             fragmentActivity.startAuthentication(
-                fragmentActivity.getString(R.string.lock_with_biometrics),
+                fragmentActivity.getString(titleRes),
                 null,
                 false,
                 callback =
                     object : AuthenticatorUtil.AuthenticationCallback() {
                         override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
                             super.onAuthenticationSucceeded(result)
-                            preferences.useBiometrics().set(newValue)
+                            onSuccess()
                         }
 
                         override fun onAuthenticationError(
@@ -206,7 +221,7 @@ class SettingsSecurityController : ComposeSettingsController() {
                     },
             )
         } else {
-            preferences.useBiometrics().set(newValue)
+            onSuccess()
         }
     }
 }

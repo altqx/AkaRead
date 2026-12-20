@@ -33,6 +33,7 @@ import eu.kanade.tachiyomi.util.lang.textDateFormatFor
 import eu.kanade.tachiyomi.util.lang.textTimeFormatFor
 import eu.kanade.tachiyomi.util.system.Themes
 import eu.kanade.tachiyomi.util.system.WebViewUtil
+import eu.kanade.tachiyomi.util.system.hasMiuiPackageInstaller
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.Flow
@@ -678,7 +679,15 @@ class PreferencesHelper(
 
     fun autoUpdateExtensions() = prefs.getInt(Keys.autoUpdateExtensions, AppDownloadInstallJob.ONLY_ON_UNMETERED)
 
-    fun extensionInstaller() = flowPrefs.getInt("extension_installer", ExtensionInstaller.PACKAGE_INSTALLER)
+    fun extensionInstaller() =
+        flowPrefs.getInt(
+            "extension_installer",
+            if (context.hasMiuiPackageInstaller) {
+                ExtensionInstaller.LEGACY
+            } else {
+                ExtensionInstaller.PACKAGE_INSTALLER
+            },
+        )
 
     fun forceBypassCloudflare() = prefs.getBoolean(Keys.forceBypassCloudflare, false)
 

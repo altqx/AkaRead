@@ -16,13 +16,18 @@ import com.hippo.unifile.UniFile
 import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.extension.ExtensionManager
 import eu.kanade.tachiyomi.extension.util.ExtensionInstallBroadcast.Companion.EXTRA_SESSION_ID
+import eu.kanade.tachiyomi.extension.util.ExtensionInstallBroadcast.Companion.INSTALL_REQUEST_CODE
+import eu.kanade.tachiyomi.extension.util.ExtensionInstallBroadcast.Companion.LEGACY_INSTALL_ACTION
 import eu.kanade.tachiyomi.extension.util.ExtensionInstallBroadcast.Companion.PACKAGE_INSTALLED_ACTION
 import eu.kanade.tachiyomi.extension.util.ExtensionInstallBroadcast.Companion.packageInstallStep
 import eu.kanade.tachiyomi.util.system.DeviceUtil
 import eu.kanade.tachiyomi.util.system.activityOptionsBackgroundOptions
+import eu.kanade.tachiyomi.util.system.hasMiuiPackageInstaller
 import eu.kanade.tachiyomi.util.system.isAppInForeground
 import eu.kanade.tachiyomi.util.system.toast
+import timber.log.Timber
 import uy.kohesive.injekt.injectLazy
+import kotlin.time.Duration.Companion.seconds
 
 /**
  * Broadcast used to install extensions, that receives callbacks from package installer.
@@ -92,6 +97,8 @@ class ExtensionInstallBroadcast : BroadcastReceiver() {
     companion object {
         const val INSTALL_REQUEST_CODE = 500
         const val EXTRA_SESSION_ID = "ExtensionInstaller.extra.SESSION_ID"
+        const val LEGACY_INSTALL_ACTION =
+            "eu.kanade.tachiyomi.LEGACY_PACKAGE_INSTALL"
         const val PACKAGE_INSTALLED_ACTION =
             "eu.kanade.tachiyomi.SESSION_API_PACKAGE_INSTALLED"
 
@@ -149,8 +156,17 @@ class ExtensionInstallBroadcast : BroadcastReceiver() {
  * Used when we need to prompt the user to install multiple apps
  */
 class ExtensionInstallActivity : Activity() {
+    // MIUI package installer emits a spurious early result within ~1s before presenting UI.
+    private var ignoreUntil = 0L
+    private var ignoreResult = false
+    private var hasIgnoredResult = false
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (LEGACY_INSTALL_ACTION == intent.action) {
+            startLegacyInstall()
+            return
+        }
         try {
             if (PACKAGE_INSTALLED_ACTION == intent.action) {
                 packageInstallStep(this, intent)
@@ -207,5 +223,66 @@ class ExtensionInstallActivity : Activity() {
             toast(error.message)
         }
         finish()
+    }
+
+    private fun startLegacyInstall() {
+        @Suppress("DEPRECATION")
+        val installIntent =
+            Intent(Intent.ACTION_INSTALL_PACKAGE)
+                .setDataAndType(intent.data, intent.type)
+                .putExtra(Intent.EXTRA_RETURN_RESULT, true)
+                .setFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+
+        if (hasMiuiPackageInstaller) {
+            ignoreResult = true
+            ignoreUntil = System.nanoTime() + 1.seconds.inWholeNanoseconds
+        }
+
+        try {
+            @Suppress("DEPRECATION")
+            startActivityForResult(installIntent, INSTALL_REQUEST_CODE)
+        } catch (error: Exception) {
+            toast(error.message)
+            checkLegacyInstallationResult(RESULT_FIRST_USER)
+            finish()
+        }
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(
+        requestCode: Int,
+        resultCode: Int,
+        data: Intent?,
+    ) {
+        if (ignoreResult && System.nanoTime() < ignoreUntil) {
+            hasIgnoredResult = true
+            return
+        }
+        if (requestCode == INSTALL_REQUEST_CODE) {
+            checkLegacyInstallationResult(resultCode)
+        }
+        finish()
+    }
+
+    override fun onStart() {
+        super.onStart()
+        if (hasIgnoredResult) {
+            hasIgnoredResult = false
+            checkLegacyInstallationResult(RESULT_CANCELED)
+            finish()
+        }
+    }
+
+    private fun checkLegacyInstallationResult(resultCode: Int) {
+        val downloadId = intent.extras?.getLong(ExtensionInstaller.EXTRA_DOWNLOAD_ID) ?: return
+        val extensionManager: ExtensionManager by injectLazy()
+        when (resultCode) {
+            RESULT_OK -> extensionManager.setInstallationResult(downloadId, true)
+            RESULT_CANCELED -> extensionManager.setInstallationResult(downloadId, false)
+            else -> {
+                Timber.i("The installer reported a failure ($resultCode)")
+                extensionManager.setInstallationResult(downloadId, false)
+            }
+        }
     }
 }

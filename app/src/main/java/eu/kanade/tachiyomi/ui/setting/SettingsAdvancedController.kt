@@ -59,6 +59,7 @@ import eu.kanade.tachiyomi.ui.setting.database.ClearDatabaseController
 import eu.kanade.tachiyomi.ui.setting.debug.DebugController
 import eu.kanade.tachiyomi.util.CrashLogUtil
 import eu.kanade.tachiyomi.util.system.disableItems
+import eu.kanade.tachiyomi.util.system.hasMiuiPackageInstaller
 import eu.kanade.tachiyomi.util.system.isPackageInstalled
 import eu.kanade.tachiyomi.util.system.launchIO
 import eu.kanade.tachiyomi.util.system.launchUI
@@ -137,6 +138,13 @@ class SettingsAdvancedController : ComposeSettingsController() {
         val useFlareSolverr by useFlareSolverrPref.collectAsState()
         val flareSolverrUrl by flareSolverrUrlPref.collectAsState()
         val extensionInstaller by extensionInstallerPref.collectAsState()
+        val hasMiuiPackageInstaller = remember(context) { context.hasMiuiPackageInstaller }
+        val effectiveExtensionInstaller =
+            if (hasMiuiPackageInstaller && extensionInstaller == ExtensionInstaller.PACKAGE_INSTALLER) {
+                ExtensionInstaller.LEGACY
+            } else {
+                extensionInstaller
+            }
 
         val powerManager =
             remember(context) {
@@ -205,7 +213,13 @@ class SettingsAdvancedController : ComposeSettingsController() {
                     return
                 }
             }
-            extensionInstallerPref.set(value)
+            val resolvedValue =
+                if (value == ExtensionInstaller.PACKAGE_INSTALLER && hasMiuiPackageInstaller) {
+                    ExtensionInstaller.LEGACY
+                } else {
+                    value
+                }
+            extensionInstallerPref.set(resolvedValue)
         }
 
         AdvancedSettingsScreen(
@@ -281,10 +295,14 @@ class SettingsAdvancedController : ComposeSettingsController() {
             onUseFlareSolverrChange = ::onUseFlareSolverrChange,
             flareSolverrUrl = flareSolverrUrl,
             onFlareSolverrUrlChange = ::onFlareSolverrUrlChange,
-            extensionInstaller = extensionInstaller,
+            extensionInstaller = effectiveExtensionInstaller,
             onExtensionInstallerChange = ::onExtensionInstallerChange,
+            hasMiuiPackageInstaller = hasMiuiPackageInstaller,
             showExtensionInstallerInfo =
-                extensionInstaller != ExtensionInstaller.PACKAGE_INSTALLER &&
+                (
+                    effectiveExtensionInstaller == ExtensionInstaller.SHIZUKU ||
+                        effectiveExtensionInstaller == ExtensionInstaller.PRIVATE
+                ) &&
                     Build.VERSION.SDK_INT < Build.VERSION_CODES.S,
             onRevokeTrustClick = {
                 trustExtension.revokeAll()
@@ -581,18 +599,17 @@ class SettingsAdvancedController : ComposeSettingsController() {
                 intListPreference(activity) {
                     bindTo(preferences.extensionInstaller())
                     titleRes = R.string.ext_installer_pref
-                    entriesRes =
-                        arrayOf(
-                            R.string.default_value,
-                            R.string.ext_installer_shizuku,
-                            R.string.ext_installer_private,
-                        )
-                    entryValues =
-                        listOf(
-                            ExtensionInstaller.PACKAGE_INSTALLER,
-                            ExtensionInstaller.SHIZUKU,
-                            ExtensionInstaller.PRIVATE,
-                        )
+                    val installerOptions =
+                        buildList {
+                            if (!context.hasMiuiPackageInstaller) {
+                                add(ExtensionInstaller.PACKAGE_INSTALLER to R.string.default_value)
+                            }
+                            add(ExtensionInstaller.LEGACY to R.string.ext_installer_legacy)
+                            add(ExtensionInstaller.SHIZUKU to R.string.ext_installer_shizuku)
+                            add(ExtensionInstaller.PRIVATE to R.string.ext_installer_private)
+                        }
+                    entriesRes = installerOptions.map { it.second }.toTypedArray()
+                    entryValues = installerOptions.map { it.first }
 
                     onChange {
                         it as Int
@@ -617,7 +634,10 @@ class SettingsAdvancedController : ComposeSettingsController() {
                 infoPreference(R.string.ext_installer_summary).apply {
                     preferences.extensionInstaller().asImmediateFlowIn(viewScope) {
                         isVisible =
-                            it != ExtensionInstaller.PACKAGE_INSTALLER &&
+                            (
+                                it == ExtensionInstaller.SHIZUKU ||
+                                    it == ExtensionInstaller.PRIVATE
+                            ) &&
                             Build.VERSION.SDK_INT < Build.VERSION_CODES.S
                     }
                 }

@@ -105,6 +105,7 @@ fun AdvancedSettingsScreen(
     onRefreshLibraryMetadataClick: () -> Unit,
     onRefreshTrackingMetadataClick: () -> Unit,
     modifier: Modifier = Modifier,
+    hasMiuiPackageInstaller: Boolean = false,
     contentPadding: PaddingValues = PaddingValues(),
 ) {
     var showDohDialog by remember { mutableStateOf(false) }
@@ -129,11 +130,14 @@ fun AdvancedSettingsScreen(
             PREF_DOH_SHECAN to stringResource(R.string.shecan),
         )
     val extensionInstallerOptions =
-        listOf(
-            ExtensionInstaller.PACKAGE_INSTALLER to stringResource(R.string.default_value),
-            ExtensionInstaller.SHIZUKU to stringResource(R.string.ext_installer_shizuku),
-            ExtensionInstaller.PRIVATE to stringResource(R.string.ext_installer_private),
-        )
+        buildList {
+            if (!hasMiuiPackageInstaller) {
+                add(ExtensionInstaller.PACKAGE_INSTALLER to stringResource(R.string.default_value))
+            }
+            add(ExtensionInstaller.LEGACY to stringResource(R.string.ext_installer_legacy))
+            add(ExtensionInstaller.SHIZUKU to stringResource(R.string.ext_installer_shizuku))
+            add(ExtensionInstaller.PRIVATE to stringResource(R.string.ext_installer_private))
+        }
 
     val listState = rememberLazyListState()
     val keyToIndex =
