@@ -5,6 +5,9 @@ import android.content.Context
 import android.os.Build
 import androidx.glance.appwidget.GlanceAppWidgetManager
 import androidx.glance.appwidget.setWidgetPreviews
+import eu.kanade.tachiyomi.appwidget.UpdatesGridCoverScreenGlanceReceiver as ManifestUpdatesGridCoverScreenGlanceReceiver
+import eu.kanade.tachiyomi.appwidget.UpdatesGridGlanceReceiver as ManifestUpdatesGridGlanceReceiver
+import kotlinx.coroutines.CancellationException
 import timber.log.Timber
 
 class AkaReadWidgetManager {
@@ -20,10 +23,12 @@ class AkaReadWidgetManager {
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
             try {
-                manager.setWidgetPreviews<UpdatesGridGlanceReceiver>()
-                manager.setWidgetPreviews<UpdatesGridCoverScreenGlanceReceiver>()
-            } catch (e: IllegalArgumentException) {
-                // Try/catch block as sometime this fails and crashes on certain devices
+                manager.setWidgetPreviews<ManifestUpdatesGridGlanceReceiver>()
+                manager.setWidgetPreviews<ManifestUpdatesGridCoverScreenGlanceReceiver>()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // OEM launchers and Glance widget-preview registration can fail non-fatally on API 35+.
                 Timber.e(e, "Failed to set widget previews")
             }
         }

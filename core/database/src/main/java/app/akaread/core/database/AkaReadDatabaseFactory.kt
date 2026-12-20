@@ -11,6 +11,8 @@ object AkaReadDatabaseFactory {
         return Room
             .databaseBuilder(appContext, AkaReadDatabase::class.java, AkaReadMigrations.DATABASE_NAME)
             .openHelperFactory(RequerySQLiteOpenHelperFactory())
+            // MUST KILL: legacy DatabaseHelper.executeAsBlocking() callers still run on the main thread.
+            .allowMainThreadQueries()
             .addMigrations(*AkaReadMigrations.ALL)
             .addCallback(AkaReadDatabaseCallback())
             .build()
