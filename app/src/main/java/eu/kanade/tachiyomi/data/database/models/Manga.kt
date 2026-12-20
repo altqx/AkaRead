@@ -342,6 +342,7 @@ interface Manga : SManga {
         const val CHAPTER_SORTING_SOURCE = 0x00000000
         const val CHAPTER_SORTING_NUMBER = 0x00000100
         const val CHAPTER_SORTING_UPLOAD_DATE = 0x00000200
+        const val CHAPTER_SORTING_ALPHABET = 0x00000300
         const val CHAPTER_SORTING_MASK = 0x00000300
 
         const val CHAPTER_DISPLAY_NAME = 0x00000000
@@ -357,6 +358,40 @@ interface Manga : SManga {
         const val TYPE_MANHUA = 3
         const val TYPE_COMIC = 4
         const val TYPE_WEBTOON = 5
+
+        fun mergeChapterSortFlags(
+            existingFlags: Int,
+            sorting: Int,
+            descending: Boolean,
+        ): Int {
+            val sortMask = CHAPTER_SORTING_MASK or CHAPTER_SORT_MASK or CHAPTER_SORT_LOCAL_MASK
+            val order = if (descending) CHAPTER_SORT_DESC else CHAPTER_SORT_ASC
+            val next = (sorting and CHAPTER_SORTING_MASK) or order or CHAPTER_SORT_FILTER_GLOBAL
+            return (existingFlags and sortMask.inv()) or next
+        }
+
+        fun mergeChapterFilterFlags(
+            existingFlags: Int,
+            readFilter: Int,
+            downloadedFilter: Int,
+            bookmarkedFilter: Int,
+            hideTitles: Boolean,
+        ): Int {
+            val filterMask =
+                CHAPTER_READ_MASK or
+                    CHAPTER_DOWNLOADED_MASK or
+                    CHAPTER_BOOKMARKED_MASK or
+                    CHAPTER_DISPLAY_MASK or
+                    CHAPTER_FILTER_LOCAL_MASK
+            val displayMode = if (hideTitles) CHAPTER_DISPLAY_NUMBER else CHAPTER_DISPLAY_NAME
+            val next =
+                (readFilter and CHAPTER_READ_MASK) or
+                    (downloadedFilter and CHAPTER_DOWNLOADED_MASK) or
+                    (bookmarkedFilter and CHAPTER_BOOKMARKED_MASK) or
+                    displayMode or
+                    CHAPTER_SORT_FILTER_GLOBAL
+            return (existingFlags and filterMask.inv()) or next
+        }
 
         private val vibrantCoverColorMap: HashMap<Long, Int?> = hashMapOf()
 

@@ -90,6 +90,7 @@ fun MangaDetailsScreen(
     onCoverClick: () -> Unit = {},
     onCoverMenuAction: ((CoverMenuAction) -> Unit)? = null,
     onTextMenuAction: ((String, TextMenuAction) -> Unit)? = null,
+    onSourceClick: (() -> Unit)? = null,
     onFavoriteClick: () -> Unit = {},
     onFavoriteLongClick: (() -> Unit)? = null,
     onTrackClick: () -> Unit = {},
@@ -97,6 +98,7 @@ fun MangaDetailsScreen(
     onEditClick: () -> Unit = {},
     onEditNotesClick: () -> Unit = {},
     onWebViewClick: () -> Unit = {},
+    onWebViewLongClick: (() -> Unit)? = null,
     onStartReadingClick: () -> Unit = {},
     onChapterFilterClick: () -> Unit = {},
     onToggleDescription: (() -> Unit)? = null,
@@ -161,6 +163,7 @@ fun MangaDetailsScreen(
                             onCoverClick = onCoverClick,
                             onCoverMenuAction = onCoverMenuAction,
                             onTextMenuAction = onTextMenuAction,
+                            onSourceClick = onSourceClick,
                             onToggleDescription = onToggleDescription,
                             onDescriptionLinkClick = onDescriptionLinkClick,
                             onEditNotesClick = if (state.showNotesButton) onEditNotesClick else null,
@@ -177,6 +180,7 @@ fun MangaDetailsScreen(
                                     onEditClick = onEditClick,
                                     onEditNotesClick = onEditNotesClick,
                                     onWebViewClick = onWebViewClick,
+                                    onWebViewLongClick = onWebViewLongClick,
                                 )
                             },
                         )
@@ -221,6 +225,7 @@ fun MangaDetailsScreen(
                     onCoverClick = onCoverClick,
                     onCoverMenuAction = onCoverMenuAction,
                     onTextMenuAction = onTextMenuAction,
+                    onSourceClick = onSourceClick,
                     onFavoriteClick = onFavoriteClick,
                     onFavoriteLongClick = onFavoriteLongClick,
                     onTrackClick = onTrackClick,
@@ -228,6 +233,7 @@ fun MangaDetailsScreen(
                     onEditClick = onEditClick,
                     onEditNotesClick = onEditNotesClick,
                     onWebViewClick = onWebViewClick,
+                    onWebViewLongClick = onWebViewLongClick,
                     onStartReadingClick = onStartReadingClick,
                     onChapterFilterClick = onChapterFilterClick,
                     onToggleDescription = onToggleDescription,
@@ -281,6 +287,7 @@ private fun MangaDetailsPhoneList(
     onCoverClick: () -> Unit,
     onCoverMenuAction: ((CoverMenuAction) -> Unit)?,
     onTextMenuAction: ((String, TextMenuAction) -> Unit)?,
+    onSourceClick: (() -> Unit)?,
     onFavoriteClick: () -> Unit,
     onFavoriteLongClick: (() -> Unit)?,
     onTrackClick: () -> Unit,
@@ -288,6 +295,7 @@ private fun MangaDetailsPhoneList(
     onEditClick: () -> Unit,
     onEditNotesClick: () -> Unit,
     onWebViewClick: () -> Unit,
+    onWebViewLongClick: (() -> Unit)?,
     onStartReadingClick: () -> Unit,
     onChapterFilterClick: () -> Unit,
     onToggleDescription: (() -> Unit)?,
@@ -319,6 +327,7 @@ private fun MangaDetailsPhoneList(
                 onCoverClick = onCoverClick,
                 onCoverMenuAction = onCoverMenuAction,
                 onTextMenuAction = onTextMenuAction,
+                onSourceClick = onSourceClick,
                 onToggleDescription = onToggleDescription,
                 onDescriptionLinkClick = onDescriptionLinkClick,
                 onEditNotesClick = if (state.showNotesButton) onEditNotesClick else null,
@@ -335,6 +344,7 @@ private fun MangaDetailsPhoneList(
                         onEditClick = onEditClick,
                         onEditNotesClick = onEditNotesClick,
                         onWebViewClick = onWebViewClick,
+                        onWebViewLongClick = onWebViewLongClick,
                     )
                 },
             )
@@ -584,6 +594,7 @@ private fun MangaDetailsActionGroup(
     onEditClick: () -> Unit,
     onEditNotesClick: () -> Unit,
     onWebViewClick: () -> Unit,
+    onWebViewLongClick: (() -> Unit)? = null,
 ) {
     val accent = state.header.accentColor ?: MaterialTheme.colorScheme.primary
     val onAccent = accent.contentColorForBackground()
@@ -708,16 +719,23 @@ private fun MangaDetailsActionGroup(
         val secondaryActions =
             buildList {
                 if (state.showWebViewButton) {
-                    add(Triple(Icons.Filled.OpenInNew, R.string.open_in_webview, onWebViewClick))
+                    add(
+                        ActionButtonItem(
+                            Icons.Filled.OpenInNew,
+                            R.string.open_in_webview,
+                            onWebViewClick,
+                            onWebViewLongClick,
+                        ),
+                    )
                 }
                 if (state.showShareButton) {
-                    add(Triple(Icons.Filled.Share, R.string.share, onShareClick))
+                    add(ActionButtonItem(Icons.Filled.Share, R.string.share, onShareClick))
                 }
                 if (state.showNotesButton) {
-                    add(Triple(Icons.Outlined.EditNote, R.string.action_edit_notes, onEditNotesClick))
+                    add(ActionButtonItem(Icons.Outlined.EditNote, R.string.action_edit_notes, onEditNotesClick))
                 }
                 if (state.showEditButton) {
-                    add(Triple(Icons.Filled.Edit, R.string.edit, onEditClick))
+                    add(ActionButtonItem(Icons.Filled.Edit, R.string.edit, onEditClick))
                 }
             }
         if (secondaryActions.isNotEmpty()) {
@@ -726,10 +744,19 @@ private fun MangaDetailsActionGroup(
     }
 }
 
+private data class ActionButtonItem(
+    val icon: ImageVector,
+    val labelRes: Int,
+    val onClick: () -> Unit,
+    val onLongClick: (() -> Unit)? = null,
+)
+
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun ConnectedIconButtonGroup(actions: List<Triple<ImageVector, Int, () -> Unit>>) {
+private fun ConnectedIconButtonGroup(actions: List<ActionButtonItem>) {
+    val haptic = LocalHapticFeedback.current
     Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-        actions.forEachIndexed { index, (icon, labelRes, onClick) ->
+        actions.forEachIndexed { index, action ->
             val shape: Shape =
                 when {
                     actions.size == 1 -> CircleShape
@@ -758,12 +785,22 @@ private fun ConnectedIconButtonGroup(actions: List<Triple<ImageVector, Int, () -
                     Modifier
                         .size(width = 42.dp, height = 40.dp)
                         .clip(shape)
-                        .clickable(role = Role.Button, onClick = onClick),
+                        .combinedClickable(
+                            role = Role.Button,
+                            onClick = action.onClick,
+                            onLongClick =
+                                action.onLongClick?.let { handler ->
+                                    {
+                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        handler()
+                                    }
+                                },
+                        ),
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
-                        imageVector = icon,
-                        contentDescription = stringResource(labelRes),
+                        imageVector = action.icon,
+                        contentDescription = stringResource(action.labelRes),
                         modifier = Modifier.size(18.dp),
                     )
                 }

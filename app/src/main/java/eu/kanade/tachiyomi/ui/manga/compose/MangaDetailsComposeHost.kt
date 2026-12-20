@@ -19,6 +19,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButtonDefaults
@@ -73,6 +74,7 @@ fun MangaDetailsComposeHost(
     onSaveCover: () -> Unit,
     onShareCover: () -> Unit,
     onReplaceCover: () -> Unit,
+    onDeleteCustomCover: () -> Unit = {},
     onChapterClick: (ChapterUiState) -> Unit,
     onChapterDownloadClick: (ChapterUiState) -> Unit,
     onChapterDownloadMenuAction: ((ChapterUiState, ChapterDownloadMenuAction) -> Unit)?,
@@ -80,6 +82,7 @@ fun MangaDetailsComposeHost(
     onCoverClick: () -> Unit,
     onCoverMenuAction: ((CoverMenuAction) -> Unit)?,
     onTextMenuAction: ((String, TextMenuAction) -> Unit)?,
+    onSourceClick: (() -> Unit)? = null,
     onFavoriteClick: () -> Unit,
     onFavoriteLongClick: () -> Unit,
     onTrackClick: () -> Unit,
@@ -87,6 +90,7 @@ fun MangaDetailsComposeHost(
     onEditClick: () -> Unit,
     onEditNotesClick: () -> Unit,
     onWebViewClick: () -> Unit,
+    onWebViewLongClick: (() -> Unit)? = null,
     onStartReadingClick: () -> Unit,
     onChapterFilterClick: () -> Unit,
     onToggleDescription: () -> Unit,
@@ -155,6 +159,7 @@ fun MangaDetailsComposeHost(
             onCoverClick = onCoverClick,
             onCoverMenuAction = onCoverMenuAction,
             onTextMenuAction = onTextMenuAction,
+            onSourceClick = onSourceClick,
             onFavoriteClick = onFavoriteClick,
             onFavoriteLongClick = onFavoriteLongClick,
             onTrackClick = onTrackClick,
@@ -162,6 +167,7 @@ fun MangaDetailsComposeHost(
             onEditClick = onEditClick,
             onEditNotesClick = onEditNotesClick,
             onWebViewClick = onWebViewClick,
+            onWebViewLongClick = onWebViewLongClick,
             onStartReadingClick = onStartReadingClick,
             onChapterFilterClick = onChapterFilterClick,
             onToggleDescription = onToggleDescription,
@@ -202,12 +208,17 @@ fun MangaDetailsComposeHost(
             FullCoverZoomDialog(
                 coverModel = state.header.coverModel,
                 canReplace = state.isFavorite && !state.isLocked,
+                canDeleteCustomCover = state.isFavorite && !state.isLocked && state.hasCustomCover,
                 onDismiss = onDismissFullCover,
                 onSave = onSaveCover,
                 onShare = onShareCover,
                 onReplace = {
                     onDismissFullCover()
                     onReplaceCover()
+                },
+                onDeleteCustomCover = {
+                    onDismissFullCover()
+                    onDeleteCustomCover()
                 },
             )
         }
@@ -218,10 +229,12 @@ fun MangaDetailsComposeHost(
 private fun FullCoverZoomDialog(
     coverModel: Any?,
     canReplace: Boolean,
+    canDeleteCustomCover: Boolean,
     onDismiss: () -> Unit,
     onSave: () -> Unit,
     onShare: () -> Unit,
     onReplace: () -> Unit,
+    onDeleteCustomCover: () -> Unit,
 ) {
     Dialog(
         onDismissRequest = onDismiss,
@@ -349,6 +362,18 @@ private fun FullCoverZoomDialog(
                                 ),
                         ) {
                             Icon(Icons.Filled.Edit, contentDescription = stringResource(R.string.edit))
+                        }
+                    }
+                    if (canDeleteCustomCover) {
+                        FilledTonalIconButton(
+                            onClick = onDeleteCustomCover,
+                            colors =
+                                IconButtonDefaults.filledTonalIconButtonColors(
+                                    containerColor = Color.Transparent,
+                                    contentColor = Color.White,
+                                ),
+                        ) {
+                            Icon(Icons.Outlined.Delete, contentDescription = stringResource(R.string.reset_cover))
                         }
                     }
                 }

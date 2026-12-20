@@ -214,7 +214,7 @@ class EditMangaDialog : ComposeDialogController {
             descriptionHint = descriptionHint,
             descriptionOriginal = if (isLocal) null else manga.originalDescription,
             statusEntries = stringArrayResource(R.array.manga_statuses).toList(),
-            initialStatusPosition = manga.status.coerceIn(SManga.UNKNOWN, SManga.ON_HIATUS),
+            initialStatusPosition = manga.status.coerceIn(SManga.UNKNOWN, SManga.UPCOMING),
             statusOriginalIndex = if (isLocal) null else manga.originalStatus,
             seriesTypeEntries = stringArrayResource(R.array.series_type).toList(),
             initialSeriesTypePosition = manga.seriesType() - 1,

@@ -94,6 +94,7 @@ fun MangaDetailsHeader(
     onCoverClick: () -> Unit = {},
     onCoverMenuAction: ((CoverMenuAction) -> Unit)? = null,
     onTextMenuAction: ((String, TextMenuAction) -> Unit)? = null,
+    onSourceClick: (() -> Unit)? = null,
     onToggleDescription: (() -> Unit)? = null,
     onDescriptionLinkClick: ((String) -> Unit)? = null,
     onEditNotesClick: (() -> Unit)? = null,
@@ -131,6 +132,7 @@ fun MangaDetailsHeader(
         onCoverClick = onCoverClick,
         onCoverMenuAction = onCoverMenuAction,
         onTextMenuAction = onTextMenuAction,
+        onSourceClick = onSourceClick,
         onToggleDescription = onToggleDescription,
         onDescriptionLinkClick = onDescriptionLinkClick,
         onEditNotesClick = onEditNotesClick,
@@ -172,6 +174,7 @@ fun MangaDetailsHeader(
     onCoverClick: () -> Unit = {},
     onCoverMenuAction: ((CoverMenuAction) -> Unit)? = null,
     onTextMenuAction: ((String, TextMenuAction) -> Unit)? = null,
+    onSourceClick: (() -> Unit)? = null,
     onToggleDescription: (() -> Unit)? = null,
     onDescriptionLinkClick: ((String) -> Unit)? = null,
     onEditNotesClick: (() -> Unit)? = null,
@@ -337,6 +340,7 @@ fun MangaDetailsHeader(
                         color = titleColor,
                         maxLines = 4,
                         textMenuConfig = textMenuConfig,
+                        onClick = onTextMenuAction?.let { handler -> { handler(title, TextMenuAction.COPY) } },
                         onTextMenuAction = onTextMenuAction,
                     )
                     if (trimmedAuthor != null) {
@@ -346,6 +350,19 @@ fun MangaDetailsHeader(
                             color = secondaryColor,
                             maxLines = 2,
                             textMenuConfig = textMenuConfig,
+                            onClick =
+                                onTextMenuAction?.let { handler ->
+                                    {
+                                        handler(
+                                            trimmedAuthor,
+                                            if (textMenuConfig.canSearchLocal) {
+                                                TextMenuAction.SEARCH_LOCAL
+                                            } else {
+                                                TextMenuAction.SEARCH_GLOBAL
+                                            },
+                                        )
+                                    }
+                                },
                             onTextMenuAction = onTextMenuAction,
                         )
                     }
@@ -356,6 +373,19 @@ fun MangaDetailsHeader(
                             color = secondaryColor,
                             maxLines = 2,
                             textMenuConfig = textMenuConfig,
+                            onClick =
+                                onTextMenuAction?.let { handler ->
+                                    {
+                                        handler(
+                                            trimmedArtist,
+                                            if (textMenuConfig.canSearchLocal) {
+                                                TextMenuAction.SEARCH_LOCAL
+                                            } else {
+                                                TextMenuAction.SEARCH_GLOBAL
+                                            },
+                                        )
+                                    }
+                                },
                             onTextMenuAction = onTextMenuAction,
                         )
                     }
@@ -370,12 +400,27 @@ fun MangaDetailsHeader(
                         )
                     }
                     if (!sourceText.isNullOrBlank()) {
-                        Text(
+                        MangaContextText(
                             text = sourceText,
                             style = MaterialTheme.typography.bodySmall,
                             color = secondaryColor,
                             maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
+                            textMenuConfig = textMenuConfig,
+                            onClick =
+                                onSourceClick
+                                    ?: onTextMenuAction?.let { handler ->
+                                        {
+                                            handler(
+                                                sourceText,
+                                                if (textMenuConfig.canSearchLocal) {
+                                                    TextMenuAction.SEARCH_LOCAL
+                                                } else {
+                                                    TextMenuAction.SEARCH_GLOBAL
+                                                },
+                                            )
+                                        }
+                                    },
+                            onTextMenuAction = onTextMenuAction,
                         )
                     }
                     if (!nextUpdateText.isNullOrBlank()) {
@@ -972,6 +1017,7 @@ private fun MangaContextText(
     color: Color,
     maxLines: Int,
     textMenuConfig: MangaTextMenuConfig,
+    onClick: (() -> Unit)? = null,
     onTextMenuAction: ((String, TextMenuAction) -> Unit)?,
 ) {
     val haptic = LocalHapticFeedback.current
@@ -986,13 +1032,18 @@ private fun MangaContextText(
             maxLines = maxLines,
             overflow = TextOverflow.Ellipsis,
             modifier =
-                if (onTextMenuAction != null) {
+                if (onClick != null || onTextMenuAction != null) {
                     Modifier.combinedClickable(
-                        onClick = {},
-                        onLongClick = {
-                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                            menuExpanded = true
-                        },
+                        onClick = { onClick?.invoke() },
+                        onLongClick =
+                            if (onTextMenuAction != null) {
+                                {
+                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    menuExpanded = true
+                                }
+                            } else {
+                                null
+                            },
                     )
                 } else {
                     Modifier

@@ -16,6 +16,7 @@ enum class MangaField(
     LANGUAGE("language", "lang", fieldOnly = true),
     SOURCE_ID("source_id", "sourceid", "src_id", "srcid", fieldOnly = true),
     SERIES_TYPE("type", "st", fieldOnly = true),
+    STATUS("status", fieldOnly = true),
     ;
 
     companion object {

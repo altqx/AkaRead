@@ -37,6 +37,7 @@
     <string name="publishing_finished">Publishing finished</string>
     <string name="cancelled">Cancelled</string>
     <string name="on_hiatus">On hiatus</string>
+    <string name="upcoming">Upcoming</string>
 
     <!-- Security -->
     <string name="unlock_library">Unlock to access Library</string>
@@ -69,6 +70,7 @@
     <string name="by_source_order">By source\'s order</string>
     <string name="by_chapter_number">By chapter number</string>
     <string name="by_update_date">By upload date</string>
+    <string name="also_set_for_all_library_entries">Also apply to existing library entries</string>
     <string name="scanlators">Scanlators</string>
 
     <plurals name="remove_n_chapters">

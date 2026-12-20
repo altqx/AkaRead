@@ -1,6 +1,7 @@
 package eu.kanade.tachiyomi.ui.library.search
 
 import eu.kanade.tachiyomi.data.database.models.Manga
+import eu.kanade.tachiyomi.source.model.SManga
 import eu.kanade.tachiyomi.ui.library.LibraryItem
 import eu.kanade.tachiyomi.util.lang.toNormalized
 import java.time.Instant
@@ -49,6 +50,7 @@ internal fun GeneralQueryNode.matchesGeneralField(
         MangaField.LANGUAGE,
         MangaField.SOURCE_ID,
         MangaField.SERIES_TYPE,
+        MangaField.STATUS,
         -> error("How did we get here?")
     }
 
@@ -96,6 +98,11 @@ private fun FieldQueryNode.matches(item: LibraryItem): Boolean {
             if (negated) !match else match
         }
 
+        MangaField.STATUS -> {
+            val match = value.isNotEmpty() && matchesStatus(manga.status, value)
+            if (negated) !match else match
+        }
+
         MangaField.TITLE -> matchesText(manga.title)
         MangaField.AUTHOR -> matchesText(manga.author)
         MangaField.ARTIST -> matchesText(manga.artist)
@@ -103,6 +110,25 @@ private fun FieldQueryNode.matches(item: LibraryItem): Boolean {
         MangaField.NOTES -> matchesText(manga.notes)
         MangaField.LANGUAGE -> matchesText(item.searchLanguage())
     }
+}
+
+internal fun matchesStatus(
+    status: Int,
+    query: String,
+): Boolean {
+    val label =
+        when (status) {
+            SManga.ONGOING -> "ongoing"
+            SManga.COMPLETED -> "completed"
+            SManga.LICENSED -> "licensed"
+            SManga.PUBLISHING_FINISHED -> "publishing finished"
+            SManga.CANCELLED -> "cancelled"
+            SManga.ON_HIATUS -> "on hiatus"
+            SManga.DROPPED -> "dropped"
+            SManga.UPCOMING -> "upcoming"
+            else -> "unknown"
+        }
+    return label.contains(query.toNormalized(), ignoreCase = true)
 }
 
 private fun ComparisonQueryNode.matches(item: LibraryItem): Boolean {

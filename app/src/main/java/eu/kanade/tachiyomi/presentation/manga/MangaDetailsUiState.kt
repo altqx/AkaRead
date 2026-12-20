@@ -106,6 +106,7 @@ data class MangaDetailsUiState(
     val errorMessage: String? = null,
     val emptyMessage: String? = null,
     val isFavorite: Boolean = false,
+    val hasCustomCover: Boolean = false,
     val isLocked: Boolean = false,
     val isTracked: Boolean = false,
     val showTrackButton: Boolean = true,

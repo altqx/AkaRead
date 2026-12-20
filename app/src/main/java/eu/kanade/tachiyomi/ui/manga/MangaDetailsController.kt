@@ -315,6 +315,7 @@ class MangaDetailsController :
                     onSaveCover = { saveCover() },
                     onShareCover = { shareCover() },
                     onReplaceCover = { openEditMangaDialogAndPickCover() },
+                    onDeleteCustomCover = { presenter.deleteCustomCover() },
                     onChapterClick = { onChapterClick(it) },
                     onChapterDownloadClick = { onChapterDownloadClick(it) },
                     onChapterDownloadMenuAction =
@@ -334,9 +335,22 @@ class MangaDetailsController :
                     },
                     onTextMenuAction = { text, action ->
                         when (action) {
-                            TextMenuAction.COPY -> copyContentToClipboard(text, null)
+                            TextMenuAction.COPY -> {
+                                val label = if (text == manga?.title) R.string.title else 0
+                                copyContentToClipboard(text, label, useToast = true)
+                            }
                             TextMenuAction.SEARCH_LOCAL -> localSearch(text, false)
                             TextMenuAction.SEARCH_GLOBAL -> globalSearch(text)
+                        }
+                    },
+                    onSourceClick = {
+                        val sourceName = presenter.source.name
+                        if (sourceName.isNotBlank()) {
+                            if (previousController !is FilteredLibraryController) {
+                                localSearch(sourceName, false)
+                            } else {
+                                globalSearch(sourceName)
+                            }
                         }
                     },
                     onFavoriteClick = { favoriteManga(false) },
@@ -346,6 +360,7 @@ class MangaDetailsController :
                     onEditClick = { openEditMangaDialog() },
                     onEditNotesClick = { openMangaNotesDialog() },
                     onWebViewClick = { openInWebView() },
+                    onWebViewLongClick = { copyMangaUrl() },
                     onStartReadingClick = { readNextChapter(binding.composeView) },
                     onChapterFilterClick = { showChapterFilter() },
                     onToggleDescription = {
@@ -1546,6 +1561,16 @@ class MangaDetailsController :
                     .title,
             )
         startActivity(intent)
+    }
+
+    private fun copyMangaUrl() {
+        val source = presenter.source as? HttpSource ?: return
+        val url =
+            runCatching { source.getMangaUrl(presenter.manga) }
+                .getOrNull()
+                ?.takeIf { it.isNotBlank() }
+                ?: return
+        copyContentToClipboard(url, R.string.link, useToast = true)
     }
 
     fun openChapterInWebView(item: ChapterItem) {

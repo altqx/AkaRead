@@ -89,7 +89,7 @@ fun BulkEditMangaDialogContent(
     val initialStatusPosition =
         remember(initialState.commonStatus) {
             initialState.commonStatus
-                ?.coerceIn(SManga.UNKNOWN, SManga.ON_HIATUS)
+                ?.coerceIn(SManga.UNKNOWN, SManga.UPCOMING)
                 ?.plus(1) ?: DEFAULT_POSITION
         }
     val initialSeriesTypePosition = initialState.commonSeriesType ?: DEFAULT_POSITION

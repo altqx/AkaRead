@@ -639,11 +639,34 @@ class MangaDetailsPresenter(
     fun setGlobalChapterSort(
         sort: Int,
         descend: Boolean,
+        applyToAll: Boolean = false,
     ) {
         preferences.sortChapterOrder().set(sort)
         preferences.chaptersDescAsDefault().set(descend)
-        manga.setSortToGlobal()
-        asyncUpdateMangaAndChapters()
+        if (applyToAll) {
+            manga.chapter_flags = Manga.mergeChapterSortFlags(manga.chapter_flags, sort, descend)
+            presenterScope.launch {
+                withContext(Dispatchers.IO) {
+                    db.inTransaction {
+                        val favorites = db.getFavoriteMangas().executeAsBlocking()
+                        favorites.forEach {
+                            it.chapter_flags = Manga.mergeChapterSortFlags(it.chapter_flags, sort, descend)
+                        }
+                        if (favorites.isNotEmpty()) {
+                            db.updateChapterFlags(favorites).executeAsBlocking()
+                        }
+                        if (manga.id != null && !manga.favorite) {
+                            db.updateChapterFlags(manga).executeAsBlocking()
+                        }
+                    }
+                }
+                getChapters()
+                withContext(Dispatchers.Main) { view?.updateChapters(chapters) }
+            }
+        } else {
+            manga.setSortToGlobal()
+            asyncUpdateMangaAndChapters()
+        }
     }
 
     fun mangaSortMatchesDefault(): Boolean =
@@ -729,31 +752,69 @@ class MangaDetailsPresenter(
         unread: TriStateCheckBox.State,
         downloaded: TriStateCheckBox.State,
         bookmarked: TriStateCheckBox.State,
+        applyToAll: Boolean = false,
     ) {
-        preferences.filterChapterByRead().set(
+        val readFlag =
             when (unread) {
                 TriStateCheckBox.State.CHECKED -> Manga.CHAPTER_SHOW_UNREAD
                 TriStateCheckBox.State.IGNORE -> Manga.CHAPTER_SHOW_READ
                 else -> Manga.SHOW_ALL
-            },
-        )
-        preferences.filterChapterByDownloaded().set(
+            }
+        val downloadedFlag =
             when (downloaded) {
                 TriStateCheckBox.State.CHECKED -> Manga.CHAPTER_SHOW_DOWNLOADED
                 TriStateCheckBox.State.IGNORE -> Manga.CHAPTER_SHOW_NOT_DOWNLOADED
                 else -> Manga.SHOW_ALL
-            },
-        )
-        preferences.filterChapterByBookmarked().set(
+            }
+        val bookmarkedFlag =
             when (bookmarked) {
                 TriStateCheckBox.State.CHECKED -> Manga.CHAPTER_SHOW_BOOKMARKED
                 TriStateCheckBox.State.IGNORE -> Manga.CHAPTER_SHOW_NOT_BOOKMARKED
                 else -> Manga.SHOW_ALL
-            },
-        )
-        preferences.hideChapterTitlesByDefault().set(manga.hideChapterTitles)
-        manga.setFilterToGlobal()
-        asyncUpdateMangaAndChapters()
+            }
+        val hideTitles = manga.hideChapterTitles
+        preferences.filterChapterByRead().set(readFlag)
+        preferences.filterChapterByDownloaded().set(downloadedFlag)
+        preferences.filterChapterByBookmarked().set(bookmarkedFlag)
+        preferences.hideChapterTitlesByDefault().set(hideTitles)
+        if (applyToAll) {
+            manga.chapter_flags =
+                Manga.mergeChapterFilterFlags(
+                    manga.chapter_flags,
+                    readFlag,
+                    downloadedFlag,
+                    bookmarkedFlag,
+                    hideTitles,
+                )
+            presenterScope.launch {
+                withContext(Dispatchers.IO) {
+                    db.inTransaction {
+                        val favorites = db.getFavoriteMangas().executeAsBlocking()
+                        favorites.forEach {
+                            it.chapter_flags =
+                                Manga.mergeChapterFilterFlags(
+                                    it.chapter_flags,
+                                    readFlag,
+                                    downloadedFlag,
+                                    bookmarkedFlag,
+                                    hideTitles,
+                                )
+                        }
+                        if (favorites.isNotEmpty()) {
+                            db.updateChapterFlags(favorites).executeAsBlocking()
+                        }
+                        if (manga.id != null && !manga.favorite) {
+                            db.updateChapterFlags(manga).executeAsBlocking()
+                        }
+                    }
+                }
+                getChapters()
+                withContext(Dispatchers.Main) { view?.updateChapters(chapters) }
+            }
+        } else {
+            manga.setFilterToGlobal()
+            asyncUpdateMangaAndChapters()
+        }
     }
 
     private fun asyncUpdateMangaAndChapters(justChapters: Boolean = false) {
@@ -954,6 +1015,18 @@ class MangaDetailsPresenter(
             return true
         }
         return false
+    }
+
+    fun hasCustomCover(): Boolean = manga.id != null && coverCache.getCustomCoverFile(manga).exists()
+
+    fun deleteCustomCover(): Boolean {
+        if (!hasCustomCover()) return false
+        val deleted = coverCache.deleteCustomCover(manga)
+        if (deleted) {
+            view?.setPaletteColor()
+            view?.updateHeader()
+        }
+        return deleted
     }
 
     fun shareCover(): File? =

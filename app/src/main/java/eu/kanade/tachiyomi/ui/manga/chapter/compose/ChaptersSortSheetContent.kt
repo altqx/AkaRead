@@ -34,6 +34,7 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DisabledByDefault
 import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
@@ -74,6 +75,15 @@ private val SectionCardShape = RoundedCornerShape(16.dp)
 private val SortOptionShape = RoundedCornerShape(12.dp)
 private val ChipShape = RoundedCornerShape(12.dp)
 
+private enum class DefaultSettingsTarget { SORT, FILTER }
+
+private data class SortOptionStates(
+    val source: SortTextView.State = SortTextView.State.NONE,
+    val number: SortTextView.State = SortTextView.State.NONE,
+    val date: SortTextView.State = SortTextView.State.NONE,
+    val alphabet: SortTextView.State = SortTextView.State.NONE,
+)
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ChaptersSortSheetContent(
@@ -84,7 +94,7 @@ fun ChaptersSortSheetContent(
     val manga = presenter.manga
     val preferences = presenter.preferences
 
-    fun computeSortStates(): Triple<SortTextView.State, SortTextView.State, SortTextView.State> {
+    fun computeSortStates(): SortOptionStates {
         val activeState =
             if (presenter.sortDescending()) {
                 SortTextView.State.DESCENDING
@@ -92,12 +102,10 @@ fun ChaptersSortSheetContent(
                 SortTextView.State.ASCENDING
             }
         return when (presenter.sortingOrder()) {
-            Manga.CHAPTER_SORTING_NUMBER ->
-                Triple(SortTextView.State.NONE, activeState, SortTextView.State.NONE)
-            Manga.CHAPTER_SORTING_UPLOAD_DATE ->
-                Triple(SortTextView.State.NONE, SortTextView.State.NONE, activeState)
-            else ->
-                Triple(activeState, SortTextView.State.NONE, SortTextView.State.NONE)
+            Manga.CHAPTER_SORTING_NUMBER -> SortOptionStates(number = activeState)
+            Manga.CHAPTER_SORTING_UPLOAD_DATE -> SortOptionStates(date = activeState)
+            Manga.CHAPTER_SORTING_ALPHABET -> SortOptionStates(alphabet = activeState)
+            else -> SortOptionStates(source = activeState)
         }
     }
 
@@ -123,16 +131,18 @@ fun ChaptersSortSheetContent(
         }
 
     val initialSortStates = remember { computeSortStates() }
-    var bySourceState by remember { mutableStateOf(initialSortStates.first) }
-    var byNumberState by remember { mutableStateOf(initialSortStates.second) }
-    var byDateState by remember { mutableStateOf(initialSortStates.third) }
+    var bySourceState by remember { mutableStateOf(initialSortStates.source) }
+    var byNumberState by remember { mutableStateOf(initialSortStates.number) }
+    var byDateState by remember { mutableStateOf(initialSortStates.date) }
+    var byAlphabetState by remember { mutableStateOf(initialSortStates.alphabet) }
     var showSortDefaultButtons by remember { mutableStateOf(!presenter.mangaSortMatchesDefault()) }
 
     fun applySortStateFromPresenter() {
         val states = computeSortStates()
-        bySourceState = states.first
-        byNumberState = states.second
-        byDateState = states.third
+        bySourceState = states.source
+        byNumberState = states.number
+        byDateState = states.date
+        byAlphabetState = states.alphabet
     }
 
     var showUnreadState by remember { mutableStateOf(readFilterState()) }
@@ -224,6 +234,7 @@ fun ChaptersSortSheetContent(
         bySourceState = SortTextView.State.NONE
         byNumberState = SortTextView.State.NONE
         byDateState = SortTextView.State.NONE
+        byAlphabetState = SortTextView.State.NONE
         applyState(next)
         presenter.setSortOrder(order, next == SortTextView.State.DESCENDING)
         showSortDefaultButtons = !presenter.mangaSortMatchesDefault()
@@ -233,6 +244,7 @@ fun ChaptersSortSheetContent(
         mutableStateOf(ChapterUtil.getExcludedScanlators(manga.filtered_scanlators))
     }
     var showScanlatorDialog by remember { mutableStateOf(false) }
+    var pendingDefaultTarget by remember { mutableStateOf<DefaultSettingsTarget?>(null) }
     val availableScanlators = presenter.allChapterScanlators
     val canFilterScanlators = availableScanlators.isNotEmpty() || excludedScanlators.isNotEmpty()
     val filteredScanlatorCount = excludedScanlators.size
@@ -313,10 +325,7 @@ fun ChaptersSortSheetContent(
         SectionHeaderRow(
             titleRes = R.string.sort,
             showSetDefault = showSortDefaultButtons,
-            onSetDefaultClick = {
-                presenter.setGlobalChapterSort(manga.sorting, manga.sortDescending)
-                showSortDefaultButtons = false
-            },
+            onSetDefaultClick = { pendingDefaultTarget = DefaultSettingsTarget.SORT },
             modifier = Modifier.padding(top = 12.dp, bottom = 6.dp),
         )
 
@@ -353,20 +362,20 @@ fun ChaptersSortSheetContent(
                         sortClicked(Manga.CHAPTER_SORTING_UPLOAD_DATE, byDateState) { byDateState = it }
                     },
                 )
+                SortOptionRow(
+                    labelRes = R.string.alphabetically,
+                    state = byAlphabetState,
+                    onClick = {
+                        sortClicked(Manga.CHAPTER_SORTING_ALPHABET, byAlphabetState) { byAlphabetState = it }
+                    },
+                )
             }
         }
 
         SectionHeaderRow(
             titleRes = R.string.filter,
             showSetDefault = showFilterDefaultButtons,
-            onSetDefaultClick = {
-                presenter.setGlobalChapterFilters(
-                    showUnreadState,
-                    showDownloadState,
-                    showBookmarkState,
-                )
-                showFilterDefaultButtons = false
-            },
+            onSetDefaultClick = { pendingDefaultTarget = DefaultSettingsTarget.FILTER },
             modifier = Modifier.padding(top = 16.dp, bottom = 6.dp),
         )
 
@@ -536,6 +545,93 @@ fun ChaptersSortSheetContent(
             },
         )
     }
+
+    pendingDefaultTarget?.let { target ->
+        SetDefaultChapterSettingsDialog(
+            onDismissRequest = { pendingDefaultTarget = null },
+            onConfirm = { applyToAll ->
+                when (target) {
+                    DefaultSettingsTarget.SORT -> {
+                        presenter.setGlobalChapterSort(
+                            manga.sorting,
+                            manga.sortDescending,
+                            applyToAll = applyToAll,
+                        )
+                        showSortDefaultButtons = false
+                    }
+                    DefaultSettingsTarget.FILTER -> {
+                        presenter.setGlobalChapterFilters(
+                            showUnreadState,
+                            showDownloadState,
+                            showBookmarkState,
+                            applyToAll = applyToAll,
+                        )
+                        showFilterDefaultButtons = false
+                    }
+                }
+                pendingDefaultTarget = null
+            },
+        )
+    }
+}
+
+@Composable
+private fun SetDefaultChapterSettingsDialog(
+    onDismissRequest: () -> Unit,
+    onConfirm: (applyToAll: Boolean) -> Unit,
+) {
+    var applyToAll by remember { mutableStateOf(false) }
+    HostWindowBlurEffect()
+    val blurEnabled = rememberBlurBarsEnabled()
+    AlertDialog(
+        onDismissRequest = onDismissRequest,
+        shape = RoundedCornerShape(28.dp),
+        containerColor =
+            if (blurEnabled) {
+                MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.9f)
+            } else {
+                MaterialTheme.colorScheme.surfaceContainerHigh
+            },
+        title = {
+            Text(
+                text = stringResource(R.string.set_as_default),
+                style = MaterialTheme.typography.headlineSmall,
+                fontWeight = FontWeight.SemiBold,
+            )
+        },
+        text = {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .clickable(role = Role.Checkbox) { applyToAll = !applyToAll }
+                        .padding(vertical = 4.dp),
+            ) {
+                Checkbox(
+                    checked = applyToAll,
+                    onCheckedChange = null,
+                )
+                Spacer(modifier = Modifier.width(12.dp))
+                Text(
+                    text = stringResource(R.string.also_set_for_all_library_entries),
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismissRequest) {
+                Text(text = stringResource(R.string.cancel))
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { onConfirm(applyToAll) }) {
+                Text(text = stringResource(R.string.set_as_default))
+            }
+        },
+    )
 }
 
 @OptIn(ExperimentalLayoutApi::class)

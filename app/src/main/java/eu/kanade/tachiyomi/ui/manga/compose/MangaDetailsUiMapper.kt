@@ -168,6 +168,8 @@ object MangaDetailsUiMapper {
                                     SManga.PUBLISHING_FINISHED -> R.string.publishing_finished
                                     SManga.CANCELLED -> R.string.cancelled
                                     SManga.ON_HIATUS -> R.string.on_hiatus
+                                    SManga.DROPPED -> R.string.dropped
+                                    SManga.UPCOMING -> R.string.upcoming
                                     else -> R.string.unknown_status
                                 },
                             )
@@ -201,6 +203,7 @@ object MangaDetailsUiMapper {
             errorMessage = errorMessage,
             emptyMessage = emptyMessage,
             isFavorite = manga.favorite,
+            hasCustomCover = presenter.hasCustomCover(),
             isLocked = locked,
             isTracked = presenter.isTracked() && !locked,
             showTrackButton = presenter.hasTrackers(),
