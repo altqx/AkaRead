@@ -53,13 +53,14 @@ fun ExtensionItem.toUi(
             when (ext) {
                 is Extension.Installed -> ext.icon
                 is Extension.Available -> ext.iconUrl
-                is Extension.Untrusted -> null
+                is Extension.Untrusted, is Extension.NotLoaded -> null
             },
         kind =
             when (ext) {
                 is Extension.Installed -> ExtensionKindUi.INSTALLED
                 is Extension.Available -> ExtensionKindUi.AVAILABLE
                 is Extension.Untrusted -> ExtensionKindUi.UNTRUSTED
+                is Extension.NotLoaded -> ExtensionKindUi.NOT_LOADED
             },
         hasUpdate = (ext as? Extension.Installed)?.hasUpdate ?: false,
         isObsolete = (ext as? Extension.Installed)?.isObsolete ?: false,
@@ -69,6 +70,17 @@ fun ExtensionItem.toUi(
         showWebViewButton =
             ext is Extension.Available && ext.sources.any { it.baseUrl.isNotBlank() },
         updatedText = updatedText,
+        statusText =
+            if (ext is Extension.NotLoaded) {
+                context.getString(
+                    when (ext.reason) {
+                        is Extension.NotLoaded.Reason.Untrusted -> R.string.untrusted_extension
+                        else -> R.string.extension_not_loaded
+                    },
+                )
+            } else {
+                null
+            },
     )
 }
 

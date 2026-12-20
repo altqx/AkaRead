@@ -12,6 +12,7 @@ import eu.kanade.tachiyomi.data.notification.NotificationReceiver
 import eu.kanade.tachiyomi.data.notification.Notifications
 import eu.kanade.tachiyomi.data.preference.PreferencesHelper
 import eu.kanade.tachiyomi.extension.ExtensionManager
+import eu.kanade.tachiyomi.extension.model.Extension
 import eu.kanade.tachiyomi.util.storage.getUriCompat
 import eu.kanade.tachiyomi.util.system.createFileInCacheDir
 import eu.kanade.tachiyomi.util.system.notificationBuilder
@@ -103,6 +104,7 @@ class CrashLogUtil(
         val extensionManager: ExtensionManager = Injekt.get()
         val installedExtensions = extensionManager.installedExtensionsFlow.value
         val availableExtensions = extensionManager.availableExtensionsFlow.value
+        val notLoadedExtensions = extensionManager.notLoadedExtensionsFlow.value
 
         val extensionInfoList = mutableListOf<String>()
 
@@ -119,8 +121,31 @@ class CrashLogUtil(
                 extensionInfoList.add(extensionInfo)
             }
         }
+        for (notLoadedExtension in notLoadedExtensions.sortedBy { it.name }) {
+            val libVersion = notLoadedExtension.libVersion.takeIf { it > 0.0 }?.toString() ?: "?"
+            val reasonText =
+                when (val reason = notLoadedExtension.reason) {
+                    Extension.NotLoaded.Reason.Malformed -> "Malformed"
+                    Extension.NotLoaded.Reason.UnsupportedLibVersion -> "Unsupported lib version"
+                    Extension.NotLoaded.Reason.Unsigned -> "Unsigned"
+                    is Extension.NotLoaded.Reason.Untrusted -> "Untrusted"
+                    Extension.NotLoaded.Reason.Filtered -> "Filtered by NSFW setting"
+                    is Extension.NotLoaded.Reason.Failed -> "Failed (${reason.message})"
+                }
+            val extensionInfo =
+                buildString {
+                    appendLine("Extension Name: ${notLoadedExtension.name}")
+                    appendLine("Installed Version: ${notLoadedExtension.versionName} (lib $libVersion)")
+                    appendLine("Not loaded: $reasonText")
+                    val reason = notLoadedExtension.reason
+                    if (reason is Extension.NotLoaded.Reason.Failed && reason.stackTrace.isNotBlank()) {
+                        appendLine(reason.stackTrace.trimEnd().prependIndent("  "))
+                    }
+                }
+            extensionInfoList.add(extensionInfo)
+        }
         if (extensionInfoList.isNotEmpty()) {
-            extensionInfoList.add(0, "Extensions that are outdated, obsolete, or unofficial")
+            extensionInfoList.add(0, "Extensions that are outdated, obsolete, or failed to load")
         }
         return extensionInfoList.joinToString("\n")
     }

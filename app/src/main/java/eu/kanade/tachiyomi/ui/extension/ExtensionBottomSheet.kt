@@ -70,6 +70,7 @@ import eu.kanade.tachiyomi.util.system.materialAlertDialog
 import eu.kanade.tachiyomi.util.system.rootWindowInsetsCompat
 import eu.kanade.tachiyomi.util.view.activityBinding
 import eu.kanade.tachiyomi.util.view.collapse
+import eu.kanade.tachiyomi.util.view.copyToClipboard
 import eu.kanade.tachiyomi.util.view.doOnApplyWindowInsetsCompat
 import eu.kanade.tachiyomi.util.view.expand
 import eu.kanade.tachiyomi.util.view.isExpanded
@@ -379,6 +380,8 @@ class ExtensionBottomSheet
                         openDetails(extension)
                     } else if (extension is Extension.Untrusted) {
                         openTrustDialog(extension)
+                    } else if (extension is Extension.NotLoaded) {
+                        openNotLoadedDialog(extension)
                     }
                 }
                 else -> {
@@ -401,7 +404,7 @@ class ExtensionBottomSheet
         override fun onItemLongClick(position: Int) {
             if (binding.tabs.selectedTabPosition == 0) {
                 val extension = (extAdapter?.getItem(position) as? ExtensionItem)?.extension ?: return
-                if (extension is Extension.Installed || extension is Extension.Untrusted) {
+                if (extension is Extension.Installed || extension is Extension.Untrusted || extension is Extension.NotLoaded) {
                     uninstallExtension(extension.name, extension.pkgName)
                 }
             }
@@ -438,6 +441,47 @@ class ExtensionBottomSheet
                 }.show()
         }
 
+        private fun openNotLoadedDialog(extension: Extension.NotLoaded) {
+            val activity = controller.activity ?: return
+            val reason = extension.reason
+            val message =
+                when (reason) {
+                    Extension.NotLoaded.Reason.Malformed ->
+                        context.getString(R.string.extension_not_loaded_malformed)
+                    Extension.NotLoaded.Reason.UnsupportedLibVersion ->
+                        context.getString(
+                            R.string.extension_not_loaded_unsupported_lib,
+                            extension.libVersion.takeIf { it > 0.0 }?.toString() ?: "?",
+                        )
+                    Extension.NotLoaded.Reason.Unsigned ->
+                        context.getString(R.string.extension_not_loaded_unsigned)
+                    is Extension.NotLoaded.Reason.Untrusted ->
+                        context.getString(R.string.extension_not_loaded_untrusted)
+                    Extension.NotLoaded.Reason.Filtered ->
+                        context.getString(R.string.extension_not_loaded_filtered)
+                    is Extension.NotLoaded.Reason.Failed ->
+                        context.getString(R.string.extension_not_loaded_failed, reason.message)
+                }
+            val dialog =
+                activity
+                    .materialAlertDialog()
+                    .setTitle(extension.name)
+                    .setMessage(message)
+                    .setPositiveButton(R.string.uninstall) { _, _ ->
+                        uninstallExtension(extension.pkgName)
+                    }.setNegativeButton(android.R.string.cancel, null)
+            if (reason is Extension.NotLoaded.Reason.Failed && reason.stackTrace.isNotBlank()) {
+                dialog.setNeutralButton(R.string.copy_stacktrace) { _, _ ->
+                    controller.copyToClipboard(
+                        reason.stackTrace,
+                        context.getString(R.string.stacktrace),
+                        useToast = true,
+                    )
+                }
+            }
+            dialog.show()
+        }
+
         private fun handleExtensionAction(extension: Extension) {
             when (extension) {
                 is Extension.Installed -> {
@@ -449,6 +493,7 @@ class ExtensionBottomSheet
                 }
                 is Extension.Available -> presenter.installExtension(extension)
                 is Extension.Untrusted -> openTrustDialog(extension)
+                is Extension.NotLoaded -> openNotLoadedDialog(extension)
             }
         }
 
@@ -679,6 +724,8 @@ class ExtensionBottomSheet
                                         openDetails(extension)
                                     } else if (extension is Extension.Untrusted) {
                                         openTrustDialog(extension)
+                                    } else if (extension is Extension.NotLoaded) {
+                                        openNotLoadedDialog(extension)
                                     }
                                 },
                                 onActionButtonClick = { ui ->
@@ -708,7 +755,10 @@ class ExtensionBottomSheet
                                 onQueryChange = null,
                                 onLongPress = { ui ->
                                     val extension = extensionItemFor(ui.pkgName)?.extension
-                                    if (extension is Extension.Installed || extension is Extension.Untrusted) {
+                                    if (extension is Extension.Installed ||
+                                        extension is Extension.Untrusted ||
+                                        extension is Extension.NotLoaded
+                                    ) {
                                         uninstallExtension(extension.name, extension.pkgName)
                                     }
                                 },

@@ -109,6 +109,9 @@ class ExtensionManager(
     private val _untrustedExtensionsFlow = MutableStateFlow(emptyList<Extension.Untrusted>())
     val untrustedExtensionsFlow = _untrustedExtensionsFlow.asStateFlow()
 
+    private val _notLoadedExtensionsFlow = MutableStateFlow(emptyList<Extension.NotLoaded>())
+    val notLoadedExtensionsFlow = _notLoadedExtensionsFlow.asStateFlow()
+
     init {
         initExtensions()
         ExtensionInstallReceiver(InstallationListener()).register(context)
@@ -128,6 +131,11 @@ class ExtensionManager(
         _untrustedExtensionsFlow.value =
             extensions
                 .filterIsInstance<LoadResult.Untrusted>()
+                .map { it.extension }
+
+        _notLoadedExtensionsFlow.value =
+            extensions
+                .filterIsInstance<LoadResult.NotLoaded>()
                 .map { it.extension }
     }
 
@@ -279,6 +287,10 @@ class ExtensionManager(
         installer.cancelInstallation(sessionId)
     }
 
+    fun cancelDownload(pkgName: String) {
+        installer.cancelDownload(pkgName)
+    }
+
     /**
      * Sets the result of the installation of an extension.
      *
@@ -359,9 +371,25 @@ class ExtensionManager(
             nowTrustedExtensions
                 .map { extension ->
                     async { ExtensionLoader.loadExtensionFromPkgName(context, extension.pkgName) }.await()
-                }.filterIsInstance<LoadResult.Success>()
-                .forEach { registerNewExtension(it.extension) }
+                }.forEach { result ->
+                    when (result) {
+                        is LoadResult.Success -> registerNewExtension(result.extension)
+                        is LoadResult.NotLoaded -> registerNotLoadedExtension(result.extension)
+                        else -> {}
+                    }
+                }
         }
+    }
+
+    private fun registerNotLoadedExtension(extension: Extension.NotLoaded) {
+        _installedExtensionsFlow.value = _installedExtensionsFlow.value.filterNot { it.pkgName == extension.pkgName }
+        _untrustedExtensionsFlow.value = _untrustedExtensionsFlow.value.filterNot { it.pkgName == extension.pkgName }
+        _notLoadedExtensionsFlow.value =
+            _notLoadedExtensionsFlow.value.filterNot { it.pkgName == extension.pkgName } + extension
+        emitToInstaller(
+            "Finished/${extension.pkgName}",
+            ExtensionIntallInfo(InstallStep.Done, null),
+        )
     }
 
     /**
@@ -417,6 +445,10 @@ class ExtensionManager(
         if (untrustedExtension != null) {
             _untrustedExtensionsFlow.value -= untrustedExtension
         }
+        val notLoadedExtension = notLoadedExtensionsFlow.value.find { it.pkgName == pkgName }
+        if (notLoadedExtension != null) {
+            _notLoadedExtensionsFlow.value -= notLoadedExtension
+        }
         installer.emitToFlow("Uninstalled/$pkgName", ExtensionIntallInfo(InstallStep.Done, null))
     }
 
@@ -425,11 +457,13 @@ class ExtensionManager(
      */
     private inner class InstallationListener : ExtensionInstallReceiver.Listener {
         override fun onExtensionInstalled(extension: Extension.Installed) {
+            _notLoadedExtensionsFlow.value = _notLoadedExtensionsFlow.value.filterNot { it.pkgName == extension.pkgName }
             registerNewExtension(extension.withUpdateCheck())
             preferences.extensionUpdatesCount().set(installedExtensionsFlow.value.count { it.hasUpdate })
         }
 
         override fun onExtensionUpdated(extension: Extension.Installed) {
+            _notLoadedExtensionsFlow.value = _notLoadedExtensionsFlow.value.filterNot { it.pkgName == extension.pkgName }
             registerUpdatedExtension(extension.withUpdateCheck())
             preferences.extensionUpdatesCount().set(installedExtensionsFlow.value.count { it.hasUpdate })
         }
@@ -440,7 +474,13 @@ class ExtensionManager(
                     .find { it.pkgName == extension.pkgName }
                     ?: return
             _installedExtensionsFlow.value -= installedExtension
+            _notLoadedExtensionsFlow.value = _notLoadedExtensionsFlow.value.filterNot { it.pkgName == extension.pkgName }
             _untrustedExtensionsFlow.value += extension
+        }
+
+        override fun onExtensionNotLoaded(extension: Extension.NotLoaded) {
+            registerNotLoadedExtension(extension)
+            preferences.extensionUpdatesCount().set(installedExtensionsFlow.value.count { it.hasUpdate })
         }
 
         override fun onPackageUninstalled(pkgName: String) {

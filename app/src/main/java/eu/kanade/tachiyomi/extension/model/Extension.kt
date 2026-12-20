@@ -66,4 +66,36 @@ sealed class Extension {
         override val lang: String? = null,
         override val isNsfw: Boolean = false,
     ) : Extension()
+
+    data class NotLoaded(
+        override val name: String,
+        override val pkgName: String,
+        override val versionName: String,
+        override val versionCode: Long,
+        override val libVersion: Double = 0.0,
+        val isShared: Boolean,
+        val signatures: List<String>,
+        val reason: Reason,
+        override val lang: String? = null,
+        override val isNsfw: Boolean = false,
+    ) : Extension() {
+        sealed interface Reason {
+            data object Malformed : Reason
+
+            data object UnsupportedLibVersion : Reason
+
+            data object Unsigned : Reason
+
+            data class Untrusted(
+                val signatureHash: String,
+            ) : Reason
+
+            data object Filtered : Reason
+
+            data class Failed(
+                val message: String,
+                val stackTrace: String,
+            ) : Reason
+        }
+    }
 }

@@ -1,22 +1,18 @@
 package eu.kanade.tachiyomi.extension.util
 
-import android.annotation.SuppressLint
-import android.app.DownloadManager
-import android.content.BroadcastReceiver
 import android.content.Context
-import android.content.Context.RECEIVER_EXPORTED
 import android.content.Intent
-import android.content.IntentFilter
-import android.net.Uri
+import android.content.pm.PackageInfo
 import android.os.Build
-import android.os.Environment
-import androidx.core.content.ContextCompat
 import androidx.core.net.toUri
+import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.data.preference.PreferencesHelper
 import eu.kanade.tachiyomi.extension.ExtensionInstallerJob
 import eu.kanade.tachiyomi.extension.ExtensionManager
 import eu.kanade.tachiyomi.extension.ShizukuInstaller
 import eu.kanade.tachiyomi.extension.model.InstallStep
+import eu.kanade.tachiyomi.network.NetworkHelper
+import eu.kanade.tachiyomi.network.await
 import eu.kanade.tachiyomi.ui.extension.ExtensionIntallInfo
 import eu.kanade.tachiyomi.util.storage.getUriCompat
 import eu.kanade.tachiyomi.util.system.hasMiuiPackageInstaller
@@ -24,33 +20,30 @@ import eu.kanade.tachiyomi.util.system.isOnline
 import eu.kanade.tachiyomi.util.system.isPackageInstalled
 import eu.kanade.tachiyomi.util.system.launchUI
 import eu.kanade.tachiyomi.util.system.toast
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asSharedFlow
-import kotlinx.coroutines.flow.catch
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.emptyFlow
-import kotlinx.coroutines.flow.filter
-import kotlinx.coroutines.flow.flatMapConcat
-import kotlinx.coroutines.flow.flattenMerge
-import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.flowOf
-import kotlinx.coroutines.flow.flowOn
-import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.onCompletion
-import kotlinx.coroutines.flow.takeWhile
 import kotlinx.coroutines.flow.transformWhile
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runInterruptible
+import okhttp3.Request
 import timber.log.Timber
-import uy.kohesive.injekt.Injekt
-import uy.kohesive.injekt.api.get
+import uy.kohesive.injekt.injectLazy
 import java.io.File
+import java.io.IOException
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.time.Duration.Companion.milliseconds
-import kotlin.time.Duration.Companion.seconds
 
 /**
  * The installer which installs, updates and uninstalls the extensions.
@@ -60,22 +53,13 @@ import kotlin.time.Duration.Companion.seconds
 internal class ExtensionInstaller(
     private val context: Context,
 ) {
-    /**
-     * The system's download manager
-     */
-    private val downloadManager =
-        context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
+    private val preferences: PreferencesHelper by injectLazy()
+    private val networkHelper: NetworkHelper by injectLazy()
+    private val extensionManager: ExtensionManager by injectLazy()
 
-    /**
-     * The broadcast receiver which listens to download completion events.
-     */
-    private val downloadReceiver = DownloadCompletionReceiver()
-
-    /**
-     * The currently requested downloads, with the package name (unique id) as key, and the id
-     * returned by the download manager.
-     */
-    val activeDownloads = hashMapOf<String, Long>()
+    val activeDownloads = ConcurrentHashMap<String, Long>()
+    private val activeJobs = ConcurrentHashMap<String, Job>()
+    private val activeSteps = ConcurrentHashMap<Long, MutableStateFlow<ExtensionIntallInfo>>()
     private val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     private var installer: ShizukuInstaller? = null
@@ -101,215 +85,147 @@ internal class ExtensionInstaller(
                 installer
             }
 
-    /**
-     * StateFlow used to notify the installation step of every download.
-     */
     private val _downloadsSharedFlow = MutableSharedFlow<Pair<String, ExtensionIntallInfo>>()
     val downloadSharedFlow = _downloadsSharedFlow.asSharedFlow()
 
-    /** Map of download id to installer session id */
-    val downloadInstallerMap = hashMapOf<String, Int>()
+    val downloadInstallerMap = ConcurrentHashMap<String, Int>()
 
     fun emitToFlow(
         name: String,
         extensionInfo: ExtensionIntallInfo,
     ) = ioScope.launch { _downloadsSharedFlow.emit(name to extensionInfo) }
 
-    /**
-     * Adds the given extension to the downloads queue and returns a flow containing its
-     * step in the installation process.
-     *
-     * @param url The url of the apk.
-     * @param extension The extension to install.
-     */
-    suspend fun downloadAndInstall(
+    fun downloadAndInstall(
         url: String,
         extension: ExtensionManager.ExtensionInfo,
         scope: CoroutineScope,
     ): Flow<ExtensionIntallInfo> {
         val pkgName = extension.pkgName
 
-        // Bail rather than let the download manager park the download until there's a connection,
-        // it would otherwise sit on "pending" indefinitely with no way out of it
         if (!context.isOnline()) {
             return flowOf(ExtensionIntallInfo(InstallStep.Error, null))
         }
 
-        val oldDownload = activeDownloads[pkgName]
-        if (oldDownload != null) {
-            deleteDownload(pkgName)
-        }
-        val oldInstall = downloadInstallerMap[pkgName]
-        if (oldInstall != null) {
+        activeJobs.remove(pkgName)?.cancel()
+        downloadInstallerMap.remove(pkgName)?.let { sessionId ->
             try {
-                context.packageManager.packageInstaller.abandonSession(oldInstall)
+                context.packageManager.packageInstaller.abandonSession(sessionId)
             } catch (_: Exception) {
             }
-            downloadInstallerMap.remove(pkgName)
         }
 
-        // Register the receiver after removing (and unregistering) the previous download
-        downloadReceiver.register()
+        val downloadId = extensionDownloadId(pkgName)
+        val stepFlow = MutableStateFlow(ExtensionIntallInfo(InstallStep.Pending, null))
+        activeDownloads[pkgName] = downloadId
+        activeSteps[downloadId] = stepFlow
 
-        val downloadUri = url.toUri()
-        val request =
-            DownloadManager
-                .Request(downloadUri)
-                .setTitle(extension.name)
-                .setMimeType(APK_MIME)
-                .setDestinationInExternalFilesDir(
-                    context,
-                    Environment.DIRECTORY_DOWNLOADS,
-                    downloadUri.lastPathSegment,
-                ).setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+        val job =
+            scope.launch(Dispatchers.IO, start = CoroutineStart.LAZY) {
+                val currentJob = coroutineContext[Job]
+                val tmpFile = apkFileFor(pkgName)
+                try {
+                    updateStep(pkgName, downloadId, InstallStep.Downloading)
+                    val request = Request.Builder().url(url).build()
+                    networkHelper.client.newCall(request).await().use { response ->
+                        if (!response.isSuccessful) {
+                            throw IOException("Failed to download extension (HTTP ${response.code})")
+                        }
+                        // Interruptible so cancelDownload stops the body read too
+                        runInterruptible {
+                            response.body.byteStream().use { input ->
+                                tmpFile.outputStream().use { output ->
+                                    input.copyTo(output)
+                                }
+                            }
+                        }
+                    }
 
-        val id = downloadManager.enqueue(request)
-        activeDownloads[pkgName] = id
+                    val expectedSigningKey =
+                        findRepoSigningKey(preferences.extensionRepoMetadata().get(), extension.repoUrl)
+                    val packageInfo = ExtensionLoader.getArchivePackageInfo(context, tmpFile)
+                    if (expectedSigningKey != null) {
+                        val signatures = packageInfo?.let { ExtensionLoader.getSignatures(it) }.orEmpty()
+                        if (packageInfo == null || !signingKeyMatches(signatures, expectedSigningKey)) {
+                            tmpFile.delete()
+                            throw SecurityException(
+                                context.getString(R.string.extension_signature_mismatch, extension.name),
+                            )
+                        }
+                    }
 
-        scope.launch {
-            flowOf(
-                pollStatus(id),
-                pollInstallStatus(pkgName),
-            ).flattenMerge()
-                .transformWhile {
-                    emit(it)
-                    !it.first.isCompleted()
-                }.flowOn(Dispatchers.IO)
-                .catch { e ->
-                    Timber.e(e)
-                    emit(InstallStep.Error to null)
-                }.onCompletion {
-                    deleteDownload(pkgName)
-                }.collect {
-                    _downloadsSharedFlow.emit(extension.pkgName to it)
+                    ensureActive()
+                    updateStep(pkgName, downloadId, InstallStep.Loading)
+                    installApk(downloadId, pkgName, tmpFile, packageInfo)
+                } catch (e: CancellationException) {
+                    if (activeJobs[pkgName] === currentJob) {
+                        tmpFile.delete()
+                        deleteDownload(pkgName)
+                    }
+                    throw e
+                } catch (e: Exception) {
+                    if (activeJobs[pkgName] === currentJob) {
+                        tmpFile.delete()
+                        Timber.e(e, "Failed to download or verify extension %s", pkgName)
+                        if (e is SecurityException) {
+                            ioScope.launchUI {
+                                context.toast(
+                                    e.message ?: context.getString(R.string.could_not_install_extension),
+                                )
+                            }
+                        }
+                        setInstallationResult(pkgName, false)
+                    }
+                } finally {
+                    if (currentJob != null) {
+                        activeJobs.remove(pkgName, currentJob)
+                    }
                 }
-        }
+            }
 
-        return _downloadsSharedFlow
-            .filter { it.first == extension.pkgName }
-            .map { it.second }
-            .flowOn(Dispatchers.IO)
+        activeJobs[pkgName] = job
+        job.start()
+
+        return stepFlow
+            .asStateFlow()
             .transformWhile {
                 emit(it)
                 !it.first.isCompleted()
-            }.onCompletion {
-                deleteDownload(pkgName)
             }
     }
 
-    /**
-     * Returns a flow that polls the given download id for its status every second, as the
-     * manager doesn't have any notification system. It'll stop once the download finishes.
-     *
-     * @param id The id of the download to poll.
-     */
-    @SuppressLint("Range")
-    private fun pollStatus(id: Long): Flow<ExtensionIntallInfo> {
-        val query = DownloadManager.Query().setFilterById(id)
-
-        return flow {
-            while (true) {
-                val newDownloadState =
-                    try {
-                        downloadManager.query(query)?.use { cursor ->
-                            cursor.moveToFirst()
-                            cursor.getInt(cursor.getColumnIndex(DownloadManager.COLUMN_STATUS))
-                        }
-                    } catch (_: Exception) {
-                        null
-                    }
-                if (newDownloadState != null) {
-                    emit(newDownloadState)
-                }
-                delay(1.seconds)
-            }
-        }.distinctUntilChanged()
-            .transformWhile {
-                emit(it)
-                !(it == DownloadManager.STATUS_SUCCESSFUL || it == DownloadManager.STATUS_FAILED)
-            }.flatMapConcat { downloadState ->
-                val step =
-                    when (downloadState) {
-                        DownloadManager.STATUS_PENDING -> InstallStep.Pending
-                        DownloadManager.STATUS_RUNNING -> InstallStep.Downloading
-                        // Paused is waiting on a connection that may never come back, and a failed
-                        // download used to end the flow without ever reporting anything
-                        DownloadManager.STATUS_PAUSED, DownloadManager.STATUS_FAILED -> InstallStep.Error
-                        else -> return@flatMapConcat emptyFlow()
-                    }
-                flowOf(ExtensionIntallInfo(step, null))
-            }
-    }
-
-    /**
-     * Returns a flow that polls the given installer session for its status every half second, as the
-     * manager doesn't have any notification system. This will only stop once
-     *
-     * @param pkgName The pkgName of the download mapped to the session to poll.
-     */
-    private fun pollInstallStatus(pkgName: String): Flow<ExtensionIntallInfo> =
-        flow {
-            while (true) {
-                val sessionId = downloadInstallerMap[pkgName]
-                if (sessionId != null) {
-                    val session =
-                        context.packageManager.packageInstaller.getSessionInfo(sessionId)
-                    emit(InstallStep.Installing to session)
-                }
-                delay(500)
-            }
-        }.takeWhile { info ->
-            val sessionId = downloadInstallerMap[pkgName]
-            if (sessionId != null) {
-                info.second != null || installer?.isInQueue(pkgName) == true
-            } else {
-                true
-            }
-        }.catch {
-            Timber.e(it)
-        }.onCompletion { cause ->
-            deleteDownload(pkgName)
-            // A failed download ends the merged flow while this one is still polling, and emitting
-            // into a collector that's already gone throws
-            if (cause == null) {
-                emit(InstallStep.Done to null)
-            }
-        }
-
-    /**
-     * Starts an intent to install the extension at the given uri.
-     *
-     * @param uri The uri of the extension to install.
-     */
-    fun installApk(
+    private fun installApk(
         downloadId: Long,
-        uri: Uri,
+        pkgName: String,
+        tempFile: File,
+        packageInfo: PackageInfo?,
     ) {
-        val pkgName = activeDownloads.entries.find { it.value == downloadId }?.key
-        val useActivity =
-            (pkgName?.let { !ExtensionLoader.isExtensionInstalledByApp(context, pkgName) } ?: true) ||
-                Build.VERSION.SDK_INT < Build.VERSION_CODES.S
-        val prefs: PreferencesHelper = Injekt.get()
         val installerMode =
-            prefs.extensionInstaller().get().let { mode ->
+            preferences.extensionInstaller().get().let { mode ->
                 if (mode == PACKAGE_INSTALLER && context.hasMiuiPackageInstaller) LEGACY else mode
             }
+        val isExistingPrivate =
+            extensionManager.installedExtensionsFlow.value
+                .find { it.pkgName == pkgName }
+                ?.isShared == false
+
+        if (installerMode == PRIVATE || (isExistingPrivate && installerMode != SHIZUKU)) {
+            installPrivately(pkgName, tempFile, packageInfo)
+            return
+        }
+
+        val uri = tempFile.getUriCompat(context)
         when (installerMode) {
             SHIZUKU -> {
-                pkgName ?: return
-                setInstalling(pkgName, uri.hashCode())
-                shizukuInstaller?.addToQueue(downloadId, pkgName, uri)
-            }
-            PRIVATE -> installPrivately(downloadId, pkgName, uri)
-            LEGACY -> {
-                val extensionManager = Injekt.get<ExtensionManager>()
-                if (extensionManager.installedExtensionsFlow.value
-                        .find { it.pkgName == pkgName }
-                        ?.isShared == false
-                ) {
-                    installPrivately(downloadId, pkgName, uri)
+                val shizuku = shizukuInstaller
+                if (shizuku == null) {
+                    tempFile.delete()
+                    setInstallationResult(pkgName, false)
                     return
                 }
+                setInstalling(pkgName, uri.hashCode())
+                shizuku.addToQueue(downloadId, pkgName, uri)
+            }
+            LEGACY -> {
                 val intent =
                     Intent(context, ExtensionInstallActivity::class.java)
                         .setAction(ExtensionInstallBroadcast.LEGACY_INSTALL_ACTION)
@@ -319,14 +235,9 @@ internal class ExtensionInstaller(
                 context.startActivity(intent)
             }
             else -> {
-                val extensionManager = Injekt.get<ExtensionManager>()
-                if (extensionManager.installedExtensionsFlow.value
-                        .find { it.pkgName == pkgName }
-                        ?.isShared == false
-                ) {
-                    installPrivately(downloadId, pkgName, uri)
-                    return
-                }
+                val useActivity =
+                    !ExtensionLoader.isExtensionInstalledByApp(context, pkgName) ||
+                        Build.VERSION.SDK_INT < Build.VERSION_CODES.S
                 val intent =
                     if (useActivity) {
                         Intent(context, ExtensionInstallActivity::class.java)
@@ -345,44 +256,21 @@ internal class ExtensionInstaller(
     }
 
     private fun installPrivately(
-        downloadId: Long,
-        pkgName: String?,
-        uri: Uri,
+        pkgName: String,
+        tempFile: File,
+        packageInfo: PackageInfo?,
     ) {
-        val tempFile = File(context.cacheDir, "temp_$downloadId")
-
-        pkgName ?: return
-        if (tempFile.exists() && !tempFile.delete()) {
-            // Unlikely but just in case
-            setInstallationResult(pkgName, false)
-            return
-        }
-
         try {
-            context.contentResolver.openInputStream(uri)?.use { input ->
-                tempFile.outputStream().use { output ->
-                    input.copyTo(output)
-                }
-            }
-
-            if (ExtensionLoader.installPrivateExtensionFile(context, tempFile)) {
-                setInstallationResult(pkgName, true)
-            } else {
-                setInstallationResult(pkgName, false)
-            }
+            val installed = ExtensionLoader.installPrivateExtensionFile(context, tempFile, packageInfo)
+            setInstallationResult(pkgName, installed)
         } catch (e: Exception) {
-            Timber.e(e, "Failed to read downloaded extension file.")
+            Timber.e(e, "Failed to install extension privately: %s", pkgName)
             setInstallationResult(pkgName, false)
+        } finally {
+            tempFile.delete()
         }
-
-        tempFile.delete()
     }
 
-    /**
-     * Starts an intent to uninstall the extension by the given package name.
-     *
-     * @param pkgName The package name of the extension to uninstall
-     */
     fun uninstallApk(pkgName: String) {
         if (context.isPackageInstalled(pkgName)) {
             @Suppress("DEPRECATION")
@@ -396,27 +284,37 @@ internal class ExtensionInstaller(
         }
     }
 
-    /**
-     * Sets the result of the installation of an extension.
-     *
-     * @param pkgName the name of the package being installed
-     * @param sessionId The id of the package manager's session or other installer.
-     */
     fun setInstalling(
         pkgName: String,
         sessionId: Int,
     ) {
-        emitToFlow(pkgName, ExtensionIntallInfo(InstallStep.Installing, null))
         downloadInstallerMap[pkgName] = sessionId
+        val downloadId = activeDownloads[pkgName]
+        val info = ExtensionIntallInfo(InstallStep.Installing, null)
+        if (downloadId != null) {
+            activeSteps[downloadId]?.value = info
+        }
+        emitToFlow(pkgName, info)
     }
 
     suspend fun setPending(pkgName: String) {
         _downloadsSharedFlow.emit(pkgName to ExtensionIntallInfo(InstallStep.Pending, null))
     }
 
+    fun cancelDownload(pkgName: String) {
+        activeJobs.remove(pkgName)?.cancel()
+        val info = ExtensionIntallInfo(InstallStep.Error, null)
+        activeDownloads[pkgName]?.let { downloadId ->
+            activeSteps[downloadId]?.value = info
+        }
+        deleteDownload(pkgName)
+        downloadInstallerMap.remove(pkgName)
+        emitToFlow(pkgName, info)
+    }
+
     fun cancelInstallation(sessionId: Int) {
-        val downloadId = downloadInstallerMap.entries.find { it.value == sessionId }?.key ?: return
-        setInstallationResult(downloadId, false)
+        val pkgName = downloadInstallerMap.entries.find { it.value == sessionId }?.key ?: return
+        setInstallationResult(pkgName, false)
         try {
             context.packageManager.packageInstaller.abandonSession(sessionId)
         } catch (_: Exception) {
@@ -424,123 +322,58 @@ internal class ExtensionInstaller(
     }
 
     fun cleanUpInstallation(pkgName: String) {
-        val sessionId = downloadInstallerMap[pkgName] ?: return
-        downloadInstallerMap.remove(pkgName)
+        val sessionId = downloadInstallerMap.remove(pkgName) ?: return
         try {
             context.packageManager.packageInstaller.abandonSession(sessionId)
         } catch (_: Exception) {
         }
     }
 
-    /**
-     * Sets the result of the installation of an extension.
-     *
-     * @param downloadId The id of the download.
-     * @param result Whether the extension was installed or not.
-     */
     fun setInstallationResult(
         pkgName: String,
         result: Boolean,
     ) {
-        if (result) {
-            deleteDownload(pkgName)
-        }
         val step = if (result) InstallStep.Installed else InstallStep.Error
+        val info = ExtensionIntallInfo(step, null)
+        activeDownloads[pkgName]?.let { downloadId ->
+            activeSteps[downloadId]?.value = info
+        }
+        deleteDownload(pkgName)
         downloadInstallerMap.remove(pkgName)
-        emitToFlow(pkgName, ExtensionIntallInfo(step, null))
+        emitToFlow(pkgName, info)
     }
 
-    /**
-     * Deletes the download for the given package name.
-     *
-     * @param pkgName The package name of the download to delete.
-     */
+    private fun updateStep(
+        pkgName: String,
+        downloadId: Long,
+        step: InstallStep,
+    ) {
+        val info = ExtensionIntallInfo(step, null)
+        activeSteps[downloadId]?.value = info
+        emitToFlow(pkgName, info)
+    }
+
     private fun deleteDownload(pkgName: String) {
         val downloadId = activeDownloads.remove(pkgName)
         if (downloadId != null) {
-            downloadManager.remove(downloadId)
+            activeSteps.remove(downloadId)
         }
+        apkFileFor(pkgName).delete()
         ExtensionInstallerJob.removeActiveInstall(pkgName)
-        if (activeDownloads.isEmpty()) {
-            downloadReceiver.unregister()
-        }
     }
 
-    /**
-     * Receiver that listens to download status events.
-     */
-    private inner class DownloadCompletionReceiver : BroadcastReceiver() {
-        /**
-         * Whether this receiver is currently registered.
-         */
-        private var isRegistered = false
-
-        /**
-         * Registers this receiver if it's not already.
-         */
-        fun register() {
-            if (isRegistered) return
-            isRegistered = true
-
-            val filter = IntentFilter(DownloadManager.ACTION_DOWNLOAD_COMPLETE)
-            ContextCompat.registerReceiver(context, this, filter, ContextCompat.RECEIVER_EXPORTED)
-        }
-
-        /**
-         * Unregisters this receiver if it's not already.
-         */
-        fun unregister() {
-            if (!isRegistered) return
-            isRegistered = false
-
-            context.unregisterReceiver(this)
-        }
-
-        /**
-         * Called when a download event is received. It looks for the download in the current active
-         * downloads and notifies its installation step.
-         */
-        @SuppressLint("Range")
-        override fun onReceive(
-            context: Context,
-            intent: Intent?,
-        ) {
-            val id = intent?.getLongExtra(DownloadManager.EXTRA_DOWNLOAD_ID, 0) ?: return
-
-            // Avoid events for downloads we didn't request
-            if (id !in activeDownloads.values) return
-
-            val uri = downloadManager.getUriForDownloadedFile(id)
-
-            val pkgName = activeDownloads.entries.find { id == it.value }?.key
-            // Set next installation step
-            if (uri != null && pkgName != null) {
-                emitToFlow(pkgName, ExtensionIntallInfo(InstallStep.Loading, null))
-            } else if (pkgName != null) {
-                Timber.e("Couldn't locate downloaded APK")
-                emitToFlow(pkgName, ExtensionIntallInfo(InstallStep.Error, null))
-                return
-            }
-
-            val query = DownloadManager.Query().setFilterById(id)
-            downloadManager.query(query).use { cursor ->
-                if (cursor.moveToFirst()) {
-                    val localUri =
-                        cursor
-                            .getString(
-                                cursor.getColumnIndex(DownloadManager.COLUMN_LOCAL_URI),
-                            ).removePrefix(FILE_SCHEME)
-
-                    installApk(id, File(localUri).getUriCompat(context))
-                }
-            }
-        }
+    private fun apkFileFor(pkgName: String): File {
+        val dir = File(context.cacheDir, APK_CACHE_DIR).apply { mkdirs() }
+        val safeName = pkgName.replace(Regex("[^A-Za-z0-9._-]"), "_")
+        val file = File(dir, "$safeName.apk")
+        check(file.parentFile == dir) { "Invalid extension package name: $pkgName" }
+        return file
     }
 
     companion object {
         const val APK_MIME = "application/vnd.android.package-archive"
         const val EXTRA_DOWNLOAD_ID = "ExtensionInstaller.extra.DOWNLOAD_ID"
-        const val FILE_SCHEME = "file://"
+        private const val APK_CACHE_DIR = "extension_apks"
 
         const val PACKAGE_INSTALLER = 0
         const val SHIZUKU = 1
@@ -548,3 +381,5 @@ internal class ExtensionInstaller(
         const val LEGACY = 3
     }
 }
+
+internal fun extensionDownloadId(pkgName: String): Long = pkgName.hashCode().toLong() and 0xFFFFFFFFL

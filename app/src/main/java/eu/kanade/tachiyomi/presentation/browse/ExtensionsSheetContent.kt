@@ -74,6 +74,7 @@ enum class ExtensionKindUi {
     INSTALLED,
     AVAILABLE,
     UNTRUSTED,
+    NOT_LOADED,
 }
 
 enum class ExtensionInstallStepUi {
@@ -100,6 +101,7 @@ data class ExtensionItemUi(
     val installProgress: Float? = null,
     val showWebViewButton: Boolean = false,
     val updatedText: String? = null,
+    val statusText: String? = null,
 )
 
 data class ExtensionSectionUi(
@@ -304,6 +306,7 @@ private fun InstalledExtensionsList(
     val updates = state.installed.filter { it.kind == ExtensionKindUi.INSTALLED && it.hasUpdate }
     val installed = state.installed.filter { it.kind == ExtensionKindUi.INSTALLED && !it.hasUpdate }
     val untrusted = state.installed.filter { it.kind == ExtensionKindUi.UNTRUSTED }
+    val notLoaded = state.installed.filter { it.kind == ExtensionKindUi.NOT_LOADED }
     val canUpdateAll = updates.any { it.installStep == null || it.installStep == ExtensionInstallStepUi.ERROR }
     val nestedScrollInterop = rememberNestedScrollInteropConnection()
 
@@ -335,7 +338,7 @@ private fun InstalledExtensionsList(
             }
         }
 
-        if (installed.isNotEmpty() || untrusted.isNotEmpty()) {
+        if (installed.isNotEmpty() || untrusted.isNotEmpty() || notLoaded.isNotEmpty()) {
             if (updates.isNotEmpty()) {
                 item(key = "installed_header", contentType = "header") {
                     ExtensionSectionHeader(title = stringResource(R.string.installed))
@@ -355,6 +358,19 @@ private fun InstalledExtensionsList(
                 )
             }
             items(untrusted, key = { it.pkgName }, contentType = { "extension" }) { item ->
+                ExtensionRow(
+                    item = item,
+                    state = state,
+                    onExtensionClick = onExtensionClick,
+                    onActionButtonClick = onActionButtonClick,
+                    onInstallClick = onInstallClick,
+                    onUntrustedClick = onUntrustedClick,
+                    onCancelClick = onCancelClick,
+                    onWebViewClick = onWebViewClick,
+                    onLongPress = onLongPress,
+                )
+            }
+            items(notLoaded, key = { it.pkgName }, contentType = { "extension" }) { item ->
                 ExtensionRow(
                     item = item,
                     state = state,
@@ -544,10 +560,15 @@ fun ExtensionRow(
         }
     val subtitleParts =
         buildList {
-            if (item.updatedText == null && item.kind != ExtensionKindUi.UNTRUSTED && !item.langDisplayName.isNullOrBlank()) {
+            if (item.updatedText == null &&
+                item.kind != ExtensionKindUi.UNTRUSTED &&
+                item.kind != ExtensionKindUi.NOT_LOADED &&
+                !item.langDisplayName.isNullOrBlank()
+            ) {
                 add(item.langDisplayName)
             }
             add(item.versionName)
+            item.statusText?.let { add(it) }
             item.updatedText?.let { add(it) }
         }
 
@@ -562,20 +583,31 @@ fun ExtensionRow(
                     ).padding(horizontal = 12.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            if (item.kind == ExtensionKindUi.UNTRUSTED) {
-                Icon(
-                    painter = painterResource(R.drawable.ic_app_untrusted_24dp),
-                    contentDescription = stringResource(R.string.untrusted_extension),
-                    tint = MaterialTheme.colorScheme.error,
-                    modifier = Modifier.size(48.dp).padding(12.dp),
-                )
-            } else {
-                AsyncImage(
-                    model = item.iconModel,
-                    contentDescription = null,
-                    contentScale = ContentScale.Fit,
-                    modifier = Modifier.size(44.dp).clip(RoundedCornerShape(8.dp)),
-                )
+            when (item.kind) {
+                ExtensionKindUi.UNTRUSTED -> {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_app_untrusted_24dp),
+                        contentDescription = stringResource(R.string.untrusted_extension),
+                        tint = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.size(48.dp).padding(12.dp),
+                    )
+                }
+                ExtensionKindUi.NOT_LOADED -> {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_warning_white_24dp),
+                        contentDescription = stringResource(R.string.extension_not_loaded),
+                        tint = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.size(48.dp).padding(12.dp),
+                    )
+                }
+                else -> {
+                    AsyncImage(
+                        model = item.iconModel,
+                        contentDescription = null,
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier.size(44.dp).clip(RoundedCornerShape(8.dp)),
+                    )
+                }
             }
             Spacer(modifier = Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
@@ -673,6 +705,10 @@ private fun ExtensionActionButton(
                     }
                 }
                 ExtensionKindUi.UNTRUSTED -> OutlinedButton(onClick = onUntrustedClick) { Text(stringResource(R.string.trust)) }
+                ExtensionKindUi.NOT_LOADED ->
+                    TextButton(onClick = onActionButtonClick) {
+                        Text(stringResource(R.string.extension_not_loaded_details))
+                    }
                 ExtensionKindUi.AVAILABLE ->
                     OutlinedButton(onClick = onInstallClick) {
                         Text(stringResource(if (installPrivately) R.string.add else R.string.install))

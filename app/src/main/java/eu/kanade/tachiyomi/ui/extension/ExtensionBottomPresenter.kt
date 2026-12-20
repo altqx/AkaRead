@@ -25,9 +25,14 @@ import kotlinx.coroutines.withContext
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 
-typealias ExtensionTuple =
-    Triple<List<Extension.Installed>, List<Extension.Untrusted>, List<Extension.Available>>
 typealias ExtensionIntallInfo = Pair<InstallStep, PackageInstaller.SessionInfo?>
+
+private data class ExtensionSnapshot(
+    val installed: List<Extension.Installed>,
+    val untrusted: List<Extension.Untrusted>,
+    val notLoaded: List<Extension.NotLoaded>,
+    val available: List<Extension.Available>,
+)
 
 /**
  * Presenter of [ExtensionBottomSheet].
@@ -51,14 +56,7 @@ class ExtensionBottomPresenter :
                     withContext(Dispatchers.Main) { view?.setExtensionsLoading(true) }
                     try {
                         extensionManager.findAvailableExtensions()
-                        extensions =
-                            toItems(
-                                Triple(
-                                    extensionManager.installedExtensionsFlow.value,
-                                    extensionManager.untrustedExtensionsFlow.value,
-                                    extensionManager.availableExtensionsFlow.value,
-                                ),
-                            )
+                        extensions = toItems(currentSnapshot())
                         withContext(Dispatchers.Main) { view?.setExtensions(extensions, false) }
                     } finally {
                         withContext(Dispatchers.Main) { view?.setExtensionsLoading(false) }
@@ -75,14 +73,7 @@ class ExtensionBottomPresenter :
                             firstLoad = true
                             currentDownloads.clear()
                         }
-                        extensions =
-                            toItems(
-                                Triple(
-                                    extensionManager.installedExtensionsFlow.value,
-                                    extensionManager.untrustedExtensionsFlow.value,
-                                    extensionManager.availableExtensionsFlow.value,
-                                ),
-                            )
+                        extensions = toItems(currentSnapshot())
                         withContext(NonCancellable + Dispatchers.Main) { view?.setExtensions(extensions) }
                         return@collect
                     }
@@ -108,30 +99,31 @@ class ExtensionBottomPresenter :
 
     fun refreshExtensions() {
         presenterScope.launch {
-            extensions =
-                toItems(
-                    Triple(
-                        extensionManager.installedExtensionsFlow.value,
-                        extensionManager.untrustedExtensionsFlow.value,
-                        extensionManager.availableExtensionsFlow.value,
-                    ),
-                )
+            extensions = toItems(currentSnapshot())
             withContext(Dispatchers.Main) { view?.setExtensions(extensions, false) }
         }
     }
 
+    private fun currentSnapshot() =
+        ExtensionSnapshot(
+            installed = extensionManager.installedExtensionsFlow.value,
+            untrusted = extensionManager.untrustedExtensionsFlow.value,
+            notLoaded = extensionManager.notLoadedExtensionsFlow.value,
+            available = extensionManager.availableExtensionsFlow.value,
+        )
+
     @Synchronized
-    private fun toItems(tuple: ExtensionTuple): List<ExtensionItem> {
+    private fun toItems(snapshot: ExtensionSnapshot): List<ExtensionItem> {
         val context = view?.context ?: return emptyList()
         val activeLangs = preferences.enabledLanguages().get()
         val showNsfwSources = preferences.showNsfwSources().get()
 
-        val (installed, untrusted, available) = tuple
+        val (installed, untrusted, notLoaded, available) = snapshot
 
         val items = mutableListOf<ExtensionItem>()
 
         if (firstLoad) {
-            val listOfExtensions = installed + untrusted + available
+            val listOfExtensions = installed + untrusted + notLoaded + available
             listOfExtensions.forEach {
                 val installInfo = extensionManager.getInstallInfo(it.pkgName) ?: return@forEach
                 currentDownloads[it.pkgName] = installInfo
@@ -163,12 +155,14 @@ class ExtensionBottomPresenter :
                     ),
                 )
         val untrustedSorted = untrusted.sortedBy { it.name }
+        val notLoadedSorted = notLoaded.sortedBy { it.name }
         val availableSorted =
             available
                 // Filter out already installed extensions and disabled languages
                 .filter { avail ->
                     installed.none { it.pkgName == avail.pkgName } &&
                         untrusted.none { it.pkgName == avail.pkgName } &&
+                        notLoaded.none { it.pkgName == avail.pkgName } &&
                         (avail.lang in activeLangs) &&
                         (showNsfwSources || !avail.isNsfw)
                 }.sortedBy { it.name }
@@ -189,11 +183,11 @@ class ExtensionBottomPresenter :
                     ExtensionItem(extension, header, currentDownloads[extension.pkgName])
                 }
         }
-        if (installedSorted.isNotEmpty() || untrustedSorted.isNotEmpty()) {
+        if (installedSorted.isNotEmpty() || untrustedSorted.isNotEmpty() || notLoadedSorted.isNotEmpty()) {
             val header =
                 ExtensionGroupItem(
                     context.getString(R.string.installed),
-                    installedSorted.size + untrustedSorted.size,
+                    installedSorted.size + untrustedSorted.size + notLoadedSorted.size,
                     installedSorting = preferences.installedExtensionsOrder().get(),
                 )
             items +=
@@ -202,6 +196,10 @@ class ExtensionBottomPresenter :
                 }
             items +=
                 untrustedSorted.map { extension ->
+                    ExtensionItem(extension, header)
+                }
+            items +=
+                notLoadedSorted.map { extension ->
                     ExtensionItem(extension, header)
                 }
         }
@@ -252,8 +250,12 @@ class ExtensionBottomPresenter :
     }
 
     fun cancelExtensionInstall(extItem: ExtensionItem) {
-        val sessionId = extItem.session?.sessionId ?: return
-        extensionManager.cancelInstallation(sessionId)
+        val sessionId = extItem.session?.sessionId
+        if (sessionId != null) {
+            extensionManager.cancelInstallation(sessionId)
+        } else {
+            extensionManager.cancelDownload(extItem.extension.pkgName)
+        }
     }
 
     fun installExtension(extension: Extension.Available) {

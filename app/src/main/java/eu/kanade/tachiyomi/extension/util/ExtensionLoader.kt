@@ -23,6 +23,7 @@ import kotlinx.coroutines.runBlocking
 import timber.log.Timber
 import uy.kohesive.injekt.injectLazy
 import java.io.File
+import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.attribute.BasicFileAttributes
 
@@ -59,11 +60,10 @@ internal object ExtensionLoader {
     fun installPrivateExtensionFile(
         context: Context,
         file: File,
+        packageInfo: PackageInfo? = getArchivePackageInfo(context, file),
     ): Boolean {
         val extension =
-            context.packageManager
-                .getPackageArchiveInfo(file.absolutePath, PACKAGE_FLAGS)
-                ?.takeIf { isPackageAnExtension(it) } ?: return false
+            packageInfo?.takeIf { isPackageAnExtension(it) } ?: return false
         val currentExtension = getExtensionPackageInfoFromPkgName(context, extension.packageName)
 
         if (currentExtension != null) {
@@ -86,9 +86,22 @@ internal object ExtensionLoader {
             }
         }
 
-        val target = File(getPrivateExtensionDir(context), "${extension.packageName}.$PRIVATE_EXTENSION_EXTENSION")
+        val dir = getPrivateExtensionDir(context)
+        if (!dir.exists() && !dir.mkdirs()) {
+            Timber.e("Failed to create private extension directory.")
+            return false
+        }
+        val target = File(dir, "${extension.packageName}.$PRIVATE_EXTENSION_EXTENSION")
+        val staged = File(dir, "${target.name}.part")
         return try {
-            file.copyTo(target, overwrite = true)
+            if (staged.exists()) {
+                staged.delete()
+            }
+            file.copyTo(staged, overwrite = true)
+            staged.setReadOnly()
+            if (!staged.renameTo(target)) {
+                throw IOException("Unable to replace ${target.name}")
+            }
             if (currentExtension != null) {
                 ExtensionInstallReceiver.notifyReplaced(context, extension.packageName)
             } else {
@@ -96,11 +109,17 @@ internal object ExtensionLoader {
             }
             true
         } catch (e: Exception) {
-            Timber.e("Failed to copy extension file.")
-            target.delete()
+            Timber.e(e, "Failed to install private extension file.")
             false
+        } finally {
+            staged.delete()
         }
     }
+
+    fun getArchivePackageInfo(
+        context: Context,
+        file: File,
+    ): PackageInfo? = context.packageManager.getPackageArchiveInfo(file.absolutePath, PACKAGE_FLAGS)
 
     fun uninstallPrivateExtension(
         context: Context,
@@ -166,10 +185,9 @@ internal object ExtensionLoader {
         return runBlocking {
             val trustSigs =
                 extPkgs.mapNotNull { extInfo ->
-                    val pkgManager = context.packageManager
                     val pkgInfo = extInfo.packageInfo
                     val signatures = getSignatures(pkgInfo) ?: return@mapNotNull null
-                    if (isExtensionInstalledByApp(context, pkgInfo.packageName) || isTrusted(pkgInfo, signatures)) {
+                    if (isExtensionInstalledByApp(context, pkgInfo.packageName)) {
                         return@mapNotNull signatures.lastOrNull()
                     }
                     return@mapNotNull null
@@ -177,7 +195,7 @@ internal object ExtensionLoader {
             trustSignatures.addAll(trustSigs)
             val deferred =
                 extPkgs.map {
-                    async { loadExtension(context, it) }
+                    async { loadExtensionCatching(context, it) }
                 }
             deferred.awaitAll()
         }
@@ -185,11 +203,10 @@ internal object ExtensionLoader {
 
     suspend fun loadExtensionAsync(context: Context): List<LoadResult> {
         val extPkgs = getExtensionsPackages(context)
-        // Load each extension concurrently and wait for completion
         return withIOContext {
             val deferred =
                 extPkgs.map {
-                    async { loadExtension(context, it) }
+                    async { loadExtensionCatching(context, it) }
                 }
             deferred.awaitAll()
         }
@@ -208,7 +225,7 @@ internal object ExtensionLoader {
             Timber.e("Extension package is not found ($pkgName)")
             return LoadResult.Error
         }
-        return loadExtension(context, extensionPackage)
+        return loadExtensionCatching(context, extensionPackage)
     }
 
     fun getExtensionPackageInfoFromPkgName(
@@ -310,6 +327,29 @@ internal object ExtensionLoader {
             false
         }
 
+    private fun loadExtensionCatching(
+        context: Context,
+        extensionInfo: ExtensionInfo,
+    ): LoadResult =
+        try {
+            loadExtension(context, extensionInfo)
+        } catch (e: Throwable) {
+            val pkgInfo = extensionInfo.packageInfo
+            Timber.e(e, "Extension load error: %s", pkgInfo.packageName)
+            val signatures = getSignatures(pkgInfo).orEmpty()
+            LoadResult.NotLoaded(
+                Extension.NotLoaded(
+                    name = pkgInfo.packageName,
+                    pkgName = pkgInfo.packageName,
+                    versionName = pkgInfo.versionName.orEmpty(),
+                    versionCode = PackageInfoCompat.getLongVersionCode(pkgInfo),
+                    isShared = extensionInfo.isShared,
+                    signatures = signatures,
+                    reason = Extension.NotLoaded.Reason.Failed(e.rootMessage, e.stackTraceToString()),
+                ),
+            )
+        }
+
     /**
      * Loads an extension
      *
@@ -322,16 +362,45 @@ internal object ExtensionLoader {
     ): LoadResult {
         val pkgManager = context.packageManager
         val pkgInfo = extensionInfo.packageInfo
-        val appInfo = pkgInfo.applicationInfo!!
+        val appInfo = pkgInfo.applicationInfo
+        val metaData = appInfo?.metaData
         val pkgName = pkgInfo.packageName
 
-        val extName = pkgManager.getApplicationLabel(appInfo).toString().substringAfter("Tachiyomi: ")
+        val extName =
+            if (appInfo != null) {
+                pkgManager.getApplicationLabel(appInfo).toString().substringAfter("Tachiyomi: ")
+            } else {
+                pkgName
+            }
         val versionName = pkgInfo.versionName
         val versionCode = PackageInfoCompat.getLongVersionCode(pkgInfo)
+        val signatures = getSignatures(pkgInfo).orEmpty()
+
+        fun notLoaded(
+            reason: Extension.NotLoaded.Reason,
+            libVersion: Double = 0.0,
+        ): LoadResult.NotLoaded =
+            LoadResult.NotLoaded(
+                Extension.NotLoaded(
+                    name = extName,
+                    pkgName = pkgName,
+                    versionName = versionName.orEmpty(),
+                    versionCode = versionCode,
+                    libVersion = libVersion,
+                    isShared = extensionInfo.isShared,
+                    signatures = signatures,
+                    reason = reason,
+                ),
+            )
+
+        if (appInfo == null || metaData == null) {
+            Timber.w("Missing application info for extension $extName")
+            return notLoaded(Extension.NotLoaded.Reason.Malformed)
+        }
 
         if (versionName.isNullOrEmpty()) {
             Timber.w("Missing versionName for extension $extName")
-            return LoadResult.Error
+            return notLoaded(Extension.NotLoaded.Reason.Malformed)
         }
 
         // Validate lib version
@@ -340,13 +409,12 @@ internal object ExtensionLoader {
             Timber.w(
                 "Lib version is $libVersion, while only versions $LIB_VERSION_MIN to $LIB_VERSION_MAX are allowed",
             )
-            return LoadResult.Error
+            return notLoaded(Extension.NotLoaded.Reason.UnsupportedLibVersion, libVersion ?: 0.0)
         }
 
-        val signatures = getSignatures(pkgInfo)
-        if (signatures.isNullOrEmpty()) {
+        if (signatures.isEmpty()) {
             Timber.w("Package $pkgName isn't signed")
-            return LoadResult.Error
+            return notLoaded(Extension.NotLoaded.Reason.Unsigned, libVersion)
         } else if (isExtensionInstalledByApp(context, pkgName)) {
             if (!trustSignatures.contains(signatures.last())) {
                 trustSignatures.add(signatures.last())
@@ -365,17 +433,31 @@ internal object ExtensionLoader {
             return LoadResult.Untrusted(extension)
         }
 
-        val isNsfw = appInfo.metaData.getInt(METADATA_NSFW) == 1
+        val isNsfw = metaData.getInt(METADATA_NSFW) == 1
         if (!loadNsfwSource && isNsfw) {
             Timber.w("NSFW extension $pkgName not allowed")
-            return LoadResult.Error
+            return notLoaded(Extension.NotLoaded.Reason.Filtered, libVersion)
         }
 
-        val classLoader = ChildFirstPathClassLoader(appInfo.sourceDir, null, context.classLoader)
+        val classLoader =
+            try {
+                ChildFirstPathClassLoader(appInfo.sourceDir, null, context.classLoader)
+            } catch (e: Throwable) {
+                Timber.e(e, "Extension load error: $extName.")
+                return notLoaded(
+                    Extension.NotLoaded.Reason.Failed(e.rootMessage, e.stackTraceToString()),
+                    libVersion,
+                )
+            }
+
+        val sourceClasses = metaData.getString(METADATA_SOURCE_CLASS)
+        if (sourceClasses.isNullOrBlank()) {
+            Timber.w("Missing source class for extension $extName")
+            return notLoaded(Extension.NotLoaded.Reason.Malformed, libVersion)
+        }
 
         val sources =
-            appInfo.metaData
-                .getString(METADATA_SOURCE_CLASS)!!
+            sourceClasses
                 .split(";")
                 .map {
                     val sourceClass = it.trim()
@@ -393,7 +475,10 @@ internal object ExtensionLoader {
                         }
                     } catch (e: Throwable) {
                         Timber.e(e, "Extension load error: $extName.")
-                        return LoadResult.Error
+                        return notLoaded(
+                            Extension.NotLoaded.Reason.Failed(e.rootMessage, e.stackTraceToString()),
+                            libVersion,
+                        )
                     }
                 }
 
@@ -419,7 +504,7 @@ internal object ExtensionLoader {
                 lang = lang,
                 isNsfw = isNsfw,
                 sources = sources,
-                pkgFactory = appInfo.metaData.getString(METADATA_SOURCE_FACTORY),
+                pkgFactory = metaData.getString(METADATA_SOURCE_FACTORY),
                 icon = appInfo.loadIcon(pkgManager),
                 isShared = extensionInfo.isShared,
             )
@@ -469,9 +554,9 @@ internal object ExtensionLoader {
      * @param pkgInfo The package info of the application.
      * @return List SHA256 digest of the signatures
      */
-    private fun getSignatures(pkgInfo: PackageInfo): List<String>? =
+    fun getSignatures(pkgInfo: PackageInfo): List<String>? =
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            val signingInfo = pkgInfo.signingInfo!!
+            val signingInfo = pkgInfo.signingInfo ?: return null
             if (signingInfo.hasMultipleSigners()) {
                 signingInfo.apkContentsSigners
             } else {
@@ -486,7 +571,7 @@ internal object ExtensionLoader {
     private fun isTrusted(
         pkgInfo: PackageInfo,
         signatures: List<String>,
-    ): Boolean = trustExtension.isTrusted(pkgInfo, signatures.last())
+    ): Boolean = trustExtension.isTrusted(pkgInfo, signatures)
 
     /**
      * On Android 13+ the ApplicationInfo generated by getPackageArchiveInfo doesn't
@@ -506,3 +591,9 @@ internal object ExtensionLoader {
         val isShared: Boolean,
     )
 }
+
+private val Throwable.rootMessage: String
+    get() {
+        val root = generateSequence(this) { it.cause }.last()
+        return listOfNotNull(root::class.simpleName, root.message).joinToString(": ")
+    }

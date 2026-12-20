@@ -36,6 +36,7 @@ internal fun matchesExtensionQuery(
                 }
 
             is Extension.Untrusted -> false
+            is Extension.NotLoaded -> false
         }
     }
 }

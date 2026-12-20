@@ -89,7 +89,7 @@ class ExtensionHolder(
         } else {
             binding.date.isVisible = false
         }
-        binding.lang.isVisible = binding.date.isGone && extension !is Extension.Untrusted
+        binding.lang.isVisible = binding.date.isGone && extension !is Extension.Untrusted && extension !is Extension.NotLoaded
         binding.extTitle.text =
             if (infoText.size > 1) {
                 buildSpannedString {
@@ -133,6 +133,11 @@ class ExtensionHolder(
                 binding.sourceImage.imageTintList =
                     ColorStateList.valueOf(itemView.context.getResourceColor(R.attr.colorError))
                 binding.sourceImage.setImageResource(R.drawable.ic_app_untrusted_24dp)
+            }
+            is Extension.NotLoaded -> {
+                binding.sourceImage.imageTintList =
+                    ColorStateList.valueOf(itemView.context.getResourceColor(R.attr.colorError))
+                binding.sourceImage.setImageResource(R.drawable.ic_warning_white_24dp)
             }
         }
         bindButton(item)
@@ -186,6 +191,9 @@ class ExtensionHolder(
             } else if (extension is Extension.Untrusted) {
                 applyStyleFromAttr(R.attr.materialButtonOutlinedStyle)
                 setText(R.string.trust)
+            } else if (extension is Extension.NotLoaded) {
+                applyStyle(R.style.Widget_Tachiyomi_Button_TextButton)
+                setText(R.string.extension_not_loaded_details)
             } else {
                 applyStyleFromAttr(R.attr.materialButtonOutlinedStyle)
                 setText(if (adapter.installPrivately) R.string.add else R.string.install)

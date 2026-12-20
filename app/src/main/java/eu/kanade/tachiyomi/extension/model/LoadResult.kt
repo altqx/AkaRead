@@ -9,5 +9,9 @@ sealed interface LoadResult {
         val extension: Extension.Untrusted,
     ) : LoadResult
 
+    data class NotLoaded(
+        val extension: Extension.NotLoaded,
+    ) : LoadResult
+
     data object Error : LoadResult
 }

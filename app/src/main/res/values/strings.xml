@@ -374,6 +374,17 @@
     <string name="extension_debug_info">Extension debug information</string>
     <string name="untrusted_extension">Untrusted extension</string>
     <string name="untrusted_extension_message">Malicious extensions can read any stored login credentials or execute arbitrary code.\n\nBy trusting this extension, you accept these risks.</string>
+    <string name="extension_signature_mismatch">Signature verification failed for %1$s</string>
+    <string name="extension_not_loaded">Not loaded</string>
+    <string name="extension_not_loaded_details">Details</string>
+    <string name="extension_not_loaded_malformed">The extension package is malformed or missing required metadata.</string>
+    <string name="extension_not_loaded_unsupported_lib">This extension requires an unsupported library version (%1$s).</string>
+    <string name="extension_not_loaded_unsigned">This extension is not signed and cannot be loaded.</string>
+    <string name="extension_not_loaded_untrusted">This extension is not trusted.</string>
+    <string name="extension_not_loaded_filtered">This extension is hidden by your NSFW content filter setting.</string>
+    <string name="extension_not_loaded_failed">Failed to load extension:\n%1$s</string>
+    <string name="copy_stacktrace">Copy stacktrace</string>
+    <string name="stacktrace">Stacktrace</string>
     <string name="orphaned">Orphaned</string>
     <string name="obsolete_extension_message">This extension is not associated with any store. It will not receive updates, may not function properly, and can cause issues with the app. Uninstalling it is recommended.</string>
     <string name="extension_api_error">Failed to fetch available extensions</string>
