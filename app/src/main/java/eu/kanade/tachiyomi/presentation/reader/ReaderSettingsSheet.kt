@@ -59,6 +59,7 @@ import eu.kanade.tachiyomi.presentation.core.components.SheetCardDivider
 import eu.kanade.tachiyomi.presentation.core.components.SheetCardGroup
 import eu.kanade.tachiyomi.presentation.core.components.SheetSectionLabel
 import eu.kanade.tachiyomi.presentation.core.components.SheetSwitchRow
+import eu.kanade.tachiyomi.ui.reader.AutoScrollSpeed
 import eu.kanade.tachiyomi.ui.reader.settings.FlashColor
 import eu.kanade.tachiyomi.ui.reader.settings.OrientationType
 import eu.kanade.tachiyomi.ui.reader.settings.PageLayout
@@ -116,6 +117,8 @@ data class ReaderSettingsState(
     val keepScreenOn: Boolean = true,
     val showFullMenuOnTap: Boolean = false,
     val alwaysShowChapterTransition: Boolean = false,
+    val autoScrollSpeed: Float = AutoScrollSpeed.DEFAULT_SPEED,
+    val showAutoScrollControls: Boolean = true,
     val flashEnabled: Boolean = false,
     val flashDurationMillis: Int = 100,
     val flashInterval: Int = 1,
@@ -181,6 +184,8 @@ fun ReaderSettingsSheetContent(
     onKeepScreenOnChange: (Boolean) -> Unit = {},
     onShowFullMenuOnTapChange: (Boolean) -> Unit = {},
     onAlwaysShowChapterTransitionChange: (Boolean) -> Unit = {},
+    onAutoScrollSpeedChange: (Float) -> Unit = {},
+    onShowAutoScrollControlsChange: (Boolean) -> Unit = {},
     onFlashEnabledChange: (Boolean) -> Unit = {},
     onFlashDurationChange: (Int) -> Unit = {},
     onFlashIntervalChange: (Int) -> Unit = {},
@@ -270,6 +275,8 @@ fun ReaderSettingsSheetContent(
                             onKeepScreenOnChange = onKeepScreenOnChange,
                             onShowFullMenuOnTapChange = onShowFullMenuOnTapChange,
                             onAlwaysShowChapterTransitionChange = onAlwaysShowChapterTransitionChange,
+                            onAutoScrollSpeedChange = onAutoScrollSpeedChange,
+                            onShowAutoScrollControlsChange = onShowAutoScrollControlsChange,
                             onFlashEnabledChange = onFlashEnabledChange,
                             onFlashDurationChange = onFlashDurationChange,
                             onFlashIntervalChange = onFlashIntervalChange,
@@ -336,6 +343,8 @@ private fun GeneralTab(
     onKeepScreenOnChange: (Boolean) -> Unit,
     onShowFullMenuOnTapChange: (Boolean) -> Unit,
     onAlwaysShowChapterTransitionChange: (Boolean) -> Unit,
+    onAutoScrollSpeedChange: (Float) -> Unit,
+    onShowAutoScrollControlsChange: (Boolean) -> Unit,
     onFlashEnabledChange: (Boolean) -> Unit,
     onFlashDurationChange: (Int) -> Unit,
     onFlashIntervalChange: (Int) -> Unit,
@@ -381,6 +390,31 @@ private fun GeneralTab(
                 stringResource(R.string.always_show_chapter_transition),
                 state.alwaysShowChapterTransition,
                 onAlwaysShowChapterTransitionChange,
+            )
+        }
+        SheetSectionLabel(text = stringResource(R.string.auto_scroll))
+        SheetCardGroup {
+            SheetSwitchRow(
+                stringResource(R.string.show_auto_scroll_controls),
+                state.showAutoScrollControls,
+                onShowAutoScrollControlsChange,
+            )
+            SheetCardDivider()
+            val clampedSpeed = AutoScrollSpeed.clamp(state.autoScrollSpeed)
+            val speedText =
+                if (state.isWebtoon) {
+                    AutoScrollSpeed.formatSpeed(clampedSpeed)
+                } else {
+                    val seconds = AutoScrollSpeed.pagedIntervalMs(clampedSpeed) / 1000f
+                    String.format(java.util.Locale.US, "%.1fx (%.1fs)", clampedSpeed, seconds)
+                }
+            SliderRow(
+                label = stringResource(R.string.auto_scroll_speed),
+                valueText = speedText,
+                value = clampedSpeed,
+                valueRange = AutoScrollSpeed.SPEED_RANGE,
+                steps = AutoScrollSpeed.SLIDER_STEPS,
+                onValueChange = { onAutoScrollSpeedChange(AutoScrollSpeed.snapToStep(it)) },
             )
         }
         SheetSectionLabel(text = stringResource(R.string.e_ink))

@@ -63,6 +63,10 @@ object PreferenceKeys {
 
     const val readerShowFullMenuOnTap = "reader_show_full_menu_on_tap"
 
+    const val autoScrollSpeed = "pref_reader_auto_scroll_speed"
+
+    const val autoScrollControls = "pref_reader_auto_scroll_controls"
+
     const val readWithVolumeKeys = "reader_volume_keys"
 
     const val readWithVolumeKeysInverted = "reader_volume_keys_inverted"

@@ -16,10 +16,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import eu.kanade.tachiyomi.R
+import eu.kanade.tachiyomi.ui.reader.AutoScrollSpeed
 import eu.kanade.tachiyomi.util.compose.AppComposeTheme
 
 @Composable
@@ -29,9 +31,11 @@ fun ReaderAutoScrollControls(
     onPlayPauseClick: () -> Unit,
     onSpeedChange: (Float) -> Unit,
     modifier: Modifier = Modifier,
-    speedRange: ClosedFloatingPointRange<Float> = 0.5f..3f,
+    speedRange: ClosedFloatingPointRange<Float> = AutoScrollSpeed.SPEED_RANGE,
+    steps: Int = AutoScrollSpeed.SLIDER_STEPS,
     enabled: Boolean = true,
 ) {
+    val clampedSpeed = AutoScrollSpeed.clamp(speed).coerceIn(speedRange)
     Surface(
         shape = RoundedCornerShape(50),
         color = readerChromeContainerColor(),
@@ -49,18 +53,28 @@ fun ReaderAutoScrollControls(
                         painterResource(
                             if (isPlaying) R.drawable.ic_pause_24dp else R.drawable.ic_play_arrow_24dp,
                         ),
-                    contentDescription = null,
+                    contentDescription =
+                        stringResource(
+                            if (isPlaying) R.string.pause_auto_scroll else R.string.start_auto_scroll,
+                        ),
+                    tint =
+                        if (isPlaying) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.onSurface
+                        },
                 )
             }
             Slider(
-                value = speed.coerceIn(speedRange),
-                onValueChange = onSpeedChange,
+                value = clampedSpeed,
+                onValueChange = { onSpeedChange(AutoScrollSpeed.snapToStep(it)) },
                 enabled = enabled,
                 valueRange = speedRange,
+                steps = steps,
                 modifier = Modifier.weight(1f),
             )
             Text(
-                text = String.format(java.util.Locale.US, "%.1fx", speed.coerceIn(speedRange)),
+                text = AutoScrollSpeed.formatSpeed(clampedSpeed),
                 style = MaterialTheme.typography.bodyMedium,
                 textAlign = TextAlign.Center,
                 modifier = Modifier.width(48.dp),

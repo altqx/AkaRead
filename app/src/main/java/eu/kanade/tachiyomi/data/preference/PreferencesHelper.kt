@@ -20,6 +20,7 @@ import eu.kanade.tachiyomi.extension.util.ExtensionInstaller
 import eu.kanade.tachiyomi.ui.library.LibraryItem
 import eu.kanade.tachiyomi.ui.library.filter.FilterBottomSheet
 import eu.kanade.tachiyomi.ui.migration.MigrationFlags
+import eu.kanade.tachiyomi.ui.reader.AutoScrollSpeed
 import eu.kanade.tachiyomi.ui.reader.settings.FlashColor
 import eu.kanade.tachiyomi.ui.reader.settings.OrientationType
 import eu.kanade.tachiyomi.ui.reader.settings.PageLayout
@@ -205,6 +206,10 @@ class PreferencesHelper(
     fun readWithLongTap() = flowPrefs.getBoolean(Keys.readWithLongTap, true)
 
     fun readerShowFullMenuOnTap() = flowPrefs.getBoolean(Keys.readerShowFullMenuOnTap, false)
+
+    fun autoScrollSpeed() = flowPrefs.getFloat(Keys.autoScrollSpeed, AutoScrollSpeed.DEFAULT_SPEED)
+
+    fun autoScrollControls() = flowPrefs.getBoolean(Keys.autoScrollControls, true)
 
     fun readWithVolumeKeys() = flowPrefs.getBoolean(Keys.readWithVolumeKeys, false)
 

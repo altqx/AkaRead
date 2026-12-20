@@ -157,6 +157,7 @@ import eu.kanade.tachiyomi.util.view.popupMenu
 import eu.kanade.tachiyomi.util.view.snack
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.android.awaitFrame
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -167,6 +168,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.sample
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import timber.log.Timber
@@ -211,6 +213,10 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
 
     private var flashJob: Job? = null
     private var flashTimesCalled = 0
+
+    private var isAutoScrolling = false
+    private var autoScrollJob: Job? = null
+    private var keepScreenOnPrefEnabled = true
 
     private var fromUrl = false
 
@@ -545,6 +551,7 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
      * Called when the activity is destroyed. Cleans up the viewer, configuration and any view.
      */
     override fun onDestroy() {
+        pauseAutoScroll()
         super.onDestroy()
         viewer?.destroy()
         binding.chaptersSheet.chaptersBottomSheet.adapter = null
@@ -1153,6 +1160,13 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
         return handled || super.dispatchGenericMotionEvent(event)
     }
 
+    override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        if (isAutoScrolling && ev.actionMasked == MotionEvent.ACTION_DOWN) {
+            pauseAutoScroll()
+        }
+        return super.dispatchTouchEvent(ev)
+    }
+
     private fun buildContainerTransform(entering: Boolean): MaterialContainerTransform =
         MaterialContainerTransform(this, entering).apply {
             duration =
@@ -1573,6 +1587,8 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
             preferences.keepScreenOn().asFlow(),
             preferences.readerShowFullMenuOnTap().asFlow(),
             preferences.alwaysShowChapterTransition().asFlow(),
+            preferences.autoScrollSpeed().asFlow(),
+            preferences.autoScrollControls().asFlow(),
             preferences.flashOnPageChange().asFlow(),
             preferences.flashDurationMillis().asFlow(),
             preferences.flashPageInterval().asFlow(),
@@ -1656,6 +1672,15 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
                 manuallyShiftedPages = true
             },
             onToggleBookmark = { toggleCurrentChapterBookmark() },
+            onToggleAutoScroll = { toggleAutoScroll() },
+            onAutoScrollSpeedChange = { speed ->
+                preferences.autoScrollSpeed().set(AutoScrollSpeed.clamp(speed))
+                syncComposeSettingsState()
+            },
+            onShowAutoScrollControlsChange = { enabled ->
+                preferences.autoScrollControls().set(enabled)
+                syncComposeSettingsState()
+            },
             onOpenInBrowser = { openChapterInBrowser() },
             onShareChapterUrl = { shareChapterUrl() },
             onSeekProgressChange = { onComposeSeekProgressChange(it) },
@@ -1882,6 +1907,7 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
         )
 
     private fun openComposeSettings(tab: ReaderSettingsTab) {
+        pauseAutoScroll()
         syncComposeSettingsState()
         composeChromeState.selectedSettingsTab = tab
         if (tab == ReaderSettingsTab.Filter) {
@@ -1925,6 +1951,11 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
             (viewer as? WebtoonViewer)?.hasMargins == true ||
                 mangaViewer == ReadingModeType.CONTINUOUS_VERTICAL.flagValue
         val color = preferences.colorFilterValue().get()
+        val autoScrollSpeed = AutoScrollSpeed.clamp(preferences.autoScrollSpeed().get())
+        val showAutoScrollControls = preferences.autoScrollControls().get()
+        composeChromeState.autoScrollSpeed = autoScrollSpeed
+        composeChromeState.showAutoScrollControls = showAutoScrollControls
+        composeChromeState.isAutoScrolling = isAutoScrolling
         composeChromeState.settingsState =
             ReaderSettingsState(
                 brightness = preferences.customBrightnessValue().get().toFloat(),
@@ -1942,6 +1973,8 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
                 keepScreenOn = preferences.keepScreenOn().get(),
                 showFullMenuOnTap = preferences.readerShowFullMenuOnTap().get(),
                 alwaysShowChapterTransition = preferences.alwaysShowChapterTransition().get(),
+                autoScrollSpeed = autoScrollSpeed,
+                showAutoScrollControls = showAutoScrollControls,
                 flashEnabled = preferences.flashOnPageChange().get(),
                 flashDurationMillis = preferences.flashDurationMillis().get(),
                 flashInterval = preferences.flashPageInterval().get(),
@@ -2252,7 +2285,10 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
     ) {
         val oldVisibility = menuVisible
         menuVisible = visible
-        if (visible) coroutine?.cancel()
+        if (visible) {
+            coroutine?.cancel()
+            pauseAutoScroll()
+        }
         binding.viewerContainer.requestLayout()
         if (visible) {
             snackbar?.dismiss()
@@ -2371,6 +2407,7 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
 
         // Destroy previous viewer if there was one
         if (prevViewer != null) {
+            pauseAutoScroll()
             prevViewer.destroy()
             binding.viewerContainer.removeAllViews()
         }
@@ -2449,8 +2486,100 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
     }
 
     override fun onPause() {
+        pauseAutoScroll()
         viewModel.saveCurrentChapterReadingProgress()
         super.onPause()
+    }
+
+    fun toggleAutoScroll() {
+        if (isAutoScrolling) {
+            pauseAutoScroll()
+        } else {
+            startAutoScroll()
+        }
+    }
+
+    private fun startAutoScroll() {
+        val currentViewer = viewer ?: return
+        if (!currentViewer.canAutoScrollForward()) {
+            toast(R.string.theres_no_next_chapter)
+            return
+        }
+        isAutoScrolling = true
+        composeChromeState.isAutoScrolling = true
+        applyKeepScreenOn()
+        setMenuVisibility(false)
+        restartAutoScrollJob()
+    }
+
+    fun pauseAutoScroll() {
+        if (!isAutoScrolling && autoScrollJob == null) return
+        isAutoScrolling = false
+        composeChromeState.isAutoScrolling = false
+        autoScrollJob?.cancel()
+        autoScrollJob = null
+        applyKeepScreenOn()
+    }
+
+    private fun restartAutoScrollJob() {
+        autoScrollJob?.cancel()
+        if (!isAutoScrolling) return
+        val currentViewer =
+            viewer ?: run {
+                pauseAutoScroll()
+                return
+            }
+        autoScrollJob =
+            lifecycleScope.launch {
+                if (currentViewer.supportsContinuousAutoScroll) {
+                    var carryPx = 0f
+                    var lastFrameNanos = awaitFrame()
+                    while (isActive && isAutoScrolling && viewer === currentViewer) {
+                        if (!currentViewer.canAutoScrollForward()) {
+                            pauseAutoScroll()
+                            break
+                        }
+                        val frameNanos = awaitFrame()
+                        if (!isAutoScrolling || viewer !== currentViewer) break
+                        val speed = AutoScrollSpeed.clamp(preferences.autoScrollSpeed().get())
+                        val deltaPx =
+                            AutoScrollSpeed.frameScrollDeltaPx(
+                                speed = speed,
+                                viewportHeightPx = currentViewer.autoScrollViewportHeight(),
+                                deltaNanos = frameNanos - lastFrameNanos,
+                            )
+                        lastFrameNanos = frameNanos
+                        val (scrollPx, nextCarry) = AutoScrollSpeed.accumulateScrollPx(carryPx, deltaPx)
+                        carryPx = nextCarry
+                        if (scrollPx > 0) {
+                            currentViewer.scrollByPixels(scrollPx)
+                        }
+                    }
+                } else {
+                    while (isActive && isAutoScrolling && viewer === currentViewer) {
+                        if (!currentViewer.canAutoScrollForward()) {
+                            pauseAutoScroll()
+                            break
+                        }
+                        val speed = AutoScrollSpeed.clamp(preferences.autoScrollSpeed().get())
+                        delay(AutoScrollSpeed.pagedIntervalMs(speed))
+                        if (!isActive || !isAutoScrolling || viewer !== currentViewer) break
+                        if (!currentViewer.canAutoScrollForward()) {
+                            pauseAutoScroll()
+                            break
+                        }
+                        currentViewer.moveToNext()
+                    }
+                }
+            }
+    }
+
+    private fun applyKeepScreenOn() {
+        if (keepScreenOnPrefEnabled || isAutoScrolling) {
+            window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        } else {
+            window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
     }
 
     override fun onResume() {
@@ -3279,7 +3408,10 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
 
             preferences.fullscreen().asImmediateFlowIn(scope) { setFullscreen() }
 
-            preferences.keepScreenOn().asImmediateFlowIn(scope) { setKeepScreenOn(it) }
+            preferences.keepScreenOn().asImmediateFlowIn(scope) {
+                keepScreenOnPrefEnabled = it
+                applyKeepScreenOn()
+            }
 
             preferences.customBrightness().asImmediateFlowIn(scope) { setCustomBrightness(it) }
 
@@ -3330,17 +3462,6 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
             wic.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_DEFAULT
             binding.root.rootWindowInsetsCompat?.let { setNavColor(it) }
             binding.root.requestApplyInsets()
-        }
-
-        /**
-         * Sets the keep screen on mode according to [enabled].
-         */
-        private fun setKeepScreenOn(enabled: Boolean) {
-            if (enabled) {
-                window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-            } else {
-                window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-            }
         }
 
         /**

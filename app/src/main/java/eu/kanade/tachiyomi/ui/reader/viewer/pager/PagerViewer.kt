@@ -161,6 +161,9 @@ abstract class PagerViewer(
             }
 
             override fun onPageScrollStateChanged(state: Int) {
+                if (state == ViewPager.SCROLL_STATE_DRAGGING) {
+                    activity.pauseAutoScroll()
+                }
                 isIdle = state == ViewPager.SCROLL_STATE_IDLE
                 if (!hasMoved) {
                     hasMoved = !isIdle
@@ -258,6 +261,16 @@ abstract class PagerViewer(
     }
 
     override fun isAtEndOfReader(): Boolean = (currentPage as? ChapterTransition.Next)?.let { it.to == null } ?: false
+
+    override fun canAutoScrollForward(): Boolean {
+        if (isAtEndOfReader()) return false
+        if (adapter.count <= 0) return false
+        return if (this is R2LPagerViewer) {
+            pager.currentItem > 0 || (config.navigateToPan && currentPageHolder()?.canPanLeft() == true)
+        } else {
+            pager.currentItem < adapter.count - 1 || (config.navigateToPan && currentPageHolder()?.canPanRight() == true)
+        }
+    }
 
     override fun zoomIn() {
         currentPageHolder()?.zoomIn()

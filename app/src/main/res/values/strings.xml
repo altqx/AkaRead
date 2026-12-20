@@ -1389,4 +1389,9 @@
     <string name="warning">Warning</string>
     <string name="wifi">Wi-Fi</string>
     <string name="every_1_hour">Every 1 hour</string>
+    <string name="auto_scroll">Auto scroll</string>
+    <string name="auto_scroll_speed">Auto scroll speed</string>
+    <string name="show_auto_scroll_controls">Show auto scroll bar in menu</string>
+    <string name="start_auto_scroll">Start auto scroll</string>
+    <string name="pause_auto_scroll">Pause auto scroll</string>
 </resources>

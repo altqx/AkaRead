@@ -85,6 +85,15 @@ interface BaseViewer {
      */
     fun isAtEndOfReader(): Boolean = false
 
+    val supportsContinuousAutoScroll: Boolean
+        get() = false
+
+    fun scrollByPixels(dy: Int) {}
+
+    fun autoScrollViewportHeight(): Int = getView().height
+
+    fun canAutoScrollForward(): Boolean = !isAtEndOfReader()
+
     /**
      * Called from the containing activity when a key [event] is received. It should return true
      * if the event was handled, false otherwise.

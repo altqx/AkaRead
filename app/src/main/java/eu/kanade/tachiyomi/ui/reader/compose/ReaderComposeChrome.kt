@@ -6,9 +6,12 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.outlined.Check
@@ -35,6 +38,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.presentation.core.components.HostWindowBlurEffect
+import eu.kanade.tachiyomi.presentation.reader.ReaderAutoScrollControls
 import eu.kanade.tachiyomi.presentation.reader.ReaderBottomBar
 import eu.kanade.tachiyomi.presentation.reader.ReaderBottomButtonId
 import eu.kanade.tachiyomi.presentation.reader.ReaderBottomButtonUi
@@ -45,6 +49,7 @@ import eu.kanade.tachiyomi.presentation.reader.ReaderSettingsState
 import eu.kanade.tachiyomi.presentation.reader.ReaderSettingsTab
 import eu.kanade.tachiyomi.presentation.reader.ReaderTopBar
 import eu.kanade.tachiyomi.ui.main.compose.rememberBlurBarsEnabled
+import eu.kanade.tachiyomi.ui.reader.AutoScrollSpeed
 import eu.kanade.tachiyomi.ui.reader.settings.FlashColor
 import eu.kanade.tachiyomi.ui.reader.settings.OrientationType
 import eu.kanade.tachiyomi.ui.reader.settings.PageLayout
@@ -61,6 +66,9 @@ class ReaderComposeChromeState {
     var shiftTopIconRes by mutableStateOf(R.drawable.ic_page_next_outline_24dp)
     var isChapterBookmarked by mutableStateOf(false)
     var canOpenChapterInBrowser by mutableStateOf(false)
+    var isAutoScrolling by mutableStateOf(false)
+    var autoScrollSpeed by mutableStateOf(AutoScrollSpeed.DEFAULT_SPEED)
+    var showAutoScrollControls by mutableStateOf(true)
 
     var seekProgress by mutableStateOf(0f)
     var seekTotalPages by mutableStateOf(1)
@@ -101,6 +109,9 @@ data class ReaderChromeHandlers(
     val onSelectPageLayoutValue: (Int) -> Unit = {},
     val onShiftDoublePageTop: () -> Unit = {},
     val onToggleBookmark: () -> Unit = {},
+    val onToggleAutoScroll: () -> Unit = {},
+    val onAutoScrollSpeedChange: (Float) -> Unit = {},
+    val onShowAutoScrollControlsChange: (Boolean) -> Unit = {},
     val onOpenInBrowser: () -> Unit = {},
     val onShareChapterUrl: () -> Unit = {},
     val onSeekProgressChange: (Float) -> Unit = {},
@@ -188,6 +199,32 @@ fun ReaderComposeChromeRoot(
                         )
                     }
                 }
+                IconButton(onClick = handlers.onToggleAutoScroll) {
+                    Icon(
+                        painter =
+                            painterResource(
+                                if (state.isAutoScrolling) {
+                                    R.drawable.ic_pause_24dp
+                                } else {
+                                    R.drawable.ic_play_arrow_24dp
+                                },
+                            ),
+                        contentDescription =
+                            stringResource(
+                                if (state.isAutoScrolling) {
+                                    R.string.pause_auto_scroll
+                                } else {
+                                    R.string.start_auto_scroll
+                                },
+                            ),
+                        tint =
+                            if (state.isAutoScrolling) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                LocalContentColor.current
+                            },
+                    )
+                }
                 IconButton(onClick = handlers.onToggleBookmark) {
                     Icon(
                         painter =
@@ -253,37 +290,55 @@ fun ReaderComposeChromeRoot(
             exit = slideOutVertically(targetOffsetY = { it }) + fadeOut(),
             modifier = Modifier.align(Alignment.BottomCenter),
         ) {
-            ReaderBottomBar(
-                buttons = state.bottomButtons,
-                onButtonClick = { handlers.onBottomButton(it.id) },
-                onButtonLongClick = { handlers.onBottomButtonLongClick(it.id) },
-                buttonMenu = { buttonId ->
-                    ReaderBottomButtonDropdown(
-                        buttonId = buttonId,
-                        state = state,
-                        handlers = handlers,
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                if (state.showAutoScrollControls) {
+                    ReaderAutoScrollControls(
+                        isPlaying = state.isAutoScrolling,
+                        speed = state.autoScrollSpeed,
+                        onPlayPauseClick = handlers.onToggleAutoScroll,
+                        onSpeedChange = handlers.onAutoScrollSpeedChange,
+                        modifier =
+                            Modifier
+                                .fillMaxWidth()
+                                .widthIn(max = 360.dp)
+                                .padding(horizontal = 16.dp, vertical = 12.dp),
                     )
-                },
-                seekBar = {
-                    if (state.hasMultiplePages) {
-                        ReaderSeekBar(
-                            progress = state.seekProgress,
-                            onProgressChange = handlers.onSeekProgressChange,
-                            onProgressChangeFinished = handlers.onSeekProgressFinished,
-                            leftPageText = state.leftPageText,
-                            rightPageText = state.rightPageText,
-                            onPreviousChapter = handlers.onPreviousChapter,
-                            onNextChapter = handlers.onNextChapter,
-                            isPreviousLoading = state.isPreviousLoading,
-                            isNextLoading = state.isNextLoading,
-                            hasPreviousChapter = state.hasPreviousChapter,
-                            hasNextChapter = state.hasNextChapter,
-                            isRtl = state.isRtl,
-                            enabled = !state.isLoadingAdjacent,
+                }
+                ReaderBottomBar(
+                    buttons = state.bottomButtons,
+                    onButtonClick = { handlers.onBottomButton(it.id) },
+                    onButtonLongClick = { handlers.onBottomButtonLongClick(it.id) },
+                    buttonMenu = { buttonId ->
+                        ReaderBottomButtonDropdown(
+                            buttonId = buttonId,
+                            state = state,
+                            handlers = handlers,
                         )
-                    }
-                },
-            )
+                    },
+                    seekBar = {
+                        if (state.hasMultiplePages) {
+                            ReaderSeekBar(
+                                progress = state.seekProgress,
+                                onProgressChange = handlers.onSeekProgressChange,
+                                onProgressChangeFinished = handlers.onSeekProgressFinished,
+                                leftPageText = state.leftPageText,
+                                rightPageText = state.rightPageText,
+                                onPreviousChapter = handlers.onPreviousChapter,
+                                onNextChapter = handlers.onNextChapter,
+                                isPreviousLoading = state.isPreviousLoading,
+                                isNextLoading = state.isNextLoading,
+                                hasPreviousChapter = state.hasPreviousChapter,
+                                hasNextChapter = state.hasNextChapter,
+                                isRtl = state.isRtl,
+                                enabled = !state.isLoadingAdjacent,
+                            )
+                        }
+                    },
+                )
+            }
         }
 
         if (state.settingsVisible) {
@@ -351,6 +406,8 @@ fun ReaderComposeChromeRoot(
                             onKeepScreenOnChange = handlers.onKeepScreenOnChange,
                             onShowFullMenuOnTapChange = handlers.onShowFullMenuOnTapChange,
                             onAlwaysShowChapterTransitionChange = handlers.onAlwaysShowChapterTransitionChange,
+                            onAutoScrollSpeedChange = handlers.onAutoScrollSpeedChange,
+                            onShowAutoScrollControlsChange = handlers.onShowAutoScrollControlsChange,
                             onFlashEnabledChange = handlers.onFlashEnabledChange,
                             onFlashDurationChange = handlers.onFlashDurationChange,
                             onFlashIntervalChange = handlers.onFlashIntervalChange,

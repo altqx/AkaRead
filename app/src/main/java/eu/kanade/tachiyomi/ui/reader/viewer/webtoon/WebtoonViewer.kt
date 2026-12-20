@@ -136,6 +136,15 @@ class WebtoonViewer(
         recycler.adapter = adapter
         recycler.addOnScrollListener(
             object : RecyclerView.OnScrollListener() {
+                override fun onScrollStateChanged(
+                    recyclerView: RecyclerView,
+                    newState: Int,
+                ) {
+                    if (newState == RecyclerView.SCROLL_STATE_DRAGGING) {
+                        activity.pauseAutoScroll()
+                    }
+                }
+
                 override fun onScrolled(
                     recyclerView: RecyclerView,
                     dx: Int,
@@ -353,6 +362,24 @@ class WebtoonViewer(
     override fun isZoomedIn(): Boolean = recycler.isZoomedIn()
 
     override fun isAtEndOfReader(): Boolean = (currentPage as? ChapterTransition.Next)?.let { it.to == null } ?: false
+
+    override val supportsContinuousAutoScroll: Boolean = true
+
+    override fun scrollByPixels(dy: Int) {
+        if (dy != 0) {
+            recycler.scrollBy(0, dy)
+        }
+    }
+
+    override fun autoScrollViewportHeight(): Int = recycler.height
+
+    override fun canAutoScrollForward(): Boolean {
+        if (isAtEndOfReader()) return false
+        if (recycler.height == 0) return true
+        if (recycler.canScrollVertically(1)) return true
+        val lastItem = adapter.items.lastOrNull()
+        return lastItem is ChapterTransition.Next && lastItem.to != null
+    }
 
     /**
      * Zooms the recycler in by one step, e.g. from a gamepad or keyboard press.
