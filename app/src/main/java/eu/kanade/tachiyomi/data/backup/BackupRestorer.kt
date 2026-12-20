@@ -426,7 +426,7 @@ class BackupRestorer(
         customManga: CustomMangaManager.MangaJson?,
     ) {
         restoreCategories(manga, categories, backupCategories)
-        restoreHistoryForManga(history)
+        restoreHistoryForManga(manga, history)
         restoreTrackForManga(manga, tracks)
         restoreFilteredScanlatorsForManga(manga, filteredScanlators)
         customManga?.id = manga.id!!
@@ -472,12 +472,21 @@ class BackupRestorer(
      *
      * @param history list containing history to be restored
      */
-    internal fun restoreHistoryForManga(history: List<BackupHistory>) {
-        // List containing history to be updated
+    internal fun restoreHistoryForManga(
+        manga: Manga,
+        history: List<BackupHistory>,
+    ) {
+        val mangaId = manga.id ?: return
+        if (history.isEmpty()) return
+        val historyByChapterId =
+            db
+                .getHistoryByMangaId(mangaId)
+                .executeAsBlocking()
+                .associateBy { it.chapter_id }
         val historyToBeUpdated = ArrayList<History>(history.size)
         for ((url, lastRead, readDuration) in history) {
-            val dbHistory = db.getHistoryByChapterUrl(url).executeAsBlocking()
-            // Check if history already in database and update
+            val dbChapter = db.getChapter(url, mangaId).executeAsBlocking() ?: continue
+            val dbHistory = dbChapter.id?.let { historyByChapterId[it] }
             if (dbHistory != null) {
                 dbHistory.apply {
                     last_read = max(lastRead, dbHistory.last_read)
@@ -485,18 +494,17 @@ class BackupRestorer(
                 }
                 historyToBeUpdated.add(dbHistory)
             } else {
-                // If not in database create
-                db.getChapter(url).executeAsBlocking()?.let {
-                    val historyToAdd =
-                        History.create(it).apply {
-                            last_read = lastRead
-                            time_read = readDuration
-                        }
-                    historyToBeUpdated.add(historyToAdd)
-                }
+                val historyToAdd =
+                    History.create(dbChapter).apply {
+                        last_read = lastRead
+                        time_read = readDuration
+                    }
+                historyToBeUpdated.add(historyToAdd)
             }
         }
-        db.upsertHistoryLastRead(historyToBeUpdated).executeAsBlocking()
+        if (historyToBeUpdated.isNotEmpty()) {
+            db.upsertHistoryLastRead(historyToBeUpdated).executeAsBlocking()
+        }
     }
 
     /**

@@ -42,6 +42,7 @@ import timber.log.Timber
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 import java.lang.ref.WeakReference
+import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.math.max
 
 class ExtensionInstallerJob(
@@ -52,7 +53,7 @@ class ExtensionInstallerJob(
 
     private val preferences: PreferencesHelper = Injekt.get()
 
-    private var activeInstalls = mutableListOf<String>()
+    private val activeInstalls = CopyOnWriteArrayList<String>()
 
     val extensionManager: ExtensionManager = Injekt.get()
 
@@ -103,7 +104,8 @@ class ExtensionInstallerJob(
                 installedExt.versionCode < it.versionCode || installedExt.libVersion < it.libVersion
             }
 
-        activeInstalls = list.map { it.pkgName }.toMutableList()
+        activeInstalls.clear()
+        activeInstalls.addAll(list.map { it.pkgName })
         emitScope.launch { list.forEach { extensionManager.setPending(it.pkgName) } }
         var installed = 0
         val installedExtensions = mutableListOf<ExtensionManager.ExtensionInfo>()

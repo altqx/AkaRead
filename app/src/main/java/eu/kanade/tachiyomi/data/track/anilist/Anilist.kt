@@ -275,8 +275,8 @@ class Anilist(
 
     override fun logout() {
         super.logout()
-        trackPreferences.trackToken(this).delete()
         interceptor.setAuth(null)
+        trackPreferences.trackToken(this).delete()
     }
 
     fun saveOAuth(oAuth: OAuth?) {

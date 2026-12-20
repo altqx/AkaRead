@@ -269,26 +269,12 @@ class ExtensionManager(
         }
         val mutInstalledExtensions = installedExtensionsFlow.value.toMutableList()
         var changed = false
-        var hasUpdateCount = 0
         for ((index, installedExt) in mutInstalledExtensions.withIndex()) {
-            val pkgName = installedExt.pkgName
-            val availableExt = availableExtensions.find { it.pkgName == pkgName }
-
-            if (availableExt == null != installedExt.isObsolete) {
-                mutInstalledExtensions[index] = installedExt.copy(isObsolete = true)
+            val availableExt = availableExtensions.find { it.pkgName == installedExt.pkgName }
+            val updatedExt = reconcileInstalledExtension(installedExt, availableExt)
+            if (updatedExt !== installedExt) {
+                mutInstalledExtensions[index] = updatedExt
                 changed = true
-            }
-            if (availableExt != null) {
-                val hasUpdate = installedExt.updateExists(availableExt)
-                if (installedExt.hasUpdate != hasUpdate) {
-                    mutInstalledExtensions[index] =
-                        installedExt.copy(
-                            hasUpdate = hasUpdate,
-                            repoUrl = availableExt.repoUrl,
-                        )
-                    hasUpdateCount++
-                    changed = true
-                }
             }
         }
         if (changed) {
@@ -588,4 +574,23 @@ class ExtensionManager(
                 prefs == ExtensionInstaller.PRIVATE
         }
     }
+}
+
+internal fun reconcileInstalledExtension(
+    installedExt: Extension.Installed,
+    availableExt: Extension.Available?,
+): Extension.Installed {
+    val isObsolete = availableExt == null
+    var updated = if (installedExt.isObsolete != isObsolete) installedExt.copy(isObsolete = isObsolete) else installedExt
+    if (availableExt != null) {
+        val hasUpdate = availableExt.isUpdateFor(updated)
+        if (updated.hasUpdate != hasUpdate || updated.repoUrl != availableExt.repoUrl) {
+            updated =
+                updated.copy(
+                    hasUpdate = hasUpdate,
+                    repoUrl = availableExt.repoUrl,
+                )
+        }
+    }
+    return updated
 }

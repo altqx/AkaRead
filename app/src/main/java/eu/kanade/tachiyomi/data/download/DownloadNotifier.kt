@@ -118,6 +118,7 @@ internal class DownloadNotifier(
      */
     @Synchronized
     fun onProgressChange(download: Download) {
+        val pages = download.pages ?: return
         // Create notification
         with(notification) {
             // Check if first call.
@@ -141,7 +142,7 @@ internal class DownloadNotifier(
             val downloadingProgressText =
                 context.localeContext
                     .getString(R.string.downloading_progress)
-                    .format(download.downloadedImages, download.pages!!.size)
+                    .format(download.downloadedImages, pages.size)
 
             if (preferences.hideNotificationContent()) {
                 setContentTitle(downloadingProgressText)
@@ -158,7 +159,7 @@ internal class DownloadNotifier(
                 setContentText(downloadingProgressText)
             }
             setStyle(null)
-            setProgress(download.pages!!.size, download.downloadedImages, false)
+            setProgress(pages.size, download.downloadedImages, false)
         }
         // Displays the progress bar on notification
         notification.show()

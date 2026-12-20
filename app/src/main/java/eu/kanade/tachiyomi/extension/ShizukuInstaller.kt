@@ -40,6 +40,7 @@ class ShizukuInstaller(
     private var waitingInstall = AtomicReference<Entry>(null)
     private val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var receiverRegistered = false
+    private var cancelReceiverRegistered = false
 
     // Raw shell execution via Shizuku.newProcess was removed upstream (made private) in
     // shizuku-api 13.1.x, so installs now go through a bound UserService that talks to the
@@ -147,6 +148,12 @@ class ShizukuInstaller(
             ContextCompat.RECEIVER_NOT_EXPORTED,
         )
         receiverRegistered = true
+
+        LocalBroadcastManager.getInstance(context).registerReceiver(
+            cancelReceiver,
+            IntentFilter(ACTION_CANCEL_INSTALL),
+        )
+        cancelReceiverRegistered = true
 
         require(Shizuku.pingBinder() && (context.isPackageInstalled(shizukuPkgName) || Sui.isSui())) {
             finishedQueue(this)
@@ -266,7 +273,10 @@ class ShizukuInstaller(
             context.unregisterReceiver(installResultReceiver)
         }
         ioScope.cancel()
-        LocalBroadcastManager.getInstance(context).unregisterReceiver(cancelReceiver)
+        if (cancelReceiverRegistered) {
+            cancelReceiverRegistered = false
+            LocalBroadcastManager.getInstance(context).unregisterReceiver(cancelReceiver)
+        }
         queue.forEach { extensionManager.setInstallationResult(it.pkgName, false) }
         queue.clear()
         waitingInstall.set(null)
@@ -277,6 +287,7 @@ class ShizukuInstaller(
         const val downloadLink = "https://shizuku.rikka.app/download"
         private const val SHIZUKU_PERMISSION_REQUEST_CODE = 14045
         private const val ACTION_INSTALL_RESULT = "${BuildConfig.APPLICATION_ID}.ACTION_SHIZUKU_INSTALL_RESULT"
+        private const val ACTION_CANCEL_INSTALL = "${BuildConfig.APPLICATION_ID}.ACTION_SHIZUKU_CANCEL_INSTALL"
 
         fun isShizukuRunning(): Boolean = Shizuku.pingBinder() && Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED
     }

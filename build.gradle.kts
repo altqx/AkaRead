@@ -1,66 +1,55 @@
 plugins {
-    id(Plugins.kotlinter.name) version Plugins.kotlinter.version
-    id(Plugins.gradleVersions.name) version Plugins.gradleVersions.version
-    id(Plugins.jetbrainsKotlin) version AndroidVersions.kotlin apply false
+    alias(libs.plugins.android.application) apply false
+    alias(libs.plugins.android.library) apply false
+    alias(libs.plugins.kotlin.android) apply false
+    alias(libs.plugins.kotlin.jvm) apply false
+    alias(libs.plugins.kotlin.compose) apply false
+    alias(libs.plugins.kotlin.serialization) apply false
+    alias(libs.plugins.kotlin.parcelize) apply false
+    alias(libs.plugins.ksp) apply false
+    alias(libs.plugins.metro) apply false
+    alias(libs.plugins.kotlinter)
+    alias(libs.plugins.gradle.versions)
+    alias(libs.plugins.google.services) apply false
+    alias(libs.plugins.firebase.crashlytics) apply false
 }
-allprojects {
+
+buildscript {
     repositories {
         google()
         mavenCentral()
-        maven { setUrl("https://jitpack.io") }
-        maven { setUrl("https://plugins.gradle.org/m2/") }
+        gradlePluginPortal()
+    }
+    dependencies {
+        classpath("com.google.android.gms:oss-licenses-plugin:${libs.versions.ossLicensesPlugin.get()}")
     }
 }
 
 subprojects {
-    apply(plugin = Plugins.kotlinter.name)
+    apply(plugin = "org.jmailen.kotlinter")
 
-    // ktlint in kotlinter 5.x (kept in sync with J2K to avoid reformatting churn on merges)
-    // can't parse Kotlin 2.5 context parameters yet. OkHttpExtensions keeps them so the
-    // parseAs() JVM signature stays compatible with extensions.
+    // ktlint in kotlinter 5.x can't parse Kotlin 2.5 context parameters yet.
+    // OkHttpExtensions keeps them so the parseAs() JVM signature stays compatible with extensions.
     tasks.withType<org.jmailen.gradle.kotlinter.tasks.FormatTask>().configureEach {
         exclude("**/network/OkHttpExtensions.kt")
     }
     tasks.withType<org.jmailen.gradle.kotlinter.tasks.LintTask>().configureEach {
         exclude("**/network/OkHttpExtensions.kt")
     }
-
-    kotlinter {
-//        experimentalRules = true
-
-        // Doesn't play well with Android Studio
-//        disabledRules = arrayOf("experimental:argument-list-wrapping")
-    }
 }
 
-buildscript {
-    dependencies {
-        //noinspection AndroidGradlePluginVersion
-        classpath("com.android.tools.build:gradle:9.5.3")
-        classpath("com.google.gms:google-services:4.6.0")
-        classpath("org.jetbrains.kotlin:kotlin-gradle-plugin:${AndroidVersions.kotlin}")
-        classpath("com.google.android.gms:oss-licenses-plugin:0.13.0")
-        classpath("org.jetbrains.kotlin:kotlin-serialization:${AndroidVersions.kotlin}")
-        classpath("com.google.firebase:firebase-crashlytics-gradle:3.0.8")
-    }
-    repositories {
-        gradlePluginPortal()
-        google()
-        mavenCentral()
-    }
-}
-
-tasks.named("dependencyUpdates", com.github.benmanes.gradle.versions.updates.DependencyUpdatesTask::class.java).configure {
+tasks.named<com.github.benmanes.gradle.versions.updates.DependencyUpdatesTask>("dependencyUpdates").configure {
     rejectVersionIf {
-        isNonStable(candidate.version)
+        val stableKeyword = listOf("RELEASE", "FINAL", "GA").any { candidate.version.uppercase().contains(it) }
+        val regex = "^[0-9,.v-]+(-r)?$".toRegex()
+        !(stableKeyword || regex.matches(candidate.version))
     }
-    // optional parameters
     checkForGradleUpdate = true
     outputFormatter = "json"
     outputDir = "build/dependencyUpdates"
     reportfileName = "report"
 }
 
-tasks.register("clean", Delete::class) {
-    delete(rootProject.buildDir)
+tasks.register<Delete>("clean") {
+    delete(rootProject.layout.buildDirectory)
 }

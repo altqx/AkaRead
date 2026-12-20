@@ -20,7 +20,7 @@ import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.ProcessLifecycleOwner
 import androidx.lifecycle.lifecycleScope
-import androidx.multidex.MultiDex
+import androidx.preference.PreferenceManager
 import eu.kanade.tachiyomi.appwidget.TachiyomiWidgetManager
 import eu.kanade.tachiyomi.crash.CrashActivity
 import eu.kanade.tachiyomi.crash.GlobalExceptionHandler
@@ -29,6 +29,7 @@ import eu.kanade.tachiyomi.data.image.coil.CoilSetup
 import eu.kanade.tachiyomi.data.notification.Notifications
 import eu.kanade.tachiyomi.data.preference.PreferencesHelper
 import eu.kanade.tachiyomi.data.preference.asImmediateFlow
+import eu.kanade.tachiyomi.data.telemetry.TelemetryManager
 import eu.kanade.tachiyomi.ui.library.LibraryPresenter
 import eu.kanade.tachiyomi.ui.recents.RecentsPresenter
 import eu.kanade.tachiyomi.ui.security.SecureActivityDelegate
@@ -89,6 +90,13 @@ open class App :
             // would have a crashing CrashActivity relaunch itself in a loop.
             return
         }
+
+        val defaultPrefs = PreferenceManager.getDefaultSharedPreferences(this)
+        TelemetryManager.initialize(
+            this,
+            crashReportsEnabled = defaultPrefs.getBoolean(TelemetryManager.PREF_CRASH_REPORTS, true),
+            analyticsEnabled = defaultPrefs.getBoolean(TelemetryManager.PREF_ANALYTICS, true),
+        )
 
         GlobalExceptionHandler.initialize(applicationContext, CrashActivity::class.java)
 
@@ -165,11 +173,6 @@ open class App :
         if (!AuthenticatorUtil.isAuthenticating && preferences.lockAfter().get() >= 0) {
             SecureActivityDelegate.locked = true
         }
-    }
-
-    override fun attachBaseContext(base: Context) {
-        super.attachBaseContext(base)
-        MultiDex.install(this)
     }
 
     override fun onLowMemory() {

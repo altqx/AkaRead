@@ -64,6 +64,7 @@ import java.io.BufferedOutputStream
 import java.io.File
 import java.io.IOException
 import java.io.OutputStream
+import java.util.Locale
 import java.util.zip.CRC32
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
@@ -400,12 +401,7 @@ class Downloader(
         pageSlots: Semaphore,
         pageLimit: Int,
     ) {
-        val mangaDir =
-            try {
-                provider.getMangaDir(download.manga, download.source)
-            } catch (e: Exception) {
-                provider.getMangaDir(download.manga, download.source)
-            }
+        val mangaDir = provider.getMangaDir(download.manga, download.source)
 
         val availSpace = DiskUtil.getAvailableStorageSpace(mangaDir)
         val chapName = download.chapter.preferredChapterName(context, download.manga, preferences)
@@ -516,8 +512,8 @@ class Downloader(
             return
         }
 
-        val digitCount = (download.pages?.size ?: 0).toString().length.coerceAtLeast(3)
-        val filename = String.format("%0${digitCount}d", page.number)
+        val pageCount = download.pages?.size ?: 0
+        val filename = formatPageNumber(page.number, pageCount)
         val tmpFile = tmpDir.findFile("$filename.tmp")
 
         // Try to find the image file
@@ -548,7 +544,7 @@ class Downloader(
                 }
 
             // When the page is ready, set page path, progress (just in case) and status
-            val success = splitTallImageIfNeeded(page, tmpDir)
+            val success = splitTallImageIfNeeded(page, tmpDir, pageCount)
             if (!success) {
                 notifier.onError(
                     context.getString(R.string.download_notifier_split_failed),
@@ -679,10 +675,11 @@ class Downloader(
     private fun splitTallImageIfNeeded(
         page: Page,
         tmpDir: UniFile,
+        pageCount: Int,
     ): Boolean {
         if (!preferences.splitTallImages().get()) return true
 
-        val filename = String.format("%03d", page.number)
+        val filename = formatPageNumber(page.number, pageCount)
         val imageFile =
             tmpDir.listFiles()?.find { it.name!!.startsWith(filename) }
                 ?: throw Error(context.getString(R.string.download_notifier_split_page_not_found, page.number))
@@ -993,4 +990,12 @@ internal suspend fun fetchAndWriteResumableImage(
             return extension
         }
     }
+}
+
+internal fun formatPageNumber(
+    pageNumber: Int,
+    pageCount: Int,
+): String {
+    val digitCount = pageCount.toString().length.coerceAtLeast(3)
+    return String.format(Locale.US, "%0${digitCount}d", pageNumber)
 }

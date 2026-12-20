@@ -29,6 +29,7 @@ import java.io.File
 import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.attribute.BasicFileAttributes
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Class that handles the loading of the extensions installed in the system.
@@ -54,7 +55,7 @@ internal object ExtensionLoader {
             (if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) PackageManager.GET_SIGNING_CERTIFICATES else 0)
 
     private const val PRIVATE_EXTENSION_EXTENSION = "ext"
-    private var trustSignatures = mutableSetOf<String>()
+    private val trustSignatures: MutableSet<String> = ConcurrentHashMap.newKeySet()
 
     private fun getPrivateExtensionDir(context: Context) = File(context.filesDir, "exts")
 

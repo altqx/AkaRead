@@ -9,13 +9,11 @@ import androidx.fragment.app.FragmentActivity
 import androidx.preference.PreferenceManager
 import androidx.preference.PreferenceScreen
 import com.fredporciuncula.flow.preferences.FlowSharedPreferences
-import com.google.firebase.Firebase
-import com.google.firebase.analytics.analytics
-import com.google.firebase.crashlytics.crashlytics
 import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.data.preference.PreferenceKeys
 import eu.kanade.tachiyomi.data.preference.PreferenceValues
 import eu.kanade.tachiyomi.data.preference.asImmediateFlowIn
+import eu.kanade.tachiyomi.data.telemetry.TelemetryManager
 import eu.kanade.tachiyomi.ui.security.SecureActivityDelegate
 import eu.kanade.tachiyomi.ui.setting.compose.ComposeSettingsController
 import eu.kanade.tachiyomi.ui.setting.compose.collectAsState
@@ -37,8 +35,8 @@ class SettingsSecurityController : ComposeSettingsController() {
             }
         val hideNotificationContentPref =
             remember { flowPrefs.getBoolean(PreferenceKeys.hideNotificationContent, false) }
-        val crashReportPref = remember { flowPrefs.getBoolean("acra.enable", true) }
-        val analyticsPref = remember { flowPrefs.getBoolean("enable_analytics", true) }
+        val crashReportPref = remember { flowPrefs.getBoolean(TelemetryManager.PREF_CRASH_REPORTS, true) }
+        val analyticsPref = remember { flowPrefs.getBoolean(TelemetryManager.PREF_ANALYTICS, true) }
 
         val useBiometrics by preferences.useBiometrics().collectAsState()
         val lockAfter by preferences.lockAfter().collectAsState()
@@ -64,18 +62,12 @@ class SettingsSecurityController : ComposeSettingsController() {
             crashReportEnabled = crashReportEnabled,
             onCrashReportChange = { enabled ->
                 crashReportPref.set(enabled)
-                try {
-                    Firebase.crashlytics.setCrashlyticsCollectionEnabled(enabled)
-                } catch (_: Exception) {
-                }
+                TelemetryManager.setCrashReportsEnabled(context, enabled)
             },
             analyticsEnabled = analyticsEnabled,
             onAnalyticsChange = { enabled ->
                 analyticsPref.set(enabled)
-                try {
-                    Firebase.analytics.setAnalyticsCollectionEnabled(enabled)
-                } catch (_: Exception) {
-                }
+                TelemetryManager.setAnalyticsEnabled(context, enabled)
             },
             contentPadding = contentPaddingValues(),
         )
@@ -150,29 +142,23 @@ class SettingsSecurityController : ComposeSettingsController() {
                 titleRes = R.string.pref_firebase
 
                 switchPreference {
-                    key = "acra.enable"
+                    key = TelemetryManager.PREF_CRASH_REPORTS
                     titleRes = R.string.send_crash_report
                     summaryRes = R.string.helps_fix_bugs
                     defaultValue = true
                     onChange {
-                        try {
-                            Firebase.crashlytics.setCrashlyticsCollectionEnabled(it as Boolean)
-                        } catch (_: Exception) {
-                        }
+                        TelemetryManager.setCrashReportsEnabled(context, it as Boolean)
                         true
                     }
                 }
 
                 switchPreference {
-                    key = "enable_analytics"
+                    key = TelemetryManager.PREF_ANALYTICS
                     titleRes = R.string.enable_analytics
                     summaryRes = R.string.enable_analytics_summary
                     defaultValue = true
                     onChange {
-                        try {
-                            Firebase.analytics.setAnalyticsCollectionEnabled(it as Boolean)
-                        } catch (_: Exception) {
-                        }
+                        TelemetryManager.setAnalyticsEnabled(context, it as Boolean)
                         true
                     }
                 }

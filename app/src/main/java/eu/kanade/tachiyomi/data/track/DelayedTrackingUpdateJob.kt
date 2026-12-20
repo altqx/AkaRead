@@ -43,11 +43,10 @@ class DelayedTrackingUpdateJob(
                     }
                 }.groupBy { it.first }
         withContext(Dispatchers.IO) {
-            trackings.forEach {
-                val mangaId = it.key
-                val manga = db.getManga(mangaId).executeAsBlocking() ?: return@withContext
+            for ((mangaId, entries) in trackings) {
+                val manga = db.getManga(mangaId).executeAsBlocking() ?: continue
                 val trackList = db.getTracks(manga).executeAsBlocking()
-                it.value.map { tC ->
+                entries.forEach { tC ->
                     val trackChapter = tC.second
                     val service = trackManager.getService(trackChapter.first)
                     val track = trackList.find { track -> track.sync_id == trackChapter.first }
