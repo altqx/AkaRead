@@ -1,42 +1,82 @@
+import com.google.firebase.crashlytics.buildtools.gradle.CrashlyticsExtension
 import org.gradle.api.tasks.Copy
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.TimeZone
 
 plugins {
-    id(Plugins.androidApplication)
-    kotlin(Plugins.kotlinAndroid)
-    kotlin(Plugins.kapt)
-    id(Plugins.kotlinParcelize)
-    id(Plugins.kotlinSerialization)
+    alias(libs.plugins.android.application)
+    alias(libs.plugins.kotlin.android)
+    alias(libs.plugins.kotlin.parcelize)
+    alias(libs.plugins.kotlin.serialization)
+    alias(libs.plugins.kotlin.compose)
+    alias(libs.plugins.ksp)
+    alias(libs.plugins.metro)
     id("com.google.android.gms.oss-licenses-plugin")
-    id(Plugins.googleServices) apply false
-    id("com.google.firebase.crashlytics")
-    id("org.jetbrains.kotlin.plugin.compose") version AndroidVersions.kotlin // this version matches your Kotlin version
+    alias(libs.plugins.google.services) apply false
+    alias(libs.plugins.firebase.crashlytics) apply false
 }
+
+val hasGoogleServicesConfig =
+    file("google-services.json").exists() ||
+        file("src/standard/google-services.json").exists()
+
+if (hasGoogleServicesConfig) {
+    apply(plugin = libs.plugins.google.services.get().pluginId)
+    apply(plugin = libs.plugins.firebase.crashlytics.get().pluginId)
+}
+
+fun gitCommand(vararg args: String): String =
+    providers
+        .exec { commandLine("git", *args) }
+        .standardOutput
+        .asText
+        .get()
+        .trim()
+
+fun getCommitCount(): String = runCatching { gitCommand("rev-list", "--count", "HEAD") }.getOrDefault("1")
+
+fun getBetaCount(): String =
+    runCatching {
+        val versionName = libs.versions.versionName.get()
+        val betaTags = gitCommand("tag", "-l", "--sort=refname", "v$versionName-b*")
+        val next =
+            if (betaTags.isNotEmpty()) {
+                val last = betaTags.lineSequence().last().substringAfter("-b").toIntOrNull() ?: 0
+                last + 1
+            } else {
+                1
+            }
+        String.format("%02d", next)
+    }.getOrDefault("01")
+
+fun getGitSha(): String = runCatching { gitCommand("rev-parse", "--short", "HEAD") }.getOrDefault("unknown")
+
+fun getBuildTime(): String =
+    SimpleDateFormat("yyyy-MM-dd'T'HH:mm'Z'").apply {
+        timeZone = TimeZone.getTimeZone("UTC")
+    }.format(Date())
 
 val requestedTasks = gradle.startParameter.taskNames
 val buildingStandard = requestedTasks.any { it.contains("Standard") }
-if (buildingStandard) {
-    apply<com.google.gms.googleservices.GoogleServicesPlugin>()
-}
-
 val supportedAbis = setOf("armeabi-v7a", "arm64-v8a", "x86", "x86_64")
 
 android {
     compileSdk {
-        version = release(AndroidVersions.compileSdk) {
-            minorApiLevel = AndroidVersions.compileSdkMinor
+        version = release(libs.versions.compileSdk.get().toInt()) {
+            minorApiLevel = libs.versions.compileSdkMinor.get().toInt()
         }
     }
-    ndkVersion = AndroidVersions.ndk
+    ndkVersion = libs.versions.ndk.get()
 
     defaultConfig {
-        minSdk = AndroidVersions.minSdk
-        targetSdk = AndroidVersions.targetSdk
+        minSdk = libs.versions.minSdk.get().toInt()
+        targetSdk = libs.versions.targetSdk.get().toInt()
         applicationId = "app.akaread"
-        versionCode = AndroidVersions.versionCode
-        versionName = AndroidVersions.versionName
+        versionCode = libs.versions.versionCode.get().toInt()
+        versionName = libs.versions.versionName.get()
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        multiDexEnabled = true
 
         buildConfigField("String", "COMMIT_COUNT", "\"${getCommitCount()}\"")
         buildConfigField("String", "BETA_COUNT", "\"${getBetaCount()}\"")
@@ -50,7 +90,7 @@ android {
         }
         externalNativeBuild {
             cmake {
-                this.arguments("-DHAVE_LIBJXL=FALSE")
+                arguments("-DHAVE_LIBJXL=FALSE")
             }
         }
     }
@@ -70,10 +110,15 @@ android {
             versionNameSuffix = "-d${getCommitCount()}"
         }
         getByName("release") {
-            //signingConfig = signingConfigs.getByName("debug")
             isShrinkResources = true
             isMinifyEnabled = true
             proguardFiles("proguard-android-optimize.txt", "proguard-rules.pro")
+            if (hasGoogleServicesConfig) {
+                configure<CrashlyticsExtension> {
+                    mappingFileUploadEnabled = true
+                    nativeSymbolUploadEnabled = true
+                }
+            }
         }
         create("beta") {
             initWith(getByName("release"))
@@ -86,9 +131,6 @@ android {
         buildConfig = true
         viewBinding = true
         compose = true
-        buildConfig = true
-
-        // Disable some unused things
         aidl = true
         renderScript = false
         shaders = false
@@ -101,7 +143,6 @@ android {
             buildConfigField("Boolean", "INCLUDE_UPDATER", "true")
         }
         create("dev") {
-            // The locale filter is shared across flavors. Keep translations in Standard builds.
             if (!buildingStandard && requestedTasks.any { it.contains("Dev") }) {
                 androidResources.localeFilters.clear()
                 androidResources.localeFilters.add("en")
@@ -115,216 +156,195 @@ android {
         checkReleaseBuilds = false
     }
 
-
     compileOptions {
         isCoreLibraryDesugaringEnabled = true
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
+
     kotlin {
         compilerOptions {
             jvmTarget.set(JvmTarget.JVM_17)
         }
     }
 
-    namespace = "eu.kanade.tachiyomi"
+    namespace = "app.akaread"
+}
+
+ksp {
+    arg("room.schemaLocation", "$projectDir/schemas")
+    arg("room.generateKotlin", "true")
 }
 
 dependencies {
-    testImplementation("junit:junit:4.13.2")
-    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.5")
+    implementation(project(":extension-abi"))
+    implementation(project(":core:common"))
+    implementation(project(":core:model"))
+    implementation(project(":core:preferences"))
+    implementation(project(":core:network"))
+    implementation(project(":core:storage"))
+    implementation(project(":core:database"))
+    implementation(project(":core:navigation"))
+    implementation(project(":core:ui"))
+    implementation(project(":domain:chapter"))
+
+    testImplementation(libs.junit)
+    testImplementation(libs.kotlinx.coroutines.test)
+    testImplementation(libs.androidx.room.testing)
+    testImplementation(libs.sqlite.jdbc)
+    coreLibraryDesugaring(libs.desugar.jdk)
 
     // Compose
-    implementation(platform("androidx.compose:compose-bom:2026.12.00"))
-    implementation("androidx.activity:activity-compose:1.13.0")
-    implementation("androidx.compose.foundation:foundation")
-    implementation("androidx.compose.animation:animation")
-    implementation("androidx.compose.ui:ui")
-    implementation("androidx.compose.material3:material3")
-    implementation("androidx.compose.material:material-icons-extended")
-    implementation("androidx.compose.ui:ui-tooling-preview")
-    debugImplementation("androidx.compose.ui:ui-tooling")
-    implementation("com.google.accompanist:accompanist-webview:0.36.0")
-    implementation("androidx.glance:glance-appwidget:1.2.0")
-    // Haze backdrop blur for shell bars (opt-in pref, scrim fallback when off)
-    implementation("dev.chrisbanes.haze:haze:2.3.0")
-    implementation("dev.chrisbanes.haze:haze-blur:2.3.0")
-    implementation("sh.calvin.reorderable:reorderable:3.1.0")
+    implementation(platform(libs.compose.bom))
+    implementation(libs.androidx.activity.compose)
+    implementation(libs.compose.foundation)
+    implementation(libs.compose.animation)
+    implementation(libs.compose.ui)
+    implementation(libs.compose.material3)
+    implementation(libs.compose.material.icons.extended)
+    implementation(libs.compose.ui.tooling.preview)
+    debugImplementation(libs.compose.ui.tooling)
+    implementation(libs.androidx.glance.appwidget)
+    implementation(libs.haze)
+    implementation(libs.haze.blur)
+    implementation(libs.reorderable)
 
-    // Navigation 3 + predictive back + adaptive suite (shell flip)
-    implementation("androidx.navigation3:navigation3-runtime:1.2.2")
-    implementation("androidx.navigation3:navigation3-ui:1.2.2")
-    implementation("androidx.navigationevent:navigationevent-compose:1.2.0")
-    implementation("androidx.compose.material3:material3-adaptive-navigation-suite")
-    implementation("androidx.paging:paging-compose:3.5.3")
+    // Navigation 3 + predictive back + adaptive suite
+    implementation(libs.androidx.navigation3.runtime)
+    implementation(libs.androidx.navigation3.ui)
+    implementation(libs.androidx.navigationevent.compose)
+    implementation(libs.compose.material3.adaptive.navigation)
+    implementation(libs.androidx.paging.compose)
 
-    // Modified dependencies
-    implementation("com.github.mihonapp:subsampling-scale-image-view:72a0537151") {
+    // Image & Reader viewers
+    implementation(libs.ssiv) {
         exclude(module = "image-decoder")
     }
-    implementation("ca.mpreg:webgpuviewer:60")
-    implementation("ca.mpreg:imagedecoder:18")
+    implementation(libs.webgpuviewer)
+    implementation(libs.imagedecoder)
 
-    // Android X libraries
-    implementation("androidx.appcompat:appcompat:1.8.0")
-    implementation("androidx.cardview:cardview:1.0.0")
-    implementation("com.google.android.material:material:1.14.0")
-    implementation("androidx.webkit:webkit:1.18.0")
-    implementation("androidx.recyclerview:recyclerview:1.4.0")
-    implementation("androidx.preference:preference:1.2.1")
-    implementation("androidx.annotation:annotation:1.11.0")
-    implementation("androidx.browser:browser:1.10.0")
-    implementation("androidx.biometric:biometric:1.4.0")
-    implementation("androidx.palette:palette:1.1.0")
-    implementation("androidx.activity:activity-ktx:1.13.0")
-    implementation("androidx.core:core-ktx:1.20.0")
-    implementation("com.google.android.flexbox:flexbox:3.0.0")
-    implementation("androidx.window:window:1.5.1")
-    implementation("androidx.swiperefreshlayout:swiperefreshlayout:1.2.0")
+    // AndroidX libraries
+    implementation(libs.androidx.appcompat)
+    implementation(libs.androidx.cardview)
+    implementation(libs.google.material)
+    implementation(libs.androidx.webkit)
+    implementation(libs.androidx.recyclerview)
+    implementation(libs.androidx.preference)
+    implementation(libs.androidx.annotation)
+    implementation(libs.androidx.browser)
+    implementation(libs.androidx.biometric)
+    implementation(libs.androidx.palette)
+    implementation(libs.androidx.activity.ktx)
+    implementation(libs.androidx.core.ktx)
+    implementation(libs.google.flexbox)
+    implementation(libs.androidx.window)
+    implementation(libs.androidx.swiperefreshlayout)
+    implementation(libs.androidx.constraintlayout)
 
-    implementation("androidx.constraintlayout:constraintlayout:2.2.2")
+    // Firebase
+    implementation(platform(libs.firebase.bom))
+    implementation(libs.firebase.analytics)
+    implementation(libs.firebase.crashlytics)
+    implementation(libs.firebase.crashlytics.ndk)
 
-    implementation("androidx.multidex:multidex:2.0.1")
+    // Lifecycle
+    implementation(libs.androidx.lifecycle.viewmodel.ktx)
+    implementation(libs.androidx.lifecycle.livedata.ktx)
+    implementation(libs.androidx.lifecycle.common)
+    implementation(libs.androidx.lifecycle.process)
+    implementation(libs.androidx.lifecycle.runtime.ktx)
+    implementation(libs.androidx.lifecycle.viewmodel.navigation3)
 
-    implementation(platform("com.google.firebase:firebase-bom:35.3.0"))
+    // ReactiveX (extension ABI)
+    implementation(libs.rxjava)
+    implementation(libs.rxandroid)
 
-    implementation("com.google.firebase:firebase-analytics")
-    implementation("com.google.firebase:firebase-crashlytics")
+    // Preferences
+    implementation(libs.flow.preferences)
 
-    val lifecycleVersion = "2.11.1"
-    implementation("androidx.lifecycle:lifecycle-viewmodel-ktx:$lifecycleVersion")
-    implementation("androidx.lifecycle:lifecycle-livedata-ktx:$lifecycleVersion")
-    implementation("androidx.lifecycle:lifecycle-common:$lifecycleVersion")
-    implementation("androidx.lifecycle:lifecycle-process:$lifecycleVersion")
-    implementation("androidx.lifecycle:lifecycle-runtime-ktx:$lifecycleVersion")
-    implementation("androidx.lifecycle:lifecycle-viewmodel-navigation3:$lifecycleVersion")
+    // Network
+    implementation(libs.okhttp.core)
+    implementation(libs.okhttp.logging)
+    implementation(libs.okhttp.dnsoverhttps)
+    implementation(libs.okhttp.brotli)
+    implementation(libs.okhttp.zstd)
+    implementation(libs.okio)
 
-    // ReactiveX
-    implementation("io.reactivex:rxandroid:1.2.1")
-    implementation("io.reactivex:rxjava:1.3.8")
-    implementation("com.jakewharton.rxrelay:rxrelay:1.2.0")
+    // Kotlin & Serialization
+    implementation(libs.kotlin.stdlib)
+    implementation(libs.kotlin.reflect)
+    implementation(libs.kotlinx.coroutines.core)
+    implementation(libs.kotlinx.coroutines.android)
+    implementation(libs.kotlinx.serialization.json)
+    implementation(libs.kotlinx.serialization.protobuf)
+    implementation(libs.kotlinx.serialization.json.okio)
 
-    // Coroutines
-    implementation("com.fredporciuncula:flow-preferences:1.9.1")
+    // JavaScript engine & HTML parser
+    implementation(libs.quickjs)
+    implementation(libs.jsoup)
 
-    // Network client
-    val okhttpVersion = "5.5.1"
-    implementation("com.squareup.okhttp3:okhttp:$okhttpVersion")
-    implementation("com.squareup.okhttp3:logging-interceptor:$okhttpVersion")
-    implementation("com.squareup.okhttp3:okhttp-dnsoverhttps:$okhttpVersion")
-    implementation("com.squareup.okhttp3:okhttp-brotli:$okhttpVersion")
-    implementation("com.squareup.okhttp3:okhttp-zstd:$okhttpVersion")
-    implementation("com.squareup.okio:okio:3.18.2")
+    // Disk & Archives
+    implementation(libs.disklrucache)
+    implementation(libs.unifile)
+    implementation(libs.libarchive)
 
-    // Chucker
-//    val chuckerVersion = "3.5.2"
-//    debugImplementation("com.github.ChuckerTeam.Chucker:library:$chuckerVersion")
-//    releaseImplementation("com.github.ChuckerTeam.Chucker:library-no-op:$chuckerVersion")
-//    add("betaImplementation", "com.github.ChuckerTeam.Chucker:library-no-op:$chuckerVersion")
+    // WorkManager
+    implementation(libs.androidx.work.runtime)
+    implementation(libs.guava)
 
-    // TEMP: diagnosing theme-swap OOM, remove once resolved
-//    debugImplementation("com.squareup.leakcanary:leakcanary-android:2.14")
+    // Database (Room + SQLite; StorIO retired in Phase 3)
+    implementation(libs.androidx.sqlite.ktx)
+    implementation(libs.requery.sqlite)
+    implementation(libs.androidx.room.runtime)
+    implementation(libs.androidx.room.ktx)
+    ksp(libs.androidx.room.compiler)
+    implementation(libs.storio.common) {
+        artifact { type = "aar" }
+        isTransitive = false
+    }
+    implementation(libs.storio.sqlite) {
+        artifact { type = "aar" }
+        isTransitive = false
+    }
 
-    implementation(kotlin("reflect", version = AndroidVersions.kotlin))
+    // DI (Injekt retained only for extension ABI; Metro replaces app DI)
+    implementation(libs.injekt)
 
-    // JSON
-    val kotlinSerialization = "1.13.0"
-    implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:${kotlinSerialization}")
-    implementation("org.jetbrains.kotlinx:kotlinx-serialization-protobuf:${kotlinSerialization}")
-    implementation("org.jetbrains.kotlinx:kotlinx-serialization-json-okio:${kotlinSerialization}")
+    // Image loading
+    implementation(libs.coil.core)
+    implementation(libs.coil.network.okhttp)
+    implementation(libs.coil.gif)
+    implementation(libs.coil.svg)
+    implementation(libs.coil.compose)
 
-    // JavaScript engine
-    implementation("com.github.zhanghai.quickjs-java:quickjs-android:547f5b1597")
+    // Logging, Sort, Markdown, Shizuku
+    implementation(libs.timber)
+    implementation(libs.nat.sort)
+    implementation(libs.markwon.core)
+    implementation(libs.markwon.linkify)
+    implementation(libs.shizuku.api)
+    implementation(libs.shizuku.provider)
+    implementation(libs.string.similarity)
+    implementation(libs.play.services.oss.licenses)
+    implementation(libs.conscrypt)
 
-    // Disk
-    implementation("com.jakewharton:disklrucache:2.0.2")
-    implementation("com.github.tachiyomiorg:unifile:17bec43")
-    implementation("me.zhanghai.android.libarchive:library:1.1.7")
-
-    // HTML parser
-    implementation("org.jsoup:jsoup:1.24.1")
-
-    // Job scheduling
-    implementation("androidx.work:work-runtime-ktx:2.12.0")
-    implementation("com.google.guava:guava:33.8.0-jre")
-
-    implementation("com.google.android.gms:play-services-gcm:17.0.0")
-
-    // Database
-    implementation("androidx.sqlite:sqlite-ktx:2.7.1")
-    implementation("com.github.requery:sqlite-android:3.49.0")
-    implementation("com.github.inorichi.storio:storio-common:8be19de@aar")
-    implementation("com.github.inorichi.storio:storio-sqlite:8be19de@aar")
-
-    // Model View Presenter
-    val nucleusVersion = "6.0.0"
-    implementation("info.android15.nucleus:nucleus:$nucleusVersion")
-    implementation("info.android15.nucleus:nucleus-support-v7:$nucleusVersion")
-
-    // Dependency injection
-    implementation("com.github.mihonapp:injekt:91edab2317")
-
-    // Image library
-    val coilVersion = "3.7.0"
-    implementation("io.coil-kt.coil3:coil:$coilVersion")
-    implementation("io.coil-kt.coil3:coil-network-okhttp:$coilVersion")
-    implementation("io.coil-kt.coil3:coil-gif:$coilVersion")
-    implementation("io.coil-kt.coil3:coil-svg:$coilVersion")
-    implementation("io.coil-kt.coil3:coil-compose:$coilVersion")
-
-    // Logging
-    implementation("com.jakewharton.timber:timber:5.0.1")
-
-    // Sort
-    implementation("com.github.gpanther:java-nat-sort:natural-comparator-1.1")
-
-    // UI
-    val fastAdapterVersion = "5.7.0"
-    implementation("com.mikepenz:fastadapter:$fastAdapterVersion")
-    implementation("com.mikepenz:fastadapter-extensions-binding:$fastAdapterVersion")
-    val flexibleAdapterVersion = "3268efe4"
-    implementation("com.github.arkon.FlexibleAdapter:flexible-adapter:$flexibleAdapterVersion")
-    implementation("com.github.arkon.FlexibleAdapter:flexible-adapter-ui:$flexibleAdapterVersion")
-    implementation("com.nightlynexus.viewstatepageradapter:viewstatepageradapter:1.1.0")
-    implementation("io.noties.markwon:core:4.6.2")
-    implementation("io.noties.markwon:linkify:4.6.2")
-
-    implementation("com.github.chrisbanes:PhotoView:2.3.0")
-    implementation("com.github.tachiyomiorg:DirectionalViewPager:1.0.0")
-    implementation("com.github.florent37:ViewTooltip:f79a895")
-    implementation("com.getkeepsafe.taptargetview:taptargetview:1.15.0")
-
-    // Conductor
-    val conductorVersion = "4.0.0-preview5"
-    implementation("com.bluelinelabs:conductor:$conductorVersion")
-    implementation("com.github.tachiyomiorg:conductor-support-preference:3.0.0")
-
-    // Shizuku
-    val shizukuVersion = "13.1.5"
-    implementation("dev.rikka.shizuku:api:$shizukuVersion")
-    implementation("dev.rikka.shizuku:provider:$shizukuVersion")
-
-    implementation(kotlin("stdlib"))
-
-    val coroutines = "1.11.0"
-    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:$coroutines")
-    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:$coroutines")
-
-    // Text distance
-    implementation("info.debatty:java-string-similarity:2.0.0")
-
-    implementation("com.google.android.gms:play-services-oss-licenses:17.5.3")
-
-    // TLS 1.3 support for Android < 10
-    implementation("org.conscrypt:conscrypt-android:2.10.0")
+    // Legacy UI (to be deleted in Phase 6)
+    implementation(libs.fastadapter.core)
+    implementation(libs.fastadapter.binding)
+    implementation(libs.flexibleadapter.core)
+    implementation(libs.flexibleadapter.ui)
+    implementation(libs.viewstatepageradapter)
+    implementation(libs.photoview)
+    implementation(libs.directionalviewpager)
+    implementation(libs.viewtooltip)
+    implementation(libs.taptargetview)
+    implementation(libs.conductor)
+    implementation(libs.conductor.preference)
 }
 
 tasks {
-    // See https://kotlinlang.org/docs/reference/experimental.html#experimental-status-of-experimental-api(-markers)
     withType<org.jetbrains.kotlin.gradle.tasks.KotlinCompile> {
         compilerOptions.freeCompilerArgs.addAll(
-            "-Xcontext-receivers",
-            "-opt-in=kotlin.Experimental",
             "-opt-in=kotlin.RequiresOptIn",
             "-opt-in=kotlin.ExperimentalStdlibApi",
             "-opt-in=androidx.compose.foundation.layout.ExperimentalLayoutApi",
@@ -333,38 +353,22 @@ tasks {
             "-opt-in=androidx.compose.ui.ExperimentalComposeUiApi",
             "-opt-in=androidx.compose.foundation.ExperimentalFoundationApi",
             "-opt-in=androidx.compose.animation.ExperimentalAnimationApi",
-            "-opt-in=androidx.compose.animation.graphics.ExperimentalAnimationGraphicsApi",
             "-opt-in=coil3.annotation.ExperimentalCoilApi",
-            "-opt-in=com.google.accompanist.permissions.ExperimentalPermissionsApi",
             "-opt-in=kotlinx.coroutines.ExperimentalCoroutinesApi",
             "-opt-in=kotlinx.coroutines.FlowPreview",
-            "-opt-in=kotlinx.coroutines.ExperimentalCoroutinesApi",
             "-opt-in=kotlinx.coroutines.InternalCoroutinesApi",
             "-opt-in=kotlinx.serialization.ExperimentalSerializationApi",
         )
-
-//        if (project.findProperty("tachiyomi.enableComposeCompilerMetrics") == "true") {
-//            compilerOptions.freeCompilerArgs.addAll(
-//                "-P",
-//                "plugin:androidx.compose.compiler.plugins.kotlin:reportsDestination=" +
-//                        project.layout.buildDirectory + "/compose_metrics",
-//            )
-//            compilerOptions.freeCompilerArgs.addAll(
-//                "-P",
-//                "plugin:androidx.compose.compiler.plugins.kotlin:metricsDestination=" +
-//                        project.layout.buildDirectory + "/compose_metrics",
-//            )
-//        }
     }
 
-    // Duplicating Hebrew string assets due to some locale code issues on different devices
-    val copyHebrewStrings = task("copyHebrewStrings", type = Copy::class) {
-        from("./src/main/res/values-he")
-        into("./src/main/res/values-iw")
-        include("**/*")
-    }
+    val copyHebrewStrings =
+        register<Copy>("copyHebrewStrings") {
+            from("./src/main/res/values-he")
+            into("./src/main/res/values-iw")
+            include("**/*")
+        }
 
-    preBuild {
-        dependsOn(formatKotlin, copyHebrewStrings)
+    named("preBuild") {
+        dependsOn(named("formatKotlin"), copyHebrewStrings)
     }
 }

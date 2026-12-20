@@ -1,0 +1,328 @@
+package app.akaread.di
+
+import android.app.Application
+import android.content.Context
+import app.akaread.App
+import app.akaread.core.common.AppDispatchers
+import app.akaread.core.common.Clock
+import app.akaread.core.common.SystemClock
+import app.akaread.core.database.AkaReadDatabase
+import app.akaread.core.database.AkaReadDatabaseFactory
+import app.akaread.core.database.dao.CategoryDao
+import app.akaread.core.database.dao.ChapterDao
+import app.akaread.core.database.dao.HistoryDao
+import app.akaread.core.database.dao.MangaDao
+import app.akaread.core.database.dao.StubSourceDao
+import app.akaread.core.database.dao.TrackDao
+import app.akaread.core.database.repository.CategoryRepository
+import app.akaread.core.database.repository.ChapterRepository
+import app.akaread.core.database.repository.HistoryRepository
+import app.akaread.core.database.repository.MangaRepository
+import app.akaread.core.database.repository.StubSourceRepository
+import app.akaread.core.database.repository.TrackRepository
+import app.akaread.core.preferences.BackupPreferences
+import app.akaread.core.preferences.NetworkPreferences
+import app.akaread.core.preferences.SecurityPreferences
+import app.akaread.core.preferences.StoragePreferences
+import app.akaread.core.preferences.UpdatePreferences
+import app.akaread.data.cache.ChapterCache
+import app.akaread.data.cache.CoverCache
+import app.akaread.data.database.DatabaseHelper
+import app.akaread.data.download.DownloadManager
+import app.akaread.data.library.CustomMangaManager
+import app.akaread.data.preference.AndroidPreferenceStore
+import app.akaread.data.preference.PreferenceStore
+import app.akaread.data.preference.PreferencesHelper
+import app.akaread.data.storage.LocalSourceFileSystem
+import app.akaread.data.storage.StorageManager
+import app.akaread.data.track.TrackManager
+import app.akaread.data.track.TrackPreferences
+import app.akaread.extension.ExtensionManager
+import app.akaread.extension.util.TrustExtension
+import app.akaread.network.AppNetworkFactory
+import app.akaread.source.SourceManager
+import app.akaread.util.chapter.ChapterFilter
+import app.akaread.util.manga.MangaShortcutManager
+import dev.zacsweers.metro.AppScope
+import dev.zacsweers.metro.DependencyGraph
+import dev.zacsweers.metro.Provides
+import dev.zacsweers.metro.SingleIn
+import eu.kanade.tachiyomi.network.JavaScriptEngine
+import eu.kanade.tachiyomi.network.NetworkHelper
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.protobuf.ProtoBuf
+
+@DependencyGraph(AppScope::class)
+interface AkaReadAppGraph {
+    val application: Application
+    val context: Context
+    val dispatchers: AppDispatchers
+    val clock: Clock
+    val json: Json
+    val protoBuf: ProtoBuf
+    val preferenceStore: PreferenceStore
+    val networkPreferences: NetworkPreferences
+    val securityPreferences: SecurityPreferences
+    val storagePreferences: StoragePreferences
+    val backupPreferences: BackupPreferences
+    val updatePreferences: UpdatePreferences
+    val trackPreferences: TrackPreferences
+    val preferencesHelper: PreferencesHelper
+    val database: AkaReadDatabase
+    val mangaDao: MangaDao
+    val chapterDao: ChapterDao
+    val trackDao: TrackDao
+    val categoryDao: CategoryDao
+    val historyDao: HistoryDao
+    val stubSourceDao: StubSourceDao
+    val mangaRepository: MangaRepository
+    val chapterRepository: ChapterRepository
+    val trackRepository: TrackRepository
+    val categoryRepository: CategoryRepository
+    val historyRepository: HistoryRepository
+    val stubSourceRepository: StubSourceRepository
+    val databaseHelper: DatabaseHelper
+    val storageManager: StorageManager
+    val localSourceFileSystem: LocalSourceFileSystem
+    val chapterCache: ChapterCache
+    val coverCache: CoverCache
+    val networkFactory: AppNetworkFactory
+    val networkHelper: NetworkHelper
+    val javaScriptEngine: JavaScriptEngine
+    val trustExtension: TrustExtension
+    val extensionManager: ExtensionManager
+    val sourceManager: SourceManager
+    val downloadManager: DownloadManager
+    val customMangaManager: CustomMangaManager
+    val trackManager: TrackManager
+    val chapterFilter: ChapterFilter
+    val mangaShortcutManager: MangaShortcutManager
+
+    @Provides
+    @SingleIn(AppScope::class)
+    fun provideContext(application: Application): Context = application
+
+    @Provides
+    @SingleIn(AppScope::class)
+    fun provideDispatchers(): AppDispatchers = AppDispatchers()
+
+    @Provides
+    @SingleIn(AppScope::class)
+    fun provideClock(): Clock = SystemClock
+
+    @Provides
+    @SingleIn(AppScope::class)
+    fun provideJson(): Json =
+        Json {
+            ignoreUnknownKeys = true
+            explicitNulls = false
+        }
+
+    @Provides
+    @SingleIn(AppScope::class)
+    fun provideProtoBuf(): ProtoBuf = ProtoBuf
+
+    @Provides
+    @SingleIn(AppScope::class)
+    fun providePreferenceStore(context: Context): PreferenceStore = AndroidPreferenceStore(context)
+
+    @Provides
+    @SingleIn(AppScope::class)
+    fun provideNetworkPreferences(preferenceStore: PreferenceStore): NetworkPreferences = NetworkPreferences(preferenceStore)
+
+    @Provides
+    @SingleIn(AppScope::class)
+    fun provideSecurityPreferences(preferenceStore: PreferenceStore): SecurityPreferences = SecurityPreferences(preferenceStore)
+
+    @Provides
+    @SingleIn(AppScope::class)
+    fun provideStoragePreferences(preferenceStore: PreferenceStore): StoragePreferences = StoragePreferences(preferenceStore)
+
+    @Provides
+    @SingleIn(AppScope::class)
+    fun provideBackupPreferences(preferenceStore: PreferenceStore): BackupPreferences = BackupPreferences(preferenceStore)
+
+    @Provides
+    @SingleIn(AppScope::class)
+    fun provideUpdatePreferences(preferenceStore: PreferenceStore): UpdatePreferences = UpdatePreferences(preferenceStore)
+
+    @Provides
+    @SingleIn(AppScope::class)
+    fun provideTrackPreferences(preferenceStore: PreferenceStore): TrackPreferences = TrackPreferences(preferenceStore)
+
+    @Provides
+    @SingleIn(AppScope::class)
+    fun providePreferencesHelper(context: Context): PreferencesHelper = PreferencesHelper(context)
+
+    @Provides
+    @SingleIn(AppScope::class)
+    fun provideDatabase(context: Context): AkaReadDatabase = AkaReadDatabaseFactory.create(context)
+
+    @Provides
+    @SingleIn(AppScope::class)
+    fun provideMangaDao(database: AkaReadDatabase): MangaDao = database.mangaDao()
+
+    @Provides
+    @SingleIn(AppScope::class)
+    fun provideChapterDao(database: AkaReadDatabase): ChapterDao = database.chapterDao()
+
+    @Provides
+    @SingleIn(AppScope::class)
+    fun provideTrackDao(database: AkaReadDatabase): TrackDao = database.trackDao()
+
+    @Provides
+    @SingleIn(AppScope::class)
+    fun provideCategoryDao(database: AkaReadDatabase): CategoryDao = database.categoryDao()
+
+    @Provides
+    @SingleIn(AppScope::class)
+    fun provideHistoryDao(database: AkaReadDatabase): HistoryDao = database.historyDao()
+
+    @Provides
+    @SingleIn(AppScope::class)
+    fun provideStubSourceDao(database: AkaReadDatabase): StubSourceDao = database.stubSourceDao()
+
+    @Provides
+    @SingleIn(AppScope::class)
+    fun provideMangaRepository(database: AkaReadDatabase): MangaRepository = MangaRepository(database)
+
+    @Provides
+    @SingleIn(AppScope::class)
+    fun provideChapterRepository(database: AkaReadDatabase): ChapterRepository = ChapterRepository(database)
+
+    @Provides
+    @SingleIn(AppScope::class)
+    fun provideTrackRepository(database: AkaReadDatabase): TrackRepository = TrackRepository(database)
+
+    @Provides
+    @SingleIn(AppScope::class)
+    fun provideCategoryRepository(database: AkaReadDatabase): CategoryRepository = CategoryRepository(database)
+
+    @Provides
+    @SingleIn(AppScope::class)
+    fun provideHistoryRepository(database: AkaReadDatabase): HistoryRepository = HistoryRepository(database)
+
+    @Provides
+    @SingleIn(AppScope::class)
+    fun provideStubSourceRepository(database: AkaReadDatabase): StubSourceRepository = StubSourceRepository(database)
+
+    @Provides
+    @SingleIn(AppScope::class)
+    fun provideDatabaseHelper(database: AkaReadDatabase): DatabaseHelper = DatabaseHelper(database.openHelper)
+
+    @Provides
+    @SingleIn(AppScope::class)
+    fun provideStorageManager(
+        context: Context,
+        preferencesHelper: PreferencesHelper,
+        dispatchers: AppDispatchers,
+    ): StorageManager =
+        StorageManager(
+            context = context,
+            preferences = preferencesHelper,
+            scope = CoroutineScope(SupervisorJob() + dispatchers.io),
+        )
+
+    @Provides
+    @SingleIn(AppScope::class)
+    fun provideLocalSourceFileSystem(
+        context: Context,
+        storageManager: StorageManager,
+    ): LocalSourceFileSystem = LocalSourceFileSystem(context, storageManager)
+
+    @Provides
+    @SingleIn(AppScope::class)
+    fun provideChapterCache(
+        context: Context,
+        json: Json,
+        preferencesHelper: PreferencesHelper,
+        dispatchers: AppDispatchers,
+    ): ChapterCache =
+        ChapterCache(
+            context = context,
+            json = json,
+            preferences = preferencesHelper,
+            scope = CoroutineScope(SupervisorJob() + dispatchers.io),
+        )
+
+    @Provides
+    @SingleIn(AppScope::class)
+    fun provideCoverCache(context: Context): CoverCache = CoverCache(context)
+
+    @Provides
+    @SingleIn(AppScope::class)
+    fun provideNetworkFactory(
+        context: Context,
+        preferencesHelper: PreferencesHelper,
+    ): AppNetworkFactory = AppNetworkFactory(context, preferencesHelper)
+
+    @Provides
+    @SingleIn(AppScope::class)
+    fun provideNetworkHelper(
+        context: Context,
+        networkFactory: AppNetworkFactory,
+    ): NetworkHelper = NetworkHelper(context, networkFactory)
+
+    @Provides
+    @SingleIn(AppScope::class)
+    fun provideJavaScriptEngine(context: Context): JavaScriptEngine = JavaScriptEngine(context)
+
+    @Provides
+    @SingleIn(AppScope::class)
+    fun provideTrustExtension(preferencesHelper: PreferencesHelper): TrustExtension = TrustExtension(preferencesHelper)
+
+    @Provides
+    @SingleIn(AppScope::class)
+    fun provideExtensionManager(
+        context: Context,
+        preferencesHelper: PreferencesHelper,
+        trustExtension: TrustExtension,
+    ): ExtensionManager = ExtensionManager(context, preferencesHelper, trustExtension)
+
+    @Provides
+    @SingleIn(AppScope::class)
+    fun provideSourceManager(
+        context: Context,
+        extensionManager: ExtensionManager,
+    ): SourceManager = SourceManager(context, extensionManager)
+
+    @Provides
+    @SingleIn(AppScope::class)
+    fun provideDownloadManager(context: Context): DownloadManager = DownloadManager(context)
+
+    @Provides
+    @SingleIn(AppScope::class)
+    fun provideCustomMangaManager(context: Context): CustomMangaManager = CustomMangaManager(context)
+
+    @Provides
+    @SingleIn(AppScope::class)
+    fun provideTrackManager(context: Context): TrackManager = TrackManager(context)
+
+    @Provides
+    @SingleIn(AppScope::class)
+    fun provideChapterFilter(
+        preferencesHelper: PreferencesHelper,
+        downloadManager: DownloadManager,
+    ): ChapterFilter = ChapterFilter(preferencesHelper, downloadManager)
+
+    @Provides
+    @SingleIn(AppScope::class)
+    fun provideMangaShortcutManager(
+        preferencesHelper: PreferencesHelper,
+        databaseHelper: DatabaseHelper,
+        coverCache: CoverCache,
+        sourceManager: SourceManager,
+    ): MangaShortcutManager = MangaShortcutManager(preferencesHelper, databaseHelper, coverCache, sourceManager)
+
+    @DependencyGraph.Factory
+    fun interface Factory {
+        fun create(
+            @Provides application: Application,
+        ): AkaReadAppGraph
+    }
+}
+
+val Context.appGraph: AkaReadAppGraph
+    get() = (applicationContext as App).appGraph

@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <style name="Theme.Tachiyomi.Monet">
+    <style name="Theme.AkaRead.Monet">
         <item name="colorPrimary">@color/monet_primary</item>
         <item name="colorPrimaryContainer">@color/monet_primary_container</item>
         <item name="colorOnPrimary">@color/monet_on_primary</item>
@@ -22,7 +22,7 @@
         <item name="colorSurfaceContainerHighest">@color/monet_surface_container_highest</item>
     </style>
 
-    <style name="Theme.OSS" parent="Theme.Tachiyomi.Monet">
+    <style name="Theme.OSS" parent="Theme.AkaRead.Monet">
         <item name="colorPrimary">?colorSurfaceContainer</item>
         <item name="android:statusBarColor">?colorSurfaceContainer</item>
         <item name="windowActionBar">true</item>

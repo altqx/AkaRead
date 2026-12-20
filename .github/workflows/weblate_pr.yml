@@ -1,4 +1,5 @@
 name: Weblate PR
+
 on:
   push:
     branches:
@@ -13,14 +14,14 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        uses: actions/checkout@v6
 
       - name: Open or update PR
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          if ! gh pr list --base master --head weblate-translations --state open --json number --jq '.[0]' | grep -q .; then
-            gh pr create --base master --head weblate-translations \
+          if ! gh pr list --base main --head weblate-translations --state open --json number --jq '.[0]' | grep -q .; then
+            gh pr create --base main --head weblate-translations \
               --title "Translations update from Hosted Weblate" \
               --body "Automated translation sync from Weblate."
           fi

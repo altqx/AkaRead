@@ -3,7 +3,7 @@
     xmlns:app="http://schemas.android.com/apk/res-auto"
     xmlns:tools="http://schemas.android.com/tools"
     android:id="@+id/sub_card"
-    style="@style/Widget.Tachiyomi.CardView.Container"
+    style="@style/Widget.AkaRead.CardView.Container"
     app:cardCornerRadius="0dp">
 <androidx.constraintlayout.widget.ConstraintLayout
     android:id="@+id/main_view"

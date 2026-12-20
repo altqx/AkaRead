@@ -1,4 +1,5 @@
-name: CI
+name: Build & Release
+
 on:
   push:
     branches:
@@ -19,28 +20,35 @@ permissions:
 
 jobs:
   build:
-    name: Build app
+    name: Build & Release APK
     runs-on: ubuntu-24.04
 
     steps:
       - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        uses: actions/checkout@v6
         with:
           fetch-depth: 0
 
-      - name: Set up JDK
-        uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
+      - name: Set up JDK 21
+        uses: actions/setup-java@v5
         with:
           java-version: 21
           distribution: temurin
 
       - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@9c971963bec38e04b3d30dcc455b5382be2fdbfb # v6.3.0
+        uses: gradle/actions/setup-gradle@v6
 
       - name: Copy CI gradle.properties
         run: |
           mkdir -p ~/.gradle
           cp .github/runner-files/ci-gradle.properties ~/.gradle/gradle.properties
+
+      - name: Configure Firebase google-services.json
+        if: env.GOOGLE_SERVICES_JSON != ''
+        env:
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+        run: |
+          printf '%s' "$GOOGLE_SERVICES_JSON" > app/google-services.json
 
       - name: Get previous release
         id: last_release
@@ -53,32 +61,35 @@ jobs:
       - name: Get tag name from inputs
         if: github.event.inputs.version != ''
         run: |
-          set -x
-          echo "VERSION_TAG=v${{ github.event.inputs.version }}" >> $GITHUB_ENV
+          echo "VERSION_TAG=v${{ github.event.inputs.version }}" >> "$GITHUB_ENV"
 
       - name: Get tag name from head commit message
         if: startsWith(github.event.head_commit.message, 'Version ')
         run: |
-          set -x
           VERSION="${{ github.event.head_commit.message }}"
-          echo "VERSION_TAG=v${VERSION:8}" >> $GITHUB_ENV
+          echo "VERSION_TAG=v${VERSION:8}" >> "$GITHUB_ENV"
 
       - name: Prepare changelog
         run: |
           set -e
-          echo "COMMIT_LOGS<<{delimiter}
-          $(git log --no-merges --pretty=tformat:'* %s (@%aN)' ${{ steps.last_release.outputs.tag_name }}.. | sed -e 's/ (@Jays2Kings)//g')
-          {delimiter}" >> $GITHUB_ENV
+          {
+            echo "COMMIT_LOGS<<EOF"
+            git log --no-merges --pretty=tformat:'* %s (@%aN)' "${{ steps.last_release.outputs.tag_name }}.."
+            echo "EOF"
+          } >> "$GITHUB_ENV"
 
-      - name: Build app
-        run: ./gradlew assembleStandardRelease
+      - name: Run unit tests
+        run: ./gradlew testAllUnitTests -x formatKotlin
+
+      - name: Build Standard Release APK
+        run: ./gradlew :app:assembleStandardRelease -x formatKotlin
 
       - name: Detect installed build-tools version
         if: env.VERSION_TAG != ''
         run: |
           BTV=$(ls -1 "${ANDROID_SDK_ROOT}/build-tools" | sort -V | tail -1)
           echo "Using build-tools $BTV"
-          echo "BUILD_TOOLS_VERSION=$BTV" >> $GITHUB_ENV
+          echo "BUILD_TOOLS_VERSION=$BTV" >> "$GITHUB_ENV"
 
       - name: Sign APK
         if: env.VERSION_TAG != ''
@@ -92,26 +103,25 @@ jobs:
         env:
           BUILD_TOOLS_VERSION: ${{ env.BUILD_TOOLS_VERSION }}
 
-      - name: Clean up build artifacts
+      - name: Prepare release artifacts & checksums
         if: env.VERSION_TAG != ''
         run: |
           set -e
           OUT=app/build/outputs/apk/standard/release
 
-          mv $OUT/app-standard-universal-release-unsigned-signed.apk AkaRead-${{ env.VERSION_TAG }}.apk
-          sha=`sha256sum AkaRead-${{ env.VERSION_TAG }}.apk | awk '{ print $1 }'`
-          echo "APK_UNIVERSAL_SHA=$sha" >> $GITHUB_ENV
+          mv "$OUT/app-standard-universal-release-unsigned-signed.apk" "AkaRead-${{ env.VERSION_TAG }}.apk"
+          echo "APK_UNIVERSAL_SHA=$(sha256sum "AkaRead-${{ env.VERSION_TAG }}.apk" | awk '{ print $1 }')" >> "$GITHUB_ENV"
 
           for abi in arm64-v8a armeabi-v7a x86 x86_64; do
-            cp $OUT/app-standard-$abi-release-unsigned-signed.apk AkaRead-$abi-${{ env.VERSION_TAG }}.apk
-            sha=`sha256sum AkaRead-$abi-${{ env.VERSION_TAG }}.apk | awk '{ print $1 }'`
+            cp "$OUT/app-standard-$abi-release-unsigned-signed.apk" "AkaRead-$abi-${{ env.VERSION_TAG }}.apk"
+            sha=$(sha256sum "AkaRead-$abi-${{ env.VERSION_TAG }}.apk" | awk '{ print $1 }')
             key=$(echo "APK_${abi}_SHA" | tr 'a-z-' 'A-Z_')
-            echo "$key=$sha" >> $GITHUB_ENV
+            echo "$key=$sha" >> "$GITHUB_ENV"
           done
 
       - name: Create Release
         if: env.VERSION_TAG != ''
-        uses: softprops/action-gh-release@3d0d9888cb7fd7b750713d6e236d1fcb99157228 # v3.0.2
+        uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ env.VERSION_TAG }}
           name: AkaRead ${{ env.VERSION_TAG }}

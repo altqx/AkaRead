@@ -130,7 +130,7 @@
                 app:layout_constraintTop_toTopOf="parent"
                 app:layout_constraintBottom_toBottomOf="parent" />
 
-            <eu.kanade.tachiyomi.widget.EmptyView
+            <app.akaread.widget.EmptyView
                 android:id="@+id/search_empty_view"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
@@ -160,7 +160,7 @@
             app:hintEnabled="false"
             app:hintTextColor="?colorPrimary">
 
-            <eu.kanade.tachiyomi.widget.TachiyomiTextInputEditText
+            <app.akaread.widget.AkaTextInputEditText
                 android:id="@+id/track_search"
                 android:layout_width="match_parent"
                 android:imeOptions="actionSearch"

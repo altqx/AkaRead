@@ -1,0 +1,17 @@
+-keep class eu.kanade.tachiyomi.source.** { public protected *; }
+-keep,allowoptimization class eu.kanade.tachiyomi.network.* { public protected *; }
+-keep,allowoptimization class eu.kanade.tachiyomi.network.interceptor.* { public protected *; }
+-keep,allowoptimization class eu.kanade.tachiyomi.AppInfo { public protected *; }
+-keep,allowoptimization class eu.kanade.tachiyomi.util.JsoupExtensionsKt { public protected *; }
+-keep,allowoptimization class eu.kanade.tachiyomi.util.system.RxCoroutineBridgeKt { public protected *; }
+
+-keep,allowoptimization class rx.** { public protected *; }
+-keep,allowoptimization class uy.kohesive.injekt.** { public protected *; }
+-keep class okhttp3.** { public protected *; }
+-keep,allowoptimization class okio.** { public protected *; }
+-keep class org.jsoup.** { public protected *; }
+-keep,allowoptimization class app.cash.quickjs.** { public protected *; }
+-keep class androidx.preference.** { public protected *; }
+-keep class kotlin.** { public protected *; }
+-keep,allowoptimization class kotlinx.coroutines.** { public protected *; }
+-keep class kotlinx.serialization.** { public protected *; }

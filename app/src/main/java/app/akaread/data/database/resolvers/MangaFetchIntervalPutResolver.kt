@@ -1,0 +1,37 @@
+package app.akaread.data.database.resolvers
+
+import android.content.ContentValues
+import com.pushtorefresh.storio.sqlite.StorIOSQLite
+import com.pushtorefresh.storio.sqlite.operations.put.PutResolver
+import com.pushtorefresh.storio.sqlite.operations.put.PutResult
+import com.pushtorefresh.storio.sqlite.queries.UpdateQuery
+import app.akaread.data.database.inTransactionReturn
+import app.akaread.data.database.models.Manga
+import app.akaread.data.database.tables.MangaTable
+
+class MangaFetchIntervalPutResolver : PutResolver<Manga>() {
+    override fun performPut(
+        db: StorIOSQLite,
+        manga: Manga,
+    ) = db.inTransactionReturn {
+        val updateQuery = mapToUpdateQuery(manga)
+        val contentValues = mapToContentValues(manga)
+
+        val numberOfRowsUpdated = db.lowLevel().update(updateQuery, contentValues)
+        PutResult.newUpdateResult(numberOfRowsUpdated, updateQuery.table())
+    }
+
+    fun mapToUpdateQuery(manga: Manga) =
+        UpdateQuery
+            .builder()
+            .table(MangaTable.TABLE)
+            .where("${MangaTable.COL_ID} = ?")
+            .whereArgs(manga.id)
+            .build()
+
+    fun mapToContentValues(manga: Manga) =
+        ContentValues(2).apply {
+            put(MangaTable.COL_FETCH_INTERVAL, manga.fetch_interval)
+            put(MangaTable.COL_NEXT_UPDATE, manga.next_update)
+        }
+}

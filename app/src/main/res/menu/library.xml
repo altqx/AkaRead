@@ -9,7 +9,7 @@
         android:icon="@drawable/ic_search_24dp"
         android:title="@string/search"
         android:visible="false"
-        app:actionViewClass="eu.kanade.tachiyomi.ui.base.MiniSearchView"
+        app:actionViewClass="app.akaread.ui.base.MiniSearchView"
         app:showAsAction="collapseActionView|ifRoom" />
 
 

@@ -41,7 +41,7 @@ A test earns its place if it verifies one of these:
 - behaviour of a platform or native dependency the app really depends on (SQLite/StorIO, OkHttp interceptors, Jsoup source parsing, QuickJS, WorkManager scheduling, scoped-storage/file IO, image decoding) — prefer a plain JVM test that exercises the logic; reach for an instrumented test only when the logic genuinely needs the Android framework;
 - non-trivial domain math, timing, or layout geometry, or a genuine end-to-end workflow (chapter gaps/missing chapters, library search, source-update diffing, saved filters/history).
 
-The existing suite under `app/src/test/java/eu/kanade/tachiyomi/` is the model: one test class per subject, several related assertions per test.
+The existing suites under `<module>/src/test/java/app/akaread/` are the model: one test class per subject, several related assertions per test.
 
 Do not add:
 
@@ -52,5 +52,5 @@ Do not add:
 - 1-to-1 micro-variant padding where one table-driven or multi-assertion test covers the contract;
 - wall-clock `Thread.sleep`/`delay`/`System.currentTimeMillis` races or timing-sensitive async/cancellation tests (coroutines, WorkManager, Rx) — use deterministic fakes, channels/barriers, or a virtual/test clock where one is available.
 
-- **Don't fragment the suite:** put JVM unit tests in `app/src/test/java/eu/kanade/tachiyomi/<same package as the code under test>/`, mirroring `app/src/main/java/`. Don't create a new source set, module, or Gradle test subproject for a test. Instrumented tests would live in `app/src/androidTest/`, which doesn't exist yet — adding that harness is a real cost, so justify it in the PR rather than adding one by default.
-- **Check before opening a PR:** run `./gradlew :app:testDevDebugUnitTest` and re-read your new tests against the "Do not add" list above; if a test is flagged, fold it into an existing multi-assertion test or drop it.
+- **Don't fragment the suite:** put JVM unit tests in the owning module's `src/test/java/app/akaread/<same package as the code under test>/`, mirroring `src/main/java/`. Don't create a new source set or Gradle test subproject for a test. Instrumented tests would live in `app/src/androidTest/`, which doesn't exist yet — adding that harness is a real cost, so justify it in the PR rather than adding one by default.
+- **Check before opening a PR:** run `./gradlew testAllUnitTests -x formatKotlin` (across all modules) and re-read your new tests against the "Do not add" list above; if a test is flagged, fold it into an existing multi-assertion test or drop it.

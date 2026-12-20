@@ -6,7 +6,7 @@
     android:background="?attr/selectableItemBackground"
     android:focusable="true">
 
-    <eu.kanade.tachiyomi.widget.SortTextView
+    <app.akaread.widget.SortTextView
         android:id="@+id/nav_view_item"
         android:layout_width="0dp"
         android:layout_height="match_parent"

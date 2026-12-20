@@ -23,7 +23,7 @@
         android:visibility="gone"
         tools:visibility="visible" />
 
-    <eu.kanade.tachiyomi.ui.reader.PageIndicatorTextView
+    <app.akaread.ui.reader.PageIndicatorTextView
         android:id="@+id/page_number"
         style="?textAppearanceBodySmall"
         android:layout_width="wrap_content"
@@ -32,13 +32,13 @@
         android:padding="4dp"
         android:textStyle="bold" />
 
-    <eu.kanade.tachiyomi.ui.reader.ReaderColorFilterView
+    <app.akaread.ui.reader.ReaderColorFilterView
         android:id="@+id/color_overlay"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:visibility="gone" />
 
-    <eu.kanade.tachiyomi.ui.reader.ReaderNavigationOverlayView
+    <app.akaread.ui.reader.ReaderNavigationOverlayView
         android:id="@+id/navigation_overlay"
         android:layout_width="match_parent"
         android:layout_height="match_parent"

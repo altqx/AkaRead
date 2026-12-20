@@ -59,7 +59,7 @@
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/migration_all"
-            style="@style/Widget.Tachiyomi.Button.Small"
+            style="@style/Widget.AkaRead.Button.Small"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:text="@string/all"

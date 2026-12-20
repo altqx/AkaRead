@@ -1,0 +1,404 @@
+package app.akaread.data.image.coil
+
+import android.webkit.MimeTypeMap
+import coil3.Extras
+import coil3.ImageLoader
+import coil3.decode.DataSource
+import coil3.decode.ImageSource
+import coil3.disk.DiskCache
+import coil3.fetch.FetchResult
+import coil3.fetch.Fetcher
+import coil3.fetch.SourceFetchResult
+import coil3.getOrDefault
+import coil3.network.NetworkHeaders
+import coil3.network.httpHeaders
+import coil3.request.ImageRequest
+import coil3.request.Options
+import app.akaread.data.cache.CoverCache
+import app.akaread.data.database.models.Manga
+import eu.kanade.tachiyomi.network.await
+import app.akaread.source.SourceManager
+import eu.kanade.tachiyomi.source.online.HttpSource
+import app.akaread.util.manga.MangaCoverMetadata
+import app.akaread.util.system.ImageUtil
+import okhttp3.CacheControl
+import okhttp3.Call
+import okhttp3.Headers
+import okhttp3.Request
+import okhttp3.Response
+import okhttp3.internal.closeQuietly
+import okio.Path.Companion.toOkioPath
+import okio.Source
+import okio.buffer
+import okio.sink
+import okio.source
+import timber.log.Timber
+import uy.kohesive.injekt.api.get
+import uy.kohesive.injekt.injectLazy
+import java.io.File
+import java.io.IOException
+import java.net.HttpURLConnection
+import java.util.Date
+
+class MangaCoverFetcher(
+    private val manga: Manga,
+    private val sourceLazy: Lazy<HttpSource?>,
+    private val options: Options,
+    private val coverCache: CoverCache,
+    private val callFactoryLazy: Lazy<Call.Factory>,
+    private val diskCacheLazy: Lazy<DiskCache>,
+) : Fetcher {
+    // For non-custom cover
+    private val diskCacheKey: String? by lazy { MangaCoverKeyer().key(manga, options) }
+    private lateinit var url: String
+
+    /** Set when a cached copy turned out to be garbage, so the re-fetch skips the HTTP cache too. */
+    private var cachedCopyWasCorrupt = false
+
+    override suspend fun fetch(): FetchResult {
+        // diskCacheKey is thumbnail_url
+        url = manga.thumbnail_url ?: error("No cover specified")
+        return when (getResourceType(url)) {
+            Type.URL -> httpLoader()
+            Type.File -> {
+                setRatioAndColorsInScope(manga, File(url.substringAfter("file://")))
+                fileLoader(File(url.substringAfter("file://")))
+            }
+            null -> error("Invalid image")
+        }
+    }
+
+    private suspend fun httpLoader(): FetchResult {
+        val diskRead = options.diskCachePolicy.readEnabled
+        val networkRead = options.networkCachePolicy.readEnabled
+        val shouldFetchRemotely = networkRead && !diskRead
+        val useCustomCover = options.extras.getOrDefault(useCustomCoverKey)
+        // Use custom cover if exists
+        if (!shouldFetchRemotely) {
+            val customCoverFile by lazy { coverCache.getCustomCoverFile(manga) }
+            if (useCustomCover && customCoverFile.exists()) {
+                setRatioAndColorsInScope(manga, customCoverFile)
+                return fileLoader(customCoverFile)
+            }
+        }
+        val coverFile = coverCache.getCoverFile(manga)
+        if (!shouldFetchRemotely && coverFile.exists() && options.diskCachePolicy.readEnabled) {
+            if (!coverCache.evictIfCorrupt(coverFile)) {
+                if (!manga.favorite) {
+                    coverFile.setLastModified(Date().time)
+                }
+                setRatioAndColorsInScope(manga, coverFile)
+                return fileLoader(coverFile)
+            }
+            Timber.w("Deleted undecodable cached cover ${coverFile.name}")
+            cachedCopyWasCorrupt = true
+        }
+        var snapshot = readFromDiskCache()
+        if (snapshot != null && !CoverCache.isDecodableImage(snapshot.data.toFile())) {
+            runCatching { snapshot.close() }
+            snapshot = null
+            diskCacheKey?.let { diskCacheLazy.value.remove(it) }
+            cachedCopyWasCorrupt = true
+        }
+        try {
+            // Fetch from disk cache
+            if (snapshot != null) {
+                val snapshotCoverCache = moveSnapshotToCoverCache(snapshot, coverFile)
+                if (snapshotCoverCache != null) {
+                    // Read from cover cache after added to library, the file is new so whatever
+                    // ratio/colors are stored for this manga are for its previous cover
+                    setRatioAndColorsInScope(manga, snapshotCoverCache, force = true)
+                    return fileLoader(snapshotCoverCache)
+                }
+
+                // Read from snapshot
+                setRatioAndColorsInScope(manga)
+                return SourceFetchResult(
+                    source = snapshot.toImageSource(),
+                    mimeType = "image/*",
+                    dataSource = DataSource.DISK,
+                )
+            }
+
+            // Fetch from network
+            val response = executeNetworkRequest()
+            val responseBody = checkNotNull(response.body) { "Null response source" }
+            try {
+                // Never persist a body that isn't an image (e.g. a Cloudflare/error page served
+                // with 200), or every later load would read the broken copy from the cache.
+                check(isImageResponse(response)) { "Cover response is not an image" }
+
+                // Read from cover cache after library manga cover updated
+                val responseCoverCache = writeResponseToCoverCache(response, coverFile)
+                setRatioAndColorsInScope(manga, force = responseCoverCache != null)
+                if (responseCoverCache != null) {
+                    return fileLoader(responseCoverCache)
+                }
+
+                // Read from disk cache
+                snapshot = writeToDiskCache(snapshot, response)
+                if (snapshot != null) {
+                    return SourceFetchResult(
+                        source = snapshot.toImageSource(),
+                        mimeType = "image/*",
+                        dataSource = DataSource.NETWORK,
+                    )
+                }
+
+                // Read from response if cache is unused or unusable
+                return SourceFetchResult(
+                    source = ImageSource(source = responseBody.source(), fileSystem = options.fileSystem),
+                    mimeType = "image/*",
+                    dataSource = if (response.cacheResponse != null) DataSource.DISK else DataSource.NETWORK,
+                )
+            } catch (e: Exception) {
+                responseBody.closeQuietly()
+                throw e
+            }
+        } catch (e: Exception) {
+            runCatching { snapshot?.close() }
+            throw e
+        }
+    }
+
+    private suspend fun executeNetworkRequest(): Response {
+        val client = sourceLazy.value?.client ?: callFactoryLazy.value
+        val response = client.newCall(newRequest()).await()
+        if (!response.isSuccessful && response.code != HttpURLConnection.HTTP_NOT_MODIFIED) {
+            response.body?.closeQuietly()
+            throw IOException("HTTP ${response.code}: ${response.message}")
+        }
+        return response
+    }
+
+    private fun newRequest(): Request {
+        val request =
+            Request
+                .Builder()
+                .url(url)
+                .headers(sourceLazy.value?.headers ?: options.httpHeaders.toOkHttpHeaders())
+
+        val diskRead = options.diskCachePolicy.readEnabled
+        val networkRead = options.networkCachePolicy.readEnabled
+        val onlyCache = !networkRead && diskRead
+        val forceNetwork = networkRead && !diskRead
+        when {
+            cachedCopyWasCorrupt && networkRead -> {
+                request.cacheControl(CacheControl.FORCE_NETWORK)
+            }
+            !networkRead && diskRead -> {
+                request.cacheControl(CacheControl.FORCE_CACHE)
+            }
+            networkRead && !diskRead ->
+                if (options.diskCachePolicy.writeEnabled) {
+                    request.cacheControl(CacheControl.FORCE_NETWORK)
+                } else {
+                    request.cacheControl(CACHE_CONTROL_FORCE_NETWORK_NO_CACHE)
+                }
+            !networkRead && !diskRead -> {
+                // This causes the request to fail with a 504 Unsatisfiable Request.
+                request.cacheControl(CACHE_CONTROL_NO_NETWORK_NO_CACHE)
+            }
+        }
+
+        return request.build()
+    }
+
+    private fun moveSnapshotToCoverCache(
+        snapshot: DiskCache.Snapshot,
+        cacheFile: File?,
+    ): File? {
+        if (cacheFile == null) return null
+        return try {
+            diskCacheLazy.value.run {
+                fileSystem.source(snapshot.data).use { input ->
+                    writeSourceToCoverCache(input, cacheFile)
+                }
+                diskCacheKey?.let { remove(it) }
+            }
+            cacheFile.takeIf { it.exists() }
+        } catch (e: Exception) {
+            Timber.e(e, "Failed to write snapshot data to cover cache ${cacheFile.name}")
+            null
+        }
+    }
+
+    private fun writeResponseToCoverCache(
+        response: Response,
+        cacheFile: File?,
+    ): File? {
+        if (cacheFile == null || !options.diskCachePolicy.writeEnabled) return null
+        return try {
+            response.peekBody(Long.MAX_VALUE).source().use { input ->
+                writeSourceToCoverCache(input, cacheFile)
+            }
+            cacheFile.takeIf { it.exists() }
+        } catch (e: Exception) {
+            Timber.e(e, "Failed to write response data to cover cache ${cacheFile.name}")
+            null
+        }
+    }
+
+    private fun writeSourceToCoverCache(
+        input: Source,
+        cacheFile: File,
+    ) {
+        cacheFile.parentFile?.mkdirs()
+        cacheFile.delete()
+        try {
+            cacheFile.sink().buffer().use { output ->
+                output.writeAll(input)
+            }
+        } catch (e: Exception) {
+            cacheFile.delete()
+            throw e
+        }
+    }
+
+    private fun readFromDiskCache(): DiskCache.Snapshot? =
+        if (options.diskCachePolicy.readEnabled) {
+            diskCacheKey?.let { diskCacheLazy.value.openSnapshot(it) }
+        } else {
+            null
+        }
+
+    private fun writeToDiskCache(
+        snapshot: DiskCache.Snapshot?,
+        response: Response,
+    ): DiskCache.Snapshot? {
+        if (!options.diskCachePolicy.writeEnabled) {
+            runCatching { snapshot?.close() }
+            return null
+        }
+        val cacheKey =
+            diskCacheKey ?: run {
+                runCatching { snapshot?.close() }
+                return null
+            }
+        val editor =
+            if (snapshot != null) {
+                snapshot.closeAndOpenEditor()
+            } else {
+                diskCacheLazy.value.openEditor(cacheKey)
+            } ?: return null
+        try {
+            diskCacheLazy.value.fileSystem.write(editor.data) {
+                response.body!!.source().readAll(this)
+            }
+            return editor.commitAndOpenSnapshot()
+        } catch (e: Exception) {
+            try {
+                editor.abort()
+            } catch (ignored: Exception) {
+            }
+            throw e
+        }
+    }
+
+    private fun isImageResponse(response: Response): Boolean {
+        val contentType = response.body?.contentType()
+        if (contentType?.type == "image") return true
+        return try {
+            ImageUtil.findImageType(response.peekBody(64).byteStream()) != null
+        } catch (e: Exception) {
+            false
+        }
+    }
+
+    private fun DiskCache.Snapshot.toImageSource(): ImageSource =
+        ImageSource(file = data, fileSystem = diskCacheLazy.value.fileSystem, diskCacheKey = diskCacheKey, closeable = this)
+
+    private fun NetworkHeaders.toOkHttpHeaders(): Headers =
+        Headers
+            .Builder()
+            .apply {
+                for ((key, values) in asMap()) {
+                    for (value in values) {
+                        addUnsafeNonAscii(key, value)
+                    }
+                }
+            }.build()
+
+    private fun setRatioAndColorsInScope(
+        manga: Manga,
+        ogFile: File? = null,
+        force: Boolean = false,
+    ) {
+        MangaCoverMetadata.setRatioAndColorsAsync(manga, ogFile, force)
+    }
+
+    /** Modified from [MimeTypeMap.getFileExtensionFromUrl] to be more permissive with special characters. */
+    private fun MimeTypeMap.getMimeTypeFromUrl(url: String?): String? {
+        if (url.isNullOrBlank()) {
+            return null
+        }
+
+        val extension =
+            url
+                .substringBeforeLast('#') // Strip the fragment.
+                .substringBeforeLast('?') // Strip the query.
+                .substringAfterLast('/') // Get the last path segment.
+                .substringAfterLast('.', missingDelimiterValue = "") // Get the file extension.
+
+        return getMimeTypeFromExtension(extension)
+    }
+
+    private fun fileLoader(file: File): FetchResult =
+        SourceFetchResult(
+            source = ImageSource(file = file.toOkioPath(), fileSystem = options.fileSystem, diskCacheKey = diskCacheKey),
+            mimeType = "image/*",
+            dataSource = DataSource.DISK,
+        )
+
+    private fun getResourceType(cover: String?): Type? =
+        when {
+            cover.isNullOrBlank() -> null
+            cover.startsWith("http") || cover.startsWith("Custom-", true) -> Type.URL
+            cover.startsWith("/") || cover.startsWith("file://") -> Type.File
+            else -> null
+        }
+
+    class Factory(
+        private val callFactoryLazy: Lazy<Call.Factory>,
+        private val diskCacheLazy: Lazy<DiskCache>,
+    ) : Fetcher.Factory<Manga> {
+        private val coverCache: CoverCache by injectLazy()
+        private val sourceManager: SourceManager by injectLazy()
+
+        override fun create(
+            data: Manga,
+            options: Options,
+            imageLoader: ImageLoader,
+        ): Fetcher {
+            val source = lazy { sourceManager.get(data.source) as? HttpSource }
+            return MangaCoverFetcher(data, source, options, coverCache, callFactoryLazy, diskCacheLazy)
+        }
+    }
+
+    private enum class Type {
+        File,
+        URL,
+    }
+
+    companion object {
+        val useCustomCoverKey = Extras.Key(true)
+
+        private val CACHE_CONTROL_FORCE_NETWORK_NO_CACHE =
+            CacheControl
+                .Builder()
+                .noCache()
+                .noStore()
+                .build()
+        private val CACHE_CONTROL_NO_NETWORK_NO_CACHE =
+            CacheControl
+                .Builder()
+                .noCache()
+                .onlyIfCached()
+                .build()
+    }
+}
+
+fun ImageRequest.Builder.useCustomCover(value: Boolean) =
+    apply {
+        extras[MangaCoverFetcher.useCustomCoverKey] = value
+    }

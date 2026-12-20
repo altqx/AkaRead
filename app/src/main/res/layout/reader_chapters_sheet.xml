@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<eu.kanade.tachiyomi.ui.reader.chapter.ReaderChapterSheet xmlns:android="http://schemas.android.com/apk/res/android"
+<app.akaread.ui.reader.chapter.ReaderChapterSheet xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     xmlns:tools="http://schemas.android.com/tools"
     android:id="@+id/chapters_bottom_sheet"
@@ -9,7 +9,7 @@
     android:orientation="vertical"
     app:behavior_peekHeight="60dp"
     app:behavior_autoExpandOnRequestChildRectangleOffscreen="false"
-    app:layout_behavior="eu.kanade.tachiyomi.ui.reader.chapter.ReaderChapterSheetBehavior">
+    app:layout_behavior="app.akaread.ui.reader.chapter.ReaderChapterSheetBehavior">
 
     <FrameLayout
         android:id="@+id/topbar_layout"
@@ -38,28 +38,28 @@
             android:orientation="horizontal" >
         <com.google.android.material.button.MaterialButton
             android:id="@+id/chapters_button"
-            style="@style/Widget.Tachiyomi.Button.ReaderIcon"
+            style="@style/Widget.AkaRead.Button.ReaderIcon"
             app:icon="@drawable/ic_format_list_numbered_24dp"
             android:contentDescription="@string/view_chapters"
             android:tooltipText="@string/view_chapters" />
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/webview_button"
-            style="@style/Widget.Tachiyomi.Button.ReaderIcon"
+            style="@style/Widget.AkaRead.Button.ReaderIcon"
             app:icon="@drawable/ic_open_in_webview_24dp"
             android:contentDescription="@string/open_in_webview"
             android:tooltipText="@string/open_in_webview" />
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/reading_mode"
-            style="@style/Widget.Tachiyomi.Button.ReaderIcon"
+            style="@style/Widget.AkaRead.Button.ReaderIcon"
             app:icon="@drawable/ic_reader_default_24dp"
             android:contentDescription="@string/reading_mode"
             android:tooltipText="@string/reading_mode" />
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/rotation_sheet_button"
-            style="@style/Widget.Tachiyomi.Button.ReaderIcon"
+            style="@style/Widget.AkaRead.Button.ReaderIcon"
             app:icon="@drawable/ic_screen_rotation_24dp"
             android:contentDescription="@string/rotation"
             android:tooltipText="@string/rotation"
@@ -68,7 +68,7 @@
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/crop_borders_sheet_button"
-            style="@style/Widget.Tachiyomi.Button.ReaderIcon"
+            style="@style/Widget.AkaRead.Button.ReaderIcon"
             app:icon="@drawable/anim_crop_to_free"
             android:contentDescription="@string/crop_borders"
             android:tooltipText="@string/crop_borders"
@@ -77,21 +77,21 @@
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/double_page"
-            style="@style/Widget.Tachiyomi.Button.ReaderIcon"
+            style="@style/Widget.AkaRead.Button.ReaderIcon"
             app:icon="@drawable/ic_book_open_variant_24dp"
             android:contentDescription="@string/page_layout"
             android:tooltipText="@string/page_layout" />
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/shift_page_button"
-            style="@style/Widget.Tachiyomi.Button.ReaderIcon"
+            style="@style/Widget.AkaRead.Button.ReaderIcon"
             app:icon="@drawable/ic_page_next_outline_24dp"
             android:contentDescription="@string/shift_one_page_over"
             android:tooltipText="@string/shift_one_page_over" />
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/display_options"
-            style="@style/Widget.Tachiyomi.Button.ReaderIcon"
+            style="@style/Widget.AkaRead.Button.ReaderIcon"
             app:icon="@drawable/ic_tune_24dp"
             android:contentDescription="@string/display_options"
             android:tooltipText="@string/display_options" />
@@ -106,4 +106,4 @@
         android:alpha="0"
         android:background="@android:color/transparent"
         android:clipToPadding="false" />
-</eu.kanade.tachiyomi.ui.reader.chapter.ReaderChapterSheet>
+</app.akaread.ui.reader.chapter.ReaderChapterSheet>

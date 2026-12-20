@@ -3,7 +3,7 @@
     xmlns:app="http://schemas.android.com/apk/res-auto"
     xmlns:tools="http://schemas.android.com/tools"
     android:id="@+id/ext_card"
-    style="@style/Widget.Tachiyomi.CardView.Container"
+    style="@style/Widget.AkaRead.CardView.Container"
     android:layout_width="match_parent"
     android:layout_height="wrap_content">
 
@@ -146,7 +146,7 @@
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/webview_button"
-                style="@style/Widget.Tachiyomi.Button.IconButton.Outlined"
+                style="@style/Widget.AkaRead.Button.IconButton.Outlined"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:visibility="gone"

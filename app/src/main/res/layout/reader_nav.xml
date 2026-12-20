@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<eu.kanade.tachiyomi.ui.reader.ReaderNavView xmlns:android="http://schemas.android.com/apk/res/android"
+<app.akaread.ui.reader.ReaderNavView xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     xmlns:tools="http://schemas.android.com/tools"
     android:id="@+id/reader_nav"
@@ -67,7 +67,7 @@
             android:textSize="15sp"
             tools:text="1-2" />
 
-        <eu.kanade.tachiyomi.ui.reader.ReaderSlider
+        <app.akaread.ui.reader.ReaderSlider
             android:id="@+id/page_seekbar"
             android:layout_width="0dp"
             android:layout_height="40dp"
@@ -123,4 +123,4 @@
 
     </FrameLayout>
 
-</eu.kanade.tachiyomi.ui.reader.ReaderNavView>
+</app.akaread.ui.reader.ReaderNavView>
