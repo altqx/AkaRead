@@ -9,9 +9,11 @@ import app.akaread.data.download.model.Download
 import app.akaread.data.download.model.DownloadQueue
 import app.akaread.data.preference.PreferencesHelper
 import eu.kanade.tachiyomi.source.Source
+import app.akaread.source.LocalSource
 import app.akaread.source.SourceManager
 import app.akaread.di.fromAppGraph
 import app.akaread.util.chapter.isAccessible
+import app.akaread.util.system.ImageUtil
 import eu.kanade.tachiyomi.source.model.Page
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -19,6 +21,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import timber.log.Timber
+import java.util.Locale
 
 /**
  * This class is used to manage chapter downloads in the application. It must be instantiated once
@@ -114,13 +117,29 @@ class DownloadManager(
      * @param isNotification value that determines if status is set (needed for view updates)
      */
     fun clearQueue(isNotification: Boolean = false) {
-        deletePendingDownloads(*downloader.queue.toTypedArray())
+        val pending = downloader.queue.toList()
         downloader.clearQueue(isNotification)
+        DownloadJob.stop(context)
         DownloadJob.callListeners(false, this)
+        if (pending.isNotEmpty()) {
+            val downloadsByManga = pending.groupBy { it.manga.id }
+            scope.launch {
+                for ((_, group) in downloadsByManga) {
+                    val manga = group.first().manga
+                    val source = group.first().source
+                    val chapters = group.map { it.chapter }
+                    deleteChapterFilesAndUpdateCache(chapters, manga, source)
+                }
+                queue.updateListeners()
+            }
+        }
     }
 
     fun startDownloadNow(chapter: Chapter) {
         val download = downloader.queue.findByChapterId(chapter.id) ?: return
+        if (download.status == Download.State.ERROR) {
+            download.status = Download.State.QUEUE
+        }
         val queue = downloader.queue.toMutableList()
         queue.remove(download)
         queue.add(0, download)
@@ -141,16 +160,14 @@ class DownloadManager(
      * @param downloads value to set the download queue to
      */
     fun reorderQueue(downloads: List<Download>) {
-        val wasPaused = isPaused()
         if (downloads.isEmpty()) {
+            downloader.clearQueue()
             DownloadJob.stop(context)
-            downloader.queue.clear()
+            DownloadJob.callListeners(false, this)
             return
         }
-        downloader.pause()
         downloader.queue.replaceAll(downloads)
-        if (!wasPaused) {
-            downloader.start()
+        if (!isPaused()) {
             DownloadJob.callListeners(true, this)
         }
     }
@@ -227,12 +244,26 @@ class DownloadManager(
      * @param downloads the list of downloads to enqueue.
      */
     fun addDownloadsToStartOfQueue(downloads: List<Download>) {
-        if (downloads.isEmpty()) return
-        queue.toMutableList().apply {
-            addAll(0, downloads)
-            reorderQueue(this)
+        val accessible = downloads.filter { it.chapter.isAccessible() }
+        if (accessible.isEmpty()) return
+        val currentQueue = queue.toList()
+        val existingIds = currentQueue.mapNotNull { it.chapter.id }.toHashSet()
+        val seenIncoming = HashSet<Long>()
+        val uniqueNew =
+            accessible.filter { download ->
+                val id = download.chapter.id
+                id == null || (id !in existingIds && seenIncoming.add(id))
+            }
+        if (uniqueNew.isEmpty()) return
+        reorderQueue(uniqueNew + currentQueue)
+        if (isPaused()) {
+            if (DownloadJob.isActivelyRunning()) {
+                downloader.start()
+                DownloadJob.callListeners(true, this)
+            } else {
+                DownloadJob.start(context)
+            }
         }
-        if (!DownloadJob.isRunning(context)) DownloadJob.start(context)
     }
 
     /**
@@ -253,7 +284,9 @@ class DownloadManager(
             chapterDir
                 ?.listFiles()
                 .orEmpty()
-                .filter { "image" in it.type.orEmpty() }
+                .filter { file ->
+                    file.isFile && isSupportedPageFile(file)
+                }
 
         if (files.isEmpty()) {
             throw Exception(context.getString(R.string.no_pages_found))
@@ -264,6 +297,15 @@ class DownloadManager(
             .mapIndexed { i, file ->
                 Page(i, uri = file.uri).apply { status = Page.State.READY }
             }
+    }
+
+    private fun isSupportedPageFile(file: UniFile): Boolean {
+        val name = file.name ?: return false
+        if (name.startsWith('.') || name.endsWith(".tmp", ignoreCase = true)) return false
+        if ("image" in file.type.orEmpty()) return true
+        val ext = name.substringAfterLast('.', "").lowercase(Locale.ROOT)
+        if (ext in LocalSource.SUPPORTED_IMAGE_EXTENSIONS) return true
+        return runCatching { ImageUtil.isImage(name) { file.openInputStream() } }.getOrDefault(false)
     }
 
     /**
@@ -306,11 +348,22 @@ class DownloadManager(
      *  @param downloads list of downloads to cancel
      */
     fun deletePendingDownloads(vararg downloads: Download) {
+        if (downloads.isEmpty()) return
         val downloadsByManga = downloads.groupBy { it.manga.id }
-        downloadsByManga.map { entry ->
-            val manga = entry.value.first().manga
-            val source = entry.value.first().source
-            deleteChapters(entry.value.map { it.chapter }, manga, source)
+        val allChapters = downloads.map { it.chapter }
+        scope.launch {
+            downloader.queue.remove(allChapters)
+            downloader.cancelActiveDownloads(allChapters)
+            if (downloader.queue.isEmpty()) {
+                downloader.stop()
+            }
+            for ((_, group) in downloadsByManga) {
+                val manga = group.first().manga
+                val source = group.first().source
+                val chapters = group.map { it.chapter }
+                deleteChapterFilesAndUpdateCache(chapters, manga, source)
+            }
+            queue.updateListeners()
         }
     }
 
@@ -330,31 +383,43 @@ class DownloadManager(
         val filteredChapters = if (force) chapters else getChaptersToDelete(chapters, manga)
         if (filteredChapters.isEmpty()) return
         scope.launch {
-            val wasPaused = isPaused()
-            downloader.pause()
             downloader.queue.remove(filteredChapters)
-            if (!wasPaused && downloader.queue.isNotEmpty()) {
-                downloader.start()
-                DownloadJob.callListeners(true)
-            } else if (downloader.queue.isEmpty()) {
-                DownloadJob.callListeners(false)
-                DownloadJob.stop(context)
+            downloader.cancelActiveDownloads(filteredChapters)
+            if (downloader.queue.isEmpty()) {
                 downloader.stop()
             }
-            val chapterDirs =
-                provider.findChapterDirs(filteredChapters, manga, source) +
-                    provider.findTempChapterDirs(
-                        filteredChapters,
-                        manga,
-                        source,
-                    )
-            chapterDirs.forEach { it.delete() }
-            cache.removeChapters(filteredChapters, manga)
-            if (cache.getDownloadCount(manga, true) == 0) { // Delete manga directory if empty
-                chapterDirs.firstOrNull()?.parentFile?.delete()
-            }
+            deleteChapterFilesAndUpdateCache(filteredChapters, manga, source)
             queue.updateListeners()
         }
+    }
+
+    private fun deleteChapterFilesAndUpdateCache(
+        chapters: List<Chapter>,
+        manga: Manga,
+        source: Source,
+    ) {
+        val chapterDirs =
+            provider.findChapterDirs(chapters, manga, source) +
+                provider.findTempChapterDirs(
+                    chapters,
+                    manga,
+                    source,
+                )
+        chapterDirs.forEach { it.delete() }
+        cache.removeChapters(chapters, manga)
+        val mangaDir = chapterDirs.firstOrNull()?.parentFile ?: provider.findMangaDir(manga, source)
+        val remaining = mangaDir?.listFiles()
+        if (remaining != null && remaining.isEmpty()) {
+            mangaDir.delete()
+        }
+    }
+
+    fun renameMangaFolder(
+        from: String,
+        to: String,
+        sourceId: Long,
+    ) {
+        provider.renameMangaFolder(from, to, sourceId)
     }
 
     /**
@@ -469,34 +534,37 @@ class DownloadManager(
         oldChapter: Chapter,
         newChapter: Chapter,
     ) {
-        val oldNames = provider.getValidChapterDirNames(oldChapter).map { listOf(it, "$it.cbz") }.flatten()
-        var newName = provider.getChapterDirName(newChapter)
-        val mangaDir = provider.getMangaDir(manga, source)
-        val filesByName =
-            mangaDir
-                .listFiles()
-                .orEmpty()
-                .mapNotNull { file -> file.name?.let { it to file } }
-                .toMap()
+        runCatching {
+            val oldNames = provider.getValidChapterDirNames(oldChapter).flatMap { listOf(it, "$it.cbz") }
+            var newName = provider.getChapterDirName(newChapter)
+            val mangaDir = provider.findMangaDir(manga, source) ?: return
+            val filesByName =
+                mangaDir
+                    .listFiles()
+                    .orEmpty()
+                    .mapNotNull { file -> file.name?.let { it to file } }
+                    .toMap()
 
-        // Assume there's only 1 version of the chapter name formats present
-        val oldDownload =
-            oldNames
-                .asSequence()
-                .mapNotNull { filesByName[it] }
-                .firstOrNull() ?: return
+            val oldDownload =
+                oldNames
+                    .asSequence()
+                    .mapNotNull { filesByName[it] }
+                    .firstOrNull() ?: return
 
-        if (oldDownload.isFile && oldDownload.name?.endsWith(".cbz") == true) {
-            newName += ".cbz"
-        }
+            if (oldDownload.isFile && oldDownload.name?.endsWith(".cbz", ignoreCase = true) == true) {
+                newName += ".cbz"
+            }
 
-        if (oldDownload.name == newName) return
+            if (oldDownload.name == newName) return
 
-        if (oldDownload.renameTo(newName)) {
-            cache.removeChapters(listOf(oldChapter), manga)
-            cache.addChapter(newName, manga)
-        } else {
-            Timber.e("Could not rename downloaded chapter: ${oldNames.joinToString()}")
+            if (oldDownload.renameTo(newName)) {
+                cache.removeChapters(listOf(oldChapter), manga)
+                cache.addChapter(newName, manga)
+            } else {
+                Timber.e("Could not rename downloaded chapter: ${oldNames.joinToString()}")
+            }
+        }.onFailure {
+            Timber.e(it, "Failed to rename downloaded chapter")
         }
     }
 

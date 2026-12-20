@@ -28,6 +28,8 @@ class DownloadQueue(
 
     private val store: DownloadStore get() = storeProvider()
 
+    private val queueLock = Any()
+
     private val _state = MutableStateFlow(emptyList<Download>())
 
     /** Emits the queue's contents on every change, so the downloader can re-pick what to run. */
@@ -44,28 +46,32 @@ class DownloadQueue(
 
     fun addAll(downloads: List<Download>) {
         if (downloads.isEmpty()) return
-        downloads.forEach { download ->
-            download.setStatusCallback(::setPagesFor)
-            download.status = Download.State.QUEUE
-            download.chapter.id?.let { downloadsByChapterId[it] = download }
+        synchronized(queueLock) {
+            downloads.forEach { download ->
+                download.setStatusCallback(::setPagesFor)
+                download.status = Download.State.QUEUE
+                download.chapter.id?.let { downloadsByChapterId[it] = download }
+            }
+            queue.addAll(downloads)
+            store.addAll(downloads)
+            _state.value = queue.toList()
         }
-        queue.addAll(downloads)
-        store.addAll(downloads)
-        _state.value = queue.toList()
     }
 
     fun remove(download: Download) {
-        val removed = queue.remove(download)
-        download.chapter.id?.let { downloadsByChapterId.remove(it, download) }
-        store.remove(download)
-        detach(download)
-        if (download.status == Download.State.DOWNLOADING || download.status == Download.State.QUEUE) {
-            download.status = Download.State.NOT_DOWNLOADED
+        synchronized(queueLock) {
+            val removed = queue.remove(download)
+            download.chapter.id?.let { downloadsByChapterId.remove(it, download) }
+            store.remove(download)
+            detach(download)
+            if (download.status == Download.State.DOWNLOADING || download.status == Download.State.QUEUE) {
+                download.status = Download.State.NOT_DOWNLOADED
+            }
+            if (removed) {
+                _state.value = queue.toList()
+            }
         }
         callListeners(download)
-        if (removed) {
-            _state.value = queue.toList()
-        }
     }
 
     fun updateListeners() {
@@ -79,20 +85,38 @@ class DownloadQueue(
 
     fun remove(chapters: List<Chapter>) {
         if (chapters.isEmpty()) return
-        val targets = chapters.mapNotNull { findByChapterId(it.id) }.distinct()
-        removeBatch(targets)
+        val removed =
+            synchronized(queueLock) {
+                val targets = chapters.mapNotNull { findByChapterId(it.id) }.distinct()
+                removeBatchLocked(targets)
+            }
+        removed.forEach(::callListeners)
     }
 
     fun remove(manga: Manga) {
-        val targets = queue.filter { it.manga.id == manga.id }
-        removeBatch(targets)
+        val removed =
+            synchronized(queueLock) {
+                val targets = queue.filter { it.manga.id == manga.id }
+                removeBatchLocked(targets)
+            }
+        removed.forEach(::callListeners)
     }
 
-    private fun removeBatch(targets: List<Download>) {
-        if (targets.isEmpty()) return
+    private fun removeBatchLocked(targets: List<Download>): List<Download> {
+        if (targets.isEmpty()) return emptyList()
         if (targets.size == 1) {
-            remove(targets[0])
-            return
+            val download = targets[0]
+            val removed = queue.remove(download)
+            download.chapter.id?.let { downloadsByChapterId.remove(it, download) }
+            store.remove(download)
+            detach(download)
+            if (download.status == Download.State.DOWNLOADING || download.status == Download.State.QUEUE) {
+                download.status = Download.State.NOT_DOWNLOADED
+            }
+            if (removed) {
+                _state.value = queue.toList()
+            }
+            return targets
         }
         val targetSet = targets.toHashSet()
         queue.removeAll(targetSet)
@@ -103,55 +127,63 @@ class DownloadQueue(
             if (download.status == Download.State.DOWNLOADING || download.status == Download.State.QUEUE) {
                 download.status = Download.State.NOT_DOWNLOADED
             }
-            callListeners(download)
         }
         store.clear()
         if (remaining.isNotEmpty()) {
             store.addAll(remaining)
         }
         _state.value = remaining
+        return targets
     }
 
     fun clear() {
-        queue.forEach { download ->
-            detach(download)
-            if (download.status == Download.State.DOWNLOADING || download.status == Download.State.QUEUE) {
-                download.status = Download.State.NOT_DOWNLOADED
+        val removed =
+            synchronized(queueLock) {
+                val snapshot = queue.toList()
+                snapshot.forEach { download ->
+                    detach(download)
+                    if (download.status == Download.State.DOWNLOADING || download.status == Download.State.QUEUE) {
+                        download.status = Download.State.NOT_DOWNLOADED
+                    }
+                }
+                downloadsByChapterId.clear()
+                queue.clear()
+                store.clear()
+                _state.value = emptyList()
+                snapshot
             }
-            callListeners(download)
-        }
-        downloadsByChapterId.clear()
-        queue.clear()
-        store.clear()
-        _state.value = queue.toList()
+        removed.forEach(::callListeners)
     }
 
     fun replaceAll(downloads: List<Download>) {
-        val retained = downloads.toHashSet()
-        queue
-            .filter { it !in retained }
-            .forEach { download ->
-                detach(download)
-                if (download.status == Download.State.DOWNLOADING || download.status == Download.State.QUEUE) {
-                    download.status = Download.State.NOT_DOWNLOADED
+        val removed =
+            synchronized(queueLock) {
+                val retained = downloads.toHashSet()
+                val dropped = queue.filter { it !in retained }
+                dropped.forEach { download ->
+                    detach(download)
+                    if (download.status == Download.State.DOWNLOADING || download.status == Download.State.QUEUE) {
+                        download.status = Download.State.NOT_DOWNLOADED
+                    }
                 }
-                callListeners(download)
+                downloadsByChapterId.clear()
+                downloads.forEach { download ->
+                    download.setStatusCallback(::setPagesFor)
+                    if (download.status == Download.State.NOT_DOWNLOADED || download.status == Download.State.CHECKED) {
+                        download.status = Download.State.QUEUE
+                    }
+                    download.chapter.id?.let { downloadsByChapterId[it] = download }
+                }
+                queue.clear()
+                queue.addAll(downloads)
+                store.clear()
+                if (downloads.isNotEmpty()) {
+                    store.addAll(downloads)
+                }
+                _state.value = queue.toList()
+                dropped
             }
-        downloadsByChapterId.clear()
-        downloads.forEach { download ->
-            download.setStatusCallback(::setPagesFor)
-            if (download.status == Download.State.NOT_DOWNLOADED || download.status == Download.State.CHECKED) {
-                download.status = Download.State.QUEUE
-            }
-            download.chapter.id?.let { downloadsByChapterId[it] = download }
-        }
-        queue.clear()
-        queue.addAll(downloads)
-        store.clear()
-        if (downloads.isNotEmpty()) {
-            store.addAll(downloads)
-        }
-        _state.value = queue.toList()
+        removed.forEach(::callListeners)
         updateListeners()
     }
 

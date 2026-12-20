@@ -7,16 +7,17 @@ import java.io.Closeable
 import java.io.File
 import java.io.IOException
 import java.io.InputStream
-import kotlin.concurrent.Volatile
+import java.util.concurrent.atomic.AtomicBoolean
 
 class ArchiveReader(
     pfd: ParcelFileDescriptor,
 ) : Closeable {
     private val size = pfd.statSize
     private val address: Long
-
-    @Volatile
+    private val lock = Any()
     private var isClosed = false
+    private var openStreams = 0
+    private var unmapped = false
 
     init {
         if (size <= 0L) {
@@ -25,13 +26,48 @@ class ArchiveReader(
         address = Os.mmap(0, size, OsConstants.PROT_READ, OsConstants.MAP_PRIVATE, pfd.fileDescriptor, 0)
     }
 
+    private fun openStream(): ArchiveInputStream {
+        val released = AtomicBoolean(false)
+        val release = {
+            if (released.compareAndSet(false, true)) {
+                onStreamClosed()
+            }
+        }
+        synchronized(lock) {
+            if (isClosed) throw IOException("ArchiveReader closed")
+            openStreams++
+        }
+        return try {
+            ArchiveInputStream(address, size, release)
+        } catch (e: Throwable) {
+            release()
+            throw e
+        }
+    }
+
+    private fun onStreamClosed() {
+        val shouldUnmap =
+            synchronized(lock) {
+                openStreams--
+                if (isClosed && openStreams == 0 && !unmapped) {
+                    unmapped = true
+                    true
+                } else {
+                    false
+                }
+            }
+        if (shouldUnmap) {
+            Os.munmap(address, size)
+        }
+    }
+
     fun <T> useEntries(block: (Sequence<ArchiveEntry>) -> T): T =
-        ArchiveInputStream(address, size).use {
+        openStream().use {
             block(generateSequence { it.getNextEntry() })
         }
 
     fun getInputStream(entryName: String): InputStream? {
-        val archive = ArchiveInputStream(address, size)
+        val archive = openStream()
         try {
             while (true) {
                 val entry = archive.getNextEntry() ?: break
@@ -48,11 +84,20 @@ class ArchiveReader(
     }
 
     override fun close() {
-        synchronized(this) {
-            if (isClosed) return
-            isClosed = true
+        val shouldUnmap =
+            synchronized(lock) {
+                if (isClosed) return
+                isClosed = true
+                if (openStreams == 0 && !unmapped) {
+                    unmapped = true
+                    true
+                } else {
+                    false
+                }
+            }
+        if (shouldUnmap) {
+            Os.munmap(address, size)
         }
-        Os.munmap(address, size)
     }
 }
 

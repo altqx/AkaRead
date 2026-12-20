@@ -23,6 +23,7 @@ import app.akaread.source.SourceManager
 import eu.kanade.tachiyomi.source.model.Page
 import eu.kanade.tachiyomi.source.online.HttpSource
 import app.akaread.util.chapter.ChapterUtil.Companion.preferredChapterName
+import app.akaread.util.chapter.isAccessible
 import app.akaread.util.storage.DiskUtil
 import app.akaread.util.storage.DiskUtil.NOMEDIA_FILE
 import app.akaread.util.storage.archive.ZipWriter
@@ -61,6 +62,7 @@ import java.io.File
 import java.io.IOException
 import java.io.OutputStream
 import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
 import java.util.zip.CRC32
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
@@ -110,6 +112,8 @@ class Downloader(
      * Job deciding what to download and running it.
      */
     private var downloaderJob: Job? = null
+
+    private val activeDownloadJobs = ConcurrentHashMap<Long, Job>()
 
     /**
      * Whether the downloader is running.
@@ -324,7 +328,12 @@ class Downloader(
                             .filter { it !in downloadJobs }
                             .forEach { download ->
                                 val slots = pageSlots.getOrPut(download.source.id) { Semaphore(pageLimit) }
-                                downloadJobs[download] = launchDownloadJob(download, slots, pageLimit)
+                                val job = launchDownloadJob(download, slots, pageLimit)
+                                downloadJobs[download] = job
+                                download.chapter.id?.let { id ->
+                                    activeDownloadJobs[id] = job
+                                    job.invokeOnCompletion { activeDownloadJobs.remove(id, job) }
+                                }
                             }
                     }
                 }
@@ -347,12 +356,18 @@ class Downloader(
         }
     }
 
+    internal suspend fun cancelActiveDownloads(chapters: List<Chapter>) {
+        val jobs = chapters.mapNotNull { it.id?.let { id -> activeDownloadJobs.remove(id) } }
+        jobs.forEach { it.cancelAndJoin() }
+    }
+
     /**
      * Stops the job that decides what to download, cancelling anything in flight.
      */
     private fun cancelDownloaderJob() {
         downloaderJob?.cancel()
         downloaderJob = null
+        activeDownloadJobs.clear()
     }
 
     /**
@@ -414,47 +429,51 @@ class Downloader(
         pageSlots: Semaphore,
         pageLimit: Int,
     ) {
-        val mangaDir = provider.getMangaDir(download.manga, download.source)
-
-        val availSpace = DiskUtil.getAvailableStorageSpace(mangaDir)
         val chapName = download.chapter.preferredChapterName(context, download.manga, preferences)
-        if (availSpace != -1L && availSpace < MIN_DISK_SPACE) {
+        if (!download.chapter.isAccessible()) {
             download.status = Download.State.ERROR
-            eventSink.onError(context.getString(R.string.couldnt_download_low_space), chapName)
             return
         }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R &&
-            !Environment.isExternalStorageManager()
-        ) {
-            val intent =
-                Intent(
-                    Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
-                    "package:${context.packageName}".toUri(),
-                )
-
-            download.status = Download.State.ERROR
-            eventSink.onError(
-                context.getString(R.string.external_storage_download_notice),
-                chapName,
-                download.manga.title,
-                intent,
-            )
-            return
-        }
-        val chapterDirname = provider.getChapterDirName(download.chapter)
-        val tmpDir = mangaDir.createDirectory(chapterDirname + TMP_DIR_SUFFIX)
 
         try {
-            // If the page list already exists, start from the file
+            val mangaDir = provider.getMangaDir(download.manga, download.source)
+            val availSpace = DiskUtil.getAvailableStorageSpace(context, mangaDir)
+            if (availSpace != -1L && availSpace < MIN_DISK_SPACE) {
+                download.status = Download.State.ERROR
+                eventSink.onError(context.getString(R.string.couldnt_download_low_space), chapName)
+                return
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R &&
+                mangaDir.uri.scheme == "file" &&
+                !Environment.isExternalStorageManager()
+            ) {
+                val intent =
+                    Intent(
+                        Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                        "package:${context.packageName}".toUri(),
+                    )
+
+                download.status = Download.State.ERROR
+                eventSink.onError(
+                    context.getString(R.string.external_storage_download_notice),
+                    chapName,
+                    download.manga.title,
+                    intent,
+                )
+                return
+            }
+            val chapterDirname = provider.getChapterDirName(download.chapter)
+            val tmpDir =
+                mangaDir.createDirectory(chapterDirname + TMP_DIR_SUFFIX)
+                    ?: throw IOException("Failed to create temp chapter directory")
+
             val pageList =
                 download.pages ?: run {
-                    // Otherwise, pull page list from network and add them to download object
                     val pages = download.source.getPageList(download.chapter)
 
                     if (pages.isEmpty()) {
                         throw Exception(context.getString(R.string.no_pages_found))
                     }
-                    // Don't trust index from source
                     val reIndexedPages =
                         pages.mapIndexed { index, page ->
                             Page(
@@ -470,7 +489,6 @@ class Downloader(
 
             download.status = Download.State.DOWNLOADING
 
-            // Get all the URLs to the source images, fetch pages if necessary
             pageList.filter { it.imageUrl.isNullOrEmpty() }.forEach { page ->
                 page.status = Page.State.LOAD_PAGE
                 try {
@@ -483,7 +501,6 @@ class Downloader(
                 }
             }
 
-            // Start downloading images, consider we can have downloaded images already
             val splitTallImages = preferences.splitTallImages().get()
             pageList
                 .asFlow()
@@ -495,15 +512,12 @@ class Downloader(
                         emit(page)
                     }.flowOn(Dispatchers.IO)
                 }.collect {
-                    // Do when page is downloaded.
                     eventSink.onProgressChange(download)
                 }
 
-            // Do after download completes
             ensureSuccessfulDownload(download, mangaDir, tmpDir, chapterDirname)
         } catch (error: Throwable) {
             if (error is CancellationException) throw error
-            // If the page list threw, it will resume here
             Timber.e(error)
             download.status = Download.State.ERROR
             eventSink.onError(error.message, chapName, download.manga.title)
@@ -525,8 +539,8 @@ class Downloader(
         chapName: String = download.chapter.preferredChapterName(context, download.manga, preferences),
         splitTallImages: Boolean = preferences.splitTallImages().get(),
     ) {
-        // If the image URL is empty, do nothing
-        if (page.imageUrl == null) {
+        val imageUrl = page.imageUrl
+        if (imageUrl.isNullOrEmpty()) {
             return
         }
 
@@ -548,15 +562,12 @@ class Downloader(
         }
 
         try {
-            // If the image is already downloaded, do nothing. Otherwise download from network
             val file =
                 when {
                     imageFile != null -> imageFile
-                    chapterCache.isImageInCache(page.imageUrl!!) ->
+                    chapterCache.isImageInCache(imageUrl) ->
                         moveImageFromCache(
-                            chapterCache.getImageFile(
-                                page.imageUrl!!,
-                            ),
+                            chapterCache.getImageFile(imageUrl),
                             tmpDir,
                             filename,
                         )
@@ -634,7 +645,9 @@ class Downloader(
                     getExtension = { response -> getImageExtension(response, requireFile()) },
                 )
             val completedFile = requireFile()
-            completedFile.renameTo("$filename.$extension")
+            if (!completedFile.renameTo("$filename.$extension")) {
+                throw IOException("Failed to rename downloaded image")
+            }
             emit(completedFile)
         }
             // Retry 3 times, waiting 2, 4 and 8 seconds between attempts.
@@ -661,15 +674,26 @@ class Downloader(
         filename: String,
     ): UniFile {
         tmpDir.findFile("$filename.tmp")?.delete()
-        val tmpFile = tmpDir.createFile("$filename.tmp")
-        cacheFile.inputStream().use { input ->
-            tmpFile.openOutputStream().use { output ->
-                input.copyTo(output)
+        val tmpFile =
+            tmpDir.createFile("$filename.tmp")
+                ?: throw IOException("Failed to create temp file")
+        try {
+            cacheFile.inputStream().use { input ->
+                tmpFile.openOutputStream().use { output ->
+                    input.copyTo(output)
+                }
             }
+            val extension =
+                cacheFile.inputStream().buffered().use { ImageUtil.findImageType(it) }
+                    ?: throw IOException("Unsupported or corrupt cached image")
+            if (!tmpFile.renameTo("$filename.${extension.extension}")) {
+                throw IOException("Failed to rename cached image")
+            }
+        } catch (e: Throwable) {
+            runCatching { tmpFile.delete() }
+            throw e
         }
-        val extension = cacheFile.inputStream().buffered().use { ImageUtil.findImageType(it) } ?: return tmpFile
-        tmpFile.renameTo("$filename.${extension.extension}")
-        cacheFile.delete()
+        chapterCache.removeFileFromCache(cacheFile.name)
         return tmpFile
     }
 
@@ -712,15 +736,11 @@ class Downloader(
             }
                 ?: tmpDir.listFiles()?.find { it.name?.startsWith(filename) == true }
                 ?: throw Error(context.getString(R.string.download_notifier_split_page_not_found, page.number))
-        val imageFilePath =
-            imageFile.filePath
-                ?: throw Error(context.getString(R.string.download_notifier_split_page_not_found, page.number))
-
-        // check if the original page was previously split before then skip.
-        if (imageFile.name!!.contains("__")) return true
+        val imageName = imageFile.name ?: return false
+        if (imageName.contains("__")) return true
 
         return try {
-            ImageUtil.splitTallImage(imageFile, imageFilePath)
+            ImageUtil.splitTallImage(tmpDir, imageFile, filename)
         } catch (e: Exception) {
             Timber.e(e)
             false
@@ -793,22 +813,33 @@ class Downloader(
         dirname: String,
         tmpDir: UniFile,
     ) {
+        val tmpArchiveName = "$dirname.cbz$TMP_DIR_SUFFIX"
+        val finalArchiveName = "$dirname.cbz"
+        mangaDir.findFile(tmpArchiveName)?.delete()
         val zip =
-            mangaDir.createFile("$dirname.cbz$TMP_DIR_SUFFIX")
-                ?: throw Exception("Failed to create chapter archive")
-        val zipPfd = zip.openFileDescriptorOrNull(context, "wt")
-        if (zipPfd != null) {
-            ZipWriter(context, zipPfd).use { writer ->
-                tmpDir.listFiles()?.forEach { file ->
-                    if (file.isFile) {
-                        writer.write(file)
+            mangaDir.createFile(tmpArchiveName)
+                ?: throw IOException("Failed to create chapter archive")
+        try {
+            val zipPfd = zip.openFileDescriptorOrNull(context, "wt")
+            if (zipPfd != null) {
+                ZipWriter(context, zipPfd).use { writer ->
+                    tmpDir.listFiles()?.forEach { file ->
+                        if (file.isFile) {
+                            writer.write(file)
+                        }
                     }
                 }
+            } else {
+                archiveChapterWithZipOutputStream(zip, tmpDir)
             }
-        } else {
-            archiveChapterWithZipOutputStream(zip, tmpDir)
+            mangaDir.findFile(finalArchiveName)?.delete()
+            if (!zip.renameTo(finalArchiveName)) {
+                throw IOException("Failed to finalize chapter archive")
+            }
+        } catch (e: Throwable) {
+            runCatching { zip.delete() }
+            throw e
         }
-        check(zip.renameTo("$dirname.cbz")) { "Failed to finalize chapter archive" }
         tmpDir.delete()
     }
 
@@ -891,7 +922,7 @@ class Downloader(
                 )
 
             dir.findFile(COMIC_INFO_FILE)?.delete()
-            dir.createFile(COMIC_INFO_FILE).openOutputStream().use {
+            dir.createFile(COMIC_INFO_FILE)?.openOutputStream()?.use {
                 it.write(comicInfo.toXml().toByteArray(Charsets.UTF_8))
             }
         } catch (e: Exception) {

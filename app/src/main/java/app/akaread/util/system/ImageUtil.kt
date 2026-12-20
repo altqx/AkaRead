@@ -31,10 +31,10 @@ import timber.log.Timber
 import java.io.BufferedInputStream
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
-import java.io.File
-import java.io.FileOutputStream
+import java.io.IOException
 import java.io.InputStream
 import java.net.URLConnection
+import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
@@ -532,8 +532,8 @@ object ImageUtil {
      * @return true if the width is greater than the height
      */
     fun isWideImage(imageStream: BufferedInputStream): Boolean {
-        val options = extractImageOptions(imageStream)
-        imageStream.reset()
+        val options = extractImageOptions(imageStream, resetAfterExtraction = true)
+        if (options.outWidth <= 0 || options.outHeight <= 0) return false
         return options.outWidth > options.outHeight
     }
 
@@ -818,6 +818,7 @@ object ImageUtil {
      */
     private fun isTallImage(imageStream: InputStream): Boolean {
         val options = extractImageOptions(imageStream, false)
+        if (options.outWidth <= 0 || options.outHeight <= 0) return false
         return (options.outHeight / options.outWidth) > 3
     }
 
@@ -825,14 +826,26 @@ object ImageUtil {
      * Splits tall images to improve performance of reader
      */
     fun splitTallImage(
+        tmpDir: UniFile,
         imageFile: UniFile,
-        imageFilePath: String,
+        filenamePrefix: String,
     ): Boolean {
         val skipSplit =
             imageFile.openInputStream().buffered().use { isAnimatedAndSupported(it) } ||
                 imageFile.openInputStream().buffered().use { !isTallImage(it) }
         if (skipSplit) {
             return true
+        }
+
+        val options =
+            imageFile
+                .openInputStream()
+                .use { stream -> extractImageOptions(stream, resetAfterExtraction = false) }
+                .apply {
+                    inJustDecodeBounds = false
+                }
+        if (options.outWidth <= 0 || options.outHeight <= 0) {
+            return false
         }
 
         val bitmapRegionDecoder =
@@ -850,25 +863,32 @@ object ImageUtil {
             return false
         }
 
-        val options =
-            imageFile
-                .openInputStream()
-                .use { stream -> extractImageOptions(stream, resetAfterExtraction = false) }
-                .apply {
-                    inJustDecodeBounds = false
-                }
         val splitDataList = options.splitData
+        val createdSplits = mutableListOf<UniFile>()
 
         return try {
             splitDataList.forEach { splitData ->
-                val splitPath = splitImagePath(imageFilePath, splitData.index)
+                val splitFileName = splitImageFileName(filenamePrefix, splitData.index)
+                tmpDir.findFile(splitFileName)?.delete()
+                val splitFile =
+                    tmpDir.createFile(splitFileName)
+                        ?: throw IOException("Failed to create split image file: $splitFileName")
+                createdSplits.add(splitFile)
 
                 val region = Rect(0, splitData.topOffset, splitData.splitWidth, splitData.bottomOffset)
-
-                FileOutputStream(splitPath).use { outputStream ->
-                    val splitBitmap = bitmapRegionDecoder.decodeRegion(region, options)
-                    splitBitmap.compress(Bitmap.CompressFormat.JPEG, 100, outputStream)
-                    splitBitmap.recycle()
+                val splitBitmap =
+                    bitmapRegionDecoder.decodeRegion(region, options)
+                        ?: throw IOException("Failed to decode image region $region")
+                try {
+                    splitFile.openOutputStream().use { outputStream ->
+                        if (!splitBitmap.compress(Bitmap.CompressFormat.JPEG, 100, outputStream)) {
+                            throw IOException("Failed to compress split image: $splitFileName")
+                        }
+                    }
+                } finally {
+                    if (!splitBitmap.isRecycled) {
+                        splitBitmap.recycle()
+                    }
                 }
                 Timber.d(
                     "Success: Split #${splitData.index + 1} with topOffset=${splitData.topOffset} height=${splitData.splitHeight} bottomOffset=${splitData.bottomOffset}",
@@ -877,10 +897,11 @@ object ImageUtil {
             imageFile.delete()
             true
         } catch (e: Exception) {
-            // Image splits were not successfully saved so delete them and keep the original image
-            splitDataList
-                .map { splitImagePath(imageFilePath, it.index) }
-                .forEach { File(it).delete() }
+            createdSplits.forEach { runCatching { it.delete() } }
+            Timber.e(e)
+            false
+        } catch (e: OutOfMemoryError) {
+            createdSplits.forEach { runCatching { it.delete() } }
             Timber.e(e)
             false
         } finally {
@@ -888,17 +909,17 @@ object ImageUtil {
         }
     }
 
-    private fun splitImagePath(
-        imageFilePath: String,
+    internal fun splitImageFileName(
+        filenamePrefix: String,
         index: Int,
-    ) = imageFilePath.substringBeforeLast(".") + "__${"%03d".format(index + 1)}.jpg"
+    ): String = "${filenamePrefix}__${String.format(Locale.US, "%03d", index + 1)}.jpg"
 
     private val BitmapFactory.Options.splitData
         get(): List<SplitData> {
             val imageHeight = outHeight
             val imageWidth = outWidth
 
-            val optimalImageHeight = displayMaxHeightInPx * 1
+            val optimalImageHeight = displayMaxHeightInPx.coerceAtLeast(1)
 
             // -1 so it doesn't try to split when imageHeight = optimalImageHeight
             val partCount = (imageHeight - 1) / optimalImageHeight + 1
@@ -1093,12 +1114,17 @@ object ImageUtil {
         imageStream: InputStream,
         resetAfterExtraction: Boolean = true,
     ): BitmapFactory.Options {
-        imageStream.mark(imageStream.available() + 1)
-
-        val imageBytes = imageStream.readBytes()
         val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        BitmapFactory.decodeByteArray(imageBytes, 0, imageBytes.size, options)
-        if (resetAfterExtraction) imageStream.reset()
+        if (resetAfterExtraction) {
+            imageStream.mark(IMAGE_BOUNDS_MARK_LIMIT)
+            try {
+                BitmapFactory.decodeStream(imageStream, null, options)
+            } finally {
+                imageStream.reset()
+            }
+        } else {
+            BitmapFactory.decodeStream(imageStream, null, options)
+        }
         return options
     }
 
@@ -1111,6 +1137,7 @@ object ImageUtil {
 
     private const val HEADER_SNIFF_SIZE = 64
     private const val APNG_SNIFF_LIMIT = 64 * 1024
+    private const val IMAGE_BOUNDS_MARK_LIMIT = 4 * 1024 * 1024
     private const val WEBP_ANIMATION_FLAG = 0x02
 
     private val JPEG_MAGIC = byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte())

@@ -41,42 +41,40 @@ class DownloadPendingDeleter(
         chapters: List<Chapter>,
         manga: Manga,
     ) {
-        if (chapters.isEmpty()) return
+        val mangaId = manga.id ?: return
+        val validChapters = chapters.filter { it.id != null }
+        if (validChapters.isEmpty()) return
         val lastEntry = lastAddedEntry
 
         val newEntry =
-            if (lastEntry != null && lastEntry.manga.id == manga.id) {
-                // Append new chapters
-                val newChapters = lastEntry.chapters.addUniqueById(chapters)
-
-                // If no chapters were added, do nothing
+            if (lastEntry != null && lastEntry.manga.id == mangaId) {
+                val newChapters = lastEntry.chapters.addUniqueById(validChapters)
                 if (newChapters.size == lastEntry.chapters.size) return
-
-                // Last entry matches the manga, reuse it to avoid decoding json from preferences
                 lastEntry.copy(chapters = newChapters)
             } else {
-                val existingEntry = preferences.getString(manga.id!!.toString(), null)
-                if (existingEntry != null) {
-                    // Existing entry found on preferences, decode json and add the new chapter
-                    val savedEntry = json.decodeFromString<Entry>(existingEntry)
-
-                    // Append new chapters
-                    val newChapters = savedEntry.chapters.addUniqueById(chapters)
-
-                    // If no chapters were added, do nothing
+                val existingEntry = preferences.getString(mangaId.toString(), null)
+                val savedEntry =
+                    if (existingEntry != null) {
+                        try {
+                            json.decodeFromString<Entry>(existingEntry)
+                        } catch (_: Exception) {
+                            null
+                        }
+                    } else {
+                        null
+                    }
+                if (savedEntry != null) {
+                    val newChapters = savedEntry.chapters.addUniqueById(validChapters)
                     if (newChapters.size == savedEntry.chapters.size) return
-
                     savedEntry.copy(chapters = newChapters)
                 } else {
-                    // No entry has been found yet, create a new one
-                    Entry(chapters.map { it.toEntry() }, manga.toEntry())
+                    Entry(validChapters.map { it.toEntry() }, manga.toEntry())
                 }
             }
 
-        // Save current state
-        val json = json.encodeToString(newEntry)
+        val encoded = json.encodeToString(newEntry)
         preferences.edit {
-            putString(newEntry.manga.id.toString(), json)
+            putString(newEntry.manga.id.toString(), encoded)
         }
         lastAddedEntry = newEntry
     }

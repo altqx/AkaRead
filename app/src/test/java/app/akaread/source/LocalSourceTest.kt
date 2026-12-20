@@ -13,10 +13,13 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.File
+import java.io.IOException
+import java.io.InputStream
 import java.util.concurrent.atomic.AtomicInteger
 
 class LocalSourceTest {
@@ -463,5 +466,52 @@ class LocalSourceTest {
         LocalSource.writeComicInfoMetadata(seriesDir, updatedManga, lang = "other")
         val clearedLang = File(seriesDir, COMIC_INFO_FILE).inputStream().use { ComicInfo.parse(it) }!!
         assertNull(clearedLang.language)
+    }
+
+    @Test
+    fun rejectsPathTraversalAndPreventsZeroByteCoversOnWriteFailure() {
+        val root = tempFolder.newFolder("traversal-root")
+        val baseDir = File(root, "local").apply { mkdirs() }
+        val outsideDir = File(root, "outside").apply { mkdirs() }
+        File(outsideDir, "cover.jpg").writeBytes(byteArrayOf(1, 2, 3))
+        File(outsideDir, "Ch 1.cbz").createNewFile()
+
+        assertNull(LocalSource.resolveSafeChild(baseDir, ""))
+        assertNull(LocalSource.resolveSafeChild(baseDir, "   "))
+        assertNull(LocalSource.resolveSafeChild(baseDir, "."))
+        assertNull(LocalSource.resolveSafeChild(baseDir, ".."))
+        assertNull(LocalSource.resolveSafeChild(baseDir, "../outside"))
+        assertNull(LocalSource.resolveSafeChild(baseDir, "series/../../outside"))
+        assertNull(LocalSource.resolveSafeChild(baseDir, "series\u0000bad"))
+        assertEquals(File(baseDir, "Series/Ch 1.cbz").canonicalFile, LocalSource.resolveSafeChild(baseDir, "Series/Ch 1.cbz"))
+
+        assertNull(LocalSource.findCoverFile(listOf(baseDir), "../outside"))
+        assertEquals(emptyList<File>(), LocalSource.listChapterFiles(listOf(baseDir), "../outside"))
+
+        try {
+            LocalSource.writeCoverFile(baseDir, "../outside", byteArrayOf(1).inputStream())
+            fail("Expected IOException for traversal cover write")
+        } catch (_: IOException) {
+        }
+
+        val seriesDir = File(baseDir, "SafeSeries").apply { mkdirs() }
+        val failingStream =
+            object : InputStream() {
+                override fun read(): Int = throw IOException("Read interrupted")
+            }
+        try {
+            LocalSource.writeCoverFile(baseDir, "SafeSeries", failingStream)
+            fail("Expected IOException for failing cover stream")
+        } catch (_: IOException) {
+        }
+        assertFalse(File(seriesDir, LocalSource.DEFAULT_COVER_NAME).exists())
+        assertTrue(seriesDir.listFiles().orEmpty().none { it.name.endsWith(".tmp") })
+
+        try {
+            LocalSource.writeCoverFile(baseDir, "SafeSeries", ByteArray(0).inputStream())
+            fail("Expected IOException for empty cover stream")
+        } catch (_: IOException) {
+        }
+        assertFalse(File(seriesDir, LocalSource.DEFAULT_COVER_NAME).exists())
     }
 }

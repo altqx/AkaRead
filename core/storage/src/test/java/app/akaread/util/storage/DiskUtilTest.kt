@@ -41,6 +41,10 @@ class DiskUtilTest {
         assertEquals("(invalid)", DiskUtil.buildValidFilename(""))
         assertEquals("(invalid)", DiskUtil.buildValidFilename("   ...  "))
         assertEquals("hidden", DiskUtil.buildValidFilename(".hidden."))
+        assertEquals("a".repeat(238), DiskUtil.buildValidFilename("a".repeat(238) + " . " + "b".repeat(10)))
+        assertEquals("a", DiskUtil.buildValidFilename("a...b", maxBytes = 4))
+        assertEquals("a", DiskUtil.buildValidFilename("a   b", maxBytes = 3))
+        assertEquals("(invalid)", DiskUtil.buildValidFilename("abc", maxBytes = 0))
     }
 
     @Test

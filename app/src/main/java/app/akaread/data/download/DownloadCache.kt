@@ -10,6 +10,7 @@ import app.akaread.data.database.models.Manga
 import app.akaread.data.preference.PreferencesHelper
 import app.akaread.data.storage.StorageManager
 import app.akaread.source.SourceManager
+import app.akaread.util.storage.DiskUtil
 import app.akaread.di.AppGraph
 import app.akaread.di.fromAppGraph
 import kotlinx.coroutines.CancellationException
@@ -250,9 +251,13 @@ class DownloadCache(
     /**
      * Returns the downloads directory from the user's preferences.
      */
-    private fun getDirectoryFromPreference(): UniFile =
+    private fun getDirectoryFromPreference(): UniFile? =
         storageManager.getDownloadsDirectory()
-            ?: UniFile.fromUri(context, preferences.downloadsDirectory().get().toUri())
+            ?: preferences
+                .downloadsDirectory()
+                .get()
+                .takeIf { it.isNotBlank() }
+                ?.let { runCatching { UniFile.fromUri(context, it.toUri()) }.getOrNull() }
 
     /**
      * Returns true if the chapter is downloaded.
@@ -297,7 +302,10 @@ class DownloadCache(
 
             if (mangaDir != null) {
                 val listFiles =
-                    mangaDir.listFiles { _, filename -> !filename.endsWith(Downloader.TMP_DIR_SUFFIX) }
+                    mangaDir.listFiles { _, filename ->
+                        !filename.endsWith(Downloader.TMP_DIR_SUFFIX, ignoreCase = true) &&
+                            !filename.equals(DiskUtil.NOMEDIA_FILE, ignoreCase = true)
+                    }
                 if (!listFiles.isNullOrEmpty()) {
                     return listFiles.size
                 }
@@ -373,6 +381,7 @@ class DownloadCache(
                 cacheEpoch
             }
         try {
+            val downloadsDir = getDirectoryFromPreference() ?: return false
             val disallowNonAscii = preferences.disallowNonAsciiFilenames().get()
             val onlineSources = sourceManager.getOnlineSources()
             val sourceIdByDirName = HashMap<String, Long>(onlineSources.size * 2)
@@ -382,7 +391,7 @@ class DownloadCache(
                 }
             }
             val sourceDirGroups =
-                getDirectoryFromPreference()
+                downloadsDir
                     .listFiles()
                     .orEmpty()
                     .mapNotNull { dir ->
@@ -416,13 +425,13 @@ class DownloadCache(
                 if (activeScanMutations !== mutations || epoch != cacheEpoch) {
                     return false
                 }
+                val scannedIds = HashSet<Long>()
                 scannedSources.forEach { result ->
-                    result.knownMangaIds
-                        .filter { it !in result.filesByMangaId }
-                        .forEach {
-                            mangaFiles.remove(it)
-                            mangaDownloadCounts.remove(it)
-                        }
+                    scannedIds.addAll(result.filesByMangaId.keys)
+                }
+                mangaFiles.keys.retainAll(scannedIds)
+                mangaDownloadCounts.keys.retainAll(scannedIds)
+                scannedSources.forEach { result ->
                     result.filesByMangaId.forEach { (id, files) ->
                         val fileSet = files.toCollection(newFileSet())
                         mangaFiles[id] = fileSet
@@ -475,7 +484,7 @@ class DownloadCache(
         manga: Manga,
     ) {
         val id = manga.id ?: return
-        val lowerName = chapterDirName.lowercase()
+        val lowerName = normalizeChapterCacheKey(chapterDirName)
         synchronized(renewLock) {
             mangaFiles
                 .getOrPut(id) { newFileSet() }
@@ -500,8 +509,10 @@ class DownloadCache(
         val lowerNames =
             chapters
                 .flatMap { provider.getValidChapterDirNames(it) }
-                .map { it.lowercase() }
-                .toSet()
+                .flatMap {
+                    val normalized = normalizeChapterCacheKey(it)
+                    listOf(normalized, "$normalized.cbz")
+                }.toSet()
         if (lowerNames.isEmpty()) return
         synchronized(renewLock) {
             mangaFiles[id]?.removeAll(lowerNames)
@@ -516,7 +527,12 @@ class DownloadCache(
         manga: Manga,
     ) {
         val id = manga.id ?: return
-        val lowerNames = folders.map { it.lowercase() }.toSet()
+        val lowerNames =
+            folders
+                .flatMap {
+                    val normalized = normalizeChapterCacheKey(it)
+                    listOf(normalized, "$normalized.cbz")
+                }.toSet()
         if (lowerNames.isEmpty()) return
         synchronized(renewLock) {
             mangaFiles[id]?.removeAll(lowerNames)
@@ -595,6 +611,8 @@ class DownloadCache(
 }
 
 internal const val DEFAULT_SCAN_CONCURRENCY = 4
+
+internal fun normalizeChapterCacheKey(name: String): String = name.lowercase().removeSuffix(".cbz")
 
 @Serializable
 internal data class DownloadCacheSnapshot(
@@ -725,9 +743,13 @@ internal suspend fun <D> scanSourceDirectoriesParallel(
                                 semaphore
                                     .withPermit { listChildren(mangaDir) }
                                     .mapNotNull { chapterFile ->
-                                        dirName(chapterFile)
-                                            ?.substringBeforeLast(".cbz")
-                                            ?.lowercase()
+                                        val rawName = dirName(chapterFile) ?: return@mapNotNull null
+                                        if (rawName.equals(DiskUtil.NOMEDIA_FILE, ignoreCase = true) ||
+                                            rawName.endsWith(Downloader.TMP_DIR_SUFFIX, ignoreCase = true)
+                                        ) {
+                                            return@mapNotNull null
+                                        }
+                                        normalizeChapterCacheKey(rawName)
                                     }
                             mangaId to chapterNames
                         }

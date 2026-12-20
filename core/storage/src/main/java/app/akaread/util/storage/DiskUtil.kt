@@ -4,6 +4,7 @@ import android.content.Context
 import android.media.MediaScannerConnection
 import android.os.Environment
 import android.os.StatFs
+import android.system.Os
 import androidx.core.content.ContextCompat
 import androidx.core.net.toUri
 import androidx.core.os.EnvironmentCompat
@@ -46,11 +47,33 @@ object DiskUtil {
      */
     fun getAvailableStorageSpace(f: UniFile): Long =
         try {
-            val stat = StatFs(f.uri.path)
-            stat.availableBlocksLong * stat.blockSizeLong
+            val path = f.filePath ?: f.uri.path
+            if (path.isNullOrBlank()) {
+                -1L
+            } else {
+                val stat = StatFs(path)
+                stat.availableBlocksLong * stat.blockSizeLong
+            }
         } catch (_: Exception) {
             -1L
         }
+
+    fun getAvailableStorageSpace(
+        context: Context,
+        f: UniFile,
+    ): Long {
+        val fromPath = getAvailableStorageSpace(f)
+        if (fromPath != -1L) return fromPath
+        return try {
+            context.contentResolver.openFileDescriptor(f.uri, "r")?.use { pfd ->
+                val stat = Os.fstatvfs(pfd.fileDescriptor)
+                val blockSize = if (stat.f_frsize > 0L) stat.f_frsize else stat.f_bsize
+                stat.f_bavail * blockSize
+            } ?: -1L
+        } catch (_: Exception) {
+            -1L
+        }
+    }
 
     fun getAvailableStorageSpace(f: File): Long =
         try {
@@ -97,12 +120,17 @@ object DiskUtil {
         dir: UniFile?,
         context: Context?,
     ) {
-        if (dir != null && dir.exists()) {
-            val nomedia = dir.findFile(NOMEDIA_FILE)
-            if (nomedia == null) {
-                dir.createFile(NOMEDIA_FILE)
-                context?.let { scanMedia(it, dir.filePath) }
+        if (dir == null) return
+        try {
+            if (dir.exists()) {
+                val nomedia = dir.findFile(NOMEDIA_FILE)
+                if (nomedia == null) {
+                    dir.createFile(NOMEDIA_FILE)
+                    context?.let { scanMedia(it, dir.filePath) }
+                }
             }
+        } catch (_: SecurityException) {
+        } catch (_: IllegalArgumentException) {
         }
     }
 
@@ -123,6 +151,7 @@ object DiskUtil {
         context: Context,
         filePath: String?,
     ) {
+        if (filePath.isNullOrBlank()) return
         MediaScannerConnection.scanFile(context, arrayOf(filePath), null, null)
     }
 
@@ -158,6 +187,8 @@ object DiskUtil {
             i += charCount
         }
         return truncateToLength(sb.toString(), maxBytes)
+            .trimEnd('.', ' ')
+            .ifEmpty { "(invalid)" }
     }
 
     fun truncateToLength(

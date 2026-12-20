@@ -91,7 +91,16 @@ class DownloadCachePersistenceTest {
 
         val mangaDirs =
             listOf(
-                FakeNode("Dup Title", listOf(FakeNode("Ch1.cbz"), FakeNode("Ch2"))),
+                FakeNode(
+                    "Dup Title",
+                    listOf(
+                        FakeNode("Ch1.CBZ"),
+                        FakeNode("Ch2"),
+                        FakeNode("Ch3.cbz_tmp"),
+                        FakeNode("Ch4_tmp"),
+                        FakeNode(".nomedia"),
+                    ),
+                ),
                 FakeNode("Old Name", listOf(FakeNode("Vol1.cbz"))),
                 FakeNode("Series C", listOf(FakeNode("C1.cbz"))),
                 FakeNode("Series D", listOf(FakeNode("D1"))),

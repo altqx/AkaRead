@@ -7,7 +7,14 @@ import com.hippo.unifile.UniFile
 fun UniFile.openFileDescriptorOrNull(
     context: Context,
     mode: String,
-): ParcelFileDescriptor? = context.contentResolver.openFileDescriptor(uri, mode)
+): ParcelFileDescriptor? =
+    try {
+        context.contentResolver.openFileDescriptor(uri, mode)
+    } catch (_: IllegalArgumentException) {
+        null
+    } catch (_: UnsupportedOperationException) {
+        null
+    }
 
 internal fun UniFile.openFileDescriptor(
     context: Context,

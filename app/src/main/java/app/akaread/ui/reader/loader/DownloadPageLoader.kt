@@ -1,7 +1,6 @@
 package app.akaread.ui.reader.loader
 
 import android.app.Application
-import android.net.Uri
 import app.akaread.data.database.models.Manga
 import app.akaread.data.download.DownloadManager
 import app.akaread.data.download.DownloadProvider
@@ -18,6 +17,7 @@ import eu.kanade.tachiyomi.source.model.Page
 import timber.log.Timber
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.IOException
 import java.util.UUID
 
 /**
@@ -48,6 +48,7 @@ class DownloadPageLoader(
     override fun recycle() {
         super.recycle()
         archivePageLoader?.recycle()
+        archivePageLoader = null
         synchronized(extractLock) {
             tempAudioDir?.deleteRecursively()
             tempAudioDir = null
@@ -69,11 +70,19 @@ class DownloadPageLoader(
     }
 
     private suspend fun getPagesFromArchive(chapterPath: UniFile): List<ReaderPage> {
-        val loader =
-            ArchivePageLoader(chapterPath.archiveReader(context), context.cacheDir).also {
-                archivePageLoader = it
+        val loader = ArchivePageLoader(chapterPath.archiveReader(context), context.cacheDir)
+        val previous = archivePageLoader
+        archivePageLoader = loader
+        previous?.recycle()
+        return try {
+            loader.getPages()
+        } catch (e: Throwable) {
+            if (archivePageLoader === loader) {
+                archivePageLoader = null
             }
-        return loader.getPages()
+            loader.recycle()
+            throw e
+        }
     }
 
     private fun getPagesFromDirectory(chapterPath: UniFile?): List<ReaderPage> {
@@ -91,7 +100,9 @@ class DownloadPageLoader(
                 url = page.url,
                 imageUrl = page.imageUrl,
                 stream = {
-                    context.contentResolver.openInputStream(page.uri ?: Uri.EMPTY)!!
+                    val uri = page.uri ?: throw IOException("Missing page URI")
+                    context.contentResolver.openInputStream(uri)
+                        ?: throw IOException("Failed to open page stream: $uri")
                 },
                 musicKey = page.musicKey,
                 pageFileName = filesByUri[page.uri],

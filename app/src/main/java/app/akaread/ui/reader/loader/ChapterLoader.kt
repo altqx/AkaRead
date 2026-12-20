@@ -37,9 +37,12 @@ class ChapterLoader(
         chapter.state = ReaderChapter.State.Loading
         withIOContext {
             Timber.d("Loading pages for ${chapter.chapter.name}")
+            var loader: PageLoader? = null
             try {
-                val loader = getPageLoader(chapter)
+                val previousLoader = chapter.pageLoader
+                loader = getPageLoader(chapter)
                 chapter.pageLoader = loader
+                previousLoader?.recycle()
 
                 val pages =
                     loader
@@ -58,6 +61,10 @@ class ChapterLoader(
 
                 chapter.state = ReaderChapter.State.Loaded(pages)
             } catch (e: Throwable) {
+                if (chapter.pageLoader === loader) {
+                    chapter.pageLoader = null
+                }
+                loader?.recycle()
                 chapter.state = ReaderChapter.State.Error(e)
                 throw e
             }

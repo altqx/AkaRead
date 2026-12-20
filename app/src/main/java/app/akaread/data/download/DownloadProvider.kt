@@ -9,10 +9,11 @@ import app.akaread.data.database.models.Manga
 import app.akaread.data.preference.PreferencesHelper
 import app.akaread.data.storage.StorageManager
 import eu.kanade.tachiyomi.source.Source
-import app.akaread.source.SourceManager
 import app.akaread.util.lang.Hash
 import app.akaread.util.storage.DiskUtil
+import app.akaread.di.AppGraph
 import app.akaread.di.fromAppGraph
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -52,9 +53,12 @@ class DownloadProvider(
             synchronized(this) {
                 if (!downloadsDirInitialized) {
                     downloadsDir =
-                        storageManager.getDownloadsDirectory().also {
-                            DiskUtil.createNoMediaFile(it, context)
-                        }
+                        runCatching {
+                            storageManager.getDownloadsDirectory().also {
+                                DiskUtil.createNoMediaFile(it, context)
+                            }
+                        }.onFailure { Timber.e(it, "Failed to initialize downloads directory") }
+                            .getOrNull()
                     downloadsDirInitialized = true
                 }
             }
@@ -71,11 +75,19 @@ class DownloadProvider(
                 .drop(1)
                 .map { },
         ).onEach {
-            downloadsDir =
-                storageManager.getDownloadsDirectory().also {
-                    DiskUtil.createNoMediaFile(it, context)
-                }
-            downloadsDirInitialized = true
+            try {
+                downloadsDir =
+                    storageManager.getDownloadsDirectory().also {
+                        DiskUtil.createNoMediaFile(it, context)
+                    }
+                downloadsDirInitialized = true
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Timber.e(e, "Failed to refresh downloads directory")
+                downloadsDir = null
+                downloadsDirInitialized = true
+            }
         }.launchIn(scope)
     }
 
@@ -211,8 +223,8 @@ class DownloadProvider(
             val source = sourceManager.get(sourceId) ?: return@sfor
             val mangaDir = findMangaDir(manga, source) ?: return@sfor
             mangaDir.listFiles()?.forEach {
-                val nameSplit = it.name?.split("_")?.toMutableList() ?: return@sfor
-                if (nameSplit.size > 2 && nameSplit.first().first().isDigit()) {
+                val nameSplit = it.name?.split("_")?.toMutableList() ?: return@forEach
+                if (nameSplit.size > 2 && nameSplit.first().firstOrNull()?.isDigit() == true) {
                     nameSplit.removeAt(0)
                     val newName = nameSplit.joinToString("_").removePrefix("null_")
                     it.renameTo(newName)
@@ -228,9 +240,27 @@ class DownloadProvider(
     ) {
         val sourceManager by fromAppGraph { it.sourceManager }
         val source = sourceManager.get(sourceId) ?: return
-        val sourceDir = findSourceDir(source)
-        val mangaDir = sourceDir?.findFile(DiskUtil.buildValidFilename(from))
-        mangaDir?.renameTo(to)
+        val sourceDir = findSourceDir(source) ?: return
+        val disallowNonAscii = preferences.disallowNonAsciiFilenames().get()
+        val unicodeFrom = DiskUtil.buildValidFilename(from, disallowNonAscii = false)
+        val asciiFrom = DiskUtil.buildValidFilename(from, disallowNonAscii = true)
+        val candidates =
+            if (disallowNonAscii) {
+                listOf(asciiFrom, unicodeFrom).distinct()
+            } else {
+                listOf(unicodeFrom, asciiFrom).distinct()
+            }
+        val mangaDir =
+            candidates
+                .asSequence()
+                .mapNotNull { sourceDir.findFile(it, true) }
+                .firstOrNull()
+                ?: return
+        val sanitizedTo = DiskUtil.buildValidFilename(to, disallowNonAscii = disallowNonAscii)
+        if (mangaDir.name == sanitizedTo) return
+        if (mangaDir.renameTo(sanitizedTo)) {
+            runCatching { AppGraph.get().downloadManager.refreshCache() }
+        }
     }
 
     /**
@@ -253,7 +283,7 @@ class DownloadProvider(
                     getValidChapterDirNames(chapter).flatMap { listOf(it, "$it.cbz") }
                 }
 
-        return mangaDir.listFiles()!!.asList().filter { file ->
+        return mangaDir.listFiles().orEmpty().asList().filter { file ->
             file.name?.let { fileName ->
                 if (fileName.endsWith(Downloader.TMP_DIR_SUFFIX)) {
                     return@filter true
@@ -294,10 +324,12 @@ class DownloadProvider(
         if (filesByName.isEmpty()) return emptyList()
         val disallowNonAscii = preferences.disallowNonAsciiFilenames().get()
         val enableHash = preferences.enableChapterNameHash().get()
-        return chapters.mapNotNull {
-            filesByName[
-                "${getChapterDirName(it, disallowNonAsciiFilenames = disallowNonAscii, enableChapterNameHash = enableHash)}_tmp",
-            ]
+        return chapters.flatMap {
+            val name = getChapterDirName(it, disallowNonAsciiFilenames = disallowNonAscii, enableChapterNameHash = enableHash)
+            listOfNotNull(
+                filesByName["$name${Downloader.TMP_DIR_SUFFIX}"],
+                filesByName["$name.cbz${Downloader.TMP_DIR_SUFFIX}"],
+            )
         }
     }
 
@@ -318,13 +350,12 @@ class DownloadProvider(
     ): List<String> {
         val rawName = source.toString()
         val unicodeName = DiskUtil.buildValidFilename(rawName, disallowNonAscii = false)
-        val primaryName =
-            if (disallowNonAscii) {
-                DiskUtil.buildValidFilename(rawName, disallowNonAscii = true)
-            } else {
-                unicodeName
-            }
-        return listOf(primaryName, unicodeName, rawName).distinct()
+        val asciiName = DiskUtil.buildValidFilename(rawName, disallowNonAscii = true)
+        return if (disallowNonAscii) {
+            listOf(asciiName, unicodeName).distinct()
+        } else {
+            listOf(unicodeName, asciiName).distinct()
+        }
     }
 
     /**
@@ -387,7 +418,7 @@ class DownloadProvider(
 }
 
 internal const val CHAPTER_HASH_LENGTH = 6
-internal const val CHAPTER_HASH_RESERVED_BYTES = 11
+internal const val CHAPTER_HASH_RESERVED_BYTES = 15
 
 internal fun chapterNameHash(chapterUrl: String): String = Hash.md5(chapterUrl).take(CHAPTER_HASH_LENGTH)
 

@@ -11,6 +11,7 @@ import java.io.BufferedInputStream
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.nio.ByteBuffer
+import java.util.Locale
 
 class ImageUtilTest {
     @Test
@@ -70,6 +71,15 @@ class ImageUtilTest {
         assertTrue(ImageUtil.isAnimatedAndSupported(BufferedInputStream(ByteArrayInputStream(animatedWebp)), sdkInt = 28))
         assertNull(ImageUtil.findImageType(BufferedInputStream(ByteArrayInputStream(byteArrayOf(0x01, 0x02)))))
         assertNull(ImageUtil.findImageType(BufferedInputStream(ByteArrayInputStream(ByteArray(0)))))
+
+        val previousLocale = Locale.getDefault()
+        try {
+            Locale.setDefault(Locale("ar", "EG"))
+            assertEquals("001__001.jpg", ImageUtil.splitImageFileName("001", 0))
+            assertEquals("012__010.jpg", ImageUtil.splitImageFileName("012", 9))
+        } finally {
+            Locale.setDefault(previousLocale)
+        }
     }
 
     private data class TestCase(

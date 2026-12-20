@@ -150,6 +150,54 @@ class StorageManagerTest {
         }
     }
 
+    @Test
+    fun survivesRevokedSafPermissionsWithoutKillingDirectoryChangeCollector() {
+        val validBase = tempFolder.newFolder("valid_base")
+        val legacyDownloads = tempFolder.newFolder("legacy_downloads_saf")
+        val legacyBackups = tempFolder.newFolder("legacy_backups_saf")
+        val changeCount = AtomicInteger(0)
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        try {
+            val uriFlow = MutableStateFlow("revoked://initial")
+            val manager =
+                StorageManager(
+                    scope = scope,
+                    baseStorageDirectoryChanges = uriFlow,
+                    getBaseStorageDirectoryUri = { uriFlow.value },
+                    resolveDir = { uri ->
+                        if (uri.startsWith("revoked://")) throw SecurityException("Permission revoked")
+                        File(uri).takeIf { it.isDirectory }?.let { UniFile.fromFile(it) }
+                    },
+                    resolveLegacyDownloadsDir = { UniFile.fromFile(legacyDownloads) },
+                    resolveLegacyBackupsDir = { UniFile.fromFile(legacyBackups) },
+                    onCreateNoMediaFile = {},
+                    createChildDir = { parent, name ->
+                        if (name == StorageManager.AUTOMATIC_BACKUPS_PATH) {
+                            throw SecurityException("Child permission revoked")
+                        }
+                        val child = File(parent.filePath!!, name)
+                        if (child.isDirectory || child.mkdirs()) UniFile.fromFile(child) else null
+                    },
+                )
+            manager.changes.onEach { changeCount.incrementAndGet() }.launchIn(scope)
+
+            assertNull(manager.getBaseDirectory())
+            assertEquals(legacyDownloads.absolutePath, manager.getDownloadsDirectory()?.filePath)
+
+            uriFlow.value = "revoked://second"
+            assertEquals(1, changeCount.get())
+            assertNull(manager.getBaseDirectory())
+
+            uriFlow.value = validBase.absolutePath
+            assertEquals(2, changeCount.get())
+            assertEquals(validBase.absolutePath, manager.getBaseDirectory()?.filePath)
+            assertNull(manager.getAutomaticBackupsDirectory())
+            assertEquals(File(validBase, StorageManager.DOWNLOADS_PATH).absolutePath, manager.getDownloadsDirectory()?.filePath)
+        } finally {
+            scope.cancel()
+        }
+    }
+
     private fun createManager(
         scope: CoroutineScope,
         uriFlow: MutableStateFlow<String>,

@@ -37,6 +37,7 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.decodeFromStream
 import timber.log.Timber
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
 import java.io.InputStream
@@ -55,11 +56,30 @@ class LocalSource(
         internal const val NO_XML_FILE = ".noxml"
         internal const val DEFAULT_COVER_NAME = "cover.jpg"
         internal const val BROWSE_CONCURRENCY = 4
+        internal const val MAX_COMIC_INFO_BYTES = 1024 * 1024
         internal val SUPPORTED_IMAGE_EXTENSIONS = setOf("jpg", "jpeg", "png", "gif", "webp", "avif", "heif", "heic", "jxl")
 
         private val LATEST_THRESHOLD = TimeUnit.MILLISECONDS.convert(7, TimeUnit.DAYS)
         private val langMap = ConcurrentHashMap<String, String>()
         private val defaultJson = Json { ignoreUnknownKeys = true }
+
+        internal fun resolveSafeChild(
+            baseDir: File,
+            relativePath: String,
+        ): File? {
+            if (relativePath.isBlank() || '\u0000' in relativePath) return null
+            return runCatching {
+                val baseCanonical = baseDir.canonicalFile
+                val candidate = File(baseCanonical, relativePath).canonicalFile
+                val basePrefix =
+                    if (baseCanonical.path.endsWith(File.separator)) {
+                        baseCanonical.path
+                    } else {
+                        baseCanonical.path + File.separator
+                    }
+                candidate.takeIf { it.path.startsWith(basePrefix) }
+            }.getOrNull()
+        }
 
         fun getMangaLang(
             manga: SManga,
@@ -76,8 +96,8 @@ class LocalSource(
         ): File? {
             val baseDirs = getBaseDirectories(context)
             val dir =
-                baseDirs.firstOrNull { File(it, manga.url).isDirectory }
-                    ?: baseDirs.firstOrNull()
+                baseDirs.firstOrNull { resolveSafeChild(it, manga.url)?.isDirectory == true }
+                    ?: baseDirs.firstOrNull { resolveSafeChild(it, manga.url) != null }
             if (dir == null) {
                 input.close()
                 return null
@@ -117,7 +137,8 @@ class LocalSource(
         ): File? =
             baseDirs
                 .asSequence()
-                .mapNotNull { findCoverFile(File(it, mangaUrl), isImage) }
+                .mapNotNull { resolveSafeChild(it, mangaUrl) }
+                .mapNotNull { findCoverFile(it, isImage) }
                 .firstOrNull { it.exists() }
 
         internal fun ensureNoMediaFile(
@@ -142,12 +163,34 @@ class LocalSource(
             isImage: (File) -> Boolean = ::isImageFile,
             onNoMediaCreated: ((File) -> Unit)? = null,
         ): File {
-            val mangaDir = File(baseDir, mangaDirName)
+            val mangaDir =
+                resolveSafeChild(baseDir, mangaDirName) ?: run {
+                    runCatching { input.close() }
+                    throw IOException("Invalid manga directory path")
+                }
             mangaDir.mkdirs()
             val cover = findCoverFile(mangaDir, isImage) ?: File(mangaDir, DEFAULT_COVER_NAME)
-            input.use { stream ->
-                cover.outputStream().use { out ->
-                    stream.copyTo(out)
+            val tempFile = File(mangaDir, ".${cover.name}.${System.nanoTime()}.tmp")
+            try {
+                var copied = 0L
+                input.use { stream ->
+                    tempFile.outputStream().use { out ->
+                        copied = stream.copyTo(out)
+                    }
+                }
+                if (copied <= 0L) {
+                    throw IOException("Empty cover image stream")
+                }
+                if (!tempFile.renameTo(cover)) {
+                    tempFile.copyTo(cover, overwrite = true)
+                    tempFile.delete()
+                }
+            } catch (e: Throwable) {
+                tempFile.delete()
+                throw e
+            } finally {
+                if (tempFile.exists()) {
+                    tempFile.delete()
                 }
             }
             ensureNoMediaFile(baseDir, onNoMediaCreated)
@@ -187,7 +230,7 @@ class LocalSource(
         ): List<File> =
             baseDirs
                 .asSequence()
-                .mapNotNull { File(it, mangaUrl).listFiles()?.toList() }
+                .mapNotNull { resolveSafeChild(it, mangaUrl)?.listFiles()?.toList() }
                 .flatten()
                 .filter { !isHiddenDotFile(it.name) && (it.isDirectory || ArchiveFormat.isSupportedLocalChapterExtension(it.extension)) }
                 .toList()
@@ -242,7 +285,7 @@ class LocalSource(
             mangaUrl: String,
             json: Json = defaultJson,
         ): String? {
-            val mangaDirs = baseDirs.map { File(it, mangaUrl) }.filter { it.isDirectory }
+            val mangaDirs = baseDirs.mapNotNull { resolveSafeChild(it, mangaUrl) }.filter { it.isDirectory }
             findRootComicInfoFile(mangaDirs)?.let { file ->
                 runCatching { file.inputStream().use { ComicInfo.parse(it) } }.getOrNull()?.language?.let { return it }
             }
@@ -259,7 +302,7 @@ class LocalSource(
             readChapterComicInfo: (File) -> ByteArray? = ::readChapterComicInfoBytes,
             onLanguage: (String) -> Unit = {},
         ): SManga {
-            val mangaDirs = baseDirs.map { File(it, manga.url) }.filter { it.isDirectory }
+            val mangaDirs = baseDirs.mapNotNull { resolveSafeChild(it, manga.url) }.filter { it.isDirectory }
             if (mangaDirs.isEmpty()) return manga
 
             val noXmlFiles = findNoXmlFiles(mangaDirs)
@@ -386,18 +429,34 @@ class LocalSource(
                     format.file
                         .listFiles()
                         ?.firstOrNull { it.isFile && it.name.equals(COMIC_INFO_FILE, ignoreCase = true) }
-                        ?.readBytes()
+                        ?.takeIf { it.length() <= MAX_COMIC_INFO_BYTES }
+                        ?.inputStream()
+                        ?.use { it.readBytesCapped() }
                 is Format.Archive ->
                     format.file.archiveReader().use { reader ->
                         val entryName = reader.useEntries { entries -> ArchiveFormat.findComicInfoEntry(entries)?.name }
-                        entryName?.let { name -> reader.getInputStream(name)?.use { it.readBytes() } }
+                        entryName?.let { name -> reader.getInputStream(name)?.use { it.readBytesCapped() } }
                     }
                 is Format.Epub ->
                     EpubFile(format.file).use { epub ->
-                        epub.getEntry(COMIC_INFO_FILE)?.let { entry -> epub.getInputStream(entry).use { it.readBytes() } }
+                        epub.getEntry(COMIC_INFO_FILE)?.let { entry -> epub.getInputStream(entry).use { it.readBytesCapped() } }
                     }
                 null -> null
             }
+
+        private fun InputStream.readBytesCapped(maxBytes: Int = MAX_COMIC_INFO_BYTES): ByteArray? {
+            val out = ByteArrayOutputStream()
+            val buffer = ByteArray(8192)
+            var total = 0
+            while (true) {
+                val read = read(buffer)
+                if (read == -1) break
+                total += read
+                if (total > maxBytes) return null
+                out.write(buffer, 0, read)
+            }
+            return out.toByteArray()
+        }
 
         private fun findRootComicInfoFile(mangaDirs: List<File>): File? =
             mangaDirs
@@ -579,9 +638,10 @@ class LocalSource(
         lang: String?,
     ) {
         val directory =
-            getBaseDirectories(context).map { File(it, manga.url) }.find {
-                it.isDirectory
-            } ?: return
+            getBaseDirectories(context)
+                .mapNotNull { resolveSafeChild(it, manga.url) }
+                .find { it.isDirectory }
+                ?: return
         lang?.let { langMap[manga.url] = it }
         writeComicInfoMetadata(directory, manga, lang)
     }
@@ -653,7 +713,7 @@ class LocalSource(
         val baseDirs = getBaseDirectories(context)
 
         for (dir in baseDirs) {
-            val chapFile = File(dir, chapter.url)
+            val chapFile = resolveSafeChild(dir, chapter.url) ?: continue
             if (!chapFile.exists()) continue
 
             return getFormat(chapFile)

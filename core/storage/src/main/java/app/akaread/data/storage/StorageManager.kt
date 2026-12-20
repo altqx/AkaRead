@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.core.net.toUri
 import app.akaread.util.storage.DiskUtil
 import com.hippo.unifile.UniFile
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -41,14 +42,36 @@ class StorageManager(
         getBaseStorageDirectoryUri = baseStorageDirProvider,
         resolveDir = { uri ->
             uri.takeIf { it.isNotBlank() }?.let {
-                UniFile.fromUri(context, it.toUri())?.takeIf { dir -> dir.exists() }
+                try {
+                    UniFile.fromUri(context, it.toUri())?.takeIf { dir -> dir.exists() }
+                } catch (_: SecurityException) {
+                    null
+                } catch (_: IllegalArgumentException) {
+                    null
+                }
             }
         },
         resolveLegacyDownloadsDir = {
-            UniFile.fromUri(context, legacyDownloadsDirProvider().toUri())
+            try {
+                legacyDownloadsDirProvider()
+                    .takeIf { it.isNotBlank() }
+                    ?.let { UniFile.fromUri(context, it.toUri()) }
+            } catch (_: SecurityException) {
+                null
+            } catch (_: IllegalArgumentException) {
+                null
+            }
         },
         resolveLegacyBackupsDir = {
-            UniFile.fromUri(context, legacyBackupsDirProvider().toUri())
+            try {
+                legacyBackupsDirProvider()
+                    .takeIf { it.isNotBlank() }
+                    ?.let { UniFile.fromUri(context, it.toUri()) }
+            } catch (_: SecurityException) {
+                null
+            } catch (_: IllegalArgumentException) {
+                null
+            }
         },
         onCreateNoMediaFile = { dir -> DiskUtil.createNoMediaFile(dir, context) },
     )
@@ -72,22 +95,49 @@ class StorageManager(
             .drop(1)
             .distinctUntilChanged()
             .onEach { uri ->
-                val parent = resolveBaseDir(uri)
-                synchronized(lock) {
-                    baseDir = parent
-                    baseDirInitialized = true
-                    childDirectories.clear()
+                try {
+                    val parent = resolveBaseDir(uri)
+                    synchronized(lock) {
+                        baseDir = parent
+                        baseDirInitialized = true
+                        childDirectories.clear()
+                    }
+                    if (parent != null) {
+                        getOrCreateChildDirectory(parent, AUTOMATIC_BACKUPS_PATH)
+                        getOrCreateChildDirectory(parent, LOCAL_SOURCE_PATH, createNoMedia = true)
+                        getOrCreateChildDirectory(parent, DOWNLOADS_PATH, createNoMedia = true)
+                    }
+                    _changes.send(Unit)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: SecurityException) {
+                    synchronized(lock) {
+                        baseDir = null
+                        baseDirInitialized = true
+                        childDirectories.clear()
+                    }
+                    _changes.send(Unit)
+                } catch (_: IllegalArgumentException) {
+                    synchronized(lock) {
+                        baseDir = null
+                        baseDirInitialized = true
+                        childDirectories.clear()
+                    }
+                    _changes.send(Unit)
                 }
-                if (parent != null) {
-                    getOrCreateChildDirectory(parent, AUTOMATIC_BACKUPS_PATH)
-                    getOrCreateChildDirectory(parent, LOCAL_SOURCE_PATH, createNoMedia = true)
-                    getOrCreateChildDirectory(parent, DOWNLOADS_PATH, createNoMedia = true)
-                }
-                _changes.send(Unit)
             }.launchIn(scope)
     }
 
-    private fun resolveBaseDir(uri: String): UniFile? = uri.takeIf { it.isNotBlank() }?.let(resolveDir)
+    private fun resolveBaseDir(uri: String): UniFile? =
+        uri.takeIf { it.isNotBlank() }?.let {
+            try {
+                resolveDir(it)
+            } catch (_: SecurityException) {
+                null
+            } catch (_: IllegalArgumentException) {
+                null
+            }
+        }
 
     private fun currentBaseDir(): UniFile? =
         synchronized(lock) {
@@ -120,24 +170,30 @@ class StorageManager(
         name: String,
         createNoMedia: Boolean = false,
     ): UniFile? {
-        synchronized(lock) {
-            childDirectories[name]
-                ?.takeIf { (cachedParent, directory) -> cachedParent === parent && directory.exists() }
-                ?.let { (_, directory) -> return directory }
-        }
-        return createChildDir(parent, name)?.also { directory ->
-            val stored =
-                synchronized(lock) {
-                    if (baseDir === parent) {
-                        childDirectories[name] = parent to directory
-                        true
-                    } else {
-                        false
-                    }
-                }
-            if (stored && createNoMedia) {
-                onCreateNoMediaFile(directory)
+        return try {
+            synchronized(lock) {
+                childDirectories[name]
+                    ?.takeIf { (cachedParent, directory) -> cachedParent === parent && directory.exists() }
+                    ?.let { (_, directory) -> return directory }
             }
+            createChildDir(parent, name)?.also { directory ->
+                val stored =
+                    synchronized(lock) {
+                        if (baseDir === parent) {
+                            childDirectories[name] = parent to directory
+                            true
+                        } else {
+                            false
+                        }
+                    }
+                if (stored && createNoMedia) {
+                    onCreateNoMediaFile(directory)
+                }
+            }
+        } catch (_: SecurityException) {
+            null
+        } catch (_: IllegalArgumentException) {
+            null
         }
     }
 

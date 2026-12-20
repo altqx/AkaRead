@@ -3,11 +3,13 @@ package app.akaread.util.storage.archive
 import android.content.Context
 import android.os.ParcelFileDescriptor
 import android.system.Os
+import android.system.OsConstants
 import android.system.StructStat
 import com.hippo.unifile.UniFile
 import me.zhanghai.android.libarchive.Archive
 import me.zhanghai.android.libarchive.ArchiveEntry
 import java.io.Closeable
+import java.io.IOException
 import java.nio.ByteBuffer
 import kotlin.concurrent.Volatile
 
@@ -51,14 +53,30 @@ class ZipWriter(
             ArchiveEntry.clear(entry)
             ArchiveEntry.setPathnameUtf8(entry, name)
             val stat = Os.fstat(fd)
-            ArchiveEntry.setStat(entry, stat.toArchiveStat())
+            val archiveStat = stat.toArchiveStat()
+            if (stat.st_size <= 0L) {
+                val fileLength = file.length()
+                if (fileLength > 0L) {
+                    archiveStat.stSize = fileLength
+                    if (!OsConstants.S_ISREG(stat.st_mode)) {
+                        archiveStat.stMode = (stat.st_mode and OsConstants.S_IFMT.inv()) or OsConstants.S_IFREG
+                    }
+                }
+            }
+            ArchiveEntry.setStat(entry, archiveStat)
             Archive.writeHeader(archive, entry)
             while (true) {
                 buffer.clear()
                 Os.read(fd, buffer)
                 if (buffer.position() == 0) break
                 buffer.flip()
-                Archive.writeData(archive, buffer)
+                while (buffer.hasRemaining()) {
+                    val before = buffer.position()
+                    Archive.writeData(archive, buffer)
+                    if (buffer.position() <= before) {
+                        throw IOException("Failed to write archive entry data: $name")
+                    }
+                }
             }
             Archive.writeFinishEntry(archive)
         }

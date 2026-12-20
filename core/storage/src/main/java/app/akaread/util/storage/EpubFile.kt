@@ -4,8 +4,10 @@ import eu.kanade.tachiyomi.source.model.SChapter
 import eu.kanade.tachiyomi.source.model.SManga
 import org.jsoup.Jsoup
 import org.jsoup.nodes.Document
+import java.io.ByteArrayOutputStream
 import java.io.Closeable
 import java.io.File
+import java.io.IOException
 import java.io.InputStream
 import java.text.ParseException
 import java.text.SimpleDateFormat
@@ -87,15 +89,17 @@ class EpubFile(
         if (meta != null) {
             val metaDoc = zip.getInputStream(meta).use { Jsoup.parse(it, null, "") }
             val path = metaDoc.getElementsByTag("rootfile").first()?.attr("full-path")
-            if (path != null) {
-                return path
+            if (!path.isNullOrBlank()) {
+                return resolveZipPath("", path)
             }
         }
         return resolveZipPath("OEBPS", "content.opf")
     }
 
     private fun getPackageDocument(ref: String): Document {
-        val entry = zip.getEntry(ref)
+        val entry =
+            zip.getEntry(ref)
+                ?: throw IOException("EPUB package document not found: $ref")
         return zip.getInputStream(entry).use { Jsoup.parse(it, null, "") }
     }
 
@@ -118,15 +122,21 @@ class EpubFile(
         val basePath = getParentDirectory(packageHref)
         pages.forEach { page ->
             val entryPath = resolveZipPath(basePath, page)
-            val entry = zip.getEntry(entryPath)
+            val entry = zip.getEntry(entryPath) ?: return@forEach
             val document = zip.getInputStream(entry).use { Jsoup.parse(it, null, "") }
             val imageBasePath = getParentDirectory(entryPath)
 
-            document.allElements.forEach {
-                if (it.tagName() == "img") {
-                    result.add(resolveZipPath(imageBasePath, it.attr("src")))
-                } else if (it.tagName() == "image") {
-                    result.add(resolveZipPath(imageBasePath, it.attr("xlink:href")))
+            document.allElements.forEach { element ->
+                val rawHref =
+                    when (element.tagName()) {
+                        "img" -> element.attr("src")
+                        "image" -> element.attr("xlink:href").ifBlank { element.attr("href") }
+                        else -> null
+                    }?.trim()
+                if (rawHref.isNullOrBlank() || isExternalOrDataUri(rawHref)) return@forEach
+                val resolved = resolveZipPath(imageBasePath, rawHref)
+                if (resolved.isNotEmpty() && zip.getEntry(resolved) != null) {
+                    result.add(resolved)
                 }
             }
         }
@@ -146,20 +156,13 @@ class EpubFile(
     private fun resolveZipPath(
         basePath: String,
         relativePath: String,
-    ): String {
-        if (relativePath.startsWith(pathSeparator)) {
-            return relativePath
-        }
-
-        var fixedBasePath = basePath.replace(pathSeparator, File.separator)
-        if (!fixedBasePath.startsWith(File.separator)) {
-            fixedBasePath = "${File.separator}$fixedBasePath"
-        }
-
-        val fixedRelativePath = relativePath.replace(pathSeparator, File.separator)
-        val resolvedPath = File(fixedBasePath, fixedRelativePath).canonicalPath
-        return resolvedPath.replace(File.separator, pathSeparator).substring(1)
-    }
+    ): String =
+        resolveZipPath(
+            basePath = basePath,
+            relativePath = relativePath,
+            pathSeparator = pathSeparator,
+            entryExists = { zip.getEntry(it) != null },
+        )
 
     private fun getParentDirectory(path: String): String {
         val separatorIndex = path.lastIndexOf(pathSeparator)
@@ -167,6 +170,93 @@ class EpubFile(
             path.substring(0, separatorIndex)
         } else {
             ""
+        }
+    }
+
+    companion object {
+        internal fun isExternalOrDataUri(href: String): Boolean {
+            val lower = href.trim().lowercase(Locale.ROOT)
+            return lower.startsWith("http://") ||
+                lower.startsWith("https://") ||
+                lower.startsWith("data:")
+        }
+
+        internal fun resolveZipPath(
+            basePath: String,
+            relativePath: String,
+            pathSeparator: String = "/",
+            entryExists: ((String) -> Boolean)? = null,
+        ): String {
+            val cleanedRelative = relativePath.substringBefore('#').substringBefore('?')
+            val normalized = normalizeZipPath(basePath, cleanedRelative, pathSeparator)
+            if (entryExists == null || entryExists(normalized)) {
+                return normalized
+            }
+            val decodedRelative = decodePercentEncoded(cleanedRelative)
+            if (decodedRelative != cleanedRelative) {
+                val decodedNormalized = normalizeZipPath(basePath, decodedRelative, pathSeparator)
+                if (entryExists(decodedNormalized)) {
+                    return decodedNormalized
+                }
+            }
+            val decodedFull = decodePercentEncoded(normalized)
+            if (decodedFull != normalized && entryExists(decodedFull)) {
+                return decodedFull
+            }
+            return normalized
+        }
+
+        private fun normalizeZipPath(
+            basePath: String,
+            relativePath: String,
+            pathSeparator: String,
+        ): String {
+            val relUnified = relativePath.replace('\\', '/')
+            val baseUnified = basePath.replace('\\', '/')
+            val combined =
+                if (relUnified.startsWith('/')) {
+                    relUnified
+                } else if (baseUnified.isEmpty()) {
+                    relUnified
+                } else {
+                    "$baseUnified/$relUnified"
+                }
+
+            val segments = ArrayList<String>()
+            for (segment in combined.split('/')) {
+                when (segment) {
+                    "", "." -> continue
+                    ".." -> if (segments.isNotEmpty()) segments.removeAt(segments.lastIndex)
+                    else -> segments.add(segment)
+                }
+            }
+            return segments.joinToString(pathSeparator)
+        }
+
+        internal fun decodePercentEncoded(input: String): String {
+            if ('%' !in input) return input
+            val bytes = ByteArrayOutputStream(input.length)
+            var i = 0
+            while (i < input.length) {
+                val ch = input[i]
+                if (ch == '%' && i + 2 < input.length) {
+                    val hi = Character.digit(input[i + 1], 16)
+                    val lo = Character.digit(input[i + 2], 16)
+                    if (hi >= 0 && lo >= 0) {
+                        bytes.write((hi shl 4) or lo)
+                        i += 3
+                        continue
+                    }
+                }
+                if (Character.isHighSurrogate(ch) && i + 1 < input.length && Character.isLowSurrogate(input[i + 1])) {
+                    bytes.write(String(charArrayOf(ch, input[i + 1])).toByteArray(Charsets.UTF_8))
+                    i += 2
+                } else {
+                    bytes.write(ch.toString().toByteArray(Charsets.UTF_8))
+                    i++
+                }
+            }
+            return bytes.toString(Charsets.UTF_8.name())
         }
     }
 }
