@@ -110,11 +110,15 @@ import dev.chrisbanes.haze.ExperimentalHazeApi
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.rememberHazeState
 import eu.kanade.tachiyomi.R
+import eu.kanade.tachiyomi.presentation.core.components.BulkActionBar
+import eu.kanade.tachiyomi.presentation.core.components.BulkActionDropdownItem
+import eu.kanade.tachiyomi.presentation.core.components.BulkActionItem
 import eu.kanade.tachiyomi.presentation.core.components.EmptyScreen
 import eu.kanade.tachiyomi.presentation.core.components.ErrorScreen
 import eu.kanade.tachiyomi.presentation.core.components.ExpressivePillTabRow
 import eu.kanade.tachiyomi.presentation.core.components.ExpressiveTabItem
 import eu.kanade.tachiyomi.presentation.core.components.LoadingScreen
+import eu.kanade.tachiyomi.ui.base.BulkDownloadOption
 import eu.kanade.tachiyomi.ui.main.compose.blurBarBackground
 import eu.kanade.tachiyomi.ui.main.compose.blurBarSource
 import eu.kanade.tachiyomi.ui.main.compose.rememberBlurBarsEnabled
@@ -144,8 +148,8 @@ fun LibraryScreen(
     onItemClick: (MangaItemUi) -> Unit = {},
     onItemLongClick: (MangaItemUi) -> Unit = {},
     onStartReadingClick: ((MangaItemUi) -> Unit)? = null,
-    @Suppress("UNUSED_PARAMETER")
     onSelectionAction: (LibrarySelectionAction) -> Unit = {},
+    onDownloadOptionSelected: (BulkDownloadOption) -> Unit = {},
     onGlobalSearchClick: () -> Unit = {},
     onPageScrollStateChanged: (categoryIndex: Int, isAtTop: Boolean, isScrolling: Boolean) -> Unit =
         { _, _, _ -> },
@@ -279,7 +283,7 @@ fun LibraryScreen(
             start = startPadding,
             top = topPadding + tabRowHeight,
             end = endPadding,
-            bottom = bottomPadding,
+            bottom = bottomPadding + if (state.selectionMode.isActive) 80.dp else 0.dp,
         )
     val handlePageScrollStateChanged: (Int, Boolean, Boolean) -> Unit = { categoryIndex, isAtTop, isScrolling ->
         if ((!state.useCategoryTabs || categoryIndex == currentSelected) && isAtTop) {
@@ -522,6 +526,83 @@ fun LibraryScreen(
                     onLongPress = onCategoryLongPress,
                 )
             }
+
+            val selectionActions =
+                remember(state.selectionActions, state.categories.size) {
+                    buildList {
+                        if (LibrarySelectionAction.DOWNLOAD_UNREAD in state.selectionActions) {
+                            add(
+                                BulkActionItem(
+                                    id = LibrarySelectionAction.DOWNLOAD_UNREAD.name,
+                                    iconRes = R.drawable.ic_file_download_24dp,
+                                    labelRes = R.string.download,
+                                    dropdownItems =
+                                        listOf(
+                                            BulkActionDropdownItem(BulkDownloadOption.NEXT_1.name, R.string.download_next_1),
+                                            BulkActionDropdownItem(BulkDownloadOption.NEXT_5.name, R.string.download_next_5),
+                                            BulkActionDropdownItem(BulkDownloadOption.NEXT_10.name, R.string.download_next_10),
+                                            BulkActionDropdownItem(BulkDownloadOption.NEXT_25.name, R.string.download_next_25),
+                                            BulkActionDropdownItem(BulkDownloadOption.UNREAD.name, R.string.all_unread_chapters),
+                                            BulkActionDropdownItem(BulkDownloadOption.BOOKMARKED.name, R.string.bookmarked_chapters),
+                                        ),
+                                ),
+                            )
+                        }
+                        if (LibrarySelectionAction.MARK_READ in state.selectionActions) {
+                            add(
+                                BulkActionItem(
+                                    id = LibrarySelectionAction.MARK_READ.name,
+                                    iconRes = R.drawable.ic_read_24dp,
+                                    labelRes = R.string.mark_as_read,
+                                ),
+                            )
+                        }
+                        if (LibrarySelectionAction.MARK_UNREAD in state.selectionActions) {
+                            add(
+                                BulkActionItem(
+                                    id = LibrarySelectionAction.MARK_UNREAD.name,
+                                    iconRes = R.drawable.ic_eye_off_24dp,
+                                    labelRes = R.string.mark_as_unread,
+                                ),
+                            )
+                        }
+                        if (LibrarySelectionAction.MOVE_TO_CATEGORY in state.selectionActions && state.categories.size > 1) {
+                            add(
+                                BulkActionItem(
+                                    id = LibrarySelectionAction.MOVE_TO_CATEGORY.name,
+                                    iconRes = R.drawable.ic_label_24dp,
+                                    labelRes = R.string.move_to_categories,
+                                ),
+                            )
+                        }
+                        if (LibrarySelectionAction.REMOVE in state.selectionActions) {
+                            add(
+                                BulkActionItem(
+                                    id = LibrarySelectionAction.REMOVE.name,
+                                    iconRes = R.drawable.ic_delete_24dp,
+                                    labelRes = R.string.remove,
+                                    isDestructive = true,
+                                ),
+                            )
+                        }
+                    }
+                }
+            BulkActionBar(
+                visible = state.selectionMode.isActive,
+                actions = selectionActions,
+                onActionClick = { actionId ->
+                    LibrarySelectionAction.entries.firstOrNull { it.name == actionId }?.let(onSelectionAction)
+                },
+                onDropdownItemClick = { actionId, itemId ->
+                    if (actionId == LibrarySelectionAction.DOWNLOAD_UNREAD.name) {
+                        BulkDownloadOption.entries.firstOrNull { it.name == itemId }?.let(onDownloadOptionSelected)
+                    }
+                },
+                modifier =
+                    Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(start = startPadding, end = endPadding, bottom = bottomPadding),
+            )
         }
     }
 }

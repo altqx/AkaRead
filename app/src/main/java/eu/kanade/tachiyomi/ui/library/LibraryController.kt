@@ -57,8 +57,11 @@ import eu.kanade.tachiyomi.presentation.library.LibraryScreen
 import eu.kanade.tachiyomi.presentation.library.LibrarySelectionAction
 import eu.kanade.tachiyomi.presentation.library.MangaItemUi
 import eu.kanade.tachiyomi.source.LocalSource
+import eu.kanade.tachiyomi.ui.base.BulkDownloadOption
 import eu.kanade.tachiyomi.ui.base.MaterialMenuSheet
 import eu.kanade.tachiyomi.ui.base.MiniSearchView
+import eu.kanade.tachiyomi.ui.base.SelectionRangeHelper
+import eu.kanade.tachiyomi.ui.base.SelectionState
 import eu.kanade.tachiyomi.ui.base.controller.BaseCoroutineController
 import eu.kanade.tachiyomi.ui.category.CategoryController
 import eu.kanade.tachiyomi.ui.category.ManageCategoryDialog
@@ -530,6 +533,7 @@ open class LibraryController(
                     onItemLongClick = ::onComposeItemLongClick,
                     onStartReadingClick = ::onComposeStartReading,
                     onSelectionAction = ::onComposeSelectionAction,
+                    onDownloadOptionSelected = ::onComposeDownloadOptionSelected,
                     onGlobalSearchClick = { globalSearch(query) },
                     onPageScrollStateChanged = ::onComposePageScrollStateChanged,
                     onScrollProgressChanged = { appBarProgress, bottomBarProgress ->
@@ -1137,7 +1141,7 @@ open class LibraryController(
     private fun onComposeSelectionAction(action: LibrarySelectionAction) {
         when (action) {
             LibrarySelectionAction.DOWNLOAD_UNREAD -> {
-                presenter.downloadUnread(selectedMangas.toList())
+                onComposeDownloadOptionSelected(BulkDownloadOption.UNREAD)
             }
             LibrarySelectionAction.MARK_READ -> {
                 showMarkReadStatusDialog(R.string.mark_all_chapters_as_read, R.string.mark_as_read) {
@@ -1157,6 +1161,50 @@ open class LibraryController(
                 }
             }
             LibrarySelectionAction.REMOVE -> showDeleteMangasDialog()
+        }
+    }
+
+    private fun onComposeDownloadOptionSelected(option: BulkDownloadOption) {
+        val mangas = selectedMangas.toList()
+        if (mangas.isEmpty()) return
+        presenter.downloadChapters(mangas, option)
+        destroyActionModeIfNeeded()
+    }
+
+    private fun activeCategoryItemIds(): List<Long> {
+        val state = composeHolder.uiState
+        val index = state.selectedCategoryIndex.coerceIn(0, (state.categories.size - 1).coerceAtLeast(0))
+        return state.itemsFor(index).map { it.id }
+    }
+
+    private fun selectAllInActiveCategory() {
+        val categoryIds = activeCategoryItemIds()
+        if (categoryIds.isEmpty()) return
+        val current = SelectionState(selectedIds = selectedMangas.mapNotNull { it.id }.toSet())
+        val updated = SelectionRangeHelper.addAll(current, categoryIds)
+        applySelectionIds(updated.selectedIds)
+    }
+
+    private fun invertSelectionInActiveCategory() {
+        val categoryIds = activeCategoryItemIds()
+        if (categoryIds.isEmpty()) return
+        val current = SelectionState(selectedIds = selectedMangas.mapNotNull { it.id }.toSet())
+        val updated = SelectionRangeHelper.invert(current, categoryIds)
+        applySelectionIds(updated.selectedIds)
+    }
+
+    private fun applySelectionIds(ids: Set<Long>) {
+        selectedMangas.clear()
+        ids.forEach { id ->
+            mangaById(id)?.takeUnless { it.isBlank() }?.let { selectedMangas.add(it) }
+        }
+        lastClickPosition = -1
+        lastClickCategoryIndex = -1
+        rebuildUiState()
+        if (selectedMangas.isEmpty()) {
+            destroyActionModeIfNeeded()
+        } else {
+            invalidateActionMode()
         }
     }
 
@@ -1805,6 +1853,8 @@ open class LibraryController(
         item: MenuItem,
     ): Boolean {
         when (item.itemId) {
+            R.id.action_select_all -> selectAllInActiveCategory()
+            R.id.action_select_inverse -> invertSelectionInActiveCategory()
             R.id.action_move_to_category -> showChangeMangaCategoriesSheet()
             R.id.action_edit_manga -> {
                 val ids = selectedMangas.mapNotNull { it.id }.distinct().toLongArray()
@@ -1814,9 +1864,13 @@ open class LibraryController(
             }
             R.id.action_share -> shareManga()
             R.id.action_delete -> showDeleteMangasDialog()
-            R.id.action_download_unread -> {
-                presenter.downloadUnread(selectedMangas.toList())
-            }
+            R.id.action_download_next_1 -> onComposeDownloadOptionSelected(BulkDownloadOption.NEXT_1)
+            R.id.action_download_next_5 -> onComposeDownloadOptionSelected(BulkDownloadOption.NEXT_5)
+            R.id.action_download_next_10 -> onComposeDownloadOptionSelected(BulkDownloadOption.NEXT_10)
+            R.id.action_download_next_25 -> onComposeDownloadOptionSelected(BulkDownloadOption.NEXT_25)
+            R.id.action_download_all_unread -> onComposeDownloadOptionSelected(BulkDownloadOption.UNREAD)
+            R.id.action_download_bookmarked -> onComposeDownloadOptionSelected(BulkDownloadOption.BOOKMARKED)
+            R.id.action_download_unread -> Unit
             R.id.action_mark_as_read -> {
                 showMarkReadStatusDialog(R.string.mark_all_chapters_as_read, R.string.mark_as_read) {
                     markReadStatus(R.string.marked_as_read, true)

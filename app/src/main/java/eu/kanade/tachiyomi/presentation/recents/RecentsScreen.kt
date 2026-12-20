@@ -28,7 +28,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material.icons.filled.History
@@ -575,7 +577,7 @@ private fun RecentsList(
                         onSubChapterClick = onSubChapterClick,
                         onSubChapterLongClick = onSubChapterLongClick,
                         onSubDownloadClick = onDownloadClick,
-                        onSwipeMarkRead = onSwipeMarkRead?.let { handler -> { handler(item) } },
+                        onSwipeMarkRead = if (state.selectionMode) null else onSwipeMarkRead?.let { handler -> { handler(item) } },
                     )
                 }
                 if (section.footerText != null) {
@@ -607,7 +609,7 @@ private fun RecentsList(
                     onSubChapterClick = onSubChapterClick,
                     onSubChapterLongClick = onSubChapterLongClick,
                     onSubDownloadClick = onDownloadClick,
-                    onSwipeMarkRead = onSwipeMarkRead?.let { handler -> { handler(item) } },
+                    onSwipeMarkRead = if (state.selectionMode) null else onSwipeMarkRead?.let { handler -> { handler(item) } },
                 )
             }
         }
@@ -775,8 +777,14 @@ private fun RecentChapterRowSurface(
     onSubDownloadClick: (RecentChapterUiState) -> Unit = {},
 ) {
     val coverClick = onCoverClick ?: onClick
+    val rowColor =
+        if (item.selected) {
+            MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
+        } else {
+            MaterialTheme.colorScheme.surface
+        }
     Surface(
-        color = MaterialTheme.colorScheme.surface,
+        color = rowColor,
         modifier =
             modifier
                 .fillMaxWidth()
@@ -806,18 +814,34 @@ private fun RecentChapterRowSurface(
                             .weight(1f)
                             .padding(start = 12.dp),
                 ) {
-                    Text(
-                        text = item.titleText,
-                        style = MaterialTheme.typography.titleMedium,
-                        color =
-                            if (item.read) {
-                                MaterialTheme.colorScheme.onSurfaceVariant
-                            } else {
-                                MaterialTheme.colorScheme.onSurface
-                            },
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (item.bookmarked) {
+                            Icon(
+                                imageVector = Icons.Filled.Bookmark,
+                                contentDescription = stringResource(R.string.bookmarked),
+                                tint =
+                                    if (item.read) {
+                                        MaterialTheme.colorScheme.primary.copy(alpha = 0.6f)
+                                    } else {
+                                        MaterialTheme.colorScheme.primary
+                                    },
+                                modifier = Modifier.size(14.dp),
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                        }
+                        Text(
+                            text = item.titleText,
+                            style = MaterialTheme.typography.titleMedium,
+                            color =
+                                when {
+                                    item.selected -> MaterialTheme.colorScheme.primary
+                                    item.read -> MaterialTheme.colorScheme.onSurfaceVariant
+                                    else -> MaterialTheme.colorScheme.onSurface
+                                },
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                     if (!item.subtitleText.isNullOrBlank()) {
                         Text(
                             text = item.subtitleText,
@@ -842,7 +866,14 @@ private fun RecentChapterRowSurface(
                         )
                     }
                 }
-                if (item.showDownloadButton && item.downloadState != null) {
+                if (item.selected) {
+                    Icon(
+                        imageVector = Icons.Filled.CheckCircle,
+                        contentDescription = stringResource(R.string.selection),
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.padding(8.dp).size(24.dp),
+                    )
+                } else if (item.showDownloadButton && item.downloadState != null) {
                     AnchoredDownloadButton(
                         state = item.downloadState,
                         progress = item.downloadProgress,
@@ -932,32 +963,55 @@ private fun RecentSubChapterRow(
         return
     }
     Surface(
-        color = Color.Transparent,
+        color =
+            if (item.selected) {
+                MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
+            } else {
+                Color.Transparent
+            },
+        shape = RoundedCornerShape(8.dp),
         modifier =
             Modifier
                 .fillMaxWidth()
+                .clip(RoundedCornerShape(8.dp))
                 .combinedClickable(
                     onClick = onClick,
                     onLongClick = onLongClick,
                 ),
     ) {
         Row(
-            modifier = Modifier.padding(vertical = 6.dp),
+            modifier = Modifier.padding(horizontal = 4.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = item.titleText,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color =
-                        if (item.read) {
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                        } else {
-                            MaterialTheme.colorScheme.onSurface
-                        },
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (item.bookmarked) {
+                        Icon(
+                            imageVector = Icons.Filled.Bookmark,
+                            contentDescription = stringResource(R.string.bookmarked),
+                            tint =
+                                if (item.read) {
+                                    MaterialTheme.colorScheme.primary.copy(alpha = 0.6f)
+                                } else {
+                                    MaterialTheme.colorScheme.primary
+                                },
+                            modifier = Modifier.size(14.dp),
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                    }
+                    Text(
+                        text = item.titleText,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color =
+                            when {
+                                item.selected -> MaterialTheme.colorScheme.primary
+                                item.read -> MaterialTheme.colorScheme.onSurfaceVariant
+                                else -> MaterialTheme.colorScheme.onSurface
+                            },
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
                 if (!item.subtitleText.isNullOrBlank()) {
                     Text(
                         text = item.subtitleText,
@@ -968,7 +1022,14 @@ private fun RecentSubChapterRow(
                     )
                 }
             }
-            if (item.showDownloadButton && item.downloadState != null) {
+            if (item.selected) {
+                Icon(
+                    imageVector = Icons.Filled.CheckCircle,
+                    contentDescription = stringResource(R.string.selection),
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.padding(horizontal = 8.dp).size(22.dp),
+                )
+            } else if (item.showDownloadButton && item.downloadState != null) {
                 AnchoredDownloadButton(
                     state = item.downloadState,
                     progress = item.downloadProgress,

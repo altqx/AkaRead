@@ -22,6 +22,8 @@ import eu.kanade.tachiyomi.source.LocalSource
 import eu.kanade.tachiyomi.source.SourceManager
 import eu.kanade.tachiyomi.source.model.SManga
 import eu.kanade.tachiyomi.source.online.HttpSource
+import eu.kanade.tachiyomi.ui.base.BulkDownloadOption
+import eu.kanade.tachiyomi.ui.base.SelectionRangeHelper
 import eu.kanade.tachiyomi.ui.base.presenter.BaseCoroutinePresenter
 import eu.kanade.tachiyomi.ui.library.LibraryGroup.BY_AUTHOR
 import eu.kanade.tachiyomi.ui.library.LibraryGroup.BY_DEFAULT
@@ -1727,11 +1729,33 @@ class LibraryPresenter(
 
     /** download All unread */
     fun downloadUnread(mangaList: List<Manga>) {
+        downloadChapters(mangaList, BulkDownloadOption.UNREAD)
+    }
+
+    fun downloadChapters(
+        mangaList: List<Manga>,
+        option: BulkDownloadOption,
+    ) {
+        if (mangaList.isEmpty()) return
         presenterScope.launch {
             withContext(Dispatchers.IO) {
-                mangaList.forEach { list ->
-                    val chapters = chapterFilter.filterChapters(db.getChapters(list).executeAsBlocking(), list).filter { !it.read }
-                    downloadManager.downloadChapters(list, chapters)
+                val queuedChapterIds = downloadManager.queue.mapNotNullTo(mutableSetOf()) { it.chapter.id }
+                mangaList.forEach { manga ->
+                    val filtered = chapterFilter.filterChapters(db.getChapters(manga).executeAsBlocking(), manga)
+                    val sorted = filtered.sortedWith(ChapterSort(manga, chapterFilter, preferences).sortComparator(ignoreAsc = true))
+                    val chapters =
+                        SelectionRangeHelper.sliceForBulkDownload(
+                            chapters = sorted,
+                            option = option,
+                            isRead = { it.read },
+                            isBookmarked = { it.bookmark },
+                            isDownloadedOrQueued = {
+                                it.id in queuedChapterIds || downloadManager.isChapterDownloaded(it, manga)
+                            },
+                        )
+                    if (chapters.isNotEmpty()) {
+                        downloadManager.downloadChapters(manga, chapters)
+                    }
                 }
             }
             if (preferences.downloadBadge().get()) {

@@ -47,6 +47,8 @@ import androidx.compose.ui.window.DialogProperties
 import coil3.compose.AsyncImage
 import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.data.preference.ChapterSwipeAction
+import eu.kanade.tachiyomi.presentation.core.components.BulkActionBar
+import eu.kanade.tachiyomi.presentation.core.components.BulkActionItem
 import eu.kanade.tachiyomi.presentation.manga.ChapterDownloadMenuAction
 import eu.kanade.tachiyomi.presentation.manga.ChapterUiState
 import eu.kanade.tachiyomi.presentation.manga.CoverMenuAction
@@ -104,6 +106,8 @@ fun MangaDetailsComposeHost(
     swipeToEndAction: ChapterSwipeAction = ChapterSwipeAction.DEFAULT_TO_END,
     swipeToStartAction: ChapterSwipeAction = ChapterSwipeAction.DEFAULT_TO_START,
     onChapterSwipeAction: ((ChapterUiState, ChapterSwipeAction) -> Unit)? = null,
+    bulkActions: List<BulkActionItem> = emptyList(),
+    onBulkActionClick: (String) -> Unit = {},
 ) {
     val density = LocalDensity.current
     val twentyDpPx = with(density) { 20.dp.toPx() }
@@ -111,6 +115,8 @@ fun MangaDetailsComposeHost(
     val contentPadding = rememberShellContentPadding(shellState = shellState)
     val topPadding = contentPadding.calculateTopPadding()
     val bottomPadding = contentPadding.calculateBottomPadding()
+    val showBulkBar = state.selectionMode && bulkActions.isNotEmpty()
+    val listBottomPadding = if (showBulkBar) bottomPadding + 80.dp else bottomPadding
     val hingeGapDp = with(density) { hingeGapPx.toDp() }
 
     LaunchedEffect(listState) {
@@ -138,7 +144,7 @@ fun MangaDetailsComposeHost(
             state = state,
             modifier = Modifier.fillMaxSize(),
             topPadding = topPadding,
-            bottomPadding = bottomPadding,
+            bottomPadding = listBottomPadding,
             isTablet = isTablet,
             hingeGap = hingeGapDp,
             backgroundColor = background,
@@ -180,6 +186,17 @@ fun MangaDetailsComposeHost(
                 onDismiss = onDismissScheduleDialog,
             )
         }
+
+        BulkActionBar(
+            visible = showBulkBar,
+            actions = bulkActions,
+            onActionClick = onBulkActionClick,
+            accentColor = state.header.accentColor,
+            modifier =
+                Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = bottomPadding),
+        )
 
         if (fullCoverVisible) {
             FullCoverZoomDialog(

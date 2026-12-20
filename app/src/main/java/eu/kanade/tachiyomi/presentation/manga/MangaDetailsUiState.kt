@@ -120,6 +120,7 @@ data class MangaDetailsUiState(
     val coverMenuConfig: MangaCoverMenuConfig = MangaCoverMenuConfig(),
     val textMenuConfig: MangaTextMenuConfig = MangaTextMenuConfig(),
     val tagMenuConfig: MangaTagMenuConfig = MangaTagMenuConfig(),
+    val selectionMode: Boolean = false,
 )
 
 internal fun Color.hueShiftedToAccent(accent: Color?): Color =

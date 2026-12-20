@@ -1,15 +1,23 @@
 package eu.kanade.tachiyomi.ui.recents.compose
 
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.dp
 import eu.kanade.tachiyomi.data.download.DownloadQueueSort
+import eu.kanade.tachiyomi.presentation.core.components.BulkActionBar
+import eu.kanade.tachiyomi.presentation.core.components.BulkActionItem
 import eu.kanade.tachiyomi.presentation.recents.DownloadUiState
 import eu.kanade.tachiyomi.presentation.recents.RecentChapterUiState
 import eu.kanade.tachiyomi.presentation.recents.RecentsScreen
@@ -62,8 +70,23 @@ fun RecentsComposeHost(
     onDismissUpdatesFilterSheet: () -> Unit = {},
     onUpdatesFilterChange: (UpdatesFilterState) -> Unit = {},
     onResetUpdatesFilters: () -> Unit = {},
+    bulkActions: List<BulkActionItem> = emptyList(),
+    onBulkActionClick: (String) -> Unit = {},
 ) {
     val listState = rememberLazyListState()
+    val layoutDirection = LocalLayoutDirection.current
+    val showBulkBar = state.selectionMode && bulkActions.isNotEmpty()
+    val listContentPadding =
+        if (showBulkBar) {
+            PaddingValues(
+                start = contentPadding.calculateStartPadding(layoutDirection),
+                top = contentPadding.calculateTopPadding(),
+                end = contentPadding.calculateEndPadding(layoutDirection),
+                bottom = contentPadding.calculateBottomPadding() + 80.dp,
+            )
+        } else {
+            contentPadding
+        }
 
     LaunchedEffect(listState) {
         snapshotFlow {
@@ -82,49 +105,60 @@ fun RecentsComposeHost(
         }
     }
 
-    RecentsScreen(
-        state = state,
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = contentPadding,
-        nestedScrollConnection = nestedScrollConnection,
-        activeDownloadMenuKey = activeDownloadMenuKey,
-        onDismissDownloadMenu = onDismissDownloadMenu,
-        onStartDownloadNow = onStartDownloadNow,
-        onDeleteDownload = onDeleteDownload,
-        onItemClick = onItemClick,
-        onItemLongClick = onItemLongClick,
-        onCoverClick = onCoverClick,
-        onDownloadClick = onDownloadClick,
-        onRemoveHistoryClick = onRemoveHistoryClick,
-        onToggleExtraChapters = onToggleExtraChapters,
-        onSubChapterClick = onSubChapterClick,
-        onSubChapterLongClick = onSubChapterLongClick,
-        onSectionFooterClick = onSectionFooterClick,
-        onTabSelected = onTabSelected,
-        onRefresh = onRefresh,
-        onDismissDownloadsSheet = onDismissDownloadsSheet,
-        onPauseDownloads = onPauseDownloads,
-        onResumeDownloads = onResumeDownloads,
-        onCancelDownload = onCancelDownload,
-        onDownloadItemClick = onDownloadItemClick,
-        showTabs = false,
-        listState = listState,
-        onSwipeMarkRead = onSwipeMarkRead,
-        onClearQueueClick = onClearQueueClick,
-        onForceBypassClick = onForceBypassClick,
-        forceBypassEnabled = forceBypassEnabled,
-        onMoveDownloadToTop = onMoveDownloadToTop,
-        onMoveDownloadToBottom = onMoveDownloadToBottom,
-        onMoveSeriesToTop = onMoveSeriesToTop,
-        onMoveSeriesToBottom = onMoveSeriesToBottom,
-        onCancelSeries = onCancelSeries,
-        onReorderDownloads = onReorderDownloads,
-        onSortDownloads = onSortDownloads,
-        onDismissUpcomingSheet = onDismissUpcomingSheet,
-        onUpcomingMangaClick = onUpcomingMangaClick,
-        onUpdatesFilterClick = onUpdatesFilterClick,
-        onDismissUpdatesFilterSheet = onDismissUpdatesFilterSheet,
-        onUpdatesFilterChange = onUpdatesFilterChange,
-        onResetUpdatesFilters = onResetUpdatesFilters,
-    )
+    Box(modifier = Modifier.fillMaxSize()) {
+        RecentsScreen(
+            state = state,
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = listContentPadding,
+            nestedScrollConnection = nestedScrollConnection,
+            activeDownloadMenuKey = activeDownloadMenuKey,
+            onDismissDownloadMenu = onDismissDownloadMenu,
+            onStartDownloadNow = onStartDownloadNow,
+            onDeleteDownload = onDeleteDownload,
+            onItemClick = onItemClick,
+            onItemLongClick = onItemLongClick,
+            onCoverClick = onCoverClick,
+            onDownloadClick = onDownloadClick,
+            onRemoveHistoryClick = onRemoveHistoryClick,
+            onToggleExtraChapters = onToggleExtraChapters,
+            onSubChapterClick = onSubChapterClick,
+            onSubChapterLongClick = onSubChapterLongClick,
+            onSectionFooterClick = onSectionFooterClick,
+            onTabSelected = onTabSelected,
+            onRefresh = onRefresh,
+            onDismissDownloadsSheet = onDismissDownloadsSheet,
+            onPauseDownloads = onPauseDownloads,
+            onResumeDownloads = onResumeDownloads,
+            onCancelDownload = onCancelDownload,
+            onDownloadItemClick = onDownloadItemClick,
+            showTabs = false,
+            listState = listState,
+            onSwipeMarkRead = onSwipeMarkRead,
+            onClearQueueClick = onClearQueueClick,
+            onForceBypassClick = onForceBypassClick,
+            forceBypassEnabled = forceBypassEnabled,
+            onMoveDownloadToTop = onMoveDownloadToTop,
+            onMoveDownloadToBottom = onMoveDownloadToBottom,
+            onMoveSeriesToTop = onMoveSeriesToTop,
+            onMoveSeriesToBottom = onMoveSeriesToBottom,
+            onCancelSeries = onCancelSeries,
+            onReorderDownloads = onReorderDownloads,
+            onSortDownloads = onSortDownloads,
+            onDismissUpcomingSheet = onDismissUpcomingSheet,
+            onUpcomingMangaClick = onUpcomingMangaClick,
+            onUpdatesFilterClick = onUpdatesFilterClick,
+            onDismissUpdatesFilterSheet = onDismissUpdatesFilterSheet,
+            onUpdatesFilterChange = onUpdatesFilterChange,
+            onResetUpdatesFilters = onResetUpdatesFilters,
+        )
+        BulkActionBar(
+            visible = showBulkBar,
+            actions = bulkActions,
+            onActionClick = onBulkActionClick,
+            modifier =
+                Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = contentPadding.calculateBottomPadding()),
+        )
+    }
 }

@@ -774,6 +774,88 @@ class RecentsPresenter(
         }
     }
 
+    fun markChaptersRead(
+        entries: List<Pair<Manga, Chapter>>,
+        read: Boolean,
+    ) {
+        if (entries.isEmpty()) return
+        presenterScope.launch(Dispatchers.IO) {
+            val chapters =
+                entries.map { (_, chapter) ->
+                    chapter.apply {
+                        this.read = read
+                        if (!read) {
+                            last_page_read = 0
+                            pages_left = 0
+                        }
+                    }
+                }
+            db.updateChaptersProgress(chapters).executeAsBlocking()
+            if (read && preferences.removeAfterMarkedAsRead()) {
+                val sourceManager = Injekt.get<SourceManager>()
+                entries.groupBy { it.first.id }.values.forEach { group ->
+                    val manga = group.first().first
+                    val source = sourceManager.getOrStub(manga.source)
+                    downloadManager.deleteChapters(group.map { it.second }, manga, source, false)
+                }
+            }
+            getRecents()
+        }
+    }
+
+    fun bookmarkChapters(
+        chapters: List<Chapter>,
+        bookmarked: Boolean,
+    ) {
+        if (chapters.isEmpty()) return
+        presenterScope.launch(Dispatchers.IO) {
+            chapters.forEach { it.bookmark = bookmarked }
+            db.updateChaptersProgress(chapters).executeAsBlocking()
+            getRecents()
+        }
+    }
+
+    fun downloadChapters(entries: List<Pair<Manga, Chapter>>) {
+        if (entries.isEmpty()) return
+        presenterScope.launch(Dispatchers.IO) {
+            entries.groupBy { it.first.id }.values.forEach { group ->
+                val manga = group.first().first
+                downloadManager.downloadChapters(manga, group.map { it.second })
+            }
+        }
+    }
+
+    fun deleteChapters(entries: List<Pair<Manga, Chapter>>) {
+        if (entries.isEmpty()) return
+        val sourceManager = Injekt.get<SourceManager>()
+        presenterScope.launch(Dispatchers.IO) {
+            entries.groupBy { it.first.id }.values.forEach { group ->
+                val manga = group.first().first
+                val source = sourceManager.getOrStub(manga.source)
+                downloadManager.deleteChapters(group.map { it.second }, manga, source, true)
+            }
+            val deletedIds = entries.mapNotNull { it.second.id }.toSet()
+            val removeBookmarked = preferences.removeBookmarkedChapters().get()
+            recentItems.forEach { item ->
+                if (item.chapter.id in deletedIds && (!item.chapter.bookmark || removeBookmarked)) {
+                    item.status = Download.State.NOT_DOWNLOADED
+                    item.download = null
+                }
+                item.mch.extraChapters.forEach { extra ->
+                    if (extra.id in deletedIds && (!extra.bookmark || removeBookmarked)) {
+                        item.downloadInfo.find { it.chapterId == extra.id }?.apply {
+                            status = Download.State.NOT_DOWNLOADED
+                            download = null
+                        }
+                    }
+                }
+            }
+            withContext(Dispatchers.Main) {
+                view?.showLists(recentItems, true)
+            }
+        }
+    }
+
     // History
 
     /**

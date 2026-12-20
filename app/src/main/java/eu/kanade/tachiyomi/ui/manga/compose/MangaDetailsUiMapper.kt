@@ -65,7 +65,7 @@ object MangaDetailsUiMapper {
         context: Context,
         presenter: MangaDetailsPresenter,
         accentArgb: Int?,
-        selectedChapterId: Long?,
+        selectedChapterIds: Set<Long>,
         query: String,
         descriptionExpanded: Boolean,
         isRefreshing: Boolean,
@@ -91,8 +91,9 @@ object MangaDetailsUiMapper {
                 val chapter = item.chapter
                 val itemLocked = item.isLocked
                 val gap = if (query.isEmpty() && showMissingWarnings) gapsByPosition[visibleIndex] else null
+                val isSelected = item.id != null && item.id in selectedChapterIds
                 val (downloadState, downloadProgress) =
-                    downloadStateFor(item, checked = item.id != null && item.id == selectedChapterId)
+                    downloadStateFor(item, checked = isSelected)
                 val pagesText =
                     if (!chapter.read && chapter.last_page_read > 0 && !itemLocked) {
                         context.getString(
@@ -116,7 +117,7 @@ object MangaDetailsUiMapper {
                     subtitleText = subtitle,
                     thumbnailUrl = chapter.thumbnail_url,
                     showThumbnail = showChapterThumbnails,
-                    selected = item.id != null && item.id == selectedChapterId,
+                    selected = isSelected,
                     bookmarked = chapter.bookmark && !itemLocked,
                     read = chapter.read && !itemLocked,
                     downloadState = downloadState,
@@ -228,6 +229,7 @@ object MangaDetailsUiMapper {
                     canSearchSource = presenter.source is CatalogueSource,
                     canSearchLocal = canSearchLocal,
                 ),
+            selectionMode = chapters.any { it.selected },
         )
     }
 

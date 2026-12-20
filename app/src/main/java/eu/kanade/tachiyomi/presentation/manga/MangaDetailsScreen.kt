@@ -378,7 +378,12 @@ private fun MangaDetailsPhoneList(
                 accentColor = state.header.accentColor,
                 swipeToEndAction = swipeToEndAction,
                 swipeToStartAction = swipeToStartAction,
-                onSwipeAction = onChapterSwipeAction?.let { handler -> { action -> handler(chapter, action) } },
+                onSwipeAction =
+                    if (state.selectionMode) {
+                        null
+                    } else {
+                        onChapterSwipeAction?.let { handler -> { action -> handler(chapter, action) } }
+                    },
             )
         }
         if (state.isLoading) {
@@ -438,7 +443,12 @@ private fun ChaptersLazyList(
                 accentColor = state.header.accentColor,
                 swipeToEndAction = swipeToEndAction,
                 swipeToStartAction = swipeToStartAction,
-                onSwipeAction = onChapterSwipeAction?.let { handler -> { action -> handler(chapter, action) } },
+                onSwipeAction =
+                    if (state.selectionMode) {
+                        null
+                    } else {
+                        onChapterSwipeAction?.let { handler -> { action -> handler(chapter, action) } }
+                    },
             )
         }
         if (state.isLoading) {

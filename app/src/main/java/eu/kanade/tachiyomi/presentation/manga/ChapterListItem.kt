@@ -23,6 +23,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Download
@@ -657,6 +658,13 @@ private fun ChapterRowSurface(
                     onClick = onDownloadClick,
                     onMenuAction = onDownloadMenuAction,
                     accentColor = accent,
+                )
+            } else if (chapter.selected) {
+                Icon(
+                    imageVector = Icons.Filled.CheckCircle,
+                    contentDescription = stringResource(R.string.selection),
+                    tint = accent,
+                    modifier = Modifier.padding(8.dp).size(24.dp),
                 )
             }
         }

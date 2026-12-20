@@ -41,6 +41,8 @@ data class RecentChapterUiState(
     val subtitleText: String? = null,
     val timestampText: String? = null,
     val read: Boolean = false,
+    val bookmarked: Boolean = false,
+    val selected: Boolean = false,
     val downloadState: ChapterDownloadUiState? = null,
     val downloadProgress: Float = 0f,
     val showDownloadButton: Boolean = downloadState != null,
@@ -91,4 +93,5 @@ data class RecentsUiState(
     val upcomingGroups: List<UpcomingDateGroupUiState> = emptyList(),
     val updatesFilter: UpdatesFilterState = UpdatesFilterState.DEFAULT,
     val updatesFilterSheetVisible: Boolean = false,
+    val selectionMode: Boolean = false,
 )

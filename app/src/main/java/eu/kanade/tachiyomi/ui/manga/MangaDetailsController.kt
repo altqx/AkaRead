@@ -57,6 +57,7 @@ import eu.kanade.tachiyomi.data.image.coil.getBestColor
 import eu.kanade.tachiyomi.data.notification.NotificationReceiver
 import eu.kanade.tachiyomi.data.preference.ChapterSwipeAction
 import eu.kanade.tachiyomi.data.track.model.TrackSearch
+import eu.kanade.tachiyomi.presentation.core.components.BulkActionItem
 import eu.kanade.tachiyomi.presentation.manga.ChapterDownloadMenuAction
 import eu.kanade.tachiyomi.presentation.manga.ChapterUiState
 import eu.kanade.tachiyomi.presentation.manga.CoverMenuAction
@@ -70,7 +71,8 @@ import eu.kanade.tachiyomi.source.Source
 import eu.kanade.tachiyomi.source.SourceManager
 import eu.kanade.tachiyomi.source.icon
 import eu.kanade.tachiyomi.source.online.HttpSource
-import eu.kanade.tachiyomi.ui.base.MaterialMenuSheet
+import eu.kanade.tachiyomi.ui.base.SelectionRangeHelper
+import eu.kanade.tachiyomi.ui.base.SelectionState
 import eu.kanade.tachiyomi.ui.base.SmallToolbarInterface
 import eu.kanade.tachiyomi.ui.base.controller.BaseCoroutineController
 import eu.kanade.tachiyomi.ui.base.controller.DialogController
@@ -125,7 +127,6 @@ import eu.kanade.tachiyomi.util.system.materialAlertDialog
 import eu.kanade.tachiyomi.util.system.openInBrowser
 import eu.kanade.tachiyomi.util.system.rootWindowInsetsCompat
 import eu.kanade.tachiyomi.util.system.setCustomTitleAndMessage
-import eu.kanade.tachiyomi.util.system.timeSpanFromNow
 import eu.kanade.tachiyomi.util.system.toast
 import eu.kanade.tachiyomi.util.view.activityBinding
 import eu.kanade.tachiyomi.util.view.backgroundColor
@@ -224,6 +225,8 @@ class MangaDetailsController :
     private var query = ""
     private var actionMode: ActionMode? = null
     private var actionModeActive by mutableStateOf(false)
+    private var chapterSelection by mutableStateOf(SelectionState<Long>())
+    private var chapterBulkActions by mutableStateOf<List<BulkActionItem>>(emptyList())
 
     private var headerHeight = 0
     private var fullCoverActive = false
@@ -384,6 +387,8 @@ class MangaDetailsController :
                     swipeToEndAction = swipeToEndAction,
                     swipeToStartAction = swipeToStartAction,
                     onChapterSwipeAction = { chapter, action -> onChapterSwipeAction(chapter, action) },
+                    bulkActions = chapterBulkActions,
+                    onBulkActionClick = ::onChapterBulkActionClick,
                 )
             }
         }
@@ -521,6 +526,7 @@ class MangaDetailsController :
     }
 
     override fun onDestroyView(view: View) {
+        destroyActionModeIfNeeded()
         colorAnimator?.cancel()
         colorAnimator = null
         snack?.dismiss()
@@ -822,7 +828,7 @@ class MangaDetailsController :
     fun updateChapterDownload(download: Download) {
         val current = uiState ?: return
         val item = presenter.chapters.firstOrNull { it.id == download.chapter.id } ?: return
-        val checked = item.id != null && item.id == visibleChapterItems().getOrNull(startingRangeChapterPos ?: -1)?.id
+        val checked = item.id != null && item.id in selectedChapterIds()
         val (downloadState, downloadProgress) = MangaDetailsUiMapper.downloadStateFor(item, checked)
         uiState =
             current.copy(
@@ -835,6 +841,9 @@ class MangaDetailsController :
                         }
                     },
             )
+        if (rangeMode == null && chapterSelection.isNotEmpty) {
+            chapterBulkActions = buildChapterBulkActions()
+        }
     }
 
     fun updateHeader() {
@@ -866,14 +875,13 @@ class MangaDetailsController :
             } else {
                 view?.context ?: return
             }
-        val visible = visibleChapterItems()
-        val selectedId = startingRangeChapterPos?.let { visible.getOrNull(it)?.id }
+        val selectedIds = selectedChapterIds()
         uiState =
             MangaDetailsUiMapper.build(
                 context = context,
                 presenter = presenter,
                 accentArgb = if (presenter.preferences.themeMangaDetails()) themeColors.accent else null,
-                selectedChapterId = selectedId,
+                selectedChapterIds = selectedIds,
                 query = query,
                 descriptionExpanded = descriptionExpanded,
                 isRefreshing = refreshing,
@@ -882,6 +890,7 @@ class MangaDetailsController :
                 collapsedProgress = collapsedProgress,
                 canSearchLocal = previousController !is FilteredLibraryController,
             )
+        chapterBulkActions = if (rangeMode == null && chapterSelection.isNotEmpty) buildChapterBulkActions() else emptyList()
     }
 
     private fun openDescriptionLink(url: String) {
@@ -899,6 +908,21 @@ class MangaDetailsController :
     }
 
     private fun visibleChapterItems(): List<ChapterItem> = MangaDetailsUiMapper.visibleChapters(presenter, query)
+
+    private fun visibleChapterIds(): List<Long> = visibleChapterItems().mapNotNull { it.id }
+
+    private fun selectedChapterIds(): Set<Long> =
+        if (rangeMode != null) {
+            startingRangeChapterPos?.let { visibleChapterItems().getOrNull(it)?.id }?.let(::setOf).orEmpty()
+        } else {
+            chapterSelection.selectedIds
+        }
+
+    private fun selectedVisibleChapters(): List<ChapterItem> {
+        val selectedIds = chapterSelection.selectedIds
+        if (selectedIds.isEmpty()) return emptyList()
+        return visibleChapterItems().filter { it.id != null && it.id in selectedIds }
+    }
 
     private fun chapterItemById(id: Long): ChapterItem? = presenter.chapters.firstOrNull { it.id == id }
 
@@ -924,8 +948,12 @@ class MangaDetailsController :
 
     private fun onChapterClick(chapter: ChapterUiState) {
         val item = chapterItemById(chapter.id) ?: return
-        if (actionMode != null) {
+        if (rangeMode != null) {
             handleChapterClickInActionMode(item)
+            return
+        }
+        if (chapterSelection.isNotEmpty) {
+            toggleChapterSelection(item, fromLongPress = false)
             return
         }
         openChapter(item.chapter)
@@ -947,8 +975,12 @@ class MangaDetailsController :
 
     private fun onChapterDownloadClick(chapter: ChapterUiState) {
         val item = chapterItemById(chapter.id) ?: return
-        if (actionMode != null) {
+        if (rangeMode != null) {
             handleChapterClickInActionMode(item)
+            return
+        }
+        if (chapterSelection.isNotEmpty) {
+            toggleChapterSelection(item, fromLongPress = false)
             return
         }
         when (item.status) {
@@ -1034,62 +1066,111 @@ class MangaDetailsController :
 
     private fun onChapterLongClick(chapter: ChapterUiState) {
         val item = chapterItemById(chapter.id) ?: return
-        if (actionMode != null) {
+        if (rangeMode != null) {
             handleChapterClickInActionMode(item)
             return
         }
-        val activity = activity ?: return
-        val visiblePosition = visibleChapterItems().indexOfFirst { it.id == item.id }
-        val descending = presenter.sortDescending()
-        val items =
-            mutableListOf(
-                MaterialMenuSheet.MenuSheetItem(
-                    0,
-                    if (descending) R.drawable.ic_eye_down_24dp else R.drawable.ic_eye_up_24dp,
-                    R.string.mark_previous_as_read,
-                ),
-                MaterialMenuSheet.MenuSheetItem(
-                    1,
-                    if (descending) R.drawable.ic_eye_off_down_24dp else R.drawable.ic_eye_off_up_24dp,
-                    R.string.mark_previous_as_unread,
-                ),
-                MaterialMenuSheet.MenuSheetItem(
-                    2,
-                    R.drawable.ic_eye_range_24dp,
-                    R.string.mark_range_as_read,
-                ),
-                MaterialMenuSheet.MenuSheetItem(
-                    3,
-                    R.drawable.ic_eye_off_range_24dp,
-                    R.string.mark_range_as_unread,
-                ),
+        toggleChapterSelection(item, fromLongPress = true)
+    }
+
+    private fun toggleChapterSelection(
+        item: ChapterItem,
+        fromLongPress: Boolean,
+    ) {
+        val chapterId = item.id ?: return
+        val orderedIds = visibleChapterIds()
+        chapterSelection =
+            SelectionRangeHelper.toggle(
+                current = chapterSelection,
+                orderedIds = orderedIds,
+                targetId = chapterId,
+                fromLongPress = fromLongPress,
             )
-        if (presenter.getChapterUrl(item.chapter) != null) {
-            items.add(
-                0,
-                MaterialMenuSheet.MenuSheetItem(
-                    4,
-                    R.drawable.ic_open_in_webview_24dp,
-                    R.string.open_in_webview,
-                ),
-            )
+        if (chapterSelection.selectedIds.none { it in orderedIds }) {
+            destroyActionModeIfNeeded()
+        } else {
+            createActionModeIfNeeded()
+            actionMode?.invalidate()
+            rebuildUiState()
         }
-        val lastRead =
-            presenter.allHistory.find { it.chapter_id == item.id }?.let {
-                activity.timeSpanFromNow(R.string.read_, it.last_read, presenter.preferences, includeTime = true) + "\n"
+    }
+
+    private fun buildChapterBulkActions(): List<BulkActionItem> {
+        val selected = selectedVisibleChapters()
+        if (selected.isEmpty()) return emptyList()
+        val isLocal = presenter.manga.isLocal()
+        return buildList {
+            if (selected.any { !it.bookmark }) {
+                add(BulkActionItem(ACTION_BOOKMARK, R.drawable.ic_bookmark_24dp, R.string.action_bookmark))
             }
-        val menuSheet =
-            MaterialMenuSheet(activity, items, item.name, subtitle = lastRead) { _, itemPos ->
-                when (itemPos) {
-                    0 -> markPreviousAs(item, true)
-                    1 -> markPreviousAs(item, false)
-                    2 -> if (visiblePosition >= 0) startReadRange(visiblePosition, RangeMode.Read)
-                    3 -> if (visiblePosition >= 0) startReadRange(visiblePosition, RangeMode.Unread)
-                    4 -> openChapterInWebView(item)
-                }
-                true
+            if (selected.any { it.bookmark }) {
+                add(BulkActionItem(ACTION_UNBOOKMARK, R.drawable.ic_bookmark_off_24dp, R.string.action_remove_bookmark))
             }
-        menuSheet.show()
+            if (selected.any { !it.read }) {
+                add(BulkActionItem(ACTION_MARK_READ, R.drawable.ic_read_24dp, R.string.mark_as_read))
+            }
+            if (selected.any { it.read }) {
+                add(BulkActionItem(ACTION_MARK_UNREAD, R.drawable.ic_eye_off_24dp, R.string.mark_as_unread))
+            }
+            if (selected.size == 1) {
+                add(
+                    BulkActionItem(
+                        ACTION_MARK_PREVIOUS_READ,
+                        if (presenter.sortDescending()) R.drawable.ic_eye_down_24dp else R.drawable.ic_eye_up_24dp,
+                        R.string.mark_previous_as_read,
+                    ),
+                )
+            }
+            if (!isLocal && selected.any { it.status == Download.State.NOT_DOWNLOADED || it.status == Download.State.ERROR }) {
+                add(BulkActionItem(ACTION_DOWNLOAD, R.drawable.ic_file_download_24dp, R.string.download))
+            }
+            if (!isLocal && selected.any { it.status != Download.State.NOT_DOWNLOADED && it.status != Download.State.ERROR }) {
+                add(BulkActionItem(ACTION_DELETE, R.drawable.ic_delete_24dp, R.string.delete, isDestructive = true))
+            }
+        }
+    }
+
+    private fun onChapterBulkActionClick(actionId: String) {
+        val selected = selectedVisibleChapters()
+        if (selected.isEmpty()) {
+            destroyActionModeIfNeeded()
+            return
+        }
+        when (actionId) {
+            ACTION_BOOKMARK -> {
+                bookmarkChapters(selected, true)
+                destroyActionModeIfNeeded()
+            }
+            ACTION_UNBOOKMARK -> {
+                bookmarkChapters(selected, false)
+                destroyActionModeIfNeeded()
+            }
+            ACTION_MARK_READ -> {
+                markAsRead(selected)
+                destroyActionModeIfNeeded()
+            }
+            ACTION_MARK_UNREAD -> {
+                markAsUnread(selected)
+                destroyActionModeIfNeeded()
+            }
+            ACTION_MARK_PREVIOUS_READ -> {
+                val target = selected.singleOrNull() ?: return
+                markPreviousAs(target, true)
+                destroyActionModeIfNeeded()
+            }
+            ACTION_DOWNLOAD -> {
+                downloadChapters(
+                    selected.filter { it.status == Download.State.NOT_DOWNLOADED || it.status == Download.State.ERROR },
+                )
+                destroyActionModeIfNeeded()
+            }
+            ACTION_DELETE -> {
+                val toDelete =
+                    selected.filter { it.status != Download.State.NOT_DOWNLOADED && it.status != Download.State.ERROR }
+                if (toDelete.isEmpty()) return
+                massDeleteChapters(toDelete, false)
+            }
+        }
     }
 
     fun dismissPopup(position: Int) {
@@ -1491,8 +1572,9 @@ class MangaDetailsController :
                 R.id.remove_non_bookmarked -> presenter.allChapters.filter { !it.bookmark }
                 R.id.remove_read -> presenter.allChapters.filter { it.read }
                 R.id.remove_custom -> {
-                    createActionModeIfNeeded()
                     rangeMode = RangeMode.RemoveDownload
+                    createActionModeIfNeeded()
+                    actionMode?.invalidate()
                     return
                 }
                 else -> emptyList()
@@ -1524,6 +1606,9 @@ class MangaDetailsController :
                 },
             ).setPositiveButton(R.string.remove) { _, _ ->
                 presenter.deleteChapters(chapters, isEverything = isEverything)
+                if (chapterSelection.isNotEmpty) {
+                    destroyActionModeIfNeeded()
+                }
             }.setNegativeButton(android.R.string.cancel, null)
             .show()
     }
@@ -1553,8 +1638,9 @@ class MangaDetailsController :
                 R.id.download_next_25 -> presenter.getUnreadChaptersSorted().take(25)
                 R.id.download_bookmarked -> presenter.getBookmarkedChapters()
                 R.id.download_custom -> {
-                    createActionModeIfNeeded()
                     rangeMode = RangeMode.Download
+                    createActionModeIfNeeded()
+                    actionMode?.invalidate()
                     return
                 }
                 R.id.download_unread -> {
@@ -1643,13 +1729,14 @@ class MangaDetailsController :
     }
 
     private fun startDownloadRange(chapterItem: ChapterItem) {
-        createActionModeIfNeeded()
         rangeMode =
             if (chapterItem.status in listOf(Download.State.NOT_DOWNLOADED, Download.State.ERROR)) {
                 RangeMode.Download
             } else {
                 RangeMode.RemoveDownload
             }
+        createActionModeIfNeeded()
+        actionMode?.invalidate()
         handleChapterClickInActionMode(chapterItem)
     }
 
@@ -1657,8 +1744,9 @@ class MangaDetailsController :
         position: Int,
         mode: RangeMode,
     ) {
-        createActionModeIfNeeded()
         rangeMode = mode
+        createActionModeIfNeeded()
+        actionMode?.invalidate()
         val item = visibleChapterItems().getOrNull(position) ?: return
         handleChapterClickInActionMode(item)
     }
@@ -2044,12 +2132,36 @@ class MangaDetailsController :
     override fun onActionItemClicked(
         mode: ActionMode?,
         item: MenuItem?,
-    ): Boolean = true
+    ): Boolean {
+        if (rangeMode != null) return false
+        val orderedIds = visibleChapterIds()
+        when (item?.itemId) {
+            R.id.action_select_all -> {
+                chapterSelection = SelectionRangeHelper.selectAll(orderedIds)
+                actionMode?.invalidate()
+                rebuildUiState()
+            }
+            R.id.action_select_inverse -> {
+                chapterSelection = SelectionRangeHelper.invert(chapterSelection, orderedIds)
+                if (chapterSelection.selectedIds.none { it in orderedIds }) {
+                    destroyActionModeIfNeeded()
+                } else {
+                    actionMode?.invalidate()
+                    rebuildUiState()
+                }
+            }
+            else -> return false
+        }
+        return true
+    }
 
     override fun onCreateActionMode(
         mode: ActionMode?,
         menu: Menu?,
     ): Boolean {
+        if (mode != null && menu != null) {
+            mode.menuInflater.inflate(R.menu.generic_selection, menu)
+        }
         actionModeActive = true
         return true
     }
@@ -2058,14 +2170,27 @@ class MangaDetailsController :
         mode: ActionMode?,
         menu: Menu?,
     ): Boolean {
+        val isMultiSelect = rangeMode == null
+        menu?.findItem(R.id.action_select_all)?.isVisible = isMultiSelect
+        menu?.findItem(R.id.action_select_inverse)?.isVisible = isMultiSelect
         mode?.title =
-            view?.context?.getString(
-                if (startingRangeChapterPos == null) {
-                    R.string.select_starting_chapter
+            if (isMultiSelect) {
+                val count = visibleChapterIds().count { it in chapterSelection.selectedIds }
+                if (count == 0) {
+                    destroyActionModeIfNeeded()
+                    null
                 } else {
-                    R.string.select_ending_chapter
-                },
-            )
+                    view?.context?.getString(R.string.selected_, count)
+                }
+            } else {
+                view?.context?.getString(
+                    if (startingRangeChapterPos == null) {
+                        R.string.select_starting_chapter
+                    } else {
+                        R.string.select_ending_chapter
+                    },
+                )
+            }
         return false
     }
 
@@ -2075,8 +2200,9 @@ class MangaDetailsController :
         setStatusBarAndToolbar()
         rangeMode = null
         startingRangeChapterPos = null
+        chapterSelection = SelectionRangeHelper.clear()
+        chapterBulkActions = emptyList()
         rebuildUiState()
-        return
     }
 
     fun changeCover() {
@@ -2210,6 +2336,13 @@ class MangaDetailsController :
     companion object {
         const val UPDATE_EXTRA = "update"
         const val SMART_SEARCH_CONFIG_EXTRA = "smartSearchConfig"
+        private const val ACTION_BOOKMARK = "bookmark"
+        private const val ACTION_UNBOOKMARK = "unbookmark"
+        private const val ACTION_MARK_READ = "mark_read"
+        private const val ACTION_MARK_UNREAD = "mark_unread"
+        private const val ACTION_MARK_PREVIOUS_READ = "mark_previous_read"
+        private const val ACTION_DOWNLOAD = "download"
+        private const val ACTION_DELETE = "delete"
 
         const val FROM_CATALOGUE_EXTRA = "from_catalogue"
         const val MANGA_EXTRA = "manga"

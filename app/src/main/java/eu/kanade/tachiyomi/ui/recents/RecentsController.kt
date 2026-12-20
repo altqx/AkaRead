@@ -1,6 +1,7 @@
 package eu.kanade.tachiyomi.ui.recents
 
 import android.app.Activity
+import android.content.Context
 import android.os.Bundle
 import android.preference.PreferenceManager
 import android.view.LayoutInflater
@@ -8,7 +9,10 @@ import android.view.Menu
 import android.view.MenuInflater
 import android.view.MenuItem
 import android.view.View
+import android.view.inputmethod.InputMethodManager
 import androidx.activity.BackEventCompat
+import androidx.appcompat.app.AppCompatActivity
+import androidx.appcompat.view.ActionMode
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -42,12 +46,15 @@ import eu.kanade.tachiyomi.data.notification.NotificationReceiver
 import eu.kanade.tachiyomi.data.notification.Notifications
 import eu.kanade.tachiyomi.data.preference.PreferenceKeys
 import eu.kanade.tachiyomi.presentation.browse.rememberShellScrollConnection
+import eu.kanade.tachiyomi.presentation.core.components.BulkActionItem
 import eu.kanade.tachiyomi.presentation.recents.DownloadUiState
 import eu.kanade.tachiyomi.presentation.recents.RecentChapterUiState
 import eu.kanade.tachiyomi.presentation.recents.RecentsSectionType
 import eu.kanade.tachiyomi.presentation.recents.RecentsSectionUiState
 import eu.kanade.tachiyomi.presentation.recents.RecentsUiState
 import eu.kanade.tachiyomi.presentation.recents.RecentsViewTab
+import eu.kanade.tachiyomi.ui.base.SelectionRangeHelper
+import eu.kanade.tachiyomi.ui.base.SelectionState
 import eu.kanade.tachiyomi.ui.base.SmallToolbarInterface
 import eu.kanade.tachiyomi.ui.base.controller.BaseCoroutineController
 import eu.kanade.tachiyomi.ui.base.controller.DialogController
@@ -107,7 +114,8 @@ class RecentsController(
     TabbedInterface,
     RootSearchInterface,
     FloatingSearchInterface,
-    BottomSheetController {
+    BottomSheetController,
+    ActionMode.Callback {
     init {
         setHasOptionsMenu(true)
         retainViewMode = RetainViewMode.RETAIN_DETACH
@@ -135,6 +143,9 @@ class RecentsController(
     private var lastSystemBottomPx = 0
     private var hasLoadedOnce = false
     private var isRefreshingFromLibrary = false
+    private var actionMode: ActionMode? = null
+    private var selectionState by mutableStateOf(SelectionState<Long>())
+    private var bulkActions by mutableStateOf<List<BulkActionItem>>(emptyList())
 
     private val showingDownloads: Boolean
         get() = uiState.downloadsSheetVisible
@@ -287,6 +298,8 @@ class RecentsController(
                         onDismissUpdatesFilterSheet = { setUpdatesFilterSheetVisible(false) },
                         onUpdatesFilterChange = ::onUpdatesFilterChange,
                         onResetUpdatesFilters = { onUpdatesFilterChange(UpdatesFilterState.DEFAULT) },
+                        bulkActions = bulkActions,
+                        onBulkActionClick = ::onBulkActionClick,
                     )
                 }
             }
@@ -397,32 +410,38 @@ class RecentsController(
     fun rebuildUiState(items: List<RecentMangaItem> = presenter.recentItems) {
         if (!isBindingInitialized) return
         val current = uiState
-        uiState =
-            mapper().map(
-                items = items,
-                viewType = presenter.viewType,
-                isLoading = presenter.isLoading || !hasLoadedOnce,
-                isRefreshing =
-                    isRefreshingFromLibrary ||
-                        LibraryUpdateJob.isRunning(binding.composeView.context),
-                emptyMessage =
-                    if (items.isEmpty() &&
-                        (isSearching() || (presenter.viewType.isUpdates && presenter.preferences.updatesFilterState().isActive))
-                    ) {
-                        binding.composeView.context.getString(R.string.no_results_found)
-                    } else {
-                        null
-                    },
-                lastUpdatedTime = presenter.preferences.libraryUpdateLastTimestamp().get(),
-                expandedSectionsMap = presenter.expandedSectionsMap,
-                alwaysExpanded = alwaysExpanded(),
-                dateFormat = presenter.dateFormat,
-                downloadsQueue = presenter.downloadManager.queue,
-                downloadsPaused = presenter.downloadManager.isPaused(),
-                downloadsSheetVisible = current.downloadsSheetVisible,
-                updatesFilter = presenter.preferences.updatesFilterState(),
-                updatesFilterSheetVisible = current.updatesFilterSheetVisible,
-            )
+        val mapped =
+            mapper()
+                .map(
+                    items = items,
+                    viewType = presenter.viewType,
+                    isLoading = presenter.isLoading || !hasLoadedOnce,
+                    isRefreshing =
+                        isRefreshingFromLibrary ||
+                            LibraryUpdateJob.isRunning(binding.composeView.context),
+                    emptyMessage =
+                        if (items.isEmpty() &&
+                            (isSearching() || (presenter.viewType.isUpdates && presenter.preferences.updatesFilterState().isActive))
+                        ) {
+                            binding.composeView.context.getString(R.string.no_results_found)
+                        } else {
+                            null
+                        },
+                    lastUpdatedTime = presenter.preferences.libraryUpdateLastTimestamp().get(),
+                    expandedSectionsMap = presenter.expandedSectionsMap,
+                    alwaysExpanded = alwaysExpanded(),
+                    dateFormat = presenter.dateFormat,
+                    downloadsQueue = presenter.downloadManager.queue,
+                    downloadsPaused = presenter.downloadManager.isPaused(),
+                    downloadsSheetVisible = current.downloadsSheetVisible,
+                    updatesFilter = presenter.preferences.updatesFilterState(),
+                    updatesFilterSheetVisible = current.updatesFilterSheetVisible,
+                ).copy(
+                    upcomingSheetVisible = current.upcomingSheetVisible,
+                    upcomingGroups = current.upcomingGroups,
+                )
+        uiState = applySelectionToState(mapped)
+        bulkActions = if (isUpdatesSelectionActive()) buildBulkActions() else emptyList()
     }
 
     private fun updateContentPadding(insets: WindowInsetsCompat? = null) {
@@ -465,7 +484,9 @@ class RecentsController(
     }
 
     override fun canStillGoBack(): Boolean =
-        showingDownloads ||
+        isUpdatesSelectionActive() ||
+            showingDownloads ||
+            uiState.upcomingSheetVisible ||
             uiState.updatesFilterSheetVisible ||
             presenter.preferences.recentsViewType().get() != presenter.viewType.mainValue
 
@@ -485,6 +506,14 @@ class RecentsController(
     }
 
     override fun handleBack(): Boolean {
+        if (actionMode != null || selectionState.isNotEmpty) {
+            destroyActionModeIfNeeded()
+            return true
+        }
+        if (uiState.upcomingSheetVisible) {
+            setUpcomingSheetVisible(false)
+            return true
+        }
         if (uiState.updatesFilterSheetVisible) {
             setUpdatesFilterSheetVisible(false)
             return true
@@ -518,6 +547,7 @@ class RecentsController(
     }
 
     override fun onDestroyView(view: View) {
+        destroyActionModeIfNeeded()
         super.onDestroyView(view)
         displaySheet?.dismiss()
         displaySheet = null
@@ -576,6 +606,9 @@ class RecentsController(
             )
         if (patched != null) {
             uiState = patched
+            if (isUpdatesSelectionActive()) {
+                bulkActions = buildBulkActions()
+            }
         } else {
             rebuildUiState()
         }
@@ -593,6 +626,9 @@ class RecentsController(
     }
 
     fun tempJumpTo(viewType: RecentsViewType) {
+        if (viewType != presenter.viewType) {
+            destroyActionModeIfNeeded()
+        }
         presenter.toggleGroupRecents(viewType, false)
         if (isBindingInitialized) {
             uiState = uiState.copy(viewType = RecentsViewTab.fromMainValue(viewType.mainValue))
@@ -604,6 +640,7 @@ class RecentsController(
 
     fun setViewType(viewType: RecentsViewType) {
         if (viewType != presenter.viewType) {
+            destroyActionModeIfNeeded()
             presenter.toggleGroupRecents(viewType)
             if (isBindingInitialized) {
                 uiState = uiState.copy(viewType = RecentsViewTab.fromMainValue(viewType.mainValue))
@@ -647,18 +684,30 @@ class RecentsController(
     }
 
     private fun onRecentItemClick(ui: RecentChapterUiState) {
+        if (isUpdatesSelectionActive()) {
+            toggleUpdateSelection(ui, fromLongPress = false)
+            return
+        }
         val located = locate(ui) ?: return
         if (located.item.mch.manga.id == null) return
         openChapter(null, located.item.mch.manga, located.chapter)
     }
 
     private fun onRecentLongClick(ui: RecentChapterUiState) {
+        if (presenter.viewType.isUpdates) {
+            toggleUpdateSelection(ui, fromLongPress = true)
+            return
+        }
         val located = locate(ui) ?: return
         val history = located.history ?: return
         showRemoveHistoryDialog(located.item.mch.manga, history, located.chapter)
     }
 
     private fun onRecentCoverClick(ui: RecentChapterUiState) {
+        if (isUpdatesSelectionActive()) {
+            toggleUpdateSelection(ui, fromLongPress = false)
+            return
+        }
         val manga =
             presenter.recentItems
                 .firstOrNull { it.mch.manga.id == ui.mangaId }
@@ -668,6 +717,10 @@ class RecentsController(
     }
 
     private fun onRecentDownloadClick(ui: RecentChapterUiState) {
+        if (isUpdatesSelectionActive()) {
+            toggleUpdateSelection(ui, fromLongPress = false)
+            return
+        }
         val located = locate(ui) ?: return
         if (!isBindingInitialized) return
         val status =
@@ -1158,6 +1211,260 @@ class RecentsController(
         return super.onOptionsItemSelected(item)
     }
 
+    private fun isUpdatesSelectionActive(): Boolean = presenter.viewType.isUpdates && selectionState.isNotEmpty
+
+    private fun visibleUpdateItems(): List<RecentChapterUiState> {
+        val rows =
+            if (uiState.sections.isNotEmpty()) {
+                uiState.sections.flatMap { it.items }
+            } else {
+                uiState.items
+            }
+        return buildList {
+            for (row in rows) {
+                if (!row.isPlaceholder && row.id > 0L && row.id != RECENTS_EXTRA_PLACEHOLDER_ID) {
+                    add(row)
+                }
+                if (row.extraChaptersExpanded) {
+                    for (sub in row.extraChapters) {
+                        if (!sub.isPlaceholder && sub.id > 0L && sub.id != RECENTS_EXTRA_PLACEHOLDER_ID) {
+                            add(sub)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private fun visibleUpdateChapterIds(): List<Long> = visibleUpdateItems().map { it.id }
+
+    private fun applySelectionToState(state: RecentsUiState): RecentsUiState {
+        val active = isUpdatesSelectionActive()
+        val selectedIds = if (active) selectionState.selectedIds else emptySet()
+
+        fun applyItem(item: RecentChapterUiState): RecentChapterUiState =
+            item.copy(
+                selected = active && item.id in selectedIds,
+                extraChapters = item.extraChapters.map(::applyItem),
+            )
+
+        return state.copy(
+            sections = state.sections.map { section -> section.copy(items = section.items.map(::applyItem)) },
+            items = state.items.map(::applyItem),
+            selectionMode = active,
+        )
+    }
+
+    private data class LocatedUpdate(
+        val manga: Manga,
+        val chapter: Chapter,
+        val status: Download.State,
+    )
+
+    private fun selectedLocatedUpdates(): List<LocatedUpdate> {
+        val selectedIds = selectionState.selectedIds
+        if (selectedIds.isEmpty()) return emptyList()
+        return visibleUpdateItems()
+            .filter { it.id in selectedIds }
+            .distinctBy { it.id }
+            .mapNotNull { ui ->
+                val located = locate(ui) ?: return@mapNotNull null
+                val status =
+                    if (located.isExtra) {
+                        located.item.downloadInfo
+                            .find { it.chapterId == located.chapter.id }
+                            ?.status ?: Download.State.NOT_DOWNLOADED
+                    } else {
+                        located.item.status
+                    }
+                LocatedUpdate(located.item.mch.manga, located.chapter, status)
+            }
+    }
+
+    private fun toggleUpdateSelection(
+        ui: RecentChapterUiState,
+        fromLongPress: Boolean,
+    ) {
+        if (ui.isPlaceholder || ui.id <= 0L || ui.id == RECENTS_EXTRA_PLACEHOLDER_ID) return
+        val orderedIds = visibleUpdateChapterIds()
+        selectionState =
+            SelectionRangeHelper.toggle(
+                current = selectionState,
+                orderedIds = orderedIds,
+                targetId = ui.id,
+                fromLongPress = fromLongPress,
+            )
+        if (selectionState.selectedIds.none { it in orderedIds }) {
+            destroyActionModeIfNeeded()
+        } else {
+            createActionModeIfNeeded()
+            actionMode?.invalidate()
+            rebuildUiState()
+        }
+    }
+
+    private fun buildBulkActions(): List<BulkActionItem> {
+        val selected = selectedLocatedUpdates()
+        if (selected.isEmpty()) return emptyList()
+        return buildList {
+            if (selected.any { !it.chapter.bookmark }) {
+                add(BulkActionItem(ACTION_BOOKMARK, R.drawable.ic_bookmark_24dp, R.string.action_bookmark))
+            }
+            if (selected.any { it.chapter.bookmark }) {
+                add(BulkActionItem(ACTION_UNBOOKMARK, R.drawable.ic_bookmark_off_24dp, R.string.action_remove_bookmark))
+            }
+            if (selected.any { !it.chapter.read }) {
+                add(BulkActionItem(ACTION_MARK_READ, R.drawable.ic_read_24dp, R.string.mark_as_read))
+            }
+            if (selected.any { it.chapter.read }) {
+                add(BulkActionItem(ACTION_MARK_UNREAD, R.drawable.ic_eye_off_24dp, R.string.mark_as_unread))
+            }
+            if (selected.any { it.status == Download.State.NOT_DOWNLOADED || it.status == Download.State.ERROR }) {
+                add(BulkActionItem(ACTION_DOWNLOAD, R.drawable.ic_file_download_24dp, R.string.download))
+            }
+            if (selected.any { it.status != Download.State.NOT_DOWNLOADED && it.status != Download.State.ERROR }) {
+                add(BulkActionItem(ACTION_DELETE, R.drawable.ic_delete_24dp, R.string.remove_downloads, isDestructive = true))
+            }
+        }
+    }
+
+    private fun onBulkActionClick(actionId: String) {
+        val selected = selectedLocatedUpdates()
+        if (selected.isEmpty()) {
+            destroyActionModeIfNeeded()
+            return
+        }
+        when (actionId) {
+            ACTION_BOOKMARK -> {
+                presenter.bookmarkChapters(selected.map { it.chapter }, true)
+                destroyActionModeIfNeeded()
+            }
+            ACTION_UNBOOKMARK -> {
+                presenter.bookmarkChapters(selected.map { it.chapter }, false)
+                destroyActionModeIfNeeded()
+            }
+            ACTION_MARK_READ -> {
+                presenter.markChaptersRead(selected.map { it.manga to it.chapter }, true)
+                destroyActionModeIfNeeded()
+            }
+            ACTION_MARK_UNREAD -> {
+                presenter.markChaptersRead(selected.map { it.manga to it.chapter }, false)
+                destroyActionModeIfNeeded()
+            }
+            ACTION_DOWNLOAD -> {
+                val toDownload =
+                    selected
+                        .filter { it.status == Download.State.NOT_DOWNLOADED || it.status == Download.State.ERROR }
+                        .map { it.manga to it.chapter }
+                presenter.downloadChapters(toDownload)
+                destroyActionModeIfNeeded()
+            }
+            ACTION_DELETE -> {
+                val toDelete =
+                    selected
+                        .filter { it.status != Download.State.NOT_DOWNLOADED && it.status != Download.State.ERROR }
+                        .map { it.manga to it.chapter }
+                if (toDelete.isEmpty()) return
+                val context = view?.context ?: return
+                context
+                    .materialAlertDialog()
+                    .setMessage(
+                        context.resources.getQuantityString(
+                            R.plurals.remove_n_chapters,
+                            toDelete.size,
+                            toDelete.size,
+                        ),
+                    ).setPositiveButton(R.string.remove) { _, _ ->
+                        presenter.deleteChapters(toDelete)
+                        destroyActionModeIfNeeded()
+                    }.setNegativeButton(android.R.string.cancel, null)
+                    .show()
+            }
+        }
+    }
+
+    private fun createActionModeIfNeeded() {
+        if (actionMode == null) {
+            recordAppBarScrollProgress(0f)
+            recordBottomBarHiddenProgress(0f)
+            actionMode = (activity as? AppCompatActivity)?.startSupportActionMode(this)
+            val focus = activity?.window?.currentFocus ?: return
+            val imm =
+                activity?.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+                    ?: return
+            imm.hideSoftInputFromWindow(focus.windowToken, 0)
+        }
+    }
+
+    private fun destroyActionModeIfNeeded() {
+        val mode = actionMode
+        if (mode != null) {
+            mode.finish()
+        } else if (selectionState.isNotEmpty || bulkActions.isNotEmpty()) {
+            selectionState = SelectionRangeHelper.clear()
+            bulkActions = emptyList()
+            if (isBindingInitialized) {
+                rebuildUiState()
+            }
+        }
+    }
+
+    override fun onCreateActionMode(
+        mode: ActionMode,
+        menu: Menu,
+    ): Boolean {
+        mode.menuInflater.inflate(R.menu.generic_selection, menu)
+        return true
+    }
+
+    override fun onPrepareActionMode(
+        mode: ActionMode,
+        menu: Menu,
+    ): Boolean {
+        val visibleIds = visibleUpdateChapterIds()
+        val count = visibleIds.count { it in selectionState.selectedIds }
+        if (count == 0) {
+            destroyActionModeIfNeeded()
+        } else {
+            mode.title = resources?.getString(R.string.selected_, count)
+        }
+        return false
+    }
+
+    override fun onActionItemClicked(
+        mode: ActionMode,
+        item: MenuItem,
+    ): Boolean {
+        val visibleIds = visibleUpdateChapterIds()
+        when (item.itemId) {
+            R.id.action_select_all -> {
+                selectionState = SelectionRangeHelper.selectAll(visibleIds)
+                actionMode?.invalidate()
+                rebuildUiState()
+            }
+            R.id.action_select_inverse -> {
+                selectionState = SelectionRangeHelper.invert(selectionState, visibleIds)
+                if (selectionState.selectedIds.none { it in visibleIds }) {
+                    destroyActionModeIfNeeded()
+                } else {
+                    actionMode?.invalidate()
+                    rebuildUiState()
+                }
+            }
+            else -> return false
+        }
+        return true
+    }
+
+    override fun onDestroyActionMode(mode: ActionMode?) {
+        actionMode = null
+        selectionState = SelectionRangeHelper.clear()
+        bulkActions = emptyList()
+        if (isBindingInitialized) {
+            rebuildUiState()
+        }
+    }
+
     override fun onChangeStarted(
         handler: ControllerChangeHandler,
         type: ControllerChangeType,
@@ -1170,6 +1477,7 @@ class RecentsController(
                 setupTabs(true)
             }
         } else {
+            destroyActionModeIfNeeded()
             val lastController = router.backstack.lastOrNull()?.controller
             if (lastController !is DialogController) {
                 (activity as? MainActivity)?.showTabBar(show = false, animate = lastController !is SmallToolbarInterface)
@@ -1177,6 +1485,15 @@ class RecentsController(
             snack?.dismiss()
         }
         setBottomPadding()
+    }
+
+    companion object {
+        private const val ACTION_BOOKMARK = "bookmark"
+        private const val ACTION_UNBOOKMARK = "unbookmark"
+        private const val ACTION_MARK_READ = "mark_read"
+        private const val ACTION_MARK_UNREAD = "mark_unread"
+        private const val ACTION_DOWNLOAD = "download"
+        private const val ACTION_DELETE = "delete"
     }
 
     override fun onChangeEnded(
