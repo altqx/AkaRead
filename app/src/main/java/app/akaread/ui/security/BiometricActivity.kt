@@ -3,16 +3,13 @@ package app.akaread.ui.security
 import android.os.Bundle
 import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricPrompt
+import androidx.core.content.ContextCompat
 import app.akaread.R
 import app.akaread.ui.base.activity.BaseThemedActivity
 import app.akaread.util.system.AuthenticatorUtil
 import java.util.Date
-import java.util.concurrent.ExecutorService
-import java.util.concurrent.Executors
 
 class BiometricActivity : BaseThemedActivity() {
-    private val executor: ExecutorService = Executors.newSingleThreadExecutor()
-
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val fromSearch = intent.getBooleanExtra("fromSearch", false)
@@ -20,7 +17,7 @@ class BiometricActivity : BaseThemedActivity() {
         val biometricPrompt =
             BiometricPrompt(
                 this,
-                executor,
+                ContextCompat.getMainExecutor(this),
                 object : BiometricPrompt
                     .AuthenticationCallback() {
                     override fun onAuthenticationError(
@@ -58,7 +55,9 @@ class BiometricActivity : BaseThemedActivity() {
     }
 
     override fun onDestroy() {
-        executor.shutdown()
+        if (!isChangingConfigurations) {
+            AuthenticatorUtil.isAuthenticating = false
+        }
         super.onDestroy()
     }
 }

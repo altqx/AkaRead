@@ -337,14 +337,15 @@ open class GlobalSearchPresenter(
                                         .map { networkToLocalManga(it, source.id) }
                                 } catch (e: CancellationException) {
                                     throw e
-                                } catch (e: Exception) {
-                                    Timber.e(e, "Global search failed for source %s", source.name)
+                                } catch (t: Throwable) {
+                                    if (t is VirtualMachineError && t !is StackOverflowError) throw t
+                                    Timber.e(t, "Global search failed for source %s", source.name)
                                     publishItem(
                                         createCatalogueSearchItem(
                                             source = source,
                                             results = null,
                                             filterResult = filterResult,
-                                            error = e,
+                                            error = t,
                                         ),
                                         pinnedSourceIds,
                                         generation,
@@ -442,8 +443,9 @@ open class GlobalSearchPresenter(
                                     }
                                 } catch (e: CancellationException) {
                                     throw e
-                                } catch (e: Exception) {
-                                    Timber.e(e)
+                                } catch (t: Throwable) {
+                                    if (t is VirtualMachineError && t !is StackOverflowError) throw t
+                                    Timber.e(t)
                                     withUIContext {
                                         view?.onMangaInitialized(source as CatalogueSource, it)
                                     }

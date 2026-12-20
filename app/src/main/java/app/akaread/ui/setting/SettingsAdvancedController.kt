@@ -77,6 +77,7 @@ import app.akaread.di.fromAppGraph
 import kotlinx.coroutines.GlobalScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import okhttp3.Headers
 import rikka.sui.Sui
 import timber.log.Timber
@@ -153,12 +154,28 @@ class SettingsAdvancedController : ComposeSettingsController() {
             remember(context) {
                 context.getSystemService(Context.POWER_SERVICE) as? PowerManager?
             }
-        val initialChapterCacheSize = remember { chapterCache.readableSize }
-        val chapterCacheSize = chapterCacheSizeState ?: initialChapterCacheSize
-        val initialCleanCoversSize = remember { coverCache.getCoverCacheSize() }
-        val cleanCoversSize = cleanCoversSizeState ?: initialCleanCoversSize
-        val initialNonLibraryCoversSize = remember { coverCache.getOnlineCoverCacheSize() }
-        val nonLibraryCoversSize = nonLibraryCoversSizeState ?: initialNonLibraryCoversSize
+        LaunchedEffect(Unit) {
+            val (chapterSize, coverSize, onlineCoverSize) =
+                withContext(Dispatchers.IO) {
+                    Triple(
+                        chapterCache.readableSize,
+                        coverCache.getCoverCacheSize(),
+                        coverCache.getOnlineCoverCacheSize(),
+                    )
+                }
+            if (chapterCacheSizeState == null) {
+                chapterCacheSizeState = chapterSize
+            }
+            if (cleanCoversSizeState == null) {
+                cleanCoversSizeState = coverSize
+            }
+            if (nonLibraryCoversSizeState == null) {
+                nonLibraryCoversSizeState = onlineCoverSize
+            }
+        }
+        val chapterCacheSize = chapterCacheSizeState ?: ""
+        val cleanCoversSize = cleanCoversSizeState ?: ""
+        val nonLibraryCoversSize = nonLibraryCoversSizeState ?: ""
 
         fun onUserAgentChange(input: String): Boolean {
             try {
@@ -713,7 +730,9 @@ class SettingsAdvancedController : ComposeSettingsController() {
                     action = Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS
                     data = "package:$packageName".toUri()
                 }
-            startActivity(intent)
+            runCatching { startActivity(intent) }.onFailure {
+                context.toast(it.message ?: context.getString(R.string.unknown_error))
+            }
         } else {
             context.toast(R.string.battery_optimization_disabled)
         }
@@ -749,12 +768,13 @@ class SettingsAdvancedController : ComposeSettingsController() {
         removeNonFavorite: Boolean,
     ) {
         if (job?.isActive == true) return
+        val appContext = (activity ?: applicationContext)?.applicationContext ?: return
         activity?.toast(R.string.starting_cleanup)
         job =
             GlobalScope.launch(Dispatchers.IO, CoroutineStart.DEFAULT) {
                 val mangaList = db.getMangas().executeAsBlocking()
                 val sourceManager: SourceManager = AppGraph.get().sourceManager
-                val downloadProvider = DownloadProvider(activity!!)
+                val downloadProvider = DownloadProvider(appContext)
                 var foldersCleared = 0
                 val sources = sourceManager.getOnlineSources()
 
@@ -776,18 +796,17 @@ class SettingsAdvancedController : ComposeSettingsController() {
                     }
                 }
                 launchUI {
-                    val activity = activity ?: return@launchUI
                     val cleanupString =
                         if (foldersCleared == 0) {
-                            activity.getString(R.string.no_folders_to_cleanup)
+                            appContext.getString(R.string.no_folders_to_cleanup)
                         } else {
-                            resources!!.getQuantityString(
+                            appContext.resources.getQuantityString(
                                 R.plurals.cleanup_done,
                                 foldersCleared,
                                 foldersCleared,
                             )
                         }
-                    activity.toast(cleanupString, Toast.LENGTH_LONG)
+                    (activity ?: appContext).toast(cleanupString, Toast.LENGTH_LONG)
                 }
             }
     }
@@ -797,6 +816,7 @@ class SettingsAdvancedController : ComposeSettingsController() {
         viewScope.launchIO {
             try {
                 val deletedFiles = chapterCache.clear()
+                val updatedSize = chapterCache.readableSize
                 withUIContext {
                     activity?.toast(
                         resources?.getQuantityString(
@@ -805,9 +825,9 @@ class SettingsAdvancedController : ComposeSettingsController() {
                             deletedFiles,
                         ),
                     )
-                    chapterCacheSizeState = chapterCache.readableSize
+                    chapterCacheSizeState = updatedSize
                     preferenceScreen?.findPreference<androidx.preference.Preference>(CLEAR_CACHE_KEY)?.summary =
-                        resources?.getString(R.string.used_, chapterCache.readableSize)
+                        resources?.getString(R.string.used_, updatedSize)
                 }
             } catch (_: Exception) {
                 withUIContext {
@@ -818,9 +838,9 @@ class SettingsAdvancedController : ComposeSettingsController() {
     }
 
     private fun clearWebViewData() {
-        if (activity == null) return
+        val hostActivity = activity ?: return
         try {
-            val webview = WebView(activity!!)
+            val webview = WebView(hostActivity)
             webview.setDefaultSettings()
             webview.clearCache(true)
             webview.clearFormData()

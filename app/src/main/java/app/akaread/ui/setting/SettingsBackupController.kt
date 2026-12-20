@@ -89,7 +89,8 @@ class SettingsBackupController : ComposeSettingsController() {
             if (usingUnifiedStorage) {
                 "$formattedBaseStoragePath/${StorageManager.AUTOMATIC_BACKUPS_PATH}"
             } else {
-                UniFile.fromUri(context, backupsDirectory.toUri()).filePath + "/automatic"
+                UniFile.fromUri(context, backupsDirectory.toUri())?.filePath?.let { "$it/automatic" }
+                    ?: backupsDirectory
             }
         val lastAutoBackupSummary =
             if (lastAutoBackupTimestamp > 0L) {
@@ -109,7 +110,9 @@ class SettingsBackupController : ComposeSettingsController() {
                         val flags =
                             Intent.FLAG_GRANT_READ_URI_PERMISSION or
                                 Intent.FLAG_GRANT_WRITE_URI_PERMISSION
-                        activity.contentResolver.takePersistableUriPermission(uri, flags)
+                        runCatching {
+                            activity.contentResolver.takePersistableUriPermission(uri, flags)
+                        }
                         (activity as? MainActivity)?.showNotificationPermissionPrompt(true)
                         activity.toast(R.string.creating_backup)
                         BackupCreatorJob.startNow(activity, uri, backupFlags)
@@ -140,7 +143,9 @@ class SettingsBackupController : ComposeSettingsController() {
                         val flags =
                             Intent.FLAG_GRANT_READ_URI_PERMISSION or
                                 Intent.FLAG_GRANT_WRITE_URI_PERMISSION
-                        activity.contentResolver.takePersistableUriPermission(uri, flags)
+                        runCatching {
+                            activity.contentResolver.takePersistableUriPermission(uri, flags)
+                        }
                         preferences.backupsDirectory().set(uri.toString())
                     }
                 }
@@ -153,7 +158,9 @@ class SettingsBackupController : ComposeSettingsController() {
                     val flags =
                         Intent.FLAG_GRANT_READ_URI_PERMISSION or
                             Intent.FLAG_GRANT_WRITE_URI_PERMISSION
-                    activity.contentResolver.takePersistableUriPermission(uri, flags)
+                    runCatching {
+                        activity.contentResolver.takePersistableUriPermission(uri, flags)
+                    }
                     preferences.baseStorageDirectory().set(uri.toString())
                 }
             }
@@ -273,7 +280,7 @@ class SettingsBackupController : ComposeSettingsController() {
                         .asFlow()
                         .onEach { path ->
                             val dir = UniFile.fromUri(context, path.toUri())
-                            summary = dir.filePath + "/automatic"
+                            summary = dir?.filePath?.let { "$it/automatic" } ?: path
                         }.launchIn(viewScope)
                 }
                 intListPreference(activity) {

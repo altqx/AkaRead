@@ -450,7 +450,7 @@ class BrowseController :
             ?.isChecked = true
 
         sheet.sheetToolbarView.menu.findItem(R.id.action_search)?.let { searchItem ->
-            val searchView = searchItem.actionView as SearchView
+            val searchView = searchItem.actionView as? SearchView ?: return@let
 
             searchView.queryHint = view?.context?.getString(R.string.search_extensions)
             if (extQuery.isNotEmpty()) {
@@ -579,6 +579,11 @@ class BrowseController :
             sheet.selectOuterTab(tabIndex)
         }
         sheet.fetchOnlineExtensionsIfNeeded()
+        if (showingExtensions && sheetOverlayActive) {
+            sheet.sheetToolbarView.isVisible = true
+            updateTitleAndMenu()
+            return
+        }
         sheet.sheetBehavior?.state = BottomSheetBehavior.STATE_COLLAPSED
         setBottomSheetTabs(0f)
         attachExtensionsSheetOverlay()
@@ -738,8 +743,8 @@ class BrowseController :
             activityBinding?.appBar?.isInvisible = false
             mainShellState?.appBarVisible = true
             sheet?.sheetToolbarView?.menu?.findItem(R.id.action_search)?.let { searchItem ->
-                val searchView = searchItem.actionView as SearchView
-                searchView.clearFocus()
+                val searchView = searchItem.actionView as? SearchView
+                searchView?.clearFocus()
             }
         } else {
             if (showingExtensions) {

@@ -32,6 +32,7 @@ import app.akaread.ui.source.searchhistory.applyTo
 import app.akaread.util.manga.duplicateLibraryMangaIds
 import app.akaread.util.system.launchIO
 import app.akaread.util.system.withUIContext
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.asFlow
 import kotlinx.coroutines.flow.catch
@@ -151,9 +152,18 @@ open class BrowseSourcePresenter(
             }
     }
 
+    private fun safeGetFilterList(): FilterList =
+        try {
+            source.getFilterList()
+        } catch (t: Throwable) {
+            if (t is VirtualMachineError && t !is StackOverflowError) throw t
+            Timber.e(t, "Failed to get filter list for %s", source.name)
+            FilterList()
+        }
+
     private fun initializeWithSource(resolved: CatalogueSource) {
         source = resolved
-        sourceFilters = source.getFilterList()
+        sourceFilters = safeGetFilterList()
 
         if (oldFilters.isEmpty()) {
             for (i in sourceFilters) {
@@ -217,7 +227,7 @@ open class BrowseSourcePresenter(
             createPager(
                 query,
                 filters.takeIf { it.isNotEmpty() || query.isBlank() }
-                    ?: source.getFilterList(),
+                    ?: safeGetFilterList(),
             )
 
         val sourceId = source.id
@@ -292,8 +302,11 @@ open class BrowseSourcePresenter(
             presenterScope.launchIO {
                 try {
                     pager.requestNextPage()
-                } catch (e: Throwable) {
-                    withUIContext { view?.onAddPageError(e) }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (t: Throwable) {
+                    if (t is VirtualMachineError && t !is StackOverflowError) throw t
+                    withUIContext { view?.onAddPageError(t) }
                 }
             }
     }
@@ -370,8 +383,11 @@ open class BrowseSourcePresenter(
             manga.copyFrom(networkManga)
             manga.initialized = true
             db.insertManga(manga).executeAsBlocking()
-        } catch (e: Exception) {
-            Timber.e(e)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (t: Throwable) {
+            if (t is VirtualMachineError && t !is StackOverflowError) throw t
+            Timber.e(t)
         }
         return manga
     }

@@ -41,15 +41,15 @@ abstract class DialogController : Controller {
         savedViewState: Bundle?,
     ): View {
         dialog = onCreateDialog(savedViewState)
-        dialog!!.setOwnerActivity(activity!!)
-        dialog!!.setOnDismissListener { dismissDialog() }
+        activity?.let { dialog?.setOwnerActivity(it) }
+        dialog?.setOnDismissListener { dismissDialog() }
         if (savedViewState != null) {
             val dialogState = savedViewState.getBundle(SAVED_DIALOG_STATE_TAG)
             if (dialogState != null) {
-                dialog!!.onRestoreInstanceState(dialogState)
+                dialog?.onRestoreInstanceState(dialogState)
             }
         }
-        return View(activity) // stub view
+        return View(activity)
     }
 
     override fun onSaveViewState(
@@ -57,24 +57,27 @@ abstract class DialogController : Controller {
         outState: Bundle,
     ) {
         super.onSaveViewState(view, outState)
-        val dialogState = dialog!!.onSaveInstanceState()
+        val dialogState = dialog?.onSaveInstanceState() ?: return
         outState.putBundle(SAVED_DIALOG_STATE_TAG, dialogState)
     }
 
     override fun onAttach(view: View) {
         super.onAttach(view)
-        dialog!!.show()
+        val hostActivity = activity
+        if (hostActivity != null && !hostActivity.isFinishing && !hostActivity.isDestroyed) {
+            dialog?.show()
+        }
     }
 
     override fun onDetach(view: View) {
         super.onDetach(view)
-        dialog!!.hide()
+        dialog?.hide()
     }
 
     override fun onDestroyView(view: View) {
         super.onDestroyView(view)
-        dialog!!.setOnDismissListener(null)
-        dialog!!.dismiss()
+        dialog?.setOnDismissListener(null)
+        dialog?.dismiss()
         dialog = null
     }
 

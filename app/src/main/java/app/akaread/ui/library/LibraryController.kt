@@ -623,10 +623,11 @@ open class LibraryController(
                     LibraryGroup.groupTypeStringRes(id, presenter.allCategories.size > 1),
                 )
             }
+        val hostActivity = activity ?: return
         MaterialMenuSheet(
-            activity!!,
+            hostActivity,
             items,
-            activity!!.getString(R.string.group_library_by),
+            hostActivity.getString(R.string.group_library_by),
             presenter.groupType,
         ) { _, item ->
             if (!isSubClass) {
@@ -2148,8 +2149,12 @@ open class LibraryController(
 
                     editText.post {
                         val text = editText.text ?: return@post
-                        text.delete(range.first, range.last)
-                        editText.setSelection(range.first.coerceIn(0, text.length))
+                        val start = range.first.coerceIn(0, text.length)
+                        val end = range.last.coerceIn(start, text.length)
+                        if (end > start) {
+                            text.delete(start, end)
+                        }
+                        editText.setSelection(start.coerceIn(0, text.length))
                     }
                 }
 
@@ -2213,7 +2218,7 @@ open class LibraryController(
         if (actionMode == null) {
             recordAppBarScrollProgress(0f)
             recordBottomBarHiddenProgress(0f)
-            actionMode = (activity as AppCompatActivity).startSupportActionMode(this)
+            actionMode = (activity as? AppCompatActivity)?.startSupportActionMode(this)
             val view = activity?.window?.currentFocus ?: return
             val imm =
                 activity?.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
@@ -2312,12 +2317,13 @@ open class LibraryController(
     }
 
     private fun showDeleteMangasDialog() {
+        val hostActivity = activity ?: return
         val options =
             arrayOf(
                 R.string.remove_downloads,
                 R.string.remove_from_library,
-            ).map { activity!!.getString(it) }
-        activity!!
+            ).map { hostActivity.getString(it) }
+        hostActivity
             .materialAlertDialog()
             .setTitle(R.string.remove)
             .setMultiChoiceItems(
@@ -2348,10 +2354,11 @@ open class LibraryController(
         positiveButtonRes: Int,
         onPositive: () -> Unit,
     ) {
-        val dialogBinding = MarkReadStatusDialogBinding.inflate(activity!!.layoutInflater)
+        val hostActivity = activity ?: return
+        val dialogBinding = MarkReadStatusDialogBinding.inflate(hostActivity.layoutInflater)
         dialogBinding.mangaStack.setupMangaCoverStack(selectedMangas.toList())
         dialogBinding.message.setText(messageRes)
-        activity!!
+        hostActivity
             .materialAlertDialog()
             .setView(dialogBinding.root)
             .setPositiveButton(positiveButtonRes) { _, _ -> onPositive() }
@@ -2381,7 +2388,7 @@ open class LibraryController(
         val mangas = selectedMangas.toList()
         val urlList = presenter.getMangaUrls(mangas)
         if (urlList.isEmpty()) return
-        val urls = presenter.getMangaUrls(mangas).joinToString("\n")
+        val urls = urlList.joinToString("\n")
         val intent =
             Intent(Intent.ACTION_SEND).apply {
                 type = "text/*"

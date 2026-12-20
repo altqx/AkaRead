@@ -31,7 +31,7 @@ import app.akaread.ui.base.controller.compose.setOwnersFrom
 import app.akaread.ui.migration.manga.design.PreMigrationController
 import app.akaread.ui.source.BrowseController
 import app.akaread.util.compose.AppComposeTheme
-import app.akaread.util.system.launchUI
+import app.akaread.util.system.launchIO
 import app.akaread.util.system.openInBrowser
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -101,15 +101,16 @@ class MigrationController :
         }
 
     private fun onAllClick(item: SourceItem) {
-        launchUI {
+        viewScope.launchIO {
             val manga = AppGraph.get().databaseHelper.getFavoriteMangas().executeAsBlocking()
             val sourceMangas =
                 manga
                     .asSequence()
                     .filter { it.source == item.source.id }
-                    .map { it.id!! }
+                    .mapNotNull { it.id }
                     .toList()
             withContext(Dispatchers.Main) {
+                if (!isAttached) return@withContext
                 PreMigrationController.navigateToMigration(
                     AppGraph.get().preferencesHelper.skipPreMigration().get(),
                     router,

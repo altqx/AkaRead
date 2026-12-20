@@ -22,6 +22,7 @@ import app.akaread.ui.setting.compose.general.SettingsGeneralScreen
 import app.akaread.util.lang.addBetaTag
 import app.akaread.util.lang.compareToCaseInsensitiveNaturalOrder
 import app.akaread.util.system.systemLangContext
+import app.akaread.util.system.toast
 import java.util.Date
 import java.util.Locale
 import app.akaread.data.preference.PreferenceKeys as Keys
@@ -63,7 +64,9 @@ class SettingsGeneralController : ComposeSettingsController() {
             Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
                 putExtra(Settings.EXTRA_APP_PACKAGE, (activity ?: applicationContext)?.packageName)
             }
-        startActivity(intent)
+        runCatching { startActivity(intent) }.onFailure {
+            activity?.toast(it.message ?: (activity ?: applicationContext)?.getString(R.string.unknown_error))
+        }
     }
 
     private fun applyLanguage(value: String) {
@@ -203,7 +206,9 @@ class SettingsGeneralController : ComposeSettingsController() {
                         Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
                             putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
                         }
-                    startActivity(intent)
+                    runCatching { startActivity(intent) }.onFailure {
+                        activity?.toast(it.message ?: context.getString(R.string.unknown_error))
+                    }
                 }
             }
 

@@ -120,8 +120,10 @@ class MigrationListController(
     override fun createBinding(inflater: LayoutInflater) = createComposeViewBinding(inflater.context)
 
     override fun getTitle(): String {
-        val progress = adapter?.items?.count { it.manga.migrationStatus != MigrationStatus.RUNNUNG }
-        return resources?.getString(R.string.migration) + " ($progress/${adapter?.itemCount})"
+        val baseTitle = resources?.getString(R.string.migration).orEmpty()
+        val currentAdapter = adapter ?: return baseTitle
+        val progress = currentAdapter.items.count { it.manga.migrationStatus != MigrationStatus.RUNNUNG }
+        return "$baseTitle ($progress/${currentAdapter.itemCount})"
     }
 
     override fun onViewCreated(view: View) {
@@ -505,8 +507,11 @@ class MigrationListController(
 
     override fun onDestroy() {
         super.onDestroy()
+        migrationsJob?.cancel()
+        migrationsJob = null
         batchMigrateJob?.cancel()
         batchMigrateJob = null
+        coroutineContext[Job]?.cancel()
 
         activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
     }
@@ -540,7 +545,9 @@ class MigrationListController(
                     ),
                 )
             }
-            router.popCurrentController()
+            if (isAttached) {
+                router.popController(this@MigrationListController)
+            }
         }
     }
 
@@ -751,10 +758,14 @@ class MigrationListController(
                         return@launchUI
                     }
                 }
-                router.popCurrentController()
+                if (isAttached) {
+                    router.popController(this@MigrationListController)
+                }
             }
         } else {
-            router.popCurrentController()
+            if (isAttached) {
+                router.popController(this@MigrationListController)
+            }
         }
     }
 
@@ -783,7 +794,9 @@ class MigrationListController(
             ?.setTitle(R.string.stop_migrating)
             ?.setPositiveButton(R.string.stop) { _, _ ->
                 cancelBatchMigration()
-                router.popCurrentController()
+                if (isAttached) {
+                    router.popController(this@MigrationListController)
+                }
                 migrationsJob?.cancel()
             }?.setNegativeButton(android.R.string.cancel, null)
             ?.show()
@@ -806,9 +819,10 @@ class MigrationListController(
         val menuMigrate = menu.findItem(R.id.action_migrate_manga)
 
         if (adapter?.itemCount == 1) {
+            val res = resources ?: return
             menuMigrate.icon =
                 VectorDrawableCompat.create(
-                    resources!!,
+                    res,
                     R.drawable.ic_done_24dp,
                     null,
                 )

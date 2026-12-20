@@ -301,6 +301,7 @@ class FilterBottomSheet
 
         override fun onRestoreInstanceState(state: Parcelable?) {
             super.onRestoreInstanceState(state)
+            if (controller == null) return
             val sheetBehavior = BottomSheetBehavior.from(this)
             stateChanged(sheetBehavior.state)
         }
@@ -600,6 +601,16 @@ class FilterBottomSheet
         }
 
         private fun reSortViews() {
+            if (!::fullFilterButton.isInitialized ||
+                !::clearButton.isInitialized ||
+                !::unreadProgress.isInitialized ||
+                !::unread.isInitialized ||
+                !::downloaded.isInitialized ||
+                !::completed.isInitialized ||
+                !::bookmarked.isInitialized
+            ) {
+                return
+            }
             binding.filterLayout.removeAllViews()
             binding.filterLayout.addView(fullFilterButton)
             filterItems.filter { it.isActivated }.forEach {

@@ -34,6 +34,7 @@ import app.akaread.util.view.isControllerVisible
 import app.akaread.util.view.scrollViewWith
 import app.akaread.widget.LinearLayoutManagerAccurateOffset
 import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.cancel
 import java.util.Locale
 
 abstract class SettingsController :
@@ -149,6 +150,11 @@ abstract class SettingsController :
             setHasOptionsMenu(type.isEnter && isControllerVisible)
         }
         super.onChangeStarted(handler, type)
+    }
+
+    override fun onDestroy() {
+        viewScope.cancel()
+        super.onDestroy()
     }
 
     inline fun <T> Preference.visibleIf(

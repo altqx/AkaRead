@@ -34,6 +34,7 @@ import androidx.lifecycle.setViewTreeViewModelStoreOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import app.akaread.di.fromAppGraph
 import com.google.android.material.color.DynamicColors
+import app.akaread.R
 import app.akaread.data.preference.PreferencesHelper
 import app.akaread.ui.base.controller.BaseController
 import app.akaread.ui.main.MainActivity
@@ -48,6 +49,7 @@ import app.akaread.util.compose.AppComposeTheme
 import app.akaread.util.system.Themes
 import app.akaread.util.system.appDelegateNightMode
 import app.akaread.util.system.isInNightMode
+import app.akaread.util.system.toast
 import app.akaread.util.view.withFadeTransaction
 
 class OnboardingController : BaseController<ComposeViewBinding>() {
@@ -242,7 +244,9 @@ class OnboardingController : BaseController<ComposeViewBinding>() {
             Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
                 data = "package:${context.packageName}".toUri()
             }
-        startActivity(intent)
+        runCatching { startActivity(intent) }.onFailure {
+            activity?.toast(it.message ?: context.getString(R.string.unknown_error))
+        }
     }
 
     private fun requestInstallUnknownApps(context: Context) {
@@ -252,7 +256,9 @@ class OnboardingController : BaseController<ComposeViewBinding>() {
             Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES).apply {
                 data = "package:${context.packageName}".toUri()
             }
-        startActivity(intent)
+        runCatching { startActivity(intent) }.onFailure {
+            activity?.toast(it.message ?: context.getString(R.string.unknown_error))
+        }
     }
 
     private fun readPermissionState(context: Context): OnboardingPermissionState {

@@ -32,7 +32,12 @@ class DeepLinkResolver(
         val matchingSources =
             sourcesProvider().filter { source ->
                 source is ResolvableSource &&
-                    runCatching { source.isResolvable(url) }.getOrDefault(false)
+                    try {
+                        source.isResolvable(url)
+                    } catch (t: Throwable) {
+                        if (t is VirtualMachineError && t !is StackOverflowError) throw t
+                        false
+                    }
             }
         if (matchingSources.isEmpty()) {
             return DeepLinkResult.NoResults(url)
@@ -44,7 +49,8 @@ class DeepLinkResolver(
                     (source as ResolvableSource).resolve(url)
                 } catch (e: CancellationException) {
                     throw e
-                } catch (_: Exception) {
+                } catch (t: Throwable) {
+                    if (t is VirtualMachineError && t !is StackOverflowError) throw t
                     continue
                 }
 
@@ -70,7 +76,8 @@ class DeepLinkResolver(
             syncChaptersForManga(mangaId, sManga, source)
         } catch (e: CancellationException) {
             throw e
-        } catch (_: Exception) {
+        } catch (t: Throwable) {
+            if (t is VirtualMachineError && t !is StackOverflowError) throw t
             return null
         }
         return findChapterIdByUrl(chapterUrl, mangaId)

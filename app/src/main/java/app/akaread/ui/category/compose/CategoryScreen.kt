@@ -184,7 +184,7 @@ fun CategoryScreen(
                         val currentItems = updatedItems
                         val currentIndex =
                             currentItems.indexOfFirst { it.category.id == item.category.id }
-                        if (currentIndex >= 0 && itemHeightPx > 0f) {
+                        if (currentIndex >= 1 && currentItems.lastIndex >= 1 && itemHeightPx > 0f) {
                             val targetIndex =
                                 (currentIndex + (dragOffsetY / itemHeightPx).roundToInt())
                                     .coerceIn(1, currentItems.lastIndex)

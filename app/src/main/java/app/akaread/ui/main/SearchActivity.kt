@@ -8,6 +8,7 @@ import androidx.core.view.isVisible
 import com.bluelinelabs.conductor.Controller
 import com.bluelinelabs.conductor.RouterTransaction
 import com.bluelinelabs.conductor.changehandler.SimpleSwapChangeHandler
+import app.akaread.R
 import app.akaread.data.notification.NotificationReceiver
 import app.akaread.di.AppGraph
 import app.akaread.ui.base.SmallToolbarInterface
@@ -24,6 +25,7 @@ import app.akaread.ui.source.browse.BrowseSourceController
 import app.akaread.ui.source.globalsearch.GlobalSearchController
 import app.akaread.util.chapter.ChapterSort
 import app.akaread.util.system.extensionIntentForText
+import app.akaread.util.system.toast
 import app.akaread.util.view.withFadeTransaction
 
 class SearchActivity : MainActivity() {
@@ -162,30 +164,34 @@ class SearchActivity : MainActivity() {
             INTENT_SEARCH -> {
                 val query = intent.getStringExtra(INTENT_SEARCH_QUERY)
                 val filter = intent.getStringExtra(INTENT_SEARCH_FILTER)
-                if (!query.isNullOrEmpty()) {
+                if (!query.isNullOrBlank()) {
                     if (router.backstackSize > 1) {
                         router.popToRoot()
                     }
                     router.replaceTopController(GlobalSearchController(query, filter).withFadeTransaction())
+                } else {
+                    finish()
                 }
             }
             SHORTCUT_MANGA, SHORTCUT_MANGA_BACK -> {
                 val extras = intent.extras ?: return false
+                val mangaId = extras.getLong(MangaDetailsController.MANGA_EXTRA, 0L)
+                val db = AppGraph.get().databaseHelper
+                val manga = if (mangaId > 0L) db.getManga(mangaId).executeAsBlocking() else null
+                if (manga == null) {
+                    toast(R.string.no_results_found)
+                    finish()
+                    return true
+                }
                 if (intent.action == SHORTCUT_MANGA_BACK && preferences.openChapterInShortcuts()) {
-                    val mangaId = extras.getLong(MangaDetailsController.MANGA_EXTRA)
-                    if (mangaId != 0L) {
-                        val db = AppGraph.get().databaseHelper
-                        val chapters = db.getChapters(mangaId).executeAsBlocking()
-                        db.getManga(mangaId).executeAsBlocking()?.let { manga ->
-                            val nextUnreadChapter = ChapterSort(manga).getNextUnreadChapter(chapters, false)
-                            if (nextUnreadChapter != null) {
-                                val activity =
-                                    ReaderActivity.newIntent(this, manga, nextUnreadChapter)
-                                startActivity(activity)
-                                finish()
-                                return true
-                            }
-                        }
+                    val chapters = db.getChapters(mangaId).executeAsBlocking()
+                    val nextUnreadChapter = ChapterSort(manga).getNextUnreadChapter(chapters, false)
+                    if (nextUnreadChapter != null) {
+                        val activity =
+                            ReaderActivity.newIntent(this, manga, nextUnreadChapter)
+                        startActivity(activity)
+                        finish()
+                        return true
                     }
                 }
                 if (intent.action == SHORTCUT_MANGA_BACK) {

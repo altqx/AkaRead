@@ -111,7 +111,9 @@ class SettingsSearchController :
     }
 
     override fun onActionViewCollapse(item: MenuItem?) {
-        router.popCurrentController()
+        if (isAttached) {
+            router.popController(this)
+        }
     }
 
     override fun onViewCreated(view: View) {
@@ -180,7 +182,7 @@ class SettingsSearchController :
 
     private fun onResultClick(result: SettingsSearchHelper.SettingsSearchResult) {
         // Conductor rejects pushing a reused controller instance across backstack entries.
-        val ctrl = result.searchController::class.createInstance()
+        val ctrl = result.searchControllerClass.createInstance()
         ctrl.preferenceKey = result.key
         onTitleClick(ctrl)
     }
@@ -195,8 +197,8 @@ class SettingsSearchController :
             val searchItem = activityBinding?.searchToolbar?.searchItem
             if (searchItem?.isActionViewExpanded == true) {
                 searchItem.collapseActionView()
-            } else {
-                router.popCurrentController()
+            } else if (isAttached) {
+                router.popController(this)
             }
             return
         }

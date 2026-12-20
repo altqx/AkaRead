@@ -177,6 +177,7 @@ class RecentsController(
     private var selectionState by mutableStateOf(SelectionState<Long>())
     private var bulkActions by mutableStateOf<List<BulkActionItem>>(emptyList())
     private var downloadsSheetBackProgress by mutableFloatStateOf(0f)
+    private var downloadsSheetOverlayAttached = false
 
     private val showingDownloads: Boolean
         get() = uiState.downloadsSheetVisible
@@ -571,7 +572,7 @@ class RecentsController(
     }
 
     override fun onDestroyView(view: View) {
-        mainShellState?.clearSheetOverlay(this)
+        detachDownloadsSheetOverlay()
         destroyActionModeIfNeeded()
         super.onDestroyView(view)
         displaySheet?.dismiss()
@@ -579,7 +580,10 @@ class RecentsController(
     }
 
     private fun attachDownloadsSheetOverlay() {
-        mainShellState?.setSheetOverlay(this) {
+        if (downloadsSheetOverlayAttached) return
+        val shell = mainShellState ?: return
+        downloadsSheetOverlayAttached = true
+        shell.setSheetOverlay(this) {
             val shellState = mainShellState
             val restingBottomDp = with(LocalDensity.current) { (shellState?.restingBottomPaddingPx ?: 0).toDp() }
             Box(modifier = Modifier.fillMaxSize()) {
@@ -624,6 +628,11 @@ class RecentsController(
         }
     }
 
+    private fun detachDownloadsSheetOverlay() {
+        downloadsSheetOverlayAttached = false
+        mainShellState?.clearSheetOverlay(this)
+    }
+
     fun refresh() = presenter.getRecents()
 
     fun showLists(
@@ -636,8 +645,8 @@ class RecentsController(
             (activity as? MainActivity)?.showNotificationPermissionPrompt()
         }
         hasLoadedOnce = true
-        attachDownloadsSheetOverlay()
         if (isControllerVisible) {
+            attachDownloadsSheetOverlay()
             activityBinding?.appBar?.lockYPos = false
         }
         rebuildUiState(recents)
@@ -1729,7 +1738,7 @@ class RecentsController(
                 setupTabs(true)
             }
         } else {
-            mainShellState?.clearSheetOverlay(this)
+            detachDownloadsSheetOverlay()
             destroyActionModeIfNeeded()
             val lastController = router.backstack.lastOrNull()?.controller
             if (lastController !is DialogController) {

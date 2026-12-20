@@ -147,8 +147,6 @@ import app.akaread.util.view.setTextColorAlpha
 import app.akaread.util.view.snack
 import app.akaread.util.view.toolbarHeight
 import app.akaread.util.view.withFadeTransaction
-import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.withTimeoutOrNull
 import timber.log.Timber
 import java.io.File
 import java.io.IOException
@@ -156,7 +154,6 @@ import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlin.time.Clock
-import kotlin.time.Duration.Companion.seconds
 import androidx.compose.ui.graphics.Color as ComposeColor
 import androidx.compose.ui.graphics.lerp as lerpComposeColor
 
@@ -181,11 +178,18 @@ class MangaDetailsController :
         },
     ) {
         this.manga = manga
-        if (manga != null) {
-            source = AppGraph.get().sourceManager.getOrStub(manga.source)
-        }
+        val resolvedSource = manga?.let { AppGraph.get().sourceManager.getOrStub(it.source) }
+        source = resolvedSource
         this.shouldLockIfNeeded = shouldLockIfNeeded
-        presenter = MangaDetailsPresenter(manga!!, source!!)
+        presenter =
+            if (manga != null && resolvedSource != null) {
+                MangaDetailsPresenter(manga, resolvedSource)
+            } else {
+                MangaDetailsPresenter(
+                    Manga.create("", "", 0L),
+                    AppGraph.get().sourceManager.getOrStub(0L),
+                )
+            }
     }
 
     constructor(mangaId: Long) : this(
@@ -206,6 +210,7 @@ class MangaDetailsController :
 
     private var manga: Manga? = null
     private var source: Source? = null
+    private var hasPoppedMissingManga = false
     private var colorAnimator: ValueAnimator? = null
     override val presenter: MangaDetailsPresenter
     private var themeColors = MangaDetailsColors()
@@ -259,6 +264,10 @@ class MangaDetailsController :
 
     override fun onViewCreated(view: View) {
         super.onViewCreated(view)
+        if (manga == null) {
+            popMissingManga()
+            return
+        }
         activity?.let { binding.setOwnersFrom(it) }
         themeColors = themeColors.copy(cover = null)
         fullCoverActive = false
@@ -688,12 +697,13 @@ class MangaDetailsController :
 
     override fun onActivityResumed(activity: Activity) {
         super.onActivityResumed(activity)
+        val currentManga = manga ?: return
         if (isBindingInitialized && !isPushing) {
             presenter.isLockedFromSearch =
                 shouldLockIfNeeded &&
                 SecureActivityDelegate.shouldBeLocked()
             presenter.headerItem.isLocked = presenter.isLockedFromSearch
-            manga!!.thumbnail_url = presenter.refreshMangaFromDb().thumbnail_url
+            currentManga.thumbnail_url = presenter.refreshMangaFromDb().thumbnail_url
             presenter.fetchChapters(refreshTracker == null)
             if (refreshTracker != null) {
                 trackingBottomSheet?.refreshItem(refreshTracker ?: 0)
@@ -716,15 +726,30 @@ class MangaDetailsController :
         }
     }
 
+    private fun popMissingManga() {
+        if (hasPoppedMissingManga) return
+        hasPoppedMissingManga = true
+        activity?.toast(R.string.no_results_found)
+        if (activity is SearchActivity) {
+            activity?.finish()
+        } else if (router.backstack.any { it.controller === this }) {
+            router.popController(this)
+        }
+    }
+
     override fun onAttach(view: View) {
         super.onAttach(view)
+        if (manga == null) {
+            popMissingManga()
+            return
+        }
         if (uiState != null && uiState?.header?.renderDescriptionImages != presenter.preferences.renderDescriptionImages().get()) {
             rebuildUiState()
         }
         if (!returningFromReader) return
         returningFromReader = false
-        runBlocking {
-            withTimeoutOrNull(1.seconds) { presenter.getChaptersNow() } ?: return@runBlocking
+        viewScope.launchUI {
+            presenter.getChaptersNow()
             rebuildUiState()
         }
     }
@@ -786,7 +811,8 @@ class MangaDetailsController :
     }
 
     fun isNotOnline(showSnackbar: Boolean = true): Boolean {
-        if (activity == null || !activity!!.isOnline()) {
+        val hostActivity = activity
+        if (hostActivity == null || !hostActivity.isOnline()) {
             if (showSnackbar) view?.snack(R.string.no_network_connection)
             return true
         }
@@ -1414,6 +1440,7 @@ class MangaDetailsController :
         menu: Menu,
         inflater: MenuInflater,
     ) {
+        if (manga == null) return
         inflater.inflate(R.menu.manga_details, menu)
         colorToolbar(listState.canScrollBackward)
         updateMenuVisibility(menu)
@@ -1434,18 +1461,20 @@ class MangaDetailsController :
             view?.resources?.getQuantityString(R.plurals.next_unread_chapters, 25, 25)
 
         val searchItem = menu.findItem(R.id.action_search)
-        val searchView = searchItem.actionView as SearchView
-        searchView.queryHint = resources?.getString(R.string.search_chapters)
-        if (query.isNotEmpty() && (!searchItem.isActionViewExpanded || searchView.query != query)) {
-            searchItem.expandActionView()
-            setSearchViewListener(searchView)
-            searchView.setQuery(query, true)
-            searchView.clearFocus()
-        } else {
-            setSearchViewListener(searchView)
-        }
+        val searchView = searchItem?.actionView as? SearchView
+        if (searchItem != null && searchView != null) {
+            searchView.queryHint = resources?.getString(R.string.search_chapters)
+            if (query.isNotEmpty() && (!searchItem.isActionViewExpanded || searchView.query != query)) {
+                searchItem.expandActionView()
+                setSearchViewListener(searchView)
+                searchView.setQuery(query, true)
+                searchView.clearFocus()
+            } else {
+                setSearchViewListener(searchView)
+            }
 
-        searchItem.fixExpand(onExpand = { invalidateMenuOnExpand() })
+            searchItem.fixExpand(onExpand = { invalidateMenuOnExpand() })
+        }
     }
 
     private fun setSearchViewListener(searchView: SearchView?) {
@@ -1488,6 +1517,7 @@ class MangaDetailsController :
     }
 
     override fun onOptionsItemSelected(item: MenuItem): Boolean {
+        if (manga == null) return super.onOptionsItemSelected(item)
         when (item.itemId) {
             R.id.action_edit -> openEditMangaDialog()
             R.id.action_edit_notes -> openMangaNotesDialog()
@@ -1495,30 +1525,31 @@ class MangaDetailsController :
             R.id.action_refresh_tracking -> presenter.refreshTracking(true)
             R.id.action_migrate ->
                 if (!isNotOnline()) {
+                    val mangaId = manga?.id ?: return true
                     PreMigrationController.navigateToMigration(
                         presenter.preferences.skipPreMigration().get(),
                         router,
-                        listOf(manga!!.id!!),
+                        listOf(mangaId),
                     )
                 }
             R.id.action_mark_all_as_read -> {
-                activity!!
-                    .materialAlertDialog()
-                    .setMessage(R.string.mark_all_chapters_as_read)
-                    .setPositiveButton(R.string.mark_as_read) { _, _ ->
+                activity
+                    ?.materialAlertDialog()
+                    ?.setMessage(R.string.mark_all_chapters_as_read)
+                    ?.setPositiveButton(R.string.mark_as_read) { _, _ ->
                         markAsRead(presenter.chapters)
-                    }.setNegativeButton(android.R.string.cancel, null)
-                    .show()
+                    }?.setNegativeButton(android.R.string.cancel, null)
+                    ?.show()
             }
             R.id.remove_all, R.id.remove_read, R.id.remove_non_bookmarked, R.id.remove_custom -> massDeleteChapters(item.itemId)
             R.id.action_mark_all_as_unread -> {
-                activity!!
-                    .materialAlertDialog()
-                    .setMessage(R.string.mark_all_chapters_as_unread)
-                    .setPositiveButton(R.string.mark_as_unread) { _, _ ->
+                activity
+                    ?.materialAlertDialog()
+                    ?.setMessage(R.string.mark_all_chapters_as_unread)
+                    ?.setPositiveButton(R.string.mark_as_unread) { _, _ ->
                         markAsUnread(presenter.chapters)
-                    }.setNegativeButton(android.R.string.cancel, null)
-                    .show()
+                    }?.setNegativeButton(android.R.string.cancel, null)
+                    ?.show()
             }
             R.id.download_next,
             R.id.download_next_5,
@@ -1546,9 +1577,10 @@ class MangaDetailsController :
     }
 
     fun shareCover() {
+        val hostActivity = activity ?: return
         val cover = presenter.shareCover()
         if (cover != null) {
-            val stream = cover.getUriCompat(activity!!)
+            val stream = cover.getUriCompat(hostActivity)
             val intent =
                 Intent(Intent.ACTION_SEND).apply {
                     putExtra(Intent.EXTRA_STREAM, stream)
@@ -1556,9 +1588,9 @@ class MangaDetailsController :
                     clipData = ClipData.newRawUri(null, stream)
                     type = "image/*"
                 }
-            startActivity(Intent.createChooser(intent, activity?.getString(R.string.share)))
+            startActivity(Intent.createChooser(intent, hostActivity.getString(R.string.share)))
         } else {
-            activity?.toast(R.string.error_sharing_cover)
+            hostActivity.toast(R.string.error_sharing_cover)
         }
     }
 
@@ -2219,8 +2251,8 @@ class MangaDetailsController :
 
     override fun showTrackingSheet() {
         if (needsToBeUnlocked()) return
-        trackingBottomSheet =
-            TrackingBottomSheet(this)
+        val hostActivity = activity ?: return
+        trackingBottomSheet = TrackingBottomSheet(this, hostActivity)
         trackingBottomSheet?.show()
     }
 
@@ -2253,7 +2285,7 @@ class MangaDetailsController :
 
     private fun createActionModeIfNeeded() {
         if (actionMode == null) {
-            actionMode = (activity as AppCompatActivity).startSupportActionMode(this)
+            actionMode = (activity as? AppCompatActivity)?.startSupportActionMode(this)
             val view = activity?.window?.currentFocus ?: return
             val imm =
                 activity?.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager

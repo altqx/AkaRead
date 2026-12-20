@@ -91,7 +91,7 @@ fun DownloadsSettingsScreen(
             if (usingUnifiedStorage) {
                 "${DiskUtil.formattedPath(context, baseStorageDirectory)}/${StorageManager.DOWNLOADS_PATH}"
             } else {
-                UniFile.fromUri(context, downloadsDirectory.toUri()).filePath ?: downloadsDirectory
+                UniFile.fromUri(context, downloadsDirectory.toUri())?.filePath ?: downloadsDirectory
             }
         }
 

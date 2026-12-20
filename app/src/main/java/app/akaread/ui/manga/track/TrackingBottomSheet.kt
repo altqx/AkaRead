@@ -1,5 +1,6 @@
 package app.akaread.ui.manga.track
 
+import android.app.Activity
 import android.content.Context
 import android.graphics.Typeface
 import android.os.Bundle
@@ -70,10 +71,9 @@ import java.util.Calendar
 
 class TrackingBottomSheet(
     private val controller: MangaDetailsController,
-) : E2EBottomSheetDialog<TrackingBottomSheetBinding>(controller.activity!!),
+    val activity: Activity = requireNotNull(controller.activity),
+) : E2EBottomSheetDialog<TrackingBottomSheetBinding>(activity),
     TrackAdapter.OnClickListener {
-    val activity = controller.activity!!
-
     val presenter = controller.presenter
     private var searchingItem by mutableStateOf<TrackItem?>(null)
 
@@ -372,7 +372,7 @@ class TrackingBottomSheet(
                 .addTransition(androidx.transition.ChangeBounds())
                 .addTransition(androidx.transition.Fade())
         transition.duration = duration
-        val mainView = binding.root.parent as android.view.ViewGroup
+        val mainView = binding.root.parent as? android.view.ViewGroup ?: return
         TransitionManager.endTransitions(mainView)
         TransitionManager.beginDelayedTransition(mainView, transition)
     }
@@ -750,7 +750,9 @@ class TrackingBottomSheet(
                 setReadingDate(trackItem, readingDate, result)
             }
         }
-        dialog.show((activity as AppCompatActivity).supportFragmentManager, readingDate.toString())
+        (activity as? AppCompatActivity)?.supportFragmentManager?.let {
+            dialog.show(it, readingDate.toString())
+        }
     }
 
     private fun getSuggestedDate(

@@ -39,7 +39,9 @@ import app.akaread.util.view.snack
 import app.akaread.widget.preference.TrackLoginDialog
 import app.akaread.widget.preference.TrackLogoutDialog
 import app.akaread.widget.preference.TrackerPreference
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import app.akaread.data.preference.PreferenceKeys as Keys
 
 class SettingsTrackingController :
@@ -207,16 +209,18 @@ class SettingsTrackingController :
     private fun onAniListScoringClick() {
         viewScope.launchIO {
             val (result, error) = trackManager.aniList.updatingScoring()
-            val hostView = view ?: return@launchIO
-            if (result) {
-                hostView.snack(R.string.scoring_type_updated)
-            } else {
-                hostView.snack(
-                    hostView.context.getString(
-                        R.string.could_not_update_scoring_,
-                        error?.localizedMessage.orEmpty(),
-                    ),
-                )
+            withContext(Dispatchers.Main) {
+                val hostView = view ?: return@withContext
+                if (result) {
+                    hostView.snack(R.string.scoring_type_updated)
+                } else {
+                    hostView.snack(
+                        hostView.context.getString(
+                            R.string.could_not_update_scoring_,
+                            error?.localizedMessage.orEmpty(),
+                        ),
+                    )
+                }
             }
         }
     }
@@ -273,15 +277,17 @@ class SettingsTrackingController :
                     onClick {
                         viewScope.launchIO {
                             val (result, error) = trackManager.aniList.updatingScoring()
-                            if (result) {
-                                view?.snack(R.string.scoring_type_updated)
-                            } else {
-                                view?.snack(
-                                    context.getString(
-                                        R.string.could_not_update_scoring_,
-                                        error?.localizedMessage.orEmpty(),
-                                    ),
-                                )
+                            withContext(Dispatchers.Main) {
+                                if (result) {
+                                    view?.snack(R.string.scoring_type_updated)
+                                } else {
+                                    view?.snack(
+                                        context.getString(
+                                            R.string.could_not_update_scoring_,
+                                            error?.localizedMessage.orEmpty(),
+                                        ),
+                                    )
+                                }
                             }
                         }
                     }

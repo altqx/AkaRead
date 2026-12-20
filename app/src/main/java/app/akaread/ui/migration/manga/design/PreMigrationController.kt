@@ -95,6 +95,12 @@ class PreMigrationController(
         }
     }
 
+    override fun onDestroyView(view: View) {
+        dialog?.dismiss()
+        dialog = null
+        super.onDestroyView(view)
+    }
+
     private fun ensureItems() {
         if (items != null) return
         val restored =

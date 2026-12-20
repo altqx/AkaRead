@@ -325,10 +325,17 @@ class MangaDetailsPresenter(
         val chapterUrl =
             try {
                 source.getChapterUrl(chapter)
-            } catch (_: Exception) {
+            } catch (t: Throwable) {
+                if (t is VirtualMachineError && t !is StackOverflowError) throw t
                 null
             }
-        return chapterUrl.takeIf { !it.isNullOrBlank() } ?: source.getChapterUrl(manga, chapter)
+        return chapterUrl.takeIf { !it.isNullOrBlank() }
+            ?: try {
+                source.getChapterUrl(manga, chapter)
+            } catch (t: Throwable) {
+                if (t is VirtualMachineError && t !is StackOverflowError) throw t
+                null
+            }
     }
 
     private fun getScrollType(chapters: List<ChapterItem>) {
@@ -447,7 +454,7 @@ class MangaDetailsPresenter(
         presenterScope.launch {
             isLoading = true
             ensureSourceLoaded()
-            var error: java.lang.Exception? = null
+            var error: Throwable? = null
             val thumbnailUrl = manga.thumbnail_url
             val (networkManga, finChapters, fetchedRelated) =
                 withContext(Dispatchers.IO) {
@@ -461,8 +468,9 @@ class MangaDetailsPresenter(
                             )
                         } catch (e: CancellationException) {
                             throw e
-                        } catch (e: Exception) {
-                            error = e
+                        } catch (t: Throwable) {
+                            if (t is VirtualMachineError && t !is StackOverflowError) throw t
+                            error = t
                             null
                         }
                     if (update == null) {
@@ -473,8 +481,9 @@ class MangaDetailsPresenter(
                                 update.getManga()
                             } catch (e: CancellationException) {
                                 throw e
-                            } catch (e: Exception) {
-                                error = e
+                            } catch (t: Throwable) {
+                                if (t is VirtualMachineError && t !is StackOverflowError) throw t
+                                error = t
                                 null
                             }
                         val fetchedChapters =
@@ -482,8 +491,9 @@ class MangaDetailsPresenter(
                                 update.getChapters()
                             } catch (e: CancellationException) {
                                 throw e
-                            } catch (e: Exception) {
-                                if (error == null) error = e
+                            } catch (t: Throwable) {
+                                if (t is VirtualMachineError && t !is StackOverflowError) throw t
+                                if (error == null) error = t
                                 emptyList()
                             }
                         Triple(fetchedManga, fetchedChapters, update.related)
@@ -601,7 +611,8 @@ class MangaDetailsPresenter(
                         ).related
                 } catch (e: CancellationException) {
                     throw e
-                } catch (_: Exception) {
+                } catch (t: Throwable) {
+                    if (t is VirtualMachineError && t !is StackOverflowError) throw t
                     null
                 }
             if (related != null) {
@@ -638,7 +649,8 @@ class MangaDetailsPresenter(
                             }
                     } catch (e: CancellationException) {
                         throw e
-                    } catch (_: Exception) {
+                    } catch (t: Throwable) {
+                        if (t is VirtualMachineError && t !is StackOverflowError) throw t
                         emptyList()
                     }
                 relatedState =
@@ -711,16 +723,17 @@ class MangaDetailsPresenter(
             } catch (e: CancellationException) {
                 isLoading = false
                 throw e
-            } catch (e: Exception) {
+            } catch (t: Throwable) {
+                if (t is VirtualMachineError && t !is StackOverflowError) throw t
                 isLoading = false
                 withContext(Dispatchers.Main) {
-                    view?.showError(trimException(e))
+                    view?.showError(trimException(t))
                 }
             }
         }
     }
 
-    private fun trimException(e: java.lang.Exception): String =
+    private fun trimException(e: Throwable): String =
         (
             if (e !is SourceNotFoundException &&
                 e.message?.contains(": ") == true

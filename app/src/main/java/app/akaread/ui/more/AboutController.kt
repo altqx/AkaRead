@@ -117,7 +117,9 @@ class AboutController : ComposeSettingsController() {
                     RELEASE_URL
                 }.toUri(),
             )
-        startActivity(intent)
+        runCatching { startActivity(intent) }.onFailure {
+            activity?.toast(it.message ?: activity?.getString(R.string.unknown_error))
+        }
     }
 
     private fun onCheckForUpdatesClick() {
@@ -149,8 +151,12 @@ class AboutController : ComposeSettingsController() {
     }
 
     private fun onOssLicensesClick() {
-        activity?.let {
-            startActivity(Intent(it, OssLicensesMenuActivity::class.java))
+        activity?.let { hostActivity ->
+            runCatching {
+                startActivity(Intent(hostActivity, OssLicensesMenuActivity::class.java))
+            }.onFailure {
+                hostActivity.toast(it.message ?: hostActivity.getString(R.string.unknown_error))
+            }
         }
     }
 
@@ -179,8 +185,10 @@ class AboutController : ComposeSettingsController() {
                     val isBeta = result.release.preRelease == true
 
                     withContext(Dispatchers.Main) {
-                        AppUpdateNotifier.releasePageUrl = result.release.releaseLink
-                        NewUpdateDialogController(body, url, isBeta, result.release.version).showDialog(hostRouter)
+                        if (isAttached && activity?.isFinishing == false && activity?.isDestroyed == false) {
+                            AppUpdateNotifier.releasePageUrl = result.release.releaseLink
+                            NewUpdateDialogController(body, url, isBeta, result.release.version).showDialog(hostRouter)
+                        }
                     }
                 }
                 is AppUpdateResult.NoNewUpdate -> {

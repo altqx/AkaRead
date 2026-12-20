@@ -105,9 +105,9 @@ class SettingsSourcesController :
     ) {
         inflater.inflate(R.menu.settings_sources, menu)
         if (sorting == SourcesSort.Alpha) {
-            menu.findItem(R.id.action_sort_alpha).isChecked = true
+            menu.findItem(R.id.action_sort_alpha)?.isChecked = true
         } else {
-            menu.findItem(R.id.action_sort_enabled).isChecked = true
+            menu.findItem(R.id.action_sort_enabled)?.isChecked = true
         }
 
         val useSearchTB = showFloatingBar()
@@ -161,7 +161,7 @@ class SettingsSourcesController :
                 } else {
                     it.binding.searchToolbar
                 }
-            otherTB.menu.findItem(item.itemId).isChecked = true
+            otherTB.menu.findItem(item.itemId)?.isChecked = true
         }
         preferences.sourceSorting().set(sorting.value)
         return true

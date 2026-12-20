@@ -27,6 +27,7 @@ import app.akaread.ui.setting.compose.ComposeSettingsController
 import app.akaread.ui.setting.compose.browsesettings.BrowseSettingsScreen
 import app.akaread.ui.source.browse.repos.RepoController
 import app.akaread.ui.source.searchhistory.clearSearchHistory
+import app.akaread.util.system.toast
 import app.akaread.util.view.snack
 import app.akaread.util.view.withFadeTransaction
 
@@ -61,7 +62,9 @@ class SettingsBrowseController : ComposeSettingsController() {
                     Notifications.CHANNEL_EXT_UPDATED,
                 )
             }
-        startActivity(intent)
+        runCatching { startActivity(intent) }.onFailure {
+            activity?.toast(it.message ?: (activity ?: applicationContext)?.getString(R.string.unknown_error))
+        }
     }
 
     private fun clearSearchHistoryWithUndo() {
@@ -201,7 +204,9 @@ class SettingsBrowseController : ComposeSettingsController() {
                                             Notifications.CHANNEL_EXT_UPDATED,
                                         )
                                     }
-                                startActivity(intent)
+                                runCatching { startActivity(intent) }.onFailure {
+                                    activity?.toast(it.message ?: context.getString(R.string.unknown_error))
+                                }
                             }
                         }
                     preferences.automaticExtUpdates().asImmediateFlowIn(viewScope) { value ->

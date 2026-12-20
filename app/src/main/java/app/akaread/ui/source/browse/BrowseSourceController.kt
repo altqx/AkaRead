@@ -141,7 +141,7 @@ open class BrowseSourceController(
                     return@SearchHistoryDelegate FilterApplyResult.NONE
                 }
                 val previousFilters = presenter.sourceFilters
-                presenter.sourceFilters = presenter.source.getFilterList()
+                presenter.sourceFilters = safeGetFilterList()
                 val strict = entry.sourceId == presenter.source.id
                 val result = entry.filters.applyTo(presenter.sourceFilters, strict = strict)
                 if (result == FilterApplyResult.NONE) {
@@ -425,9 +425,19 @@ open class BrowseSourceController(
         syncUiState()
     }
 
+    private fun safeGetFilterList(): FilterList =
+        try {
+            presenter.source.getFilterList()
+        } catch (t: Throwable) {
+            if (t is VirtualMachineError && t !is StackOverflowError) throw t
+            Timber.e(t, "Failed to get filter list for %s", presenter.source.name)
+            FilterList()
+        }
+
     private fun showFilters() {
         if (!presenter.sourceIsInitialized || filterSheet != null) return
-        val sheet = SourceFilterSheet(activity!!)
+        val hostActivity = activity ?: return
+        val sheet = SourceFilterSheet(hostActivity)
         filterSheet = sheet
         sheet.setSavedSearchesVisible(
             presenter.prefs
@@ -475,7 +485,7 @@ open class BrowseSourceController(
             if (!matches) {
                 val allDefault = presenter.filtersMatchDefault()
                 if (!allDefault) {
-                    val diff = presenter.sourceFilters.diffFromDefault(presenter.source.getFilterList())
+                    val diff = presenter.sourceFilters.diffFromDefault(safeGetFilterList())
                     presenter.prefs.addToSearchHistory(presenter.query, diff, presenter.source.id)
                 }
                 if (presenter.query.isBlank()) {
@@ -490,22 +500,25 @@ open class BrowseSourceController(
 
         sheet.onResetClicked = {
             presenter.appliedFilters = FilterList()
-            val newFilters = presenter.source.getFilterList()
+            val newFilters = safeGetFilterList()
             presenter.sourceFilters = newFilters
             sheet.setFilters(presenter.filterItems)
         }
         sheet.onSaveClicked = {
-            val diff = presenter.sourceFilters.diffFromDefault(presenter.source.getFilterList())
-            val draft = SearchHistoryEntry(id = 0L, query = presenter.query, filters = diff, sourceId = presenter.source.id)
-            SaveSearchDialog.show(
-                activity = activity!!,
-                entry = draft,
-                isExisting = false,
-                onSaved = {
-                    sheet.setSavedSearchesVisible(true)
-                    sheet.setFilters(presenter.filterItems)
-                },
-            )
+            val saveActivity = activity
+            if (saveActivity != null) {
+                val diff = presenter.sourceFilters.diffFromDefault(safeGetFilterList())
+                val draft = SearchHistoryEntry(id = 0L, query = presenter.query, filters = diff, sourceId = presenter.source.id)
+                SaveSearchDialog.show(
+                    activity = saveActivity,
+                    entry = draft,
+                    isExisting = false,
+                    onSaved = {
+                        sheet.setSavedSearchesVisible(true)
+                        sheet.setFilters(presenter.filterItems)
+                    },
+                )
+            }
         }
         sheet.onSavedSearchesClicked = {
             if (activityBinding?.searchToolbar?.isSearchExpanded != true) {
@@ -527,7 +540,7 @@ open class BrowseSourceController(
         useContains: Boolean = false,
     ) {
         if (!presenter.sourceIsInitialized) return
-        presenter.sourceFilters = presenter.source.getFilterList()
+        presenter.sourceFilters = safeGetFilterList()
         val genreNames = names.map { it.split(":").last().trim() }
         var filterList: FilterList? = null
         genres@ for (genreName in genreNames) {
@@ -580,7 +593,7 @@ open class BrowseSourceController(
             presenter.restartPager("", filterList)
             presenter.prefs.addToSearchHistory(
                 "",
-                presenter.sourceFilters.diffFromDefault(presenter.source.getFilterList()),
+                presenter.sourceFilters.diffFromDefault(safeGetFilterList()),
                 presenter.source.id,
             )
         } else {
@@ -644,7 +657,7 @@ open class BrowseSourceController(
         if (save) {
             presenter.prefs.addToSearchHistory(
                 newQuery,
-                presenter.sourceFilters.diffFromDefault(presenter.source.getFilterList()),
+                presenter.sourceFilters.diffFromDefault(safeGetFilterList()),
                 presenter.source.id,
             )
         }
@@ -730,14 +743,19 @@ open class BrowseSourceController(
     }
 
     private fun getErrorMessage(error: Throwable): String {
+        val context = activity ?: view?.context ?: applicationContext
         if (error is NoResultsException) {
-            return activity!!.getString(R.string.no_results_found)
+            return context?.getString(R.string.no_results_found) ?: ""
         }
 
+        val message = error.message
         return when {
-            error.message == null -> ""
-            error.message!!.startsWith("HTTP error") -> "${error.message}: ${activity!!.getString(R.string.check_site_in_web)}"
-            else -> error.message!!
+            message == null -> ""
+            message.startsWith("HTTP error") -> {
+                val hint = context?.getString(R.string.check_site_in_web)
+                if (hint != null) "$message: $hint" else message
+            }
+            else -> message
         }
     }
 
@@ -782,7 +800,7 @@ open class BrowseSourceController(
         searchItem?.collapseActionView()
 
         presenter.appliedFilters = FilterList()
-        val newFilters = presenter.source.getFilterList()
+        val newFilters = safeGetFilterList()
         presenter.sourceFilters = newFilters
         presenter.filtersChanged = false
 

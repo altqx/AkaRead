@@ -351,6 +351,10 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
     }
 
     fun navigate(key: AkaNavKey) {
+        if (key is AkaNavKey.MangaDetails && key.mangaId <= 0L) {
+            toast(R.string.no_results_found)
+            return
+        }
         navigator.push(key)
         router.pushController(navKeyToController(key).withFadeTransaction())
     }
@@ -943,7 +947,9 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
             if (Migrations.upgrade(preferences, AppGraph.get().preferenceStore, lifecycleScope) && previousVersionCode > 0) {
                 if (!BuildConfig.DEBUG) {
                     content.post {
-                        whatsNewSheet().show()
+                        if (!isFinishing && !isDestroyed) {
+                            whatsNewSheet().show()
+                        }
                     }
                 }
             }
@@ -1444,9 +1450,11 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
 
                         // Create confirmation window
                         withContext(Dispatchers.Main) {
-                            showNotificationPermissionPrompt()
-                            AppUpdateNotifier.releasePageUrl = result.release.releaseLink
-                            AboutController.NewUpdateDialogController(body, url, isBeta, result.release.version).showDialog(router)
+                            if (!isFinishing && !isDestroyed && ::router.isInitialized) {
+                                showNotificationPermissionPrompt()
+                                AppUpdateNotifier.releasePageUrl = result.release.releaseLink
+                                AboutController.NewUpdateDialogController(body, url, isBeta, result.release.version).showDialog(router)
+                            }
                         }
                     }
                 } catch (error: Exception) {
@@ -1575,10 +1583,15 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
             }
             SHORTCUT_MANGA -> {
                 val extras = intent.extras ?: return false
+                val mangaId = extras.getLong(MangaDetailsController.MANGA_EXTRA, 0L)
+                if (mangaId <= 0L || db.getManga(mangaId).executeAsBlocking() == null) {
+                    toast(R.string.no_results_found)
+                    return false
+                }
                 if (router.backstack.isEmpty()) selectNavId(R.id.nav_library)
                 navigate(
                     AkaNavKey.MangaDetails(
-                        mangaId = extras.getLong(MangaDetailsController.MANGA_EXTRA),
+                        mangaId = mangaId,
                         fromCatalogue = extras.getBoolean(MangaDetailsController.FROM_CATALOGUE_EXTRA, false),
                     ),
                 )
@@ -1957,7 +1970,9 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
     override fun dispatchTouchEvent(ev: MotionEvent?): Boolean {
         ev?.let {
             gestureDetector?.onTouchEvent(it)
-            (router.backstack.lastOrNull()?.controller as? LibraryController)?.handleGeneralEvent(it)
+            if (::router.isInitialized) {
+                (router.backstack.lastOrNull()?.controller as? LibraryController)?.handleGeneralEvent(it)
+            }
         }
         if (ev?.action == MotionEvent.ACTION_DOWN) {
             if (snackBar != null && snackBar!!.isShown) {
@@ -3020,6 +3035,7 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
             velocityX: Float,
             velocityY: Float,
         ): Boolean {
+            if (!::router.isInitialized) return false
             var result = false
             val diffY = e2.y - startingY
             val diffX = e2.x - startingX

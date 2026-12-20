@@ -1,6 +1,7 @@
 package app.akaread.ui.library
 
 import app.akaread.R
+import timber.log.Timber
 import app.akaread.data.cache.CoverCache
 import app.akaread.data.database.DatabaseHelper
 import app.akaread.data.database.models.Category
@@ -1309,12 +1310,17 @@ class LibraryPresenter(
         requestSortUpdate()
     }
 
-    fun getMangaUrls(mangas: List<Manga>): List<String> {
-        return mangas.mapNotNull { manga ->
+    fun getMangaUrls(mangas: List<Manga>): List<String> =
+        mangas.mapNotNull { manga ->
             val source = sourceManager.get(manga.source) as? HttpSource ?: return@mapNotNull null
-            source.getMangaUrl(manga)
+            try {
+                source.getMangaUrl(manga)
+            } catch (t: Throwable) {
+                if (t is VirtualMachineError && t !is StackOverflowError) throw t
+                Timber.e(t, "Failed to get manga URL for %s", source.name)
+                null
+            }
         }
-    }
 
     /**
      * Remove the selected manga from the library.

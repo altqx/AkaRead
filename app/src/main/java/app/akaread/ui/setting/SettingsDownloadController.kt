@@ -1,6 +1,7 @@
 package app.akaread.ui.setting
 
 import android.app.Activity
+import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
 import android.os.Environment
@@ -21,6 +22,7 @@ import app.akaread.di.AppGraph
 import app.akaread.di.fromAppGraph
 import app.akaread.ui.setting.compose.ComposeSettingsController
 import app.akaread.ui.setting.compose.downloads.DownloadsSettingsScreen
+import app.akaread.util.system.toast
 import app.akaread.util.system.withOriginalWidth
 import java.io.File
 import app.akaread.data.preference.PreferenceKeys as Keys
@@ -41,7 +43,11 @@ class SettingsDownloadController : ComposeSettingsController() {
             preferences = preferences,
             categoryNames = categories.map { it.name },
             categoryValues = categories.map { it.id.toString() },
-            onDownloadLocationClick = { DownloadDirectoriesDialog(this@SettingsDownloadController).show() },
+            onDownloadLocationClick = {
+                if (activity != null) {
+                    DownloadDirectoriesDialog(this@SettingsDownloadController).show()
+                }
+            },
             contentPadding = contentPaddingValues(),
         )
     }
@@ -55,12 +61,14 @@ class SettingsDownloadController : ComposeSettingsController() {
                 key = Keys.downloadsDirectory
                 titleRes = R.string.download_location
                 onClick {
-                    DownloadDirectoriesDialog(this@SettingsDownloadController).show()
+                    if (activity != null) {
+                        DownloadDirectoriesDialog(this@SettingsDownloadController).show()
+                    }
                 }
 
                 preferences.downloadsDirectory().asImmediateFlowIn(viewScope) { path ->
                     val dir = UniFile.fromUri(context, path.toUri())
-                    summary = dir.filePath ?: path
+                    summary = dir?.filePath ?: path
                 }
             }
             switchPreference {
@@ -212,17 +220,17 @@ class SettingsDownloadController : ComposeSettingsController() {
             DOWNLOAD_DIR ->
                 if (data != null && resultCode == Activity.RESULT_OK) {
                     val context = applicationContext ?: return
-                    val uri = data.data
+                    val uri = data.data ?: return
                     val flags =
                         Intent.FLAG_GRANT_READ_URI_PERMISSION or
                             Intent.FLAG_GRANT_WRITE_URI_PERMISSION
 
-                    if (uri != null) {
+                    runCatching {
                         @Suppress("NewApi")
                         context.contentResolver.takePersistableUriPermission(uri, flags)
                     }
 
-                    val file = UniFile.fromUri(context, uri)
+                    val file = UniFile.fromUri(context, uri) ?: return
                     preferences.downloadsDirectory().set(file.uri.toString())
                 }
         }
@@ -234,7 +242,11 @@ class SettingsDownloadController : ComposeSettingsController() {
     }
 
     fun customDirectorySelected() {
-        startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), DOWNLOAD_DIR)
+        try {
+            startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), DOWNLOAD_DIR)
+        } catch (_: ActivityNotFoundException) {
+            activity?.toast(R.string.file_picker_error)
+        }
     }
 
     class DownloadDirectoriesDialog(
