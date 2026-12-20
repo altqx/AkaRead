@@ -20,20 +20,30 @@ class MangaBakaInterceptor(
         var currentAuth = oauth ?: throw Exception("Not authenticated with MangaBaka")
 
         if (currentAuth.isExpired()) {
-            val response = chain.proceed(MangaBakaApi.refreshTokenRequest(currentAuth.refreshToken))
-            if (response.isSuccessful) {
-                currentAuth = json.decodeFromString<MangaBakaOAuth>(response.body.string())
+            val refreshResponse = chain.proceed(MangaBakaApi.refreshTokenRequest(currentAuth.refreshToken))
+            if (refreshResponse.isSuccessful) {
+                currentAuth = json.decodeFromString<MangaBakaOAuth>(refreshResponse.body.string())
                 setAuth(currentAuth)
+                mangaBaka.clearAuthExpired()
             } else {
-                response.close()
+                val code = refreshResponse.code
+                refreshResponse.close()
+                if (code == 400 || code == 401) {
+                    mangaBaka.markAuthExpired()
+                }
             }
         }
 
-        return originalRequest
-            .newBuilder()
-            .addHeader("Authorization", "Bearer ${currentAuth.accessToken}")
-            .build()
-            .let(chain::proceed)
+        val response =
+            originalRequest
+                .newBuilder()
+                .addHeader("Authorization", "Bearer ${currentAuth.accessToken}")
+                .build()
+                .let(chain::proceed)
+        if (response.code == 401) {
+            mangaBaka.markAuthExpired()
+        }
+        return response
     }
 
     fun setAuth(oauth: MangaBakaOAuth?) {

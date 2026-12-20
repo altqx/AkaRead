@@ -110,7 +110,28 @@ abstract class TrackService(
             getUsername().isNotEmpty() &&
                 getPassword().isNotEmpty()
 
+    open val isAuthExpired: Boolean
+        get() = isLogged && trackPreferences.trackAuthExpired(this).get()
+
+    open suspend fun refreshUser() = Unit
+
     fun getUsername() = trackPreferences.trackUsername(this).get()
+
+    fun getDisplayUsername(): String = trackPreferences.trackDisplayUsername(this).get().ifBlank { getUsername() }
+
+    fun saveDisplayUsername(displayName: String) {
+        trackPreferences.trackDisplayUsername(this).set(displayName)
+    }
+
+    internal fun markAuthExpired() {
+        if (isLogged) {
+            trackPreferences.trackAuthExpired(this).set(true)
+        }
+    }
+
+    internal fun clearAuthExpired() {
+        trackPreferences.trackAuthExpired(this).set(false)
+    }
 
     fun getPassword() = trackPreferences.trackPassword(this).get()
 

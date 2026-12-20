@@ -126,6 +126,11 @@ class PreferencesHelper(
         default: String = "",
     ) = flowPrefs.getString(key, default)
 
+    fun getBooleanPref(
+        key: String,
+        default: Boolean = false,
+    ) = flowPrefs.getBoolean(key, default)
+
     fun getStringSet(
         key: String,
         default: Set<String>,

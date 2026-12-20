@@ -1,6 +1,7 @@
 package eu.kanade.tachiyomi.ui.setting
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -17,6 +18,7 @@ import eu.kanade.tachiyomi.data.track.TrackPreferences
 import eu.kanade.tachiyomi.data.track.TrackService
 import eu.kanade.tachiyomi.data.track.anilist.AnilistApi
 import eu.kanade.tachiyomi.data.track.bangumi.BangumiApi
+import eu.kanade.tachiyomi.data.track.comick.ComickApi
 import eu.kanade.tachiyomi.data.track.hikka.HikkaApi
 import eu.kanade.tachiyomi.data.track.kitsu.Kitsu
 import eu.kanade.tachiyomi.data.track.mangabaka.MangaBaka
@@ -27,12 +29,15 @@ import eu.kanade.tachiyomi.data.track.shikimori.ShikimoriApi
 import eu.kanade.tachiyomi.source.SourceManager
 import eu.kanade.tachiyomi.ui.setting.compose.ComposeSettingsController
 import eu.kanade.tachiyomi.ui.setting.compose.trackingsettings.TrackingScreen
+import eu.kanade.tachiyomi.ui.setting.compose.trackingsettings.enhancedSourceLabel
 import eu.kanade.tachiyomi.util.system.launchIO
 import eu.kanade.tachiyomi.util.system.openInBrowser
+import eu.kanade.tachiyomi.util.system.toast
 import eu.kanade.tachiyomi.util.view.snack
 import eu.kanade.tachiyomi.widget.preference.TrackLoginDialog
 import eu.kanade.tachiyomi.widget.preference.TrackLogoutDialog
 import eu.kanade.tachiyomi.widget.preference.TrackerPreference
+import kotlinx.coroutines.launch
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 import uy.kohesive.injekt.injectLazy
@@ -59,14 +64,22 @@ class SettingsTrackingController :
 
     @Composable
     override fun ComposeContent() {
+        LaunchedEffect(Unit) {
+            refreshLoggedInUsers()
+        }
         val catalogueSources by
             sourceManager.catalogueSources.collectAsState(initial = sourceManager.getCatalogueSources())
         val enhancedServices =
-            remember(catalogueSources) {
-                trackManager.services.filter { service ->
-                    if (service !is EnhancedTrackService) return@filter false
-                    catalogueSources.any { service.accept(it) }
-                }
+            remember {
+                trackManager.services.filter { it is EnhancedTrackService }
+            }
+        val availableEnhancedIds =
+            remember(catalogueSources, enhancedServices) {
+                enhancedServices
+                    .filter { service ->
+                        service is EnhancedTrackService && catalogueSources.any { service.accept(it) }
+                    }.map { it.id }
+                    .toSet()
             }
         TrackingScreen(
             autoUpdateTrack = autoUpdateTrackPref,
@@ -82,11 +95,13 @@ class SettingsTrackingController :
                     trackManager.bangumi,
                     trackManager.hikka,
                     trackManager.mangaBaka,
+                    trackManager.comick,
                 ),
             aniList = trackManager.aniList,
             kitsu = trackManager.kitsu,
             mangaBaka = trackManager.mangaBaka,
             enhancedServices = enhancedServices,
+            availableEnhancedIds = availableEnhancedIds,
             preferences = preferences,
             onServiceClick = ::onServiceClick,
             onAniListScoringClick = ::onAniListScoringClick,
@@ -94,17 +109,37 @@ class SettingsTrackingController :
         )
     }
 
+    private fun refreshLoggedInUsers() {
+        viewScope.launchIO {
+            trackManager.services
+                .filter { it.isLogged && it !is EnhancedTrackService }
+                .forEach { service ->
+                    launch { service.refreshUser() }
+                }
+        }
+    }
+
     private fun onServiceClick(service: TrackService) {
-        if (service.isLogged) {
-            if (service is EnhancedTrackService) {
+        if (service is EnhancedTrackService) {
+            if (service.isLogged) {
                 service.logout()
+            } else if (sourceManager.getCatalogueSources().any { service.accept(it) }) {
+                service.loginNoop()
             } else {
-                val dialog = TrackLogoutDialog(service)
-                dialog.targetController = this@SettingsTrackingController
-                dialog.showDialog(hostRouter)
+                val sourceLabel = enhancedSourceLabel(service) ?: return
+                activity?.toast(
+                    activity?.getString(R.string.enhanced_tracker_source_required, sourceLabel),
+                )
             }
-        } else if (service is EnhancedTrackService) {
-            service.loginNoop()
+            return
+        }
+
+        if (service.isAuthExpired) {
+            login(service)
+        } else if (service.isLogged) {
+            val dialog = TrackLogoutDialog(service)
+            dialog.targetController = this@SettingsTrackingController
+            dialog.showDialog(hostRouter)
         } else {
             login(service)
         }
@@ -156,6 +191,12 @@ class SettingsTrackingController :
                 activity?.openInBrowser(
                     MangaBakaApi.authUrl(),
                     trackManager.mangaBaka.getLogoColor(),
+                    true,
+                )
+            trackManager.comick ->
+                activity?.openInBrowser(
+                    ComickApi.authUrl(),
+                    trackManager.comick.getLogoColor(),
                     true,
                 )
             else -> Unit
@@ -282,6 +323,9 @@ class SettingsTrackingController :
                 }
                 trackPreference(trackManager.mangaBaka) {
                     activity?.openInBrowser(MangaBakaApi.authUrl(), trackManager.mangaBaka.getLogoColor(), true)
+                }
+                trackPreference(trackManager.comick) {
+                    activity?.openInBrowser(ComickApi.authUrl(), trackManager.comick.getLogoColor(), true)
                 }
                 listPreference(activity) {
                     key = "mangabaka_default_status"

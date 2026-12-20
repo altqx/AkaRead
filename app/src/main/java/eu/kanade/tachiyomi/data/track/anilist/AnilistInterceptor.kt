@@ -29,7 +29,7 @@ class AnilistInterceptor(
         }
         // Refresh access token if null or expired.
         if (oauth!!.isExpired()) {
-            anilist.logout()
+            anilist.markAuthExpired()
             throw Exception("Token expired")
         }
 
@@ -45,7 +45,11 @@ class AnilistInterceptor(
                 .addHeader("Authorization", "Bearer ${oauth!!.access_token}")
                 .build()
 
-        return chain.proceed(authRequest)
+        val response = chain.proceed(authRequest)
+        if (response.code == 401) {
+            anilist.markAuthExpired()
+        }
+        return response
     }
 
     /**

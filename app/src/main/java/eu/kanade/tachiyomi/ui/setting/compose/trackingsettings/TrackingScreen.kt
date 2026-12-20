@@ -28,6 +28,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -35,6 +36,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.data.preference.PreferencesHelper
+import eu.kanade.tachiyomi.data.track.EnhancedTrackService
+import eu.kanade.tachiyomi.data.track.TrackManager
 import eu.kanade.tachiyomi.data.track.TrackPreferences
 import eu.kanade.tachiyomi.data.track.TrackService
 import eu.kanade.tachiyomi.data.track.kitsu.Kitsu
@@ -60,6 +63,7 @@ fun TrackingScreen(
     kitsu: TrackService,
     mangaBaka: TrackService,
     enhancedServices: List<TrackService>,
+    availableEnhancedIds: Set<Int> = emptySet(),
     preferences: PreferencesHelper,
     onServiceClick: (TrackService) -> Unit,
     onAniListScoringClick: () -> Unit,
@@ -216,6 +220,7 @@ fun TrackingScreen(
             TrackerServiceRow(
                 service = service,
                 preferences = preferences,
+                enhancedSourceAvailable = service.id in availableEnhancedIds,
                 modifier = if (highlightedKey == serviceKey) Modifier.background(highlightedBackground) else Modifier,
                 onClick = { onServiceClick(service) },
             )
@@ -232,11 +237,32 @@ private fun TrackerServiceRow(
     preferences: PreferencesHelper,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    enhancedSourceAvailable: Boolean = true,
 ) {
     val usernamePref = remember(service.id) { preferences.getStringPref(TrackPreferences.trackUsername(service.id)) }
+    val displayUsernamePref =
+        remember(service.id) { preferences.getStringPref(TrackPreferences.trackDisplayUsername(service.id)) }
+    val authExpiredPref =
+        remember(service.id) { preferences.getBooleanPref(TrackPreferences.trackAuthExpired(service.id)) }
     val username by usernamePref.collectAsState()
+    val displayUsername by displayUsernamePref.collectAsState()
+    val authExpired by authExpiredPref.collectAsState()
+    val isEnhanced = service is EnhancedTrackService
+    val isLogged = username.isNotEmpty()
+    val showExpired = isLogged && !isEnhanced && authExpired
+    val showMissingSource = isEnhanced && !enhancedSourceAvailable
+    val requiredSourceLabel = if (showMissingSource) enhancedSourceLabel(service) else null
+    val summaryText =
+        when {
+            showExpired -> stringResource(R.string.tracker_session_expired)
+            showMissingSource && requiredSourceLabel != null ->
+                stringResource(R.string.enhanced_tracker_source_required, requiredSourceLabel)
+            isLogged && !isEnhanced -> displayUsername.ifBlank { username }
+            else -> null
+        }
     val logoColor = service.getLogoColor()
     val iconPadding = if ((logoColor ushr 24) == 0) 0.dp else 4.dp
+    val contentAlpha = if (showMissingSource && !isLogged) 0.6f else 1f
 
     Row(
         modifier =
@@ -251,6 +277,7 @@ private fun TrackerServiceRow(
             modifier =
                 Modifier
                     .size(36.dp)
+                    .alpha(contentAlpha)
                     .background(Color(logoColor), RoundedCornerShape(4.dp)),
         ) {
             Icon(
@@ -264,15 +291,43 @@ private fun TrackerServiceRow(
             )
         }
         Spacer(modifier = Modifier.width(16.dp))
-        Text(
-            text = stringResource(service.nameRes()),
-            style = MaterialTheme.typography.titleMedium,
-            color = MaterialTheme.colorScheme.onSurface,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f),
-        )
-        if (username.isNotEmpty()) {
+        Column(
+            modifier =
+                Modifier
+                    .weight(1f)
+                    .alpha(contentAlpha),
+        ) {
+            Text(
+                text = stringResource(service.nameRes()),
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (!summaryText.isNullOrBlank()) {
+                Text(
+                    text = summaryText,
+                    style = MaterialTheme.typography.bodySmall,
+                    color =
+                        if (showExpired) {
+                            MaterialTheme.colorScheme.error
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+        if (showExpired) {
+            Spacer(modifier = Modifier.width(8.dp))
+            Icon(
+                painter = painterResource(R.drawable.ic_warning_white_24dp),
+                contentDescription = stringResource(R.string.tracker_session_expired),
+                tint = MaterialTheme.colorScheme.error,
+                modifier = Modifier.size(24.dp),
+            )
+        } else if (isLogged) {
             Icon(
                 painter = painterResource(R.drawable.ic_done_24dp),
                 contentDescription = stringResource(R.string.successfully_logged_in),
@@ -282,6 +337,14 @@ private fun TrackerServiceRow(
         }
     }
 }
+
+internal fun enhancedSourceLabel(service: TrackService): String? =
+    when (service.id) {
+        TrackManager.KOMGA -> "Komga"
+        TrackManager.KAVITA -> "Kavita"
+        TrackManager.SUWAYOMI -> "Suwayomi (Tachidesk)"
+        else -> null
+    }
 
 @Composable
 private fun AniListScoringRow(

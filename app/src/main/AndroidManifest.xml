@@ -274,6 +274,21 @@
                     android:scheme="tachiyomij2k" />
             </intent-filter>
         </activity>
+        <activity
+            android:name=".ui.setting.track.ComickLoginActivity"
+            android:label="Comick"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+
+                <data
+                    android:host="comick-auth"
+                    android:scheme="app.mihon" />
+            </intent-filter>
+        </activity>
 
         <activity
             android:name=".crash.CrashActivity"

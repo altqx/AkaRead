@@ -218,6 +218,9 @@ class TrackingBottomSheet(
                 supportsPrivateTracking = searchSupportsPrivate,
                 selectedTrackingUrl = searchingItem?.track?.tracking_url,
                 onResultClick = { result -> trackItem(result) },
+                onResultLongClick = { result ->
+                    controller.copyContentToClipboard(result.title, R.string.title, true)
+                },
                 onLinkClick = { result -> activity.openInBrowser(result.tracking_url) },
                 onAddPrivatelyClick = { result -> trackItem(result, private = true) },
             )

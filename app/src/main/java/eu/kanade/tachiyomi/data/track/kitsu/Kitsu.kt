@@ -9,6 +9,8 @@ import eu.kanade.tachiyomi.data.track.TrackService
 import eu.kanade.tachiyomi.data.track.extractTrackSearchId
 import eu.kanade.tachiyomi.data.track.model.TrackSearch
 import eu.kanade.tachiyomi.data.track.updateNewTrackInfo
+import eu.kanade.tachiyomi.network.HttpException
+import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -217,13 +219,33 @@ class Kitsu(
     ) {
         val oauth = api.login(username, password)
         interceptor.newAuth(oauth)
-        val (userId, ratingSystem) = api.getCurrentUser()
+        val (userId, ratingSystem, displayName) = api.getCurrentUserProfile()
         val normalized = normalizeScoreType(ratingSystem)
         if (normalized != ratingSystem?.lowercase()) {
             Timber.e("Unsupported Kitsu score type: $ratingSystem")
         }
         scorePreference.set(normalized)
         saveCredentials(username, userId)
+        saveDisplayUsername(displayName.ifBlank { username })
+    }
+
+    override suspend fun refreshUser() {
+        if (!isLogged) return
+        try {
+            val (_, ratingSystem, displayName) = api.getCurrentUserProfile()
+            scorePreference.set(normalizeScoreType(ratingSystem))
+            if (displayName.isNotBlank()) {
+                saveDisplayUsername(displayName)
+            }
+            clearAuthExpired()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            if (e is HttpException && e.code == 401) {
+                markAuthExpired()
+            }
+            Timber.w(e, "Failed to refresh Kitsu user")
+        }
     }
 
     override fun logout() {

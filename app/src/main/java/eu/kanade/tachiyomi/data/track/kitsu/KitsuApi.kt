@@ -362,7 +362,9 @@ class KitsuApi(
             }
         }
 
-    suspend fun getCurrentUser(): Pair<String, String?> =
+    suspend fun getCurrentUser(): Pair<String, String?> = getCurrentUserProfile().let { (id, ratingSystem, _) -> id to ratingSystem }
+
+    suspend fun getCurrentUserProfile(): Triple<String, String?, String> =
         withIOContext {
             val url =
                 "${baseUrl}users"
@@ -378,12 +380,19 @@ class KitsuApi(
                     .let {
                         val user = it["data"]!!.jsonArray[0].jsonObject
                         val id = user["id"]!!.jsonPrimitive.content
+                        val attributes = user["attributes"] as? JsonObject
                         val ratingSystem =
-                            (user["attributes"] as? JsonObject)
+                            attributes
                                 ?.get("ratingSystem")
                                 ?.jsonPrimitive
                                 ?.contentOrNull
-                        id to ratingSystem
+                        val displayName =
+                            attributes
+                                ?.get("name")
+                                ?.jsonPrimitive
+                                ?.contentOrNull
+                                .orEmpty()
+                        Triple(id, ratingSystem, displayName)
                     }
             }
         }

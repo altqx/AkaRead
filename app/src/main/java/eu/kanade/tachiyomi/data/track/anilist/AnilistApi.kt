@@ -212,7 +212,9 @@ class AnilistApi(
         return OAuth(token, "Bearer", System.currentTimeMillis() + yearToMS, yearToMS)
     }
 
-    suspend fun getCurrentUser(): Pair<Int, String> =
+    suspend fun getCurrentUser(): Pair<Int, String> = getCurrentUserProfile().let { (id, scoreFormat, _) -> id to scoreFormat }
+
+    suspend fun getCurrentUserProfile(): Triple<Int, String, String> =
         withIOContext {
             val payload =
                 buildJsonObject {
@@ -230,9 +232,10 @@ class AnilistApi(
                     .let {
                         val data = it["data"]!!.jsonObject
                         val viewer = data["Viewer"]!!.jsonObject
-                        Pair(
+                        Triple(
                             viewer["id"]!!.jsonPrimitive.int,
                             viewer["mediaListOptions"]!!.jsonObject["scoreFormat"]!!.jsonPrimitive.content,
+                            viewer["name"]?.jsonPrimitive?.contentOrNull.orEmpty(),
                         )
                     }
             }
@@ -463,6 +466,7 @@ class AnilistApi(
             |query User {
                 |Viewer {
                     |id
+                    |name
                     |mediaListOptions {
                         |scoreFormat
                     |}

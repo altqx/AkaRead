@@ -892,6 +892,7 @@ fun TrackingSearchResultsContent(
     supportsPrivateTracking: Boolean,
     selectedTrackingUrl: String?,
     onResultClick: (TrackSearch) -> Unit,
+    onResultLongClick: (TrackSearch) -> Unit,
     onLinkClick: (TrackSearch) -> Unit,
     onAddPrivatelyClick: (TrackSearch) -> Unit,
     modifier: Modifier = Modifier,
@@ -913,6 +914,7 @@ fun TrackingSearchResultsContent(
                 supportsPrivateTracking = supportsPrivateTracking,
                 selected = result.tracking_url == selectedTrackingUrl,
                 onClick = { onResultClick(result) },
+                onLongClick = { onResultLongClick(result) },
                 onLinkClick = { onLinkClick(result) },
                 onAddPrivatelyClick = { onAddPrivatelyClick(result) },
             )
@@ -920,13 +922,14 @@ fun TrackingSearchResultsContent(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
 @Composable
 private fun TrackSearchResultRow(
     result: TrackSearch,
     supportsPrivateTracking: Boolean,
     selected: Boolean,
     onClick: () -> Unit,
+    onLongClick: () -> Unit,
     onLinkClick: () -> Unit,
     onAddPrivatelyClick: () -> Unit,
 ) {
@@ -940,8 +943,9 @@ private fun TrackSearchResultRow(
                 .build()
         }
 
+    val shape = RoundedCornerShape(16.dp)
     Surface(
-        shape = RoundedCornerShape(16.dp),
+        shape = shape,
         color =
             if (selected) {
                 MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f)
@@ -954,8 +958,14 @@ private fun TrackSearchResultRow(
             } else {
                 null
             },
-        onClick = onClick,
-        modifier = Modifier.fillMaxWidth(),
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .clip(shape)
+                .combinedClickable(
+                    onClick = onClick,
+                    onLongClick = onLongClick,
+                ),
     ) {
         Column(
             modifier =

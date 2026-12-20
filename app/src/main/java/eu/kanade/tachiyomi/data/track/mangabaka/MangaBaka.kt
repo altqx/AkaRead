@@ -11,6 +11,8 @@ import eu.kanade.tachiyomi.data.track.mangabaka.dto.MangaBakaOAuth
 import eu.kanade.tachiyomi.data.track.model.TrackSearch
 import eu.kanade.tachiyomi.data.track.parseTrackIntId
 import eu.kanade.tachiyomi.data.track.updateNewTrackInfo
+import eu.kanade.tachiyomi.network.HttpException
+import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -200,13 +202,41 @@ class MangaBaka(
                 }
             scorePreference.set(scoreType)
             defaultStatusPreference.set(normalizeDefaultStatus(currentUser.libraryDefaultStatus))
-            saveCredentials(
-                currentUser.nickname ?: currentUser.preferredUsername ?: currentUser.id,
-                oauth.accessToken,
-            )
+            val displayName = currentUser.nickname ?: currentUser.preferredUsername ?: currentUser.id
+            saveCredentials(displayName, oauth.accessToken)
+            saveDisplayUsername(displayName)
         } catch (e: Exception) {
             logout()
             throw e
+        }
+    }
+
+    override suspend fun refreshUser() {
+        if (!isLogged) return
+        try {
+            val currentUser = api.getCurrentUser()
+            val scoreType =
+                when (currentUser.ratingSteps) {
+                    1 -> STEP_1
+                    5 -> STEP_5
+                    10 -> STEP_10
+                    20 -> STEP_20
+                    25 -> STEP_25
+                    else -> null
+                }
+            if (scoreType != null) {
+                scorePreference.set(scoreType)
+            }
+            defaultStatusPreference.set(normalizeDefaultStatus(currentUser.libraryDefaultStatus))
+            saveDisplayUsername(currentUser.nickname ?: currentUser.preferredUsername ?: currentUser.id)
+            clearAuthExpired()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            if (e is HttpException && e.code == 401) {
+                markAuthExpired()
+            }
+            Timber.w(e, "Failed to refresh MangaBaka user")
         }
     }
 

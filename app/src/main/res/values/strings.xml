@@ -778,6 +778,9 @@
     <string name="suwayomi" translatable="false">Suwayomi</string>
     <string name="hikka" translatable="false">Hikka</string>
     <string name="mangabaka" translatable="false">MangaBaka</string>
+    <string name="comick" translatable="false">Comick</string>
+    <string name="tracker_session_expired">Session expired — tap to log in again</string>
+    <string name="enhanced_tracker_source_required">Requires the %1$s extension to be installed</string>
     <string name="update_tracking_scoring_type">Update %1$s\'s scoring type</string>
     <string name="scoring_type_updated">Scoring type updated</string>
     <string name="could_not_update_scoring_">Could not update scoring type: %1$s</string>

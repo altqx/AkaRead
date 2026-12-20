@@ -25,11 +25,16 @@ class KitsuInterceptor(
 
         // Refresh access token if expired.
         if (currAuth.isExpired()) {
-            val response = chain.proceed(KitsuApi.refreshTokenRequest(refreshToken))
-            if (response.isSuccessful) {
-                newAuth(json.decodeFromString(response.body.string()))
+            val refreshResponse = chain.proceed(KitsuApi.refreshTokenRequest(refreshToken))
+            if (refreshResponse.isSuccessful) {
+                newAuth(json.decodeFromString(refreshResponse.body.string()))
+                kitsu.clearAuthExpired()
             } else {
-                response.close()
+                val code = refreshResponse.code
+                refreshResponse.close()
+                if (code == 400 || code == 401) {
+                    kitsu.markAuthExpired()
+                }
             }
         }
 
@@ -42,7 +47,11 @@ class KitsuInterceptor(
                 .header("Content-Type", "application/vnd.api+json")
                 .build()
 
-        return chain.proceed(authRequest)
+        val response = chain.proceed(authRequest)
+        if (response.code == 401) {
+            kitsu.markAuthExpired()
+        }
+        return response
     }
 
     fun newAuth(oauth: OAuth?) {

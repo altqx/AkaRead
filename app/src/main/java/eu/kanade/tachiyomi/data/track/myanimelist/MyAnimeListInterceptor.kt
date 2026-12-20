@@ -37,17 +37,19 @@ class MyAnimeListInterceptor(
                         if (oauthResponse.isSuccessful) {
                             oauthResponse.parseAs<OAuth>()
                         } else {
+                            val code = oauthResponse.code
                             oauthResponse.closeQuietly()
+                            if (code == 400 || code == 401) {
+                                myanimelist.markAuthExpired()
+                            }
                             null
                         }
                     }
                 }
 
-            if (newOauth.getOrNull() == null) {
-                throw IOException("Failed to refresh the access token")
-            }
-
-            setAuth(newOauth.getOrNull())
+            val refreshedOauth = newOauth.getOrNull() ?: throw IOException("Failed to refresh the access token")
+            setAuth(refreshedOauth)
+            myanimelist.clearAuthExpired()
         }
         if (oauth == null) {
             throw IOException("No authentication token")
@@ -60,7 +62,11 @@ class MyAnimeListInterceptor(
                 .addHeader("Authorization", "Bearer ${oauth!!.access_token}")
                 .build()
 
-        return chain.proceed(authRequest)
+        val response = chain.proceed(authRequest)
+        if (response.code == 401) {
+            myanimelist.markAuthExpired()
+        }
+        return response
     }
 
     /**

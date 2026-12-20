@@ -11,9 +11,11 @@ import eu.kanade.tachiyomi.data.track.model.TrackSearch
 import eu.kanade.tachiyomi.data.track.parseTrackIntId
 import eu.kanade.tachiyomi.data.track.updateNewTrackInfo
 import eu.kanade.tachiyomi.network.HttpException
+import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import timber.log.Timber
 import uy.kohesive.injekt.injectLazy
 
 class MyAnimeList(
@@ -135,9 +137,26 @@ class MyAnimeList(
             interceptor.setAuth(oauth)
             val username = api.getCurrentUser()
             saveCredentials(username, oauth.access_token)
+            saveDisplayUsername(username)
         } catch (e: Exception) {
             logout()
             throw e
+        }
+    }
+
+    override suspend fun refreshUser() {
+        if (!isLogged) return
+        try {
+            val username = api.getCurrentUser()
+            saveDisplayUsername(username)
+            clearAuthExpired()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            if (e is HttpException && e.code == 401) {
+                markAuthExpired()
+            }
+            Timber.w(e, "Failed to refresh MyAnimeList user")
         }
     }
 

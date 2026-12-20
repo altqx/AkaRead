@@ -10,6 +10,8 @@ import eu.kanade.tachiyomi.data.track.extractTrackSearchId
 import eu.kanade.tachiyomi.data.track.model.TrackSearch
 import eu.kanade.tachiyomi.data.track.parseTrackIntId
 import eu.kanade.tachiyomi.data.track.updateNewTrackInfo
+import eu.kanade.tachiyomi.network.HttpException
+import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -230,12 +232,34 @@ class Anilist(
         try {
             val oauth = api.createOAuth(token)
             interceptor.setAuth(oauth)
-            val (username, scoreType) = api.getCurrentUser()
+            val (userId, scoreType, displayName) = api.getCurrentUserProfile()
             scorePreference.set(scoreType)
-            saveCredentials(username.toString(), oauth.access_token)
+            saveCredentials(userId.toString(), oauth.access_token)
+            if (displayName.isNotBlank()) {
+                saveDisplayUsername(displayName)
+            }
         } catch (e: Exception) {
             logout()
             throw e
+        }
+    }
+
+    override suspend fun refreshUser() {
+        if (!isLogged) return
+        try {
+            val (_, scoreType, displayName) = api.getCurrentUserProfile()
+            scorePreference.set(scoreType)
+            if (displayName.isNotBlank()) {
+                saveDisplayUsername(displayName)
+            }
+            clearAuthExpired()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            if (e is HttpException && e.code == 401) {
+                markAuthExpired()
+            }
+            Timber.w(e, "Failed to refresh AniList user")
         }
     }
 

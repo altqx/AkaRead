@@ -14,6 +14,10 @@ class TrackPreferences(
 ) {
     fun trackUsername(sync: TrackService) = preferenceStore.getString(trackUsername(sync.id), "")
 
+    fun trackDisplayUsername(sync: TrackService) = preferenceStore.getString(trackDisplayUsername(sync.id), "")
+
+    fun trackAuthExpired(sync: TrackService) = preferenceStore.getBoolean(trackAuthExpired(sync.id), false)
+
     fun trackPassword(sync: TrackService) = preferenceStore.getString(trackPassword(sync.id), "")
 
     fun setCredentials(
@@ -23,6 +27,10 @@ class TrackPreferences(
     ) {
         trackUsername(sync).set(username)
         trackPassword(sync).set(password)
+        trackAuthExpired(sync).set(false)
+        if (username.isEmpty() && password.isEmpty()) {
+            trackDisplayUsername(sync).delete()
+        }
     }
 
     fun trackToken(sync: TrackService) = preferenceStore.getString(trackToken(sync.id), "")
@@ -41,6 +49,10 @@ class TrackPreferences(
 
     companion object {
         fun trackUsername(syncId: Int) = Preference.privateKey("pref_mangasync_username_$syncId")
+
+        fun trackDisplayUsername(syncId: Int) = Preference.privateKey("pref_mangasync_display_username_$syncId")
+
+        fun trackAuthExpired(syncId: Int) = Preference.privateKey("pref_mangasync_auth_expired_$syncId")
 
         private fun trackPassword(syncId: Int) = Preference.privateKey("pref_mangasync_password_$syncId")
 
