@@ -10,6 +10,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.ViewCompositionStrategy
@@ -24,6 +25,7 @@ import eu.davidea.flexibleadapter.FlexibleAdapter
 import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.data.preference.PreferencesHelper
 import eu.kanade.tachiyomi.databinding.ExpandedFilterSheetBinding
+import eu.kanade.tachiyomi.presentation.browse.TriStateFilterState
 import eu.kanade.tachiyomi.ui.library.filter.compose.ExpandedFilterSheetContent
 import eu.kanade.tachiyomi.ui.main.MainActivity
 import eu.kanade.tachiyomi.util.compose.AppComposeTheme
@@ -37,11 +39,12 @@ import uy.kohesive.injekt.injectLazy
 class ExpandedFilterSheet(
     private val activity: Activity,
     private val filters: List<LibraryFilter>,
-    private val trackersFilter: LibraryFilter?,
-    private val filterCallback: () -> Unit,
+    initialTrackerFilters: List<TrackerFilterOption>,
+    private val filterCallback: (Map<Int, TriStateFilterState>) -> Unit,
     private val clearFilterCallback: () -> Unit,
 ) : StickyFooterBottomSheetDialog<ExpandedFilterSheetBinding>(activity) {
     private var tick by mutableIntStateOf(0)
+    private var trackerFilters by mutableStateOf(initialTrackerFilters)
 
     override fun createBinding(inflater: LayoutInflater) = ExpandedFilterSheetBinding.inflate(inflater)
 
@@ -50,7 +53,6 @@ class ExpandedFilterSheet(
 
     internal val preferences by injectLazy<PreferencesHelper>()
 
-    private val trackingName: String by lazy { context.getString(R.string.tracking) }
     private val readProgressName: String by lazy { context.getString(R.string.read_progress) }
     private val unreadName: String by lazy { context.getString(R.string.unread) }
 
@@ -89,9 +91,16 @@ class ExpandedFilterSheet(
             AppComposeTheme {
                 Surface(color = MaterialTheme.colorScheme.surface) {
                     ExpandedFilterSheetContent(
-                        filters = displayedFilters(),
+                        filters = filters,
                         tick = tick,
                         onOptionSelected = { filter, index -> onOptionSelected(filter, index) },
+                        trackerFilters = trackerFilters,
+                        onTrackerStateChanged = { trackerId, nextState ->
+                            trackerFilters =
+                                trackerFilters.map { option ->
+                                    if (option.trackerId == trackerId) option.copy(state = nextState) else option
+                                }
+                        },
                     )
                 }
             }
@@ -100,16 +109,6 @@ class ExpandedFilterSheet(
         binding.reorderFiltersButton.setOnClickListener {
             openReorderSheet()
         }
-    }
-
-    private fun displayedFilters(): List<LibraryFilter> {
-        val trackingFilter = filters.find { it.headerName == trackingName }
-        val tracker = trackersFilter
-        if (trackingFilter == null || tracker == null || trackingFilter.activeFilter <= 0) {
-            return filters
-        }
-        val index = filters.indexOf(trackingFilter)
-        return filters.toMutableList().apply { add(index + 1, tracker) }
     }
 
     private fun onOptionSelected(
@@ -202,17 +201,11 @@ class ExpandedFilterSheet(
     }
 
     private fun applyFilters() {
-        val trackingFilter = filters.find { it.headerName == trackingName }
-        if (trackingFilter?.activeFilter == 0) {
-            trackersFilter?.activeFilter = 0
-            trackersFilter?.tagGroup?.reset()
-            trackersFilter?.tagGroup?.state = -1
-        }
-        displayedFilters().forEach { filter ->
+        filters.forEach { filter ->
             val state = filter.activeFilter - 1
             filter.tagGroup.reset()
             filter.tagGroup.state = state
         }
-        filterCallback()
+        filterCallback(trackerFilters.associate { it.trackerId to it.state })
     }
 }

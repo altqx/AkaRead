@@ -17,6 +17,7 @@ import eu.kanade.tachiyomi.data.database.models.Manga
 import eu.kanade.tachiyomi.data.preference.PreferencesHelper
 import eu.kanade.tachiyomi.data.track.TrackManager
 import eu.kanade.tachiyomi.databinding.FilterBottomSheetBinding
+import eu.kanade.tachiyomi.presentation.browse.TriStateFilterState
 import eu.kanade.tachiyomi.source.SourceManager
 import eu.kanade.tachiyomi.ui.library.LibraryController
 import eu.kanade.tachiyomi.ui.library.LibraryGroup
@@ -40,8 +41,6 @@ import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import uy.kohesive.injekt.Injekt
-import uy.kohesive.injekt.api.get
 import uy.kohesive.injekt.injectLazy
 import kotlin.math.max
 import kotlin.math.roundToInt
@@ -77,8 +76,6 @@ class FilterBottomSheet
         private lateinit var bookmarked: FilterTagGroup
 
         private var tracked: FilterTagGroup? = null
-
-        private var trackers: FilterTagGroup? = null
 
         private var mangaType: FilterTagGroup? = null
 
@@ -243,6 +240,15 @@ class FilterBottomSheet
         private fun showFullFilterSheet() {
             if (expandedFilterSheet != null) return
             val activity = controller?.activity ?: return
+            val loggedServices = trackManager.services.filter { it.isLogged }
+            val trackerOptions =
+                loggedServices.map { service ->
+                    TrackerFilterOption(
+                        trackerId = service.id,
+                        name = activity.getString(service.nameRes()),
+                        state = TriStateFilterState.fromRawValue(preferences.filterTracking(service.id).get()),
+                    )
+                }
             expandedFilterSheet =
                 ExpandedFilterSheet(
                     activity,
@@ -259,15 +265,13 @@ class FilterBottomSheet
                         }
                         return@mapNotNull null
                     },
-                    trackers?.let {
-                        LibraryFilter(
-                            activity.getString(R.string.trackers),
-                            it.items,
-                            it,
-                            it.state + 1,
-                        )
+                    initialTrackerFilters = trackerOptions,
+                    filterCallback = { trackerStates ->
+                        trackerStates.forEach { (trackerId, state) ->
+                            preferences.filterTracking(trackerId).set(state.rawValue)
+                        }
+                        massUpdateFilters(filterItems)
                     },
-                    filterCallback = { massUpdateFilters(filterItems) },
                     clearFilterCallback = { clearFilters() },
                 )
             expandedFilterSheet?.setOnDismissListener {
@@ -363,15 +367,17 @@ class FilterBottomSheet
             }
         }
 
-        private fun hasActiveFilters() = filterItems.any { it.isActivated }
+        private fun loggedTrackerIds(): List<Int> = trackManager.services.filter { it.isLogged }.map { it.id }
+
+        private fun hasActiveFilters() = filterItems.any { it.isActivated } || preferences.hasActiveTrackerFilters(loggedTrackerIds())
 
         private fun hasActiveFiltersFromPref(): Boolean =
             preferences.filterDownloaded().get() > 0 ||
                 preferences.filterUnread().get() > 0 ||
                 preferences.filterCompleted().get() > 0 ||
-                preferences.filterTracked().get() > 0 ||
                 preferences.filterMangaType().get() > 0 ||
                 preferences.filterBookmarked().get() > 0 ||
+                preferences.hasActiveTrackerFilters(loggedTrackerIds()) ||
                 FILTER_TRACKER.isNotEmpty()
 
         private fun createTags() {
@@ -446,30 +452,6 @@ class FilterBottomSheet
                     reorderFilters()
                     reSortViews()
                 }
-
-                if (filterItems.contains(tracked)) {
-                    val loggedServices = Injekt.get<TrackManager>().services.filter { it.isLogged }
-                    if (loggedServices.size > 1) {
-                        val serviceNames = loggedServices.map { context.getString(it.nameRes()) }
-                        withUIContext {
-                            trackers = inflate(R.layout.filter_tag_group) as FilterTagGroup
-                            trackers?.setup(
-                                this@FilterBottomSheet,
-                                serviceNames.first(),
-                                serviceNames.getOrNull(1),
-                                serviceNames.getOrNull(2),
-                                serviceNames.getOrNull(3),
-                                serviceNames.getOrNull(4),
-                            )
-                            if (tracked?.isActivated == true) {
-                                binding.filterLayout.addView(trackers)
-                                filterItems.add(trackers!!)
-                                trackers?.setState(FILTER_TRACKER)
-                                reSortViews()
-                            }
-                        }
-                    }
-                }
             }
         }
 
@@ -530,15 +512,6 @@ class FilterBottomSheet
                 onGroupClicked(ACTION_FILTER)
             }
             val hasFilters = hasActiveFilters()
-            if (tracked?.isActivated == true && trackers != null && trackers?.parent == null) {
-                binding.filterLayout.addView(trackers, filterItems.indexOf(tracked!!) + 2)
-                filterItems.add(filterItems.indexOf(tracked!!) + 1, trackers!!)
-            } else if (tracked?.isActivated == false && trackers?.parent != null) {
-                binding.filterLayout.removeView(trackers)
-                trackers?.reset()
-                FILTER_TRACKER = ""
-                filterItems.remove(trackers!!)
-            }
             if (hasFilters && clearButton.parent == null) {
                 binding.filterLayout.addView(clearButton)
             } else if (!hasFilters && clearButton.parent != null) {
@@ -551,10 +524,6 @@ class FilterBottomSheet
             index: Int,
         ) {
             when (view) {
-                trackers -> {
-                    FILTER_TRACKER = view.nameOf(index) ?: ""
-                    null
-                }
                 unreadProgress -> {
                     unread.reset()
                     preferences.filterUnread().set(
@@ -602,12 +571,6 @@ class FilterBottomSheet
                         setFilterPreference(view, index)
                     }
                 }
-                if (tracked?.isActivated == false && trackers?.parent != null) {
-                    binding.filterLayout.removeView(trackers)
-                    trackers?.reset()
-                    FILTER_TRACKER = ""
-                    filterItems.remove(trackers!!)
-                }
                 reSortViews()
                 onGroupClicked(ACTION_FILTER)
             }
@@ -622,8 +585,8 @@ class FilterBottomSheet
             preferences.filterUnread().set(0)
             preferences.filterCompleted().set(0)
             preferences.filterBookmarked().set(0)
-            preferences.filterTracked().set(0)
             preferences.filterMangaType().set(0)
+            preferences.clearTrackerFilters(loggedTrackerIds())
             FILTER_TRACKER = ""
 
             val transition = androidx.transition.AutoTransition()
@@ -632,9 +595,6 @@ class FilterBottomSheet
             reorderFilters()
             filterItems.forEach {
                 it.reset()
-            }
-            trackers?.let {
-                filterItems.remove(it)
             }
             reSortViews()
             onGroupClicked(ACTION_FILTER)
@@ -649,7 +609,7 @@ class FilterBottomSheet
             filterItems.filterNot { it.isActivated }.forEach {
                 binding.filterLayout.addView(it)
             }
-            if (filterItems.any { it.isActivated }) {
+            if (hasActiveFilters()) {
                 binding.filterLayout.addView(clearButton)
             }
             binding.filterScroll.scrollTo(0, 0)

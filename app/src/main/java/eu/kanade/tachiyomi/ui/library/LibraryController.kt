@@ -524,6 +524,7 @@ open class LibraryController(
                     onCategoryLongPress = ::onComposeCategoryLongPress,
                     onCategoryToggleCollapse = ::onComposeCategoryToggleCollapse,
                     onCategorySortClick = ::onComposeCategorySortClick,
+                    onCategoryShuffleClick = { presenter.reshuffleRandomSort() },
                     onCategoryRefreshClick = ::onComposeCategoryRefreshClick,
                     onCategorySelectAllClick = ::onComposeCategorySelectAllClick,
                     onCategoryManageClick = ::onComposeCategoryManageClick,
@@ -859,10 +860,12 @@ open class LibraryController(
             ) { menuSheet, item ->
                 val clickedSort = LibrarySort.valueOf(item) ?: LibrarySort.Title
                 val modType =
-                    if (clickedSort != LibrarySort.DragAndDrop && clickedSort == category.sortingMode()) {
-                        if (category.isAscending()) clickedSort.categoryValueDescending else clickedSort.categoryValue
-                    } else {
-                        clickedSort.categoryValue
+                    when {
+                        clickedSort == LibrarySort.Random -> clickedSort.categoryValue
+                        clickedSort != LibrarySort.DragAndDrop && clickedSort == category.sortingMode() -> {
+                            if (category.isAscending()) clickedSort.categoryValueDescending else clickedSort.categoryValue
+                        }
+                        else -> clickedSort.categoryValue
                     }
                 sortCategory(categoryId, modType)
                 val updated = presenter.categories.find { it.id == categoryId }
@@ -886,6 +889,7 @@ open class LibraryController(
         sortMode ?: return R.drawable.ic_check_24dp
         return when (sortMode) {
             LibrarySort.DragAndDrop -> R.drawable.ic_check_24dp
+            LibrarySort.Random -> R.drawable.ic_shuffle_24dp
             else ->
                 if (if (sortMode.hasInvertedSort) !isAscending else isAscending) {
                     R.drawable.ic_arrow_downward_24dp

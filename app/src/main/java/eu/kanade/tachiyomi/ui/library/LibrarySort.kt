@@ -17,10 +17,13 @@ enum class LibrarySort(
     Author(8, R.string.author, R.drawable.ic_author_24dp, 8),
     LastRead(1, R.string.last_read, R.drawable.ic_recent_read_outline_24dp, 3),
     LatestChapter(2, R.string.latest_chapter, R.drawable.ic_new_releases_outline_24dp, 1),
+    LastUpdate(9, R.string.last_update, R.drawable.ic_update_24dp, 9),
     Unread(3, R.string.unread, R.drawable.ic_eye_off_outline_24dp, 2),
     TotalChapters(4, R.string.total_chapters, R.drawable.ic_sort_by_numeric_24dp),
     DateAdded(5, R.string.date_added, R.drawable.ic_heart_outline_24dp),
     DateFetched(6, R.string.date_fetched, R.drawable.ic_calendar_text_outline_24dp),
+    TrackerMean(10, R.string.mean_tracking_score, R.drawable.ic_star_24dp, 10),
+    Random(11, R.string.random, R.drawable.ic_shuffle_24dp, 11),
     DragAndDrop(
         7,
         R.string.drag_and_drop,
@@ -42,11 +45,14 @@ enum class LibrarySort(
         val type =
             when (this) {
                 LastRead -> "LAST_READ"
+                LastUpdate -> "LAST_MANGA_UPDATE"
                 Unread -> "UNREAD_COUNT"
                 TotalChapters -> "TOTAL_CHAPTERS"
                 LatestChapter -> "LATEST_CHAPTER"
                 DateFetched -> "CHAPTER_FETCH_DATE"
                 DateAdded -> "DATE_ADDED"
+                TrackerMean -> "TRACKER_MEAN"
+                Random -> "RANDOM"
                 Author -> "AUTHOR"
                 else -> "ALPHABETICAL"
             }
@@ -60,7 +66,7 @@ enum class LibrarySort(
     fun iconRes(isDynamic: Boolean) = if (isDynamic) dynamicIconRes else iconRes
 
     val hasInvertedSort: Boolean
-        get() = this in listOf(LastRead, DateAdded, LatestChapter, DateFetched)
+        get() = this in listOf(LastRead, DateAdded, LatestChapter, LastUpdate, DateFetched, TrackerMean)
 
     fun menuSheetItem(isDynamic: Boolean): MaterialMenuSheet.MenuSheetItem =
         MaterialMenuSheet.MenuSheetItem(
@@ -77,12 +83,14 @@ enum class LibrarySort(
                 when (values[0]) {
                     "ALPHABETICAL" -> Title
                     "LAST_READ" -> LastRead
-                    "LAST_MANGA_UPDATE" -> LatestChapter
+                    "LAST_MANGA_UPDATE" -> LastUpdate
                     "UNREAD_COUNT" -> Unread
                     "TOTAL_CHAPTERS" -> TotalChapters
                     "LATEST_CHAPTER" -> LatestChapter
                     "CHAPTER_FETCH_DATE" -> DateFetched
                     "DATE_ADDED" -> DateAdded
+                    "TRACKER_MEAN" -> TrackerMean
+                    "RANDOM" -> Random
                     "AUTHOR" -> Author
                     else -> Title
                 }

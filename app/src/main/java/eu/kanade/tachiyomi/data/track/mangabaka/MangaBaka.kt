@@ -119,6 +119,8 @@ class MangaBaka(
             else -> throw Exception("Unknown score type")
         }
 
+    override fun get10PointScore(score: Float): Float = score / 10f
+
     override fun displayScore(track: Track): String = track.score.toInt().toString()
 
     override suspend fun add(track: Track): Track {

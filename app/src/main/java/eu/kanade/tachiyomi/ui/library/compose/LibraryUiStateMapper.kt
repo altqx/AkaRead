@@ -72,7 +72,7 @@ fun buildLibraryUiState(
             val sortMode = category.sortingMode()
             val sortArrowDown =
                 when (sortMode) {
-                    null, LibrarySort.DragAndDrop -> null
+                    null, LibrarySort.DragAndDrop, LibrarySort.Random -> null
                     else -> if (sortMode.hasInvertedSort) !category.isAscending() else category.isAscending()
                 }
             CategoryUi(
@@ -83,6 +83,7 @@ fun buildLibraryUiState(
                 isHidden = category.isHidden,
                 sortLabel = context.getString(category.sortRes()),
                 sortArrowDown = sortArrowDown,
+                isRandomSort = sortMode == LibrarySort.Random,
                 isDynamic = category.isDynamic,
                 isAlone = category.isAlone,
                 isRefreshing = LibraryUpdateJob.categoryInQueue(category.id),

@@ -11,6 +11,8 @@ class LibraryManga : MangaImpl() {
     /** Average normalized (10-point) score across the trackers this manga is scored on, or 0 if untracked/unscored. */
     var score: Float = 0f
 
+    var latestUpload: Long = 0L
+
     val totalChapters
         get() = read + unread
 

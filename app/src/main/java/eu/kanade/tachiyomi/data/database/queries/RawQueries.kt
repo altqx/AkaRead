@@ -21,7 +21,8 @@ val libraryQuery =
             COALESCE(CC.count, 0) AS ${Manga.COL_UNREAD_COUNT}, COALESCE(C.unread, '') AS ${Manga.COL_UNREAD},
             COALESCE(RC.count, 0) AS ${Manga.COL_READ_COUNT}, COALESCE(R.hasread, '') AS ${Manga.COL_HAS_READ},
             COALESCE(B.bookmarkCount, 0) AS ${Manga.COL_BOOKMARK_COUNT},
-            COALESCE(S.score, 0) AS ${Manga.COL_SCORE}
+            COALESCE(S.score, 0) AS ${Manga.COL_SCORE},
+            COALESCE(LU.latest_upload, 0) AS ${Manga.COL_LATEST_UPLOAD}
         FROM ${Manga.TABLE}
         LEFT JOIN (
             SELECT ${Chapter.COL_MANGA_ID}, COUNT(*) AS count
@@ -64,9 +65,9 @@ val libraryQuery =
             SELECT ${Track.COL_MANGA_ID},
                 AVG(
                     CASE ${Track.COL_SYNC_ID}
-                        -- AniList always persists its raw score on a 0-100 scale regardless of
-                        -- the user's display format - see Anilist.get10PointScore().
+                        -- AniList and MangaBaka always persist raw scores on a 0-100 scale.
                         WHEN ${TrackManager.ANILIST} THEN ${Track.COL_SCORE} / 10
+                        WHEN ${TrackManager.MANGABAKA} THEN ${Track.COL_SCORE} / 10
                         -- every other tracker already stores its raw score on a 0-10 scale.
                         ELSE ${Track.COL_SCORE}
                     END
@@ -76,6 +77,12 @@ val libraryQuery =
             GROUP BY ${Track.COL_MANGA_ID}
         ) AS S
         ON ${Manga.COL_ID} = S.${Track.COL_MANGA_ID}
+        LEFT JOIN (
+            SELECT ${Chapter.COL_MANGA_ID}, MAX(${Chapter.COL_DATE_UPLOAD}) AS latest_upload
+            FROM ${Chapter.TABLE}
+            GROUP BY ${Chapter.COL_MANGA_ID}
+        ) AS LU
+        ON ${Manga.COL_ID} = LU.${Chapter.COL_MANGA_ID}
         WHERE ${Manga.COL_FAVORITE} = 1
         GROUP BY ${Manga.COL_ID}
         ORDER BY ${Manga.COL_TITLE}

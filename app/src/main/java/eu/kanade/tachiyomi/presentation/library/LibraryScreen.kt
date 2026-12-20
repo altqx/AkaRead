@@ -60,6 +60,7 @@ import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
@@ -140,6 +141,7 @@ fun LibraryScreen(
     onCategoryLongPress: (Int) -> Unit = {},
     onCategoryToggleCollapse: (categoryId: Int) -> Unit = {},
     onCategorySortClick: (categoryId: Int) -> Unit = {},
+    onCategoryShuffleClick: (categoryId: Int) -> Unit = {},
     onCategoryRefreshClick: (categoryId: Int) -> Unit = {},
     onCategorySelectAllClick: (categoryId: Int) -> Unit = {},
     onCategoryManageClick: (categoryId: Int) -> Unit = {},
@@ -428,6 +430,7 @@ fun LibraryScreen(
                             onVisibleCategoryChanged = handleVisibleCategoryChanged,
                             onCategoryToggleCollapse = onCategoryToggleCollapse,
                             onCategorySortClick = onCategorySortClick,
+                            onCategoryShuffleClick = onCategoryShuffleClick,
                             onCategoryRefreshClick = onCategoryRefreshClick,
                             onCategorySelectAllClick = onCategorySelectAllClick,
                             onCategoryManageClick = onCategoryManageClick,
@@ -648,6 +651,7 @@ private fun CategorySectionHeader(
     onToggleCollapse: () -> Unit,
     onSelectAll: () -> Unit,
     onSortClick: () -> Unit,
+    onShuffleClick: () -> Unit,
     onRefreshClick: () -> Unit,
     onManageClick: () -> Unit,
     modifier: Modifier = Modifier,
@@ -788,15 +792,29 @@ private fun CategorySectionHeader(
                             overflow = TextOverflow.Ellipsis,
                         )
                         val sortIcon =
-                            when (category.sortArrowDown) {
-                                true -> Icons.Rounded.ArrowDownward
-                                false -> Icons.Rounded.ArrowUpward
-                                null -> Icons.AutoMirrored.Rounded.Sort
+                            when {
+                                category.isRandomSort -> Icons.Rounded.Shuffle
+                                category.sortArrowDown == true -> Icons.Rounded.ArrowDownward
+                                category.sortArrowDown == false -> Icons.Rounded.ArrowUpward
+                                else -> Icons.AutoMirrored.Rounded.Sort
                             }
                         Icon(
                             imageVector = sortIcon,
                             contentDescription = null,
                             modifier = Modifier.size(15.dp),
+                        )
+                    }
+                }
+                if (category.isRandomSort) {
+                    IconButton(
+                        onClick = onShuffleClick,
+                        modifier = Modifier.size(36.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Shuffle,
+                            contentDescription = stringResource(R.string.shuffle),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(18.dp),
                         )
                     }
                 }
@@ -838,6 +856,7 @@ private fun LibraryContinuousContent(
     onVisibleCategoryChanged: (Int) -> Unit,
     onCategoryToggleCollapse: (categoryId: Int) -> Unit,
     onCategorySortClick: (categoryId: Int) -> Unit,
+    onCategoryShuffleClick: (categoryId: Int) -> Unit,
     onCategoryRefreshClick: (categoryId: Int) -> Unit,
     onCategorySelectAllClick: (categoryId: Int) -> Unit,
     onCategoryManageClick: (categoryId: Int) -> Unit,
@@ -968,6 +987,7 @@ private fun LibraryContinuousContent(
                                 onToggleCollapse = { category.id?.let(onCategoryToggleCollapse) },
                                 onSelectAll = { category.id?.let(onCategorySelectAllClick) },
                                 onSortClick = { category.id?.let(onCategorySortClick) },
+                                onShuffleClick = { category.id?.let(onCategoryShuffleClick) },
                                 onRefreshClick = { category.id?.let(onCategoryRefreshClick) },
                                 onManageClick = { category.id?.let(onCategoryManageClick) },
                             )
@@ -1109,6 +1129,7 @@ private fun LibraryContinuousContent(
                                     onToggleCollapse = { category.id?.let(onCategoryToggleCollapse) },
                                     onSelectAll = { category.id?.let(onCategorySelectAllClick) },
                                     onSortClick = { category.id?.let(onCategorySortClick) },
+                                    onShuffleClick = { category.id?.let(onCategoryShuffleClick) },
                                     onRefreshClick = { category.id?.let(onCategoryRefreshClick) },
                                     onManageClick = { category.id?.let(onCategoryManageClick) },
                                 )
@@ -1228,6 +1249,7 @@ private fun LibraryContinuousContent(
                                     onToggleCollapse = { category.id?.let(onCategoryToggleCollapse) },
                                     onSelectAll = { category.id?.let(onCategorySelectAllClick) },
                                     onSortClick = { category.id?.let(onCategorySortClick) },
+                                    onShuffleClick = { category.id?.let(onCategoryShuffleClick) },
                                     onRefreshClick = { category.id?.let(onCategoryRefreshClick) },
                                     onManageClick = { category.id?.let(onCategoryManageClick) },
                                 )

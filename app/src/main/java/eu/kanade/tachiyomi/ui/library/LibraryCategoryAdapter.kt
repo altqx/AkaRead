@@ -273,8 +273,19 @@ class LibraryCategoryAdapter(
                                 }
                             }
                             LibrarySort.LatestChapter -> {
+                                context.timeSpanFromNow(R.string.updated_, item.manga.latestUpload, preferences)
+                            }
+                            LibrarySort.LastUpdate -> {
                                 context.timeSpanFromNow(R.string.updated_, item.manga.last_update, preferences)
                             }
+                            LibrarySort.TrackerMean -> {
+                                if (item.manga.score > 0f) {
+                                    String.format(java.util.Locale.getDefault(), "%.1f", item.manga.score)
+                                } else {
+                                    "N/A"
+                                }
+                            }
+                            LibrarySort.Random -> context.getString(R.string.random)
                             LibrarySort.DateAdded -> {
                                 context.timeSpanFromNow(R.string.added_, item.manga.date_added, preferences)
                             }

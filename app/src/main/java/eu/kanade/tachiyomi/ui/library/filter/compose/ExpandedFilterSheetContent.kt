@@ -28,9 +28,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import eu.kanade.tachiyomi.R
+import eu.kanade.tachiyomi.presentation.browse.TriStateCheckboxRow
+import eu.kanade.tachiyomi.presentation.browse.TriStateFilterState
+import eu.kanade.tachiyomi.presentation.core.components.SheetCardDivider
 import eu.kanade.tachiyomi.presentation.core.components.SheetCardGroup
 import eu.kanade.tachiyomi.presentation.core.components.SheetSectionLabel
 import eu.kanade.tachiyomi.ui.library.filter.LibraryFilter
+import eu.kanade.tachiyomi.ui.library.filter.TrackerFilterOption
 
 @Composable
 fun ExpandedFilterSheetContent(
@@ -38,6 +42,8 @@ fun ExpandedFilterSheetContent(
     tick: Int,
     onOptionSelected: (LibraryFilter, Int) -> Unit,
     modifier: Modifier = Modifier,
+    trackerFilters: List<TrackerFilterOption> = emptyList(),
+    onTrackerStateChanged: (Int, TriStateFilterState) -> Unit = { _, _ -> },
 ) {
     // tick invalidates this list after an activeFilter changed in place on the model.
     LazyColumn(
@@ -57,6 +63,39 @@ fun ExpandedFilterSheetContent(
                 tick = tick,
                 onOptionSelected = { index -> onOptionSelected(filter, index) },
             )
+        }
+        if (trackerFilters.isNotEmpty()) {
+            item(key = "per_tracker_filters") {
+                TrackerFilterGroup(
+                    trackerFilters = trackerFilters,
+                    onTrackerStateChanged = onTrackerStateChanged,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun TrackerFilterGroup(
+    trackerFilters: List<TrackerFilterOption>,
+    onTrackerStateChanged: (Int, TriStateFilterState) -> Unit,
+) {
+    Column(modifier = Modifier.fillMaxWidth()) {
+        SheetSectionLabel(
+            text = stringResource(R.string.trackers),
+            modifier = Modifier.padding(bottom = 2.dp),
+        )
+        SheetCardGroup {
+            trackerFilters.forEachIndexed { index, tracker ->
+                if (index > 0) {
+                    SheetCardDivider()
+                }
+                TriStateCheckboxRow(
+                    label = tracker.name,
+                    state = tracker.state,
+                    onStateChange = { next -> onTrackerStateChanged(tracker.trackerId, next) },
+                )
+            }
         }
     }
 }

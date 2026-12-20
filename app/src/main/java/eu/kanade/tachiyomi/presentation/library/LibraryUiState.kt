@@ -69,6 +69,7 @@ data class CategoryUi(
     val isHidden: Boolean = false,
     val sortLabel: String? = null,
     val sortArrowDown: Boolean? = null,
+    val isRandomSort: Boolean = false,
     val isDynamic: Boolean = false,
     val isAlone: Boolean = false,
     val isRefreshing: Boolean = false,

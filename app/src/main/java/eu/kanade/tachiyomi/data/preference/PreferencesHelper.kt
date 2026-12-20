@@ -24,6 +24,7 @@ import eu.kanade.tachiyomi.extension.model.migrateLegacyShowNsfwSource
 import eu.kanade.tachiyomi.extension.util.ExtensionInstaller
 import eu.kanade.tachiyomi.presentation.browse.TriStateFilterState
 import eu.kanade.tachiyomi.ui.library.LibraryItem
+import eu.kanade.tachiyomi.ui.library.LibraryTrackerFilter
 import eu.kanade.tachiyomi.ui.library.filter.FilterBottomSheet
 import eu.kanade.tachiyomi.ui.migration.MigrationFlags
 import eu.kanade.tachiyomi.ui.reader.AutoScrollSpeed
@@ -428,6 +429,19 @@ class PreferencesHelper(
 
     fun filterTracked() = flowPrefs.getInt(Keys.filterTracked, 0)
 
+    fun filterTracking(trackerId: Int) = flowPrefs.getInt(LibraryTrackerFilter.prefKey(trackerId), TriStateFilterState.IGNORE.rawValue)
+
+    fun filterTrackingStates(trackerIds: Collection<Int>): Map<Int, TriStateFilterState> =
+        trackerIds.associateWith { TriStateFilterState.fromRawValue(filterTracking(it).get()) }
+
+    fun hasActiveTrackerFilters(trackerIds: Collection<Int>): Boolean =
+        LibraryTrackerFilter.hasActive(filterTracked().get(), filterTrackingStates(trackerIds))
+
+    fun clearTrackerFilters(trackerIds: Collection<Int>) {
+        filterTracked().set(TriStateFilterState.IGNORE.rawValue)
+        trackerIds.forEach { filterTracking(it).set(TriStateFilterState.IGNORE.rawValue) }
+    }
+
     fun filterMangaType() = flowPrefs.getInt(Keys.filterMangaType, 0)
 
     fun showEmptyCategoriesWhileFiltering() = flowPrefs.getBoolean(Keys.showEmptyCategoriesFiltering, false)
@@ -435,6 +449,8 @@ class PreferencesHelper(
     fun librarySortingMode() = flowPrefs.getInt("library_sorting_mode", 0)
 
     fun librarySortingAscending() = flowPrefs.getBoolean("library_sorting_ascending", true)
+
+    fun randomSortSeed() = flowPrefs.getInt(Keys.randomSortSeed, 0)
 
     fun automaticExtUpdates() = flowPrefs.getBoolean(Keys.automaticExtUpdates, true)
 

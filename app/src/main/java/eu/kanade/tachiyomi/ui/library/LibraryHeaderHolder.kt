@@ -327,6 +327,7 @@ class LibraryHeaderHolder(
         sortMode ?: return defaultDrawableRes
         return when (sortMode) {
             LibrarySort.DragAndDrop -> defaultDrawableRes
+            LibrarySort.Random -> R.drawable.ic_shuffle_24dp
             else -> {
                 if (if (sortMode.hasInvertedSort) !isAscending else isAscending) {
                     R.drawable.ic_arrow_downward_24dp
@@ -345,6 +346,7 @@ class LibraryHeaderHolder(
         sortingMode ?: return defaultDrawableRes
         return when (val sortMode = LibrarySort.valueOf(sortingMode)) {
             LibrarySort.DragAndDrop -> defaultDrawableRes
+            LibrarySort.Random -> R.drawable.ic_shuffle_24dp
             else -> {
                 if (if (sortMode?.hasInvertedSort == true) !isAscending else isAscending) {
                     R.drawable.ic_arrow_downward_24dp
@@ -369,6 +371,10 @@ class LibraryHeaderHolder(
                 }
             } else {
                 val sortingMode = LibrarySort.valueOf(menuId) ?: LibrarySort.Title
+                if (sortingMode == LibrarySort.Random) {
+                    adapter.libraryListener?.sortCategory(category.id!!, sortingMode.categoryValue)
+                    return
+                }
                 if (sortingMode != LibrarySort.DragAndDrop && sortingMode == category.sortingMode()) {
                     onCatSortClicked(category, null)
                     return
