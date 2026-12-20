@@ -368,6 +368,11 @@ class MigrationProcessAdapter(
                 }
             }
 
+            if (MigrationFlags.hasNotes(flags) && prevManga.notes.isNotBlank()) {
+                manga.notes = prevManga.notes
+                db.updateMangaNotes(manga).executeAsBlocking()
+            }
+
             db.updateMangaFavorite(manga).executeAsBlocking()
             db.updateMangaAdded(manga).executeAsBlocking()
             db.updateMangaTitle(manga).executeAsBlocking()

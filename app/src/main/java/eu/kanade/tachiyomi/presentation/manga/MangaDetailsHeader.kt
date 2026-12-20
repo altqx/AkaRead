@@ -35,9 +35,11 @@ import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.OpenInNew
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SelectAll
+import androidx.compose.material.icons.outlined.EditNote
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -93,6 +95,7 @@ fun MangaDetailsHeader(
     onTextMenuAction: ((String, TextMenuAction) -> Unit)? = null,
     onToggleDescription: (() -> Unit)? = null,
     onDescriptionLinkClick: ((String) -> Unit)? = null,
+    onEditNotesClick: (() -> Unit)? = null,
     onTagClick: ((String) -> Unit)? = null,
     onTagAction: ((String, TagMenuAction) -> Unit)? = null,
     actionsContent: (@Composable () -> Unit)? = null,
@@ -109,6 +112,7 @@ fun MangaDetailsHeader(
         descriptionRaw = state.descriptionRaw,
         renderDescriptionImages = state.renderDescriptionImages,
         descriptionLabel = state.descriptionLabel,
+        notes = state.notes,
         genres = state.genres,
         accentColor = state.accentColor,
         modifier = modifier,
@@ -126,6 +130,7 @@ fun MangaDetailsHeader(
         onTextMenuAction = onTextMenuAction,
         onToggleDescription = onToggleDescription,
         onDescriptionLinkClick = onDescriptionLinkClick,
+        onEditNotesClick = onEditNotesClick,
         onTagClick = onTagClick,
         onTagAction = onTagAction,
         actionsContent = actionsContent,
@@ -147,6 +152,7 @@ fun MangaDetailsHeader(
     descriptionRaw: String? = null,
     renderDescriptionImages: Boolean = true,
     descriptionLabel: String? = null,
+    notes: String = "",
     genres: List<String> = emptyList(),
     accentColor: Color? = null,
     scrollOffsetPx: Float = 0f,
@@ -163,6 +169,7 @@ fun MangaDetailsHeader(
     onTextMenuAction: ((String, TextMenuAction) -> Unit)? = null,
     onToggleDescription: (() -> Unit)? = null,
     onDescriptionLinkClick: ((String) -> Unit)? = null,
+    onEditNotesClick: (() -> Unit)? = null,
     onTagClick: ((String) -> Unit)? = null,
     onTagAction: ((String, TagMenuAction) -> Unit)? = null,
     actionsContent: (@Composable () -> Unit)? = null,
@@ -538,6 +545,25 @@ fun MangaDetailsHeader(
                     }
                 }
 
+                if (notes.isNotBlank()) {
+                    val parsedNotes = remember(notes) { DescriptionMarkdownParser.parse(notes) }
+                    MangaNotesCard(
+                        notes = notes,
+                        parsedNotes = parsedNotes,
+                        titleColor = sectionTitleColor,
+                        textColor = secondaryColor,
+                        accentColor = accent,
+                        renderImages = renderDescriptionImages,
+                        onOpenUrl = openDescriptionUrl,
+                        onEditClick = onEditNotesClick,
+                        modifier =
+                            Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp)
+                                .padding(top = 8.dp, bottom = 4.dp),
+                    )
+                }
+
                 if (genres.isNotEmpty()) {
                     if (descriptionExpanded) {
                         FlowRow(
@@ -624,6 +650,89 @@ fun MangaDetailsHeader(
                             )
                         }
                     }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MangaNotesCard(
+    notes: String,
+    parsedNotes: List<DescriptionBlock>,
+    titleColor: Color,
+    textColor: Color,
+    accentColor: Color,
+    renderImages: Boolean,
+    onOpenUrl: (String) -> Unit,
+    onEditClick: (() -> Unit)?,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
+        modifier = modifier,
+    ) {
+        Column(
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.EditNote,
+                        contentDescription = null,
+                        tint = accentColor,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Text(
+                        text = stringResource(R.string.notes),
+                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                        color = titleColor,
+                    )
+                }
+                if (onEditClick != null) {
+                    IconButton(
+                        onClick = onEditClick,
+                        modifier = Modifier.size(28.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Edit,
+                            contentDescription = stringResource(R.string.action_edit_notes),
+                            tint = accentColor,
+                            modifier = Modifier.size(16.dp),
+                        )
+                    }
+                }
+            }
+            SelectionContainer {
+                if (parsedNotes.isNotEmpty()) {
+                    MangaDescriptionMarkdown(
+                        blocks = parsedNotes,
+                        textColor = textColor,
+                        titleColor = titleColor,
+                        linkColor = accentColor,
+                        renderImages = renderImages,
+                        onOpenUrl = onOpenUrl,
+                    )
+                } else {
+                    Text(
+                        text = notes,
+                        style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 20.sp),
+                        color = textColor,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
                 }
             }
         }

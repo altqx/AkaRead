@@ -57,6 +57,8 @@ object MangaTable {
 
     const val COL_MEMO = "memo"
 
+    const val COL_NOTES = "notes"
+
     val createTableQuery: String
         get() =
             """CREATE TABLE $TABLE(
@@ -79,7 +81,8 @@ object MangaTable {
             $COL_DATE_ADDED LONG,
             $COL_FILTERED_SCANLATORS TEXT,
             $COL_UPDATE_STRATEGY INTEGER NOT NULL DEFAULT 0,
-            $COL_MEMO TEXT NOT NULL DEFAULT '{}'
+            $COL_MEMO TEXT NOT NULL DEFAULT '{}',
+            $COL_NOTES TEXT NOT NULL DEFAULT ''
 
             )"""
 
@@ -108,4 +111,7 @@ object MangaTable {
 
     val addMemo: String
         get() = "ALTER TABLE $TABLE ADD COLUMN $COL_MEMO TEXT NOT NULL DEFAULT '{}'"
+
+    val addNotes: String
+        get() = "ALTER TABLE $TABLE ADD COLUMN $COL_NOTES TEXT NOT NULL DEFAULT ''"
 }

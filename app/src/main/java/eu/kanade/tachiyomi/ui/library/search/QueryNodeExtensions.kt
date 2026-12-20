@@ -1,5 +1,6 @@
 package eu.kanade.tachiyomi.ui.library.search
 
+import eu.kanade.tachiyomi.data.database.models.Manga
 import eu.kanade.tachiyomi.ui.library.LibraryItem
 import eu.kanade.tachiyomi.util.lang.toNormalized
 import java.time.Instant
@@ -24,20 +25,39 @@ private fun GeneralQueryNode.matches(item: LibraryItem): Boolean {
         MangaField.entries.any { field ->
             if (field.fieldOnly) return@any false
 
-            when (field) {
-                MangaField.TITLE -> manga.title.toNormalized().contains(value, ignoreCase = true)
-                MangaField.AUTHOR -> manga.author?.toNormalized()?.contains(value, ignoreCase = true) ?: false
-                MangaField.ARTIST -> manga.artist?.toNormalized()?.contains(value, ignoreCase = true) ?: false
-                MangaField.GENRE -> item.matchesGenreOrType(value)
-                MangaField.SOURCE -> item.matchesSourceName(value)
+            matchesGeneralField(field, manga, item::matchesGenreOrType, item::matchesSourceName)
+        }
+    return if (negated) !match else match
+}
 
-                // field-only queries; unreachable; added here to make `when` exhaustive
-                MangaField.DESCRIPTION,
-                MangaField.LANGUAGE,
-                MangaField.SOURCE_ID,
-                MangaField.SERIES_TYPE,
-                -> error("How did we get here?")
-            }
+internal fun GeneralQueryNode.matchesGeneralField(
+    field: MangaField,
+    manga: Manga,
+    matchesGenre: (String) -> Boolean = { false },
+    matchesSource: (String) -> Boolean = { false },
+): Boolean =
+    when (field) {
+        MangaField.TITLE -> manga.title.toNormalized().contains(value, ignoreCase = true)
+        MangaField.AUTHOR -> manga.author?.toNormalized()?.contains(value, ignoreCase = true) ?: false
+        MangaField.ARTIST -> manga.artist?.toNormalized()?.contains(value, ignoreCase = true) ?: false
+        MangaField.NOTES -> manga.notes.toNormalized().contains(value, ignoreCase = true)
+        MangaField.GENRE -> matchesGenre(value)
+        MangaField.SOURCE -> matchesSource(value)
+
+        // field-only queries; unreachable; added here to make `when` exhaustive
+        MangaField.DESCRIPTION,
+        MangaField.LANGUAGE,
+        MangaField.SOURCE_ID,
+        MangaField.SERIES_TYPE,
+        -> error("How did we get here?")
+    }
+
+internal fun FieldQueryNode.matchesText(text: String?): Boolean {
+    val match =
+        if (value.isEmpty()) {
+            text.isNullOrEmpty()
+        } else {
+            text?.toNormalized()?.contains(value, ignoreCase = true) ?: false
         }
     return if (negated) !match else match
 }
@@ -45,55 +65,44 @@ private fun GeneralQueryNode.matches(item: LibraryItem): Boolean {
 private fun FieldQueryNode.matches(item: LibraryItem): Boolean {
     val manga = item.manga
 
-    val match =
-        when (field) {
-            MangaField.GENRE -> {
+    return when (field) {
+        MangaField.GENRE -> {
+            val match =
                 if (value.isEmpty()) {
                     manga.getGenres().isNullOrEmpty()
                 } else {
                     item.matchesGenreOrType(value)
                 }
-            }
+            if (negated) !match else match
+        }
 
-            MangaField.SOURCE -> {
+        MangaField.SOURCE -> {
+            val match =
                 if (value.isEmpty()) {
                     item.sourceName.isEmpty()
                 } else {
                     item.matchesSourceName(value)
                 }
-            }
-
-            MangaField.SOURCE_ID -> {
-                value.toLongOrNull()?.let { it == manga.source } ?: false
-            }
-
-            MangaField.SERIES_TYPE -> {
-                value.isNotEmpty() && item.matchesSeriesType(value)
-            }
-
-            else -> {
-                val text =
-                    when (field) {
-                        MangaField.TITLE -> manga.title
-                        MangaField.AUTHOR -> manga.author
-                        MangaField.ARTIST -> manga.artist
-                        MangaField.DESCRIPTION -> manga.description
-                        MangaField.LANGUAGE -> item.searchLanguage()
-
-                        // unreachable; added here to make `when` exhaustive
-                        MangaField.GENRE, MangaField.SOURCE, MangaField.SOURCE_ID, MangaField.SERIES_TYPE ->
-                            error("How did we get here?")
-                    }
-
-                if (value.isEmpty()) {
-                    text.isNullOrEmpty()
-                } else {
-                    text?.toNormalized()?.contains(value, ignoreCase = true) ?: false
-                }
-            }
+            if (negated) !match else match
         }
 
-    return if (negated) !match else match
+        MangaField.SOURCE_ID -> {
+            val match = value.toLongOrNull()?.let { it == manga.source } ?: false
+            if (negated) !match else match
+        }
+
+        MangaField.SERIES_TYPE -> {
+            val match = value.isNotEmpty() && item.matchesSeriesType(value)
+            if (negated) !match else match
+        }
+
+        MangaField.TITLE -> matchesText(manga.title)
+        MangaField.AUTHOR -> matchesText(manga.author)
+        MangaField.ARTIST -> matchesText(manga.artist)
+        MangaField.DESCRIPTION -> matchesText(manga.description)
+        MangaField.NOTES -> matchesText(manga.notes)
+        MangaField.LANGUAGE -> matchesText(item.searchLanguage())
+    }
 }
 
 private fun ComparisonQueryNode.matches(item: LibraryItem): Boolean {

@@ -39,6 +39,7 @@ import androidx.compose.material.icons.filled.OpenInNew
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Sync
+import androidx.compose.material.icons.outlined.EditNote
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -93,6 +94,7 @@ fun MangaDetailsScreen(
     onTrackClick: () -> Unit = {},
     onShareClick: () -> Unit = {},
     onEditClick: () -> Unit = {},
+    onEditNotesClick: () -> Unit = {},
     onWebViewClick: () -> Unit = {},
     onStartReadingClick: () -> Unit = {},
     onChapterFilterClick: () -> Unit = {},
@@ -158,6 +160,7 @@ fun MangaDetailsScreen(
                             onTextMenuAction = onTextMenuAction,
                             onToggleDescription = onToggleDescription,
                             onDescriptionLinkClick = onDescriptionLinkClick,
+                            onEditNotesClick = if (state.showNotesButton) onEditNotesClick else null,
                             onTagClick = onTagClick,
                             onTagAction = onTagAction,
                             actionsContent = {
@@ -168,6 +171,7 @@ fun MangaDetailsScreen(
                                     onTrackClick = onTrackClick,
                                     onShareClick = onShareClick,
                                     onEditClick = onEditClick,
+                                    onEditNotesClick = onEditNotesClick,
                                     onWebViewClick = onWebViewClick,
                                 )
                             },
@@ -217,6 +221,7 @@ fun MangaDetailsScreen(
                     onTrackClick = onTrackClick,
                     onShareClick = onShareClick,
                     onEditClick = onEditClick,
+                    onEditNotesClick = onEditNotesClick,
                     onWebViewClick = onWebViewClick,
                     onStartReadingClick = onStartReadingClick,
                     onChapterFilterClick = onChapterFilterClick,
@@ -274,6 +279,7 @@ private fun MangaDetailsPhoneList(
     onTrackClick: () -> Unit,
     onShareClick: () -> Unit,
     onEditClick: () -> Unit,
+    onEditNotesClick: () -> Unit,
     onWebViewClick: () -> Unit,
     onStartReadingClick: () -> Unit,
     onChapterFilterClick: () -> Unit,
@@ -306,6 +312,7 @@ private fun MangaDetailsPhoneList(
                 onTextMenuAction = onTextMenuAction,
                 onToggleDescription = onToggleDescription,
                 onDescriptionLinkClick = onDescriptionLinkClick,
+                onEditNotesClick = if (state.showNotesButton) onEditNotesClick else null,
                 onTagClick = onTagClick,
                 onTagAction = onTagAction,
                 actionsContent = {
@@ -316,6 +323,7 @@ private fun MangaDetailsPhoneList(
                         onTrackClick = onTrackClick,
                         onShareClick = onShareClick,
                         onEditClick = onEditClick,
+                        onEditNotesClick = onEditNotesClick,
                         onWebViewClick = onWebViewClick,
                     )
                 },
@@ -551,6 +559,7 @@ private fun MangaDetailsActionGroup(
     onTrackClick: () -> Unit,
     onShareClick: () -> Unit,
     onEditClick: () -> Unit,
+    onEditNotesClick: () -> Unit,
     onWebViewClick: () -> Unit,
 ) {
     val accent = state.header.accentColor ?: MaterialTheme.colorScheme.primary
@@ -680,6 +689,9 @@ private fun MangaDetailsActionGroup(
                 }
                 if (state.showShareButton) {
                     add(Triple(Icons.Filled.Share, R.string.share, onShareClick))
+                }
+                if (state.showNotesButton) {
+                    add(Triple(Icons.Outlined.EditNote, R.string.action_edit_notes, onEditNotesClick))
                 }
                 if (state.showEditButton) {
                     add(Triple(Icons.Filled.Edit, R.string.edit, onEditClick))

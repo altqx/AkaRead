@@ -25,6 +25,7 @@ import eu.kanade.tachiyomi.data.database.tables.MangaTable.COL_ID
 import eu.kanade.tachiyomi.data.database.tables.MangaTable.COL_INITIALIZED
 import eu.kanade.tachiyomi.data.database.tables.MangaTable.COL_LAST_UPDATE
 import eu.kanade.tachiyomi.data.database.tables.MangaTable.COL_MEMO
+import eu.kanade.tachiyomi.data.database.tables.MangaTable.COL_NOTES
 import eu.kanade.tachiyomi.data.database.tables.MangaTable.COL_SOURCE
 import eu.kanade.tachiyomi.data.database.tables.MangaTable.COL_STATUS
 import eu.kanade.tachiyomi.data.database.tables.MangaTable.COL_THUMBNAIL_URL
@@ -58,7 +59,7 @@ class MangaPutResolver : DefaultPutResolver<Manga>() {
             .build()
 
     override fun mapToContentValues(obj: Manga) =
-        ContentValues(15).apply {
+        ContentValues(21).apply {
             put(COL_ID, obj.id)
             put(COL_SOURCE, obj.source)
             put(COL_URL, obj.url)
@@ -79,6 +80,7 @@ class MangaPutResolver : DefaultPutResolver<Manga>() {
             put(COL_FILTERED_SCANLATORS, obj.filtered_scanlators)
             put(COL_UPDATE_STRATEGY, obj.update_strategy.let(updateStrategyAdapter::encode))
             put(COL_MEMO, obj.memo.let(memoAdapter::encode))
+            put(COL_NOTES, obj.notes)
         }
 }
 
@@ -110,6 +112,7 @@ interface BaseMangaGetResolver {
                 updateStrategyAdapter::decode,
             )
         memo = cursor.getString(cursor.getColumnIndex(COL_MEMO)).orEmpty().let(memoAdapter::decode)
+        notes = cursor.getString(cursor.getColumnIndex(COL_NOTES)).orEmpty()
     }
 }
 

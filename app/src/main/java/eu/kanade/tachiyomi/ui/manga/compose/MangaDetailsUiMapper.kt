@@ -177,6 +177,7 @@ object MangaDetailsUiMapper {
                             ?.takeIf { it.isNotEmpty() },
                     renderDescriptionImages = presenter.preferences.renderDescriptionImages().get(),
                     descriptionLabel = context.getString(R.string.about_this_, manga.seriesType(context)),
+                    notes = manga.notes,
                     genres = manga.getGenres().orEmpty(),
                     accentColor = accentColor,
                 ),
@@ -193,6 +194,7 @@ object MangaDetailsUiMapper {
             showTrackButton = presenter.hasTrackers(),
             showShareButton = !manga.isLocal(),
             showEditButton = manga.favorite && !presenter.isLockedFromSearch,
+            showNotesButton = manga.id != null && !presenter.isLockedFromSearch,
             showWebViewButton = presenter.source is HttpSource && !manga.isLocal(),
             startReadingText =
                 if (presenter.chapters.isEmpty() || locked || query.isNotEmpty()) {

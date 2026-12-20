@@ -78,16 +78,40 @@ class BackupCompatibilityTest {
                 url = "/amber",
                 tracking = listOf(BackupTracking.copyFrom(track)),
                 excludedScanlators = listOf("Group A"),
+                notes = "**Hiatus**\n- Check next season",
                 memo = """{"key":"value"}""",
             )
         val restored = ProtoBuf.decodeFromByteArray<BackupManga>(ProtoBuf.encodeToByteArray(original))
 
         assertEquals(original, restored)
+        assertEquals(original.notes, restored.getMangaImpl().notes)
         val entry = restored.tracking.single().getTrackingImpl()
         assertTrue(entry.private)
         assertEquals(track.media_id, entry.media_id)
         assertEquals(8f, entry.score)
         assertEquals(0L, entry.library_id)
+
+        // Proto wire compatibility with Mihon: tag (110 << 3) | 2 = 0x372 -> varint [0xF2, 0x06]
+        val mihonNotesPayload =
+            byteArrayOf(
+                0x08,
+                0x01,
+                0x12,
+                0x02,
+                '/'.code.toByte(),
+                'a'.code.toByte(),
+                0xF2.toByte(),
+                0x06,
+                0x02,
+                'h'.code.toByte(),
+                'i'.code.toByte(),
+            )
+        val decodedFromMihon = ProtoBuf.decodeFromByteArray<BackupManga>(mihonNotesPayload)
+        assertEquals("hi", decodedFromMihon.notes)
+        assertEquals(
+            "",
+            ProtoBuf.decodeFromByteArray<BackupManga>(byteArrayOf(0x08, 0x01, 0x12, 0x02, '/'.code.toByte(), 'a'.code.toByte())).notes,
+        )
     }
 
     @Test

@@ -6,6 +6,7 @@ import androidx.compose.material.icons.filled.Style
 import androidx.compose.material.icons.outlined.Brush
 import androidx.compose.material.icons.outlined.Category
 import androidx.compose.material.icons.outlined.Description
+import androidx.compose.material.icons.outlined.EditNote
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.FormatListNumbered
 import androidx.compose.material.icons.outlined.PersonOutline
@@ -86,6 +87,11 @@ fun rememberLibrarySearchFieldOptions(
                 R.string.description,
                 Icons.Outlined.Description,
                 MangaField.DESCRIPTION.shorthand,
+            ),
+            LibrarySearchFieldOption(
+                R.string.notes,
+                Icons.Outlined.EditNote,
+                MangaField.NOTES.shorthand,
             ),
             LibrarySearchFieldOption(R.string.tag, Icons.Outlined.Style, MangaField.GENRE.shorthand),
             LibrarySearchFieldOption(R.string.source, sourceIcon, MangaField.SOURCE.shorthand),

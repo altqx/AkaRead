@@ -83,6 +83,7 @@ import eu.kanade.tachiyomi.ui.manga.chapter.ChaptersSortBottomSheet
 import eu.kanade.tachiyomi.ui.manga.compose.MangaDetailsBinding
 import eu.kanade.tachiyomi.ui.manga.compose.MangaDetailsComposeHost
 import eu.kanade.tachiyomi.ui.manga.compose.MangaDetailsUiMapper
+import eu.kanade.tachiyomi.ui.manga.compose.MangaNotesDialog
 import eu.kanade.tachiyomi.ui.manga.compose.createMangaDetailsBinding
 import eu.kanade.tachiyomi.ui.manga.compose.setOwnersFrom
 import eu.kanade.tachiyomi.ui.manga.track.TrackItem
@@ -306,6 +307,7 @@ class MangaDetailsController :
                     onTrackClick = { showTrackingSheet() },
                     onShareClick = { prepareToShareManga() },
                     onEditClick = { openEditMangaDialog() },
+                    onEditNotesClick = { openMangaNotesDialog() },
                     onWebViewClick = { openInWebView() },
                     onStartReadingClick = { readNextChapter(binding.composeView) },
                     onChapterFilterClick = { showChapterFilter() },
@@ -1223,6 +1225,9 @@ class MangaDetailsController :
         menu ?: return
         val editItem = menu.findItem(R.id.action_edit)
         editItem?.isVisible = presenter.manga.favorite && !presenter.isLockedFromSearch
+        menu.findItem(R.id.action_edit_notes)?.isVisible =
+            presenter.manga.id != null &&
+            !presenter.isLockedFromSearch
         menu.findItem(R.id.action_download)?.isVisible = !presenter.isLockedFromSearch &&
             !presenter.manga.isLocal()
         menu.findItem(R.id.action_mark_all_as_read)?.isVisible =
@@ -1249,6 +1254,7 @@ class MangaDetailsController :
     override fun onOptionsItemSelected(item: MenuItem): Boolean {
         when (item.itemId) {
             R.id.action_edit -> openEditMangaDialog()
+            R.id.action_edit_notes -> openMangaNotesDialog()
             R.id.action_open_in_web_view -> openInWebView()
             R.id.action_refresh_tracking -> presenter.refreshTracking(true)
             R.id.action_migrate ->
@@ -2038,6 +2044,16 @@ class MangaDetailsController :
         editMangaDialog = dialog
         dialog.showDialog(router)
         return dialog
+    }
+
+    private fun openMangaNotesDialog() {
+        presenter.manga.id ?: return
+        MangaNotesDialog(this, presenter.manga).showDialog(router)
+    }
+
+    fun onNotesUpdated(notes: String) {
+        presenter.manga.notes = notes
+        rebuildUiState()
     }
 
     fun openEditMangaDialogAndPickCover() {

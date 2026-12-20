@@ -43,6 +43,7 @@ data class BackupManga(
     @ProtoNumber(104) var history: List<BackupHistory> = emptyList(),
     @ProtoNumber(105) var updateStrategy: UpdateStrategy = UpdateStrategy.ALWAYS_UPDATE,
     @ProtoNumber(108) var excludedScanlators: List<String> = emptyList(),
+    @ProtoNumber(110) var notes: String = "",
     @ProtoNumber(112) var memo: String = "{}",
     // SY specific values
     @ProtoNumber(602) var customStatus: Int = 0,
@@ -74,6 +75,7 @@ data class BackupManga(
                 ?: -1
             chapter_flags = this@BackupManga.chapterFlags
             update_strategy = this@BackupManga.updateStrategy
+            notes = this@BackupManga.notes
             memo = memoAdapter.decode(this@BackupManga.memo)
         }
 
@@ -130,6 +132,7 @@ data class BackupManga(
                 chapterFlags = manga.chapter_flags,
                 updateStrategy = manga.update_strategy,
                 excludedScanlators = ChapterUtil.getExcludedScanlators(manga.filtered_scanlators).toList(),
+                notes = manga.notes,
                 memo = memoAdapter.encode(manga.memo),
             ).also { backupManga ->
                 customMangaManager?.getManga(manga)?.let {

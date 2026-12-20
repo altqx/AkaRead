@@ -90,6 +90,7 @@ data class MangaDetailsHeaderUiState(
     val descriptionRaw: String? = null,
     val renderDescriptionImages: Boolean = true,
     val descriptionLabel: String? = null,
+    val notes: String = "",
     val genres: List<String> = emptyList(),
     val accentColor: Color? = null,
 )
@@ -109,6 +110,7 @@ data class MangaDetailsUiState(
     val showTrackButton: Boolean = true,
     val showShareButton: Boolean = true,
     val showEditButton: Boolean = false,
+    val showNotesButton: Boolean = false,
     val showWebViewButton: Boolean = false,
     val startReadingText: String? = null,
     val descriptionExpanded: Boolean = false,

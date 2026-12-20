@@ -247,6 +247,9 @@ class BackupRestorer(
                 manga.id = dbManga.id
                 manga.filtered_scanlators = dbManga.filtered_scanlators
                 manga.copyFrom(dbManga)
+                if (manga.notes.isBlank()) {
+                    manga.notes = dbManga.notes
+                }
                 db.insertManga(manga).executeAsBlocking()
                 // Fetch rest of manga information
                 restoreNewManga(

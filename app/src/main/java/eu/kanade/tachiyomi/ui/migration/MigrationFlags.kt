@@ -15,8 +15,9 @@ object MigrationFlags {
     internal const val TRACK = 0b00100
     internal const val CUSTOM_MANGA_INFO = 0b01000
     internal const val REMOVE_DOWNLOAD = 0b10000
+    internal const val NOTES = 0b100000
 
-    const val DEFAULT = CHAPTERS or CATEGORIES or TRACK or CUSTOM_MANGA_INFO
+    const val DEFAULT = CHAPTERS or CATEGORIES or TRACK or CUSTOM_MANGA_INFO or NOTES
 
     private val coverCache: CoverCache by injectLazy()
     private val db: DatabaseHelper by injectLazy()
@@ -31,8 +32,9 @@ object MigrationFlags {
                 R.string.tracking,
                 R.string.custom_manga_info,
                 R.string.delete_downloads_after_migration,
+                R.string.notes,
             )
-    val flags get() = arrayOf(CHAPTERS, CATEGORIES, TRACK, CUSTOM_MANGA_INFO, REMOVE_DOWNLOAD)
+    val flags get() = arrayOf(CHAPTERS, CATEGORIES, TRACK, CUSTOM_MANGA_INFO, REMOVE_DOWNLOAD, NOTES)
 
     private fun normalize(value: Int): Int = if (value == Int.MAX_VALUE) DEFAULT else value
 
@@ -45,6 +47,8 @@ object MigrationFlags {
     fun hasCustomMangaInfo(value: Int): Boolean = normalize(value) and CUSTOM_MANGA_INFO != 0
 
     fun hasRemoveDownload(value: Int): Boolean = normalize(value) and REMOVE_DOWNLOAD != 0
+
+    fun hasNotes(value: Int): Boolean = normalize(value) and NOTES != 0
 
     fun getEnabledFlags(value: Int): List<Boolean> {
         val normalized = normalize(value)
@@ -81,6 +85,10 @@ object MigrationFlags {
             if (downloadManager.getDownloadCount(manga) > 0) {
                 flags.add(REMOVE_DOWNLOAD)
             }
+
+            if (manga.notes.isNotBlank()) {
+                flags.add(NOTES)
+            }
         }
         return flags.toTypedArray()
     }
@@ -92,6 +100,7 @@ object MigrationFlags {
             TRACK -> R.string.tracking
             CUSTOM_MANGA_INFO -> R.string.custom_manga_info
             REMOVE_DOWNLOAD -> R.string.delete_downloads_after_migration
+            NOTES -> R.string.notes
             else -> 0
         }
 

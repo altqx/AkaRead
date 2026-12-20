@@ -12,6 +12,7 @@ enum class MangaField(
     DESCRIPTION("description", "desc", fieldOnly = true),
     GENRE("genre", "tag"),
     SOURCE("source", "src"),
+    NOTES("notes", "note"),
     LANGUAGE("language", "lang", fieldOnly = true),
     SOURCE_ID("source_id", "sourceid", "src_id", "srcid", fieldOnly = true),
     SERIES_TYPE("type", "st", fieldOnly = true),
