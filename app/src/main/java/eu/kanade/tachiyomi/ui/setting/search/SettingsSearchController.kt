@@ -13,6 +13,7 @@ import eu.kanade.tachiyomi.databinding.SettingsSearchControllerBinding
 import eu.kanade.tachiyomi.ui.base.controller.BaseController
 import eu.kanade.tachiyomi.ui.main.SearchControllerInterface
 import eu.kanade.tachiyomi.ui.setting.SettingsController
+import eu.kanade.tachiyomi.ui.setting.SettingsMainController
 import eu.kanade.tachiyomi.util.view.activityBinding
 import eu.kanade.tachiyomi.util.view.liftAppbarWith
 import eu.kanade.tachiyomi.util.view.withFadeTransaction
@@ -150,6 +151,17 @@ class SettingsSearchController :
     override fun onTitleClick(ctrl: SettingsController) {
         searchView?.query.let {
             query = it.toString()
+        }
+
+        val previous = router.backstack.getOrNull(router.backstackSize - 2)?.controller
+        if (previous is SettingsMainController && previous.openFromSearch(ctrl)) {
+            val searchItem = activityBinding?.searchToolbar?.searchItem
+            if (searchItem?.isActionViewExpanded == true) {
+                searchItem.collapseActionView()
+            } else {
+                router.popCurrentController()
+            }
+            return
         }
 
         router.pushController(ctrl.withFadeTransaction())

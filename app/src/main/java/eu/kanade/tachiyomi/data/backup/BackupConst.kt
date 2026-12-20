@@ -78,6 +78,7 @@ object BackupConst {
             "last_used_source",
             "last_used_sources",
             "last_version_code",
+            PreferenceKeys.shownOnboardingFlow,
         )
 
     val EXTENSION_REPO_PREFERENCE_KEYS = setOf("extension_repos", "extension_repo_metadata")

@@ -154,7 +154,7 @@ class AboutController : ComposeSettingsController() {
 
                     withContext(Dispatchers.Main) {
                         AppUpdateNotifier.releasePageUrl = result.release.releaseLink
-                        NewUpdateDialogController(body, url, isBeta).showDialog(router)
+                        NewUpdateDialogController(body, url, isBeta).showDialog(hostRouter)
                     }
                 }
                 is AppUpdateResult.NoNewUpdate -> {

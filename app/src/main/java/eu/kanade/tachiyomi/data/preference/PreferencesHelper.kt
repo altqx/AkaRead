@@ -307,6 +307,8 @@ class PreferencesHelper(
 
     fun lastVersionCode() = flowPrefs.getInt("last_version_code", 0)
 
+    fun shownOnboardingFlow() = flowPrefs.getBoolean(Keys.shownOnboardingFlow, false)
+
     fun browseAsList() = flowPrefs.getBoolean(Keys.catalogueAsList, false)
 
     fun enabledLanguages() =

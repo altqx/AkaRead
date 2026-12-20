@@ -42,8 +42,8 @@ class SettingsBrowseController : ComposeSettingsController() {
         BrowseSettingsScreen(
             preferences = preferences,
             notifyExtUpdatedRefreshKey = notifyExtUpdatedRefreshKey,
-            onExtensionReposClick = { router.pushController(RepoController().withFadeTransaction()) },
-            onSourceMigrationClick = { router.pushController(MigrationController().withFadeTransaction()) },
+            onExtensionReposClick = { hostRouter.pushController(RepoController().withFadeTransaction()) },
+            onSourceMigrationClick = { hostRouter.pushController(MigrationController().withFadeTransaction()) },
             onNotifyExtUpdatedClick = ::openExtUpdatedNotificationSettings,
             onClearSearchHistoryClick = ::clearSearchHistoryWithUndo,
             onMatchPinnedSourcesClick = ::matchPinnedSources,

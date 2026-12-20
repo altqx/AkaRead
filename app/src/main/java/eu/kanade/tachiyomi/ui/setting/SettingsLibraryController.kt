@@ -46,7 +46,7 @@ class SettingsLibraryController : ComposeSettingsController() {
             dbCategories = dbCategories,
             onSearchSuggestionsChange = ::onSearchSuggestionsChange,
             onDisplayOptionsClick = { TabbedLibraryDisplaySheet(this).show() },
-            onEditCategoriesClick = { router.pushController(CategoryController().withFadeTransaction()) },
+            onEditCategoriesClick = { hostRouter.pushController(CategoryController().withFadeTransaction()) },
             onLibraryUpdateIntervalChange = ::onLibraryUpdateIntervalChange,
             onLibraryUpdateDeviceRestrictionChange = ::onLibraryUpdateDeviceRestrictionChange,
             contentPadding = contentPaddingValues(),

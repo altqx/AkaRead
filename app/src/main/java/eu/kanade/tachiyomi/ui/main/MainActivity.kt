@@ -122,6 +122,8 @@ import eu.kanade.tachiyomi.ui.manga.MangaDetailsController
 import eu.kanade.tachiyomi.ui.more.AboutController
 import eu.kanade.tachiyomi.ui.more.OverflowDialog
 import eu.kanade.tachiyomi.ui.more.stats.StatsController
+import eu.kanade.tachiyomi.ui.onboarding.OnboardingController
+import eu.kanade.tachiyomi.ui.onboarding.OnboardingPolicy
 import eu.kanade.tachiyomi.ui.reader.ReaderActivity
 import eu.kanade.tachiyomi.ui.recents.RecentsController
 import eu.kanade.tachiyomi.ui.recents.RecentsViewType
@@ -792,8 +794,36 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
             // Reset Incognito Mode on relaunch
             preferences.incognitoMode().set(false)
 
-            // Show changelog if needed
-            if (Migrations.upgrade(preferences, Injekt.get(), lifecycleScope)) {
+            val previousVersionCode = preferences.lastVersionCode().get()
+            val shownOnboarding = preferences.shownOnboardingFlow().get()
+            if (!shownOnboarding) {
+                if (previousVersionCode > 0) {
+                    preferences.shownOnboardingFlow().set(true)
+                } else {
+                    lifecycleScope.launchIO {
+                        val hasLibraryManga =
+                            try {
+                                db.getFavoriteMangas().executeAsBlocking().isNotEmpty()
+                            } catch (_: Exception) {
+                                false
+                            }
+                        if (OnboardingPolicy.shouldMarkCompletedOnUpgrade(false, previousVersionCode, hasLibraryManga)) {
+                            preferences.shownOnboardingFlow().set(true)
+                        } else if (OnboardingPolicy.shouldShowOnLaunch(false, previousVersionCode, hasLibraryManga)) {
+                            withContext(Dispatchers.Main) {
+                                if (!isFinishing &&
+                                    !isDestroyed &&
+                                    router.backstack.lastOrNull()?.controller !is OnboardingController
+                                ) {
+                                    router.pushController(OnboardingController().withFadeTransaction())
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (Migrations.upgrade(preferences, Injekt.get(), lifecycleScope) && previousVersionCode > 0) {
                 if (!BuildConfig.DEBUG) {
                     content.post {
                         whatsNewSheet().show()
@@ -1823,7 +1853,7 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
                 R.id.nav_browse -> MainTab.Browse
                 else -> MainTab.Library
             }
-        shellState.appBarVisible = true
+        shellState.appBarVisible = to !is OnboardingController
         shellState.appBarContainerColor = null
         shellState.toolbarTitleAlpha = null
         shellState.statusBarTransparent = false
@@ -2447,7 +2477,7 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
         shellState.floatingSearch = canShowFloatingToolbar(topController)
         shellState.smallToolbar = topController is SmallToolbarInterface
         shellState.hasSearch = currentSearchItem() != null
-        shellState.appBarVisible = binding.appBar.isVisible
+        shellState.appBarVisible = topController !is OnboardingController && binding.appBar.isVisible
         val bg = binding.appBar.backgroundColor
         shellState.appBarSolid = bg == null || Color.alpha(bg) > 0
         shellState.isTablet = isTablet()

@@ -52,6 +52,7 @@ import eu.kanade.tachiyomi.network.PREF_DOH_QUAD9
 import eu.kanade.tachiyomi.network.PREF_DOH_SHECAN
 import eu.kanade.tachiyomi.source.SourceManager
 import eu.kanade.tachiyomi.ui.main.MainActivity
+import eu.kanade.tachiyomi.ui.onboarding.OnboardingController
 import eu.kanade.tachiyomi.ui.setting.compose.ComposeSettingsController
 import eu.kanade.tachiyomi.ui.setting.compose.advancedsettings.AdvancedSettingsScreen
 import eu.kanade.tachiyomi.ui.setting.compose.collectAsState
@@ -239,7 +240,10 @@ class SettingsAdvancedController : ComposeSettingsController() {
                 context.toast(R.string.requires_app_restart)
             },
             onDebugInfoClick = {
-                router.pushController(DebugController().withFadeTransaction())
+                hostRouter.pushController(DebugController().withFadeTransaction())
+            },
+            onOnboardingGuideClick = {
+                hostRouter.pushController(OnboardingController().withFadeTransaction())
             },
             showBatteryOptimization = powerManager != null,
             onDisableBatteryOptimizationClick = ::onDisableBatteryOptimizationClick,
@@ -275,7 +279,7 @@ class SettingsAdvancedController : ComposeSettingsController() {
             onEnableChapterNameHashChange = { enableChapterNameHashPref.set(it) },
             onClearWebViewDataClick = ::clearWebViewData,
             onClearDatabaseClick = {
-                router.pushController(ClearDatabaseController().withFadeTransaction())
+                hostRouter.pushController(ClearDatabaseController().withFadeTransaction())
             },
             onClearCookiesClick = {
                 network.cookieJar.removeAll()
@@ -366,7 +370,17 @@ class SettingsAdvancedController : ComposeSettingsController() {
                 titleRes = R.string.pref_debug_info
 
                 onClick {
-                    router.pushController(DebugController().withFadeTransaction())
+                    hostRouter.pushController(DebugController().withFadeTransaction())
+                }
+            }
+
+            preference {
+                key = "onboarding_guide"
+                titleRes = R.string.pref_onboarding_guide
+                summaryRes = R.string.pref_onboarding_guide_summary
+
+                onClick {
+                    hostRouter.pushController(OnboardingController().withFadeTransaction())
                 }
             }
 
@@ -478,7 +492,7 @@ class SettingsAdvancedController : ComposeSettingsController() {
                     key = "clear_database"
                     titleRes = R.string.clear_database
                     summaryRes = R.string.clear_database_summary
-                    onClick { router.pushController(ClearDatabaseController().withFadeTransaction()) }
+                    onClick { hostRouter.pushController(ClearDatabaseController().withFadeTransaction()) }
                 }
             }
 

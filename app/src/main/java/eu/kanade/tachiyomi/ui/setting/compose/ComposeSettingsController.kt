@@ -12,14 +12,17 @@ import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.ViewCompositionStrategy
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.setViewTreeLifecycleOwner
 import androidx.lifecycle.setViewTreeViewModelStoreOwner
 import androidx.preference.PreferenceScreen
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import com.bluelinelabs.conductor.ControllerChangeHandler
 import com.bluelinelabs.conductor.ControllerChangeType
+import com.bluelinelabs.conductor.Router
 import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.ui.base.SmallToolbarInterface
 import eu.kanade.tachiyomi.ui.main.FloatingSearchInterface
@@ -27,6 +30,7 @@ import eu.kanade.tachiyomi.ui.main.TabbedInterface
 import eu.kanade.tachiyomi.ui.main.compose.mainShellState
 import eu.kanade.tachiyomi.ui.main.compose.rememberShellContentPadding
 import eu.kanade.tachiyomi.ui.setting.SettingsController
+import eu.kanade.tachiyomi.ui.setting.SettingsMainController
 import eu.kanade.tachiyomi.ui.setting.titleRes
 import eu.kanade.tachiyomi.util.compose.AppComposeTheme
 import eu.kanade.tachiyomi.util.system.getResourceColor
@@ -45,16 +49,30 @@ abstract class ComposeSettingsController : SettingsController() {
 
     protected fun consumeScrollToKey(key: String?) = scrollToKeyState.consume(key)
 
+    protected val isEmbeddedInPane: Boolean
+        get() = parentController is SettingsMainController
+
+    protected val hostRouter: Router
+        get() = (parentController as? SettingsMainController)?.router ?: router
+
+    fun requestScrollToKey(key: String?) {
+        scrollToKeyState.request(key)
+    }
+
     @Composable
     abstract fun ComposeContent()
 
     @Composable
     protected fun contentPaddingValues(): PaddingValues =
-        rememberShellContentPadding(
-            shellState = mainShellState,
-            includeTop = true,
-            includeBottom = true,
-        )
+        if (isEmbeddedInPane) {
+            PaddingValues(vertical = 8.dp)
+        } else {
+            rememberShellContentPadding(
+                shellState = mainShellState,
+                includeTop = true,
+                includeBottom = true,
+            )
+        }
 
     override fun onCreateView(
         inflater: LayoutInflater,
@@ -71,20 +89,21 @@ abstract class ComposeSettingsController : SettingsController() {
         }
         composeView.layoutParams =
             ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
-        composeView.backgroundColor = composeView.context.getResourceColor(R.attr.background)
-
-        activityBinding?.appBar?.apply {
-            lockYPos = false
-            y = 0f
-            useTabsInPreLayout = (this@ComposeSettingsController as? TabbedInterface)?.showTabs() == true
-            setToolbarModeBy(this@ComposeSettingsController)
+        if (!isEmbeddedInPane) {
+            composeView.backgroundColor = composeView.context.getResourceColor(R.attr.background)
+            activityBinding?.appBar?.apply {
+                lockYPos = false
+                y = 0f
+                useTabsInPreLayout = (this@ComposeSettingsController as? TabbedInterface)?.showTabs() == true
+                setToolbarModeBy(this@ComposeSettingsController)
+            }
         }
 
         composeView.setContent {
             AppComposeTheme {
                 Surface(
                     modifier = Modifier.fillMaxSize(),
-                    color = MaterialTheme.colorScheme.background,
+                    color = if (isEmbeddedInPane) Color.Transparent else MaterialTheme.colorScheme.background,
                 ) {
                     CompositionLocalProvider(LocalScrollToKeyState provides scrollToKeyState) {
                         ComposeContent()
@@ -137,7 +156,7 @@ abstract class ComposeSettingsController : SettingsController() {
         type: ControllerChangeType,
     ) {
         super.onChangeStarted(handler, type)
-        if (type.isEnter && isControllerVisible) {
+        if (!isEmbeddedInPane && type.isEnter && isControllerVisible) {
             activityBinding?.appBar?.hideBigView(this is SmallToolbarInterface)
             activityBinding?.appBar?.setToolbarModeBy(this)
         }

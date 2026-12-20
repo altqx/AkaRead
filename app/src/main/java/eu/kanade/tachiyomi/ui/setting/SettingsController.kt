@@ -141,12 +141,14 @@ abstract class SettingsController :
         handler: ControllerChangeHandler,
         type: ControllerChangeType,
     ) {
-        if (type.isEnter && isControllerVisible) {
-            setTitle()
-        } else if (type.isEnter) {
-            view?.alpha = 0f
+        if (parentController !is SettingsMainController) {
+            if (type.isEnter && isControllerVisible) {
+                setTitle()
+            } else if (type.isEnter) {
+                view?.alpha = 0f
+            }
+            setHasOptionsMenu(type.isEnter && isControllerVisible)
         }
-        setHasOptionsMenu(type.isEnter && isControllerVisible)
         super.onChangeStarted(handler, type)
     }
 

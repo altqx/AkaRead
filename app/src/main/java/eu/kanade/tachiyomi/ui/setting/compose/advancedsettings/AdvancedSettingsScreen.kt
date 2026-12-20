@@ -67,6 +67,7 @@ fun AdvancedSettingsScreen(
     redactSensitiveHeaders: Boolean,
     onRedactSensitiveHeadersChange: (Boolean) -> Unit,
     onDebugInfoClick: () -> Unit,
+    onOnboardingGuideClick: () -> Unit,
     showBatteryOptimization: Boolean,
     onDisableBatteryOptimizationClick: () -> Unit,
     onDontKillMyAppClick: () -> Unit,
@@ -150,6 +151,7 @@ fun AdvancedSettingsScreen(
                     put(PreferenceKeys.redactSensitiveHeaders, index++)
                 }
                 put("debug_info", index++)
+                put("onboarding_guide", index++)
                 put("label_background_activity", index++)
                 if (showBatteryOptimization) {
                     put("disable_batt_opt", index++)
@@ -235,6 +237,14 @@ fun AdvancedSettingsScreen(
                 modifier = if (highlightedKey == "debug_info") Modifier.background(highlightedBackground) else Modifier,
                 title = stringResource(R.string.pref_debug_info),
                 onClick = onDebugInfoClick,
+            )
+        }
+        item(key = "onboarding_guide") {
+            ClickPreferenceRow(
+                modifier = if (highlightedKey == "onboarding_guide") Modifier.background(highlightedBackground) else Modifier,
+                title = stringResource(R.string.pref_onboarding_guide),
+                summary = stringResource(R.string.pref_onboarding_guide_summary),
+                onClick = onOnboardingGuideClick,
             )
         }
         item(key = "label_background_activity") {

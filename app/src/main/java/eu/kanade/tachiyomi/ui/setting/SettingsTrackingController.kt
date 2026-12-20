@@ -101,7 +101,7 @@ class SettingsTrackingController :
             } else {
                 val dialog = TrackLogoutDialog(service)
                 dialog.targetController = this@SettingsTrackingController
-                dialog.showDialog(router)
+                dialog.showDialog(hostRouter)
             }
         } else if (service is EnhancedTrackService) {
             service.loginNoop()
@@ -127,12 +127,12 @@ class SettingsTrackingController :
             trackManager.kitsu -> {
                 val dialog = TrackLoginDialog(trackManager.kitsu, R.string.email)
                 dialog.targetController = this@SettingsTrackingController
-                dialog.showDialog(router)
+                dialog.showDialog(hostRouter)
             }
             trackManager.mangaUpdates -> {
                 val dialog = TrackLoginDialog(trackManager.mangaUpdates, R.string.username)
                 dialog.targetController = this@SettingsTrackingController
-                dialog.showDialog(router)
+                dialog.showDialog(hostRouter)
             }
             trackManager.shikimori ->
                 activity?.openInBrowser(

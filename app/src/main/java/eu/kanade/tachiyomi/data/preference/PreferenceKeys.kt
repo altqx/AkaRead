@@ -11,6 +11,8 @@ object PreferenceKeys {
 
     const val startingTab = "starting_tab"
 
+    const val shownOnboardingFlow = "shown_onboarding_flow"
+
     const val backToStart = "back_to_start"
 
     const val deniedA11FilePermission = "denied_a11_file_permission"

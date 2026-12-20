@@ -3,4 +3,5 @@
 
     <item name="reader_pager" type="id"/>
     <item name="action_remove_from_library" type="id"/>
+    <item name="settings_detail_container" type="id"/>
 </resources>
