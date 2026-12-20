@@ -257,6 +257,10 @@ object PreferenceKeys {
 
     const val dohProvider = "doh_provider"
 
+    const val verboseLogging = "verbose_logging"
+
+    const val redactSensitiveHeaders = "redact_sensitive_headers"
+
     const val useShizuku = "use_shizuku"
 
     const val forceBypassCloudflare = "pref_force_bypass_cloudflare"

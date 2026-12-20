@@ -641,6 +641,10 @@ class PreferencesHelper(
 
     fun dohProvider() = prefs.getInt(Keys.dohProvider, -1)
 
+    fun verboseLogging() = flowPrefs.getBoolean(Keys.verboseLogging, BuildConfig.DEBUG)
+
+    fun redactSensitiveHeaders() = flowPrefs.getBoolean(Keys.redactSensitiveHeaders, true)
+
     private val userAgent by lazy { flowPrefs.getString("default_user_agent", WebViewUtil.getDefaultUserAgent()) }
 
     fun defaultUserAgent() = userAgent

@@ -74,6 +74,10 @@ open class App :
 
         Injekt.importModule(AppModule(this))
 
+        if (!BuildConfig.DEBUG && preferences.verboseLogging().get()) {
+            Timber.plant(Timber.DebugTree())
+        }
+
         setupNotificationChannels()
 
         if (isErrorHandlerProcess()) {

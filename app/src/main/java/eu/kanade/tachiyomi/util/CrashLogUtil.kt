@@ -5,10 +5,12 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
+import androidx.webkit.WebViewCompat
 import eu.kanade.tachiyomi.BuildConfig
 import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.data.notification.NotificationReceiver
 import eu.kanade.tachiyomi.data.notification.Notifications
+import eu.kanade.tachiyomi.data.preference.PreferencesHelper
 import eu.kanade.tachiyomi.extension.ExtensionManager
 import eu.kanade.tachiyomi.util.storage.getUriCompat
 import eu.kanade.tachiyomi.util.system.createFileInCacheDir
@@ -17,12 +19,17 @@ import eu.kanade.tachiyomi.util.system.notificationManager
 import eu.kanade.tachiyomi.util.system.toast
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
+import uy.kohesive.injekt.injectLazy
 import java.io.File
 import java.io.IOException
+import java.time.ZonedDateTime
+import java.time.format.DateTimeFormatter
 
 class CrashLogUtil(
     private val context: Context,
 ) {
+    private val preferences: PreferencesHelper by injectLazy()
+
     private val notificationBuilder =
         context.notificationBuilder(Notifications.CHANNEL_CRASH_LOGS) {
             setSmallIcon(R.drawable.ic_akaread_notification)
@@ -62,7 +69,8 @@ class CrashLogUtil(
         stackTrace?.let { file.appendText("$it\n\n") }
         // Waited on so the file is complete before it's shared/notified - exec alone returns
         // while logcat is still appending to it
-        Runtime.getRuntime().exec("logcat *:E -d -f ${file.absolutePath}").waitFor()
+        val command = logcatCommand(file.absolutePath, verbose = preferences.verboseLogging().get())
+        Runtime.getRuntime().exec(command).waitFor()
         return file
     }
 
@@ -77,7 +85,19 @@ class CrashLogUtil(
         Device name: ${Build.DEVICE}
         Device model: ${Build.MODEL}
         Device product name: ${Build.PRODUCT}
+        WebView: ${getWebViewInfo()}
+        Current time: ${ZonedDateTime.now().format(DateTimeFormatter.ISO_OFFSET_DATE_TIME)}
         """.trimIndent()
+
+    private fun getWebViewInfo(): String =
+        try {
+            val webView = WebViewCompat.getCurrentWebViewPackage(context) ?: return "Unavailable"
+            val label = webView.applicationInfo?.loadLabel(context.packageManager) ?: webView.packageName
+            val version = webView.versionName ?: "unknown"
+            "$label (${webView.packageName}) $version"
+        } catch (e: Throwable) {
+            "Unavailable (${e.javaClass.simpleName}: ${e.message})"
+        }
 
     private fun getExtensionsInfo(): String {
         val extensionManager: ExtensionManager = Injekt.get()
@@ -128,4 +148,12 @@ class CrashLogUtil(
             context.notificationManager.notify(Notifications.ID_CRASH_LOGS, build())
         }
     }
+}
+
+internal fun logcatCommand(
+    outputPath: String,
+    verbose: Boolean,
+): Array<String> {
+    val logPriority = if (verbose) "V" else "E"
+    return arrayOf("logcat", "*:$logPriority", "-d", "-v", "year", "-v", "zone", "-f", outputPath)
 }

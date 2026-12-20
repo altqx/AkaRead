@@ -7,6 +7,8 @@ import eu.kanade.tachiyomi.network.interceptor.UncaughtExceptionInterceptor
 import eu.kanade.tachiyomi.network.interceptor.UserAgentInterceptor
 import okhttp3.Cache
 import okhttp3.OkHttpClient
+import okhttp3.logging.HttpLoggingInterceptor
+import timber.log.Timber
 import uy.kohesive.injekt.injectLazy
 import java.io.File
 import kotlin.time.Duration.Companion.minutes
@@ -29,7 +31,13 @@ class NetworkHelper(
             .cache(Cache(File(context.cacheDir, "network_cache"), 5L * 1024 * 1024))
             .addInterceptor(UncaughtExceptionInterceptor())
             .addInterceptor(UserAgentInterceptor(::defaultUserAgentProvider))
-            .withDoh(preferences.dohProvider())
+            .apply {
+                if (preferences.verboseLogging().get()) {
+                    addNetworkInterceptor(
+                        createHttpLoggingInterceptor(preferences.redactSensitiveHeaders().get()),
+                    )
+                }
+            }.withDoh(preferences.dohProvider())
             .addInterceptor(CloudflareInterceptor(context, cookieJar, ::defaultUserAgentProvider))
             .build()
     }
@@ -58,3 +66,16 @@ class NetworkHelper(
             "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/149.0.0.0 Mobile Safari/537.36"
     }
 }
+
+private val SENSITIVE_HEADERS = listOf("Authorization", "Auth", "Cookie", "Set-Cookie")
+
+internal fun createHttpLoggingInterceptor(
+    redactSensitiveHeaders: Boolean,
+    logger: HttpLoggingInterceptor.Logger = HttpLoggingInterceptor.Logger { Timber.tag("OkHttp").v(it) },
+): HttpLoggingInterceptor =
+    HttpLoggingInterceptor(logger).apply {
+        level = HttpLoggingInterceptor.Level.HEADERS
+        if (redactSensitiveHeaders) {
+            SENSITIVE_HEADERS.forEach(::redactHeader)
+        }
+    }

@@ -62,6 +62,10 @@ import eu.kanade.tachiyomi.ui.setting.compose.rememberScrollToKeyEffect
 @Composable
 fun AdvancedSettingsScreen(
     onDumpCrashLogsClick: () -> Unit,
+    verboseLogging: Boolean,
+    onVerboseLoggingChange: (Boolean) -> Unit,
+    redactSensitiveHeaders: Boolean,
+    onRedactSensitiveHeadersChange: (Boolean) -> Unit,
     onDebugInfoClick: () -> Unit,
     showBatteryOptimization: Boolean,
     onDisableBatteryOptimizationClick: () -> Unit,
@@ -133,10 +137,14 @@ fun AdvancedSettingsScreen(
 
     val listState = rememberLazyListState()
     val keyToIndex =
-        remember(showBatteryOptimization, showExtensionInstallerInfo) {
+        remember(showBatteryOptimization, showExtensionInstallerInfo, verboseLogging) {
             buildMap {
                 var index = 0
                 put("dump_crash_logs", index++)
+                put(PreferenceKeys.verboseLogging, index++)
+                if (verboseLogging) {
+                    put(PreferenceKeys.redactSensitiveHeaders, index++)
+                }
                 put("debug_info", index++)
                 put("label_background_activity", index++)
                 if (showBatteryOptimization) {
@@ -187,6 +195,36 @@ fun AdvancedSettingsScreen(
                 summary = stringResource(R.string.saves_error_logs),
                 onClick = onDumpCrashLogsClick,
             )
+        }
+        item(key = PreferenceKeys.verboseLogging) {
+            SwitchPreferenceRow(
+                modifier =
+                    if (highlightedKey == PreferenceKeys.verboseLogging) {
+                        Modifier.background(highlightedBackground)
+                    } else {
+                        Modifier
+                    },
+                title = stringResource(R.string.pref_verbose_logging),
+                summary = stringResource(R.string.pref_verbose_logging_summary),
+                checked = verboseLogging,
+                onCheckedChange = onVerboseLoggingChange,
+            )
+        }
+        if (verboseLogging) {
+            item(key = PreferenceKeys.redactSensitiveHeaders) {
+                SwitchPreferenceRow(
+                    modifier =
+                        if (highlightedKey == PreferenceKeys.redactSensitiveHeaders) {
+                            Modifier.background(highlightedBackground)
+                        } else {
+                            Modifier
+                        },
+                    title = stringResource(R.string.pref_redact_sensitive_headers),
+                    summary = stringResource(R.string.pref_redact_sensitive_headers_summary),
+                    checked = redactSensitiveHeaders,
+                    onCheckedChange = onRedactSensitiveHeadersChange,
+                )
+            }
         }
         item(key = "debug_info") {
             ClickPreferenceRow(

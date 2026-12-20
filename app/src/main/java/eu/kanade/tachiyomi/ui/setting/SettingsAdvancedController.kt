@@ -112,6 +112,8 @@ class SettingsAdvancedController : ComposeSettingsController() {
                 FlowSharedPreferences(PreferenceManager.getDefaultSharedPreferences(context))
             }
         val dohProviderPref = remember { preferences.getInt(PreferenceKeys.dohProvider, -1) }
+        val verboseLoggingPref = remember { preferences.verboseLogging() }
+        val redactSensitiveHeadersPref = remember { preferences.redactSensitiveHeaders() }
         val autoClearChapterCachePref = remember { preferences.autoClearChapterCache() }
         val disallowNonAsciiFilenamesPref = remember { preferences.disallowNonAsciiFilenames() }
         val enableChapterNameHashPref = remember { preferences.enableChapterNameHash() }
@@ -125,6 +127,8 @@ class SettingsAdvancedController : ComposeSettingsController() {
         val extensionInstallerPref = remember { preferences.extensionInstaller() }
 
         val dohProvider by dohProviderPref.collectAsState()
+        val verboseLogging by verboseLoggingPref.collectAsState()
+        val redactSensitiveHeaders by redactSensitiveHeadersPref.collectAsState()
         val autoClearChapterCache by autoClearChapterCachePref.collectAsState()
         val disallowNonAsciiFilenames by disallowNonAsciiFilenamesPref.collectAsState()
         val enableChapterNameHash by enableChapterNameHashPref.collectAsState()
@@ -209,6 +213,16 @@ class SettingsAdvancedController : ComposeSettingsController() {
                 viewScope.launchIO {
                     CrashLogUtil(context.localeContext).dumpLogs()
                 }
+            },
+            verboseLogging = verboseLogging,
+            onVerboseLoggingChange = { enabled ->
+                verboseLoggingPref.set(enabled)
+                context.toast(R.string.requires_app_restart)
+            },
+            redactSensitiveHeaders = redactSensitiveHeaders,
+            onRedactSensitiveHeadersChange = { enabled ->
+                redactSensitiveHeadersPref.set(enabled)
+                context.toast(R.string.requires_app_restart)
             },
             onDebugInfoClick = {
                 router.pushController(DebugController().withFadeTransaction())
@@ -303,6 +317,29 @@ class SettingsAdvancedController : ComposeSettingsController() {
                     viewScope.launchIO {
                         CrashLogUtil(context.localeContext).dumpLogs()
                     }
+                }
+            }
+
+            switchPreference {
+                bindTo(preferences.verboseLogging())
+                titleRes = R.string.pref_verbose_logging
+                summaryRes = R.string.pref_verbose_logging_summary
+                onChange {
+                    activity?.toast(R.string.requires_app_restart)
+                    true
+                }
+            }
+
+            switchPreference {
+                bindTo(preferences.redactSensitiveHeaders())
+                titleRes = R.string.pref_redact_sensitive_headers
+                summaryRes = R.string.pref_redact_sensitive_headers_summary
+                onChange {
+                    activity?.toast(R.string.requires_app_restart)
+                    true
+                }
+                preferences.verboseLogging().asImmediateFlowIn(viewScope) {
+                    isVisible = it
                 }
             }
 
