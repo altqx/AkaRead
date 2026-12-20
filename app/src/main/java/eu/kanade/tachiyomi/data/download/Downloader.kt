@@ -26,6 +26,8 @@ import eu.kanade.tachiyomi.source.online.HttpSource
 import eu.kanade.tachiyomi.util.chapter.ChapterUtil.Companion.preferredChapterName
 import eu.kanade.tachiyomi.util.storage.DiskUtil
 import eu.kanade.tachiyomi.util.storage.DiskUtil.NOMEDIA_FILE
+import eu.kanade.tachiyomi.util.storage.archive.ZipWriter
+import eu.kanade.tachiyomi.util.storage.archive.openFileDescriptorOrNull
 import eu.kanade.tachiyomi.util.storage.saveTo
 import eu.kanade.tachiyomi.util.system.ImageUtil
 import eu.kanade.tachiyomi.util.system.launchIO
@@ -747,32 +749,62 @@ class Downloader(
         dirname: String,
         tmpDir: UniFile,
     ) {
-        val zip = mangaDir.createFile("$dirname.cbz$TMP_DIR_SUFFIX")
-        ZipOutputStream(BufferedOutputStream(zip.openOutputStream())).use { zipOut ->
-            zipOut.setMethod(ZipEntry.STORED)
-
-            tmpDir.listFiles()?.forEach { img ->
-                img.openInputStream().use { input ->
-                    val data = input.readBytes()
-                    val size = img.length()
-                    val entry =
-                        ZipEntry(img.name).apply {
-                            val crc =
-                                CRC32().apply {
-                                    update(data)
-                                }
-                            setCrc(crc.value)
-
-                            compressedSize = size
-                            setSize(size)
-                        }
-                    zipOut.putNextEntry(entry)
-                    zipOut.write(data)
+        val zip =
+            mangaDir.createFile("$dirname.cbz$TMP_DIR_SUFFIX")
+                ?: throw Exception("Failed to create chapter archive")
+        val zipPfd = zip.openFileDescriptorOrNull(context, "wt")
+        if (zipPfd != null) {
+            ZipWriter(context, zipPfd).use { writer ->
+                tmpDir.listFiles()?.forEach { file ->
+                    if (file.isFile) {
+                        writer.write(file)
+                    }
                 }
             }
+        } else {
+            archiveChapterWithZipOutputStream(zip, tmpDir)
         }
         check(zip.renameTo("$dirname.cbz")) { "Failed to finalize chapter archive" }
         tmpDir.delete()
+    }
+
+    private fun archiveChapterWithZipOutputStream(
+        zip: UniFile,
+        tmpDir: UniFile,
+    ) {
+        val buffer = ByteArray(8192)
+        ZipOutputStream(BufferedOutputStream(zip.openOutputStream())).use { zipOut ->
+            zipOut.setMethod(ZipEntry.STORED)
+            tmpDir.listFiles()?.forEach { img ->
+                if (!img.isFile) return@forEach
+                val name = img.name ?: return@forEach
+                val crc = CRC32()
+                var size = 0L
+                img.openInputStream().use { input ->
+                    while (true) {
+                        val read = input.read(buffer)
+                        if (read <= 0) break
+                        crc.update(buffer, 0, read)
+                        size += read
+                    }
+                }
+                val entry =
+                    ZipEntry(name).apply {
+                        setCrc(crc.value)
+                        compressedSize = size
+                        setSize(size)
+                    }
+                zipOut.putNextEntry(entry)
+                img.openInputStream().use { input ->
+                    while (true) {
+                        val read = input.read(buffer)
+                        if (read <= 0) break
+                        zipOut.write(buffer, 0, read)
+                    }
+                }
+                zipOut.closeEntry()
+            }
+        }
     }
 
     /**

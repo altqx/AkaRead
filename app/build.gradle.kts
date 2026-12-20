@@ -235,7 +235,7 @@ dependencies {
     // Disk
     implementation("com.jakewharton:disklrucache:2.0.2")
     implementation("com.github.tachiyomiorg:unifile:17bec43")
-    implementation("com.github.junrar:junrar:8.1.2")
+    implementation("me.zhanghai.android.libarchive:library:1.1.7")
 
     // HTML parser
     implementation("org.jsoup:jsoup:1.24.1")

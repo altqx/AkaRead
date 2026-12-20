@@ -1,0 +1,32 @@
+package eu.kanade.tachiyomi.util.storage.archive
+
+import eu.kanade.tachiyomi.data.metadata.COMIC_INFO_FILE
+import java.util.Locale
+
+object ArchiveFormat {
+    val SUPPORTED_ARCHIVE_EXTENSIONS = setOf("zip", "cbz", "rar", "cbr", "7z", "cb7", "tar", "cbt")
+    const val EPUB_EXTENSION = "epub"
+
+    fun extensionOf(fileName: String): String {
+        val baseName = fileName.substringAfterLast('/').substringAfterLast('\\')
+        val lastDot = baseName.lastIndexOf('.')
+        if (lastDot <= 0 || lastDot == baseName.lastIndex) return ""
+        return baseName.substring(lastDot + 1).lowercase(Locale.ROOT)
+    }
+
+    fun isSupportedArchiveExtension(extension: String?): Boolean = extension?.lowercase(Locale.ROOT) in SUPPORTED_ARCHIVE_EXTENSIONS
+
+    fun isSupportedArchiveFile(fileName: String): Boolean = isSupportedArchiveExtension(extensionOf(fileName))
+
+    fun isEpubExtension(extension: String?): Boolean = extension?.equals(EPUB_EXTENSION, ignoreCase = true) == true
+
+    fun isSupportedLocalChapterExtension(extension: String?): Boolean = isSupportedArchiveExtension(extension) || isEpubExtension(extension)
+
+    fun isComicInfoEntry(entry: ArchiveEntry): Boolean {
+        if (!entry.isFile) return false
+        val baseName = entry.name.substringAfterLast('/').substringAfterLast('\\')
+        return baseName.equals(COMIC_INFO_FILE, ignoreCase = true)
+    }
+
+    fun findComicInfoEntry(entries: Sequence<ArchiveEntry>): ArchiveEntry? = entries.firstOrNull(::isComicInfoEntry)
+}
