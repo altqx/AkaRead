@@ -1,34 +1,68 @@
 package app.akaread.data.backup
 
 import android.content.Context
+import android.content.pm.ServiceInfo
 import android.net.Uri
+import android.os.Build
 import androidx.core.net.toUri
+import androidx.work.CoroutineWorker
 import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.ExistingWorkPolicy
+import androidx.work.ForegroundInfo
 import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.OutOfQuotaPolicy
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkInfo
 import androidx.work.WorkManager
-import androidx.work.Worker
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
-import com.hippo.unifile.UniFile
+import app.akaread.R
 import app.akaread.data.notification.Notifications
-import app.akaread.data.preference.PreferencesHelper
-import app.akaread.data.storage.StorageManager
-import app.akaread.util.system.localeContext
-import app.akaread.util.system.notificationManager
 import app.akaread.di.AppGraph
+import app.akaread.util.system.launcherIconBitmap
+import app.akaread.util.system.localeContext
+import app.akaread.util.system.notificationBuilder
+import app.akaread.util.system.notificationManager
+import app.akaread.util.system.tryToSetForeground
+import app.akaread.util.system.withIOContext
+import com.hippo.unifile.UniFile
+import kotlinx.coroutines.CancellationException
 import timber.log.Timber
 import java.util.concurrent.TimeUnit
 
 class BackupCreatorJob(
     private val context: Context,
     workerParams: WorkerParameters,
-) : Worker(context, workerParams) {
-    override fun doWork(): Result {
-        val preferences = AppGraph.get().preferencesHelper
-        val storageManager = AppGraph.get().storageManager
+) : CoroutineWorker(context, workerParams) {
+    override suspend fun getForegroundInfo(): ForegroundInfo {
+        Notifications.ensureChannelsCreated(context)
+        val localizedContext = context.localeContext
+        val notification =
+            localizedContext
+                .notificationBuilder(Notifications.CHANNEL_BACKUP_RESTORE_PROGRESS) {
+                    setLargeIcon(localizedContext.launcherIconBitmap())
+                    setSmallIcon(R.drawable.ic_akaread_notification)
+                    setContentTitle(localizedContext.getString(R.string.creating_backup))
+                    setProgress(0, 0, true)
+                    setAutoCancel(false)
+                    setOngoing(true)
+                    setOnlyAlertOnce(true)
+                }.build()
+        val id = Notifications.ID_BACKUP_PROGRESS
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            ForegroundInfo(id, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
+        } else {
+            ForegroundInfo(id, notification)
+        }
+    }
+
+    override suspend fun doWork(): Result {
+        Notifications.ensureChannelsCreated(context)
+        tryToSetForeground()
+
+        val appGraph = AppGraph.get()
+        val preferences = appGraph.preferencesHelper
+        val storageManager = appGraph.storageManager
         val notifier = BackupNotifier(context.localeContext)
         val explicitUri = inputData.getString(LOCATION_URI_KEY)?.let { Uri.parse(it) }
         val flags = inputData.getInt(BACKUP_FLAGS_KEY, BackupConst.BACKUP_ALL)
@@ -46,16 +80,20 @@ class BackupCreatorJob(
 
         notifier.showBackupProgress()
         return try {
+            appGraph.sourceManager.awaitLoaded()
             val location =
-                BackupCreator(context).createBackup(
-                    uri = uri,
-                    flags = flags,
-                    isAutoBackup = isAutoBackup,
-                    createAutomaticSubdir = unifiedAutoBackupDir == null,
-                )
+                withIOContext {
+                    BackupCreator(context).createBackup(
+                        uri = uri,
+                        flags = flags,
+                        isAutoBackup = isAutoBackup,
+                        createAutomaticSubdir = unifiedAutoBackupDir == null,
+                    )
+                }
             if (!isAutoBackup) notifier.showBackupComplete(UniFile.fromUri(context, location.toUri()))
             Result.success()
         } catch (e: Exception) {
+            if (e is CancellationException) throw e
             Timber.e(e)
             if (!isAutoBackup) notifier.showBackupError(e.message)
             Result.failure()
@@ -67,7 +105,7 @@ class BackupCreatorJob(
     companion object {
         fun isManualJobRunning(context: Context): Boolean {
             val list = WorkManager.getInstance(context).getWorkInfosByTag(TAG_MANUAL).get()
-            return list.find { it.state == WorkInfo.State.RUNNING } != null
+            return list.any { it.state == WorkInfo.State.RUNNING }
         }
 
         fun setupTask(
@@ -109,8 +147,9 @@ class BackupCreatorJob(
                 OneTimeWorkRequestBuilder<BackupCreatorJob>()
                     .addTag(TAG_MANUAL)
                     .setInputData(inputData)
+                    .setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
                     .build()
-            WorkManager.getInstance(context).enqueueUniqueWork(TAG_MANUAL, ExistingWorkPolicy.KEEP, request)
+            WorkManager.getInstance(context).enqueueUniqueWork(TAG_MANUAL, ExistingWorkPolicy.REPLACE, request)
         }
     }
 }
@@ -118,6 +157,6 @@ class BackupCreatorJob(
 private const val TAG_AUTO = "BackupCreator"
 private const val TAG_MANUAL = "$TAG_AUTO:manual"
 
-private const val IS_AUTO_BACKUP_KEY = "is_auto_backup" // Boolean
-private const val LOCATION_URI_KEY = "location_uri" // String
-private const val BACKUP_FLAGS_KEY = "backup_flags" // Int
+private const val IS_AUTO_BACKUP_KEY = "is_auto_backup"
+private const val LOCATION_URI_KEY = "location_uri"
+private const val BACKUP_FLAGS_KEY = "backup_flags"
