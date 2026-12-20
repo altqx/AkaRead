@@ -230,6 +230,8 @@ fun ReaderSettingsScreen(
 
     val preloadSizePref = remember { preferences.preloadSize() }
     val preloadSize by preloadSizePref.collectAsState()
+    val loadAheadOnlyOverWifiPref = remember { preferences.loadAheadOnlyOverWifi() }
+    val loadAheadOnlyOverWifi by loadAheadOnlyOverWifiPref.collectAsState()
 
     val readWithLongTapPref = remember { preferences.readWithLongTap() }
     val readWithLongTap by readWithLongTapPref.collectAsState()
@@ -461,6 +463,7 @@ fun ReaderSettingsScreen(
                 }
                 put("category_downloading", index++)
                 put(Keys.preloadSize, index++)
+                put(Keys.loadAheadOnlyOverWifi, index++)
                 put("category_actions", index++)
                 put(Keys.readWithLongTap, index++)
                 put("create_folder_per_manga", index++)
@@ -1224,6 +1227,15 @@ fun ReaderSettingsScreen(
                 summary = stringResource(R.string.amount_of_pages_to_preload),
                 valueFormatter = { context.resources.getQuantityString(R.plurals.pages_plural, it, it) },
                 onValueChange = { preloadSizePref.set(it) },
+            )
+        }
+        item(key = Keys.loadAheadOnlyOverWifi) {
+            SwitchPreferenceRow(
+                modifier = if (highlightedKey == Keys.loadAheadOnlyOverWifi) Modifier.background(highlightedBackground) else Modifier,
+                title = stringResource(R.string.pref_load_ahead_only_over_wifi),
+                summary = stringResource(R.string.pref_load_ahead_only_over_wifi_summary),
+                checked = loadAheadOnlyOverWifi,
+                onCheckedChange = { loadAheadOnlyOverWifiPref.set(it) },
             )
         }
 

@@ -22,6 +22,8 @@ class ChapterLoader(
     private val downloadProvider: DownloadProvider,
     private val manga: Manga,
     private val source: Source,
+    private val canLoadAhead: () -> Boolean = { true },
+    private val isBeingRead: (ReaderChapter) -> Boolean = { true },
 ) {
     /**
      * Assigns the chapter's page loader and loads the its pages. Returns immediately if the chapter
@@ -75,7 +77,13 @@ class ChapterLoader(
         val isDownloaded = downloadManager.isChapterDownloaded(dbChapter, manga, skipCache = true)
         return when {
             isDownloaded -> DownloadPageLoader(chapter, manga, source, downloadManager, downloadProvider)
-            source is HttpSource -> HttpPageLoader(chapter, source)
+            source is HttpSource ->
+                HttpPageLoader(
+                    chapter = chapter,
+                    source = source,
+                    canLoadAhead = canLoadAhead,
+                    isBeingRead = { isBeingRead(chapter) },
+                )
             source is LocalSource ->
                 source.getFormat(chapter.chapter).let { format ->
                     when (format) {

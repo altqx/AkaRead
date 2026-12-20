@@ -548,6 +548,11 @@ class SettingsReaderController : ComposeSettingsController() {
                     entryValues = (4..20 step 2).toList()
                     valueFormatter = { context.resources.getQuantityString(R.plurals.pages_plural, it, it) }
                 }
+                switchPreference {
+                    bindTo(preferences.loadAheadOnlyOverWifi())
+                    titleRes = R.string.pref_load_ahead_only_over_wifi
+                    summaryRes = R.string.pref_load_ahead_only_over_wifi_summary
+                }
             }
 
             preferenceCategory {

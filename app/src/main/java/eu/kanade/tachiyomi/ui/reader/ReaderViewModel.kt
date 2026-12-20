@@ -33,6 +33,7 @@ import eu.kanade.tachiyomi.ui.reader.chapter.ReaderChapterItem
 import eu.kanade.tachiyomi.ui.reader.loader.ChapterLoader
 import eu.kanade.tachiyomi.ui.reader.loader.DownloadPageLoader
 import eu.kanade.tachiyomi.ui.reader.loader.HttpPageLoader
+import eu.kanade.tachiyomi.ui.reader.loader.PageLoadScheduler
 import eu.kanade.tachiyomi.ui.reader.model.ReaderChapter
 import eu.kanade.tachiyomi.ui.reader.model.ReaderPage
 import eu.kanade.tachiyomi.ui.reader.model.ViewerChapters
@@ -46,7 +47,9 @@ import eu.kanade.tachiyomi.util.chapter.updateTrackChapterRead
 import eu.kanade.tachiyomi.util.isLocal
 import eu.kanade.tachiyomi.util.storage.DiskUtil
 import eu.kanade.tachiyomi.util.system.ImageUtil
+import eu.kanade.tachiyomi.util.system.connectivityManager
 import eu.kanade.tachiyomi.util.system.executeOnIO
+import eu.kanade.tachiyomi.util.system.isConnectedToWifi
 import eu.kanade.tachiyomi.util.system.launchIO
 import eu.kanade.tachiyomi.util.system.launchNonCancellable
 import eu.kanade.tachiyomi.util.system.localeContext
@@ -60,6 +63,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
@@ -119,6 +123,11 @@ class ReaderViewModel(
      * The chapter loader for the loaded manga. It'll be null until [manga] is set.
      */
     private var loader: ChapterLoader? = null
+
+    @Volatile
+    private var activeChapter: ReaderChapter? = null
+
+    private var nextChapterPreloadJob: Job? = null
 
     /**
      * The time the chapter was started reading
@@ -183,6 +192,7 @@ class ReaderViewModel(
     fun onBackPressed() {
         if (finished) return
         finished = true
+        nextChapterPreloadJob?.cancel()
         deletePendingChapters()
         val currentChapters = state.value.viewerChapters
         if (currentChapters != null) {
@@ -236,7 +246,16 @@ class ReaderViewModel(
 
                     val source = sourceManager.getOrStub(manga.source)
                     val context = Injekt.get<Application>()
-                    loader = ChapterLoader(context, downloadManager, downloadProvider, manga, source)
+                    loader =
+                        ChapterLoader(
+                            context = context,
+                            downloadManager = downloadManager,
+                            downloadProvider = downloadProvider,
+                            manga = manga,
+                            source = source,
+                            canLoadAhead = ::canLoadAhead,
+                            isBeingRead = { it === activeChapter },
+                        )
 
                     loadChapter(loader!!, chapterList.first { chapterId == it.chapter.id })
                     Result.success(true)
@@ -393,6 +412,7 @@ class ReaderViewModel(
         chapter: ReaderChapter,
     ): ViewerChapters {
         loader.loadChapter(chapter)
+        activeChapter = chapter
 
         val chapterPos = chapterList.indexOf(chapter)
         val newChapters =
@@ -401,6 +421,7 @@ class ReaderViewModel(
                 chapterList.getOrNull(chapterPos - 1),
                 chapterList.getOrNull(chapterPos + 1),
             )
+        preloadNextChapterAfter(newChapters)
 
         withUIContext {
             mutableState.update {
@@ -457,6 +478,29 @@ class ReaderViewModel(
         }
     }
 
+    private fun preloadNextChapterAfter(chapters: ViewerChapters) {
+        nextChapterPreloadJob?.cancel()
+        val nextChapter = chapters.nextChapter ?: return
+        nextChapterPreloadJob =
+            viewModelScope.launch(Dispatchers.IO) {
+                if (!canLoadAhead()) return@launch
+                val current = chapters.currChapter
+                if (current.pageLoader is HttpPageLoader) {
+                    current.pages.orEmpty().forEach { page ->
+                        page.statusFlow.first { it == Page.State.READY || it == Page.State.ERROR }
+                    }
+                }
+                preload(nextChapter)
+            }
+    }
+
+    private fun canLoadAhead(): Boolean =
+        !PageLoadScheduler.isLoadAheadCapped(
+            loadAheadOnlyOverWifi = preferences.loadAheadOnlyOverWifi().get(),
+            isConnectedToWifi = preferences.context.isConnectedToWifi(),
+            isActiveNetworkMetered = preferences.context.connectivityManager.isActiveNetworkMetered,
+        )
+
     /**
      * Called when the viewers decide it's a good time to preload a [chapter] and improve the UX so
      * that the user doesn't have to wait too long to continue reading.
@@ -508,6 +552,8 @@ class ReaderViewModel(
 
         val selectedChapter = page.chapter
         val pages = selectedChapter.pages ?: return
+        activeChapter = selectedChapter
+        selectedChapter.pageLoader?.onPageSelected(page)
 
         // Save last page read and mark as read if needed
         selectedChapter.chapter.last_page_read = page.index

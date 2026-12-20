@@ -493,6 +493,8 @@
     <string name="show_page_number">Show page number</string>
     <string name="page_preload_amount">Page preload amount</string>
     <string name="amount_of_pages_to_preload">The amount of pages to preload when reading. Higher values will result in a smoother reading experience, at the cost of higher cache and network usage.</string>
+    <string name="pref_load_ahead_only_over_wifi">Load ahead only over Wi-Fi</string>
+    <string name="pref_load_ahead_only_over_wifi_summary">When on a metered connection or off Wi-Fi, cap preloading to at most 4 pages ahead instead of loading the entire chapter.</string>
     <string name="invert_double_pages">Invert double pages</string>
     <string name="pref_page_rotate">Rotate wide pages to fit</string>
     <string name="pref_page_rotate_invert">Invert rotation</string>

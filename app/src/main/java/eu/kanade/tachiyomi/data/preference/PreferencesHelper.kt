@@ -274,6 +274,8 @@ class PreferencesHelper(
 
     fun preloadSize() = flowPrefs.getInt(Keys.preloadSize, 6)
 
+    fun loadAheadOnlyOverWifi() = flowPrefs.getBoolean(Keys.loadAheadOnlyOverWifi, false)
+
     fun autoUpdateTrack() = prefs.getBoolean(Keys.autoUpdateTrack, true)
 
     fun trackMarkedAsRead() = prefs.getBoolean(Keys.trackMarkedAsRead, false)

@@ -106,6 +106,8 @@ object PreferenceKeys {
 
     const val preloadSize = "preload_size"
 
+    const val loadAheadOnlyOverWifi = "pref_load_ahead_only_over_wifi"
+
     const val webtoonSidePadding = "webtoon_side_padding"
 
     const val webtoonDoubleTapZoomEnabled = "pref_enable_double_tap_zoom_webtoon"

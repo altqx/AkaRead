@@ -6,22 +6,26 @@ import eu.kanade.tachiyomi.source.model.Page
 import eu.kanade.tachiyomi.source.online.HttpSource
 import eu.kanade.tachiyomi.ui.reader.model.ReaderChapter
 import eu.kanade.tachiyomi.ui.reader.model.ReaderPage
+import eu.kanade.tachiyomi.util.system.connectivityManager
+import eu.kanade.tachiyomi.util.system.isConnectedToWifi
 import eu.kanade.tachiyomi.util.system.launchIO
 import eu.kanade.tachiyomi.util.system.withIOContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.flow.filter
-import kotlinx.coroutines.flow.flow
-import kotlinx.coroutines.runInterruptible
-import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.joinAll
+import kotlinx.coroutines.launch
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
-import java.util.concurrent.PriorityBlockingQueue
-import java.util.concurrent.atomic.AtomicInteger
-import kotlin.math.min
+import java.io.FileNotFoundException
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Loader used to load chapters from an online source.
@@ -31,36 +35,34 @@ class HttpPageLoader(
     private val source: HttpSource,
     private val chapterCache: ChapterCache = Injekt.get(),
     private val preferences: PreferencesHelper = Injekt.get(),
+    private val canLoadAhead: () -> Boolean = {
+        !PageLoadScheduler.isLoadAheadCapped(
+            loadAheadOnlyOverWifi = preferences.loadAheadOnlyOverWifi().get(),
+            isConnectedToWifi = preferences.context.isConnectedToWifi(),
+            isActiveNetworkMetered = preferences.context.connectivityManager.isActiveNetworkMetered,
+        )
+    },
+    private val isBeingRead: () -> Boolean = { true },
 ) : PageLoader() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val chunkProcessLock = Any()
 
-    /**
-     * A queue used to manage requests one by one while allowing priorities.
-     */
-    private val queue = PriorityBlockingQueue<PriorityPage>()
+    @Volatile
+    private var chunkProcessJob: Job? = null
 
-    private val preloadSize = preferences.preloadSize().get()
+    private val downloadJobs = ConcurrentHashMap<Int, Job>()
 
-    init {
-        scope.launchIO {
-            flow {
-                while (true) {
-                    emit(runInterruptible { queue.take() }.page)
-                }
-            }.filter { it.status == Page.State.QUEUE }
-                .collect {
-                    _loadPage(it)
-                }
-        }
-    }
+    @Volatile
+    private var selectedIndex = -1
 
-    /**
-     * Recycles this loader and the active subscriptions and queue.
-     */
     override fun recycle() {
         super.recycle()
+        synchronized(chunkProcessLock) {
+            chunkProcessJob?.cancel()
+            chunkProcessJob = null
+        }
         scope.cancel()
-        queue.clear()
+        downloadJobs.clear()
 
         // Cache current page list progress for online chapters to allow a faster reopen
         val pages = chapter.pages
@@ -79,10 +81,6 @@ class HttpPageLoader(
         }
     }
 
-    /**
-     * Returns the page list for a chapter. It tries to return the page list from the local cache,
-     * otherwise fallbacks to network.
-     */
     override suspend fun getPages(): List<ReaderPage> {
         val pages =
             try {
@@ -93,106 +91,153 @@ class HttpPageLoader(
                 }
                 source.getPageList(chapter.chapter)
             }
-        return pages.mapIndexed { index, page ->
-            // Don't trust sources and use our own indexing
-            ReaderPage(index, page.url, page.imageUrl)
-        }
+        return pages
+            .mapIndexed { index, page ->
+                // Don't trust sources and use our own indexing
+                ReaderPage(index, page.url, page.imageUrl)
+            }.also {
+                selectedIndex = if (it.isEmpty()) -1 else chapter.requestedPage.coerceIn(0, it.lastIndex)
+            }
     }
 
-    /**
-     * Loads a page through the queue. Handles re-enqueueing pages if they were evicted from the cache.
-     */
     override suspend fun loadPage(page: ReaderPage) {
         withIOContext {
-            val imageUrl = page.imageUrl
-
-            // Check if the image has been deleted
-            if (page.status == Page.State.READY && imageUrl != null && !chapterCache.isImageInCache(imageUrl)) {
-                page.status = Page.State.QUEUE
-            }
-
-            // Automatically retry failed pages when subscribed to this page
-            if (page.status == Page.State.ERROR) {
-                page.status = Page.State.QUEUE
-            }
-
-            val queuedPages = mutableListOf<PriorityPage>()
-            if (page.status == Page.State.QUEUE) {
-                queuedPages += PriorityPage(page, 1).also { queue.offer(it) }
-            }
-            queuedPages += preloadNextPages(page, preloadSize)
-
-            suspendCancellableCoroutine<Nothing> { continuation ->
-                continuation.invokeOnCancellation {
-                    queuedPages.forEach {
-                        if (it.page.status == Page.State.QUEUE) {
-                            queue.remove(it)
-                        }
-                    }
+            if (isRecycled) return@withIOContext
+            requeueIfNeeded(page)
+            val currentSelected = selectedIndex
+            if (currentSelected == page.index && chunkProcessJob == null) {
+                scheduleAround(page)
+            } else {
+                if (currentSelected != page.index) {
+                    downloadJobs[currentSelected]?.join()
                 }
+                launchLoadOnce(page)
             }
         }
     }
 
-    /**
-     * Preloads the given [amount] of pages after the [currentPage] with a lower priority.
-     * @return a list of [PriorityPage] that were added to the [queue]
-     */
-    private fun preloadNextPages(
-        currentPage: ReaderPage,
-        amount: Int,
-    ): List<PriorityPage> {
-        val pageIndex = currentPage.index
-        val pages = currentPage.chapter.pages ?: return emptyList()
-        if (pageIndex == pages.lastIndex) return emptyList()
-
-        return pages
-            .subList(pageIndex + 1, min(pageIndex + 1 + amount, pages.size))
-            .mapNotNull {
-                if (it.status == Page.State.QUEUE) {
-                    PriorityPage(it, 0).apply { queue.offer(this) }
-                } else {
-                    null
-                }
-            }
+    override fun onPageSelected(page: ReaderPage) {
+        if (isRecycled) return
+        selectedIndex = page.index
+        scope.launch {
+            requeueIfNeeded(page)
+            scheduleAround(page)
+        }
     }
 
-    /**
-     * Retries a page. This method is only called from user interaction on the viewer.
-     */
     override fun retryPage(page: ReaderPage) {
+        if (isRecycled) return
         if (page.status == Page.State.ERROR) {
             page.status = Page.State.QUEUE
         }
-        queue.offer(PriorityPage(page, 2))
+
+        val pageIndex = page.index
+        val previous = downloadJobs[pageIndex]?.also { it.cancel() }
+        val job =
+            scope.launch(start = CoroutineStart.LAZY) {
+                previous?.join()
+                internalLoadPage(page, force = true)
+            }
+        downloadJobs[pageIndex] = job
+        job.invokeOnCompletion { downloadJobs.remove(pageIndex, job) }
+        job.start()
     }
 
-    /**
-     * Data class used to keep ordering of pages in order to maintain priority.
-     */
-    private class PriorityPage(
-        val page: ReaderPage,
-        val priority: Int,
-    ) : Comparable<PriorityPage> {
-        companion object {
-            private val idGenerator = AtomicInteger()
+    private fun requeueIfNeeded(page: ReaderPage) {
+        val imageUrl = page.imageUrl
+        if (page.status == Page.State.READY && imageUrl != null && !chapterCache.isImageInCache(imageUrl)) {
+            page.status = Page.State.QUEUE
         }
-
-        private val identifier = idGenerator.incrementAndGet()
-
-        override fun compareTo(other: PriorityPage): Int {
-            val p = other.priority.compareTo(priority)
-            return if (p != 0) p else identifier.compareTo(other.identifier)
+        if (page.status == Page.State.ERROR) {
+            page.status = Page.State.QUEUE
         }
     }
 
-    /**
-     * Loads the page, retrieving the image URL and downloading the image if necessary.
-     * Downloaded images are stored in the chapter cache.
-     *
-     * @param page the page whose source image has to be downloaded.
-     */
-    private suspend fun _loadPage(page: ReaderPage) {
+    private fun scheduleAround(page: ReaderPage) {
+        val targetIndex = page.index
+        val pages = chapter.pages.orEmpty()
+        if (pages.isEmpty() || isRecycled) return
+
+        synchronized(chunkProcessLock) {
+            if (targetIndex != selectedIndex || isRecycled) return
+            launchLoadOnce(page)
+            if (!isBeingRead()) return
+
+            val window =
+                PageLoadScheduler.computeLoadAheadWindow(
+                    totalPages = pages.size,
+                    currentIndex = targetIndex,
+                    preloadSize = preferences.preloadSize().get(),
+                    isLoadAheadCapped = !canLoadAhead(),
+                )
+            val orderedIndices =
+                PageLoadScheduler.planPrioritizedIndices(
+                    totalPages = pages.size,
+                    currentIndex = targetIndex,
+                    window = window,
+                    isAlreadyReady = { index -> pages[index].status == Page.State.READY },
+                )
+            val waves =
+                PageLoadScheduler.chunkedLoadWaves(
+                    indices = orderedIndices,
+                    startSize = 1,
+                    maxSize = PageLoadScheduler.MAX_WAVE_SIZE,
+                )
+            val keepIndices =
+                PageLoadScheduler.activeWaveIndices(waves) +
+                    if (page.status != Page.State.READY) setOf(targetIndex) else emptySet()
+
+            downloadJobs.entries.forEach { (index, job) ->
+                if (index !in keepIndices) {
+                    job.cancel()
+                }
+            }
+
+            chunkProcessJob?.cancel()
+            chunkProcessJob =
+                scope.launch {
+                    for (wave in waves) {
+                        if (!isBeingRead()) break
+                        val jobs = wave.mapNotNull { index -> launchLoadOnce(pages[index]) }
+                        jobs.joinAll()
+                    }
+                }
+        }
+    }
+
+    private fun launchLoadOnce(page: ReaderPage): Job? {
+        if (isRecycled) return null
+        val pageIndex = page.index
+        val previous = downloadJobs[pageIndex]
+        if (previous != null && !previous.isCancelled && !previous.isCompleted) return previous
+        if (previous == null && page.status != Page.State.QUEUE && page.status != Page.State.ERROR) return null
+
+        val job =
+            scope.launch(start = CoroutineStart.LAZY) {
+                previous?.join()
+                if (page.status == Page.State.QUEUE || page.status == Page.State.ERROR) {
+                    internalLoadPage(page)
+                }
+            }
+        val claimed =
+            if (previous == null) {
+                downloadJobs.putIfAbsent(pageIndex, job) == null
+            } else {
+                downloadJobs.replace(pageIndex, previous, job)
+            }
+        if (!claimed) {
+            job.cancel()
+            return launchLoadOnce(page)
+        }
+        job.invokeOnCompletion { downloadJobs.remove(pageIndex, job) }
+        job.start()
+        return job
+    }
+
+    private suspend fun internalLoadPage(
+        page: ReaderPage,
+        force: Boolean = false,
+    ) {
         try {
             if (page.imageUrl.isNullOrEmpty()) {
                 page.status = Page.State.LOAD_PAGE
@@ -200,19 +245,31 @@ class HttpPageLoader(
             }
             val imageUrl = page.imageUrl!!
 
-            if (!chapterCache.isImageInCache(imageUrl)) {
+            if (force || !chapterCache.isImageInCache(imageUrl)) {
                 page.status = Page.State.DOWNLOAD_IMAGE
                 val imageResponse = source.getImage(page)
                 chapterCache.putImageToCache(imageUrl, imageResponse)
             }
 
-            page.stream = { chapterCache.getImageFile(imageUrl).inputStream() }
+            val file = chapterCache.getImageFile(imageUrl)
+            page.stream = {
+                try {
+                    file.inputStream()
+                } catch (e: FileNotFoundException) {
+                    page.status = Page.State.QUEUE
+                    launchLoadOnce(page)
+                    throw e
+                }
+            }
             page.status = Page.State.READY
         } catch (e: Throwable) {
-            page.status = Page.State.ERROR
-            if (e is CancellationException) {
+            if (e is CancellationException || !currentCoroutineContext().isActive) {
+                // Reset cancelled preload pages so a later wave can pick them up again.
+                page.status = Page.State.QUEUE
+                currentCoroutineContext().ensureActive()
                 throw e
             }
+            page.status = Page.State.ERROR
         }
     }
 }
