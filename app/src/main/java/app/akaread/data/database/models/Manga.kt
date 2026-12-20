@@ -54,7 +54,11 @@ interface Manga : SManga {
 
     fun setSortToGlobal() = setChapterFlags(CHAPTER_SORT_FILTER_GLOBAL, CHAPTER_SORT_LOCAL_MASK)
 
-    fun setFilterToGlobal() = setChapterFlags(CHAPTER_SORT_FILTER_GLOBAL, CHAPTER_FILTER_LOCAL_MASK)
+    fun setFilterToGlobal() =
+        setChapterFlags(CHAPTER_SORT_FILTER_GLOBAL, CHAPTER_FILTER_LOCAL_MASK or CHAPTER_THUMBNAIL_LOCAL_MASK)
+
+    fun setChapterThumbnailsToGlobal() =
+        setChapterFlags(CHAPTER_SORT_FILTER_GLOBAL, CHAPTER_THUMBNAIL_LOCAL_MASK)
 
     fun setFilterToLocal() = setChapterFlags(CHAPTER_FILTER_LOCAL, CHAPTER_FILTER_LOCAL_MASK)
 
@@ -81,11 +85,38 @@ interface Manga : SManga {
     val showChapterThumbnails: Boolean
         get() = chapter_flags and CHAPTER_THUMBNAIL_MASK != 0
 
+    val usesLocalChapterThumbnails: Boolean
+        get() = chapter_flags and CHAPTER_THUMBNAIL_LOCAL_MASK == CHAPTER_THUMBNAIL_LOCAL
+
+    fun showChapterThumbnails(defaultShow: Boolean): Boolean =
+        if (usesLocalChapterThumbnails) showChapterThumbnails else defaultShow
+
+    fun showChapterThumbnails(preferences: PreferencesHelper): Boolean =
+        showChapterThumbnails(preferences.showChapterThumbnailsByDefault().get())
+
     fun setShowChapterThumbnails(show: Boolean) {
         setChapterFlags(
             if (show) CHAPTER_THUMBNAIL_SHOW else CHAPTER_THUMBNAIL_HIDE,
             CHAPTER_THUMBNAIL_MASK,
         )
+        setChapterFlags(CHAPTER_THUMBNAIL_LOCAL, CHAPTER_THUMBNAIL_LOCAL_MASK)
+    }
+
+    fun setShowChapterThumbnails(
+        show: Boolean,
+        defaultShow: Boolean,
+    ) {
+        setShowChapterThumbnails(show)
+        if (show == defaultShow) {
+            setChapterThumbnailsToGlobal()
+        }
+    }
+
+    fun setShowChapterThumbnails(
+        show: Boolean,
+        preferences: PreferencesHelper,
+    ) {
+        setShowChapterThumbnails(show, preferences.showChapterThumbnailsByDefault().get())
     }
 
     val usesLocalSort: Boolean
@@ -370,6 +401,8 @@ interface Manga : SManga {
         const val CHAPTER_THUMBNAIL_HIDE = 0x00000000
         const val CHAPTER_THUMBNAIL_SHOW = 0x00200000
         const val CHAPTER_THUMBNAIL_MASK = 0x00200000
+        const val CHAPTER_THUMBNAIL_LOCAL = 0x00400000
+        const val CHAPTER_THUMBNAIL_LOCAL_MASK = 0x00400000
 
         const val TYPE_MANGA = 1
         const val TYPE_MANHWA = 2
@@ -395,8 +428,9 @@ interface Manga : SManga {
             bookmarkedFilter: Int,
             hideTitles: Boolean,
             accessFilter: Int = SHOW_ALL,
+            showThumbnails: Boolean? = null,
         ): Int {
-            val filterMask =
+            var filterMask =
                 CHAPTER_READ_MASK or
                     CHAPTER_DOWNLOADED_MASK or
                     CHAPTER_BOOKMARKED_MASK or
@@ -404,13 +438,17 @@ interface Manga : SManga {
                     CHAPTER_DISPLAY_MASK or
                     CHAPTER_FILTER_LOCAL_MASK
             val displayMode = if (hideTitles) CHAPTER_DISPLAY_NUMBER else CHAPTER_DISPLAY_NAME
-            val next =
+            var next =
                 (readFilter and CHAPTER_READ_MASK) or
                     (downloadedFilter and CHAPTER_DOWNLOADED_MASK) or
                     (bookmarkedFilter and CHAPTER_BOOKMARKED_MASK) or
                     (accessFilter and CHAPTER_ACCESS_MASK) or
                     displayMode or
                     CHAPTER_SORT_FILTER_GLOBAL
+            if (showThumbnails != null) {
+                filterMask = filterMask or CHAPTER_THUMBNAIL_MASK or CHAPTER_THUMBNAIL_LOCAL_MASK
+                next = next or if (showThumbnails) CHAPTER_THUMBNAIL_SHOW else CHAPTER_THUMBNAIL_HIDE
+            }
             return (existingFlags and filterMask.inv()) or next
         }
 

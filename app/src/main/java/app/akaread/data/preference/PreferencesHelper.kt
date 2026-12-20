@@ -650,6 +650,8 @@ class PreferencesHelper(
 
     fun showTitleFirstInRecents() = flowPrefs.getBoolean(Keys.showTitleFirstInRecents, false)
 
+    fun showChapterThumbnailsInRecents() = flowPrefs.getBoolean(Keys.showChapterThumbnailsInRecents, true)
+
     fun filterUpdatesDownloaded() = flowPrefs.getEnum(Keys.filterUpdatesDownloaded, TriStateFilterState.IGNORE)
 
     fun filterUpdatesUnread() = flowPrefs.getEnum(Keys.filterUpdatesUnread, TriStateFilterState.IGNORE)
@@ -837,6 +839,8 @@ class PreferencesHelper(
     fun sortChapterOrder() = flowPrefs.getInt(Keys.defaultChapterSortBySourceOrNumber, Manga.CHAPTER_SORTING_SOURCE)
 
     fun hideChapterTitlesByDefault() = flowPrefs.getBoolean(Keys.hideChapterTitles, false)
+
+    fun showChapterThumbnailsByDefault() = flowPrefs.getBoolean(Keys.showChapterThumbnailsByDefault, true)
 
     fun chaptersDescAsDefault() = flowPrefs.getBoolean(Keys.chaptersDescAsDefault, true)
 

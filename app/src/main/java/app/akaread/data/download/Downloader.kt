@@ -22,6 +22,7 @@ import eu.kanade.tachiyomi.network.HttpException
 import app.akaread.source.SourceManager
 import eu.kanade.tachiyomi.source.model.Page
 import eu.kanade.tachiyomi.source.online.HttpSource
+import app.akaread.ui.reader.audio.ReaderAudioManifest
 import app.akaread.util.chapter.ChapterUtil.Companion.preferredChapterName
 import app.akaread.util.chapter.isAccessible
 import app.akaread.util.storage.DiskUtil
@@ -55,6 +56,8 @@ import kotlinx.coroutines.supervisorScope
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
 import okhttp3.Response
 import timber.log.Timber
 import java.io.BufferedOutputStream
@@ -481,7 +484,9 @@ class Downloader(
                                 page.url,
                                 page.imageUrl,
                                 page.uri,
-                            )
+                            ).apply {
+                                musicKey = page.musicKey
+                            }
                         }
                     download.pages = reIndexedPages
                     reIndexedPages
@@ -514,6 +519,10 @@ class Downloader(
                 }.collect {
                     eventSink.onProgressChange(download)
                 }
+
+            if (download.downloadedImages == pageList.size) {
+                downloadChapterAudio(download, pageList, tmpDir)
+            }
 
             ensureSuccessfulDownload(download, mangaDir, tmpDir, chapterDirname)
         } catch (error: Throwable) {
@@ -747,6 +756,102 @@ class Downloader(
         }
     }
 
+    private suspend fun downloadChapterAudio(
+        download: Download,
+        pages: List<Page>,
+        tmpDir: UniFile,
+    ) {
+        val representativePagesByKey = LinkedHashMap<String, Page>()
+        for (page in pages) {
+            val key = page.musicKey?.trim()?.takeIf { it.isNotEmpty() } ?: continue
+            representativePagesByKey.putIfAbsent(key, page)
+        }
+        if (representativePagesByKey.isEmpty()) return
+
+        val audioDir =
+            tmpDir.findFile(OFFLINE_AUDIO_DIR_NAME)
+                ?: tmpDir.createDirectory(OFFLINE_AUDIO_DIR_NAME)
+                ?: return
+        val trackPathsByKey = LinkedHashMap<String, String>()
+
+        for ((key, representativePage) in representativePagesByKey) {
+            val hash = DiskUtil.hashKeyForDisk(key)
+            val existingFile =
+                audioDir.listFiles()?.firstOrNull { entry ->
+                    val name = entry.name.orEmpty()
+                    entry.isFile && !name.endsWith(".tmp") && name.startsWith("$hash.") && entry.length() > 0L
+                }
+            if (existingFile != null) {
+                trackPathsByKey[key] = "$OFFLINE_AUDIO_DIR_NAME/${existingFile.name}"
+                continue
+            }
+
+            try {
+                val musicPage =
+                    Page(representativePage.index, representativePage.url, representativePage.imageUrl).apply {
+                        musicKey = key
+                    }
+                download.source.getMusic(musicPage).use { response ->
+                    if (!response.isSuccessful) return@use
+                    val ext =
+                        inferAudioExtension(
+                            contentType = response.body.contentType()?.let { "${it.type}/${it.subtype}" },
+                            url = response.request.url.toString(),
+                            musicKey = key,
+                        )
+                    val tmpFileName = "$hash.$ext.tmp"
+                    audioDir.findFile(tmpFileName)?.delete()
+                    val tmpFile = audioDir.createFile(tmpFileName) ?: return@use
+                    var bytesWritten = 0L
+                    try {
+                        response.body.byteStream().use { input ->
+                            tmpFile.openOutputStream().use { output ->
+                                bytesWritten = input.copyTo(output)
+                            }
+                        }
+                        if (bytesWritten <= 0L) {
+                            tmpFile.delete()
+                            return@use
+                        }
+                        val finalName = "$hash.$ext"
+                        audioDir.findFile(finalName)?.delete()
+                        if (!tmpFile.renameTo(finalName)) {
+                            tmpFile.delete()
+                            return@use
+                        }
+                        trackPathsByKey[key] = "$OFFLINE_AUDIO_DIR_NAME/$finalName"
+                    } catch (e: Throwable) {
+                        runCatching { tmpFile.delete() }
+                        throw e
+                    }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                if (e is VirtualMachineError && e !is StackOverflowError) throw e
+                Timber.w(e, "Failed to download offline chapter audio for source %d", download.source.id)
+            }
+        }
+
+        val sidecarJson = buildOfflineBgmSidecarJson(pages, trackPathsByKey)
+        if (sidecarJson != null) {
+            try {
+                tmpDir.findFile(ReaderAudioManifest.BGM_SIDECAR)?.delete()
+                tmpDir.createFile(ReaderAudioManifest.BGM_SIDECAR)?.openOutputStream()?.use { output ->
+                    output.write(sidecarJson.toByteArray(Charsets.UTF_8))
+                }
+            } catch (e: Throwable) {
+                Timber.w(e, "Failed to write %s for chapter download", ReaderAudioManifest.BGM_SIDECAR)
+                runCatching { tmpDir.findFile(ReaderAudioManifest.BGM_SIDECAR)?.delete() }
+            }
+        } else {
+            runCatching { tmpDir.findFile(ReaderAudioManifest.BGM_SIDECAR)?.delete() }
+            if (audioDir.listFiles().isNullOrEmpty()) {
+                runCatching { audioDir.delete() }
+            }
+        }
+    }
+
     /**
      * Checks if the download was successful.
      *
@@ -772,7 +877,11 @@ class Downloader(
             tmpDir.listFiles().orEmpty().count {
                 val fileName = it.name.orEmpty()
                 when {
-                    fileName == COMIC_INFO_FILE || fileName == NOMEDIA_FILE -> false
+                    !it.isFile -> false
+                    fileName == COMIC_INFO_FILE ||
+                        fileName == NOMEDIA_FILE ||
+                        fileName == ReaderAudioManifest.BGM_SIDECAR ||
+                        fileName == OFFLINE_AUDIO_DIR_NAME -> false
                     fileName.endsWith(".tmp") -> false
                     // Only count the first split page and not the others
                     fileName.contains("__") && !fileName.endsWith("__001.jpg") -> false
@@ -820,7 +929,8 @@ class Downloader(
             mangaDir.createFile(tmpArchiveName)
                 ?: throw IOException("Failed to create chapter archive")
         try {
-            val zipPfd = zip.openFileDescriptorOrNull(context, "wt")
+            val hasSubdirectories = tmpDir.listFiles()?.any { it.isDirectory } == true
+            val zipPfd = if (hasSubdirectories) null else zip.openFileDescriptorOrNull(context, "wt")
             if (zipPfd != null) {
                 ZipWriter(context, zipPfd).use { writer ->
                     tmpDir.listFiles()?.forEach { file ->
@@ -850,35 +960,48 @@ class Downloader(
         val buffer = ByteArray(8192)
         ZipOutputStream(BufferedOutputStream(zip.openOutputStream())).use { zipOut ->
             zipOut.setMethod(ZipEntry.STORED)
-            tmpDir.listFiles()?.forEach { img ->
-                if (!img.isFile) return@forEach
-                val name = img.name ?: return@forEach
-                val crc = CRC32()
-                var size = 0L
-                img.openInputStream().use { input ->
-                    while (true) {
-                        val read = input.read(buffer)
-                        if (read <= 0) break
-                        crc.update(buffer, 0, read)
-                        size += read
-                    }
-                }
-                val entry =
-                    ZipEntry(name).apply {
-                        setCrc(crc.value)
-                        compressedSize = size
-                        setSize(size)
-                    }
-                zipOut.putNextEntry(entry)
-                img.openInputStream().use { input ->
-                    while (true) {
-                        val read = input.read(buffer)
-                        if (read <= 0) break
-                        zipOut.write(buffer, 0, read)
-                    }
-                }
-                zipOut.closeEntry()
+            writeDirectoryEntriesToZip(zipOut, tmpDir, prefix = "", buffer = buffer)
+        }
+    }
+
+    private fun writeDirectoryEntriesToZip(
+        zipOut: ZipOutputStream,
+        dir: UniFile,
+        prefix: String,
+        buffer: ByteArray,
+    ) {
+        dir.listFiles()?.forEach { child ->
+            val name = child.name ?: return@forEach
+            if (child.isDirectory) {
+                writeDirectoryEntriesToZip(zipOut, child, prefix = "$prefix$name/", buffer = buffer)
+                return@forEach
             }
+            if (!child.isFile) return@forEach
+            val crc = CRC32()
+            var size = 0L
+            child.openInputStream().use { input ->
+                while (true) {
+                    val read = input.read(buffer)
+                    if (read <= 0) break
+                    crc.update(buffer, 0, read)
+                    size += read
+                }
+            }
+            val entry =
+                ZipEntry("$prefix$name").apply {
+                    setCrc(crc.value)
+                    compressedSize = size
+                    setSize(size)
+                }
+            zipOut.putNextEntry(entry)
+            child.openInputStream().use { input ->
+                while (true) {
+                    val read = input.read(buffer)
+                    if (read <= 0) break
+                    zipOut.write(buffer, 0, read)
+                }
+            }
+            zipOut.closeEntry()
         }
     }
 
@@ -951,6 +1074,7 @@ class Downloader(
 
     companion object {
         const val TMP_DIR_SUFFIX = "_tmp"
+        const val OFFLINE_AUDIO_DIR_NAME = "audio"
         const val CHAPTERS_PER_SOURCE_QUEUE_WARNING_THRESHOLD = 15
         private const val DOWNLOADS_QUEUED_WARNING_THRESHOLD = 30
 
@@ -1056,4 +1180,77 @@ internal fun formatPageNumber(
 ): String {
     val digitCount = pageCount.toString().length.coerceAtLeast(3)
     return String.format(Locale.US, "%0${digitCount}d", pageNumber)
+}
+
+private val SUPPORTED_OFFLINE_AUDIO_EXTENSIONS = setOf("mp3", "ogg", "m4a", "wav", "flac", "aac")
+
+internal fun inferAudioExtension(
+    contentType: String?,
+    url: String? = null,
+    musicKey: String? = null,
+): String {
+    when (contentType?.substringBefore(';')?.trim()?.lowercase(Locale.US)) {
+        "audio/mpeg", "audio/mp3" -> return "mp3"
+        "audio/ogg", "application/ogg", "audio/opus" -> return "ogg"
+        "audio/mp4", "audio/m4a", "audio/x-m4a" -> return "m4a"
+        "audio/wav", "audio/x-wav", "audio/wave" -> return "wav"
+        "audio/flac", "audio/x-flac" -> return "flac"
+        "audio/aac", "audio/aacp" -> return "aac"
+    }
+    for (candidate in listOfNotNull(url, musicKey)) {
+        val clean = candidate.substringBefore('?').substringBefore('#')
+        val ext = clean.substringAfterLast('/', clean).substringAfterLast('.', "").lowercase(Locale.US)
+        if (ext in SUPPORTED_OFFLINE_AUDIO_EXTENSIONS) {
+            return ext
+        }
+    }
+    return "mp3"
+}
+
+internal fun buildOfflineBgmSidecarJson(
+    pages: List<Page>,
+    trackPathsByKey: Map<String, String>,
+): String? {
+    if (pages.isEmpty() || trackPathsByKey.isEmpty()) return null
+
+    val resolvedByPage =
+        pages
+            .sortedBy { it.index }
+            .mapNotNull { page ->
+                val key = page.musicKey?.trim()?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
+                val path = trackPathsByKey[key]?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+                page.index to path
+            }
+    if (resolvedByPage.isEmpty()) return null
+
+    data class TrackRange(
+        val startIndex: Int,
+        var endIndex: Int,
+        val path: String,
+    )
+
+    val ranges = mutableListOf<TrackRange>()
+    for ((index, path) in resolvedByPage) {
+        val last = ranges.lastOrNull()
+        if (last != null && last.path == path && index == last.endIndex + 1) {
+            last.endIndex = index
+        } else if (last != null && index == last.endIndex) {
+            continue
+        } else {
+            ranges += TrackRange(index, index, path)
+        }
+    }
+
+    return buildJsonObject {
+        put("zeroBased", JsonPrimitive(true))
+        for (range in ranges) {
+            val key =
+                if (range.startIndex == range.endIndex) {
+                    range.startIndex.toString()
+                } else {
+                    "${range.startIndex}-${range.endIndex}"
+                }
+            put(key, JsonPrimitive(range.path))
+        }
+    }.toString()
 }

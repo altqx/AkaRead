@@ -31,6 +31,8 @@ class CoilSetup(
                         add(AkaImageDecoder.Factory())
                         add(MangaCoverFetcher.Factory(lazy(callFactoryInit), lazy(diskCacheInit)))
                         add(MangaCoverKeyer())
+                        add(SourceImageFetcher.Factory(lazy(callFactoryInit), lazy(diskCacheInit)))
+                        add(SourceImageKeyer())
                     }
                     diskCache(diskCacheInit)
                     eventListenerFactory(CoverDecodeErrorListener.Factory(lazy(diskCacheInit)))

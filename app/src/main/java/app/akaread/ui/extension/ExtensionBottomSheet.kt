@@ -64,6 +64,7 @@ import app.akaread.ui.migration.SourceItem
 import app.akaread.ui.migration.manga.design.PreMigrationController
 import app.akaread.ui.source.BrowseController
 import app.akaread.ui.webview.WebViewActivity
+import eu.kanade.tachiyomi.source.online.HttpSource
 import app.akaread.util.compose.AppComposeTheme
 import app.akaread.util.system.isPackageInstalled
 import app.akaread.util.system.materialAlertDialog
@@ -505,8 +506,13 @@ class ExtensionBottomSheet
         private fun openWebView(extension: Extension.Available) {
             val source = extension.sources.firstOrNull { it.baseUrl.isNotBlank() } ?: return
             val activity = controller.activity ?: return
+            val url =
+                (AppGraph.get().sourceManager.get(source.id) as? HttpSource)
+                    ?.getHomeUrl()
+                    ?.ifBlank { source.baseUrl }
+                    ?: source.baseUrl
             activity.startActivity(
-                WebViewActivity.newIntent(activity, source.baseUrl, source.id, source.name),
+                WebViewActivity.newIntent(activity, url, source.id, source.name),
             )
         }
 

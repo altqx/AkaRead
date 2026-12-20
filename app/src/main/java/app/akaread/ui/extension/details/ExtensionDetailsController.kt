@@ -205,7 +205,7 @@ class ExtensionDetailsController(
         webViewSource =
             extension.sources
                 .filterIsInstance<HttpSource>()
-                .firstOrNull { it.baseUrl.isNotBlank() }
+                .firstOrNull { it.getHomeUrl().ifBlank { it.baseUrl }.isNotBlank() }
         showHeader = singleSource == null
         headerState =
             ExtensionDetailsHeaderUiState(
@@ -384,7 +384,12 @@ class ExtensionDetailsController(
         val source = webViewSource ?: return
         val context = activity ?: return
         context.startActivity(
-            WebViewActivity.newIntent(context, source.baseUrl, source.id, source.name),
+            WebViewActivity.newIntent(
+                context,
+                source.getHomeUrl().ifBlank { source.baseUrl },
+                source.id,
+                source.name,
+            ),
         )
     }
 

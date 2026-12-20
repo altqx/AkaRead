@@ -281,6 +281,7 @@ object PreferenceKeys {
     const val showRemHistoryInRecents = "show_rem_history_in_recents"
     const val showReadInAllRecents = "show_read_in_all_recents"
     const val showTitleFirstInRecents = "show_title_first_in_recents"
+    const val showChapterThumbnailsInRecents = "show_chapter_thumbnails_in_recents"
 
     const val filterUpdatesDownloaded = "pref_filter_updates_downloaded"
     const val filterUpdatesUnread = "pref_filter_updates_unread"
@@ -364,6 +365,8 @@ object PreferenceKeys {
     const val coverColors = "cover_colors"
 
     const val hideChapterTitles = "hide_chapter_titles"
+
+    const val showChapterThumbnailsByDefault = "show_chapter_thumbnails_by_default"
 
     const val chaptersDescAsDefault = "chapters_desc_as_default"
 

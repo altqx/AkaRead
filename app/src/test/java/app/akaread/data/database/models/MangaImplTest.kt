@@ -40,7 +40,7 @@ class MangaImplTest {
     }
 
     @Test
-    fun `chapter thumbnail flag toggles without clobbering other chapter flags`() {
+    fun `chapter thumbnail flag toggles local override without clobbering other chapter flags`() {
         val otherMasks =
             Manga.CHAPTER_SORT_MASK or
                 Manga.CHAPTER_SORT_LOCAL_MASK or
@@ -48,12 +48,18 @@ class MangaImplTest {
                 Manga.CHAPTER_READ_MASK or
                 Manga.CHAPTER_DOWNLOADED_MASK or
                 Manga.CHAPTER_BOOKMARKED_MASK or
+                Manga.CHAPTER_ACCESS_MASK or
                 Manga.CHAPTER_SORTING_MASK or
                 Manga.CHAPTER_DISPLAY_MASK
         assertEquals(0, Manga.CHAPTER_THUMBNAIL_MASK and otherMasks)
+        assertEquals(0, Manga.CHAPTER_THUMBNAIL_LOCAL_MASK and otherMasks)
+        assertEquals(0, Manga.CHAPTER_THUMBNAIL_MASK and Manga.CHAPTER_THUMBNAIL_LOCAL_MASK)
 
         val entry = manga(url = "/series/1")
         assertFalse(entry.showChapterThumbnails)
+        assertFalse(entry.usesLocalChapterThumbnails)
+        assertTrue(entry.showChapterThumbnails(defaultShow = true))
+        assertFalse(entry.showChapterThumbnails(defaultShow = false))
 
         val combined =
             Manga.CHAPTER_SORT_ASC or
@@ -68,7 +74,9 @@ class MangaImplTest {
 
         entry.setShowChapterThumbnails(true)
         assertTrue(entry.showChapterThumbnails)
-        assertEquals(combined or Manga.CHAPTER_THUMBNAIL_SHOW, entry.chapter_flags)
+        assertTrue(entry.usesLocalChapterThumbnails)
+        assertTrue(entry.showChapterThumbnails(defaultShow = false))
+        assertEquals(combined or Manga.CHAPTER_THUMBNAIL_SHOW or Manga.CHAPTER_THUMBNAIL_LOCAL, entry.chapter_flags)
         assertEquals(Manga.CHAPTER_DISPLAY_NUMBER, entry.displayMode)
         assertEquals(Manga.CHAPTER_SORTING_UPLOAD_DATE, entry.sorting)
         assertEquals(Manga.CHAPTER_SHOW_UNREAD, entry.readFilter)
@@ -79,6 +87,40 @@ class MangaImplTest {
 
         entry.setShowChapterThumbnails(false)
         assertFalse(entry.showChapterThumbnails)
-        assertEquals(combined, entry.chapter_flags)
+        assertTrue(entry.usesLocalChapterThumbnails)
+        assertFalse(entry.showChapterThumbnails(defaultShow = true))
+        assertEquals(combined or Manga.CHAPTER_THUMBNAIL_LOCAL, entry.chapter_flags)
+
+        entry.setShowChapterThumbnails(show = true, defaultShow = true)
+        assertFalse(entry.usesLocalChapterThumbnails)
+        assertTrue(entry.showChapterThumbnails(defaultShow = true))
+        assertFalse(entry.showChapterThumbnails(defaultShow = false))
+
+        entry.setShowChapterThumbnails(show = false, defaultShow = true)
+        assertTrue(entry.usesLocalChapterThumbnails)
+        assertFalse(entry.showChapterThumbnails(defaultShow = true))
+
+        entry.setChapterThumbnailsToGlobal()
+        assertFalse(entry.usesLocalChapterThumbnails)
+        assertTrue(entry.showChapterThumbnails(defaultShow = true))
+
+        entry.setShowChapterThumbnails(false)
+        entry.setFilterToGlobal()
+        assertFalse(entry.usesLocalFilter)
+        assertFalse(entry.usesLocalChapterThumbnails)
+        assertTrue(entry.showChapterThumbnails(defaultShow = true))
+
+        entry.setShowChapterThumbnails(false)
+        entry.chapter_flags =
+            Manga.mergeChapterFilterFlags(
+                existingFlags = entry.chapter_flags,
+                readFilter = Manga.SHOW_ALL,
+                downloadedFilter = Manga.SHOW_ALL,
+                bookmarkedFilter = Manga.SHOW_ALL,
+                hideTitles = false,
+                showThumbnails = true,
+            )
+        assertTrue(entry.showChapterThumbnails)
+        assertFalse(entry.usesLocalChapterThumbnails)
     }
 }

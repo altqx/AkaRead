@@ -615,7 +615,7 @@ open class BrowseSourceController(
         val intent =
             WebViewActivity.newIntent(
                 activity,
-                source.baseUrl,
+                source.getHomeUrl().ifBlank { source.baseUrl },
                 source.id,
                 source.name,
             )
