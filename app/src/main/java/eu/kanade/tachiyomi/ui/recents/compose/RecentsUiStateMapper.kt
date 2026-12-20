@@ -194,6 +194,9 @@ class RecentsUiStateMapper(
                     },
                 progressText = pages?.let { "${download.downloadedImages}/${it.size}" },
                 status = mapDownloadState(download.status),
+                mangaId = download.manga.id ?: 0L,
+                sourceId = download.source.id,
+                sourceName = download.source.name,
             )
         }
 

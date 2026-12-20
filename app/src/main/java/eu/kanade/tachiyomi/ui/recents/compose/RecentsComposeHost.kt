@@ -9,6 +9,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.unit.dp
+import eu.kanade.tachiyomi.data.download.DownloadQueueSort
 import eu.kanade.tachiyomi.presentation.recents.DownloadUiState
 import eu.kanade.tachiyomi.presentation.recents.RecentChapterUiState
 import eu.kanade.tachiyomi.presentation.recents.RecentsScreen
@@ -49,6 +50,11 @@ fun RecentsComposeHost(
     forceBypassEnabled: Boolean = false,
     onMoveDownloadToTop: ((DownloadUiState) -> Unit)? = null,
     onMoveDownloadToBottom: ((DownloadUiState) -> Unit)? = null,
+    onMoveSeriesToTop: ((DownloadUiState) -> Unit)? = null,
+    onMoveSeriesToBottom: ((DownloadUiState) -> Unit)? = null,
+    onCancelSeries: ((DownloadUiState) -> Unit)? = null,
+    onReorderDownloads: ((List<Long>) -> Unit)? = null,
+    onSortDownloads: ((DownloadQueueSort) -> Unit)? = null,
 ) {
     val listState = rememberLazyListState()
 
@@ -102,5 +108,10 @@ fun RecentsComposeHost(
         forceBypassEnabled = forceBypassEnabled,
         onMoveDownloadToTop = onMoveDownloadToTop,
         onMoveDownloadToBottom = onMoveDownloadToBottom,
+        onMoveSeriesToTop = onMoveSeriesToTop,
+        onMoveSeriesToBottom = onMoveSeriesToBottom,
+        onCancelSeries = onCancelSeries,
+        onReorderDownloads = onReorderDownloads,
+        onSortDownloads = onSortDownloads,
     )
 }

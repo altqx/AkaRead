@@ -69,6 +69,9 @@ data class DownloadUiState(
     val progress: Float? = null,
     val progressText: String? = null,
     val status: ChapterDownloadUiState = ChapterDownloadUiState.Queued,
+    val mangaId: Long = 0L,
+    val sourceId: Long = 0L,
+    val sourceName: String = "",
 )
 
 data class RecentsUiState(

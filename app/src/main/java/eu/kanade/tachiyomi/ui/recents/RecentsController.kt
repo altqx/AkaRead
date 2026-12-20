@@ -35,6 +35,7 @@ import eu.kanade.tachiyomi.data.database.models.Chapter
 import eu.kanade.tachiyomi.data.database.models.History
 import eu.kanade.tachiyomi.data.database.models.Manga
 import eu.kanade.tachiyomi.data.download.DownloadJob
+import eu.kanade.tachiyomi.data.download.DownloadQueueSort
 import eu.kanade.tachiyomi.data.download.model.Download
 import eu.kanade.tachiyomi.data.library.LibraryUpdateJob
 import eu.kanade.tachiyomi.data.notification.NotificationReceiver
@@ -270,6 +271,11 @@ class RecentsController(
                         forceBypassEnabled = forceBypassEnabled,
                         onMoveDownloadToTop = ::onMoveDownloadToTop,
                         onMoveDownloadToBottom = ::onMoveDownloadToBottom,
+                        onMoveSeriesToTop = ::onMoveSeriesToTop,
+                        onMoveSeriesToBottom = ::onMoveSeriesToBottom,
+                        onCancelSeries = ::onCancelSeries,
+                        onReorderDownloads = ::onReorderDownloads,
+                        onSortDownloads = ::onSortDownloads,
                     )
                 }
             }
@@ -919,14 +925,45 @@ class RecentsController(
     ) {
         val download =
             presenter.downloadManager.queue.find { it.chapter.id == downloadUi.id } ?: return
-        val queue = presenter.downloadManager.queue.toMutableList()
-        queue.remove(download)
-        if (toTop) {
-            queue.add(0, download)
-        } else {
-            queue.add(download)
-        }
-        presenter.downloadManager.reorderQueue(queue)
+        presenter.downloadManager.moveDownload(download, toTop = toTop)
+        refreshDownloadsUiState()
+    }
+
+    private fun onMoveSeriesToTop(downloadUi: DownloadUiState) {
+        moveSeries(downloadUi, toTop = true)
+    }
+
+    private fun onMoveSeriesToBottom(downloadUi: DownloadUiState) {
+        moveSeries(downloadUi, toTop = false)
+    }
+
+    private fun moveSeries(
+        downloadUi: DownloadUiState,
+        toTop: Boolean,
+    ) {
+        val download =
+            presenter.downloadManager.queue.find { it.chapter.id == downloadUi.id } ?: return
+        presenter.downloadManager.moveSeries(download, toTop = toTop)
+        refreshDownloadsUiState()
+    }
+
+    private fun onCancelSeries(downloadUi: DownloadUiState) {
+        val download =
+            presenter.downloadManager.queue.find { it.chapter.id == downloadUi.id } ?: return
+        presenter.downloadManager.cancelSeries(download)
+    }
+
+    private fun onReorderDownloads(orderedChapterIds: List<Long>) {
+        presenter.downloadManager.reorderQueueByChapterIds(orderedChapterIds)
+        refreshDownloadsUiState()
+    }
+
+    private fun onSortDownloads(sort: DownloadQueueSort) {
+        presenter.downloadManager.sortQueue(sort)
+        refreshDownloadsUiState()
+    }
+
+    private fun refreshDownloadsUiState() {
         if (isBindingInitialized) {
             uiState =
                 uiState.copy(

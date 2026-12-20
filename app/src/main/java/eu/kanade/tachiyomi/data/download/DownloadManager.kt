@@ -134,12 +134,56 @@ class DownloadManager(
             return
         }
         downloader.pause()
-        downloader.queue.clear()
-        downloader.queue.addAll(downloads)
+        downloader.queue.replaceAll(downloads)
         if (!wasPaused) {
             downloader.start()
             DownloadJob.callListeners(true, this)
         }
+    }
+
+    fun moveDownload(
+        download: Download,
+        toTop: Boolean,
+    ) {
+        reorderQueue(moveItemInSourceSection(downloader.queue.toList(), download, toTop) { it.source.id })
+    }
+
+    fun moveSeries(
+        download: Download,
+        toTop: Boolean,
+    ) {
+        val mangaId = download.manga.id ?: return
+        reorderQueue(moveSeriesInQueue(downloader.queue.toList(), mangaId, toTop) { it.manga.id ?: -1L })
+    }
+
+    fun cancelSeries(download: Download) {
+        val mangaId = download.manga.id ?: return
+        val (_, removed) = removeSeriesFromQueue(downloader.queue.toList(), mangaId) { it.manga.id ?: -1L }
+        if (removed.isNotEmpty()) {
+            deletePendingDownloads(*removed.toTypedArray())
+        }
+    }
+
+    fun sortQueue(sort: DownloadQueueSort) {
+        reorderQueue(
+            sortDownloadsWithinSources(
+                items = downloader.queue.toList(),
+                sort = sort,
+                sourceId = { it.source.id },
+                dateUpload = { it.chapter.date_upload },
+                chapterNumber = { it.chapter.chapter_number },
+            ),
+        )
+    }
+
+    fun reorderQueueByChapterIds(orderedChapterIds: List<Long>) {
+        reorderQueue(
+            reorderItemsByKeys(
+                items = downloader.queue.toList(),
+                orderedKeys = orderedChapterIds,
+                key = { it.chapter.id ?: 0L },
+            ),
+        )
     }
 
     fun isPaused() = !downloader.isRunning

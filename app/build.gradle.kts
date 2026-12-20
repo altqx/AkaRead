@@ -149,6 +149,7 @@ dependencies {
     // Haze backdrop blur for shell bars (opt-in pref, scrim fallback when off)
     implementation("dev.chrisbanes.haze:haze:2.3.0")
     implementation("dev.chrisbanes.haze:haze-blur:2.3.0")
+    implementation("sh.calvin.reorderable:reorderable:3.1.0")
 
     // Navigation 3 + predictive back + adaptive suite (shell flip)
     implementation("androidx.navigation3:navigation3-runtime:1.2.2")

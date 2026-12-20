@@ -80,6 +80,31 @@ class DownloadQueue(
         _state.value = queue.toList()
     }
 
+    fun replaceAll(downloads: List<Download>) {
+        val retained = downloads.toSet()
+        queue
+            .filter { it !in retained }
+            .forEach { download ->
+                detach(download)
+                if (download.status == Download.State.DOWNLOADING || download.status == Download.State.QUEUE) {
+                    download.status = Download.State.NOT_DOWNLOADED
+                }
+                callListeners(download)
+            }
+        downloads.forEach { download ->
+            download.setStatusCallback(::setPagesFor)
+            if (download.status == Download.State.NOT_DOWNLOADED || download.status == Download.State.CHECKED) {
+                download.status = Download.State.QUEUE
+            }
+        }
+        queue.clear()
+        queue.addAll(downloads)
+        store.clear()
+        store.addAll(downloads)
+        _state.value = queue.toList()
+        updateListeners()
+    }
+
     private fun detach(download: Download) {
         download.setStatusCallback(null)
         scope.launch { pageObservers.remove(download)?.cancel() }

@@ -64,6 +64,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import eu.kanade.tachiyomi.R
+import eu.kanade.tachiyomi.data.download.DownloadQueueSort
 import eu.kanade.tachiyomi.presentation.core.components.EmptyScreen
 import eu.kanade.tachiyomi.presentation.core.components.ErrorScreen
 import eu.kanade.tachiyomi.presentation.core.components.LoadingScreen
@@ -107,6 +108,11 @@ fun RecentsScreen(
     forceBypassEnabled: Boolean = false,
     onMoveDownloadToTop: ((DownloadUiState) -> Unit)? = null,
     onMoveDownloadToBottom: ((DownloadUiState) -> Unit)? = null,
+    onMoveSeriesToTop: ((DownloadUiState) -> Unit)? = null,
+    onMoveSeriesToBottom: ((DownloadUiState) -> Unit)? = null,
+    onCancelSeries: ((DownloadUiState) -> Unit)? = null,
+    onReorderDownloads: ((List<Long>) -> Unit)? = null,
+    onSortDownloads: ((DownloadQueueSort) -> Unit)? = null,
 ) {
     val pullToRefreshState = rememberPullToRefreshState()
     val scrollModifier =
@@ -269,12 +275,17 @@ fun RecentsScreen(
                 onPauseClick = onPauseDownloads,
                 onResumeClick = onResumeDownloads,
                 onCancelDownload = onCancelDownload,
+                onCancelSeries = onCancelSeries,
                 onDownloadClick = onDownloadItemClick,
                 onClearQueueClick = onClearQueueClick,
                 onForceBypassClick = onForceBypassClick,
                 forceBypassEnabled = forceBypassEnabled,
                 onMoveToTop = onMoveDownloadToTop,
                 onMoveToBottom = onMoveDownloadToBottom,
+                onMoveSeriesToTop = onMoveSeriesToTop,
+                onMoveSeriesToBottom = onMoveSeriesToBottom,
+                onReorder = onReorderDownloads,
+                onSort = onSortDownloads,
             )
         }
     }
