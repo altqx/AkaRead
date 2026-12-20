@@ -21,6 +21,7 @@ import eu.kanade.tachiyomi.data.track.hikka.HikkaApi
 import eu.kanade.tachiyomi.data.track.kitsu.Kitsu
 import eu.kanade.tachiyomi.data.track.mangabaka.MangaBaka
 import eu.kanade.tachiyomi.data.track.mangabaka.MangaBakaApi
+import eu.kanade.tachiyomi.data.track.model.AutoTrackState
 import eu.kanade.tachiyomi.data.track.myanimelist.MyAnimeListApi
 import eu.kanade.tachiyomi.data.track.shikimori.ShikimoriApi
 import eu.kanade.tachiyomi.source.SourceManager
@@ -53,7 +54,7 @@ class SettingsTrackingController :
         )
     }
     private val autoUpdateTrackPref by lazy { flowPrefs.getBoolean(Keys.autoUpdateTrack, true) }
-    private val trackMarkedAsReadPref by lazy { flowPrefs.getBoolean(Keys.trackMarkedAsRead, false) }
+    private val autoUpdateTrackOnMarkReadPref by lazy { preferences.autoUpdateTrackOnMarkRead() }
     private val twowaySyncTrackingPref by lazy { flowPrefs.getBoolean(Keys.twowaySyncTracking, false) }
 
     @Composable
@@ -69,7 +70,7 @@ class SettingsTrackingController :
             }
         TrackingScreen(
             autoUpdateTrack = autoUpdateTrackPref,
-            trackMarkedAsRead = trackMarkedAsReadPref,
+            autoUpdateTrackOnMarkRead = autoUpdateTrackOnMarkReadPref,
             twowaySyncTracking = twowaySyncTrackingPref,
             services =
                 listOf(
@@ -188,10 +189,12 @@ class SettingsTrackingController :
                 titleRes = R.string.update_tracking_after_reading
                 defaultValue = true
             }
-            switchPreference {
-                key = Keys.trackMarkedAsRead
+            listPreference(activity) {
+                key = Keys.autoUpdateTrackOnMarkRead
                 titleRes = R.string.update_tracking_marked_read
-                defaultValue = false
+                entriesRes = AutoTrackState.entries.map { it.titleRes }.toTypedArray()
+                entryValues = AutoTrackState.entries.map { it.name }
+                defaultValue = AutoTrackState.NEVER.name
             }
             switchPreference {
                 key = Keys.twowaySyncTracking

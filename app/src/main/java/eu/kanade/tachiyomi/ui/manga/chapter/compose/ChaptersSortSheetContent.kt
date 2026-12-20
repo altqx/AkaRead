@@ -18,6 +18,9 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -25,14 +28,18 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.CheckBoxOutlineBlank
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.DisabledByDefault
 import androidx.compose.material.icons.rounded.Groups
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
@@ -43,6 +50,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.toMutableStateList
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -50,10 +58,13 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.data.database.models.Manga
+import eu.kanade.tachiyomi.presentation.core.components.HostWindowBlurEffect
+import eu.kanade.tachiyomi.ui.main.compose.rememberBlurBarsEnabled
 import eu.kanade.tachiyomi.ui.manga.MangaDetailsPresenter
 import eu.kanade.tachiyomi.util.chapter.ChapterUtil
 import eu.kanade.tachiyomi.widget.SortTextView
@@ -68,7 +79,6 @@ private val ChipShape = RoundedCornerShape(12.dp)
 fun ChaptersSortSheetContent(
     presenter: MangaDetailsPresenter,
     pillAlpha: Float,
-    onFilterGroupsClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val manga = presenter.manga
@@ -217,10 +227,13 @@ fun ChaptersSortSheetContent(
         showSortDefaultButtons = !presenter.mangaSortMatchesDefault()
     }
 
-    val filteredScanlatorCount =
-        ChapterUtil
-            .getScanlators(manga.filtered_scanlators)
-            .count { it in presenter.allChapterScanlators }
+    var excludedScanlators by remember(manga.filtered_scanlators) {
+        mutableStateOf(ChapterUtil.getExcludedScanlators(manga.filtered_scanlators))
+    }
+    var showScanlatorDialog by remember { mutableStateOf(false) }
+    val availableScanlators = presenter.allChapterScanlators
+    val canFilterScanlators = availableScanlators.isNotEmpty() || excludedScanlators.isNotEmpty()
+    val filteredScanlatorCount = excludedScanlators.size
     val hasChangesFromDefault = showSortDefaultButtons || showFilterDefaultButtons
     val maxHeight = (LocalConfiguration.current.screenHeightDp - 100).dp
     val handleAlpha =
@@ -426,7 +439,7 @@ fun ChaptersSortSheetContent(
                     )
                 }
 
-                if (presenter.allChapterScanlators.size > 1) {
+                if (canFilterScanlators) {
                     HorizontalDivider(
                         modifier = Modifier.padding(horizontal = 16.dp),
                         color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
@@ -436,7 +449,7 @@ fun ChaptersSortSheetContent(
                             Modifier
                                 .fillMaxWidth()
                                 .heightIn(min = 56.dp)
-                                .clickable(role = Role.Button, onClick = onFilterGroupsClick)
+                                .clickable(role = Role.Button, onClick = { showScanlatorDialog = true })
                                 .padding(horizontal = 16.dp, vertical = 12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
@@ -478,6 +491,150 @@ fun ChaptersSortSheetContent(
             }
         }
     }
+
+    if (showScanlatorDialog) {
+        ScanlatorFilterDialog(
+            availableScanlators = availableScanlators,
+            excludedScanlators = excludedScanlators,
+            onDismissRequest = { showScanlatorDialog = false },
+            onConfirm = { selected ->
+                excludedScanlators = selected
+                presenter.setScanlatorFilter(selected)
+                refreshFilterDefaultButtons()
+            },
+        )
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ScanlatorFilterDialog(
+    availableScanlators: Set<String>,
+    excludedScanlators: Set<String>,
+    onDismissRequest: () -> Unit,
+    onConfirm: (Set<String>) -> Unit,
+) {
+    val sortedScanlators =
+        remember(availableScanlators, excludedScanlators) {
+            (availableScanlators + excludedScanlators).sortedWith(
+                compareBy<String> { it.isEmpty() }.thenComparing(String.CASE_INSENSITIVE_ORDER),
+            )
+        }
+    val mutableExcluded = remember(excludedScanlators) { excludedScanlators.toMutableStateList() }
+    HostWindowBlurEffect()
+    val blurEnabled = rememberBlurBarsEnabled()
+    AlertDialog(
+        onDismissRequest = onDismissRequest,
+        shape = RoundedCornerShape(28.dp),
+        containerColor =
+            if (blurEnabled) {
+                MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.9f)
+            } else {
+                MaterialTheme.colorScheme.surfaceContainerHigh
+            },
+        title = {
+            Text(
+                text = stringResource(R.string.filter_groups),
+                style = MaterialTheme.typography.headlineSmall,
+                fontWeight = FontWeight.SemiBold,
+            )
+        },
+        text = {
+            Box(modifier = Modifier.heightIn(max = 420.dp)) {
+                val listState = rememberLazyListState()
+                LazyColumn(state = listState) {
+                    items(sortedScanlators, key = { it }) { scanlator ->
+                        val isExcluded = scanlator in mutableExcluded
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier =
+                                Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 48.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .clickable {
+                                        if (isExcluded) {
+                                            mutableExcluded.remove(scanlator)
+                                        } else {
+                                            mutableExcluded.add(scanlator)
+                                        }
+                                    }.padding(horizontal = 8.dp, vertical = 6.dp),
+                        ) {
+                            Icon(
+                                imageVector =
+                                    if (isExcluded) {
+                                        Icons.Rounded.DisabledByDefault
+                                    } else {
+                                        Icons.Rounded.CheckBoxOutlineBlank
+                                    },
+                                tint =
+                                    if (isExcluded) {
+                                        MaterialTheme.colorScheme.primary
+                                    } else {
+                                        LocalContentColor.current
+                                    },
+                                contentDescription = null,
+                            )
+                            if (scanlator.isEmpty()) {
+                                Column(modifier = Modifier.padding(start = 16.dp)) {
+                                    Text(
+                                        text = stringResource(R.string.unknown),
+                                        style = MaterialTheme.typography.bodyLarge,
+                                        fontStyle = FontStyle.Italic,
+                                    )
+                                    Text(
+                                        text = stringResource(R.string.scanlator_unknown_summary),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            } else {
+                                Text(
+                                    text = scanlator,
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    modifier = Modifier.padding(start = 16.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+                if (listState.canScrollBackward) {
+                    HorizontalDivider(modifier = Modifier.align(Alignment.TopCenter))
+                }
+                if (listState.canScrollForward) {
+                    HorizontalDivider(modifier = Modifier.align(Alignment.BottomCenter))
+                }
+            }
+        },
+        confirmButton = {
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.Center,
+            ) {
+                if (mutableExcluded.isEmpty()) {
+                    TextButton(onClick = { mutableExcluded.addAll(sortedScanlators) }) {
+                        Text(text = stringResource(R.string.select_all))
+                    }
+                } else {
+                    TextButton(onClick = { mutableExcluded.clear() }) {
+                        Text(text = stringResource(R.string.reset))
+                    }
+                }
+                Spacer(modifier = Modifier.weight(1f))
+                TextButton(onClick = onDismissRequest) {
+                    Text(text = stringResource(R.string.cancel))
+                }
+                TextButton(
+                    onClick = {
+                        onConfirm(mutableExcluded.toSet())
+                        onDismissRequest()
+                    },
+                ) {
+                    Text(text = stringResource(R.string.filter))
+                }
+            }
+        },
+    )
 }
 
 @Composable

@@ -39,16 +39,15 @@ class LibraryMangaGetResolver :
         countColumn: String,
         scanlatorListColumn: String,
     ): Int {
-        if (manga.filtered_scanlators.isNullOrBlank()) {
+        val excludedScanlators = ChapterUtil.getExcludedScanlators(manga.filtered_scanlators)
+        if (excludedScanlators.isEmpty()) {
             return getInt(getColumnIndex(countColumn))
         }
-        return getString(getColumnIndex(scanlatorListColumn)).filterChaptersByScanlators(manga)
+        val columnIndex = getColumnIndex(scanlatorListColumn)
+        if (isNull(columnIndex)) return 0
+        return getString(columnIndex).filterChaptersByScanlators(excludedScanlators)
     }
 
-    private fun String.filterChaptersByScanlators(manga: LibraryManga): Int {
-        if (isEmpty()) return 0
-        val list = split(" [.] ")
-        val filteredScanlators = ChapterUtil.getScanlators(manga.filtered_scanlators)
-        return list.count { ChapterUtil.getScanlators(it).none { group -> filteredScanlators.contains(group) } }
-    }
+    private fun String.filterChaptersByScanlators(excludedScanlators: Set<String>): Int =
+        split(" [.] ").count { !ChapterUtil.isChapterExcluded(it, excludedScanlators) }
 }

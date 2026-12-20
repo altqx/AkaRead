@@ -635,6 +635,7 @@
     <string name="custom_range">Custom range</string>
     <string name="all_chapters">All chapters</string>
     <string name="all_unread_chapters">All unread chapters</string>
+    <string name="bookmarked_chapters">Bookmarked chapters</string>
     <string name="all_read_chapters">All read chapters</string>
     <string name="all_but_bookmarked_chapters">All but bookmarked chapters</string>
     <string name="add_x_to_library">Add %1$s to library?</string>
@@ -672,6 +673,7 @@
     <string name="all_read_manga">All read series</string>
     <string name="set_as_default">Set as default</string>
     <string name="filter_groups">Filter scanlator groups</string>
+    <string name="scanlator_unknown_summary">Chapters with no listed scanlator</string>
     <plurals name="deleted_chapters">
         <item quantity="one">A chapter has been removed from the source:\n%2$s\nDelete
             its download?</item>
@@ -689,6 +691,8 @@
     <string name="enhanced_tracking_info">Services that provide enhanced features for specific sources. Entries are automatically tracked when added to your library.</string>
     <string name="update_tracking_after_reading">Update tracking after reading</string>
     <string name="update_tracking_marked_read">Update tracking when marked as read</string>
+    <string name="auto_track_state_ask">Ask</string>
+    <string name="confirm_tracker_update">Update tracker to chapter %1$s?</string>
     <string name="two_way_sync_tracking">Enable two-way sync to mirror tracking services progress in app</string>
     <string name="reading">Reading</string>
     <string name="currently_reading">Currently Reading</string>

@@ -1082,7 +1082,6 @@ class MangaDetailsController :
 
     fun toggleReadChapter(item: ChapterItem) {
         val preferences = presenter.preferences
-        val db = presenter.db
         val chapter = item.chapter
         val lastRead = chapter.last_page_read
         val pagesLeft = chapter.pages_left
@@ -1114,13 +1113,41 @@ class MangaDetailsController :
                                 if (preferences.removeAfterMarkedAsRead()) {
                                     presenter.deleteChapters(listOf(item))
                                 }
-                                updateTrackChapterMarkedAsRead(db, preferences, chapter, manga?.id) {
-                                    presenter.fetchTracks()
-                                }
+                                presenter.onChaptersMarkedReadForTracking(listOf(item))
                             }
                         }
                     },
                 )
+            }
+        (activity as? MainActivity)?.setUndoSnackBar(snack)
+    }
+
+    fun showTrackUpdatePrompt(chapter: Chapter) {
+        val hostView = view ?: return
+        val chapterLabel =
+            if (chapter.chapter_number % 1f == 0f) {
+                chapter.chapter_number.toInt().toString()
+            } else {
+                chapter.chapter_number.toString()
+            }
+        snack?.dismiss()
+        snack =
+            hostView.snack(
+                hostView.context.getString(R.string.confirm_tracker_update, chapterLabel),
+                Snackbar.LENGTH_LONG,
+            ) {
+                setAction(R.string.update) {
+                    updateTrackChapterMarkedAsRead(
+                        presenter.db,
+                        presenter.preferences,
+                        chapter,
+                        manga?.id,
+                        delay = 0,
+                        force = true,
+                    ) {
+                        presenter.fetchTracks()
+                    }
+                }
             }
         (activity as? MainActivity)?.setUndoSnackBar(snack)
     }
@@ -1164,6 +1191,10 @@ class MangaDetailsController :
             view?.resources?.getQuantityString(R.plurals.next_unread_chapters, 1, 1)
         menu.findItem(R.id.download_next_5)?.title =
             view?.resources?.getQuantityString(R.plurals.next_unread_chapters, 5, 5)
+        menu.findItem(R.id.download_next_10)?.title =
+            view?.resources?.getQuantityString(R.plurals.next_unread_chapters, 10, 10)
+        menu.findItem(R.id.download_next_25)?.title =
+            view?.resources?.getQuantityString(R.plurals.next_unread_chapters, 25, 25)
 
         val searchItem = menu.findItem(R.id.action_search)
         val searchView = searchItem.actionView as SearchView
@@ -1204,6 +1235,9 @@ class MangaDetailsController :
             presenter.hasDownloads() &&
             !presenter.isLockedFromSearch &&
             !presenter.manga.isLocal()
+        menu.findItem(R.id.download_bookmarked)?.isVisible =
+            presenter.hasBookmark() &&
+            !presenter.isLockedFromSearch
         menu.findItem(R.id.remove_non_bookmarked)?.isVisible =
             presenter.hasBookmark() &&
             !presenter.isLockedFromSearch
@@ -1244,7 +1278,15 @@ class MangaDetailsController :
                     }.setNegativeButton(android.R.string.cancel, null)
                     .show()
             }
-            R.id.download_next, R.id.download_next_5, R.id.download_custom, R.id.download_unread, R.id.download_all ->
+            R.id.download_next,
+            R.id.download_next_5,
+            R.id.download_next_10,
+            R.id.download_next_25,
+            R.id.download_bookmarked,
+            R.id.download_custom,
+            R.id.download_unread,
+            R.id.download_all,
+            ->
                 downloadChapters(
                     item.itemId,
                 )
@@ -1441,6 +1483,9 @@ class MangaDetailsController :
             when (choice) {
                 R.id.download_next -> presenter.getUnreadChaptersSorted().take(1)
                 R.id.download_next_5 -> presenter.getUnreadChaptersSorted().take(5)
+                R.id.download_next_10 -> presenter.getUnreadChaptersSorted().take(10)
+                R.id.download_next_25 -> presenter.getUnreadChaptersSorted().take(25)
+                R.id.download_bookmarked -> presenter.getBookmarkedChapters()
                 R.id.download_custom -> {
                     createActionModeIfNeeded()
                     rangeMode = RangeMode.Download

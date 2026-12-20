@@ -25,6 +25,7 @@ import eu.kanade.tachiyomi.data.preference.PreferencesHelper
 import eu.kanade.tachiyomi.data.track.EnhancedTrackService
 import eu.kanade.tachiyomi.data.track.TrackManager
 import eu.kanade.tachiyomi.data.track.TrackService
+import eu.kanade.tachiyomi.data.track.model.AutoTrackState
 import eu.kanade.tachiyomi.source.LocalSource
 import eu.kanade.tachiyomi.source.Source
 import eu.kanade.tachiyomi.source.SourceManager
@@ -186,7 +187,7 @@ class MangaDetailsPresenter(
 
         // Find downloaded chapters
         setDownloadedChapters(chapters)
-        allChapterScanlators = chapters.flatMap { ChapterUtil.getScanlators(it.chapter.scanlator) }.toSet()
+        allChapterScanlators = chapters.flatMap { ChapterUtil.scanlatorsOrUnknown(it.chapter.scanlator) }.toSet()
         // Store the last emission
         allChapters = chapters
         this.chapters = applyChapterFilters(chapters)
@@ -317,6 +318,8 @@ class MangaDetailsPresenter(
             .filter { !it.read && it.status == Download.State.NOT_DOWNLOADED }
             .distinctBy { it.name }
             .sortedWith(chapterSort.sortComparator(true))
+
+    fun getBookmarkedChapters(): List<ChapterItem> = chapters.filter { it.bookmark && it.status == Download.State.NOT_DOWNLOADED }
 
     fun startDownloadingNow(chapter: Chapter) {
         downloadManager.startDownloadNow(chapter)
@@ -574,9 +577,42 @@ class MangaDetailsPresenter(
             getChapters()
             withContext(Dispatchers.Main) { view?.updateChapters(chapters) }
             if (read && deleteNow) {
-                val latestReadChapter = selectedChapters.maxByOrNull { it.chapter_number.toInt() }?.chapter
+                handleTrackOnMarkRead(selectedChapters)
+            }
+        }
+    }
+
+    fun onChaptersMarkedReadForTracking(selectedChapters: List<ChapterItem>) {
+        presenterScope.launch {
+            handleTrackOnMarkRead(selectedChapters)
+        }
+    }
+
+    suspend fun handleTrackOnMarkRead(selectedChapters: List<ChapterItem>) {
+        val latestReadChapter = selectedChapters.maxByOrNull { it.chapter_number }?.chapter ?: return
+        when (preferences.autoUpdateTrackOnMarkRead().get()) {
+            AutoTrackState.NEVER -> return
+            AutoTrackState.ALWAYS -> {
                 updateTrackChapterMarkedAsRead(db, preferences, latestReadChapter, manga.id) {
                     fetchTracks()
+                }
+            }
+            AutoTrackState.ASK -> {
+                val mangaId = manga.id ?: return
+                val chapterNumber = latestReadChapter.chapter_number
+                if (chapterNumber <= 0f) return
+                val shouldPrompt =
+                    withContext(Dispatchers.IO) {
+                        val trackManager = Injekt.get<TrackManager>()
+                        db.getTracks(mangaId).executeAsBlocking().any { track ->
+                            val service = trackManager.getService(track.sync_id)
+                            service != null && service.isLogged && chapterNumber > track.last_chapter_read
+                        }
+                    }
+                if (shouldPrompt) {
+                    withContext(Dispatchers.Main) {
+                        view?.showTrackUpdatePrompt(latestReadChapter)
+                    }
                 }
             }
         }
@@ -726,19 +762,18 @@ class MangaDetailsPresenter(
         filtersId.add(if (manga.downloadedFilter(preferences) == Manga.CHAPTER_SHOW_NOT_DOWNLOADED) R.string.not_downloaded else null)
         filtersId.add(if (manga.bookmarkedFilter(preferences) == Manga.CHAPTER_SHOW_BOOKMARKED) R.string.bookmarked else null)
         filtersId.add(if (manga.bookmarkedFilter(preferences) == Manga.CHAPTER_SHOW_NOT_BOOKMARKED) R.string.not_bookmarked else null)
-        filtersId.add(if (manga.filtered_scanlators?.isNotEmpty() == true) R.string.scanlators else null)
+        filtersId.add(if (manga.filtered_scanlators != null) R.string.scanlators else null)
         return filtersId
             .filterNotNull()
             .joinToString(", ") { view?.view?.context?.getString(it) ?: "" }
     }
 
     fun setScanlatorFilter(filteredScanlators: Set<String>) {
-        val selected = filteredScanlators.intersect(allChapterScanlators)
         manga.filtered_scanlators =
-            if (selected.isEmpty() || selected.size == allChapterScanlators.size) {
+            if (filteredScanlators.isEmpty()) {
                 null
             } else {
-                ChapterUtil.getScanlatorString(selected)
+                ChapterUtil.getScanlatorString(filteredScanlators)
             }
         db.updateMangaFilteredScanlators(manga).executeAsBlocking()
         asyncUpdateMangaAndChapters()

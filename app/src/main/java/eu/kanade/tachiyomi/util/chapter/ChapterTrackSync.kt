@@ -7,6 +7,7 @@ import eu.kanade.tachiyomi.data.preference.PreferencesHelper
 import eu.kanade.tachiyomi.data.track.DelayedTrackingUpdateJob
 import eu.kanade.tachiyomi.data.track.TrackManager
 import eu.kanade.tachiyomi.data.track.TrackService
+import eu.kanade.tachiyomi.data.track.model.AutoTrackState
 import eu.kanade.tachiyomi.util.system.isOnline
 import eu.kanade.tachiyomi.util.system.launchIO
 import kotlinx.coroutines.Job
@@ -67,9 +68,10 @@ fun updateTrackChapterMarkedAsRead(
     newLastChapter: Chapter?,
     mangaId: Long?,
     delay: Long = 3000,
+    force: Boolean = false,
     fetchTracks: (suspend () -> Unit)? = null,
 ) {
-    if (!preferences.trackMarkedAsRead()) return
+    if (!force && preferences.autoUpdateTrackOnMarkRead().get() != AutoTrackState.ALWAYS) return
     mangaId ?: return
 
     val newChapterRead = newLastChapter?.chapter_number ?: 0f

@@ -97,10 +97,10 @@ class ChapterFilter(
 
     companion object {
         /** filters chapters for scanlators */
-        fun <T : Chapter> List<T>.filterChaptersByScanlators(manga: Manga): List<T> =
-            manga.filtered_scanlators?.let { filteredScanlatorString ->
-                val filteredScanlators = ChapterUtil.getScanlators(filteredScanlatorString)
-                filter { ChapterUtil.getScanlators(it.scanlator).none { group -> filteredScanlators.contains(group) } }
-            } ?: this
+        fun <T : Chapter> List<T>.filterChaptersByScanlators(manga: Manga): List<T> {
+            val excludedScanlators = ChapterUtil.getExcludedScanlators(manga.filtered_scanlators)
+            if (excludedScanlators.isEmpty()) return this
+            return filterNot { ChapterUtil.isChapterExcluded(it.scanlator, excludedScanlators) }
+        }
     }
 }

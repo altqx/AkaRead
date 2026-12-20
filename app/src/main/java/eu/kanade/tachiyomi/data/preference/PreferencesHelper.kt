@@ -12,6 +12,7 @@ import com.google.android.material.color.DynamicColors
 import eu.kanade.tachiyomi.BuildConfig
 import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.data.database.models.Manga
+import eu.kanade.tachiyomi.data.track.model.AutoTrackState
 import eu.kanade.tachiyomi.data.updater.AppDownloadInstallJob
 import eu.kanade.tachiyomi.extension.model.InstalledExtensionsOrder
 import eu.kanade.tachiyomi.extension.model.RepoMetadata
@@ -266,6 +267,15 @@ class PreferencesHelper(
     fun autoUpdateTrack() = prefs.getBoolean(Keys.autoUpdateTrack, true)
 
     fun trackMarkedAsRead() = prefs.getBoolean(Keys.trackMarkedAsRead, false)
+
+    fun autoUpdateTrackOnMarkRead(): Preference<AutoTrackState> {
+        if (!prefs.contains(Keys.autoUpdateTrackOnMarkRead)) {
+            val migrated =
+                AutoTrackState.fromLegacyBoolean(prefs.getBoolean(Keys.trackMarkedAsRead, false))
+            prefs.edit().putString(Keys.autoUpdateTrackOnMarkRead, migrated.name).apply()
+        }
+        return flowPrefs.getEnum(Keys.autoUpdateTrackOnMarkRead, AutoTrackState.NEVER)
+    }
 
     fun twowaySyncTracking() = prefs.getBoolean(Keys.twowaySyncTracking, false)
 

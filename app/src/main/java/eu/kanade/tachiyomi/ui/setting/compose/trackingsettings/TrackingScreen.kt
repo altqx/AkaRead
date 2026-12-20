@@ -39,6 +39,7 @@ import eu.kanade.tachiyomi.data.track.TrackPreferences
 import eu.kanade.tachiyomi.data.track.TrackService
 import eu.kanade.tachiyomi.data.track.kitsu.Kitsu
 import eu.kanade.tachiyomi.data.track.mangabaka.MangaBaka
+import eu.kanade.tachiyomi.data.track.model.AutoTrackState
 import eu.kanade.tachiyomi.ui.setting.compose.CategoryHeader
 import eu.kanade.tachiyomi.ui.setting.compose.ClickPreferenceRow
 import eu.kanade.tachiyomi.ui.setting.compose.ListPreferenceRow
@@ -52,7 +53,7 @@ import eu.kanade.tachiyomi.data.preference.PreferenceKeys as Keys
 @Composable
 fun TrackingScreen(
     autoUpdateTrack: FlowPreference<Boolean>,
-    trackMarkedAsRead: FlowPreference<Boolean>,
+    autoUpdateTrackOnMarkRead: FlowPreference<AutoTrackState>,
     twowaySyncTracking: FlowPreference<Boolean>,
     services: List<TrackService>,
     aniList: TrackService,
@@ -66,7 +67,7 @@ fun TrackingScreen(
     contentPadding: PaddingValues = PaddingValues(),
 ) {
     val autoUpdateTrackChecked by autoUpdateTrack.collectAsState()
-    val trackMarkedAsReadChecked by trackMarkedAsRead.collectAsState()
+    val autoUpdateTrackOnMarkReadValue by autoUpdateTrackOnMarkRead.collectAsState()
     val twowaySyncTrackingChecked by twowaySyncTracking.collectAsState()
 
     val listState = rememberLazyListState()
@@ -75,7 +76,7 @@ fun TrackingScreen(
             buildMap {
                 var index = 0
                 put(Keys.autoUpdateTrack, index++)
-                put(Keys.trackMarkedAsRead, index++)
+                put(Keys.autoUpdateTrackOnMarkRead, index++)
                 put(Keys.twowaySyncTracking, index++)
                 put("tracking_services_header", index++)
                 services.forEach { service ->
@@ -115,13 +116,37 @@ fun TrackingScreen(
                 onCheckedChange = { autoUpdateTrack.set(it) },
             )
         }
-        item(key = Keys.trackMarkedAsRead) {
-            SwitchPreferenceRow(
-                modifier = if (highlightedKey == Keys.trackMarkedAsRead) Modifier.background(highlightedBackground) else Modifier,
+        item(key = Keys.autoUpdateTrackOnMarkRead) {
+            var showDialog by remember { mutableStateOf(false) }
+            val options =
+                remember {
+                    AutoTrackState.entries.map { it to it.titleRes }
+                }.map { (state, titleRes) ->
+                    state to stringResource(titleRes)
+                }
+            ListPreferenceRow(
+                modifier =
+                    if (highlightedKey == Keys.autoUpdateTrackOnMarkRead) {
+                        Modifier.background(highlightedBackground)
+                    } else {
+                        Modifier
+                    },
                 title = stringResource(R.string.update_tracking_marked_read),
-                checked = trackMarkedAsReadChecked,
-                onCheckedChange = { trackMarkedAsRead.set(it) },
+                summary = stringResource(autoUpdateTrackOnMarkReadValue.titleRes),
+                onClick = { showDialog = true },
             )
+            if (showDialog) {
+                SingleChoiceDialog(
+                    title = stringResource(R.string.update_tracking_marked_read),
+                    options = options,
+                    selectedValue = autoUpdateTrackOnMarkReadValue,
+                    onDismiss = { showDialog = false },
+                    onSelect = { value ->
+                        autoUpdateTrackOnMarkRead.set(value)
+                        showDialog = false
+                    },
+                )
+            }
         }
         item(key = Keys.twowaySyncTracking) {
             SwitchPreferenceRow(

@@ -1,10 +1,13 @@
 package eu.kanade.tachiyomi.data.track
 
 import eu.kanade.tachiyomi.data.preference.Preference
+import eu.kanade.tachiyomi.data.preference.PreferenceKeys
 import eu.kanade.tachiyomi.data.preference.PreferenceStore
+import eu.kanade.tachiyomi.data.preference.getEnum
 import eu.kanade.tachiyomi.data.track.anilist.Anilist
 import eu.kanade.tachiyomi.data.track.kitsu.Kitsu
 import eu.kanade.tachiyomi.data.track.mangabaka.MangaBaka
+import eu.kanade.tachiyomi.data.track.model.AutoTrackState
 
 class TrackPreferences(
     private val preferenceStore: PreferenceStore,
@@ -33,6 +36,8 @@ class TrackPreferences(
     fun mangabakaScoreType() = preferenceStore.getString("mangabaka_score_type", MangaBaka.STEP_1)
 
     fun autoUpdateTrack() = preferenceStore.getBoolean("pref_auto_update_manga_sync_key", true)
+
+    fun autoUpdateTrackOnMarkRead() = preferenceStore.getEnum(PreferenceKeys.autoUpdateTrackOnMarkRead, AutoTrackState.NEVER)
 
     companion object {
         fun trackUsername(syncId: Int) = Preference.privateKey("pref_mangasync_username_$syncId")

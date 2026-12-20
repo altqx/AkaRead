@@ -129,7 +129,7 @@ data class BackupManga(
                 viewer_flags = manga.viewer_flags.takeIf { it != -1 } ?: 0,
                 chapterFlags = manga.chapter_flags,
                 updateStrategy = manga.update_strategy,
-                excludedScanlators = ChapterUtil.getScanlators(manga.filtered_scanlators),
+                excludedScanlators = ChapterUtil.getExcludedScanlators(manga.filtered_scanlators).toList(),
                 memo = memoAdapter.encode(manga.memo),
             ).also { backupManga ->
                 customMangaManager?.getManga(manga)?.let {

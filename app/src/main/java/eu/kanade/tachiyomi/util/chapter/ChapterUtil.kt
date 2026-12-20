@@ -195,7 +195,31 @@ class ChapterUtil {
 
         fun getScanlators(scanlators: String?): List<String> {
             if (scanlators.isNullOrBlank()) return emptyList()
-            return scanlators.split(scanlatorSeparator).distinct()
+            return scanlators.split(scanlatorSeparator).filter { it.isNotBlank() }.distinct()
+        }
+
+        fun scanlatorsOrUnknown(scanlators: String?): List<String> = getScanlators(scanlators).ifEmpty { listOf("") }
+
+        fun getExcludedScanlators(filteredScanlators: String?): Set<String> {
+            if (filteredScanlators == null) return emptySet()
+            if (filteredScanlators.isBlank()) return setOf("")
+            return filteredScanlators
+                .split(scanlatorSeparator)
+                .map { if (it.isBlank()) "" else it }
+                .toSet()
+        }
+
+        fun isChapterExcluded(
+            chapterScanlator: String?,
+            excludedScanlators: Set<String>,
+        ): Boolean {
+            if (excludedScanlators.isEmpty()) return false
+            val scanlators = getScanlators(chapterScanlator)
+            return if (scanlators.isEmpty()) {
+                "" in excludedScanlators
+            } else {
+                scanlators.all { it in excludedScanlators }
+            }
         }
 
         fun getScanlatorString(scanlators: Set<String>): String = scanlators.toList().sorted().joinToString(scanlatorSeparator)
