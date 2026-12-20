@@ -48,6 +48,7 @@ import app.akaread.data.updater.AppUpdateResult
 import app.akaread.data.updater.GITHUB_URL
 import app.akaread.data.updater.RELEASE_URL
 import app.akaread.ui.base.controller.compose.ComposeDialogController
+import app.akaread.ui.main.MainActivity
 import app.akaread.ui.setting.compose.AboutScreen
 import app.akaread.ui.setting.compose.ComposeSettingsController
 import app.akaread.util.CrashLogUtil
@@ -309,6 +310,7 @@ class AboutController : ComposeSettingsController() {
                     }
                     Button(
                         onClick = {
+                            (activity as? MainActivity)?.showNotificationPermissionPrompt(true)
                             val appContext = applicationContext
                             if (appContext != null) {
                                 val url = args.getString(URL_KEY) ?: ""

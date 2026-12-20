@@ -1,5 +1,7 @@
 package app.akaread.ui.more.compose
 
+import android.content.Context
+import android.content.ContextWrapper
 import androidx.annotation.DrawableRes
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
@@ -33,6 +35,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -42,7 +45,7 @@ import androidx.compose.ui.unit.dp
 import app.akaread.BuildConfig
 import app.akaread.R
 import app.akaread.data.preference.PreferencesHelper
-import app.akaread.data.preference.toggle
+import app.akaread.ui.main.MainActivity
 
 @Composable
 fun OverflowDialogContent(
@@ -53,6 +56,7 @@ fun OverflowDialogContent(
     onHelpClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val context = LocalContext.current
     val incognito by remember(preferences) {
         preferences.incognitoMode().asFlow()
     }.collectAsState(initial = preferences.incognitoMode().get())
@@ -105,7 +109,12 @@ fun OverflowDialogContent(
                     .toggleable(
                         value = incognito,
                         role = Role.Switch,
-                        onValueChange = { preferences.incognitoMode().toggle() },
+                        onValueChange = { enabled ->
+                            if (enabled) {
+                                context.findMainActivity()?.showNotificationPermissionPrompt(true)
+                            }
+                            preferences.incognitoMode().set(enabled)
+                        },
                     ).padding(horizontal = 8.dp, vertical = 6.dp),
         ) {
             Box(
@@ -253,3 +262,10 @@ private fun OverflowMenuItem(
         }
     }
 }
+
+private tailrec fun Context.findMainActivity(): MainActivity? =
+    when (this) {
+        is MainActivity -> this
+        is ContextWrapper -> baseContext.findMainActivity()
+        else -> null
+    }

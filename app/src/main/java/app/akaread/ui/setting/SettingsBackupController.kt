@@ -4,17 +4,16 @@ import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
-import android.os.Bundle
 import android.view.Menu
 import android.view.MenuInflater
 import android.view.MenuItem
-import android.view.View
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.platform.LocalContext
@@ -70,16 +69,11 @@ class SettingsBackupController : ComposeSettingsController() {
 
     private var exportLibraryLauncher: ActivityResultLauncher<String>? = null
 
-    override fun onViewCreated(
-        view: View,
-        savedInstanceState: Bundle?,
-    ) {
-        super.onViewCreated(view, savedInstanceState)
-        requestFilePermissionsSafe(500, preferences)
-    }
-
     @Composable
     override fun ComposeContent() {
+        LaunchedEffect(Unit) {
+            requestFilePermissionsSafe(500, preferences)
+        }
         val baseStorageDirectory by preferences.baseStorageDirectory().collectAsState()
         val backupInterval by preferences.backupInterval().collectAsState()
         val backupsDirectory by preferences.backupsDirectory().collectAsState()
@@ -116,6 +110,7 @@ class SettingsBackupController : ComposeSettingsController() {
                             Intent.FLAG_GRANT_READ_URI_PERMISSION or
                                 Intent.FLAG_GRANT_WRITE_URI_PERMISSION
                         activity.contentResolver.takePersistableUriPermission(uri, flags)
+                        (activity as? MainActivity)?.showNotificationPermissionPrompt(true)
                         activity.toast(R.string.creating_backup)
                         BackupCreatorJob.startNow(activity, uri, backupFlags)
                     }
@@ -187,6 +182,9 @@ class SettingsBackupController : ComposeSettingsController() {
             backupInterval = backupInterval,
             onBackupIntervalChange = { interval ->
                 preferences.backupInterval().set(interval)
+                if (interval > 0) {
+                    (activity as? MainActivity)?.showNotificationPermissionPrompt(true)
+                }
                 BackupCreatorJob.setupTask(context, interval)
             },
             backupsDirectorySummary = backupsDirectorySummary,

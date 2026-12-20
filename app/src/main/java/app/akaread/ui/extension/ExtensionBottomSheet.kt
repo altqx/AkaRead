@@ -320,7 +320,7 @@ class ExtensionBottomSheet
 
         private fun updateAllWithPrompt() {
             val activity = controller.activity ?: return
-            (activity as? MainActivity)?.showNotificationPermissionPrompt()
+            (activity as? MainActivity)?.showNotificationPermissionPrompt(true)
             if (presenter.preferences.extensionInstaller().get() != ExtensionInstaller.SHIZUKU &&
                 !presenter.preferences.hasPromptedBeforeUpdateAll().get()
             ) {

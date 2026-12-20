@@ -99,6 +99,10 @@ class SettingsAdvancedController : ComposeSettingsController() {
 
     private var chapterCacheSizeState by mutableStateOf<String?>(null)
 
+    private var cleanCoversSizeState by mutableStateOf<String?>(null)
+
+    private var nonLibraryCoversSizeState by mutableStateOf<String?>(null)
+
     @Composable
     override fun ComposeContent() {
         val context = LocalContext.current
@@ -151,8 +155,10 @@ class SettingsAdvancedController : ComposeSettingsController() {
             }
         val initialChapterCacheSize = remember { chapterCache.readableSize }
         val chapterCacheSize = chapterCacheSizeState ?: initialChapterCacheSize
-        val cleanCoversSize = remember { coverCache.getCoverCacheSize() }
-        val nonLibraryCoversSize = remember { coverCache.getOnlineCoverCacheSize() }
+        val initialCleanCoversSize = remember { coverCache.getCoverCacheSize() }
+        val cleanCoversSize = cleanCoversSizeState ?: initialCleanCoversSize
+        val initialNonLibraryCoversSize = remember { coverCache.getOnlineCoverCacheSize() }
+        val nonLibraryCoversSize = nonLibraryCoversSizeState ?: initialNonLibraryCoversSize
 
         fun onUserAgentChange(input: String): Boolean {
             try {
@@ -261,6 +267,10 @@ class SettingsAdvancedController : ComposeSettingsController() {
                 context.toast(R.string.starting_cleanup)
                 (activity as? AppCompatActivity)?.lifecycleScope?.launchIO {
                     coverCache.deleteOldCovers()
+                    val updatedSize = coverCache.getCoverCacheSize()
+                    withUIContext {
+                        cleanCoversSizeState = updatedSize
+                    }
                 }
             },
             nonLibraryCoversSize = nonLibraryCoversSize,
@@ -268,6 +278,10 @@ class SettingsAdvancedController : ComposeSettingsController() {
                 context.toast(R.string.starting_cleanup)
                 (activity as? AppCompatActivity)?.lifecycleScope?.launchIO {
                     coverCache.deleteAllCachedCovers()
+                    val updatedSize = coverCache.getOnlineCoverCacheSize()
+                    withUIContext {
+                        nonLibraryCoversSizeState = updatedSize
+                    }
                 }
             },
             onCleanDownloadedChaptersClick = ::showCleanDownloadsDialog,
