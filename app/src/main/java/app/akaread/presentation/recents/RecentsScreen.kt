@@ -11,6 +11,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
@@ -46,6 +47,10 @@ import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.outlined.FavoriteBorder
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.LockOpen
+import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -73,20 +78,25 @@ import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.colorResource
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.akaread.R
 import app.akaread.data.download.DownloadQueueSort
@@ -101,11 +111,14 @@ import app.akaread.presentation.core.components.SheetCardDivider
 import app.akaread.presentation.core.components.SheetCardGroup
 import app.akaread.presentation.core.components.SheetDragHandle
 import app.akaread.presentation.core.components.SheetHeader
+import app.akaread.presentation.manga.ChapterAccessUiState
 import app.akaread.presentation.manga.ChapterDownloadButton
 import app.akaread.presentation.manga.ChapterDownloadUiState
 import app.akaread.ui.main.compose.rememberBlurBarsEnabled
 import app.akaread.ui.recents.UpdatesFilterState
 import app.akaread.util.compose.AppComposeTheme
+import coil3.compose.AsyncImage
+import coil3.compose.AsyncImagePainter
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class, ExperimentalFoundationApi::class)
 @Composable
@@ -843,6 +856,35 @@ private fun RecentChapterRowSurface(
     onSubDownloadClick: (RecentChapterUiState) -> Unit = {},
 ) {
     val coverClick = onCoverClick ?: onClick
+    val isAccessLocked = item.contentAccess is ChapterAccessUiState.Locked
+    val scheduledAccess = item.contentAccess as? ChapterAccessUiState.Scheduled
+    val isAccessUnlocked = item.contentAccess is ChapterAccessUiState.Unlocked
+    val thumbnailAlpha =
+        when {
+            item.read || isAccessLocked -> 0.54f
+            scheduledAccess != null -> 0.65f
+            else -> 1f
+        }
+    val titleColor =
+        when {
+            item.selected -> MaterialTheme.colorScheme.primary
+            item.read || isAccessLocked -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = if (isAccessLocked) 0.54f else 1f)
+            scheduledAccess != null -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f)
+            else -> MaterialTheme.colorScheme.onSurface
+        }
+    val subtitleColor =
+        when {
+            isAccessLocked -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.54f)
+            scheduledAccess != null -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f)
+            item.read -> MaterialTheme.colorScheme.onSurfaceVariant
+            else -> MaterialTheme.colorScheme.onSurface
+        }
+    val metaColor =
+        when {
+            isAccessLocked -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.54f)
+            scheduledAccess != null -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f)
+            else -> MaterialTheme.colorScheme.onSurfaceVariant
+        }
     val rowColor =
         if (item.selected) {
             MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
@@ -898,26 +940,45 @@ private fun RecentChapterRowSurface(
                         Text(
                             text = item.titleText,
                             style = MaterialTheme.typography.titleMedium,
-                            color =
-                                when {
-                                    item.selected -> MaterialTheme.colorScheme.primary
-                                    item.read -> MaterialTheme.colorScheme.onSurfaceVariant
-                                    else -> MaterialTheme.colorScheme.onSurface
-                                },
+                            color = titleColor,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false),
                         )
+                        if (isAccessUnlocked) {
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Icon(
+                                imageVector = Icons.Rounded.LockOpen,
+                                contentDescription = stringResource(R.string.chapter_unlocked),
+                                tint =
+                                    if (item.read) {
+                                        MaterialTheme.colorScheme.secondary.copy(alpha = 0.54f)
+                                    } else {
+                                        MaterialTheme.colorScheme.secondary
+                                    },
+                                modifier = Modifier.size(14.dp),
+                            )
+                        }
+                        if (item.hasMusic) {
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Icon(
+                                imageVector = Icons.Rounded.MusicNote,
+                                contentDescription = stringResource(R.string.chapter_has_bgm),
+                                tint =
+                                    if (item.read || isAccessLocked) {
+                                        MaterialTheme.colorScheme.tertiary.copy(alpha = 0.54f)
+                                    } else {
+                                        MaterialTheme.colorScheme.tertiary
+                                    },
+                                modifier = Modifier.size(15.dp),
+                            )
+                        }
                     }
                     if (!item.subtitleText.isNullOrBlank()) {
                         Text(
                             text = item.subtitleText,
                             style = MaterialTheme.typography.bodyMedium,
-                            color =
-                                if (item.read) {
-                                    MaterialTheme.colorScheme.onSurfaceVariant
-                                } else {
-                                    MaterialTheme.colorScheme.onSurface
-                                },
+                            color = subtitleColor,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
@@ -926,11 +987,43 @@ private fun RecentChapterRowSurface(
                         Text(
                             text = item.timestampText,
                             style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = metaColor,
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
+                    if (scheduledAccess != null) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.padding(top = 2.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Schedule,
+                                contentDescription = scheduledAccess.unlockLabel,
+                                tint = metaColor,
+                                modifier = Modifier.size(13.dp),
+                            )
+                            Spacer(modifier = Modifier.width(3.dp))
+                            Text(
+                                text = scheduledAccess.unlockLabel,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = metaColor,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                }
+                if (item.chapterThumbnailModel != null && item.extraChapters.isEmpty()) {
+                    RecentChapterThumbnail(
+                        model = item.chapterThumbnailModel,
+                        aspectRatio = item.chapterThumbnailAspectRatio,
+                        height = 40.dp,
+                        minWidth = 32.dp,
+                        maxWidth = 68.dp,
+                        alpha = thumbnailAlpha,
+                        modifier = Modifier.padding(start = 8.dp),
+                    )
                 }
                 if (item.selected) {
                     Icon(
@@ -949,6 +1042,18 @@ private fun RecentChapterRowSurface(
                         onStartNow = { onStartDownloadNow(item) },
                         onDelete = { onDeleteDownload(item) },
                     )
+                } else if (isAccessLocked) {
+                    Box(
+                        modifier = Modifier.size(40.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Lock,
+                            contentDescription = stringResource(R.string.chapter_locked),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f),
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
                 }
                 if (showAddToLibrary && onAddToLibraryClick != null) {
                     FilledTonalIconButton(
@@ -1050,6 +1155,29 @@ private fun RecentSubChapterRow(
         )
         return
     }
+    val isAccessLocked = item.contentAccess is ChapterAccessUiState.Locked
+    val scheduledAccess = item.contentAccess as? ChapterAccessUiState.Scheduled
+    val isAccessUnlocked = item.contentAccess is ChapterAccessUiState.Unlocked
+    val thumbnailAlpha =
+        when {
+            item.read || isAccessLocked -> 0.54f
+            scheduledAccess != null -> 0.65f
+            else -> 1f
+        }
+    val subTitleColor =
+        when {
+            item.selected -> MaterialTheme.colorScheme.primary
+            isAccessLocked -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.54f)
+            scheduledAccess != null -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f)
+            item.read -> MaterialTheme.colorScheme.onSurfaceVariant
+            else -> MaterialTheme.colorScheme.onSurface
+        }
+    val subMetaColor =
+        when {
+            isAccessLocked -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.54f)
+            scheduledAccess != null -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f)
+            else -> MaterialTheme.colorScheme.onSurfaceVariant
+        }
     Surface(
         color =
             if (item.selected) {
@@ -1071,6 +1199,17 @@ private fun RecentSubChapterRow(
             modifier = Modifier.padding(horizontal = 4.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            if (item.chapterThumbnailModel != null) {
+                RecentChapterThumbnail(
+                    model = item.chapterThumbnailModel,
+                    aspectRatio = item.chapterThumbnailAspectRatio,
+                    height = 36.dp,
+                    minWidth = 30.dp,
+                    maxWidth = 64.dp,
+                    alpha = thumbnailAlpha,
+                    modifier = Modifier.padding(end = 10.dp),
+                )
+            }
             Column(modifier = Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     if (item.bookmarked) {
@@ -1090,24 +1229,79 @@ private fun RecentSubChapterRow(
                     Text(
                         text = item.titleText,
                         style = MaterialTheme.typography.bodyMedium,
-                        color =
-                            when {
-                                item.selected -> MaterialTheme.colorScheme.primary
-                                item.read -> MaterialTheme.colorScheme.onSurfaceVariant
-                                else -> MaterialTheme.colorScheme.onSurface
-                            },
+                        color = subTitleColor,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
                     )
+                    if (isAccessUnlocked) {
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Icon(
+                            imageVector = Icons.Rounded.LockOpen,
+                            contentDescription = stringResource(R.string.chapter_unlocked),
+                            tint =
+                                if (item.read) {
+                                    MaterialTheme.colorScheme.secondary.copy(alpha = 0.54f)
+                                } else {
+                                    MaterialTheme.colorScheme.secondary
+                                },
+                            modifier = Modifier.size(14.dp),
+                        )
+                    }
+                    if (item.hasMusic) {
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Icon(
+                            imageVector = Icons.Rounded.MusicNote,
+                            contentDescription = stringResource(R.string.chapter_has_bgm),
+                            tint =
+                                if (item.read || isAccessLocked) {
+                                    MaterialTheme.colorScheme.tertiary.copy(alpha = 0.54f)
+                                } else {
+                                    MaterialTheme.colorScheme.tertiary
+                                },
+                            modifier = Modifier.size(15.dp),
+                        )
+                    }
                 }
-                if (!item.subtitleText.isNullOrBlank()) {
-                    Text(
-                        text = item.subtitleText,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+                if (!item.subtitleText.isNullOrBlank() || scheduledAccess != null) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.padding(top = 1.dp),
+                    ) {
+                        if (!item.subtitleText.isNullOrBlank()) {
+                            Text(
+                                text = item.subtitleText,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = subMetaColor,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false),
+                            )
+                        }
+                        if (scheduledAccess != null) {
+                            if (!item.subtitleText.isNullOrBlank()) {
+                                Text(
+                                    text = " • ",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = subMetaColor,
+                                )
+                            }
+                            Icon(
+                                imageVector = Icons.Rounded.Schedule,
+                                contentDescription = scheduledAccess.unlockLabel,
+                                tint = subMetaColor,
+                                modifier = Modifier.size(13.dp),
+                            )
+                            Spacer(modifier = Modifier.width(3.dp))
+                            Text(
+                                text = scheduledAccess.unlockLabel,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = subMetaColor,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
                 }
             }
             if (item.selected) {
@@ -1127,9 +1321,58 @@ private fun RecentSubChapterRow(
                     onStartNow = onStartDownloadNow,
                     onDelete = onDeleteDownload,
                 )
+            } else if (isAccessLocked) {
+                Box(
+                    modifier = Modifier.size(36.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Lock,
+                        contentDescription = stringResource(R.string.chapter_locked),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f),
+                        modifier = Modifier.size(17.dp),
+                    )
+                }
             }
         }
     }
+}
+
+@Composable
+private fun RecentChapterThumbnail(
+    model: Any,
+    aspectRatio: Float,
+    height: Dp,
+    minWidth: Dp,
+    maxWidth: Dp,
+    alpha: Float,
+    modifier: Modifier = Modifier,
+) {
+    var failed by remember(model) { mutableStateOf(false) }
+    if (failed) return
+    val clampedRatio = aspectRatio.coerceIn(0.67f, 2.0f)
+    val width = (height.value * clampedRatio).dp.coerceIn(minWidth, maxWidth)
+    val shape = RoundedCornerShape(8.dp)
+    AsyncImage(
+        model = model,
+        contentDescription = null,
+        contentScale = ContentScale.Crop,
+        onState = { state ->
+            if (state is AsyncImagePainter.State.Error) {
+                failed = true
+            }
+        },
+        modifier =
+            modifier
+                .size(width = width, height = height)
+                .clip(shape)
+                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                .border(
+                    width = 0.5.dp,
+                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+                    shape = shape,
+                ).alpha(alpha),
+    )
 }
 
 @Composable

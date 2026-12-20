@@ -4,7 +4,9 @@ import android.content.Context
 import app.akaread.R
 import app.akaread.data.database.models.ChapterHistory
 import app.akaread.data.download.model.Download
+import app.akaread.data.image.coil.SourceImage
 import app.akaread.data.preference.PreferencesHelper
+import app.akaread.presentation.manga.ChapterAccessUiState
 import app.akaread.presentation.manga.ChapterDownloadUiState
 import app.akaread.presentation.recents.DownloadUiState
 import app.akaread.presentation.recents.RecentChapterUiState
@@ -18,9 +20,11 @@ import app.akaread.ui.recents.RecentMangaItem
 import app.akaread.ui.recents.RecentsViewType
 import app.akaread.ui.recents.UpdatesFilterState
 import app.akaread.util.chapter.ChapterUtil.Companion.preferredChapterName
+import app.akaread.util.chapter.formatScheduledUnlock
 import app.akaread.util.isLocal
 import app.akaread.util.system.relativeDayFromNow
 import app.akaread.util.system.timeSpanFromNow
+import eu.kanade.tachiyomi.source.model.SChapter
 import java.text.DecimalFormat
 import java.text.DecimalFormatSymbols
 import java.text.SimpleDateFormat
@@ -28,6 +32,8 @@ import java.time.Instant
 import java.time.ZoneId
 import java.util.Locale
 import java.util.concurrent.TimeUnit
+import kotlin.time.Clock
+import kotlin.time.Instant as KotlinInstant
 
 const val RECENTS_EXTRA_PLACEHOLDER_ID = -1L
 
@@ -96,8 +102,10 @@ class RecentsUiStateMapper(
         val showUpdatedTime = preferences.showUpdatedTime().get()
         val sortByFetched = preferences.sortFetchedTime().get()
         val showDLs = preferences.showRecentsDownloads().get()
+        val showChapterThumbnails = preferences.showChapterThumbnailsInRecents().get()
         val isSmallUpdates = viewType.isUpdates && !showUpdatedTime
         val nowMillis = System.currentTimeMillis()
+        val nowInstant = Clock.System.now()
         val showRemoveHistoryPrefCached = showRemoveHistoryPref
 
         val builders = linkedMapOf<String, SectionBuilder>()
@@ -130,7 +138,9 @@ class RecentsUiStateMapper(
                     showRemoveHistoryPref = showRemoveHistoryPrefCached,
                     sortByFetched = sortByFetched,
                     showDLs = showDLs,
+                    showChapterThumbnails = showChapterThumbnails,
                     nowMillis = nowMillis,
+                    nowInstant = nowInstant,
                 )
             when (val header = item.header) {
                 is RecentMangaHeaderItem -> {
@@ -295,11 +305,17 @@ class RecentsUiStateMapper(
         showRemoveHistoryPref: Boolean,
         sortByFetched: Boolean,
         showDLs: app.akaread.ui.recents.RecentMangaAdapter.ShowRecentsDLs,
+        showChapterThumbnails: Boolean,
         nowMillis: Long,
+        nowInstant: KotlinInstant,
     ): RecentChapterUiState {
         val manga = item.mch.manga
         val chapter = item.chapter
         val chapterName = chapter.preferredChapterName(context, manga, preferences)
+        val contentAccess = mapContentAccess(chapter.contentAccess, nowInstant)
+        val isRestricted =
+            contentAccess is ChapterAccessUiState.Locked ||
+                contentAccess is ChapterAccessUiState.Scheduled
         val mapping =
             downloadMapping(
                 status = item.status,
@@ -308,6 +324,12 @@ class RecentsUiStateMapper(
                 isLocal = manga.isLocal(),
                 showDLs = showDLs,
             )
+        val chapterThumbnailModel =
+            if (showChapterThumbnails) {
+                chapter.thumbnail_url?.takeIf { it.isNotBlank() }?.let { SourceImage(it, manga.source) }
+            } else {
+                null
+            }
         return RecentChapterUiState(
             id = chapter.id ?: 0L,
             mangaId = manga.id,
@@ -324,14 +346,28 @@ class RecentsUiStateMapper(
                 ),
             read = chapter.read,
             bookmarked = chapter.bookmark,
-            downloadState = mapping.state,
+            downloadState = if (isRestricted) null else mapping.state,
             downloadProgress = mapping.progress,
-            showDownloadButton = mapping.state != null,
-            extraChapters = mappedExtras(item, viewType, isSmallUpdates, showDLs, showRemoveHistoryPref, nowMillis),
+            showDownloadButton = mapping.state != null && !isRestricted,
+            extraChapters =
+                mappedExtras(
+                    item = item,
+                    viewType = viewType,
+                    isSmallUpdates = isSmallUpdates,
+                    showDLs = showDLs,
+                    showRemoveHistoryPref = showRemoveHistoryPref,
+                    showChapterThumbnails = showChapterThumbnails,
+                    nowMillis = nowMillis,
+                    nowInstant = nowInstant,
+                ),
             extraChaptersExpanded = expanded,
             showRemoveHistory = showRemoveHistoryPref && item.mch.history.id != null,
             smallCover = isSmallUpdates,
             isFavorite = manga.favorite,
+            chapterThumbnailModel = chapterThumbnailModel,
+            chapterThumbnailAspectRatio = chapter.thumbnail?.aspectRatio?.toFloat() ?: 1f,
+            hasMusic = chapter.hasMusic,
+            contentAccess = contentAccess,
         )
     }
 
@@ -342,9 +378,15 @@ class RecentsUiStateMapper(
         isSmallUpdates: Boolean,
         showDLs: app.akaread.ui.recents.RecentMangaAdapter.ShowRecentsDLs,
         showRemoveHistoryPref: Boolean,
+        showChapterThumbnails: Boolean,
         nowMillis: Long,
+        nowInstant: KotlinInstant,
     ): RecentChapterUiState {
         val manga = item.mch.manga
+        val contentAccess = mapContentAccess(extra.contentAccess, nowInstant)
+        val isRestricted =
+            contentAccess is ChapterAccessUiState.Locked ||
+                contentAccess is ChapterAccessUiState.Scheduled
         val info = item.downloadInfo.find { it.chapterId == extra.id }
         val mapping =
             if (info == null) {
@@ -358,6 +400,12 @@ class RecentsUiStateMapper(
                     showDLs = showDLs,
                 )
             }
+        val chapterThumbnailModel =
+            if (showChapterThumbnails) {
+                extra.thumbnail_url?.takeIf { it.isNotBlank() }?.let { SourceImage(it, manga.source) }
+            } else {
+                null
+            }
         return RecentChapterUiState(
             id = extra.id ?: 0L,
             mangaId = manga.id,
@@ -367,14 +415,34 @@ class RecentsUiStateMapper(
             timestampText = null,
             read = extra.read,
             bookmarked = extra.bookmark,
-            downloadState = mapping.state,
+            downloadState = if (isRestricted) null else mapping.state,
             downloadProgress = mapping.progress,
-            showDownloadButton = mapping.state != null,
+            showDownloadButton = mapping.state != null && !isRestricted,
             showRemoveHistory =
                 showRemoveHistoryPref && extra.history?.id != null,
             smallCover = isSmallUpdates,
+            chapterThumbnailModel = chapterThumbnailModel,
+            chapterThumbnailAspectRatio = extra.thumbnail?.aspectRatio?.toFloat() ?: 1f,
+            hasMusic = extra.hasMusic,
+            contentAccess = contentAccess,
         )
     }
+
+    private fun mapContentAccess(
+        access: SChapter.ContentAccess,
+        now: KotlinInstant,
+    ): ChapterAccessUiState =
+        when (access) {
+            SChapter.ContentAccess.Open -> ChapterAccessUiState.Open
+            SChapter.ContentAccess.Unlocked -> ChapterAccessUiState.Unlocked
+            SChapter.ContentAccess.Locked -> ChapterAccessUiState.Locked
+            is SChapter.ContentAccess.Scheduled ->
+                if (access.unlockAt > now) {
+                    ChapterAccessUiState.Scheduled(formatScheduledUnlock(context, access.unlockAt, now))
+                } else {
+                    ChapterAccessUiState.Open
+                }
+        }
 
     private fun mappedExtras(
         item: RecentMangaItem,
@@ -382,7 +450,9 @@ class RecentsUiStateMapper(
         isSmallUpdates: Boolean,
         showDLs: app.akaread.ui.recents.RecentMangaAdapter.ShowRecentsDLs,
         showRemoveHistoryPref: Boolean,
+        showChapterThumbnails: Boolean,
         nowMillis: Long,
+        nowInstant: KotlinInstant,
     ): List<RecentChapterUiState> {
         val extraChapterMaxSize = if (viewType.isHistory) 20 else 10
         val raw = item.mch.extraChapters
@@ -415,7 +485,17 @@ class RecentsUiStateMapper(
                     isPlaceholder = true,
                 )
             } else {
-                mapExtra(item, extra, viewType, isSmallUpdates, showDLs, showRemoveHistoryPref, nowMillis)
+                mapExtra(
+                    item = item,
+                    extra = extra,
+                    viewType = viewType,
+                    isSmallUpdates = isSmallUpdates,
+                    showDLs = showDLs,
+                    showRemoveHistoryPref = showRemoveHistoryPref,
+                    showChapterThumbnails = showChapterThumbnails,
+                    nowMillis = nowMillis,
+                    nowInstant = nowInstant,
+                )
             }
         }
     }

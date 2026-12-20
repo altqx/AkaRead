@@ -64,6 +64,8 @@ fun SettingsLibraryScreen(
     val autohideHopper by preferences.autohideHopper().collectAsState()
     val hopperGravity by preferences.hopperGravity().collectAsState()
     val markDuplicateReadChapterAsRead by preferences.markDuplicateReadChapterAsRead().collectAsState()
+    val showChapterThumbnailsByDefault by preferences.showChapterThumbnailsByDefault().collectAsState()
+    val showChapterThumbnailsInRecents by preferences.showChapterThumbnailsInRecents().collectAsState()
     val swipeToEndAction by preferences.swipeChapterToEndAction().collectAsState()
     val swipeToStartAction by preferences.swipeChapterToStartAction().collectAsState()
     val defaultCategory by preferences.getInt(Keys.defaultCategory, -2).collectAsState()
@@ -165,6 +167,8 @@ fun SettingsLibraryScreen(
                 put(Keys.portraitColumns, index++)
                 put(Keys.landscapeColumns, index++)
                 put("mark_duplicate_read_chapter_read", index++)
+                put(Keys.showChapterThumbnailsByDefault, index++)
+                put(Keys.showChapterThumbnailsInRecents, index++)
                 put("category_chapter_swipes", index++)
                 put(Keys.swipeChapterToEndAction, index++)
                 put(Keys.swipeChapterToStartAction, index++)
@@ -299,6 +303,33 @@ fun SettingsLibraryScreen(
                         initial = markDuplicateReadChapterAsRead,
                     ) { preferences.markDuplicateReadChapterAsRead().set(it) }
                 },
+            )
+        }
+        item(key = Keys.showChapterThumbnailsByDefault) {
+            SwitchPreferenceRow(
+                modifier =
+                    if (highlightedKey == Keys.showChapterThumbnailsByDefault) {
+                        Modifier.background(highlightedBackground)
+                    } else {
+                        Modifier
+                    },
+                title = stringResource(R.string.show_chapter_thumbnails),
+                summary = stringResource(R.string.show_chapter_thumbnails_summary),
+                checked = showChapterThumbnailsByDefault,
+                onCheckedChange = { preferences.showChapterThumbnailsByDefault().set(it) },
+            )
+        }
+        item(key = Keys.showChapterThumbnailsInRecents) {
+            SwitchPreferenceRow(
+                modifier =
+                    if (highlightedKey == Keys.showChapterThumbnailsInRecents) {
+                        Modifier.background(highlightedBackground)
+                    } else {
+                        Modifier
+                    },
+                title = stringResource(R.string.show_chapter_thumbnails_recents),
+                checked = showChapterThumbnailsInRecents,
+                onCheckedChange = { preferences.showChapterThumbnailsInRecents().set(it) },
             )
         }
         item(key = "category_chapter_swipes") {

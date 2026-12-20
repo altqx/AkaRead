@@ -9,6 +9,7 @@ import com.mikepenz.fastadapter.items.AbstractItem
 import app.akaread.R
 import app.akaread.data.database.models.Chapter
 import app.akaread.data.database.models.Manga
+import app.akaread.data.image.coil.SourceImage
 import app.akaread.data.preference.PreferencesHelper
 import app.akaread.databinding.ReaderChapterItemBinding
 import app.akaread.util.chapter.ChapterUtil
@@ -21,6 +22,15 @@ class ReaderChapterItem(
 ) : AbstractItem<ReaderChapterItem.ViewHolder>(),
     Chapter by chapter {
     val preferences: PreferencesHelper by fromAppGraph { it.preferencesHelper }
+
+    val chapterThumbnailModel: SourceImage?
+        get() =
+            chapter.thumbnail_url
+                ?.takeIf { manga.showChapterThumbnails(preferences) && it.isNotBlank() }
+                ?.let { SourceImage(it, manga.source) }
+
+    val chapterThumbnailAspectRatio: Float
+        get() = chapter.thumbnail?.aspectRatio?.toFloat() ?: 1f
 
     /** defines the type defining this item. must be unique. preferably an id */
     override val type: Int = R.id.reader_chapter_layout

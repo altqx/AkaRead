@@ -162,6 +162,19 @@ class SettingsLibraryController : ComposeSettingsController() {
                     entryValues = listOf(MARK_DUPLICATE_CHAPTER_READ_EXISTING, MARK_DUPLICATE_CHAPTER_READ_NEW)
                     noSelectionRes = R.string.never
                 }
+
+                switchPreference {
+                    key = Keys.showChapterThumbnailsByDefault
+                    titleRes = R.string.show_chapter_thumbnails
+                    summaryRes = R.string.show_chapter_thumbnails_summary
+                    defaultValue = true
+                }
+
+                switchPreference {
+                    key = Keys.showChapterThumbnailsInRecents
+                    titleRes = R.string.show_chapter_thumbnails_recents
+                    defaultValue = true
+                }
             }
 
             preferenceCategory {

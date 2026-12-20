@@ -89,12 +89,15 @@ import app.akaread.ui.recents.compose.RecentsComposeHost
 import app.akaread.ui.recents.compose.RecentsUiStateMapper
 import app.akaread.ui.recents.options.TabbedRecentsOptionsSheet
 import app.akaread.util.addOrRemoveToFavorites
+import app.akaread.util.chapter.formatScheduledUnlock
+import app.akaread.util.chapter.isRestricted
 import app.akaread.util.chapter.updateTrackChapterMarkedAsRead
 import app.akaread.util.compose.AppComposeTheme
 import app.akaread.util.isLocal
 import app.akaread.util.manga.FetchInterval
 import app.akaread.util.manga.ReleaseScheduleFormatter
 import app.akaread.util.moveCategories
+import eu.kanade.tachiyomi.source.model.SChapter
 import eu.kanade.tachiyomi.source.model.SManga
 import eu.kanade.tachiyomi.source.model.UpdateStrategy
 import java.time.LocalDate
@@ -130,6 +133,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.Locale
 import kotlin.math.max
+import kotlin.time.Clock
 import kotlin.time.Duration.Companion.milliseconds
 
 class RecentsController(
@@ -371,6 +375,7 @@ class RecentsController(
             preferences.showRecentsDownloads().asFlow().drop(1),
             preferences.showRecentsRemHistory().asFlow().drop(1),
             preferences.showTitleFirstInRecents().asFlow().drop(1),
+            preferences.showChapterThumbnailsInRecents().asFlow().drop(1),
             preferences.showUpdatedTime().asFlow().drop(1),
             preferences.uniformGrid().asFlow().drop(1),
             preferences.collapseGroupedUpdates().asFlow().drop(1),
@@ -788,7 +793,37 @@ class RecentsController(
         }
         val located = locate(ui) ?: return
         if (located.item.mch.manga.id == null) return
+        if (located.chapter.isRestricted()) {
+            showLockedChapterSnackbar(located.item.mch.manga, located.chapter)
+            return
+        }
         openChapter(null, located.item.mch.manga, located.chapter)
+    }
+
+    private fun showLockedChapterSnackbar(
+        manga: Manga,
+        chapter: Chapter,
+    ) {
+        val context = view?.context ?: return
+        val now = Clock.System.now()
+        val message =
+            when (val access = chapter.contentAccess) {
+                is SChapter.ContentAccess.Scheduled ->
+                    if (access.unlockAt > now) {
+                        context.getString(
+                            R.string.chapter_scheduled_snackbar,
+                            formatScheduledUnlock(context, access.unlockAt, now),
+                        )
+                    } else {
+                        openChapter(null, manga, chapter)
+                        return
+                    }
+                else -> context.getString(R.string.chapter_locked_snackbar)
+            }
+        showShellSnackbar(
+            message = message,
+            duration = SnackbarDuration.Long,
+        )
     }
 
     private fun onRecentLongClick(ui: RecentChapterUiState) {
@@ -820,7 +855,7 @@ class RecentsController(
             return
         }
         val located = locate(ui) ?: return
-        if (!isBindingInitialized) return
+        if (!isBindingInitialized || located.chapter.isRestricted()) return
         val status =
             if (located.isExtra) {
                 located.item.downloadInfo
@@ -1575,7 +1610,7 @@ class RecentsController(
             if (selected.any { it.chapter.read }) {
                 add(BulkActionItem(ACTION_MARK_UNREAD, R.drawable.ic_eye_off_24dp, R.string.mark_as_unread))
             }
-            if (selected.any { it.status == Download.State.NOT_DOWNLOADED || it.status == Download.State.ERROR }) {
+            if (selected.any { !it.chapter.isRestricted() && (it.status == Download.State.NOT_DOWNLOADED || it.status == Download.State.ERROR) }) {
                 add(BulkActionItem(ACTION_DOWNLOAD, R.drawable.ic_file_download_24dp, R.string.download))
             }
             if (selected.any { it.status != Download.State.NOT_DOWNLOADED && it.status != Download.State.ERROR }) {
@@ -1610,7 +1645,7 @@ class RecentsController(
             ACTION_DOWNLOAD -> {
                 val toDownload =
                     selected
-                        .filter { it.status == Download.State.NOT_DOWNLOADED || it.status == Download.State.ERROR }
+                        .filter { !it.chapter.isRestricted() && (it.status == Download.State.NOT_DOWNLOADED || it.status == Download.State.ERROR) }
                         .map { it.manga to it.chapter }
                 if (toDownload.isNotEmpty()) {
                     (activity as? MainActivity)?.showNotificationPermissionPrompt(true)

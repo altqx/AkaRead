@@ -3,6 +3,7 @@ package app.akaread.presentation.recents
 import androidx.annotation.StringRes
 import androidx.compose.runtime.Immutable
 import app.akaread.R
+import app.akaread.presentation.manga.ChapterAccessUiState
 import app.akaread.presentation.manga.ChapterDownloadUiState
 import app.akaread.ui.recents.UpdatesFilterState
 
@@ -54,6 +55,10 @@ data class RecentChapterUiState(
     val smallCover: Boolean = false,
     val isPlaceholder: Boolean = false,
     val isFavorite: Boolean = true,
+    val chapterThumbnailModel: Any? = null,
+    val chapterThumbnailAspectRatio: Float = 1f,
+    val hasMusic: Boolean = false,
+    val contentAccess: ChapterAccessUiState = ChapterAccessUiState.Open,
 ) {
     val key: String get() = "${mangaId ?: 0L}-$id"
 

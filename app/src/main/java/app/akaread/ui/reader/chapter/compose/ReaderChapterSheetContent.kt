@@ -2,6 +2,7 @@ package app.akaread.ui.reader.chapter.compose
 
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Box
@@ -22,7 +23,11 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.MusicNote
+import androidx.compose.material.icons.rounded.Description
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.LockOpen
+import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -31,12 +36,18 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -47,6 +58,12 @@ import app.akaread.R
 import app.akaread.ui.reader.chapter.ReaderChapterItem
 import app.akaread.util.chapter.ChapterUtil
 import app.akaread.util.chapter.ChapterUtil.Companion.preferredChapterName
+import app.akaread.util.chapter.formatScheduledUnlock
+import coil3.compose.AsyncImage
+import coil3.compose.AsyncImagePainter
+import eu.kanade.tachiyomi.source.model.SChapter
+import java.util.Locale
+import kotlin.time.Clock
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -117,6 +134,28 @@ private fun ReaderChapterListItem(
     val isCurrent = item.isCurrent
     val isRead = item.chapter.read
     val title = item.preferredChapterName(context, item.manga, item.preferences)
+    val now = remember(item.chapter.id, item.chapter.contentAccess) { Clock.System.now() }
+    val contentAccess = item.chapter.contentAccess
+    val isAccessLocked = contentAccess is SChapter.ContentAccess.Locked
+    val isAccessUnlocked = contentAccess is SChapter.ContentAccess.Unlocked
+    val scheduledLabel =
+        (contentAccess as? SChapter.ContentAccess.Scheduled)
+            ?.takeIf { it.unlockAt > now }
+            ?.let { formatScheduledUnlock(context, it.unlockAt, now) }
+    val languageTag = item.chapter.language?.trim()?.takeIf { it.isNotBlank() }
+    val hasNote = !item.chapter.note.isNullOrBlank()
+    val thumbnailModel = item.chapterThumbnailModel
+    var thumbnailFailed by remember(thumbnailModel) { mutableStateOf(false) }
+    val showThumbnail = thumbnailModel != null && !thumbnailFailed
+    val thumbnailWidth =
+        (42f * item.chapterThumbnailAspectRatio.coerceIn(0.67f, 2.0f)).dp.coerceIn(32.dp, 74.dp)
+    val thumbnailAlpha =
+        when {
+            isCurrent -> 1f
+            isRead || isAccessLocked -> 0.54f
+            scheduledLabel != null -> 0.65f
+            else -> 1f
+        }
 
     val statuses = mutableListOf<String>()
     ChapterUtil.relativeDate(item.chapter, context, item.preferences)?.let { statuses.add(it) }
@@ -149,15 +188,17 @@ private fun ReaderChapterListItem(
     val titleColor =
         when {
             isCurrent -> accent
-            isRead -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.54f)
+            isRead || isAccessLocked -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.54f)
+            scheduledLabel != null -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f)
             item.bookmark -> accent
             else -> MaterialTheme.colorScheme.onSurface
         }
     val subtitleColor =
-        if (isRead && !isCurrent) {
-            MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
-        } else {
-            MaterialTheme.colorScheme.onSurfaceVariant
+        when {
+            isRead && !isCurrent -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
+            isAccessLocked && !isCurrent -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.54f)
+            scheduledLabel != null && !isCurrent -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f)
+            else -> MaterialTheme.colorScheme.onSurfaceVariant
         }
     val titleWeight =
         when {
@@ -193,9 +234,39 @@ private fun ReaderChapterListItem(
                 ),
     ) {
         Row(
-            modifier = Modifier.padding(start = 16.dp, top = 12.dp, bottom = 12.dp, end = 8.dp),
+            modifier =
+                Modifier.padding(
+                    start = if (showThumbnail) 10.dp else 16.dp,
+                    top = if (showThumbnail) 8.dp else 12.dp,
+                    bottom = if (showThumbnail) 8.dp else 12.dp,
+                    end = 8.dp,
+                ),
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            if (showThumbnail) {
+                val thumbShape = RoundedCornerShape(8.dp)
+                AsyncImage(
+                    model = thumbnailModel,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    onState = { state ->
+                        if (state is AsyncImagePainter.State.Error) {
+                            thumbnailFailed = true
+                        }
+                    },
+                    modifier =
+                        Modifier
+                            .size(width = thumbnailWidth, height = 42.dp)
+                            .clip(thumbShape)
+                            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                            .border(
+                                width = 0.5.dp,
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+                                shape = thumbShape,
+                            ).alpha(thumbnailAlpha),
+                )
+                Spacer(modifier = Modifier.width(12.dp))
+            }
             Column(modifier = Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
@@ -209,17 +280,74 @@ private fun ReaderChapterListItem(
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f, fill = false),
                     )
+                    if (languageTag != null) {
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Surface(
+                            shape = RoundedCornerShape(6.dp),
+                            color =
+                                MaterialTheme.colorScheme.secondaryContainer.copy(
+                                    alpha = if (isRead && !isCurrent) 0.5f else 0.85f,
+                                ),
+                        ) {
+                            Text(
+                                text = languageTag.uppercase(Locale.ROOT),
+                                style = MaterialTheme.typography.labelSmall,
+                                color =
+                                    MaterialTheme.colorScheme.onSecondaryContainer.copy(
+                                        alpha = if (isRead && !isCurrent) 0.6f else 1f,
+                                    ),
+                                maxLines = 1,
+                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
+                            )
+                        }
+                    }
+                    if (isAccessUnlocked) {
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Icon(
+                            imageVector = Icons.Rounded.LockOpen,
+                            contentDescription = stringResource(R.string.chapter_unlocked),
+                            tint =
+                                if (isRead && !isCurrent) {
+                                    MaterialTheme.colorScheme.secondary.copy(alpha = 0.54f)
+                                } else {
+                                    MaterialTheme.colorScheme.secondary
+                                },
+                            modifier = Modifier.size(14.dp),
+                        )
+                    } else if (isAccessLocked) {
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Icon(
+                            imageVector = Icons.Rounded.Lock,
+                            contentDescription = stringResource(R.string.chapter_locked),
+                            tint = subtitleColor,
+                            modifier = Modifier.size(14.dp),
+                        )
+                    }
                     if (item.chapter.hasMusic) {
                         Spacer(modifier = Modifier.width(4.dp))
                         Icon(
-                            imageVector = Icons.Outlined.MusicNote,
-                            contentDescription = stringResource(R.string.background_music),
+                            imageVector = Icons.Rounded.MusicNote,
+                            contentDescription = stringResource(R.string.chapter_has_bgm),
+                            tint =
+                                if ((isRead || isAccessLocked) && !isCurrent) {
+                                    MaterialTheme.colorScheme.tertiary.copy(alpha = 0.54f)
+                                } else {
+                                    MaterialTheme.colorScheme.tertiary
+                                },
+                            modifier = Modifier.size(15.dp),
+                        )
+                    }
+                    if (hasNote) {
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Icon(
+                            imageVector = Icons.Rounded.Description,
+                            contentDescription = stringResource(R.string.chapter_note),
                             tint = subtitleColor,
                             modifier = Modifier.size(14.dp),
                         )
                     }
                 }
-                if (subtitle.isNotEmpty() || isCurrent) {
+                if (subtitle.isNotEmpty() || isCurrent || scheduledLabel != null) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier.padding(top = 2.dp),
@@ -232,7 +360,7 @@ private fun ReaderChapterListItem(
                                 color = accent,
                                 maxLines = 1,
                             )
-                            if (subtitle.isNotEmpty()) {
+                            if (subtitle.isNotEmpty() || scheduledLabel != null) {
                                 Spacer(modifier = Modifier.width(4.dp))
                                 Text(
                                     text = "•",
@@ -245,6 +373,32 @@ private fun ReaderChapterListItem(
                         if (subtitle.isNotEmpty()) {
                             Text(
                                 text = subtitle,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = subtitleColor,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false),
+                            )
+                        }
+                        if (scheduledLabel != null) {
+                            if (subtitle.isNotEmpty()) {
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text(
+                                    text = "•",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = subtitleColor,
+                                )
+                                Spacer(modifier = Modifier.width(4.dp))
+                            }
+                            Icon(
+                                imageVector = Icons.Rounded.Schedule,
+                                contentDescription = scheduledLabel,
+                                tint = subtitleColor,
+                                modifier = Modifier.size(13.dp),
+                            )
+                            Spacer(modifier = Modifier.width(3.dp))
+                            Text(
+                                text = scheduledLabel,
                                 style = MaterialTheme.typography.bodySmall,
                                 color = subtitleColor,
                                 maxLines = 1,

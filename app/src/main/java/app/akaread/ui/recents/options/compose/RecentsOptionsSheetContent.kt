@@ -171,6 +171,12 @@ private fun RecentsGeneralTabContent(preferences: PreferencesHelper) {
             pref = preferences.showTitleFirstInRecents(),
             labelRes = R.string.show_title_first,
         )
+        SheetCardDivider()
+        PrefSwitchRow(
+            pref = preferences.showChapterThumbnailsInRecents(),
+            labelRes = R.string.show_chapter_thumbnails_recents,
+            subtitleRes = R.string.show_chapter_thumbnails_summary,
+        )
     }
 
     Spacer(modifier = Modifier.height(12.dp))
