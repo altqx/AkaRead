@@ -1,28 +1,60 @@
 package eu.kanade.tachiyomi.data.backup
 
+import eu.kanade.tachiyomi.data.backup.models.Backup
+import eu.kanade.tachiyomi.data.backup.models.BackupCategory
 import eu.kanade.tachiyomi.data.backup.models.BackupManga
+import eu.kanade.tachiyomi.data.backup.models.BackupPreference
+import eu.kanade.tachiyomi.data.backup.models.BackupSourcePreferences
 import eu.kanade.tachiyomi.data.backup.models.BackupTracking
+import eu.kanade.tachiyomi.data.backup.models.BooleanPreferenceValue
+import eu.kanade.tachiyomi.data.backup.models.StringSetPreferenceValue
+import eu.kanade.tachiyomi.data.database.models.CategoryImpl
 import eu.kanade.tachiyomi.data.database.models.TrackImpl
 import eu.kanade.tachiyomi.data.preference.Preference
 import eu.kanade.tachiyomi.data.preference.PreferenceKeys
 import eu.kanade.tachiyomi.data.track.TrackPreferences
+import eu.kanade.tachiyomi.util.BackupUtil
 import kotlinx.serialization.decodeFromByteArray
 import kotlinx.serialization.encodeToByteArray
 import kotlinx.serialization.protobuf.ProtoBuf
+import okio.Buffer
+import okio.GzipSink
+import okio.buffer
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.IOException
 
 class BackupCompatibilityTest {
     @Test
-    fun defaultBackupIncludesRepositoriesAndExcludesPrivatePreferences() {
-        assertEquals(0, BackupConst.BACKUP_ALL and BackupConst.BACKUP_PRIVATE_PREFS)
+    fun defaultBackupIncludesLibraryAndRepositoriesAndExcludesPrivateAndAppStatePreferences() {
+        assertEquals(BackupConst.BACKUP_LIBRARY, BackupConst.BACKUP_ALL and BackupConst.BACKUP_LIBRARY)
         assertEquals(BackupConst.BACKUP_EXTENSION_REPOS, BackupConst.BACKUP_ALL and BackupConst.BACKUP_EXTENSION_REPOS)
+        assertEquals(0, BackupConst.BACKUP_ALL and BackupConst.BACKUP_PRIVATE_PREFS)
         assertTrue(Preference.isPrivate(TrackPreferences.trackUsername(1)))
         assertFalse(BackupConst.isAppPreference(PreferenceKeys.flareSolverrUrl))
         assertFalse(BackupConst.isAppPreference(PreferenceKeys.useFlareSolverr))
+        assertFalse(BackupConst.isAppPreference(PreferenceKeys.backupDirectory))
+        assertFalse(BackupConst.isAppPreference(PreferenceKeys.downloadsDirectory))
+        assertFalse(BackupConst.isAppPreference(PreferenceKeys.lastAutoBackupTimestamp))
+        assertFalse(BackupConst.isAppPreference(PreferenceKeys.lastUsedCatalogueSource))
+        assertFalse(BackupConst.isAppPreference(PreferenceKeys.lastUsedCategory))
+        assertFalse(BackupConst.isAppPreference(PreferenceKeys.lastUsedCategoryAtTop))
+        assertFalse(BackupConst.isAppPreference(PreferenceKeys.lastUnlock))
+        assertFalse(BackupConst.isAppPreference("library_unseen_updates_count"))
+        assertFalse(BackupConst.isAppPreference("library_update_last_timestamp"))
+        assertFalse(BackupConst.isAppPreference("last_used_source"))
+        assertFalse(BackupConst.isAppPreference("last_used_sources"))
+        assertFalse(BackupConst.isAppPreference("last_version_code"))
+        assertFalse(BackupConst.isAppPreference("__APP_STATE_custom_key"))
+        assertTrue(BackupConst.isAppState(PreferenceKeys.lastAutoBackupTimestamp))
+        assertTrue(BackupConst.isAppState("__APP_STATE_custom_key"))
         assertTrue(BackupConst.isAppPreference(PreferenceKeys.dohProvider))
+        assertFalse(BackupConst.isAppState(PreferenceKeys.dohProvider))
     }
 
     @Test
@@ -50,5 +82,132 @@ class BackupCompatibilityTest {
         assertEquals(track.media_id, entry.media_id)
         assertEquals(8f, entry.score)
         assertEquals(0L, entry.library_id)
+    }
+
+    @Test
+    fun backupCategoryIdRoundtripsAndDefaultsToZeroForLegacyPayloads() {
+        val category =
+            CategoryImpl().apply {
+                id = 7
+                name = "Action"
+                order = 2
+                flags = 4
+                mangaSort = 'c'
+            }
+        val original = BackupCategory.copyFrom(category)
+        assertEquals(7L, original.id)
+
+        val restored = ProtoBuf.decodeFromByteArray<BackupCategory>(ProtoBuf.encodeToByteArray(original))
+        assertEquals(7L, restored.id)
+        assertEquals("Action", restored.name)
+        assertEquals(2, restored.order)
+        assertEquals(4, restored.flags)
+        assertEquals('c', restored.mangaSort)
+
+        val legacy = BackupCategory(name = "Legacy", order = 1)
+        val decodedLegacy = ProtoBuf.decodeFromByteArray<BackupCategory>(ProtoBuf.encodeToByteArray(legacy))
+        assertEquals(0L, decodedLegacy.id)
+        assertEquals("Legacy", decodedLegacy.name)
+    }
+
+    @Test
+    fun remapsDefaultCategoryAndCategoryPreferenceSetsAcrossMismatchedIds() {
+        val backupCategories =
+            listOf(
+                BackupCategory(name = "Action", order = 0, id = 3L),
+                BackupCategory(name = "Drama", order = 1, id = 9L),
+                BackupCategory(name = "NoIdLegacy", order = 2, id = 0L),
+            )
+        val localCategoryIdsByName =
+            mapOf(
+                "Action" to 12,
+                "Drama" to 42,
+            )
+
+        assertEquals(12, BackupRestorer.remapDefaultCategoryId(3, backupCategories, localCategoryIdsByName))
+        assertEquals(42, BackupRestorer.remapDefaultCategoryId(9, backupCategories, localCategoryIdsByName))
+        assertNull(BackupRestorer.remapDefaultCategoryId(99, backupCategories, localCategoryIdsByName))
+        assertNull(BackupRestorer.remapDefaultCategoryId(5, listOf(BackupCategory(name = "Legacy", id = 0L)), localCategoryIdsByName))
+        assertEquals(0, BackupRestorer.remapDefaultCategoryId(0, backupCategories, localCategoryIdsByName))
+        assertEquals(-1, BackupRestorer.remapDefaultCategoryId(-1, backupCategories, localCategoryIdsByName))
+        assertEquals(-2, BackupRestorer.remapDefaultCategoryId(-2, backupCategories, localCategoryIdsByName))
+
+        assertEquals(
+            setOf("12", "42", "0"),
+            BackupRestorer.remapCategoryIds(setOf("3", "9", "0", "77"), backupCategories, localCategoryIdsByName),
+        )
+        assertEquals(
+            setOf("0"),
+            BackupRestorer.remapCategoryIds(setOf("0", "55"), listOf(BackupCategory(name = "Action", id = 0L)), localCategoryIdsByName),
+        )
+        assertEquals(
+            emptySet<String>(),
+            BackupRestorer.remapCategoryIds(setOf("3"), emptyList(), localCategoryIdsByName),
+        )
+    }
+
+    @Test
+    fun allowsNonLibraryBackupsAndRejectsEmptyOrLegacyJsonBackups() {
+        assertFalse(BackupFileValidator.hasRestorableContent(Backup(emptyList())))
+        assertFalse(
+            BackupFileValidator.hasRestorableContent(
+                Backup(
+                    backupManga = emptyList(),
+                    backupSourcePreferences = listOf(BackupSourcePreferences("source_1", emptyList())),
+                ),
+            ),
+        )
+        assertTrue(
+            BackupFileValidator.hasRestorableContent(
+                Backup(
+                    backupManga = emptyList(),
+                    backupCategories = listOf(BackupCategory(name = "Reading", id = 1L)),
+                ),
+            ),
+        )
+        assertTrue(
+            BackupFileValidator.hasRestorableContent(
+                Backup(
+                    backupManga = emptyList(),
+                    backupPreferences = listOf(BackupPreference("pref_key", BooleanPreferenceValue(true))),
+                ),
+            ),
+        )
+        assertTrue(
+            BackupFileValidator.hasRestorableContent(
+                Backup(
+                    backupManga = emptyList(),
+                    backupPreferences = listOf(BackupPreference("extension_repos", StringSetPreferenceValue(setOf("https://example.com")))),
+                ),
+            ),
+        )
+        assertTrue(
+            BackupFileValidator.hasRestorableContent(
+                Backup(
+                    backupManga = emptyList(),
+                    backupSourcePreferences =
+                        listOf(
+                            BackupSourcePreferences(
+                                "source_1",
+                                listOf(BackupPreference("pref", BooleanPreferenceValue(false))),
+                            ),
+                        ),
+                ),
+            ),
+        )
+
+        listOf("{}", "{\"version\":2}", "{\n  \"backup\": []\n}").forEach { json ->
+            val error =
+                assertThrows(IOException::class.java) {
+                    BackupUtil.readBackupBytes(Buffer().writeUtf8(json)) { "JSON backup not supported" }
+                }
+            assertEquals("JSON backup not supported", error.message)
+        }
+
+        val payload = ProtoBuf.encodeToByteArray(Backup(emptyList(), listOf(BackupCategory(name = "Sci-Fi", id = 4L))))
+        val gzipped = Buffer()
+        GzipSink(gzipped).buffer().use { it.write(payload) }
+        val decodedBytes = BackupUtil.readBackupBytes(gzipped) { "JSON backup not supported" }
+        assertArrayEquals(payload, decodedBytes)
     }
 }

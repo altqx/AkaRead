@@ -3,6 +3,7 @@ package eu.kanade.tachiyomi.data.backup
 import android.content.Context
 import android.net.Uri
 import eu.kanade.tachiyomi.R
+import eu.kanade.tachiyomi.data.backup.models.Backup
 import eu.kanade.tachiyomi.data.track.TrackManager
 import eu.kanade.tachiyomi.source.SourceManager
 import eu.kanade.tachiyomi.util.BackupUtil
@@ -30,7 +31,7 @@ class BackupFileValidator(
                 throw IllegalStateException(e)
             }
 
-        if (backup.backupManga.isEmpty()) {
+        if (!hasRestorableContent(backup)) {
             throw IllegalStateException(context.getString(R.string.backup_has_no_manga))
         }
 
@@ -60,4 +61,12 @@ class BackupFileValidator(
         val missingSources: List<String>,
         val missingTrackers: List<String>,
     )
+
+    companion object {
+        fun hasRestorableContent(backup: Backup): Boolean =
+            backup.backupManga.isNotEmpty() ||
+                backup.backupCategories.isNotEmpty() ||
+                backup.backupPreferences.isNotEmpty() ||
+                backup.backupSourcePreferences.any { it.prefs.isNotEmpty() }
+    }
 }

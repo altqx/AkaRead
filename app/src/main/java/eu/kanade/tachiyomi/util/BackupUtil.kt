@@ -3,13 +3,21 @@ package eu.kanade.tachiyomi.util
 import android.annotation.SuppressLint
 import android.content.Context
 import android.net.Uri
+import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.data.backup.BackupCreator
 import eu.kanade.tachiyomi.data.backup.models.Backup
+import okio.BufferedSource
 import okio.buffer
 import okio.gzip
 import okio.source
+import java.io.IOException
 
 object BackupUtil {
+    private const val MAGIC_GZIP_SIGNATURE = 0x1f8b
+    private const val MAGIC_JSON_SIGNATURE1 = 0x7b7d // `{}`
+    private const val MAGIC_JSON_SIGNATURE2 = 0x7b22 // `{"`
+    private const val MAGIC_JSON_SIGNATURE3 = 0x7b0a // `{\n`
+
     /**
      * Decode a potentially-gzipped backup.
      */
@@ -26,16 +34,31 @@ object BackupUtil {
                 .source()
                 .buffer()
 
-        val peeked = backupStringSource.peek()
-        peeked.require(2)
-        val id1id2 = peeked.readShort()
-        val backupString =
-            if (id1id2.toInt() == 0x1f8b) { // 0x1f8b is gzip magic bytes
-                backupStringSource.gzip().buffer()
-            } else {
-                backupStringSource
-            }.use { it.readByteArray() }
+        val backupBytes =
+            readBackupBytes(backupStringSource) {
+                context.getString(R.string.invalid_backup_file_json)
+            }
 
-        return backupCreator.parser.decodeFromByteArray(Backup.serializer(), backupString)
+        return backupCreator.parser.decodeFromByteArray(Backup.serializer(), backupBytes)
     }
+
+    internal fun readBackupBytes(
+        source: BufferedSource,
+        jsonErrorMessage: () -> String,
+    ): ByteArray =
+        source.use { buffered ->
+            val peeked = buffered.peek()
+            peeked.require(2)
+            val id1id2 = peeked.readShort().toInt()
+            val decodedSource =
+                when (id1id2) {
+                    MAGIC_GZIP_SIGNATURE -> buffered.gzip().buffer()
+                    MAGIC_JSON_SIGNATURE1, MAGIC_JSON_SIGNATURE2, MAGIC_JSON_SIGNATURE3 -> {
+                        throw IOException(jsonErrorMessage())
+                    }
+                    else -> buffered
+                }
+
+            decodedSource.use { it.readByteArray() }
+        }
 }

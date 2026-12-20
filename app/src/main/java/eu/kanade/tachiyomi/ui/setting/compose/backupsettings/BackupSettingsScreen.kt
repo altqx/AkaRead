@@ -41,6 +41,7 @@ fun BackupSettingsScreen(
     onBackupsDirectoryClick: () -> Unit,
     numberOfBackups: Int,
     onNumberOfBackupsChange: (Int) -> Unit,
+    lastAutoBackupSummary: String,
     modifier: Modifier = Modifier,
     contentPadding: PaddingValues = PaddingValues(),
 ) {
@@ -132,7 +133,11 @@ fun BackupSettingsScreen(
             }
         }
         item(key = "backup_info") {
-            BackupInfoRow(summary = stringResource(R.string.backup_info))
+            BackupInfoRow(
+                summary =
+                    stringResource(R.string.backup_info) + "\n\n" +
+                        stringResource(R.string.last_auto_backup_info, lastAutoBackupSummary),
+            )
         }
     }
 

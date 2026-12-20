@@ -354,6 +354,8 @@ class PreferencesHelper(
 
     fun backupInterval() = flowPrefs.getInt(Keys.backupInterval, 0)
 
+    fun lastAutoBackupTimestamp() = flowPrefs.getLong(Keys.lastAutoBackupTimestamp, 0L)
+
     fun removeAfterReadSlots() = flowPrefs.getInt(Keys.removeAfterReadSlots, -1)
 
     fun removeAfterMarkedAsRead() = prefs.getBoolean(Keys.removeAfterMarkedAsRead, false)

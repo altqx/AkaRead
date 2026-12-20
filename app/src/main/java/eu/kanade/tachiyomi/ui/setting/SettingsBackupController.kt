@@ -18,6 +18,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.core.net.toUri
 import androidx.preference.PreferenceScreen
 import com.hippo.unifile.UniFile
@@ -32,9 +33,9 @@ import eu.kanade.tachiyomi.ui.setting.compose.ComposeSettingsController
 import eu.kanade.tachiyomi.ui.setting.compose.backupsettings.BackupSettingsScreen
 import eu.kanade.tachiyomi.ui.setting.compose.collectAsState
 import eu.kanade.tachiyomi.util.system.DeviceUtil
-import eu.kanade.tachiyomi.util.system.disableItems
 import eu.kanade.tachiyomi.util.system.materialAlertDialog
 import eu.kanade.tachiyomi.util.system.openInBrowser
+import eu.kanade.tachiyomi.util.system.timeSpanFromNow
 import eu.kanade.tachiyomi.util.system.toast
 import eu.kanade.tachiyomi.util.view.requestFilePermissionsSafe
 import kotlinx.coroutines.flow.launchIn
@@ -64,9 +65,16 @@ class SettingsBackupController : ComposeSettingsController() {
         val backupInterval by preferences.backupInterval().collectAsState()
         val backupsDirectory by preferences.backupsDirectory().collectAsState()
         val numberOfBackups by preferences.numberOfBackups().collectAsState()
+        val lastAutoBackupTimestamp by preferences.lastAutoBackupTimestamp().collectAsState()
         val context = LocalContext.current
         val backupsDirectorySummary =
             UniFile.fromUri(context, backupsDirectory.toUri()).filePath + "/automatic"
+        val lastAutoBackupSummary =
+            if (lastAutoBackupTimestamp > 0L) {
+                lastAutoBackupTimestamp.timeSpanFromNow(context, preferences, includeTime = true)
+            } else {
+                stringResource(R.string.never)
+            }
 
         val createLauncher =
             rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
@@ -133,6 +141,7 @@ class SettingsBackupController : ComposeSettingsController() {
             onBackupsDirectoryClick = ::onBackupsDirectoryClick,
             numberOfBackups = numberOfBackups,
             onNumberOfBackupsChange = { preferences.numberOfBackups().set(it) },
+            lastAutoBackupSummary = lastAutoBackupSummary,
             contentPadding = contentPaddingValues(),
         )
     }
@@ -323,17 +332,17 @@ class SettingsBackupController : ComposeSettingsController() {
             .setMultiChoiceItems(
                 options.toTypedArray(),
                 List(options.size) { index -> index != privateSettingsIndex }.toBooleanArray(),
-            ) { dialog, position, _ ->
-                if (position == 0) {
-                    val listView = (dialog as AlertDialog).listView
-                    listView.setItemChecked(position, true)
-                }
+            ) { dialog, _, _ ->
+                val listView = (dialog as AlertDialog).listView
+                val canCreate = listOf(0, 1, 7, 8, 9).any { listView.isItemChecked(it) }
+                dialog.getButton(AlertDialog.BUTTON_POSITIVE).isEnabled = canCreate
             }.setPositiveButton(R.string.create) { dialog, _ ->
                 val listView = (dialog as AlertDialog).listView
                 var flags = 0
-                for (i in 1 until listView.count) {
+                for (i in 0 until listView.count) {
                     if (listView.isItemChecked(i)) {
                         when (i) {
+                            0 -> flags = flags or BackupConst.BACKUP_LIBRARY
                             1 -> flags = flags or BackupConst.BACKUP_CATEGORY
                             2 -> flags = flags or BackupConst.BACKUP_CHAPTER
                             3 -> flags = flags or BackupConst.BACKUP_TRACK
@@ -350,9 +359,6 @@ class SettingsBackupController : ComposeSettingsController() {
                 createBackup(flags)
             }.setNegativeButton(android.R.string.cancel, null)
             .show()
-            .apply {
-                disableItems(arrayOf(options.first()))
-            }
     }
 
     private fun showBackupRestoreDialog(uri: Uri) {

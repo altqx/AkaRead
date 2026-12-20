@@ -914,6 +914,7 @@
     <string name="backup_frequency">Backup frequency</string>
     <string name="max_auto_backups">Max automatic backups</string>
     <string name="invalid_backup_file">Invalid backup file</string>
+    <string name="invalid_backup_file_json">JSON backup not supported</string>
     <string name="backup_has_no_manga">Backup does not contain any entries.</string>
     <string name="backup_failed">Backup failed</string>
     <string name="empty_backup_error">No library entries to back up</string>
@@ -927,6 +928,7 @@
     <string name="backup_restore_invalid_uri">Error: empty URI</string>
     <string name="creating_backup">Creating backup</string>
     <string name="backup_info">Automatic backups are highly recommended. You should keep copies in other places as well. Backups may contain sensitive data including any stored passwords; be careful if sharing.</string>
+    <string name="last_auto_backup_info">Last automatically backed up: %s</string>
     <string name="what_should_backup">What do you want to backup?</string>
     <string name="what_should_restore">What do you want to restore?</string>
     <string name="private_settings">Include sensitive settings (e.g. tracker login tokens)</string>

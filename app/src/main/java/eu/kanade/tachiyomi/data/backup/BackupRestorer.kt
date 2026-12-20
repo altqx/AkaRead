@@ -21,6 +21,7 @@ import eu.kanade.tachiyomi.data.database.models.History
 import eu.kanade.tachiyomi.data.database.models.Manga
 import eu.kanade.tachiyomi.data.database.models.MangaCategory
 import eu.kanade.tachiyomi.data.database.models.Track
+import eu.kanade.tachiyomi.data.download.DownloadManager
 import eu.kanade.tachiyomi.data.library.CustomMangaManager
 import eu.kanade.tachiyomi.data.library.LibraryUpdateJob
 import eu.kanade.tachiyomi.data.preference.AndroidPreferenceStore
@@ -34,10 +35,12 @@ import eu.kanade.tachiyomi.ui.library.LibrarySort
 import eu.kanade.tachiyomi.util.BackupUtil
 import eu.kanade.tachiyomi.util.chapter.ChapterUtil
 import eu.kanade.tachiyomi.util.system.createFileInCacheDir
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.isActive
 import kotlinx.serialization.protobuf.ProtoBuf
 import okio.source
+import timber.log.Timber
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 import uy.kohesive.injekt.injectLazy
@@ -53,6 +56,7 @@ class BackupRestorer(
 ) {
     private val db: DatabaseHelper by injectLazy()
     private val customMangaManager: CustomMangaManager by injectLazy()
+    private val downloadManager: DownloadManager by injectLazy()
     private val preferenceStore: PreferenceStore = Injekt.get()
     private val parser = ProtoBuf
 
@@ -116,23 +120,60 @@ class BackupRestorer(
         sourceMapping = backupMaps.associate { it.sourceId to it.name }
 
         return coroutineScope {
-            if (restoreAppPrefs) restoreAppPreferences(backup.backupPreferences)
+            if (restoreAppPrefs) restoreAppPreferences(backup.backupPreferences, backup.backupCategories)
             if (restoreExtensionRepos) restoreExtensionRepoPreferences(backup.backupPreferences)
             if (restoreSourcePrefs) restoreSourcePreferences(backup.backupSourcePreferences)
 
             if (restoreLibrary) {
                 val categoriesForManga = if (restoreCategories) backup.backupCategories else emptyList()
 
-                // Restore individual manga, batched into transactions to avoid
-                // committing to disk on every single database write
                 backup.backupManga.chunked(100).forEach { mangaChunk ->
                     if (!isActive) {
                         return@coroutineScope false
                     }
 
-                    db.inTransaction {
-                        mangaChunk.forEach { restoreManga(it, categoriesForManga) }
+                    val chunkStartProgress = restoreProgress
+                    val chunkStartErrors = errors.size
+                    val restoredAsBatch =
+                        try {
+                            db.inTransaction {
+                                mangaChunk.forEach { restoreManga(it, categoriesForManga) }
+                            }
+                            true
+                        } catch (e: Exception) {
+                            if (e is CancellationException) throw e
+                            Timber.w(e, "Batch restore failed, retrying entry by entry")
+                            false
+                        }
+
+                    if (!restoredAsBatch) {
+                        restoreProgress = chunkStartProgress
+                        while (errors.size > chunkStartErrors) {
+                            errors.removeAt(errors.lastIndex)
+                        }
+                        mangaChunk.forEach { backupManga ->
+                            if (!isActive) {
+                                return@coroutineScope false
+                            }
+                            try {
+                                db.inTransaction {
+                                    restoreManga(backupManga, categoriesForManga)
+                                }
+                            } catch (e: Exception) {
+                                if (e is CancellationException) throw e
+                                val sourceName = sourceMapping[backupManga.source] ?: backupManga.source.toString()
+                                errors.add(Date() to "${backupManga.title} [$sourceName]: ${e.message}")
+                                restoreProgress += 1
+                                showRestoreProgress(restoreProgress, restoreAmount, backupManga.title)
+                            }
+                        }
                     }
+                }
+
+                try {
+                    downloadManager.refreshCache()
+                } catch (e: Exception) {
+                    Timber.e(e, "Failed to refresh download cache after restore")
                 }
             }
             true
@@ -445,9 +486,24 @@ class BackupRestorer(
         db.updateMangaFilteredScanlators(manga).executeAsBlocking()
     }
 
-    private fun restoreAppPreferences(preferences: List<BackupPreference>) {
+    private fun restoreAppPreferences(
+        preferences: List<BackupPreference>,
+        backupCategories: List<BackupCategory>,
+    ) {
         val filtered = preferences.filter { BackupConst.isAppPreference(it.key) }
-        restorePreferences(filtered, preferenceStore)
+        val localCategoryIdsByName =
+            db
+                .getCategories()
+                .executeAsBlocking()
+                .mapNotNull { category -> category.id?.let { category.name to it } }
+                .toMap()
+        restorePreferences(
+            toRestore = filtered,
+            preferenceStore = preferenceStore,
+            backupCategories = backupCategories,
+            localCategoryIdsByName = localCategoryIdsByName,
+            remapCategories = true,
+        )
 
         ExtensionUpdateJob.setupTask(context)
         LibraryUpdateJob.setupTask(context)
@@ -478,6 +534,9 @@ class BackupRestorer(
     private fun restorePreferences(
         toRestore: List<BackupPreference>,
         preferenceStore: PreferenceStore,
+        backupCategories: List<BackupCategory> = emptyList(),
+        localCategoryIdsByName: Map<String, Int> = emptyMap(),
+        remapCategories: Boolean = false,
     ) {
         val prefs = preferenceStore.getAll()
         toRestore.forEach { (key, value) ->
@@ -515,7 +574,13 @@ class BackupRestorer(
             when (value) {
                 is IntPreferenceValue -> {
                     if (prefs[key] is Int?) {
-                        preferenceStore.getInt(key).set(value.value)
+                        val newValue =
+                            if (remapCategories && key == PreferenceKeys.defaultCategory) {
+                                remapDefaultCategoryId(value.value, backupCategories, localCategoryIdsByName)
+                            } else {
+                                value.value
+                            }
+                        newValue?.let { preferenceStore.getInt(key).set(it) }
                     }
                 }
                 is LongPreferenceValue -> {
@@ -540,7 +605,15 @@ class BackupRestorer(
                 }
                 is StringSetPreferenceValue -> {
                     if (prefs[key] is Set<*>?) {
-                        preferenceStore.getStringSet(key).set(value.value)
+                        if (remapCategories && key in CATEGORY_ID_PREFERENCE_KEYS) {
+                            val remapped = remapCategoryIds(value.value, backupCategories, localCategoryIdsByName)
+                            if (remapped.isNotEmpty()) {
+                                val pref = preferenceStore.getStringSet(key)
+                                pref.set(pref.get() + remapped)
+                            }
+                        } else {
+                            preferenceStore.getStringSet(key).set(value.value)
+                        }
                     }
                 }
             }
@@ -582,6 +655,16 @@ class BackupRestorer(
     }
 
     companion object {
+        internal val CATEGORY_ID_PREFERENCE_KEYS =
+            setOf(
+                "library_update_categories",
+                "library_update_categories_exclude",
+                "download_new_categories",
+                "download_new_categories_exclude",
+                "remove_exclude_categories",
+                "collapsed_categories",
+            )
+
         // Keys upstream (Mihon) stores as Long that J2K stores as Int.
         private val mihonLongToJ2kIntPreferenceKeys =
             setOf(
@@ -591,5 +674,40 @@ class BackupRestorer(
                 PreferenceKeys.defaultChapterSortBySourceOrNumber,
                 PreferenceKeys.defaultChapterSortByAscendingOrDescending,
             )
+
+        internal fun remapDefaultCategoryId(
+            backupId: Int,
+            backupCategories: List<BackupCategory>,
+            localCategoryIdsByName: Map<String, Int>,
+        ): Int? {
+            if (backupId <= 0) return backupId
+            val categoryName =
+                backupCategories
+                    .firstOrNull { it.id == backupId.toLong() }
+                    ?.name
+                    ?: return null
+            return localCategoryIdsByName[categoryName]
+        }
+
+        internal fun remapCategoryIds(
+            backupIds: Set<String>,
+            backupCategories: List<BackupCategory>,
+            localCategoryIdsByName: Map<String, Int>,
+        ): Set<String> {
+            val backupCategoriesById =
+                backupCategories
+                    .filter { it.id > 0L }
+                    .associateBy { it.id.toString() }
+            return backupIds
+                .mapNotNull { rawId ->
+                    if (rawId == "0") {
+                        "0"
+                    } else {
+                        backupCategoriesById[rawId]?.name?.let { name ->
+                            localCategoryIdsByName[name]?.toString()
+                        }
+                    }
+                }.toSet()
+        }
     }
 }

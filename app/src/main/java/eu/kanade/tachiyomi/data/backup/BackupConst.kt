@@ -28,8 +28,10 @@ object BackupConst {
     const val BACKUP_EXTENSION_REPOS_MASK = 0x100
     const val BACKUP_PRIVATE_PREFS = 0x200
     const val BACKUP_PRIVATE_PREFS_MASK = 0x200
+    const val BACKUP_LIBRARY = 0x400
+    const val BACKUP_LIBRARY_MASK = 0x400
 
-    const val BACKUP_ALL = 0x17F
+    const val BACKUP_ALL = 0x57F
 
     // Restore options
     const val RESTORE_LIBRARY = 0x1
@@ -45,8 +47,37 @@ object BackupConst {
 
     const val RESTORE_ALL = 0x1F
 
-    fun isAppPreference(key: String): Boolean = key !in EXTENSION_REPO_PREFERENCE_KEYS && key !in DEVICE_ONLY_PREFERENCE_KEYS
+    fun isAppState(key: String): Boolean = key in APP_STATE_PREFERENCE_KEYS || key.startsWith(APP_STATE_PREFIX)
 
-    private val DEVICE_ONLY_PREFERENCE_KEYS = setOf(PreferenceKeys.flareSolverrUrl, PreferenceKeys.useFlareSolverr)
+    fun isAppPreference(key: String): Boolean =
+        key !in EXTENSION_REPO_PREFERENCE_KEYS &&
+            key !in DEVICE_ONLY_PREFERENCE_KEYS &&
+            !isAppState(key)
+
+    private const val APP_STATE_PREFIX = "__APP_STATE_"
+
+    private val DEVICE_ONLY_PREFERENCE_KEYS =
+        setOf(
+            PreferenceKeys.flareSolverrUrl,
+            PreferenceKeys.useFlareSolverr,
+            PreferenceKeys.backupDirectory,
+            PreferenceKeys.downloadsDirectory,
+        )
+
+    private val APP_STATE_PREFERENCE_KEYS =
+        setOf(
+            PreferenceKeys.lastAutoBackupTimestamp,
+            PreferenceKeys.lastUsedCatalogueSource,
+            PreferenceKeys.lastUsedCategory,
+            PreferenceKeys.lastUsedCategoryAtTop,
+            PreferenceKeys.lastUnlock,
+            "library_unseen_updates_count",
+            "library_update_last_timestamp",
+            "last_library_suggestion",
+            "last_used_source",
+            "last_used_sources",
+            "last_version_code",
+        )
+
     val EXTENSION_REPO_PREFERENCE_KEYS = setOf("extension_repos", "extension_repo_metadata")
 }
