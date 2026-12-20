@@ -25,6 +25,7 @@ import app.akaread.data.library.LibraryUpdateJob
 import app.akaread.data.preference.PreferencesHelper
 import app.akaread.data.track.EnhancedTrackService
 import app.akaread.data.track.TrackService
+import app.akaread.data.track.autoBindSourceTrackers
 import app.akaread.data.track.model.AutoTrackState
 import app.akaread.source.LocalSource
 import eu.kanade.tachiyomi.source.Source
@@ -447,7 +448,9 @@ class MangaDetailsPresenter(
                     }
                 }
 
+            var shouldAutoBindTrackers = false
             if (networkManga != null) {
+                val wasInitialized = manga.initialized
                 manga.copyFrom(networkManga)
                 manga.initialized = true
 
@@ -455,6 +458,7 @@ class MangaDetailsPresenter(
                     coverCache.deleteFromCache(thumbnailUrl)
                 }
                 db.insertManga(manga).executeAsBlocking()
+                shouldAutoBindTrackers = !wasInitialized && manga.favorite && manga.trackers.isNotEmpty()
 
                 launchIO {
                     val request =
@@ -504,6 +508,20 @@ class MangaDetailsPresenter(
                     }
                 }
                 getChapters()
+            }
+            if (shouldAutoBindTrackers) {
+                presenterScope.launchIO {
+                    val boundCount =
+                        autoBindSourceTrackers(
+                            manga = manga,
+                            db = db,
+                            trackManager = AppGraph.get().trackManager,
+                            preferences = preferences,
+                        )
+                    if (boundCount > 0) {
+                        fetchTracks()
+                    }
+                }
             }
             isLoading = false
             if (error == null) {

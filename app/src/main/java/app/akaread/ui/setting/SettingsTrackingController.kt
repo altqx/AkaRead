@@ -60,6 +60,7 @@ class SettingsTrackingController :
     private val autoUpdateTrackPref by lazy { flowPrefs.getBoolean(Keys.autoUpdateTrack, true) }
     private val autoUpdateTrackOnMarkReadPref by lazy { preferences.autoUpdateTrackOnMarkRead() }
     private val twowaySyncTrackingPref by lazy { flowPrefs.getBoolean(Keys.twowaySyncTracking, false) }
+    private val autoBindTrackersPref by lazy { preferences.autoBindTrackers() }
 
     @Composable
     override fun ComposeContent() {
@@ -84,6 +85,7 @@ class SettingsTrackingController :
             autoUpdateTrack = autoUpdateTrackPref,
             autoUpdateTrackOnMarkRead = autoUpdateTrackOnMarkReadPref,
             twowaySyncTracking = twowaySyncTrackingPref,
+            autoBindTrackers = autoBindTrackersPref,
             services =
                 listOf(
                     trackManager.myAnimeList,
@@ -240,6 +242,12 @@ class SettingsTrackingController :
                 key = Keys.twowaySyncTracking
                 titleRes = R.string.two_way_sync_tracking
                 defaultValue = false
+            }
+            switchPreference {
+                key = Keys.autoBindTrackers
+                titleRes = R.string.auto_bind_trackers
+                summaryRes = R.string.auto_bind_trackers_summary
+                defaultValue = true
             }
             preferenceCategory {
                 titleRes = R.string.services

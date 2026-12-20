@@ -311,6 +311,8 @@ class PreferencesHelper(
 
     fun twowaySyncTracking() = prefs.getBoolean(Keys.twowaySyncTracking, false)
 
+    fun autoBindTrackers() = flowPrefs.getBoolean(Keys.autoBindTrackers, true)
+
     fun trackingsToAddOnline() = flowPrefs.getStringSet(Keys.trackingsToAddOnline, emptySet())
 
     fun lastUsedCatalogueSource() = flowPrefs.getLong(Keys.lastUsedCatalogueSource, -1)

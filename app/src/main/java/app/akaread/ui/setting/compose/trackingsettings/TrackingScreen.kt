@@ -59,6 +59,7 @@ fun TrackingScreen(
     autoUpdateTrack: FlowPreference<Boolean>,
     autoUpdateTrackOnMarkRead: FlowPreference<AutoTrackState>,
     twowaySyncTracking: FlowPreference<Boolean>,
+    autoBindTrackers: FlowPreference<Boolean>,
     services: List<TrackService>,
     aniList: TrackService,
     kitsu: TrackService,
@@ -74,6 +75,7 @@ fun TrackingScreen(
     val autoUpdateTrackChecked by autoUpdateTrack.collectAsState()
     val autoUpdateTrackOnMarkReadValue by autoUpdateTrackOnMarkRead.collectAsState()
     val twowaySyncTrackingChecked by twowaySyncTracking.collectAsState()
+    val autoBindTrackersChecked by autoBindTrackers.collectAsState()
 
     val listState = rememberLazyListState()
     val keyToIndex =
@@ -83,6 +85,7 @@ fun TrackingScreen(
                 put(Keys.autoUpdateTrack, index++)
                 put(Keys.autoUpdateTrackOnMarkRead, index++)
                 put(Keys.twowaySyncTracking, index++)
+                put(Keys.autoBindTrackers, index++)
                 put("tracking_services_header", index++)
                 services.forEach { service ->
                     val serviceIndex = index++
@@ -159,6 +162,15 @@ fun TrackingScreen(
                 title = stringResource(R.string.two_way_sync_tracking),
                 checked = twowaySyncTrackingChecked,
                 onCheckedChange = { twowaySyncTracking.set(it) },
+            )
+        }
+        item(key = Keys.autoBindTrackers) {
+            SwitchPreferenceRow(
+                modifier = if (highlightedKey == Keys.autoBindTrackers) Modifier.background(highlightedBackground) else Modifier,
+                title = stringResource(R.string.auto_bind_trackers),
+                summary = stringResource(R.string.auto_bind_trackers_summary),
+                checked = autoBindTrackersChecked,
+                onCheckedChange = { autoBindTrackers.set(it) },
             )
         }
         item(key = "tracking_services_header") {

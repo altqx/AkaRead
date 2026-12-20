@@ -19,6 +19,7 @@ import app.akaread.data.database.models.MangaCategory
 import app.akaread.data.preference.PreferencesHelper
 import app.akaread.data.track.EnhancedTrackService
 import app.akaread.data.track.TrackService
+import app.akaread.data.track.autoBindSourceTrackers
 import app.akaread.presentation.manga.DuplicateMangaBottomSheet
 import app.akaread.source.LocalSource
 import app.akaread.source.SourceManager
@@ -460,7 +461,9 @@ fun Manga.autoAddTrack(
     db: DatabaseHelper,
     onMangaMoved: () -> Unit,
 ) {
-    val loggedServices = AppGraph.get().trackManager.services.filter { it.isLogged }
+    val trackManager = AppGraph.get().trackManager
+    val preferences = AppGraph.get().preferencesHelper
+    val loggedServices = trackManager.services.filter { it.isLogged }
     val source = AppGraph.get().sourceManager.getOrStub(this.source)
     loggedServices
         .filterIsInstance<EnhancedTrackService>()
@@ -488,6 +491,16 @@ fun Manga.autoAddTrack(
                 }
             }
         }
+    if (trackers.isNotEmpty() && preferences.autoBindTrackers().get()) {
+        launchIO {
+            val boundCount = autoBindSourceTrackers(this@autoAddTrack, db, trackManager, preferences)
+            if (boundCount > 0) {
+                withUIContext {
+                    onMangaMoved()
+                }
+            }
+        }
+    }
 }
 
 fun Context.mapStatus(status: Int): String =

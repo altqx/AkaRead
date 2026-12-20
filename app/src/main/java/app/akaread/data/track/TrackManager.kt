@@ -14,6 +14,7 @@ import app.akaread.data.track.mangaupdates.MangaUpdates
 import app.akaread.data.track.myanimelist.MyAnimeList
 import app.akaread.data.track.shikimori.Shikimori
 import app.akaread.data.track.suwayomi.Suwayomi
+import eu.kanade.tachiyomi.source.model.SManga
 
 class TrackManager(
     context: Context,
@@ -96,6 +97,8 @@ class TrackManager(
             else -> null
         }
 
+    fun getService(tracker: SManga.Tracker): TrackService? = trackerIdFor(tracker)?.let(::getService)
+
     fun hasLoggedServices(): Boolean {
         val preferenceStore = AppGraph.get().preferenceStore
         return SERVICE_IDS.any { id ->
@@ -104,3 +107,19 @@ class TrackManager(
         }
     }
 }
+
+fun trackerIdFor(tracker: SManga.Tracker): Int? =
+    when (tracker) {
+        SManga.Tracker.MyAnimeList -> TrackManager.MYANIMELIST
+        SManga.Tracker.AniList -> TrackManager.ANILIST
+        SManga.Tracker.Kitsu -> TrackManager.KITSU
+        SManga.Tracker.Shikimori -> TrackManager.SHIKIMORI
+        SManga.Tracker.Bangumi -> TrackManager.BANGUMI
+        SManga.Tracker.MangaUpdates -> TrackManager.MANGA_UPDATES
+        SManga.Tracker.Hikka -> TrackManager.HIKKA
+        SManga.Tracker.MangaBaka -> TrackManager.MANGABAKA
+        SManga.Tracker.Comick -> TrackManager.COMICK
+        SManga.Tracker.AnimePlanet,
+        SManga.Tracker.NovelUpdates,
+        -> null
+    }

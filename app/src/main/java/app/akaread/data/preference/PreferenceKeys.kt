@@ -133,6 +133,8 @@ object PreferenceKeys {
 
     const val twowaySyncTracking = "two_way_sync_tracking"
 
+    const val autoBindTrackers = "auto_bind_trackers"
+
     const val trackingsToAddOnline = "pref_tracking_for_online"
 
     const val lastUsedCatalogueSource = "last_catalogue_source"

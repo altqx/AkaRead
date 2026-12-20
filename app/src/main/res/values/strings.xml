@@ -752,6 +752,8 @@
     <string name="auto_track_state_ask">Ask</string>
     <string name="confirm_tracker_update">Update tracker to chapter %1$s?</string>
     <string name="two_way_sync_tracking">Enable two-way sync to mirror tracking services progress in app</string>
+    <string name="auto_bind_trackers">Auto-link trackers from source</string>
+    <string name="auto_bind_trackers_summary">Automatically bind logged-in trackers when a source provides tracker IDs</string>
     <string name="reading">Reading</string>
     <string name="currently_reading">Currently Reading</string>
     <string name="dropped">Dropped</string>

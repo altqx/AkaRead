@@ -73,6 +73,13 @@ abstract class TrackService(
 
     abstract suspend fun search(query: String): List<TrackSearch>
 
+    open suspend fun resolveByRemoteId(remoteId: String): TrackSearch? {
+        if (this is EnhancedTrackService) return null
+        val trimmed = remoteId.trim()
+        if (trimmed.isEmpty()) return null
+        return search("$SEARCH_ID_PREFIX$trimmed").firstOrNull()
+    }
+
     abstract suspend fun refresh(track: Track): Track
 
     abstract suspend fun login(
