@@ -20,10 +20,12 @@ import app.akaread.R
 import app.akaread.data.notification.Notifications
 import app.akaread.data.preference.PreferencesHelper
 import app.akaread.extension.ExtensionUpdateJob
+import app.akaread.util.system.DataSyncTimeoutGuard
 import app.akaread.util.system.connectivityManager
 import app.akaread.util.system.isConnectedToWifi
 import app.akaread.util.system.isOnline
 import app.akaread.util.system.tryToSetForeground
+import app.akaread.util.system.wasStoppedByDataSyncTimeout
 import app.akaread.di.AppGraph
 import app.akaread.source.SourceManager
 import kotlinx.coroutines.CancellationException
@@ -33,6 +35,8 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
+import timber.log.Timber
 import java.util.concurrent.atomic.AtomicReference
 
 /**
@@ -61,13 +65,16 @@ class DownloadJob(
     override suspend fun doWork(): Result {
         activeJob.set(this)
         val runExtJobAfter = inputData.getBoolean(START_EXT_JOB_AFTER, false)
+        val timeoutGuard = DataSyncTimeoutGuard()
+        var timedOut = false
 
         return try {
             tryToSetForeground()
             sourceManager.awaitLoaded()
             downloadManager.awaitRestored()
 
-            if (isStopped) {
+            if (isStopped || timeoutGuard.isExceeded()) {
+                timedOut = timeoutGuard.isExceeded()
                 return Result.success()
             }
 
@@ -76,14 +83,20 @@ class DownloadJob(
                 downloadManager.startDownloads()
             }
             if (active && !isStopped && downloadManager.isRunning) {
-                awaitUntilFinishedOrOffline()
+                timedOut = awaitUntilFinishedOrOffline(timeoutGuard)
             }
             Result.success()
         } catch (_: CancellationException) {
+            if (wasStoppedByDataSyncTimeout()) {
+                Timber.w("DownloadJob stopped due to dataSync foreground service timeout")
+            }
             Result.success()
         } finally {
+            val stoppedByTimeout = timedOut || wasStoppedByDataSyncTimeout()
             if (activeJob.compareAndSet(this, null)) {
-                if (downloadManager.isRunning) {
+                if (stoppedByTimeout && (downloadManager.isRunning || downloadManager.hasQueue())) {
+                    downloadManager.pauseDownloads()
+                } else if (downloadManager.isRunning) {
                     downloadManager.pauseDownloader()
                 }
                 callListeners(false, downloadManager)
@@ -94,9 +107,10 @@ class DownloadJob(
         }
     }
 
-    private suspend fun awaitUntilFinishedOrOffline() {
+    private suspend fun awaitUntilFinishedOrOffline(timeoutGuard: DataSyncTimeoutGuard): Boolean {
         val signals = Channel<Unit>(Channel.CONFLATED)
         val cm = applicationContext.connectivityManager
+        var timedOut = false
         val callback =
             object : ConnectivityManager.NetworkCallback() {
                 override fun onAvailable(network: Network) {
@@ -139,7 +153,18 @@ class DownloadJob(
                     }
                 try {
                     while (!isStopped && checkConnectivity() && downloadManager.isRunning) {
-                        signals.receive()
+                        val remainingMs = timeoutGuard.remainingMs()
+                        if (remainingMs <= 0L) {
+                            Timber.w("DownloadJob reached dataSync foreground service soft limit; pausing downloads")
+                            timedOut = true
+                            break
+                        }
+                        val received = withTimeoutOrNull(remainingMs) { signals.receive() }
+                        if (received == null && timeoutGuard.isExceeded()) {
+                            Timber.w("DownloadJob reached dataSync foreground service soft limit; pausing downloads")
+                            timedOut = true
+                            break
+                        }
                     }
                 } finally {
                     stateWatcher.cancel()
@@ -152,6 +177,7 @@ class DownloadJob(
                 runCatching { cm.unregisterNetworkCallback(callback) }
             }
         }
+        return timedOut
     }
 
     private fun checkConnectivity(): Boolean =

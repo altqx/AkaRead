@@ -14,12 +14,15 @@ import androidx.work.WorkerParameters
 import androidx.work.workDataOf
 import app.akaread.R
 import app.akaread.data.notification.Notifications
+import app.akaread.util.system.DataSyncTimeoutGuard
 import app.akaread.util.system.jobIsRunning
 import app.akaread.util.system.localeContext
 import app.akaread.util.system.notificationManager
 import app.akaread.util.system.tryToSetForeground
+import app.akaread.util.system.wasStoppedByDataSyncTimeout
 import app.akaread.util.system.withIOContext
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.withTimeoutOrNull
 import timber.log.Timber
 
 class BackupRestoreJob(
@@ -42,25 +45,44 @@ class BackupRestoreJob(
 
     override suspend fun doWork(): Result {
         Notifications.ensureChannelsCreated(context)
+        val timeoutGuard = DataSyncTimeoutGuard()
         tryToSetForeground()
 
-        val uriPath = inputData.getString(BackupConst.EXTRA_URI) ?: return Result.failure()
-        val flags = inputData.getInt(BACKUP_FLAGS_KEY, BackupConst.RESTORE_ALL)
-
-        val uri = Uri.parse(uriPath) ?: return Result.failure()
-
         return try {
-            val completed =
-                withIOContext {
-                    restorer.restoreBackup(uri, flags)
+            val uriPath = inputData.getString(BackupConst.EXTRA_URI) ?: return Result.failure()
+            val flags = inputData.getInt(BACKUP_FLAGS_KEY, BackupConst.RESTORE_ALL)
+            val uri = Uri.parse(uriPath) ?: return Result.failure()
+
+            if (isStopped || timeoutGuard.isExceeded()) {
+                if (wasStoppedByDataSyncTimeout() || timeoutGuard.isExceeded()) {
+                    Timber.w("BackupRestoreJob stopped before restore due to dataSync foreground service timeout")
+                    notifier.showRestoreError(context.getString(R.string.restoring_backup_canceled))
                 }
-            if (!completed) {
-                notifier.showRestoreError(context.getString(R.string.restoring_backup_canceled))
-                Result.failure()
-            } else {
-                Result.success()
+                return Result.success()
+            }
+
+            val completed =
+                withTimeoutOrNull(timeoutGuard.remainingMs()) {
+                    withIOContext {
+                        restorer.restoreBackup(uri, flags)
+                    }
+                }
+            when {
+                completed == null || timeoutGuard.isExceeded() -> {
+                    Timber.w("BackupRestoreJob reached dataSync foreground service soft limit; stopping gracefully")
+                    notifier.showRestoreError(context.getString(R.string.restoring_backup_canceled))
+                    Result.success()
+                }
+                !completed -> {
+                    notifier.showRestoreError(context.getString(R.string.restoring_backup_canceled))
+                    Result.failure()
+                }
+                else -> Result.success()
             }
         } catch (exception: CancellationException) {
+            if (wasStoppedByDataSyncTimeout()) {
+                Timber.w("BackupRestoreJob stopped due to dataSync foreground service timeout")
+            }
             notifier.showRestoreError(context.getString(R.string.restoring_backup_canceled))
             throw exception
         } catch (exception: Exception) {

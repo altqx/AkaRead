@@ -88,11 +88,6 @@ android {
         ndk {
             abiFilters += supportedAbis
         }
-        externalNativeBuild {
-            cmake {
-                arguments("-DHAVE_LIBJXL=FALSE")
-            }
-        }
     }
 
     splits {

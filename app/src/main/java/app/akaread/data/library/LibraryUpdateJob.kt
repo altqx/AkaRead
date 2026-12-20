@@ -60,11 +60,13 @@ import app.akaread.util.manga.FetchInterval
 import app.akaread.util.manga.MangaShortcutManager
 import app.akaread.util.shouldDownloadNewChapters
 import app.akaread.util.storage.getUriCompat
+import app.akaread.util.system.DataSyncTimeoutGuard
 import app.akaread.util.system.connectivityManager
 import app.akaread.util.system.createFileInCacheDir
 import app.akaread.util.system.isConnectedToWifi
 import app.akaread.util.system.localeContext
 import app.akaread.util.system.tryToSetForeground
+import app.akaread.util.system.wasStoppedByDataSyncTimeout
 import app.akaread.util.system.withIOContext
 import app.akaread.di.AppGraph
 import kotlinx.coroutines.CancellationException
@@ -140,6 +142,10 @@ class LibraryUpdateJob(
 
     private val hasDownloads = AtomicBoolean(false)
 
+    private var timeoutGuard = DataSyncTimeoutGuard()
+
+    private val stoppedByTimeout = AtomicBoolean(false)
+
     private val requestSemaphore = Semaphore(25)
 
     // For updates delete removed chapters if not preference is set as well
@@ -172,6 +178,8 @@ class LibraryUpdateJob(
 
         return withIOContext {
             instance = WeakReference(this@LibraryUpdateJob)
+            timeoutGuard = DataSyncTimeoutGuard()
+            stoppedByTimeout.set(false)
             try {
                 Notifications.ensureChannelsCreated(context)
                 if (!tryToSetForeground()) {
@@ -213,6 +221,9 @@ class LibraryUpdateJob(
                 Result.success()
             } catch (e: Exception) {
                 if (e is CancellationException) {
+                    if (wasStoppedByDataSyncTimeout()) {
+                        Timber.w("LibraryUpdateJob stopped due to dataSync foreground service timeout")
+                    }
                     finishUpdates(true)
                     Result.success()
                 } else {
@@ -256,16 +267,28 @@ class LibraryUpdateJob(
         }
     }
 
+    private fun hasReachedDataSyncTimeout(): Boolean {
+        if (timeoutGuard.isExceeded()) {
+            if (stoppedByTimeout.compareAndSet(false, true)) {
+                Timber.w("LibraryUpdateJob reached dataSync foreground service soft limit; stopping gracefully")
+            }
+            return true
+        }
+        return false
+    }
+
     private fun populateMissingReleaseSchedules(mangaList: List<LibraryManga>) {
+        if (isStopped || hasReachedDataSyncTimeout()) return
         val today = LocalDate.now()
         val zone = ZoneId.systemDefault()
-        mangaList.forEach { manga ->
-            if (manga.id == null || !manga.favorite) return@forEach
-            if (manga.next_update > 0L) return@forEach
-            if (manga.update_strategy != UpdateStrategy.ALWAYS_UPDATE) return@forEach
-            if (manga.status in NON_SCHEDULED_STATUSES) return@forEach
+        for (manga in mangaList) {
+            if (isStopped || hasReachedDataSyncTimeout()) break
+            if (manga.id == null || !manga.favorite) continue
+            if (manga.next_update > 0L) continue
+            if (manga.update_strategy != UpdateStrategy.ALWAYS_UPDATE) continue
+            if (manga.status in NON_SCHEDULED_STATUSES) continue
             val chapters = db.getChapters(manga).executeAsBlocking()
-            if (chapters.isEmpty()) return@forEach
+            if (chapters.isEmpty()) continue
             val result =
                 FetchInterval.calculate(
                     manga = manga,
@@ -319,7 +342,7 @@ class LibraryUpdateJob(
             if (results.any { it }) {
                 hasDownloads.set(true)
             }
-            finishUpdates()
+            finishUpdates(wasStopped = isStopped || stoppedByTimeout.get())
         }
     }
 
@@ -337,8 +360,9 @@ class LibraryUpdateJob(
                 orderLibraryUpdateGroups(mangaToUpdate).map { (_, list) ->
                     async {
                         requestSemaphore.withPermit {
-                            list.forEach { manga ->
+                            for (manga in list) {
                                 ensureActive()
+                                if (isStopped || hasReachedDataSyncTimeout()) break
                                 val source = sourceManager.get(manga.source) as? HttpSource ?: return@async
                                 notifier.showProgressNotification(
                                     manga,
@@ -444,7 +468,8 @@ class LibraryUpdateJob(
         val loggedServices = trackManager.services.filter { it.isLogged }
         val twowaySyncTracking = preferences.twowaySyncTracking()
 
-        mangaToUpdate.forEach { manga ->
+        for (manga in mangaToUpdate) {
+            if (isStopped || hasReachedDataSyncTimeout()) break
             notifier.showProgressNotification(manga, count++, mangaToUpdate.size)
 
             val tracks = db.getTracks(manga).executeAsBlocking()
@@ -562,9 +587,13 @@ class LibraryUpdateJob(
 
     private suspend fun drainSourceQueue(source: Long): Boolean {
         var sourceHasDownloads = false
-        while (true) {
+        while (!isStopped && !hasReachedDataSyncTimeout()) {
             if (updateMangaInSource(source)) {
                 sourceHasDownloads = true
+            }
+            if (isStopped || hasReachedDataSyncTimeout()) {
+                synchronized(queueLock) { activeSources.remove(source) }
+                break
             }
             val shouldContinue =
                 synchronized(queueLock) {
@@ -595,6 +624,7 @@ class LibraryUpdateJob(
         }
         if (resolvedSource is LocalSource) {
             while (true) {
+                if (isStopped || hasReachedDataSyncTimeout()) break
                 val manga = queue.poll() ?: break
                 updateLocalMangaChapters(manga, this.count.andIncrement, resolvedSource)
             }
@@ -616,6 +646,7 @@ class LibraryUpdateJob(
                 sourceOverridesGetMangaUpdate = httpSource.overridesGetMangaUpdate,
             )
         while (true) {
+            if (isStopped || hasReachedDataSyncTimeout()) break
             val manga = queue.poll() ?: break
             val shouldDownload = manga.shouldDownloadNewChapters(db, preferences)
             if (updateMangaChapters(

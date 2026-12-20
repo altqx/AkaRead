@@ -20,14 +20,17 @@ import androidx.work.workDataOf
 import app.akaread.R
 import app.akaread.data.notification.Notifications
 import app.akaread.di.AppGraph
+import app.akaread.util.system.DataSyncTimeoutGuard
 import app.akaread.util.system.launcherIconBitmap
 import app.akaread.util.system.localeContext
 import app.akaread.util.system.notificationBuilder
 import app.akaread.util.system.notificationManager
 import app.akaread.util.system.tryToSetForeground
+import app.akaread.util.system.wasStoppedByDataSyncTimeout
 import app.akaread.util.system.withIOContext
 import com.hippo.unifile.UniFile
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.withTimeoutOrNull
 import timber.log.Timber
 import java.util.concurrent.TimeUnit
 
@@ -61,6 +64,7 @@ class BackupCreatorJob(
 
     override suspend fun doWork(): Result {
         Notifications.ensureChannelsCreated(context)
+        val timeoutGuard = DataSyncTimeoutGuard()
         tryToSetForeground()
 
         val appGraph = AppGraph.get()
@@ -81,9 +85,25 @@ class BackupCreatorJob(
                 ?: unifiedAutoBackupDir?.uri
                 ?: preferences.backupsDirectory().get().toUri()
 
-        notifier.showBackupProgress()
         return try {
-            appGraph.sourceManager.awaitLoaded()
+            if (isStopped || timeoutGuard.isExceeded()) {
+                if (wasStoppedByDataSyncTimeout() || timeoutGuard.isExceeded()) {
+                    Timber.w("BackupCreatorJob stopped before backup due to dataSync foreground service timeout")
+                    if (!isAutoBackup) notifier.showBackupError(context.getString(R.string.cancelled))
+                }
+                return Result.success()
+            }
+
+            notifier.showBackupProgress()
+            val loaded = withTimeoutOrNull(timeoutGuard.remainingMs()) { appGraph.sourceManager.awaitLoaded() }
+            if (loaded == null || isStopped || timeoutGuard.isExceeded()) {
+                if (loaded == null || wasStoppedByDataSyncTimeout() || timeoutGuard.isExceeded()) {
+                    Timber.w("BackupCreatorJob reached dataSync foreground service soft limit; stopping gracefully")
+                    if (!isAutoBackup) notifier.showBackupError(context.getString(R.string.cancelled))
+                }
+                return Result.success()
+            }
+
             val location =
                 withIOContext {
                     BackupCreator(context).createBackup(
@@ -97,8 +117,13 @@ class BackupCreatorJob(
                 UniFile.fromUri(context, location.toUri())?.let(notifier::showBackupComplete)
             }
             Result.success()
+        } catch (e: CancellationException) {
+            if (wasStoppedByDataSyncTimeout()) {
+                Timber.w("BackupCreatorJob stopped due to dataSync foreground service timeout")
+                if (!isAutoBackup) notifier.showBackupError(context.getString(R.string.cancelled))
+            }
+            throw e
         } catch (e: Exception) {
-            if (e is CancellationException) throw e
             Timber.e(e)
             if (!isAutoBackup) notifier.showBackupError(e.message)
             Result.failure()
