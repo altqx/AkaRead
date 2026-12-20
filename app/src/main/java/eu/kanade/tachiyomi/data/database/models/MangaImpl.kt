@@ -89,6 +89,10 @@ open class MangaImpl : Manga {
 
     override var notes: String = ""
 
+    override var fetch_interval: Int = 0
+
+    override var next_update: Long = 0
+
     lateinit var ogTitle: String
         private set
     var ogAuthor: String? = null

@@ -11,6 +11,7 @@ import eu.kanade.tachiyomi.data.database.models.SourceIdMangaCount
 import eu.kanade.tachiyomi.data.database.resolvers.LibraryMangaGetResolver
 import eu.kanade.tachiyomi.data.database.resolvers.MangaDateAddedPutResolver
 import eu.kanade.tachiyomi.data.database.resolvers.MangaFavoritePutResolver
+import eu.kanade.tachiyomi.data.database.resolvers.MangaFetchIntervalPutResolver
 import eu.kanade.tachiyomi.data.database.resolvers.MangaFilteredScanlatorsPutResolver
 import eu.kanade.tachiyomi.data.database.resolvers.MangaFlagsPutResolver
 import eu.kanade.tachiyomi.data.database.resolvers.MangaInfoPutResolver
@@ -178,6 +179,13 @@ interface MangaQueries : DbProvider {
             .put()
             .`object`(manga)
             .withPutResolver(MangaLastUpdatedPutResolver())
+            .prepare()
+
+    fun updateMangaFetchInterval(manga: Manga) =
+        db
+            .put()
+            .`object`(manga)
+            .withPutResolver(MangaFetchIntervalPutResolver())
             .prepare()
 
     fun updateMangaFavorite(manga: Manga) =

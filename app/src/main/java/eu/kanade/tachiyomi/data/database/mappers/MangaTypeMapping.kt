@@ -18,6 +18,7 @@ import eu.kanade.tachiyomi.data.database.tables.MangaTable.COL_CHAPTER_FLAGS
 import eu.kanade.tachiyomi.data.database.tables.MangaTable.COL_DATE_ADDED
 import eu.kanade.tachiyomi.data.database.tables.MangaTable.COL_DESCRIPTION
 import eu.kanade.tachiyomi.data.database.tables.MangaTable.COL_FAVORITE
+import eu.kanade.tachiyomi.data.database.tables.MangaTable.COL_FETCH_INTERVAL
 import eu.kanade.tachiyomi.data.database.tables.MangaTable.COL_FILTERED_SCANLATORS
 import eu.kanade.tachiyomi.data.database.tables.MangaTable.COL_GENRE
 import eu.kanade.tachiyomi.data.database.tables.MangaTable.COL_HIDE_TITLE
@@ -25,6 +26,7 @@ import eu.kanade.tachiyomi.data.database.tables.MangaTable.COL_ID
 import eu.kanade.tachiyomi.data.database.tables.MangaTable.COL_INITIALIZED
 import eu.kanade.tachiyomi.data.database.tables.MangaTable.COL_LAST_UPDATE
 import eu.kanade.tachiyomi.data.database.tables.MangaTable.COL_MEMO
+import eu.kanade.tachiyomi.data.database.tables.MangaTable.COL_NEXT_UPDATE
 import eu.kanade.tachiyomi.data.database.tables.MangaTable.COL_NOTES
 import eu.kanade.tachiyomi.data.database.tables.MangaTable.COL_SOURCE
 import eu.kanade.tachiyomi.data.database.tables.MangaTable.COL_STATUS
@@ -59,7 +61,7 @@ class MangaPutResolver : DefaultPutResolver<Manga>() {
             .build()
 
     override fun mapToContentValues(obj: Manga) =
-        ContentValues(21).apply {
+        ContentValues(23).apply {
             put(COL_ID, obj.id)
             put(COL_SOURCE, obj.source)
             put(COL_URL, obj.url)
@@ -81,6 +83,8 @@ class MangaPutResolver : DefaultPutResolver<Manga>() {
             put(COL_UPDATE_STRATEGY, obj.update_strategy.let(updateStrategyAdapter::encode))
             put(COL_MEMO, obj.memo.let(memoAdapter::encode))
             put(COL_NOTES, obj.notes)
+            put(COL_FETCH_INTERVAL, obj.fetch_interval)
+            put(COL_NEXT_UPDATE, obj.next_update)
         }
 }
 
@@ -113,6 +117,8 @@ interface BaseMangaGetResolver {
             )
         memo = cursor.getString(cursor.getColumnIndex(COL_MEMO)).orEmpty().let(memoAdapter::decode)
         notes = cursor.getString(cursor.getColumnIndex(COL_NOTES)).orEmpty()
+        fetch_interval = cursor.getInt(cursor.getColumnIndex(COL_FETCH_INTERVAL))
+        next_update = cursor.getLong(cursor.getColumnIndex(COL_NEXT_UPDATE))
     }
 }
 

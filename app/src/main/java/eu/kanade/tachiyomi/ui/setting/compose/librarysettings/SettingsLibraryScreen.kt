@@ -22,6 +22,7 @@ import eu.kanade.tachiyomi.data.preference.DEVICE_ONLY_ON_WIFI
 import eu.kanade.tachiyomi.data.preference.MANGA_HAS_UNREAD
 import eu.kanade.tachiyomi.data.preference.MANGA_NON_COMPLETED
 import eu.kanade.tachiyomi.data.preference.MANGA_NON_READ
+import eu.kanade.tachiyomi.data.preference.MANGA_OUTSIDE_RELEASE_PERIOD
 import eu.kanade.tachiyomi.data.preference.MARK_DUPLICATE_CHAPTER_READ_EXISTING
 import eu.kanade.tachiyomi.data.preference.MARK_DUPLICATE_CHAPTER_READ_NEW
 import eu.kanade.tachiyomi.data.preference.PreferencesHelper
@@ -115,12 +116,19 @@ fun SettingsLibraryScreen(
             stringResource(R.string.battery_not_low),
         )
 
-    val mangaRestrictionEntryValues = listOf(MANGA_HAS_UNREAD, MANGA_NON_READ, MANGA_NON_COMPLETED)
+    val mangaRestrictionEntryValues =
+        listOf(
+            MANGA_HAS_UNREAD,
+            MANGA_NON_READ,
+            MANGA_NON_COMPLETED,
+            MANGA_OUTSIDE_RELEASE_PERIOD,
+        )
     val mangaRestrictionEntries =
         listOf(
             stringResource(R.string.pref_update_only_completely_read),
             stringResource(R.string.pref_update_only_started),
             stringResource(R.string.pref_update_only_non_completed),
+            stringResource(R.string.pref_update_only_in_release_period),
         )
 
     val triStateEntries = categories.map { it.name }

@@ -10,8 +10,11 @@ import eu.kanade.tachiyomi.source.Source
 import eu.kanade.tachiyomi.source.model.SChapter
 import eu.kanade.tachiyomi.source.online.HttpSource
 import eu.kanade.tachiyomi.util.chapter.ChapterFilter.Companion.filterChaptersByScanlators
+import eu.kanade.tachiyomi.util.manga.FetchInterval
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
+import java.time.LocalDate
+import java.time.ZoneId
 import java.util.Date
 import java.util.TreeSet
 
@@ -120,6 +123,7 @@ fun syncChaptersWithSource(
             manga.last_update = newestDate
             db.updateLastUpdated(manga).executeAsBlocking()
         }
+        updateMangaFetchInterval(db, manga, dbChapters, foundRelease = false)
         return Pair(emptyList(), emptyList())
     }
 
@@ -176,11 +180,8 @@ fun syncChaptersWithSource(
         db.fixChaptersSourceOrder(sourceChapters).executeAsBlocking()
 
         // Set this manga as updated since chapters were changed
-        val newestChapterDate =
-            db
-                .getChapters(manga)
-                .executeAsBlocking()
-                .maxOfOrNull { it.date_upload } ?: 0L
+        val updatedChapters = db.getChapters(manga).executeAsBlocking()
+        val newestChapterDate = updatedChapters.maxOfOrNull { it.date_upload } ?: 0L
         if (newestChapterDate == 0L) {
             if (toAdd.isNotEmpty()) {
                 manga.last_update = Date().time
@@ -189,6 +190,14 @@ fun syncChaptersWithSource(
             manga.last_update = newestChapterDate
         }
         db.updateLastUpdated(manga).executeAsBlocking()
+        val reAddedSet = readded.toSet()
+        val foundNewRelease =
+            toAdd
+                .subtract(reAddedSet)
+                .filterNot { it.url in duplicateReadChapterUrls }
+                .filterChaptersByScanlators(manga)
+                .isNotEmpty()
+        updateMangaFetchInterval(db, manga, updatedChapters, foundRelease = foundNewRelease)
     }
     val reAddedSet = readded.toSet()
     return Pair(
@@ -199,6 +208,28 @@ fun syncChaptersWithSource(
             .filterChaptersByScanlators(manga),
         toDelete - reAddedSet,
     )
+}
+
+private fun updateMangaFetchInterval(
+    db: DatabaseHelper,
+    manga: Manga,
+    chapters: List<Chapter>,
+    foundRelease: Boolean,
+) {
+    if (manga.id == null) return
+    val result =
+        FetchInterval.calculate(
+            manga = manga,
+            chapters = chapters,
+            today = LocalDate.now(),
+            zone = ZoneId.systemDefault(),
+            foundRelease = foundRelease,
+        )
+    if (result.fetchInterval != manga.fetch_interval || result.nextUpdate != manga.next_update) {
+        manga.fetch_interval = result.fetchInterval
+        manga.next_update = result.nextUpdate
+        db.updateMangaFetchInterval(manga).executeAsBlocking()
+    }
 }
 
 // checks if the chapter in db needs updated

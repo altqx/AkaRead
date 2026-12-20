@@ -51,6 +51,7 @@ import eu.kanade.tachiyomi.presentation.manga.ChapterUiState
 import eu.kanade.tachiyomi.presentation.manga.CoverMenuAction
 import eu.kanade.tachiyomi.presentation.manga.MangaDetailsScreen
 import eu.kanade.tachiyomi.presentation.manga.MangaDetailsUiState
+import eu.kanade.tachiyomi.presentation.manga.ReleaseScheduleDialog
 import eu.kanade.tachiyomi.presentation.manga.TagMenuAction
 import eu.kanade.tachiyomi.presentation.manga.TextMenuAction
 import eu.kanade.tachiyomi.ui.main.compose.MainShellState
@@ -89,6 +90,14 @@ fun MangaDetailsComposeHost(
     onDescriptionLinkClick: ((String) -> Unit)? = null,
     onTagClick: (String) -> Unit,
     onTagAction: ((String, TagMenuAction) -> Unit)?,
+    onScheduleClick: (() -> Unit)? = null,
+    scheduleDialogVisible: Boolean = false,
+    schedulePatternText: String = "",
+    scheduleNextUpdateText: String? = null,
+    scheduleIsOnBreak: Boolean = false,
+    scheduleFetchInterval: Int = 0,
+    onDismissScheduleDialog: () -> Unit = {},
+    onSelectFetchIntervalDays: (Int) -> Unit = {},
     onRefresh: () -> Unit,
     onScroll: (scrollOffsetPx: Float, collapsedProgress: Float, isColored: Boolean) -> Unit,
     onChapterSwipeMarkRead: ((ChapterUiState) -> Unit)? = null,
@@ -151,11 +160,23 @@ fun MangaDetailsComposeHost(
             onDescriptionLinkClick = onDescriptionLinkClick,
             onTagClick = onTagClick,
             onTagAction = onTagAction,
+            onScheduleClick = onScheduleClick,
             onRefresh = onRefresh,
             listState = listState,
             onChapterSwipeMarkRead = onChapterSwipeMarkRead,
             onChapterSwipeBookmark = onChapterSwipeBookmark,
         )
+
+        if (scheduleDialogVisible) {
+            ReleaseScheduleDialog(
+                patternText = schedulePatternText,
+                nextUpdateText = scheduleNextUpdateText,
+                isOnBreak = scheduleIsOnBreak,
+                currentFetchInterval = scheduleFetchInterval,
+                onSelectIntervalDays = onSelectFetchIntervalDays,
+                onDismiss = onDismissScheduleDialog,
+            )
+        }
 
         if (fullCoverVisible) {
             FullCoverZoomDialog(

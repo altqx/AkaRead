@@ -102,6 +102,7 @@ fun MangaDetailsScreen(
     onDescriptionLinkClick: ((String) -> Unit)? = null,
     onTagClick: ((String) -> Unit)? = null,
     onTagAction: ((String, TagMenuAction) -> Unit)? = null,
+    onScheduleClick: (() -> Unit)? = null,
     onRefresh: (() -> Unit)? = null,
     listState: LazyListState = rememberLazyListState(),
     onChapterSwipeMarkRead: ((ChapterUiState) -> Unit)? = null,
@@ -163,6 +164,7 @@ fun MangaDetailsScreen(
                             onEditNotesClick = if (state.showNotesButton) onEditNotesClick else null,
                             onTagClick = onTagClick,
                             onTagAction = onTagAction,
+                            onScheduleClick = onScheduleClick,
                             actionsContent = {
                                 MangaDetailsActionGroup(
                                     state = state,
@@ -229,6 +231,7 @@ fun MangaDetailsScreen(
                     onDescriptionLinkClick = onDescriptionLinkClick,
                     onTagClick = onTagClick,
                     onTagAction = onTagAction,
+                    onScheduleClick = onScheduleClick,
                     onChapterSwipeMarkRead = onChapterSwipeMarkRead,
                     onChapterSwipeBookmark = onChapterSwipeBookmark,
                 )
@@ -287,6 +290,7 @@ private fun MangaDetailsPhoneList(
     onDescriptionLinkClick: ((String) -> Unit)?,
     onTagClick: ((String) -> Unit)?,
     onTagAction: ((String, TagMenuAction) -> Unit)?,
+    onScheduleClick: (() -> Unit)?,
     onChapterSwipeMarkRead: ((ChapterUiState) -> Unit)?,
     onChapterSwipeBookmark: ((ChapterUiState) -> Unit)?,
 ) {
@@ -315,6 +319,7 @@ private fun MangaDetailsPhoneList(
                 onEditNotesClick = if (state.showNotesButton) onEditNotesClick else null,
                 onTagClick = onTagClick,
                 onTagAction = onTagAction,
+                onScheduleClick = onScheduleClick,
                 actionsContent = {
                     MangaDetailsActionGroup(
                         state = state,

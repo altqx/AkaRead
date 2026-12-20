@@ -11,6 +11,12 @@
         app:showAsAction="ifRoom|collapseActionView" />
 
     <item
+        android:id="@+id/action_upcoming"
+        android:icon="@drawable/ic_calendar_text_outline_24dp"
+        android:title="@string/upcoming_releases"
+        app:showAsAction="ifRoom" />
+
+    <item
         android:id="@+id/display_options"
         android:icon="@drawable/ic_tune_24dp"
         android:title="@string/display_options"

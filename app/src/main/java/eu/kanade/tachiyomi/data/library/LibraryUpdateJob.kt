@@ -38,6 +38,7 @@ import eu.kanade.tachiyomi.data.preference.DEVICE_ONLY_ON_WIFI
 import eu.kanade.tachiyomi.data.preference.MANGA_HAS_UNREAD
 import eu.kanade.tachiyomi.data.preference.MANGA_NON_COMPLETED
 import eu.kanade.tachiyomi.data.preference.MANGA_NON_READ
+import eu.kanade.tachiyomi.data.preference.MANGA_OUTSIDE_RELEASE_PERIOD
 import eu.kanade.tachiyomi.data.preference.PreferencesHelper
 import eu.kanade.tachiyomi.data.track.EnhancedTrackService
 import eu.kanade.tachiyomi.data.track.TrackManager
@@ -51,6 +52,7 @@ import eu.kanade.tachiyomi.source.online.HttpSource
 import eu.kanade.tachiyomi.util.chapter.syncChaptersWithSource
 import eu.kanade.tachiyomi.util.chapter.syncChaptersWithTrackServiceTwoWay
 import eu.kanade.tachiyomi.util.filterNewChaptersForDownload
+import eu.kanade.tachiyomi.util.manga.FetchInterval
 import eu.kanade.tachiyomi.util.manga.MangaShortcutManager
 import eu.kanade.tachiyomi.util.shouldDownloadNewChapters
 import eu.kanade.tachiyomi.util.storage.getUriCompat
@@ -80,6 +82,8 @@ import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 import java.io.File
 import java.lang.ref.WeakReference
+import java.time.LocalDate
+import java.time.ZoneId
 import java.util.Date
 import java.util.concurrent.CancellationException
 import java.util.concurrent.ConcurrentHashMap
@@ -576,6 +580,7 @@ class LibraryUpdateJob(
 
     private fun filterMangaToUpdate(mangaToAdd: List<LibraryManga>): List<LibraryManga> {
         val restrictions = preferences.libraryUpdateMangaRestriction().get()
+        val fetchWindowUpperBound = FetchInterval.getWindow(LocalDate.now(), ZoneId.systemDefault()).last
         return mangaToAdd.filter { manga ->
             when {
                 MANGA_NON_COMPLETED in restrictions && manga.status == SManga.COMPLETED -> {
@@ -586,6 +591,10 @@ class LibraryUpdateJob(
                 }
                 MANGA_NON_READ in restrictions && manga.totalChapters > 0 && !manga.hasRead -> {
                     skippedUpdates[manga] = context.getString(R.string.skipped_reason_not_started)
+                }
+                MANGA_OUTSIDE_RELEASE_PERIOD in restrictions &&
+                    FetchInterval.isOutsideReleasePeriod(manga.next_update, fetchWindowUpperBound) -> {
+                    skippedUpdates[manga] = context.getString(R.string.skipped_reason_not_in_release_period)
                 }
                 manga.update_strategy != UpdateStrategy.ALWAYS_UPDATE -> {
                     skippedUpdates[manga] = context.getString(R.string.skipped_reason_not_always_update)

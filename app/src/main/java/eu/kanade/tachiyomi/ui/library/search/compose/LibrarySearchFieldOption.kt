@@ -7,9 +7,11 @@ import androidx.compose.material.icons.outlined.Brush
 import androidx.compose.material.icons.outlined.Category
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.EditNote
+import androidx.compose.material.icons.outlined.Event
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.FormatListNumbered
 import androidx.compose.material.icons.outlined.PersonOutline
+import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.Star
 import androidx.compose.material.icons.outlined.Style
 import androidx.compose.material.icons.outlined.Title
@@ -138,6 +140,23 @@ fun rememberLibrarySearchFieldOptions(
                 isComparison = true,
                 moreLabelRes = R.string.search_more_than,
                 lessLabelRes = R.string.search_fewer_than,
+            ),
+            LibrarySearchFieldOption(
+                R.string.release_schedule_search_interval,
+                Icons.Outlined.Schedule,
+                ComparisonField.FETCH_INTERVAL.shorthand,
+                isComparison = true,
+                moreLabelRes = R.string.search_more_than,
+                lessLabelRes = R.string.search_less_than,
+            ),
+            LibrarySearchFieldOption(
+                R.string.release_schedule_search_next_update,
+                Icons.Outlined.Event,
+                ComparisonField.NEXT_UPDATE.shorthand,
+                isComparison = true,
+                opensDatePicker = true,
+                moreLabelRes = R.string.search_after,
+                lessLabelRes = R.string.search_before,
             ),
             if (showScore) {
                 LibrarySearchFieldOption(

@@ -59,6 +59,10 @@ object MangaTable {
 
     const val COL_NOTES = "notes"
 
+    const val COL_FETCH_INTERVAL = "fetch_interval"
+
+    const val COL_NEXT_UPDATE = "next_update"
+
     val createTableQuery: String
         get() =
             """CREATE TABLE $TABLE(
@@ -82,7 +86,9 @@ object MangaTable {
             $COL_FILTERED_SCANLATORS TEXT,
             $COL_UPDATE_STRATEGY INTEGER NOT NULL DEFAULT 0,
             $COL_MEMO TEXT NOT NULL DEFAULT '{}',
-            $COL_NOTES TEXT NOT NULL DEFAULT ''
+            $COL_NOTES TEXT NOT NULL DEFAULT '',
+            $COL_FETCH_INTERVAL INTEGER NOT NULL DEFAULT 0,
+            $COL_NEXT_UPDATE LONG NOT NULL DEFAULT 0
 
             )"""
 
@@ -114,4 +120,10 @@ object MangaTable {
 
     val addNotes: String
         get() = "ALTER TABLE $TABLE ADD COLUMN $COL_NOTES TEXT NOT NULL DEFAULT ''"
+
+    val addFetchInterval: String
+        get() = "ALTER TABLE $TABLE ADD COLUMN $COL_FETCH_INTERVAL INTEGER NOT NULL DEFAULT 0"
+
+    val addNextUpdate: String
+        get() = "ALTER TABLE $TABLE ADD COLUMN $COL_NEXT_UPDATE LONG NOT NULL DEFAULT 0"
 }

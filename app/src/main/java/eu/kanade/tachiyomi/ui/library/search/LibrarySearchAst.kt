@@ -37,6 +37,8 @@ enum class ComparisonField(
     READ("read"),
     TOTAL("total"),
     SCORE("score"),
+    FETCH_INTERVAL("fetchinterval", "fi"),
+    NEXT_UPDATE("nextupdate", "nu"),
     ;
 
     companion object {

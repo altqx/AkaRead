@@ -48,7 +48,9 @@ import eu.kanade.tachiyomi.util.chapter.updateTrackChapterMarkedAsRead
 import eu.kanade.tachiyomi.util.filterNewChaptersForDownload
 import eu.kanade.tachiyomi.util.isLocal
 import eu.kanade.tachiyomi.util.lang.trimOrNull
+import eu.kanade.tachiyomi.util.manga.FetchInterval
 import eu.kanade.tachiyomi.util.manga.MangaShortcutManager
+import eu.kanade.tachiyomi.util.manga.ReleaseSchedule
 import eu.kanade.tachiyomi.util.shouldDownloadNewChapters
 import eu.kanade.tachiyomi.util.storage.DiskUtil
 import eu.kanade.tachiyomi.util.system.ImageUtil
@@ -784,8 +786,37 @@ class MangaDetailsPresenter(
                 ChapterUtil.getScanlatorString(filteredScanlators)
             }
         db.updateMangaFilteredScanlators(manga).executeAsBlocking()
+        if (manga.id != null) {
+            val result =
+                FetchInterval.calculate(
+                    manga = manga,
+                    chapters = allChapters.map { it.chapter },
+                )
+            manga.fetch_interval = result.fetchInterval
+            manga.next_update = result.nextUpdate
+            db.updateMangaFetchInterval(manga).executeAsBlocking()
+        }
         asyncUpdateMangaAndChapters()
     }
+
+    fun updateFetchInterval(intervalDays: Int) {
+        if (manga.id == null) return
+        val result =
+            FetchInterval.calculateWithManualInterval(
+                manga = manga,
+                chapters = allChapters.map { it.chapter },
+                intervalDays = intervalDays,
+            )
+        manga.fetch_interval = result.fetchInterval
+        manga.next_update = result.nextUpdate
+        db.updateMangaFetchInterval(manga).executeAsBlocking()
+    }
+
+    fun estimateReleaseSchedule(): ReleaseSchedule =
+        FetchInterval.estimateSchedule(
+            manga = manga,
+            chapters = allChapters.map { it.chapter },
+        )
 
     /**
      * Get user categories.

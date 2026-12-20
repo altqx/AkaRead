@@ -100,6 +100,7 @@ import eu.kanade.tachiyomi.util.addOrRemoveToFavorites
 import eu.kanade.tachiyomi.util.chapter.updateTrackChapterMarkedAsRead
 import eu.kanade.tachiyomi.util.compose.AppComposeTheme
 import eu.kanade.tachiyomi.util.isLocal
+import eu.kanade.tachiyomi.util.manga.ReleaseScheduleFormatter
 import eu.kanade.tachiyomi.util.moveCategories
 import eu.kanade.tachiyomi.util.storage.getUriCompat
 import eu.kanade.tachiyomi.util.system.activityOptionsBackgroundOptions
@@ -238,6 +239,7 @@ class MangaDetailsController :
     private var hingeGapPx by mutableStateOf(0)
     private var backgroundArgb by mutableStateOf<Int?>(null)
     private var fullCoverVisible by mutableStateOf(false)
+    private var scheduleDialogVisible by mutableStateOf(false)
 
     override fun getTitle(): String? = manga?.title
 
@@ -262,6 +264,31 @@ class MangaDetailsController :
         applyShellImmersiveState(collapsedProgress)
         binding.composeView.setContent {
             AppComposeTheme {
+                val dialogContext = binding.composeView.context
+                val currentSchedule =
+                    if (scheduleDialogVisible) {
+                        presenter.estimateReleaseSchedule()
+                    } else {
+                        null
+                    }
+                val schedulePatternText =
+                    if (currentSchedule != null) {
+                        ReleaseScheduleFormatter.formatPattern(
+                            context = dialogContext,
+                            fetchInterval = presenter.manga.fetch_interval,
+                            pattern = currentSchedule.pattern,
+                        )
+                    } else {
+                        ""
+                    }
+                val scheduleNextUpdateText =
+                    if (scheduleDialogVisible) {
+                        ReleaseScheduleFormatter.formatDateLabel(presenter.manga.next_update)
+                    } else {
+                        null
+                    }
+                val scheduleIsOnBreak =
+                    currentSchedule?.isOnBreak(java.time.LocalDate.now()) ?: false
                 MangaDetailsComposeHost(
                     state =
                         uiState ?: MangaDetailsUiState(
@@ -325,6 +352,21 @@ class MangaDetailsController :
                             TagMenuAction.SEARCH_GLOBAL -> globalSearch(tag)
                             TagMenuAction.SELECT_ALL -> showFloatingActionModeForAllTags()
                         }
+                    },
+                    onScheduleClick = {
+                        if (presenter.manga.favorite) {
+                            scheduleDialogVisible = true
+                        }
+                    },
+                    scheduleDialogVisible = scheduleDialogVisible,
+                    schedulePatternText = schedulePatternText,
+                    scheduleNextUpdateText = scheduleNextUpdateText,
+                    scheduleIsOnBreak = scheduleIsOnBreak,
+                    scheduleFetchInterval = presenter.manga.fetch_interval,
+                    onDismissScheduleDialog = { scheduleDialogVisible = false },
+                    onSelectFetchIntervalDays = { days ->
+                        presenter.updateFetchInterval(days)
+                        rebuildUiState()
                     },
                     onRefresh = {
                         refreshing = true

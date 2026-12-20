@@ -140,6 +140,15 @@ private fun ComparisonQueryNode.matches(item: LibraryItem): Boolean {
                         manga.score > 0 && queryComparator.apply(manga.score, it)
                     }
                 }
+
+            ComparisonField.FETCH_INTERVAL -> value.toIntOrNull()?.let { queryComparator.apply(manga.fetch_interval, it) }
+
+            ComparisonField.NEXT_UPDATE ->
+                if (manga.next_update <= 0L) {
+                    false
+                } else {
+                    compareDates(manga.next_update, value)
+                }
         } ?: false
 
     return if (negated) !match else match

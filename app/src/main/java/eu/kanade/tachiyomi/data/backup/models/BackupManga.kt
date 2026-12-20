@@ -45,6 +45,7 @@ data class BackupManga(
     @ProtoNumber(108) var excludedScanlators: List<String> = emptyList(),
     @ProtoNumber(110) var notes: String = "",
     @ProtoNumber(112) var memo: String = "{}",
+    @ProtoNumber(113) var nextUpdate: Long = 0,
     // SY specific values
     @ProtoNumber(602) var customStatus: Int = 0,
     // J2K specific values
@@ -54,6 +55,7 @@ data class BackupManga(
     // skipping 803 due to using duplicate value in previous builds
     @ProtoNumber(804) var customDescription: String? = null,
     @ProtoNumber(805) var customGenre: List<String>? = null,
+    @ProtoNumber(806) var fetchInterval: Int = 0,
 ) {
     fun getMangaImpl(): MangaImpl =
         MangaImpl().apply {
@@ -77,6 +79,8 @@ data class BackupManga(
             update_strategy = this@BackupManga.updateStrategy
             notes = this@BackupManga.notes
             memo = memoAdapter.decode(this@BackupManga.memo)
+            fetch_interval = this@BackupManga.fetchInterval
+            next_update = this@BackupManga.nextUpdate
         }
 
     fun getChaptersImpl(): List<ChapterImpl> =
@@ -134,6 +138,8 @@ data class BackupManga(
                 excludedScanlators = ChapterUtil.getExcludedScanlators(manga.filtered_scanlators).toList(),
                 notes = manga.notes,
                 memo = memoAdapter.encode(manga.memo),
+                fetchInterval = manga.fetch_interval,
+                nextUpdate = manga.next_update,
             ).also { backupManga ->
                 customMangaManager?.getManga(manga)?.let {
                     backupManga.customTitle = it.title

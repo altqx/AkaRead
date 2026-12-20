@@ -34,6 +34,10 @@ interface Manga : SManga {
 
     var notes: String
 
+    var fetch_interval: Int
+
+    var next_update: Long
+
     fun isBlank() = id == Long.MIN_VALUE
 
     fun isHidden() = status == -1

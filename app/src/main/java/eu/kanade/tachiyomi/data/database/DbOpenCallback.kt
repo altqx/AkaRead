@@ -19,7 +19,7 @@ class DbOpenCallback : SupportSQLiteOpenHelper.Callback(DATABASE_VERSION) {
         /**
          * Version of the database.
          */
-        const val DATABASE_VERSION = 22
+        const val DATABASE_VERSION = 23
     }
 
     override fun onOpen(db: SupportSQLiteDatabase) {
@@ -155,6 +155,14 @@ class DbOpenCallback : SupportSQLiteOpenHelper.Callback(DATABASE_VERSION) {
         }
         if (oldVersion < 22 && !db.hasColumn(MangaTable.TABLE, MangaTable.COL_NOTES)) {
             db.execSQL(MangaTable.addNotes)
+        }
+        if (oldVersion < 23) {
+            if (!db.hasColumn(MangaTable.TABLE, MangaTable.COL_FETCH_INTERVAL)) {
+                db.execSQL(MangaTable.addFetchInterval)
+            }
+            if (!db.hasColumn(MangaTable.TABLE, MangaTable.COL_NEXT_UPDATE)) {
+                db.execSQL(MangaTable.addNextUpdate)
+            }
         }
     }
 

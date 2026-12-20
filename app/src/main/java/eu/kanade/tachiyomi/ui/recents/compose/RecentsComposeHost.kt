@@ -55,6 +55,8 @@ fun RecentsComposeHost(
     onCancelSeries: ((DownloadUiState) -> Unit)? = null,
     onReorderDownloads: ((List<Long>) -> Unit)? = null,
     onSortDownloads: ((DownloadQueueSort) -> Unit)? = null,
+    onDismissUpcomingSheet: () -> Unit = {},
+    onUpcomingMangaClick: (Long) -> Unit = {},
 ) {
     val listState = rememberLazyListState()
 
@@ -113,5 +115,7 @@ fun RecentsComposeHost(
         onCancelSeries = onCancelSeries,
         onReorderDownloads = onReorderDownloads,
         onSortDownloads = onSortDownloads,
+        onDismissUpcomingSheet = onDismissUpcomingSheet,
+        onUpcomingMangaClick = onUpcomingMangaClick,
     )
 }

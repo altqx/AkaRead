@@ -36,6 +36,7 @@ import androidx.compose.material.icons.filled.OpenInNew
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SelectAll
 import androidx.compose.material.icons.outlined.EditNote
+import androidx.compose.material.icons.outlined.Event
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -98,6 +99,7 @@ fun MangaDetailsHeader(
     onEditNotesClick: (() -> Unit)? = null,
     onTagClick: ((String) -> Unit)? = null,
     onTagAction: ((String, TagMenuAction) -> Unit)? = null,
+    onScheduleClick: (() -> Unit)? = null,
     actionsContent: (@Composable () -> Unit)? = null,
 ) {
     MangaDetailsHeader(
@@ -108,6 +110,7 @@ fun MangaDetailsHeader(
         artist = state.artist,
         sourceText = state.sourceText,
         statusText = state.statusText,
+        nextUpdateText = state.nextUpdateText,
         description = state.description,
         descriptionRaw = state.descriptionRaw,
         renderDescriptionImages = state.renderDescriptionImages,
@@ -133,6 +136,7 @@ fun MangaDetailsHeader(
         onEditNotesClick = onEditNotesClick,
         onTagClick = onTagClick,
         onTagAction = onTagAction,
+        onScheduleClick = onScheduleClick,
         actionsContent = actionsContent,
     )
 }
@@ -148,6 +152,7 @@ fun MangaDetailsHeader(
     artist: String? = null,
     sourceText: String? = null,
     statusText: String? = null,
+    nextUpdateText: String? = null,
     description: String? = null,
     descriptionRaw: String? = null,
     renderDescriptionImages: Boolean = true,
@@ -172,6 +177,7 @@ fun MangaDetailsHeader(
     onEditNotesClick: (() -> Unit)? = null,
     onTagClick: ((String) -> Unit)? = null,
     onTagAction: ((String, TagMenuAction) -> Unit)? = null,
+    onScheduleClick: (() -> Unit)? = null,
     actionsContent: (@Composable () -> Unit)? = null,
 ) {
     val background = backgroundColor ?: MaterialTheme.colorScheme.background
@@ -371,6 +377,44 @@ fun MangaDetailsHeader(
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
                         )
+                    }
+                    if (!nextUpdateText.isNullOrBlank()) {
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
+                            modifier =
+                                Modifier
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .then(
+                                        if (onScheduleClick != null) {
+                                            Modifier.clickable(onClick = onScheduleClick)
+                                        } else {
+                                            Modifier
+                                        },
+                                    ),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Event,
+                                    contentDescription = null,
+                                    tint = accent,
+                                    modifier = Modifier.size(13.dp),
+                                )
+                                Text(
+                                    text = nextUpdateText,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = sectionTitleColor,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
                     }
                 }
             }

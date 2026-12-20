@@ -16,8 +16,11 @@ import eu.kanade.tachiyomi.source.CatalogueSource
 import eu.kanade.tachiyomi.source.SourceManager
 import eu.kanade.tachiyomi.source.model.SManga
 import eu.kanade.tachiyomi.ui.more.stats.StatsHelper.getReadDuration
+import eu.kanade.tachiyomi.util.manga.FetchInterval
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
+import java.time.LocalDate
+import java.time.ZoneId
 
 /**
  * Presenter of [StatsController].
@@ -51,6 +54,7 @@ class StatsPresenter(
         val includedCategories = prefs.libraryUpdateCategories().get().map(String::toInt)
         val excludedCategories = prefs.libraryUpdateCategoriesExclude().get().map(String::toInt)
         val restrictions = prefs.libraryUpdateMangaRestriction().get()
+        val fetchWindowUpperBound = FetchInterval.getWindow(LocalDate.now(), ZoneId.systemDefault()).last
         return libraryMangas
             .groupBy { it.id }
             .filterNot { it.value.any { manga -> manga.category in excludedCategories } }
@@ -59,7 +63,8 @@ class StatsPresenter(
                 val manga = it.value.first()
                 (MANGA_NON_COMPLETED in restrictions && manga.status == SManga.COMPLETED) ||
                     (MANGA_HAS_UNREAD in restrictions && manga.unread != 0) ||
-                    (MANGA_NON_READ in restrictions && manga.totalChapters > 0 && !manga.hasRead)
+                    (MANGA_NON_READ in restrictions && manga.totalChapters > 0 && !manga.hasRead) ||
+                    FetchInterval.shouldSkipForReleasePeriod(restrictions, manga.next_update, fetchWindowUpperBound)
             }
     }
 

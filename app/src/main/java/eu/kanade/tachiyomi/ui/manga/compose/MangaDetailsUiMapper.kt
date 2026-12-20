@@ -21,6 +21,7 @@ import eu.kanade.tachiyomi.ui.manga.chapter.ChapterItem
 import eu.kanade.tachiyomi.util.chapter.ChapterUtil
 import eu.kanade.tachiyomi.util.chapter.ChapterUtil.Companion.preferredChapterName
 import eu.kanade.tachiyomi.util.isLocal
+import eu.kanade.tachiyomi.util.manga.ReleaseScheduleFormatter
 import eu.kanade.tachiyomi.util.system.clipboardHasImage
 import java.text.DecimalFormat
 import java.text.DecimalFormatSymbols
@@ -169,6 +170,16 @@ object MangaDetailsUiMapper {
                                     else -> R.string.unknown_status
                                 },
                             )
+                        },
+                    nextUpdateText =
+                        if (manga.favorite) {
+                            ReleaseScheduleFormatter.formatNextUpdateBadge(
+                                context = context,
+                                nextUpdate = manga.next_update,
+                                fetchInterval = manga.fetch_interval,
+                            )
+                        } else {
+                            null
                         },
                     description = descriptionText(context, presenter, descriptionExpanded),
                     descriptionRaw =

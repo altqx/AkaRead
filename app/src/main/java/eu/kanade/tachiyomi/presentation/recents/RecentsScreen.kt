@@ -113,6 +113,8 @@ fun RecentsScreen(
     onCancelSeries: ((DownloadUiState) -> Unit)? = null,
     onReorderDownloads: ((List<Long>) -> Unit)? = null,
     onSortDownloads: ((DownloadQueueSort) -> Unit)? = null,
+    onDismissUpcomingSheet: () -> Unit = {},
+    onUpcomingMangaClick: (Long) -> Unit = {},
 ) {
     val pullToRefreshState = rememberPullToRefreshState()
     val scrollModifier =
@@ -286,6 +288,15 @@ fun RecentsScreen(
                 onMoveSeriesToBottom = onMoveSeriesToBottom,
                 onReorder = onReorderDownloads,
                 onSort = onSortDownloads,
+            )
+        }
+    }
+
+    if (state.upcomingSheetVisible) {
+        ModalBottomSheet(onDismissRequest = onDismissUpcomingSheet) {
+            UpcomingSheetContent(
+                groups = state.upcomingGroups,
+                onMangaClick = onUpcomingMangaClick,
             )
         }
     }

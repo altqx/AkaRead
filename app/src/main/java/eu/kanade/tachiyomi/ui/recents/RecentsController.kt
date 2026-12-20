@@ -72,14 +72,17 @@ import eu.kanade.tachiyomi.ui.recents.options.TabbedRecentsOptionsSheet
 import eu.kanade.tachiyomi.util.chapter.updateTrackChapterMarkedAsRead
 import eu.kanade.tachiyomi.util.compose.AppComposeTheme
 import eu.kanade.tachiyomi.util.isLocal
+import eu.kanade.tachiyomi.util.manga.ReleaseScheduleFormatter
 import eu.kanade.tachiyomi.util.system.addCheckBoxPrompt
 import eu.kanade.tachiyomi.util.system.ignoredSystemInsets
 import eu.kanade.tachiyomi.util.system.isPromptChecked
 import eu.kanade.tachiyomi.util.system.isTablet
+import eu.kanade.tachiyomi.util.system.launchIO
 import eu.kanade.tachiyomi.util.system.launchUI
 import eu.kanade.tachiyomi.util.system.materialAlertDialog
 import eu.kanade.tachiyomi.util.system.setCustomTitleAndMessage
 import eu.kanade.tachiyomi.util.system.toast
+import eu.kanade.tachiyomi.util.system.withUIContext
 import eu.kanade.tachiyomi.util.view.activityBinding
 import eu.kanade.tachiyomi.util.view.fullAppBarHeight
 import eu.kanade.tachiyomi.util.view.isControllerVisible
@@ -92,6 +95,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
+import uy.kohesive.injekt.Injekt
+import uy.kohesive.injekt.api.get
 import java.util.Locale
 import kotlin.math.max
 
@@ -276,6 +281,8 @@ class RecentsController(
                         onCancelSeries = ::onCancelSeries,
                         onReorderDownloads = ::onReorderDownloads,
                         onSortDownloads = ::onSortDownloads,
+                        onDismissUpcomingSheet = { setUpcomingSheetVisible(false) },
+                        onUpcomingMangaClick = ::onUpcomingMangaClick,
                     )
                 }
             }
@@ -980,12 +987,46 @@ class RecentsController(
                 downloadsSheetVisible = visible,
                 downloads = mapper().mapDownloads(presenter.downloadManager.queue),
                 downloadsPaused = presenter.downloadManager.isPaused(),
+                upcomingSheetVisible = if (visible) false else uiState.upcomingSheetVisible,
             )
         if (isControllerVisible) {
             activityBinding?.tabsFrameLayout?.isVisible = showTabs() && !visible
         }
         updateTitleAndMenu()
         (activity as? MainActivity)?.reEnableBackPressedCallBack()
+    }
+
+    private fun setUpcomingSheetVisible(visible: Boolean) {
+        if (!isBindingInitialized) return
+        if (!visible) {
+            if (!uiState.upcomingSheetVisible) return
+            uiState = uiState.copy(upcomingSheetVisible = false)
+            return
+        }
+        val context = view?.context ?: return
+        viewScope.launchIO {
+            val favorites = presenter.db.getFavoriteMangas().executeAsBlocking()
+            val groups =
+                ReleaseScheduleFormatter.buildUpcomingGroups(
+                    context = context,
+                    mangas = favorites,
+                    sourceManager = Injekt.get(),
+                )
+            withUIContext {
+                if (!isBindingInitialized) return@withUIContext
+                uiState =
+                    uiState.copy(
+                        downloadsSheetVisible = false,
+                        upcomingSheetVisible = true,
+                        upcomingGroups = groups,
+                    )
+            }
+        }
+    }
+
+    private fun onUpcomingMangaClick(mangaId: Long) {
+        setUpcomingSheetVisible(false)
+        router.pushController(MangaDetailsController(mangaId).withFadeTransaction())
     }
 
     fun hasQueue() = presenter.downloadManager.hasQueue()
@@ -1048,6 +1089,7 @@ class RecentsController(
 
     override fun onOptionsItemSelected(item: MenuItem): Boolean {
         when (item.itemId) {
+            R.id.action_upcoming -> setUpcomingSheetVisible(true)
             R.id.display_options -> {
                 displaySheet =
                     TabbedRecentsOptionsSheet(
