@@ -456,6 +456,7 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
             .incognitoMode()
             .asImmediateFlowIn(lifecycleScope) {
                 SecureActivityDelegate.setSecure(this, viewModel.manga?.source)
+                viewModel.onIncognitoModeChanged()
             }
         reEnableBackPressedCallBack()
 
@@ -2584,7 +2585,7 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
 
     override fun onResume() {
         super.onResume()
-        viewModel.setReadStartTime()
+        viewModel.onReaderResumed()
     }
 
     override fun onMultiWindowModeChanged(

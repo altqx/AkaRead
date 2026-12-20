@@ -4,6 +4,7 @@ import android.app.Application
 import android.graphics.BitmapFactory
 import android.net.Uri
 import android.os.Environment
+import android.os.SystemClock
 import androidx.annotation.ColorInt
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
@@ -129,10 +130,10 @@ class ReaderViewModel(
 
     private var nextChapterPreloadJob: Job? = null
 
-    /**
-     * The time the chapter was started reading
-     */
-    private var chapterReadStartTime: Long? = null
+    private val readingSessionTimer = ReadingSessionTimer(clockMs = { SystemClock.elapsedRealtime() })
+
+    @Volatile
+    private var isActivityResumed = false
 
     /**
      * Relay used when loading prev/next chapter needed to lock the UI (with a dialog).
@@ -201,6 +202,8 @@ class ReaderViewModel(
             chapterToDownload?.let {
                 downloadManager.addDownloadsToStartOfQueue(listOf(it))
             }
+        } else {
+            readingSessionTimer.reset()
         }
     }
 
@@ -432,6 +435,11 @@ class ReaderViewModel(
                 chapterToDownload = deleteChapterFromDownloadQueue(newChapters.currChapter)
                 it.copy(viewerChapters = newChapters)
             }
+            if (isActivityResumed && !isIncognito()) {
+                readingSessionTimer.restart()
+            } else {
+                readingSessionTimer.reset()
+            }
         }
         return newChapters
     }
@@ -441,6 +449,12 @@ class ReaderViewModel(
      */
     suspend fun loadChapter(chapter: ReaderChapter): Int? {
         val loader = loader ?: return -1
+        val currentChapter = getCurrentChapter()
+        if (currentChapter != null && currentChapter != chapter) {
+            withIOContext {
+                saveReadingProgress(currentChapter)
+            }
+        }
 
         Timber.d("Loading adjacent ${chapter.chapter.url}")
         var lastPage: Int? = if (chapter.chapter.pages_left <= 1) 0 else chapter.chapter.last_page_read
@@ -575,7 +589,6 @@ class ReaderViewModel(
         if (selectedChapter != currentChapters.currChapter) {
             Timber.d("Setting ${selectedChapter.chapter.url} as active")
             saveReadingProgress(currentChapters.currChapter)
-            setReadStartTime()
             scope.launch { loadNewChapter(selectedChapter) }
         }
         val inDownloadRange = page.number.toDouble() / pages.size > 0.2
@@ -711,7 +724,15 @@ class ReaderViewModel(
         }
     }
 
-    fun saveCurrentChapterReadingProgress() = getCurrentChapter()?.let { saveReadingProgress(it) }
+    fun saveCurrentChapterReadingProgress() {
+        isActivityResumed = false
+        val currentChapter = getCurrentChapter()
+        if (currentChapter != null) {
+            saveReadingProgress(currentChapter)
+        } else {
+            readingSessionTimer.pause()
+        }
+    }
 
     /**
      * Saves this [readerChapter]'s progress (last read page and whether it's read).
@@ -731,23 +752,37 @@ class ReaderViewModel(
      * Saves this [readerChapter] last read history.
      */
     private fun saveChapterHistory(readerChapter: ReaderChapter) {
-        if (!isIncognitoModeForSource(manga?.source)) {
+        val incognito = isIncognito()
+        val sessionReadDuration = readingSessionTimer.flush(keepRunning = false, incognito = incognito)
+        if (!incognito) {
             val readAt = Date().time
-            val sessionReadDuration = chapterReadStartTime?.let { readAt - it } ?: 0
-            val oldTimeRead = db.getHistoryByChapterUrl(readerChapter.chapter.url).executeAsBlocking()?.time_read ?: 0
             val history =
                 History.create(readerChapter.chapter).apply {
                     last_read = readAt
-                    time_read = sessionReadDuration + oldTimeRead
+                    time_read = sessionReadDuration
                 }
-            db.upsertHistoryLastRead(history).executeAsBlocking()
-            chapterReadStartTime = null
+            db.upsertHistoryReadingProgress(history).executeAsBlocking()
         }
     }
 
-    fun setReadStartTime() {
-        chapterReadStartTime = Date().time
+    fun onReaderResumed() {
+        isActivityResumed = true
+        if (getCurrentChapter() != null && !isIncognito()) {
+            readingSessionTimer.resume()
+        } else if (isIncognito()) {
+            readingSessionTimer.reset()
+        }
     }
+
+    fun onIncognitoModeChanged() {
+        if (isIncognito()) {
+            readingSessionTimer.reset()
+        } else if (isActivityResumed && getCurrentChapter() != null) {
+            readingSessionTimer.resume()
+        }
+    }
+
+    private fun isIncognito(): Boolean = isIncognitoModeForSource(manga?.source, preferences)
 
     /**
      * Called from the activity to preload the given [chapter].

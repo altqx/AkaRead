@@ -9,7 +9,9 @@ import eu.kanade.tachiyomi.data.database.mappers.HistoryPutResolver
 import eu.kanade.tachiyomi.data.database.models.History
 import eu.kanade.tachiyomi.data.database.tables.HistoryTable
 
-class HistoryUpsertResolver : HistoryPutResolver() {
+class HistoryUpsertResolver(
+    private val accumulateTimeRead: Boolean = false,
+) : HistoryPutResolver() {
     /**
      * Updates last_read time of chapter
      */
@@ -32,10 +34,33 @@ class HistoryUpsertResolver : HistoryPutResolver() {
         return cursor.use { putCursor ->
             if (putCursor.count == 0) {
                 val insertQuery = mapToInsertQuery(history)
-                val insertedId = db.lowLevel().insert(insertQuery, mapToContentValues(history))
+                val timeRead = if (accumulateTimeRead) history.time_read.coerceAtLeast(0L) else history.time_read
+                val insertedId =
+                    db.lowLevel().insert(
+                        insertQuery,
+                        contentValuesOf(
+                            HistoryTable.COL_ID to history.id,
+                            HistoryTable.COL_CHAPTER_ID to history.chapter_id,
+                            HistoryTable.COL_LAST_READ to history.last_read,
+                            HistoryTable.COL_TIME_READ to timeRead,
+                        ),
+                    )
                 PutResult.newInsertResult(insertedId, insertQuery.table())
             } else {
-                val numberOfRowsUpdated = db.lowLevel().update(updateQuery, mapToUpdateContentValues(history))
+                val newTimeRead =
+                    if (accumulateTimeRead && putCursor.moveToFirst()) {
+                        val timeReadIndex = putCursor.getColumnIndex(HistoryTable.COL_TIME_READ)
+                        val existingTimeRead =
+                            if (timeReadIndex >= 0 && !putCursor.isNull(timeReadIndex)) {
+                                putCursor.getLong(timeReadIndex).coerceAtLeast(0L)
+                            } else {
+                                0L
+                            }
+                        existingTimeRead + history.time_read.coerceAtLeast(0L)
+                    } else {
+                        history.time_read
+                    }
+                val numberOfRowsUpdated = db.lowLevel().update(updateQuery, mapToUpdateContentValues(history, newTimeRead))
                 PutResult.newUpdateResult(numberOfRowsUpdated, updateQuery.table())
             }
         }
@@ -49,9 +74,11 @@ class HistoryUpsertResolver : HistoryPutResolver() {
             .whereArgs(obj.chapter_id)
             .build()
 
-    private fun mapToUpdateContentValues(history: History) =
-        contentValuesOf(
-            HistoryTable.COL_LAST_READ to history.last_read,
-            HistoryTable.COL_TIME_READ to history.time_read,
-        )
+    private fun mapToUpdateContentValues(
+        history: History,
+        timeRead: Long,
+    ) = contentValuesOf(
+        HistoryTable.COL_LAST_READ to history.last_read,
+        HistoryTable.COL_TIME_READ to timeRead,
+    )
 }

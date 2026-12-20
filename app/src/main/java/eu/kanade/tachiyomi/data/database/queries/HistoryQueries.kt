@@ -156,8 +156,9 @@ interface HistoryQueries : DbProvider {
                         .observesTables(HistoryTable.TABLE)
                         .build(),
                 )
-        cursor.moveToFirst()
-        return cursor.getLong(0)
+        return cursor.use {
+            if (it.moveToFirst() && !it.isNull(0)) it.getLong(0).coerceAtLeast(0L) else 0L
+        }
     }
 
     fun getHistoryByChapterUrl(chapterUrl: String) =
@@ -183,6 +184,13 @@ interface HistoryQueries : DbProvider {
             .put()
             .`object`(history)
             .withPutResolver(HistoryUpsertResolver())
+            .prepare()
+
+    fun upsertHistoryReadingProgress(history: History) =
+        db
+            .put()
+            .`object`(history)
+            .withPutResolver(HistoryUpsertResolver(accumulateTimeRead = true))
             .prepare()
 
     /**

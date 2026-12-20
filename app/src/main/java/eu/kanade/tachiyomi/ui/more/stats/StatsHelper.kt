@@ -1,7 +1,6 @@
 package eu.kanade.tachiyomi.ui.more.stats
 
 import android.graphics.Color
-import android.text.SpannableStringBuilder
 import eu.kanade.tachiyomi.source.model.SManga
 import java.util.concurrent.TimeUnit
 
@@ -85,19 +84,24 @@ object StatsHelper {
             201..Int.MAX_VALUE,
         )
 
-    fun Long.getReadDuration(blankValue: String = "0"): String {
-        val days = TimeUnit.MILLISECONDS.toDays(this)
-        val hours = TimeUnit.MILLISECONDS.toHours(this) % 24
-        val minutes = TimeUnit.MILLISECONDS.toMinutes(this) % 60
-        val seconds = TimeUnit.MILLISECONDS.toSeconds(this) % 60
+    fun Long.getReadDuration(blankValue: String = "0"): String = formatReadDuration(this, blankValue)
+}
 
-        return SpannableStringBuilder()
-            .apply {
-                if (days != 0L) append("${days}d")
-                if (hours != 0L) append("${hours}h")
-                if (minutes != 0L && days == 0L) append("${minutes}min")
-                if (seconds != 0L && days == 0L && hours == 0L) append("${seconds}s")
-            }.replace(Regex("(\\D)(?=\\d)"), "$0 ")
-            .ifBlank { blankValue }
-    }
+fun formatReadDuration(
+    durationMs: Long,
+    blankValue: String = "0",
+): String {
+    if (durationMs <= 0L) return blankValue
+
+    val days = TimeUnit.MILLISECONDS.toDays(durationMs)
+    val hours = TimeUnit.MILLISECONDS.toHours(durationMs) % 24
+    val minutes = TimeUnit.MILLISECONDS.toMinutes(durationMs) % 60
+    val seconds = TimeUnit.MILLISECONDS.toSeconds(durationMs) % 60
+
+    return buildList {
+        if (days != 0L) add("${days}d")
+        if (hours != 0L) add("${hours}h")
+        if (minutes != 0L && days == 0L) add("${minutes}min")
+        if (seconds != 0L && days == 0L && hours == 0L) add("${seconds}s")
+    }.joinToString(" ").ifBlank { blankValue }
 }
