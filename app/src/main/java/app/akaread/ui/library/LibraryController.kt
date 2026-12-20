@@ -504,6 +504,7 @@ open class LibraryController(
         if (!isBindingInitialized) return
         if (!isControllerVisible) {
             activityBinding?.searchToolbar?.subtitle = null
+            mainShellState?.subtitle = null
             return
         }
         val showCategory =
@@ -511,7 +512,7 @@ open class LibraryController(
                 !singleCategory &&
                 currentCategoryName.isNotBlank() &&
                 query.isBlank()
-        activityBinding?.searchToolbar?.subtitle =
+        val subtitle =
             when {
                 showCategory && isFindingDownloads ->
                     "$currentCategoryName - ${view?.context?.getString(R.string.finding_downloads)}"
@@ -519,6 +520,8 @@ open class LibraryController(
                 isFindingDownloads -> view?.context?.getString(R.string.finding_downloads)
                 else -> null
             }
+        activityBinding?.searchToolbar?.subtitle = subtitle
+        mainShellState?.subtitle = subtitle?.takeIf { it.isNotBlank() }
     }
 
     fun showCategoryText(name: String) {
@@ -822,6 +825,8 @@ open class LibraryController(
             activityBinding?.appBar?.y = 0f
             activityBinding?.appBar?.updateAppBarAfterY(null)
         } else {
+            mainShellState?.subtitle = null
+            clearSearchShowAllCategoriesState()
             updateFilterSheetY()
             closeTip()
             if (isBindingInitialized &&
@@ -845,6 +850,16 @@ open class LibraryController(
             tempItems?.let { onNextLibraryUpdate(it) }
             tempItems = null
         }
+        if (changeType.isEnter) {
+            setSubtitle()
+            syncSearchShowAllCategoriesState()
+        }
+    }
+
+    override fun onDetach(view: View) {
+        mainShellState?.subtitle = null
+        clearSearchShowAllCategoriesState()
+        super.onDetach(view)
     }
 
     override fun onActivityResumed(activity: Activity) {
@@ -863,6 +878,8 @@ open class LibraryController(
     }
 
     override fun onDestroyView(view: View) {
+        mainShellState?.subtitle = null
+        clearSearchShowAllCategoriesState()
         destroyActionModeIfNeeded()
         displaySheet?.dismiss()
         displaySheet = null
@@ -1069,8 +1086,9 @@ open class LibraryController(
 
     private fun onComposeCategoryRefreshClick(categoryId: Int) {
         val category = presenter.categories.find { it.id == categoryId } ?: return
-        updateCategoryInternal(category)
-        rebuildUiState()
+        if (updateCategoryInternal(category)) {
+            rebuildUiState()
+        }
     }
 
     private fun onComposeCategorySelectAllClick(categoryId: Int) {
@@ -1143,9 +1161,11 @@ open class LibraryController(
                 }
             }
             !presenter.showAllCategories -> {
-                presenter.categories.find { it.id == presenter.currentCategory }?.let {
-                    updateCategoryInternal(it)
-                } ?: run {
+                val started =
+                    presenter.categories.find { it.id == presenter.currentCategory }?.let {
+                        updateCategoryInternal(it)
+                    } ?: false
+                if (!started) {
                     isRefreshingCompose = false
                     rebuildUiState()
                 }
@@ -1184,8 +1204,8 @@ open class LibraryController(
             scrollToTopToken++
         }
         this.query = query?.toNormalized() ?: ""
-        showAllCategoriesView?.isGone = isShowAllCategoriesSet || presenter.groupType != BY_DEFAULT || this.query.isBlank()
-        showAllCategoriesView?.isSelected = presenter.forceShowAllCategories
+        syncSearchShowAllCategoriesState()
+        setSubtitle()
         if (this.query.isNotBlank()) {
             searchItem.string = this.query
         }
@@ -1251,14 +1271,128 @@ open class LibraryController(
         invalidateActionMode()
     }
 
-    private fun handleMangaLongClick(manga: Manga) {
-        snack?.dismiss()
-        if (libraryLayout == LibraryItem.LAYOUT_COVER_ONLY_GRID && actionMode == null) {
-            snack =
-                view?.snack(manga.title) {
-                    anchorView = activityBinding?.bottomNav
-                    view.elevation = 15f.dpToPx
+    private fun toggleSearchShowAllCategories() {
+        presenter.forceShowAllCategories = !presenter.forceShowAllCategories
+        if (!isSubClass) {
+            preferences
+                .showAllCategoriesWhenSearchingSingleCategory()
+                .set(presenter.forceShowAllCategories)
+        }
+        presenter.getLibrary()
+        syncSearchShowAllCategoriesState()
+    }
+
+    private fun syncSearchShowAllCategoriesState() {
+        val isShowAllCategoriesSet = preferences.showAllCategories().get()
+        val visible =
+            isControllerVisible &&
+                !isShowAllCategoriesSet &&
+                presenter.groupType == BY_DEFAULT &&
+                query.isNotBlank()
+        showAllCategoriesView?.isGone = !visible
+        showAllCategoriesView?.isSelected = presenter.forceShowAllCategories
+        mainShellState?.let { shell ->
+            shell.searchShowAllCategoriesVisible = visible
+            shell.searchShowAllCategoriesChecked = presenter.forceShowAllCategories
+            shell.onSearchShowAllCategoriesClick =
+                if (visible) {
+                    ::toggleSearchShowAllCategories
+                } else {
+                    null
                 }
+        }
+    }
+
+    private fun clearSearchShowAllCategoriesState() {
+        showAllCategoriesView?.isGone = true
+        mainShellState?.let { shell ->
+            shell.searchShowAllCategoriesVisible = false
+            shell.searchShowAllCategoriesChecked = false
+            shell.onSearchShowAllCategoriesClick = null
+        }
+    }
+
+    private fun dismissSnackbar() {
+        snack?.dismiss()
+        mainShellState?.snackbarHostState?.currentSnackbarData?.dismiss()
+    }
+
+    private fun showShellSnackbar(
+        message: String,
+        actionLabel: String? = null,
+        duration: SnackbarDuration = SnackbarDuration.Short,
+        onAction: (() -> Unit)? = null,
+        onDismiss: (() -> Unit)? = null,
+        isUndo: Boolean = false,
+    ) {
+        snack?.dismiss()
+        val hostState = mainShellState?.snackbarHostState
+        if (hostState != null) {
+            hostState.currentSnackbarData?.dismiss()
+            viewScope.launchUI {
+                var actionPerformed = false
+                try {
+                    val result =
+                        hostState.showSnackbar(
+                            message = message,
+                            actionLabel = actionLabel,
+                            duration = duration,
+                        )
+                    if (result == SnackbarResult.ActionPerformed) {
+                        actionPerformed = true
+                        onAction?.invoke()
+                    }
+                } finally {
+                    if (!actionPerformed) {
+                        onDismiss?.invoke()
+                    }
+                }
+            }
+            return
+        }
+        val legacyLength =
+            when {
+                isUndo -> Snackbar.LENGTH_INDEFINITE
+                duration == SnackbarDuration.Long -> Snackbar.LENGTH_LONG
+                duration == SnackbarDuration.Indefinite -> Snackbar.LENGTH_INDEFINITE
+                else -> Snackbar.LENGTH_SHORT
+            }
+        snack =
+            view?.snack(message, legacyLength) {
+                anchorView()?.let { anchorView = it }
+                view.elevation = 15f.dpToPx
+                var handledAction = false
+                if (actionLabel != null && onAction != null) {
+                    setAction(actionLabel) {
+                        handledAction = true
+                        onAction()
+                    }
+                }
+                if (onDismiss != null) {
+                    addCallback(
+                        object : BaseTransientBottomBar.BaseCallback<Snackbar>() {
+                            override fun onDismissed(
+                                transientBottomBar: Snackbar?,
+                                event: Int,
+                            ) {
+                                super.onDismissed(transientBottomBar, event)
+                                if (!handledAction) {
+                                    onDismiss()
+                                }
+                            }
+                        },
+                    )
+                }
+            }
+        if (isUndo) {
+            (activity as? MainActivity)?.setUndoSnackBar(snack)
+        }
+    }
+
+    private fun handleMangaLongClick(manga: Manga) {
+        dismissSnackbar()
+        if (libraryLayout == LibraryItem.LAYOUT_COVER_ONLY_GRID && actionMode == null) {
+            showShellSnackbar(manga.title, duration = SnackbarDuration.Short)
         }
         createActionModeIfNeeded()
         val mangaId = manga.id ?: -1L
@@ -1284,7 +1418,7 @@ open class LibraryController(
         val manga = mangaById(item.id) ?: return
         if (manga.isBlank()) return
         if (selectedMangas.isNotEmpty()) {
-            snack?.dismiss()
+            dismissSnackbar()
             toggleMangaSelection(manga)
         } else {
             openManga(manga)
@@ -1341,6 +1475,7 @@ open class LibraryController(
         if (mangas.isEmpty()) return
         destroyActionModeIfNeeded()
         if (!preferences.confirmMassDownload().get()) {
+            (activity as? MainActivity)?.showNotificationPermissionPrompt(true)
             presenter.downloadChapters(mangas, option)
             return
         }
@@ -1368,10 +1503,12 @@ open class LibraryController(
                         if (dialog.isPromptChecked) {
                             preferences.confirmMassDownload().set(false)
                         }
+                        (activity as? MainActivity)?.showNotificationPermissionPrompt(true)
                         presenter.enqueueDownloads(resolved)
                     }.setNegativeButton(android.R.string.cancel, null)
                     .show()
             } else {
+                (activity as? MainActivity)?.showNotificationPermissionPrompt(true)
                 presenter.enqueueDownloads(resolved)
             }
         }
@@ -1447,7 +1584,7 @@ open class LibraryController(
     ): Boolean {
         val item = presenter.libraryItems.getOrNull(position) ?: return false
         return if (selectedMangas.isNotEmpty()) {
-            snack?.dismiss()
+            dismissSnackbar()
             toggleSelection(position)
             false
         } else {
@@ -1478,10 +1615,8 @@ open class LibraryController(
     private fun onUpdateManga(mangaId: Long?) {
         if (mangaId == LibraryUpdateJob.STARTING_UPDATE_SOURCE) return
         if (mangaId == null) {
-            if (isRefreshingCompose) {
-                isRefreshingCompose = false
-                rebuildUiState()
-            }
+            isRefreshingCompose = false
+            rebuildUiState()
         } else {
             presenter.updateManga()
         }
@@ -1511,6 +1646,15 @@ open class LibraryController(
 
     private fun updateCategoryInternal(category: Category): Boolean {
         val context = view?.context ?: return false
+        val dynamicManga =
+            if (category.isDynamic) {
+                presenter.getMangaInCategories(category.id).orEmpty()
+            } else {
+                null
+            }
+        if (dynamicManga != null && dynamicManga.isEmpty()) {
+            return false
+        }
         (activity as? MainActivity)?.showNotificationPermissionPrompt(true)
         val inQueue = LibraryUpdateJob.categoryInQueue(category.id)
         val message =
@@ -1522,53 +1666,28 @@ open class LibraryController(
                 },
                 category.name,
             )
-        val hostState = mainShellState?.snackbarHostState
-        if (hostState != null) {
-            viewScope.launchUI {
-                val result =
-                    hostState.showSnackbar(
-                        message = message,
-                        actionLabel = context.getString(R.string.cancel),
-                        duration = SnackbarDuration.Long,
-                    )
-                if (result == SnackbarResult.ActionPerformed) {
-                    LibraryUpdateJob.stop(context)
+        val appContext = context.applicationContext
+        showShellSnackbar(
+            message = message,
+            actionLabel = context.getString(R.string.cancel),
+            duration = SnackbarDuration.Long,
+            onAction = {
+                isRefreshingCompose = false
+                rebuildUiState()
+                viewScope.launch(Dispatchers.IO) {
+                    LibraryUpdateJob.stop(appContext)
                     NotificationReceiver.dismissNotification(
-                        context,
+                        appContext,
                         Notifications.ID_LIBRARY_PROGRESS,
                     )
                 }
-            }
-        } else {
-            snack?.dismiss()
-            snack =
-                view?.snack(
-                    message,
-                    Snackbar.LENGTH_LONG,
-                ) {
-                    anchorView = anchorView()
-                    view.elevation = 15f.dpToPx
-                    setAction(R.string.cancel) {
-                        LibraryUpdateJob.stop(context)
-                        viewScope.launchUI {
-                            NotificationReceiver.dismissNotification(
-                                context,
-                                Notifications.ID_LIBRARY_PROGRESS,
-                            )
-                        }
-                    }
-                }
-        }
+            },
+        )
         if (!inQueue) {
             LibraryUpdateJob.startNow(
                 context,
                 category,
-                mangaToUse =
-                    if (category.isDynamic) {
-                        presenter.getMangaInCategories(category.id)
-                    } else {
-                        null
-                    },
+                mangaToUse = dynamicManga,
             )
         }
         return true
@@ -1646,46 +1765,44 @@ open class LibraryController(
         return position.takeIf { it in presenter.categories.indices } ?: -1
     }
 
-    private fun anchorView(): View = binding.filterBottomSheet.filterBottomSheet
+    private fun anchorView(): View? {
+        val sheet = binding.filterBottomSheet.filterBottomSheet
+        return sheet.takeUnless { it.sheetBehavior.isHidden() }
+    }
 
     private fun updateLibrary(category: Category? = null) {
         val view = view ?: return
         val context = view.context
+        val dynamicManga =
+            if (category?.isDynamic == true) {
+                presenter.getMangaInCategories(category.id).orEmpty()
+            } else {
+                null
+            }
+        if (dynamicManga != null && dynamicManga.isEmpty()) {
+            isRefreshingCompose = false
+            rebuildUiState()
+            return
+        }
         (activity as? MainActivity)?.showNotificationPermissionPrompt(true)
-        LibraryUpdateJob.startNow(context, category)
-        val hostState = mainShellState?.snackbarHostState
-        if (hostState != null) {
-            viewScope.launchUI {
-                val result =
-                    hostState.showSnackbar(
-                        message = context.getString(R.string.updating_library),
-                        actionLabel = context.getString(R.string.cancel),
-                        duration = SnackbarDuration.Long,
-                    )
-                if (result == SnackbarResult.ActionPerformed) {
-                    LibraryUpdateJob.stop(context)
+        LibraryUpdateJob.startNow(context, category, mangaToUse = dynamicManga)
+        val appContext = context.applicationContext
+        showShellSnackbar(
+            message = context.getString(R.string.updating_library),
+            actionLabel = context.getString(R.string.cancel),
+            duration = SnackbarDuration.Long,
+            onAction = {
+                isRefreshingCompose = false
+                rebuildUiState()
+                viewScope.launch(Dispatchers.IO) {
+                    LibraryUpdateJob.stop(appContext)
                     NotificationReceiver.dismissNotification(
-                        context,
+                        appContext,
                         Notifications.ID_LIBRARY_PROGRESS,
                     )
                 }
-            }
-        } else {
-            snack =
-                view.snack(R.string.updating_library) {
-                    anchorView = anchorView()
-                    this.view.elevation = 15f.dpToPx
-                    setAction(R.string.cancel) {
-                        LibraryUpdateJob.stop(context)
-                        viewScope.launchUI {
-                            NotificationReceiver.dismissNotification(
-                                context,
-                                Notifications.ID_LIBRARY_PROGRESS,
-                            )
-                        }
-                    }
-                }
-        }
+            },
+        )
     }
 
     fun onSideNavWidthChanged() { }
@@ -1813,11 +1930,7 @@ open class LibraryController(
                     ImageView(context).apply {
                         isSelected = presenter.forceShowAllCategories
                         isGone = true
-                        setOnClickListener {
-                            presenter.forceShowAllCategories = !presenter.forceShowAllCategories
-                            presenter.getLibrary()
-                            isSelected = presenter.forceShowAllCategories
-                        }
+                        setOnClickListener { toggleSearchShowAllCategories() }
                         val pad = 12.dpToPx
                         setPadding(pad, 0, pad, 0)
                         setImageResource(R.drawable.ic_show_all_categories_24dp)
@@ -1827,6 +1940,7 @@ open class LibraryController(
                     }
                 }
         }
+        syncSearchShowAllCategoriesState()
 
         activityBinding?.toolbarFilterButton?.setOnClickListener { openSearchFilterSheet() }
 
@@ -1852,6 +1966,7 @@ open class LibraryController(
 
     override fun onActionViewExpand(item: MenuItem?) {
         setToolbarFilterButtonVisible(true, animated = true)
+        syncSearchShowAllCategoriesState()
     }
 
     private fun openSearchFilterSheet() {
@@ -1995,6 +2110,7 @@ open class LibraryController(
 
     override fun onActionViewCollapse(item: MenuItem?) {
         setToolbarFilterButtonVisible(false, animated = true)
+        clearSearchShowAllCategoriesState()
     }
 
     private fun setToolbarFilterButtonVisible(
@@ -2198,34 +2314,15 @@ open class LibraryController(
     ) {
         val mapMangaChapters = presenter.markReadStatus(selectedMangas.toList(), markRead)
         destroyActionModeIfNeeded()
-        snack?.dismiss()
-        snack =
-            view?.snack(resource, Snackbar.LENGTH_INDEFINITE) {
-                anchorView = anchorView()
-                view.elevation = 15f.dpToPx
-                var undoing = false
-                setAction(R.string.undo) {
-                    presenter.undoMarkReadStatus(mapMangaChapters)
-                    undoing = true
-                }
-                addCallback(
-                    object : BaseTransientBottomBar.BaseCallback<Snackbar>() {
-                        override fun onDismissed(
-                            transientBottomBar: Snackbar?,
-                            event: Int,
-                        ) {
-                            super.onDismissed(transientBottomBar, event)
-                            if (!undoing) {
-                                presenter.confirmMarkReadStatus(
-                                    mapMangaChapters,
-                                    markRead,
-                                )
-                            }
-                        }
-                    },
-                )
-            }
-        (activity as? MainActivity)?.setUndoSnackBar(snack)
+        val context = view?.context ?: return
+        showShellSnackbar(
+            message = context.getString(resource),
+            actionLabel = context.getString(R.string.undo),
+            duration = SnackbarDuration.Long,
+            onAction = { presenter.undoMarkReadStatus(mapMangaChapters) },
+            onDismiss = { presenter.confirmMarkReadStatus(mapMangaChapters, markRead) },
+            isUndo = true,
+        )
     }
 
     private fun shareManga() {
@@ -2246,32 +2343,15 @@ open class LibraryController(
         val mangas = selectedMangas.toList()
         presenter.removeMangaFromLibrary(mangas)
         destroyActionModeIfNeeded()
-        snack?.dismiss()
-        snack =
-            view?.snack(
-                activity?.getString(R.string.removed_from_library) ?: "",
-                Snackbar.LENGTH_INDEFINITE,
-            ) {
-                anchorView = anchorView()
-                view.elevation = 15f.dpToPx
-                var undoing = false
-                setAction(R.string.undo) {
-                    presenter.reAddMangas(mangas)
-                    undoing = true
-                }
-                addCallback(
-                    object : BaseTransientBottomBar.BaseCallback<Snackbar>() {
-                        override fun onDismissed(
-                            transientBottomBar: Snackbar?,
-                            event: Int,
-                        ) {
-                            super.onDismissed(transientBottomBar, event)
-                            if (!undoing) presenter.confirmDeletion(mangas)
-                        }
-                    },
-                )
-            }
-        (activity as? MainActivity)?.setUndoSnackBar(snack)
+        val context = activity ?: view?.context ?: return
+        showShellSnackbar(
+            message = context.getString(R.string.removed_from_library),
+            actionLabel = context.getString(R.string.undo),
+            duration = SnackbarDuration.Long,
+            onAction = { presenter.reAddMangas(mangas) },
+            onDismiss = { presenter.confirmDeletion(mangas) },
+            isUndo = true,
+        )
     }
 
     private fun showChangeMangaCategoriesSheet() {

@@ -54,6 +54,7 @@ import app.akaread.util.system.withUIContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -118,6 +119,8 @@ class LibraryPresenter(
 
     /** Job waiting on the download cache's first scan to redo the badge/filter pass. */
     private var downloadBadgeJob: Job? = null
+
+    private var downloadBadgeRefreshJob: Job? = null
 
     /** Job for the currently running sort/filter pass, so a newer request can cancel a stale one. */
     private var sortFilterJob: Job? = null
@@ -202,6 +205,7 @@ class LibraryPresenter(
 
     /** Save the current list to speed up loading later */
     override fun onDestroy() {
+        downloadManager.removeListener(this)
         val isSubController = controllerIsSubClass
         super.onDestroy()
         if (!isSubController) {
@@ -288,6 +292,7 @@ class LibraryPresenter(
     fun getLibrary() {
         libraryJob?.cancel()
         sortFilterJob?.cancel()
+        downloadBadgeRefreshJob?.cancel()
         // Only supersede the pending badge refresh once the cache is actually ready - this load
         // then already computes correct counts. While it's still cold that job is the only thing
         // that will fix the badges, so it has to outlive the refresh.
@@ -2071,11 +2076,48 @@ class LibraryPresenter(
         }
     }
 
-    override fun updateDownload(download: Download) = updateDownloads()
+    override fun updateDownload(download: Download) {
+        notifyDownloadStatus()
+        if (download.status == Download.State.DOWNLOADED) {
+            scheduleDownloadBadgesRefresh()
+        }
+    }
 
     override fun updateDownloads() {
+        notifyDownloadStatus()
+        scheduleDownloadBadgesRefresh()
+    }
+
+    private fun notifyDownloadStatus() {
         presenterScope.launchUI {
             view?.updateDownloadStatus(!downloadManager.isPaused())
         }
+    }
+
+    private fun scheduleDownloadBadgesRefresh() {
+        if (!downloadManager.isCacheInitialized) return
+        if (!preferences.downloadBadge().get() && preferences.filterDownloaded().get() == STATE_IGNORE) return
+        downloadBadgeRefreshJob?.cancel()
+        downloadBadgeRefreshJob =
+            presenterScope.launch {
+                delay(250)
+                while (libraryJob?.isActive == true) {
+                    libraryJob?.join()
+                }
+                val allItems = allLibraryItems
+                val hiddenItems = hiddenLibraryItems
+                if (allItems.isEmpty() && hiddenItems.isEmpty()) return@launch
+                setDownloadCount(allItems)
+                setDownloadCount(hiddenItems)
+                val updated =
+                    if (preferences.filterDownloaded().get() != STATE_IGNORE) {
+                        applySort(applyFilters(allItems))
+                    } else {
+                        val current = libraryItems
+                        setDownloadCount(current)
+                        current
+                    }
+                sectionLibrary(updated)
+            }
     }
 }
