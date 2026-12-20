@@ -273,6 +273,7 @@ class RecentsController(
                     RecentsComposeHost(
                         state = uiState,
                         contentPadding = contentPadding,
+                        bottomBarHiddenProgressProvider = { shellState?.bottomBarHiddenProgress ?: 0f },
                         nestedScrollConnection = scrollConnection,
                         scrollToTopToken = scrollToTopToken,
                         activeDownloadMenuKey = activeDownloadMenuKey,
@@ -1102,6 +1103,9 @@ class RecentsController(
                 isIndexingDownloads = presenter.downloadManager.isInitializing.value,
                 upcomingSheetVisible = if (visible) false else uiState.upcomingSheetVisible,
             )
+        if (visible) {
+            mainShellState?.bottomBarHiddenProgress = 0f
+        }
         if (isControllerVisible) {
             activityBinding?.tabsFrameLayout?.isVisible = showTabs()
         }

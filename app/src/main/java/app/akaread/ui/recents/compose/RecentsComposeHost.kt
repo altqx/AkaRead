@@ -14,12 +14,14 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -49,6 +51,7 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
@@ -56,6 +59,7 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import dev.chrisbanes.haze.HazeState
 import app.akaread.R
@@ -78,6 +82,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 fun RecentsComposeHost(
     state: RecentsUiState,
     contentPadding: PaddingValues = PaddingValues(0.dp),
+    bottomBarHiddenProgressProvider: () -> Float = { 0f },
     nestedScrollConnection: NestedScrollConnection? = null,
     scrollToTopToken: Int,
     activeDownloadMenuKey: String? = null,
@@ -125,6 +130,10 @@ fun RecentsComposeHost(
 ) {
     val listState = rememberLazyListState()
     val layoutDirection = LocalLayoutDirection.current
+    val density = LocalDensity.current
+    val restingBottomDp = contentPadding.calculateBottomPadding()
+    val systemNavBottomDp = with(density) { WindowInsets.navigationBars.getBottom(density).toDp() }
+    val navSlideRangePx = with(density) { (restingBottomDp - systemNavBottomDp).coerceAtLeast(0.dp).toPx() }
     val showBulkBar = state.selectionMode && bulkActions.isNotEmpty()
     val showDownloadsPeekBar = !showBulkBar && !state.downloadsSheetVisible
     val extraBottomPadding =
@@ -218,22 +227,19 @@ fun RecentsComposeHost(
             visible = showDownloadsPeekBar,
             queueCount = state.downloads.size,
             isPaused = state.downloadsPaused,
+            bottomBackingHeight = restingBottomDp,
+            navSlideRangePx = navSlideRangePx,
+            bottomBarHiddenProgressProvider = bottomBarHiddenProgressProvider,
             onClick = onOpenDownloadsSheet,
             onTogglePause = if (state.downloadsPaused) onResumeDownloads else onPauseDownloads,
             blurState = blurState,
-            modifier =
-                Modifier
-                    .align(Alignment.BottomCenter)
-                    .padding(bottom = contentPadding.calculateBottomPadding()),
+            modifier = Modifier.align(Alignment.BottomCenter),
         )
         AnimatedVisibility(
             visible = state.downloadsSheetVisible,
             enter = fadeIn(),
             exit = fadeOut(),
-            modifier =
-                Modifier
-                    .fillMaxSize()
-                    .padding(bottom = contentPadding.calculateBottomPadding()),
+            modifier = Modifier.fillMaxSize(),
         ) {
             Box(
                 modifier =
@@ -250,14 +256,12 @@ fun RecentsComposeHost(
         DownloadsDockSheet(
             visible = state.downloadsSheetVisible,
             blurState = blurState,
+            bottomContentPadding = restingBottomDp,
             onDismiss = onDismissDownloadsSheet,
             modifier =
                 Modifier
                     .align(Alignment.BottomCenter)
-                    .padding(
-                        top = contentPadding.calculateTopPadding(),
-                        bottom = contentPadding.calculateBottomPadding(),
-                    ),
+                    .padding(top = contentPadding.calculateTopPadding()),
         ) {
             DownloadsSheetContent(
                 downloads = state.downloads,
@@ -299,6 +303,9 @@ private fun DownloadsPeekBar(
     visible: Boolean,
     queueCount: Int,
     isPaused: Boolean,
+    bottomBackingHeight: Dp,
+    navSlideRangePx: Float,
+    bottomBarHiddenProgressProvider: () -> Float,
     onClick: () -> Unit,
     onTogglePause: () -> Unit,
     blurState: HazeState?,
@@ -313,7 +320,10 @@ private fun DownloadsPeekBar(
         visible = visible,
         enter = fadeIn() + slideInVertically { it },
         exit = fadeOut() + slideOutVertically { it },
-        modifier = modifier,
+        modifier =
+            modifier.graphicsLayer {
+                translationY = navSlideRangePx * bottomBarHiddenProgressProvider().coerceIn(0f, 1f)
+            },
     ) {
         Surface(
             shape = peekShape,
@@ -324,7 +334,7 @@ private fun DownloadsPeekBar(
             modifier =
                 Modifier
                     .fillMaxWidth()
-                    .height(DOWNLOADS_PEEK_BAR_HEIGHT)
+                    .height(DOWNLOADS_PEEK_BAR_HEIGHT + bottomBackingHeight)
                     .clip(peekShape)
                     .blurBarBackground(
                         blurState = blurState,
@@ -382,7 +392,16 @@ private fun DownloadsPeekBar(
                         )
                     }.clickable(onClick = onClick),
         ) {
-            Column(modifier = Modifier.fillMaxSize()) {
+            Box(
+                modifier = Modifier.fillMaxSize(),
+                contentAlignment = Alignment.TopCenter,
+            ) {
+                Column(
+                    modifier =
+                        Modifier
+                            .fillMaxWidth()
+                            .height(DOWNLOADS_PEEK_BAR_HEIGHT),
+                ) {
                 Box(
                     modifier =
                         Modifier
@@ -486,6 +505,7 @@ private fun DownloadsPeekBar(
                     }
                 }
             }
+            }
         }
     }
 }
@@ -494,6 +514,7 @@ private fun DownloadsPeekBar(
 private fun DownloadsDockSheet(
     visible: Boolean,
     blurState: HazeState?,
+    bottomContentPadding: Dp,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit,
@@ -589,7 +610,9 @@ private fun DownloadsDockSheet(
                 ) {
                     SheetDragHandle()
                 }
-                content()
+                Box(modifier = Modifier.fillMaxWidth().padding(bottom = bottomContentPadding)) {
+                    content()
+                }
             }
         }
     }
