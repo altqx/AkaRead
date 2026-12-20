@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.ContentPaste
@@ -57,6 +58,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -90,6 +92,7 @@ fun MangaDetailsHeader(
     onCoverMenuAction: ((CoverMenuAction) -> Unit)? = null,
     onTextMenuAction: ((String, TextMenuAction) -> Unit)? = null,
     onToggleDescription: (() -> Unit)? = null,
+    onDescriptionLinkClick: ((String) -> Unit)? = null,
     onTagClick: ((String) -> Unit)? = null,
     onTagAction: ((String, TagMenuAction) -> Unit)? = null,
     actionsContent: (@Composable () -> Unit)? = null,
@@ -103,6 +106,8 @@ fun MangaDetailsHeader(
         sourceText = state.sourceText,
         statusText = state.statusText,
         description = state.description,
+        descriptionRaw = state.descriptionRaw,
+        renderDescriptionImages = state.renderDescriptionImages,
         descriptionLabel = state.descriptionLabel,
         genres = state.genres,
         accentColor = state.accentColor,
@@ -120,6 +125,7 @@ fun MangaDetailsHeader(
         onCoverMenuAction = onCoverMenuAction,
         onTextMenuAction = onTextMenuAction,
         onToggleDescription = onToggleDescription,
+        onDescriptionLinkClick = onDescriptionLinkClick,
         onTagClick = onTagClick,
         onTagAction = onTagAction,
         actionsContent = actionsContent,
@@ -138,6 +144,8 @@ fun MangaDetailsHeader(
     sourceText: String? = null,
     statusText: String? = null,
     description: String? = null,
+    descriptionRaw: String? = null,
+    renderDescriptionImages: Boolean = true,
     descriptionLabel: String? = null,
     genres: List<String> = emptyList(),
     accentColor: Color? = null,
@@ -154,6 +162,7 @@ fun MangaDetailsHeader(
     onCoverMenuAction: ((CoverMenuAction) -> Unit)? = null,
     onTextMenuAction: ((String, TextMenuAction) -> Unit)? = null,
     onToggleDescription: (() -> Unit)? = null,
+    onDescriptionLinkClick: ((String) -> Unit)? = null,
     onTagClick: ((String) -> Unit)? = null,
     onTagAction: ((String, TagMenuAction) -> Unit)? = null,
     actionsContent: (@Composable () -> Unit)? = null,
@@ -161,15 +170,56 @@ fun MangaDetailsHeader(
     val background = backgroundColor ?: MaterialTheme.colorScheme.background
     val accent = accentColor ?: MaterialTheme.colorScheme.primary
     val haptic = LocalHapticFeedback.current
+    val uriHandler = LocalUriHandler.current
+    val libraryLower = stringResource(R.string.library).lowercase(Locale.getDefault())
     val trimmedAuthor = author?.trim()?.takeIf { it.isNotEmpty() }
     val trimmedArtist = artist?.trim()?.takeIf { it.isNotEmpty() && it != trimmedAuthor }
     val titleColor =
         MaterialTheme.colorScheme.onBackground
             .hueShiftedToAccent(accentColor)
             .copy(alpha = 1f - collapsedProgress.coerceIn(0f, 1f))
+    val sectionTitleColor =
+        MaterialTheme.colorScheme.onSurface.hueShiftedToAccent(accentColor)
     val secondaryColor =
         MaterialTheme.colorScheme.onSurfaceVariant.hueShiftedToAccent(accentColor)
-    var descriptionOverflows by remember(description) { mutableStateOf(false) }
+    val openDescriptionUrl: (String) -> Unit =
+        remember(onDescriptionLinkClick, uriHandler) {
+            { url: String ->
+                if (onDescriptionLinkClick != null) {
+                    onDescriptionLinkClick(url)
+                } else {
+                    runCatching { uriHandler.openUri(url) }
+                }
+            }
+        }
+    val effectiveRawDescription = descriptionRaw?.takeIf { it.isNotBlank() } ?: description?.takeIf { it.isNotBlank() }
+    val parsedDescription =
+        remember(effectiveRawDescription) {
+            effectiveRawDescription?.let(DescriptionMarkdownParser::parse).orEmpty()
+        }
+    val collapsedDescriptionText =
+        remember(description, descriptionRaw) {
+            val raw = description.orEmpty()
+            if (descriptionRaw != null || raw.isBlank()) {
+                raw
+            } else {
+                DescriptionMarkdownParser.toPlainText(raw).ifEmpty { raw }
+            }
+        }
+    val descriptionHasRichContent =
+        remember(parsedDescription) {
+            DescriptionMarkdownParser.hasRichBlocks(parsedDescription)
+        }
+    val descriptionMenuText =
+        remember(collapsedDescriptionText, effectiveRawDescription) {
+            if (effectiveRawDescription != null) {
+                DescriptionMarkdownParser.toPlainText(effectiveRawDescription).ifEmpty { collapsedDescriptionText }
+            } else {
+                collapsedDescriptionText
+            }
+        }
+    var descriptionOverflows by remember(description, descriptionRaw) { mutableStateOf(false) }
+    var descriptionMenuExpanded by remember(descriptionMenuText) { mutableStateOf(false) }
 
     Box(modifier = modifier.fillMaxWidth()) {
         if (showBackdrop) {
@@ -328,83 +378,167 @@ fun MangaDetailsHeader(
                         .fillMaxWidth()
                         .animateContentSize(),
             ) {
-                val showDescription = !description.isNullOrBlank()
+                val showDescription = !effectiveRawDescription.isNullOrBlank()
                 if (showDescription) {
-                    Column(
-                        modifier =
+                    val canOpenDescriptionMenu = onTextMenuAction != null && descriptionMenuText.isNotBlank()
+                    val descriptionModifier =
+                        if (descriptionExpanded) {
                             Modifier
                                 .fillMaxWidth()
                                 .clickable(enabled = onToggleDescription != null) {
                                     onToggleDescription?.invoke()
-                                }.padding(horizontal = 16.dp, vertical = 6.dp),
-                    ) {
-                        Text(
-                            text = descriptionLabel ?: stringResource(R.string.description),
-                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                            color = MaterialTheme.colorScheme.onSurface.hueShiftedToAccent(accentColor),
-                        )
-                        Box(
-                            modifier =
-                                Modifier
-                                    .fillMaxWidth()
-                                    .padding(top = 6.dp),
-                        ) {
+                                }.padding(horizontal = 16.dp, vertical = 6.dp)
+                        } else {
+                            Modifier
+                                .fillMaxWidth()
+                                .combinedClickable(
+                                    enabled = onToggleDescription != null || canOpenDescriptionMenu,
+                                    onClick = { onToggleDescription?.invoke() },
+                                    onLongClick =
+                                        if (canOpenDescriptionMenu) {
+                                            {
+                                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                descriptionMenuExpanded = true
+                                            }
+                                        } else {
+                                            null
+                                        },
+                                ).padding(horizontal = 16.dp, vertical = 6.dp)
+                        }
+                    Box(modifier = Modifier.fillMaxWidth()) {
+                        Column(modifier = descriptionModifier) {
                             Text(
-                                text = description.orEmpty(),
-                                style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 20.sp),
-                                color = secondaryColor,
-                                maxLines = if (descriptionExpanded) Int.MAX_VALUE else 3,
-                                overflow = TextOverflow.Clip,
-                                onTextLayout = { result ->
-                                    if (!descriptionExpanded) {
-                                        descriptionOverflows = result.hasVisualOverflow
-                                    }
-                                },
-                                modifier = Modifier.fillMaxWidth(),
+                                text = descriptionLabel ?: stringResource(R.string.description),
+                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                                color = sectionTitleColor,
+                                modifier =
+                                    if (descriptionExpanded && canOpenDescriptionMenu) {
+                                        Modifier.combinedClickable(
+                                            onClick = { onToggleDescription?.invoke() },
+                                            onLongClick = {
+                                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                descriptionMenuExpanded = true
+                                            },
+                                        )
+                                    } else {
+                                        Modifier
+                                    },
                             )
-                            if (!descriptionExpanded && onToggleDescription != null && descriptionOverflows) {
-                                Row(
-                                    modifier = Modifier.align(Alignment.BottomEnd),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Box(
-                                        modifier =
-                                            Modifier
-                                                .width(48.dp)
-                                                .height(20.dp)
-                                                .background(
-                                                    Brush.horizontalGradient(
-                                                        colors = listOf(Color.Transparent, background),
-                                                    ),
-                                                ),
+                            Box(
+                                modifier =
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .padding(top = 6.dp),
+                            ) {
+                                if (descriptionExpanded) {
+                                    SelectionContainer {
+                                        if (parsedDescription.isNotEmpty()) {
+                                            MangaDescriptionMarkdown(
+                                                blocks = parsedDescription,
+                                                textColor = secondaryColor,
+                                                titleColor = sectionTitleColor,
+                                                linkColor = accent,
+                                                renderImages = renderDescriptionImages,
+                                                onOpenUrl = openDescriptionUrl,
+                                            )
+                                        } else {
+                                            Text(
+                                                text = collapsedDescriptionText,
+                                                style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 20.sp),
+                                                color = secondaryColor,
+                                                modifier = Modifier.fillMaxWidth(),
+                                            )
+                                        }
+                                    }
+                                } else {
+                                    Text(
+                                        text = collapsedDescriptionText,
+                                        style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 20.sp),
+                                        color = secondaryColor,
+                                        maxLines = 3,
+                                        overflow = TextOverflow.Clip,
+                                        onTextLayout = { result ->
+                                            descriptionOverflows = result.hasVisualOverflow
+                                        },
+                                        modifier = Modifier.fillMaxWidth(),
                                     )
-                                    Row(
-                                        modifier =
-                                            Modifier
-                                                .background(background)
-                                                .padding(start = 2.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                    ) {
-                                        Text(
-                                            text = stringResource(R.string.more),
-                                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-                                            color = accent,
-                                        )
-                                        Icon(
-                                            imageVector = Icons.Filled.KeyboardArrowDown,
-                                            contentDescription = null,
-                                            tint = accent,
-                                            modifier = Modifier.size(18.dp),
-                                        )
+                                    if (onToggleDescription != null && (descriptionOverflows || descriptionHasRichContent)) {
+                                        Row(
+                                            modifier = Modifier.align(Alignment.BottomEnd),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            Box(
+                                                modifier =
+                                                    Modifier
+                                                        .width(48.dp)
+                                                        .height(20.dp)
+                                                        .background(
+                                                            Brush.horizontalGradient(
+                                                                colors = listOf(Color.Transparent, background),
+                                                            ),
+                                                        ),
+                                            )
+                                            Row(
+                                                modifier =
+                                                    Modifier
+                                                        .background(background)
+                                                        .padding(start = 2.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                            ) {
+                                                Text(
+                                                    text = stringResource(R.string.more),
+                                                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                                                    color = accent,
+                                                )
+                                                Icon(
+                                                    imageVector = Icons.Filled.KeyboardArrowDown,
+                                                    contentDescription = null,
+                                                    tint = accent,
+                                                    modifier = Modifier.size(18.dp),
+                                                )
+                                            }
+                                        }
                                     }
                                 }
+                            }
+                        }
+                        if (canOpenDescriptionMenu) {
+                            DropdownMenu(
+                                expanded = descriptionMenuExpanded,
+                                onDismissRequest = { descriptionMenuExpanded = false },
+                            ) {
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(R.string.copy_value)) },
+                                    leadingIcon = { Icon(Icons.Filled.ContentCopy, contentDescription = null) },
+                                    onClick = {
+                                        descriptionMenuExpanded = false
+                                        onTextMenuAction?.invoke(descriptionMenuText, TextMenuAction.COPY)
+                                    },
+                                )
+                                if (textMenuConfig.canSearchLocal) {
+                                    DropdownMenuItem(
+                                        text = { Text(stringResource(R.string.search_, libraryLower)) },
+                                        leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
+                                        onClick = {
+                                            descriptionMenuExpanded = false
+                                            onTextMenuAction?.invoke(descriptionMenuText, TextMenuAction.SEARCH_LOCAL)
+                                        },
+                                    )
+                                }
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(R.string.label_global_search)) },
+                                    leadingIcon = { Icon(Icons.Filled.OpenInNew, contentDescription = null) },
+                                    onClick = {
+                                        descriptionMenuExpanded = false
+                                        onTextMenuAction?.invoke(descriptionMenuText, TextMenuAction.SEARCH_GLOBAL)
+                                    },
+                                )
                             }
                         }
                     }
                 }
 
                 if (genres.isNotEmpty()) {
-                    val libraryLower = stringResource(R.string.library).lowercase(Locale.getDefault())
                     if (descriptionExpanded) {
                         FlowRow(
                             modifier =
@@ -451,7 +585,11 @@ fun MangaDetailsHeader(
 
                 val showLessButton = descriptionExpanded && onToggleDescription != null
                 val showGenresMoreButton =
-                    !descriptionExpanded && !descriptionOverflows && genres.size > 4 && onToggleDescription != null
+                    !descriptionExpanded &&
+                        !descriptionOverflows &&
+                        !descriptionHasRichContent &&
+                        genres.size > 4 &&
+                        onToggleDescription != null
                 if (showLessButton || showGenresMoreButton) {
                     Row(
                         modifier =

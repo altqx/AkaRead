@@ -6,6 +6,7 @@ import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.data.download.model.Download
 import eu.kanade.tachiyomi.presentation.manga.ChapterDownloadUiState
 import eu.kanade.tachiyomi.presentation.manga.ChapterUiState
+import eu.kanade.tachiyomi.presentation.manga.DescriptionMarkdownParser
 import eu.kanade.tachiyomi.presentation.manga.MangaCoverMenuConfig
 import eu.kanade.tachiyomi.presentation.manga.MangaDetailsHeaderUiState
 import eu.kanade.tachiyomi.presentation.manga.MangaDetailsUiState
@@ -167,6 +168,11 @@ object MangaDetailsUiMapper {
                             )
                         },
                     description = descriptionText(context, presenter, descriptionExpanded),
+                    descriptionRaw =
+                        presenter.manga.description
+                            ?.trim()
+                            ?.takeIf { it.isNotEmpty() },
+                    renderDescriptionImages = presenter.preferences.renderDescriptionImages().get(),
                     descriptionLabel = context.getString(R.string.about_this_, manga.seriesType(context)),
                     genres = manga.getGenres().orEmpty(),
                     accentColor = accentColor,
@@ -229,12 +235,11 @@ object MangaDetailsUiMapper {
         presenter: MangaDetailsPresenter,
         expanded: Boolean,
     ): String {
-        // MUST KILL: plain text only. Markwon rendering (incl. renderDescriptionImages) deferred.
         val desc = presenter.manga.description
         return when {
             desc.isNullOrBlank() -> context.getString(R.string.no_description)
             expanded -> desc.trim()
-            else -> desc.replace(Regex("\\s+", setOf(RegexOption.MULTILINE)), " ").trim()
+            else -> DescriptionMarkdownParser.toPlainText(desc).ifEmpty { desc.trim() }
         }
     }
 

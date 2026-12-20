@@ -32,6 +32,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.graphics.ColorUtils
+import androidx.core.net.toUri
 import androidx.palette.graphics.Palette
 import coil3.asDrawable
 import coil3.imageLoader
@@ -56,6 +57,7 @@ import eu.kanade.tachiyomi.data.track.model.TrackSearch
 import eu.kanade.tachiyomi.presentation.manga.ChapterDownloadMenuAction
 import eu.kanade.tachiyomi.presentation.manga.ChapterUiState
 import eu.kanade.tachiyomi.presentation.manga.CoverMenuAction
+import eu.kanade.tachiyomi.presentation.manga.DescriptionMarkdownParser
 import eu.kanade.tachiyomi.presentation.manga.MangaDetailsHeaderUiState
 import eu.kanade.tachiyomi.presentation.manga.MangaDetailsUiState
 import eu.kanade.tachiyomi.presentation.manga.TagMenuAction
@@ -115,6 +117,7 @@ import eu.kanade.tachiyomi.util.system.isPromptChecked
 import eu.kanade.tachiyomi.util.system.isTablet
 import eu.kanade.tachiyomi.util.system.launchUI
 import eu.kanade.tachiyomi.util.system.materialAlertDialog
+import eu.kanade.tachiyomi.util.system.openInBrowser
 import eu.kanade.tachiyomi.util.system.rootWindowInsetsCompat
 import eu.kanade.tachiyomi.util.system.setCustomTitleAndMessage
 import eu.kanade.tachiyomi.util.system.timeSpanFromNow
@@ -310,6 +313,7 @@ class MangaDetailsController :
                         descriptionExpanded = !descriptionExpanded
                         rebuildUiState()
                     },
+                    onDescriptionLinkClick = { url -> openDescriptionLink(url) },
                     onTagClick = { showTagPopup(it) },
                     onTagAction = { tag, action ->
                         when (action) {
@@ -638,6 +642,9 @@ class MangaDetailsController :
 
     override fun onAttach(view: View) {
         super.onAttach(view)
+        if (uiState != null && uiState?.header?.renderDescriptionImages != presenter.preferences.renderDescriptionImages().get()) {
+            rebuildUiState()
+        }
         if (!returningFromReader) return
         returningFromReader = false
         runBlocking {
@@ -827,6 +834,20 @@ class MangaDetailsController :
                 collapsedProgress = collapsedProgress,
                 canSearchLocal = previousController !is FilteredLibraryController,
             )
+    }
+
+    private fun openDescriptionLink(url: String) {
+        val context = view?.context ?: return
+        val sanitized = DescriptionMarkdownParser.sanitizeUrl(url) ?: return
+        if (sanitized.startsWith("http://", ignoreCase = true) || sanitized.startsWith("https://", ignoreCase = true)) {
+            context.openInBrowser(sanitized)
+        } else {
+            try {
+                startActivity(Intent(Intent.ACTION_VIEW, sanitized.toUri()))
+            } catch (e: Exception) {
+                context.toast(e.message)
+            }
+        }
     }
 
     private fun visibleChapterItems(): List<ChapterItem> = MangaDetailsUiMapper.visibleChapters(presenter, query)

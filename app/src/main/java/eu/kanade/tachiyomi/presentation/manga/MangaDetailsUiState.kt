@@ -85,6 +85,8 @@ data class MangaDetailsHeaderUiState(
     val sourceText: String? = null,
     val statusText: String? = null,
     val description: String? = null,
+    val descriptionRaw: String? = null,
+    val renderDescriptionImages: Boolean = true,
     val descriptionLabel: String? = null,
     val genres: List<String> = emptyList(),
     val accentColor: Color? = null,
