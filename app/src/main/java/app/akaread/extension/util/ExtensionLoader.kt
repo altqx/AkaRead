@@ -19,6 +19,8 @@ import app.akaread.extension.model.isContentWarningAllowed
 import eu.kanade.tachiyomi.source.CatalogueSource
 import eu.kanade.tachiyomi.source.Source
 import eu.kanade.tachiyomi.source.SourceFactory
+import eu.kanade.tachiyomi.source.SourceMigrator
+import eu.kanade.tachiyomi.source.SourceMigrators
 import app.akaread.util.lang.Hash
 import app.akaread.util.system.ChildFirstPathClassLoader
 import app.akaread.di.fromAppGraph
@@ -47,6 +49,7 @@ internal object ExtensionLoader {
     private const val METADATA_SOURCE_FACTORY = "tachiyomi.extension.factory"
     private const val METADATA_NSFW = "tachiyomi.extension.nsfw"
     private const val METADATA_CONTENT_WARNING = "tachiyomix.contentWarning"
+    private const val METADATA_MIGRATOR_CLASS = "tachiyomix.migratorClass"
 
     private val PACKAGE_FLAGS =
         PackageManager.GET_CONFIGURATIONS or
@@ -541,6 +544,13 @@ internal object ExtensionLoader {
                 else -> "all"
             }
 
+        val migratorClassName =
+            metaData
+                .getString(METADATA_MIGRATOR_CLASS)
+                ?.trim()
+                ?.takeIf { it.isNotEmpty() }
+                ?.let { if (it.startsWith(".")) pkgInfo.packageName + it else it }
+
         val extension =
             Extension.Installed(
                 name = extName,
@@ -554,8 +564,35 @@ internal object ExtensionLoader {
                 pkgFactory = metaData.getString(METADATA_SOURCE_FACTORY),
                 icon = appInfo.loadIcon(pkgManager),
                 isShared = extensionInfo.isShared,
+                migratorClassName = migratorClassName,
             )
         return LoadResult.Success(extension)
+    }
+
+    fun loadMigrators(
+        context: Context,
+        extension: Extension.Installed,
+    ): List<SourceMigrator> {
+        val migratorClass = extension.migratorClassName?.takeIf { it.isNotBlank() } ?: return emptyList()
+        val extensionInfo = getExtensionInfoFromPkgName(context, extension.pkgName) ?: return emptyList()
+        val appInfo = extensionInfo.packageInfo.applicationInfo ?: return emptyList()
+        return runCatching {
+            val classLoader =
+                ChildFirstPathClassLoader(appInfo.sourceDir, appInfo.nativeLibraryDir, context.classLoader)
+            val factory =
+                Class
+                    .forName(migratorClass, false, classLoader)
+                    .getDeclaredConstructor()
+                    .newInstance()
+            if (factory is SourceMigrators) {
+                factory()
+            } else {
+                Timber.w("Unexpected migrator class %s in %s", factory.javaClass.name, extension.pkgName)
+                emptyList()
+            }
+        }.onFailure { e ->
+            Timber.e(e, "Failed to load source migrators for %s", extension.pkgName)
+        }.getOrDefault(emptyList())
     }
 
     /**

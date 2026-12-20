@@ -34,6 +34,7 @@ sealed class Extension {
         val isObsolete: Boolean = false,
         val isShared: Boolean,
         val repoUrl: String? = null,
+        val migratorClassName: String? = null,
     ) : Extension()
 
     data class Available(

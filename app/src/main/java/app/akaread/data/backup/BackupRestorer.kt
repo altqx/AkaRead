@@ -32,6 +32,7 @@ import app.akaread.data.preference.AndroidPreferenceStore
 import app.akaread.data.preference.PreferenceKeys
 import app.akaread.data.preference.PreferenceStore
 import app.akaread.data.preference.PreferencesHelper
+import app.akaread.extension.ExtensionManager
 import app.akaread.extension.ExtensionUpdateJob
 import app.akaread.extension.model.RepoMetadata
 import app.akaread.extension.util.ExtensionInstaller
@@ -65,6 +66,7 @@ class BackupRestorer(
     private val db: DatabaseHelper by fromAppGraph { it.databaseHelper }
     private val customMangaManager: CustomMangaManager by fromAppGraph { it.customMangaManager }
     private val downloadManager: DownloadManager by fromAppGraph { it.downloadManager }
+    private val extensionManager: ExtensionManager by fromAppGraph { it.extensionManager }
     private val preferenceStore: PreferenceStore = AppGraph.get().preferenceStore
     private val preferences: PreferencesHelper by fromAppGraph { it.preferencesHelper }
     private val sourceManager: SourceManager by fromAppGraph { it.sourceManager }
@@ -90,6 +92,13 @@ class BackupRestorer(
 
         if (!performRestore(uri, flags)) {
             return false
+        }
+
+        runCatching {
+            extensionManager.runSourceMigratorsForAllInstalled()
+        }.onFailure { e ->
+            if (e is CancellationException) throw e
+            Timber.e(e, "Failed to run source migrators after backup restore")
         }
 
         val endTime = System.currentTimeMillis()

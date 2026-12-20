@@ -13,6 +13,7 @@ import app.akaread.extension.model.LoadResult
 import app.akaread.extension.util.ExtensionInstallReceiver
 import app.akaread.extension.util.ExtensionInstaller
 import app.akaread.extension.util.ExtensionLoader
+import app.akaread.extension.util.SourceMigratorRunner
 import app.akaread.extension.util.TrustExtension
 import eu.kanade.tachiyomi.source.Source
 import app.akaread.ui.extension.ExtensionIntallInfo
@@ -58,6 +59,8 @@ class ExtensionManager(
      * The installer which installs, updates and uninstalls the extensions.
      */
     private val installer by lazy { ExtensionInstaller(context) }
+
+    private val sourceMigratorRunner by lazy { SourceMigratorRunner(context) }
 
     private val iconMap = ConcurrentHashMap<String, Drawable>()
 
@@ -173,9 +176,11 @@ class ExtensionManager(
      */
     private fun initExtensions() {
         scope.launch {
+            var installed: List<Extension.Installed> = emptyList()
             try {
                 preferences.migrateContentRatingPreferences()
                 publishLoadedExtensions(ExtensionLoader.loadExtensions(context))
+                installed = _installedExtensionsFlow.value
                 val available = _availableExtensionsFlow.value
                 if (available.isNotEmpty()) {
                     updatedInstalledExtensionsStatuses(available)
@@ -184,12 +189,33 @@ class ExtensionManager(
                 _isInitialized.value = true
                 initialLoadComplete.complete(Unit)
             }
+            launchSourceMigrators(installed)
+        }
+    }
+
+    suspend fun runSourceMigratorsForAllInstalled() {
+        awaitLoaded()
+        val installed = _installedExtensionsFlow.value
+        if (installed.none { !it.migratorClassName.isNullOrBlank() }) return
+        sourceMigratorRunner.runForExtensions(installed, installed)
+    }
+
+    private fun launchSourceMigrators(extensions: List<Extension.Installed>) {
+        if (extensions.none { !it.migratorClassName.isNullOrBlank() }) return
+        scope.launch {
+            runCatching {
+                sourceMigratorRunner.runForExtensions(extensions, _installedExtensionsFlow.value)
+            }.onFailure { e ->
+                if (e is CancellationException) throw e
+                Timber.e(e, "Failed to run source migrators")
+            }
         }
     }
 
     private suspend fun reloadInstalledExtensions() {
         publishLoadedExtensions(ExtensionLoader.loadExtensions(context))
         updatedInstalledExtensionsStatuses(_availableExtensionsFlow.value)
+        launchSourceMigrators(_installedExtensionsFlow.value)
     }
 
     private fun publishLoadedExtensions(extensions: List<LoadResult>) {
@@ -431,17 +457,22 @@ class ExtensionManager(
         _untrustedExtensionsFlow.value -= nowTrustedExtensions
 
         launchNow {
+            val newlyTrusted = mutableListOf<Extension.Installed>()
             nowTrustedExtensions
                 .map { extension ->
                     async { ExtensionLoader.loadExtensionFromPkgName(context, extension.pkgName) }
                 }.awaitAll()
                 .forEach { result ->
                     when (result) {
-                        is LoadResult.Success -> registerNewExtension(result.extension)
+                        is LoadResult.Success -> {
+                            registerNewExtension(result.extension)
+                            newlyTrusted.add(result.extension)
+                        }
                         is LoadResult.NotLoaded -> registerNotLoadedExtension(result.extension)
                         else -> {}
                     }
                 }
+            launchSourceMigrators(newlyTrusted)
         }
     }
 
@@ -526,14 +557,18 @@ class ExtensionManager(
     private inner class InstallationListener : ExtensionInstallReceiver.Listener {
         override fun onExtensionInstalled(extension: Extension.Installed) {
             _notLoadedExtensionsFlow.value = _notLoadedExtensionsFlow.value.filterNot { it.pkgName == extension.pkgName }
-            registerNewExtension(extension.withUpdateCheck())
+            val registered = extension.withUpdateCheck()
+            registerNewExtension(registered)
             preferences.extensionUpdatesCount().set(installedExtensionsFlow.value.count { it.hasUpdate })
+            launchSourceMigrators(listOf(registered))
         }
 
         override fun onExtensionUpdated(extension: Extension.Installed) {
             _notLoadedExtensionsFlow.value = _notLoadedExtensionsFlow.value.filterNot { it.pkgName == extension.pkgName }
-            registerUpdatedExtension(extension.withUpdateCheck())
+            val registered = extension.withUpdateCheck()
+            registerUpdatedExtension(registered)
             preferences.extensionUpdatesCount().set(installedExtensionsFlow.value.count { it.hasUpdate })
+            launchSourceMigrators(listOf(registered))
         }
 
         override fun onExtensionUntrusted(extension: Extension.Untrusted) {
