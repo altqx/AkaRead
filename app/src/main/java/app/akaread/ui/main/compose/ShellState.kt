@@ -47,6 +47,7 @@ fun resolveRecentsBadge(
 @Stable
 class MainShellState {
     var title by mutableStateOf("")
+    var subtitle by mutableStateOf<String?>(null)
     var searchTitleText by mutableStateOf<String?>(null)
     var stackSize by mutableIntStateOf(1)
     var currentNavKey by mutableStateOf<AkaNavKey>(AkaNavKey.Library)
@@ -63,6 +64,9 @@ class MainShellState {
     var searchActive by mutableStateOf(false)
     var searchQuery by mutableStateOf("")
     var searchHint by mutableStateOf("")
+    var searchShowAllCategoriesVisible by mutableStateOf(false)
+    var searchShowAllCategoriesChecked by mutableStateOf(false)
+    var onSearchShowAllCategoriesClick by mutableStateOf<(() -> Unit)?>(null)
     var incognitoVisible by mutableStateOf(false)
     var statusBarTransparent by mutableStateOf(false)
     var actionModeActive by mutableStateOf(false)
@@ -76,6 +80,7 @@ class MainShellState {
     var bottomNavVisible by mutableStateOf(true)
     var isTablet by mutableStateOf(false)
     var sideRailExpanded by mutableStateOf(false)
+    var sideNavIconAlignment by mutableIntStateOf(0)
     var showSideRailToggle by mutableStateOf(true)
     var browseBadge by mutableIntStateOf(0)
     var recentsBadge by mutableIntStateOf(0)

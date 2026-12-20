@@ -15,6 +15,7 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -279,6 +280,7 @@ fun MainBottomBar(
 fun MainSideRail(
     expanded: Boolean,
     showToggle: Boolean = true,
+    iconAlignment: Int = 0,
     selected: MainTab,
     recentsItem: MainRecentsItem?,
     badges: Map<MainTab, Int> = emptyMap(),
@@ -323,6 +325,9 @@ fun MainSideRail(
                 }
             },
         ) {
+            if (iconAlignment == 1 || iconAlignment == 2) {
+                Spacer(Modifier.weight(1f))
+            }
             MainTab.entries.forEach { tab ->
                 NavigationRailItem(
                     selected = selected == tab,
@@ -348,7 +353,9 @@ fun MainSideRail(
                     modifier = Modifier.onNavLongPress(tab) { longPress(tab) },
                 )
             }
-            Spacer(Modifier.weight(1f))
+            if (iconAlignment == 0 || iconAlignment == 1) {
+                Spacer(Modifier.weight(1f))
+            }
             NavigationRailItem(
                 selected = false,
                 onClick = onSettingsClick,
@@ -399,7 +406,14 @@ fun MainSideRail(
                         }
                     }
                 }
+                val contentArrangement =
+                    when (iconAlignment) {
+                        1 -> Arrangement.Center
+                        2 -> Arrangement.Bottom
+                        else -> Arrangement.Top
+                    }
                 Column(
+                    verticalArrangement = contentArrangement,
                     modifier =
                         Modifier
                             .weight(1f)

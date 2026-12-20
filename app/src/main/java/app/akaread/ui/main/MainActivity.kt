@@ -31,6 +31,7 @@ import android.view.Window
 import android.view.WindowManager
 import android.view.animation.AccelerateDecelerateInterpolator
 import android.view.animation.DecelerateInterpolator
+import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
 import android.widget.FrameLayout
 import androidx.activity.BackEventCompat
@@ -524,7 +525,11 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
             }
         onBackPressedDispatcher.addCallback(backPressedCallback!!)
         // Do not let the launcher create a new activity http://stackoverflow.com/questions/16283079
-        if (!isTaskRoot && this !is SearchActivity) {
+        if (!isTaskRoot &&
+            intent.action == Intent.ACTION_MAIN &&
+            intent.hasCategory(Intent.CATEGORY_LAUNCHER) &&
+            this !is SearchActivity
+        ) {
             finish()
             return
         }
@@ -546,6 +551,7 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
         shellState.isSearchActivity = this is SearchActivity
         shellState.isTablet = isTablet()
         shellState.sideRailExpanded = preferences.sideNavExpanded().get() || initialPortrait
+        shellState.sideNavIconAlignment = preferences.sideNavIconAlignment().get()
         shellState.showSideRailToggle = !initialPortrait
         shellState.useLargeToolbar = preferences.useLargeToolbar().get()
         shellState.bottomNavVisible = this !is SearchActivity
@@ -564,6 +570,7 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
                             state = shellState,
                             containerHost = containerHost,
                             navBackStack = navigator.backStack,
+                            onSearchSubmit = ::onShellSearchSubmit,
                         )
                     }
                 }
@@ -585,6 +592,7 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
             }
         setContentView(coordinator)
         binding.appBar.addOnLayoutChangeListener(shellChromeLayoutListener)
+        binding.searchToolbar.addOnLayoutChangeListener(shellChromeLayoutListener)
         binding.toolbarFilterButton.addOnLayoutChangeListener(shellChromeLayoutListener)
         binding.tabsFrameLayout.addOnLayoutChangeListener(shellChromeLayoutListener)
         binding.mainTabs.addOnLayoutChangeListener(shellChromeLayoutListener)
@@ -957,6 +965,7 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
         preferences
             .sideNavIconAlignment()
             .asImmediateFlowIn(lifecycleScope) {
+                shellState.sideNavIconAlignment = it
                 binding.sideNav?.menuGravity =
                     when (it) {
                         1 -> Gravity.CENTER
@@ -1561,14 +1570,11 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
                 }
             }
             Intent.ACTION_VIEW -> {
-                // Deep link to add extension store
-                if (intent.isAddExtensionRepoIntent()) {
-                    intent.data?.getQueryParameter("url")?.let { repoUrl ->
-                        if (!router.hasRootController()) goToStartingTab()
-                        router.popToRoot()
-                        navigate(AkaNavKey.Repo(repoUrl))
-                    }
-                }
+                if (!intent.isAddExtensionRepoIntent()) return false
+                val repoUrl = intent.data?.getQueryParameter("url")?.takeIf { it.isNotBlank() } ?: return false
+                if (!router.hasRootController()) goToStartingTab()
+                router.popToRoot()
+                navigate(AkaNavKey.Repo(repoUrl))
             }
             else -> return false
         }
@@ -1981,6 +1987,12 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
                 else -> navIcon
             }
         binding.searchToolbar.subtitle = null
+        shellState.subtitle = null
+        if (to !is LibraryController) {
+            shellState.searchShowAllCategoriesVisible = false
+            shellState.searchShowAllCategoriesChecked = false
+            shellState.onSearchShowAllCategoriesClick = null
+        }
         shellState.stackSize = router.backstackSize
         shellState.bottomNavVisible = this !is SearchActivity && !hideBottomNav
         shellState.selectedMainTab =
@@ -2509,6 +2521,21 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
         }
     }
 
+    private fun onShellSearchSubmit(text: String) {
+        shellState.searchQuery = text
+        if (isBindingInitialized) {
+            if (!shellState.searchActive) {
+                expandSearchNow()
+            }
+            activeSearchView()?.setQuery(text, true)
+        }
+        val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+        val token = currentFocus?.windowToken ?: window.decorView.windowToken
+        imm?.hideSoftInputFromWindow(token, 0)
+        val target = if (isBindingInitialized) binding.root else window.decorView
+        WindowInsetsControllerCompat(window, target).hide(WindowInsetsCompat.Type.ime())
+    }
+
     fun onShellSearchLongPress() {
         if (!isBindingInitialized || !this::router.isInitialized) return
         expandSearchNow()
@@ -2760,6 +2787,8 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
         val portrait = resources.configuration.orientation == Configuration.ORIENTATION_PORTRAIT
         val sideRailExpanded = preferences.sideNavExpanded().get() || portrait
         if (sideRailExpanded != shellState.sideRailExpanded) shellState.sideRailExpanded = sideRailExpanded
+        val sideNavIconAlignment = preferences.sideNavIconAlignment().get()
+        if (sideNavIconAlignment != shellState.sideNavIconAlignment) shellState.sideNavIconAlignment = sideNavIconAlignment
         val showSideRailToggle = !portrait
         if (showSideRailToggle != shellState.showSideRailToggle) shellState.showSideRailToggle = showSideRailToggle
         val bottomNavVisible = !isSearch && !hideBottomNav
@@ -2815,6 +2844,15 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
         val activityTitle = title?.toString().orEmpty()
         if (activityTitle != shellState.title) {
             shellState.title = activityTitle
+        }
+        val subtitle = binding.searchToolbar.subtitle?.toString()?.takeIf { it.isNotBlank() }
+        if (subtitle != shellState.subtitle) {
+            shellState.subtitle = subtitle
+        }
+        if (topController !is LibraryController && topController !is DialogController) {
+            if (shellState.searchShowAllCategoriesVisible) shellState.searchShowAllCategoriesVisible = false
+            if (shellState.searchShowAllCategoriesChecked) shellState.searchShowAllCategoriesChecked = false
+            if (shellState.onSearchShowAllCategoriesClick != null) shellState.onSearchShowAllCategoriesClick = null
         }
 
         refreshMenuSnapshot()

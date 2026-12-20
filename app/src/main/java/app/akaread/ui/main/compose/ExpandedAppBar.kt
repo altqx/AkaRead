@@ -29,6 +29,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Close
@@ -68,10 +70,13 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Constraints
@@ -106,10 +111,14 @@ fun ExpandedAppBar(
     onTabSelected: (Int) -> Unit = {},
     searchQuery: String = "",
     onSearchQueryChange: (String) -> Unit = {},
+    onSearchSubmit: (String) -> Unit = {},
     searchActive: Boolean = false,
     onSearchExpand: () -> Unit = {},
     onSearchCollapse: () -> Unit = {},
     onSearchLongPress: () -> Unit = {},
+    searchShowAllCategoriesVisible: Boolean = false,
+    searchShowAllCategoriesChecked: Boolean = false,
+    onSearchShowAllCategoriesClick: (() -> Unit)? = null,
     onNavigationClick: (() -> Unit)? = null,
     navigationIcon: ImageVector? = null,
     scrollProgressProvider: () -> Float = { 0f },
@@ -214,6 +223,7 @@ fun ExpandedAppBar(
                     SearchFieldRow(
                         query = searchQuery,
                         onQueryChange = onSearchQueryChange,
+                        onSearchSubmit = onSearchSubmit,
                         hint = searchHint,
                         onNavigationClick = onSearchCollapse,
                         navigationIcon = Icons.AutoMirrored.Filled.ArrowBack,
@@ -224,6 +234,9 @@ fun ExpandedAppBar(
                                 onSearchCollapse()
                             }
                         },
+                        searchShowAllCategoriesVisible = searchShowAllCategoriesVisible,
+                        searchShowAllCategoriesChecked = searchShowAllCategoriesChecked,
+                        onSearchShowAllCategoriesClick = onSearchShowAllCategoriesClick,
                         showFilterButton = showFilterButton,
                         onFilterClick = onFilterClick,
                         onFilterButtonBoundsBottomPx = onFilterButtonBoundsBottomPx,
@@ -236,6 +249,7 @@ fun ExpandedAppBar(
                             CompactSearchHeaderRow(
                                 query = searchQuery,
                                 hint = searchHint.ifEmpty { title },
+                                subtitle = subtitle,
                                 incognitoVisible = incognitoVisible,
                                 navigationIcon = navigationIcon,
                                 onNavigationClick = onNavigationClick,
@@ -341,35 +355,40 @@ private fun AppBarTitle(
     incognitoVisible: Boolean,
     titleAlphaProvider: () -> Float,
 ) {
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
+    Column(
         modifier = Modifier.graphicsLayer { alpha = titleAlphaProvider().coerceIn(0f, 1f) },
     ) {
-        Text(
-            text = title,
-            style = MaterialTheme.typography.titleLarge,
-            fontWeight = FontWeight.Medium,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            color = MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier.weight(1f, fill = false),
-        )
-        if (incognitoVisible) {
-            Icon(
-                Icons.Filled.VisibilityOff,
-                contentDescription = stringResource(R.string.incognito_mode),
-                tint = LocalContentColor.current,
-                modifier = Modifier.padding(start = 8.dp).size(18.dp),
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = title,
+                style =
+                    if (subtitle.isNullOrBlank()) {
+                        MaterialTheme.typography.titleLarge
+                    } else {
+                        MaterialTheme.typography.titleMedium
+                    },
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.weight(1f, fill = false),
             )
+            if (incognitoVisible) {
+                Icon(
+                    Icons.Filled.VisibilityOff,
+                    contentDescription = stringResource(R.string.incognito_mode),
+                    tint = LocalContentColor.current,
+                    modifier = Modifier.padding(start = 8.dp).size(18.dp),
+                )
+            }
         }
         if (!subtitle.isNullOrBlank()) {
             Text(
                 text = subtitle,
-                style = MaterialTheme.typography.bodyMedium,
+                style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(start = 8.dp),
             )
         }
     }
@@ -398,6 +417,7 @@ private fun NavIconButton(
 private fun CompactSearchHeaderRow(
     query: String,
     hint: String,
+    subtitle: String?,
     incognitoVisible: Boolean,
     navigationIcon: ImageVector?,
     onNavigationClick: (() -> Unit)?,
@@ -457,19 +477,31 @@ private fun CompactSearchHeaderRow(
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.size(20.dp),
                 )
-                Text(
-                    text = query.ifEmpty { hint },
-                    style = MaterialTheme.typography.bodyMedium,
-                    color =
-                        if (query.isEmpty()) {
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                        } else {
-                            MaterialTheme.colorScheme.onSurface
-                        },
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+                Column(
                     modifier = Modifier.weight(1f).padding(start = 8.dp),
-                )
+                ) {
+                    Text(
+                        text = query.ifEmpty { hint },
+                        style = MaterialTheme.typography.bodyMedium,
+                        color =
+                            if (query.isEmpty()) {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            } else {
+                                MaterialTheme.colorScheme.onSurface
+                            },
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    if (query.isEmpty() && !subtitle.isNullOrBlank()) {
+                        Text(
+                            text = subtitle,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
                 if (incognitoVisible) {
                     Icon(
                         Icons.Filled.VisibilityOff,
@@ -552,7 +584,7 @@ private fun MorphingSearchHeader(
                     Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 20.dp)
-                        .padding(bottom = 10.dp)
+                        .padding(bottom = if (subtitle.isNullOrBlank()) 10.dp else 4.dp)
                         .graphicsLayer {
                             val p = scrollProgressProvider().coerceIn(0f, 1f)
                             alpha = (1f - p * 1.9f).coerceIn(0f, 1f) * titleAlphaProvider().coerceIn(0f, 1f)
@@ -585,7 +617,7 @@ private fun MorphingSearchHeader(
                     if (!subtitle.isNullOrBlank()) {
                         Text(
                             text = subtitle,
-                            style = MaterialTheme.typography.bodyMedium,
+                            style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
@@ -778,7 +810,7 @@ private fun MorphingTitleHeader(
                     Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 20.dp)
-                        .padding(bottom = 10.dp)
+                        .padding(bottom = if (subtitle.isNullOrBlank()) 10.dp else 4.dp)
                         .graphicsLayer {
                             val p = scrollProgressProvider().coerceIn(0f, 1f)
                             alpha = (1f - p * 1.85f).coerceIn(0f, 1f) * titleAlphaProvider().coerceIn(0f, 1f)
@@ -811,7 +843,7 @@ private fun MorphingTitleHeader(
                     if (!subtitle.isNullOrBlank()) {
                         Text(
                             text = subtitle,
-                            style = MaterialTheme.typography.bodyMedium,
+                            style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
@@ -874,10 +906,14 @@ private fun MorphingTitleHeader(
 private fun SearchFieldRow(
     query: String,
     onQueryChange: (String) -> Unit,
+    onSearchSubmit: (String) -> Unit,
     hint: String,
     onNavigationClick: (() -> Unit)?,
     navigationIcon: ImageVector?,
     onClearOrCollapse: () -> Unit,
+    searchShowAllCategoriesVisible: Boolean,
+    searchShowAllCategoriesChecked: Boolean,
+    onSearchShowAllCategoriesClick: (() -> Unit)?,
     showFilterButton: Boolean,
     onFilterClick: () -> Unit,
     onFilterButtonBoundsBottomPx: (Int) -> Unit,
@@ -885,6 +921,8 @@ private fun SearchFieldRow(
     blurActive: Boolean,
 ) {
     val focusRequester = remember { FocusRequester() }
+    val focusManager = LocalFocusManager.current
+    val keyboardController = LocalSoftwareKeyboardController.current
     LaunchedEffect(Unit) {
         runCatching { focusRequester.requestFocus() }
     }
@@ -932,6 +970,15 @@ private fun SearchFieldRow(
                         }
                     },
                     singleLine = true,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                    keyboardActions =
+                        KeyboardActions(
+                            onSearch = {
+                                onSearchSubmit(query)
+                                focusManager.clearFocus()
+                                keyboardController?.hide()
+                            },
+                        ),
                     modifier = Modifier.weight(1f).focusRequester(focusRequester),
                     colors =
                         TextFieldDefaults.colors(
@@ -945,6 +992,30 @@ private fun SearchFieldRow(
                             unfocusedTextColor = MaterialTheme.colorScheme.onSurface,
                         ),
                 )
+                if (searchShowAllCategoriesVisible && onSearchShowAllCategoriesClick != null) {
+                    IconButton(
+                        onClick = onSearchShowAllCategoriesClick,
+                        modifier = Modifier.size(40.dp),
+                    ) {
+                        Icon(
+                            painter =
+                                painterResource(
+                                    if (searchShowAllCategoriesChecked) {
+                                        R.drawable.ic_unfold_less_horizontal_24dp
+                                    } else {
+                                        R.drawable.ic_unfold_more_horizontal_24dp
+                                    },
+                                ),
+                            contentDescription = stringResource(R.string.show_all_categories),
+                            tint =
+                                if (searchShowAllCategoriesChecked) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                },
+                        )
+                    }
+                }
                 trailingActions()
             }
         }

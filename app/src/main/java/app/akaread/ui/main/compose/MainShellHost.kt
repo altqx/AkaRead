@@ -101,6 +101,7 @@ fun MainShellHost(
     state: MainShellState,
     containerHost: View,
     navBackStack: List<AkaNavKey> = activity.navigator.backStack,
+    onSearchSubmit: (String) -> Unit = {},
 ) {
     val lifecycleOwner = LocalLifecycleOwner.current
     LaunchedEffect(lifecycleOwner, activity) {
@@ -455,7 +456,7 @@ fun MainShellHost(
                                 ExpandedAppBar(
                                     mode = effectiveMode,
                                     title = state.title.ifEmpty { state.searchTitleText.orEmpty() },
-                                    subtitle = null,
+                                    subtitle = state.subtitle,
                                     showSearchBar = showSearchBar,
                                     showFilterButton = state.filterButtonVisible && !state.actionModeActive,
                                     onFilterClick = { activity.onShellFilterClick() },
@@ -466,10 +467,14 @@ fun MainShellHost(
                                     onTabSelected = { activity.onShellTabSelected(it) },
                                     searchQuery = state.searchQuery,
                                     onSearchQueryChange = { activity.onShellSearchQueryChange(it) },
+                                    onSearchSubmit = onSearchSubmit,
                                     searchActive = state.searchActive,
                                     onSearchExpand = { activity.expandSearchNow() },
                                     onSearchCollapse = { activity.collapseSearchFromShell() },
                                     onSearchLongPress = { activity.onShellSearchLongPress() },
+                                    searchShowAllCategoriesVisible = state.searchShowAllCategoriesVisible,
+                                    searchShowAllCategoriesChecked = state.searchShowAllCategoriesChecked,
+                                    onSearchShowAllCategoriesClick = state.onSearchShowAllCategoriesClick,
                                     onNavigationClick = navClick,
                                     navigationIcon = navIcon,
                                     scrollProgressProvider = morphProgressProvider,
@@ -662,6 +667,7 @@ fun MainShellHost(
                         MainSideRail(
                             expanded = state.sideRailExpanded,
                             showToggle = state.showSideRailToggle,
+                            iconAlignment = state.sideNavIconAlignment,
                             selected = state.selectedMainTab,
                             recentsItem = state.recentsItem,
                             badges = badges,
