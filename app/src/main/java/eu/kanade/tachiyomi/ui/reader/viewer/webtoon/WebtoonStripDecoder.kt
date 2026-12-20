@@ -5,13 +5,13 @@ import android.graphics.BitmapFactory
 import android.graphics.BitmapRegionDecoder
 import android.graphics.Rect
 import android.os.Build
+import ca.mpreg.imagedecoder.ImageDecoder
 import eu.kanade.tachiyomi.util.system.GLUtil
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
-import tachiyomi.decoder.ImageDecoder
 import timber.log.Timber
 import java.io.InputStream
 
@@ -63,32 +63,28 @@ object WebtoonStripDecoder {
         cropBorders: Boolean,
         targetWidth: Int,
         maxStripHeight: Int,
-    ): StripDecodeOutcome {
-        val decoder = ImageDecoder.newInstance(openStream(), cropBorders) ?: return StripDecodeOutcome.Unavailable
-        try {
-            if (!shouldUseStripedRendering(decoder.width, decoder.height, isAnimated = false, maxStripHeight)) {
-                return StripDecodeOutcome.NotTallEnough
-            }
-            val plan = createStripPlan(decoder.width, decoder.height, targetWidth, maxStripHeight)
-            val strips = ArrayList<Bitmap>(plan.slices.size)
-            try {
-                for (slice in plan.slices) {
-                    currentCoroutineContext().ensureActive()
-                    val region = Rect(0, slice.top, decoder.width, slice.bottom)
-                    val bitmap =
-                        decoder.decode(region, plan.sampleSize)
-                            ?: error("ImageDecoder returned null for region $region")
-                    strips.add(bitmap)
+    ): StripDecodeOutcome =
+        openStream().use { stream ->
+            ImageDecoder.open(stream, cropBorders).use { decoder ->
+                if (!shouldUseStripedRendering(decoder.width, decoder.height, isAnimated = false, maxStripHeight)) {
+                    return StripDecodeOutcome.NotTallEnough
                 }
-            } catch (t: Throwable) {
-                strips.forEach { if (!it.isRecycled) it.recycle() }
-                throw t
+                val plan = createStripPlan(decoder.width, decoder.height, targetWidth, maxStripHeight)
+                val strips = ArrayList<Bitmap>(plan.slices.size)
+                try {
+                    for (slice in plan.slices) {
+                        currentCoroutineContext().ensureActive()
+                        val region = Rect(0, slice.top, decoder.width, slice.bottom)
+                        val bitmap = decoder.decodeToBitmap(region, plan.sampleSize)
+                        strips.add(bitmap)
+                    }
+                } catch (t: Throwable) {
+                    strips.forEach { if (!it.isRecycled) it.recycle() }
+                    throw t
+                }
+                StripDecodeOutcome.Decoded(WebtoonStripImageView.StripsImage(strips = strips))
             }
-            return StripDecodeOutcome.Decoded(WebtoonStripImageView.StripsImage(strips = strips))
-        } finally {
-            decoder.recycle()
         }
-    }
 
     private suspend fun decodeWithBitmapRegionDecoder(
         openStream: () -> InputStream,

@@ -159,8 +159,9 @@ dependencies {
     implementation("androidx.paging:paging-compose:3.5.3")
 
     // Modified dependencies
-    implementation("com.github.jays2kings:subsampling-scale-image-view:7bb1a05")
-    implementation("com.github.mihonapp:image-decoder:e03b81e18a")
+    implementation("com.github.mihonapp:subsampling-scale-image-view:72a0537151") {
+        exclude(module = "image-decoder")
+    }
     implementation("ca.mpreg:webgpuviewer:60")
     implementation("ca.mpreg:imagedecoder:18")
 

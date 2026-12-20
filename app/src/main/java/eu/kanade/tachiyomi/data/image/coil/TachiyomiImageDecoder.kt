@@ -1,5 +1,6 @@
 package eu.kanade.tachiyomi.data.image.coil
 
+import ca.mpreg.imagedecoder.ImageDecoder
 import coil3.ImageLoader
 import coil3.asImage
 import coil3.decode.DecodeResult
@@ -9,7 +10,6 @@ import coil3.fetch.SourceFetchResult
 import coil3.request.Options
 import eu.kanade.tachiyomi.util.system.ImageUtil
 import okio.BufferedSource
-import tachiyomi.decoder.ImageDecoder
 
 /**
  * A [Decoder] that uses built-in [ImageDecoder] to decode images that is not supported by the system.
@@ -19,15 +19,13 @@ class TachiyomiImageDecoder(
     private val options: Options,
 ) : Decoder {
     override suspend fun decode(): DecodeResult {
-        val decoder =
-            resources.sourceOrNull()?.use {
-                ImageDecoder.newInstance(it.inputStream())
+        val bitmap =
+            resources.sourceOrNull()?.use { source ->
+                ImageDecoder.open(source.inputStream()).use { decoder ->
+                    check(decoder.width > 0 && decoder.height > 0) { "Failed to initialize decoder." }
+                    decoder.decodeToBitmap()
+                }
             }
-
-        check(decoder != null && decoder.width > 0 && decoder.height > 0) { "Failed to initialize decoder." }
-
-        val bitmap = decoder.decode()
-        decoder.recycle()
 
         check(bitmap != null) { "Failed to decode image." }
 

@@ -24,11 +24,10 @@ import androidx.core.graphics.blue
 import androidx.core.graphics.green
 import androidx.core.graphics.red
 import androidx.core.graphics.scale
+import ca.mpreg.imagedecoder.ImageDecoder
 import com.hippo.unifile.UniFile
 import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.ui.reader.viewer.widePageRotationDegrees
-import tachiyomi.decoder.Format
-import tachiyomi.decoder.ImageDecoder
 import timber.log.Timber
 import java.io.BufferedInputStream
 import java.io.ByteArrayInputStream
@@ -60,17 +59,18 @@ object ImageUtil {
 
     fun findImageType(stream: InputStream): ImageType? =
         try {
-            when (getImageType(stream)?.format) {
-                Format.Avif -> ImageType.AVIF
-                Format.Gif -> ImageType.GIF
-                Format.Heif -> ImageType.HEIF
-                Format.Jpeg -> ImageType.JPEG
-                Format.Jxl -> ImageType.JXL
-                Format.Png -> ImageType.PNG
-                Format.Webp -> ImageType.WEBP
+            val format = ImageDecoder.open(stream).use { it.format }
+            when (format) {
+                ImageDecoder.Format.AVIF -> ImageType.AVIF
+                ImageDecoder.Format.GIF -> ImageType.GIF
+                ImageDecoder.Format.HEIF -> ImageType.HEIF
+                ImageDecoder.Format.JPEG -> ImageType.JPEG
+                ImageDecoder.Format.JXL -> ImageType.JXL
+                ImageDecoder.Format.PNG -> ImageType.PNG
+                ImageDecoder.Format.WEBP -> ImageType.WEBP
                 else -> null
             }
-        } catch (e: Exception) {
+        } catch (_: Exception) {
             null
         }
 
@@ -100,13 +100,12 @@ object ImageUtil {
 
     fun isAnimatedAndSupported(stream: InputStream): Boolean {
         try {
-            val type = getImageType(stream) ?: return false
-            return when (type.format) {
-                Format.Gif -> true
-                // Coil supports animated WebP on Android 9.0+
-                // https://coil-kt.github.io/coil/getting_started/#supported-image-formats
-                Format.Webp -> type.isAnimated && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P
-                else -> false
+            return ImageDecoder.open(stream).use { dec ->
+                when (dec.format) {
+                    ImageDecoder.Format.GIF -> true
+                    ImageDecoder.Format.WEBP -> dec.isAnimated && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P
+                    else -> false
+                }
             }
         } catch (_: Exception) {
         }
@@ -125,24 +124,6 @@ object ImageUtil {
         JXL("image/jxl", "jxl"),
         PNG("image/png", "png"),
         WEBP("image/webp", "webp"),
-    }
-
-    private fun getImageType(stream: InputStream): tachiyomi.decoder.ImageType? {
-        val bytes = ByteArray(32)
-
-        val length =
-            if (stream.markSupported()) {
-                stream.mark(bytes.size)
-                stream.read(bytes, 0, bytes.size).also { stream.reset() }
-            } else {
-                stream.read(bytes, 0, bytes.size)
-            }
-
-        if (length == -1) {
-            return null
-        }
-
-        return ImageDecoder.findType(bytes)
     }
 
     fun autoSetBackground(

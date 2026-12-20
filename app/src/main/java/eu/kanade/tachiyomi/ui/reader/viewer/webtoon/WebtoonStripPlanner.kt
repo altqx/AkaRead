@@ -40,7 +40,7 @@ fun clampMaxStripHeight(
 
 fun normalizeSampleSize(sampleSize: Int): Int {
     if (sampleSize <= 1) return 1
-    // tachiyomi.decoder.ImageDecoder requires a positive power-of-two sample size.
+    // ca.mpreg.imagedecoder.ImageDecoder requires a positive power-of-two sample size.
     return Integer.highestOneBit(sampleSize)
 }
 

@@ -251,13 +251,6 @@ open class ReaderPageImageView
          */
         private fun SubsamplingScaleImageView.applyCutoutInsets(insetInfo: InsetInfo?) {
             insetInfo ?: return
-            val topInsets = insetInfo.topCutoutInset
-            val bottomInsets = insetInfo.bottomCutoutInset
-            setExtendPastCutout(
-                insetInfo.cutoutBehavior == PagerConfig.CUTOUT_START_EXTENDED &&
-                    topInsets + bottomInsets > 0 &&
-                    insetInfo.isFullscreen,
-            )
             if (insetInfo.cutoutBehavior != PagerConfig.CUTOUT_IGNORE &&
                 android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q &&
                 insetInfo.isFullscreen
