@@ -8,10 +8,15 @@ import android.view.View
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.core.view.forEach
 import app.akaread.R
+import app.akaread.presentation.browse.rememberShellScrollConnection
 import app.akaread.ui.base.controller.BaseCoroutineController
 import app.akaread.ui.main.compose.mainShellState
+import app.akaread.ui.main.compose.recordAppBarScrollProgress
+import app.akaread.ui.main.compose.recordBottomBarHiddenProgress
 import app.akaread.ui.main.compose.rememberShellContentPadding
 import app.akaread.ui.base.controller.compose.ComposeViewBinding
 import app.akaread.ui.base.controller.compose.createComposeViewBinding
@@ -36,13 +41,22 @@ class ClearDatabaseController : BaseCoroutineController<ComposeViewBinding, Clea
         super.onViewCreated(view)
         activity?.let { binding.setOwnersFrom(it) }
         binding.composeView.setContent {
+            val shellState = mainShellState
             val contentPadding =
                 rememberShellContentPadding(
-                    shellState = mainShellState,
+                    shellState = shellState,
                     includeTop = true,
                     includeBottom = true,
                 )
             AppComposeTheme {
+                val scrollConnection =
+                    rememberShellScrollConnection(
+                        getAppBarProgress = { shellState?.appBarScrollProgress ?: 0f },
+                        setAppBarProgress = ::recordAppBarScrollProgress,
+                        getBottomBarProgress = { shellState?.bottomBarHiddenProgress ?: 0f },
+                        setBottomBarProgress = ::recordBottomBarHiddenProgress,
+                        appBarRangePxProvider = { shellState?.actualAppBarHeightPx?.toFloat() ?: 0f },
+                    )
                 ClearDatabaseScreen(
                     items = sourceItems,
                     selectedSourceIds = selectedSourceIds,
@@ -60,6 +74,7 @@ class ClearDatabaseController : BaseCoroutineController<ComposeViewBinding, Clea
                         showClearDialog = false
                         clearDatabaseForSelectedSources(keepReadManga)
                     },
+                    modifier = Modifier.nestedScroll(scrollConnection),
                 )
             }
         }

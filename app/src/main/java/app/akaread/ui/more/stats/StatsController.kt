@@ -2,14 +2,19 @@ package app.akaread.ui.more.stats
 
 import android.view.LayoutInflater
 import android.view.View
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.unit.dp
 import app.akaread.R
 import app.akaread.data.database.models.LibraryManga
 import app.akaread.data.database.models.Manga
 import app.akaread.data.database.models.Track
+import app.akaread.presentation.browse.rememberShellScrollConnection
 import eu.kanade.tachiyomi.source.model.SManga
 import app.akaread.ui.base.controller.BaseController
 import app.akaread.ui.main.compose.mainShellState
+import app.akaread.ui.main.compose.recordAppBarScrollProgress
+import app.akaread.ui.main.compose.recordBottomBarHiddenProgress
 import app.akaread.ui.main.compose.rememberShellContentPadding
 import app.akaread.ui.base.controller.compose.ComposeViewBinding
 import app.akaread.ui.more.stats.compose.StatsBarUi
@@ -40,16 +45,26 @@ class StatsController : BaseController<ComposeViewBinding>() {
         activity?.let { binding.setOwnersFrom(it) }
         val state = buildUiState()
         binding.composeView.setContent {
+            val shellState = mainShellState
             val contentPadding =
                 rememberShellContentPadding(
-                    shellState = mainShellState,
+                    shellState = shellState,
                     includeTop = true,
                     includeBottom = true,
                     extraHorizontal = 12.dp,
                 )
             AppComposeTheme {
+                val scrollConnection =
+                    rememberShellScrollConnection(
+                        getAppBarProgress = { shellState?.appBarScrollProgress ?: 0f },
+                        setAppBarProgress = ::recordAppBarScrollProgress,
+                        getBottomBarProgress = { shellState?.bottomBarHiddenProgress ?: 0f },
+                        setBottomBarProgress = ::recordBottomBarHiddenProgress,
+                        appBarRangePxProvider = { shellState?.actualAppBarHeightPx?.toFloat() ?: 0f },
+                    )
                 StatsOverviewScreen(
                     state = state,
+                    modifier = Modifier.nestedScroll(scrollConnection),
                     contentPadding = contentPadding,
                     onViewDetailsClick = {
                         router.pushController(StatsDetailsController().withFadeTransaction())

@@ -12,9 +12,13 @@ import android.view.MenuItem
 import android.view.View
 import android.widget.Toast
 import androidx.activity.BackEventCompat
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.core.animation.doOnEnd
 import androidx.core.graphics.ColorUtils
 import androidx.core.view.isVisible
@@ -24,6 +28,7 @@ import app.akaread.data.database.DatabaseHelper
 import app.akaread.data.database.models.Manga
 import app.akaread.data.preference.PreferencesHelper
 import app.akaread.di.fromAppGraph
+import app.akaread.presentation.browse.rememberShellScrollConnection
 import app.akaread.smartsearch.SmartSearchEngine
 import eu.kanade.tachiyomi.source.CatalogueSource
 import eu.kanade.tachiyomi.source.Source
@@ -35,6 +40,7 @@ import app.akaread.ui.base.controller.FadeChangeHandler
 import app.akaread.ui.main.BottomNavBarInterface
 import app.akaread.ui.main.compose.mainShellState
 import app.akaread.ui.main.compose.recordAppBarScrollProgress
+import app.akaread.ui.main.compose.recordBottomBarHiddenProgress
 import app.akaread.ui.main.compose.rememberShellContentPadding
 import app.akaread.ui.manga.MangaDetailsController
 import app.akaread.ui.migration.SearchController
@@ -144,21 +150,31 @@ class MigrationListController(
 
         binding.composeView.setContent {
             AppComposeTheme {
-                MigrationListScreen(
-                    state = uiState,
-                    contentPadding = rememberShellContentPadding(mainShellState),
-                    onFromMangaClick = { manga ->
-                        router.pushController(MangaDetailsController(manga, true).withFadeTransaction())
-                    },
-                    onToMangaClick = { manga ->
-                        router.pushController(MangaDetailsController(manga, true).withFadeTransaction())
-                    },
-                    onAction = { position, action -> onProcessAction(position, action) },
-                    onCopyClick = { showCopyMigrateDialog(true, adapter?.itemCount ?: 0, adapter?.mangasSkipped() ?: 0) },
-                    onMigrateClick = { showCopyMigrateDialog(false, adapter?.itemCount ?: 0, adapter?.mangasSkipped() ?: 0) },
-                    onCancelBatchMigration = { cancelBatchMigration() },
-                    onScrollProgress = { recordAppBarScrollProgress(it) },
-                )
+                val shellState = mainShellState
+                val scrollConnection =
+                    rememberShellScrollConnection(
+                        getAppBarProgress = { shellState?.appBarScrollProgress ?: 0f },
+                        setAppBarProgress = ::recordAppBarScrollProgress,
+                        getBottomBarProgress = { shellState?.bottomBarHiddenProgress ?: 0f },
+                        setBottomBarProgress = ::recordBottomBarHiddenProgress,
+                        appBarRangePxProvider = { shellState?.actualAppBarHeightPx?.toFloat() ?: 0f },
+                    )
+                Box(modifier = Modifier.fillMaxSize().nestedScroll(scrollConnection)) {
+                    MigrationListScreen(
+                        state = uiState,
+                        contentPadding = rememberShellContentPadding(shellState),
+                        onFromMangaClick = { manga ->
+                            router.pushController(MangaDetailsController(manga, true).withFadeTransaction())
+                        },
+                        onToMangaClick = { manga ->
+                            router.pushController(MangaDetailsController(manga, true).withFadeTransaction())
+                        },
+                        onAction = { position, action -> onProcessAction(position, action) },
+                        onCopyClick = { showCopyMigrateDialog(true, adapter?.itemCount ?: 0, adapter?.mangasSkipped() ?: 0) },
+                        onMigrateClick = { showCopyMigrateDialog(false, adapter?.itemCount ?: 0, adapter?.mangasSkipped() ?: 0) },
+                        onCancelBatchMigration = { cancelBatchMigration() },
+                    )
+                }
             }
         }
 
@@ -338,7 +354,7 @@ class MigrationListController(
                                                                         emptyList(),
                                                                         fetchDetails = false,
                                                                         fetchChapters = true,
-                                                                    ).chapters
+                                                                    ).getChapters()
                                                             if (chapters.isEmpty()) return@source null
                                                             try {
                                                                 syncChaptersWithSource(
@@ -391,7 +407,7 @@ class MigrationListController(
                                                                     emptyList(),
                                                                     fetchDetails = false,
                                                                     fetchChapters = true,
-                                                                ).chapters
+                                                                ).getChapters()
                                                         } catch (e: Exception) {
                                                             Timber.e(e)
                                                             emptyList()
@@ -425,7 +441,7 @@ class MigrationListController(
                             sourceManager
                                 .getOrStub(result.source)
                                 .getMangaUpdate(result, emptyList(), fetchDetails = true, fetchChapters = false)
-                                .manga
+                                .getManga()
                         result.copyFrom(newManga)
 
                         db.insertManga(result).executeAsBlocking()
@@ -599,7 +615,7 @@ class MigrationListController(
                                         emptyList(),
                                         fetchDetails = false,
                                         fetchChapters = true,
-                                    ).chapters
+                                    ).getChapters()
                             syncChaptersWithSource(db, chapters, localManga, source)
                         } catch (e: Exception) {
                             return@async null
@@ -613,7 +629,7 @@ class MigrationListController(
                         sourceManager
                             .getOrStub(result.source)
                             .getMangaUpdate(result, emptyList(), fetchDetails = true, fetchChapters = false)
-                            .manga
+                            .getManga()
                     result.copyFrom(newManga)
 
                     db.insertManga(result).executeAsBlocking()

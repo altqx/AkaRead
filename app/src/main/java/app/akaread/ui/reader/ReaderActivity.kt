@@ -230,9 +230,6 @@ class ReaderActivity :
 
     private var snackbar: Snackbar? = null
 
-    private var readingModeToast: Toast? = null
-    private var lastShownReadingMode: Int? = null
-
     private var intentPageNumber: Int? = null
 
     var isLoading = false
@@ -265,7 +262,6 @@ class ReaderActivity :
         const val SHIFT_DOUBLE_PAGES = "shiftingDoublePages"
         const val SHIFTED_PAGE_INDEX = "shiftedPageIndex"
         const val SHIFTED_CHAP_INDEX = "shiftedChapterIndex"
-        const val LAST_SHOWN_READING_MODE = "lastShownReadingMode"
 
         const val TRANSITION_NAME = "${BuildConfig.APPLICATION_ID}.TRANSITION_NAME"
         const val VISIBLE_CHAPTERS = "${BuildConfig.APPLICATION_ID}.VISIBLE_CHAPTERS"
@@ -430,10 +426,6 @@ class ReaderActivity :
                 savedInstanceState
                     .getLong(SHIFTED_CHAP_INDEX, Long.MIN_VALUE)
                     .takeIf { it != Long.MIN_VALUE }
-            lastShownReadingMode =
-                savedInstanceState
-                    .getInt(LAST_SHOWN_READING_MODE, Int.MIN_VALUE)
-                    .takeIf { it != Int.MIN_VALUE }
         }
 
         binding.chaptersSheet.chaptersBottomSheet.setup(this)
@@ -545,8 +537,6 @@ class ReaderActivity :
         bottomSheet = null
         snackbar?.dismiss()
         snackbar = null
-        readingModeToast?.cancel()
-        readingModeToast = null
     }
 
     /**
@@ -555,7 +545,6 @@ class ReaderActivity :
      */
     override fun onSaveInstanceState(outState: Bundle) {
         outState.putBoolean(::menuVisible.name, menuVisible)
-        lastShownReadingMode?.let { outState.putInt(LAST_SHOWN_READING_MODE, it) }
         viewer?.takeIf { it.supportsShiftDoublePage && isDoublePageActive(it) }?.let { activeViewer ->
             outState.putBoolean(SHIFT_DOUBLE_PAGES, activeViewer.isDoublePageShifted)
             if (activeViewer.isDoublePageShifted) {
@@ -2038,40 +2027,8 @@ class ReaderActivity :
      */
     private fun setManga(manga: Manga) {
         val prevViewer = viewer
-        val noDefault = manga.viewer_flags == -1
         val mangaViewer = viewModel.getMangaReadingMode()
-        if (lastShownReadingMode != mangaViewer) {
-            lastShownReadingMode = mangaViewer
-            if (preferences.showReadingMode().get()) {
-                showReadingModeToast(mangaViewer)
-            }
-        }
         val newViewer = createViewer(mangaViewer)
-
-        if (noDefault &&
-            viewModel.manga?.readingModeType!! > 0 &&
-            viewModel.manga?.readingModeType!! != preferences.defaultReadingMode()
-        ) {
-            snackbar =
-                binding.readerLayout.snack(
-                    getString(
-                        R.string.reading_,
-                        getString(
-                            when (mangaViewer) {
-                                ReadingModeType.RIGHT_TO_LEFT.flagValue -> R.string.right_to_left_viewer
-                                ReadingModeType.VERTICAL.flagValue -> R.string.vertical_viewer
-                                ReadingModeType.WEBTOON.flagValue, ReadingModeType.CONTINUOUS_VERTICAL.flagValue -> R.string.long_strip
-                                else -> R.string.left_to_right_viewer
-                            },
-                        ).lowercase(Locale.getDefault()),
-                    ),
-                    4000,
-                ) {
-                    setAction(R.string.use_default) {
-                        viewModel.setMangaReadingMode(0)
-                    }
-                }
-        }
 
         if (window.sharedElementEnterTransition is MaterialContainerTransform &&
             Build.VERSION.SDK_INT < Build.VERSION_CODES.S
@@ -2134,16 +2091,6 @@ class ReaderActivity :
         binding.chaptersSheet.readingMode.setIconResource(viewerMode.iconRes)
         syncComposeSettingsState()
         startPostponedEnterTransition()
-    }
-
-    private fun showReadingModeToast(mode: Int) {
-        val readingMode =
-            ReadingModeType.entries.find { it.flagValue == mode && it != ReadingModeType.DEFAULT } ?: return
-        readingModeToast?.cancel()
-        readingModeToast =
-            Toast.makeText(this, readingMode.stringRes, Toast.LENGTH_SHORT).also {
-                it.show()
-            }
     }
 
     override fun onPause() {

@@ -12,10 +12,13 @@ import androidx.compose.foundation.layout.ime
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalLayoutDirection
 import com.google.android.material.snackbar.BaseTransientBottomBar
 import com.google.android.material.snackbar.Snackbar
 import app.akaread.R
+import app.akaread.presentation.browse.rememberShellScrollConnection
 import app.akaread.ui.base.SmallToolbarInterface
 import app.akaread.ui.base.controller.BaseController
 import app.akaread.ui.category.CategoryPresenter.Companion.CREATE_CATEGORY_ORDER
@@ -30,7 +33,6 @@ import app.akaread.ui.base.controller.compose.createComposeViewBinding
 import app.akaread.ui.base.controller.compose.setOwnersFrom
 import app.akaread.util.compose.AppComposeTheme
 import app.akaread.util.system.toast
-import app.akaread.util.view.isControllerVisible
 import app.akaread.util.view.snack
 
 class CategoryController(
@@ -56,8 +58,17 @@ class CategoryController(
         activity?.let { binding.setOwnersFrom(it) }
         binding.composeView.setContent {
             AppComposeTheme {
+                val shellState = mainShellState
+                val scrollConnection =
+                    rememberShellScrollConnection(
+                        getAppBarProgress = { shellState?.appBarScrollProgress ?: 0f },
+                        setAppBarProgress = ::recordAppBarScrollProgress,
+                        getBottomBarProgress = { shellState?.bottomBarHiddenProgress ?: 0f },
+                        setBottomBarProgress = ::recordBottomBarHiddenProgress,
+                        appBarRangePxProvider = { shellState?.actualAppBarHeightPx?.toFloat() ?: 0f },
+                    )
                 val layoutDirection = LocalLayoutDirection.current
-                val shellPadding = rememberShellContentPadding(mainShellState)
+                val shellPadding = rememberShellContentPadding(shellState)
                 val imeBottom = WindowInsets.ime.asPaddingValues().calculateBottomPadding()
                 val contentPadding =
                     PaddingValues(
@@ -79,12 +90,7 @@ class CategoryController(
                     onDeleteDismiss = { pendingDeleteItem = null },
                     onMove = ::moveCategory,
                     onDragFinished = ::onCategoriesDragFinished,
-                    onScrollProgressChanged = { appBarProgress, bottomBarProgress ->
-                        if (isControllerVisible) {
-                            recordAppBarScrollProgress(appBarProgress)
-                            recordBottomBarHiddenProgress(bottomBarProgress)
-                        }
-                    },
+                    modifier = Modifier.nestedScroll(scrollConnection),
                 )
             }
         }

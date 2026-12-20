@@ -5,15 +5,21 @@ import android.view.Menu
 import android.view.MenuInflater
 import android.view.MenuItem
 import android.view.View
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import app.akaread.R
 import app.akaread.data.preference.PreferenceValues
 import app.akaread.di.AppGraph
+import app.akaread.presentation.browse.rememberShellScrollConnection
 import app.akaread.ui.base.controller.BaseCoroutineController
 import app.akaread.ui.main.compose.mainShellState
 import app.akaread.ui.main.compose.recordAppBarScrollProgress
+import app.akaread.ui.main.compose.recordBottomBarHiddenProgress
 import app.akaread.ui.main.compose.rememberShellContentPadding
 import app.akaread.ui.base.controller.compose.ComposeViewBinding
 import app.akaread.ui.migration.compose.MigrationScreen
@@ -48,20 +54,30 @@ class MigrationController :
         binding.setOwnersFrom(activity ?: binding.composeView.context)
         binding.composeView.setContent {
             AppComposeTheme {
-                MigrationScreen(
-                    state = uiState,
-                    contentPadding = rememberShellContentPadding(mainShellState),
-                    onSourceClick = { item -> presenter.setSelectedSource(item.source) },
-                    onSourceAllClick = { item -> onAllClick(item) },
-                    onMangaClick = { item ->
-                        PreMigrationController.navigateToMigration(
-                            AppGraph.get().preferencesHelper.skipPreMigration().get(),
-                            router,
-                            listOf(item.manga.id!!),
-                        )
-                    },
-                    onScrollProgress = { recordAppBarScrollProgress(it) },
-                )
+                val shellState = mainShellState
+                val scrollConnection =
+                    rememberShellScrollConnection(
+                        getAppBarProgress = { shellState?.appBarScrollProgress ?: 0f },
+                        setAppBarProgress = ::recordAppBarScrollProgress,
+                        getBottomBarProgress = { shellState?.bottomBarHiddenProgress ?: 0f },
+                        setBottomBarProgress = ::recordBottomBarHiddenProgress,
+                        appBarRangePxProvider = { shellState?.actualAppBarHeightPx?.toFloat() ?: 0f },
+                    )
+                Box(modifier = Modifier.fillMaxSize().nestedScroll(scrollConnection)) {
+                    MigrationScreen(
+                        state = uiState,
+                        contentPadding = rememberShellContentPadding(shellState),
+                        onSourceClick = { item -> presenter.setSelectedSource(item.source) },
+                        onSourceAllClick = { item -> onAllClick(item) },
+                        onMangaClick = { item ->
+                            PreMigrationController.navigateToMigration(
+                                AppGraph.get().preferencesHelper.skipPreMigration().get(),
+                                router,
+                                listOf(item.manga.id!!),
+                            )
+                        },
+                    )
+                }
             }
         }
     }

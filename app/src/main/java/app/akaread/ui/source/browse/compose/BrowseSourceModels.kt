@@ -18,6 +18,8 @@ data class BrowseSourceUiState(
     val isListMode: Boolean = false,
     val libraryLayoutType: Int = 2,
     val gridSize: Float = 1f,
+    val portraitColumns: Int = 0,
+    val landscapeColumns: Int = 0,
     val outlineOnCovers: Boolean = true,
     val isLoading: Boolean = true,
     val isLoadingMore: Boolean = false,

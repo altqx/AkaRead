@@ -7,9 +7,13 @@ import android.view.MenuInflater
 import android.view.MenuItem
 import android.view.View
 import android.widget.FrameLayout
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import app.akaread.di.fromAppGraph
 import com.bluelinelabs.conductor.Router
 import com.google.android.material.bottomsheet.BottomSheetBehavior
@@ -17,6 +21,7 @@ import com.google.android.material.bottomsheet.BottomSheetDialog
 import app.akaread.R
 import app.akaread.data.preference.PreferencesHelper
 import app.akaread.extension.ExtensionManager
+import app.akaread.presentation.browse.rememberShellScrollConnection
 import app.akaread.source.SourceManager
 import app.akaread.source.nameBasedOnEnabledLanguages
 import eu.kanade.tachiyomi.source.online.HttpSource
@@ -24,6 +29,7 @@ import app.akaread.ui.base.SmallToolbarInterface
 import app.akaread.ui.base.controller.BaseController
 import app.akaread.ui.main.compose.mainShellState
 import app.akaread.ui.main.compose.recordAppBarScrollProgress
+import app.akaread.ui.main.compose.recordBottomBarHiddenProgress
 import app.akaread.ui.main.compose.rememberShellContentPadding
 import app.akaread.ui.base.controller.compose.ComposeViewBinding
 import app.akaread.ui.base.controller.compose.createComposeViewBinding
@@ -67,14 +73,24 @@ class PreMigrationController(
         rebuildUiState()
         binding.composeView.setContent {
             AppComposeTheme {
-                PreMigrationScreen(
-                    state = uiState,
-                    contentPadding = rememberShellContentPadding(mainShellState),
-                    onToggle = { sourceId -> toggleItem(sourceId) },
-                    onReorderSelected = { orderedIds -> reorderSelectedSources(orderedIds) },
-                    onMigrateClick = { showOptionsDialog() },
-                    onScrollProgress = { recordAppBarScrollProgress(it) },
-                )
+                val shellState = mainShellState
+                val scrollConnection =
+                    rememberShellScrollConnection(
+                        getAppBarProgress = { shellState?.appBarScrollProgress ?: 0f },
+                        setAppBarProgress = ::recordAppBarScrollProgress,
+                        getBottomBarProgress = { shellState?.bottomBarHiddenProgress ?: 0f },
+                        setBottomBarProgress = ::recordBottomBarHiddenProgress,
+                        appBarRangePxProvider = { shellState?.actualAppBarHeightPx?.toFloat() ?: 0f },
+                    )
+                Box(modifier = Modifier.fillMaxSize().nestedScroll(scrollConnection)) {
+                    PreMigrationScreen(
+                        state = uiState,
+                        contentPadding = rememberShellContentPadding(shellState),
+                        onToggle = { sourceId -> toggleItem(sourceId) },
+                        onReorderSelected = { orderedIds -> reorderSelectedSources(orderedIds) },
+                        onMigrateClick = { showOptionsDialog() },
+                    )
+                }
             }
         }
     }

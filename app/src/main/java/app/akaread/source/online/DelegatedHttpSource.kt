@@ -33,7 +33,7 @@ abstract class DelegatedHttpSource {
         val networkManga =
             delegate
                 ?.getMangaUpdate(manga.copy(), emptyList(), fetchDetails = true, fetchChapters = false)
-                ?.manga ?: return null
+                ?.getManga() ?: return null
         val newManga =
             MangaImpl().apply {
                 this.url = url
@@ -52,6 +52,6 @@ abstract class DelegatedHttpSource {
     suspend fun getChapters(url: String): List<SChapter>? {
         val id = delegate?.id ?: return null
         val manga = Manga.create(url, "", id)
-        return delegate?.getMangaUpdate(manga, emptyList(), fetchDetails = false, fetchChapters = true)?.chapters
+        return delegate?.getMangaUpdate(manga, emptyList(), fetchDetails = false, fetchChapters = true)?.getChapters()
     }
 }

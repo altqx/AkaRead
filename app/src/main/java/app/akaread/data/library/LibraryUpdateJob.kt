@@ -304,7 +304,7 @@ class LibraryUpdateJob(
                                                 emptyList(),
                                                 fetchDetails = true,
                                                 fetchChapters = false,
-                                            ).manga
+                                            ).getManga()
                                     } catch (e: java.lang.Exception) {
                                         Timber.e(e)
                                         null
@@ -531,11 +531,11 @@ class LibraryUpdateJob(
                     )
 
                 if (fetchDetails) {
-                    applyMangaDetailsUpdate(manga, update.manga, autoUpdateMangaTitles)
+                    applyMangaDetailsUpdate(manga, update.getManga(), autoUpdateMangaTitles)
                     manga.id?.let { detailsRefreshedMangaIds.add(it) }
                 }
 
-                val fetchedChapters = update.chapters
+                val fetchedChapters = update.getChapters()
 
                 if (fetchedChapters.isNotEmpty()) {
                     val newChapters = syncChaptersWithSource(db, fetchedChapters, manga, source)

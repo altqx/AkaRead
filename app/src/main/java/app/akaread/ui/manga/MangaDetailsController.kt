@@ -656,7 +656,7 @@ class MangaDetailsController :
             if (actionMode != null) {
                 scrollingColor
             } else {
-                lerpComposeColor(ComposeColor.Transparent, scrollingColor, clamped)
+                scrollingColor.copy(alpha = clamped)
             }
     }
 

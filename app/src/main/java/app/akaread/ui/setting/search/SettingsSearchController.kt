@@ -20,20 +20,18 @@ import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
@@ -42,6 +40,7 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.akaread.R
+import app.akaread.presentation.browse.rememberShellScrollConnection
 import app.akaread.ui.base.controller.BaseController
 import app.akaread.ui.base.controller.compose.ComposeViewBinding
 import app.akaread.ui.base.controller.compose.createComposeViewBinding
@@ -49,14 +48,13 @@ import app.akaread.ui.base.controller.compose.setOwnersFrom
 import app.akaread.ui.main.SearchControllerInterface
 import app.akaread.ui.main.compose.mainShellState
 import app.akaread.ui.main.compose.recordAppBarScrollProgress
+import app.akaread.ui.main.compose.recordBottomBarHiddenProgress
 import app.akaread.ui.main.compose.rememberShellContentPadding
 import app.akaread.ui.setting.SettingsController
 import app.akaread.ui.setting.SettingsMainController
 import app.akaread.util.compose.AppComposeTheme
 import app.akaread.util.view.activityBinding
-import app.akaread.util.view.isControllerVisible
 import app.akaread.util.view.withFadeTransaction
-import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlin.reflect.full.createInstance
 
 class SettingsSearchController :
@@ -119,10 +117,19 @@ class SettingsSearchController :
         SettingsSearchHelper.initPreferenceSearchResultCollection(view.context)
         binding.composeView.setContent {
             AppComposeTheme {
+                val shellState = mainShellState
+                val scrollConnection =
+                    rememberShellScrollConnection(
+                        getAppBarProgress = { shellState?.appBarScrollProgress ?: 0f },
+                        setAppBarProgress = ::recordAppBarScrollProgress,
+                        getBottomBarProgress = { shellState?.bottomBarHiddenProgress ?: 0f },
+                        setBottomBarProgress = ::recordBottomBarHiddenProgress,
+                        appBarRangePxProvider = { shellState?.actualAppBarHeightPx?.toFloat() ?: 0f },
+                    )
                 val layoutDirection = LocalLayoutDirection.current
                 val shellPadding =
                     rememberShellContentPadding(
-                        shellState = mainShellState,
+                        shellState = shellState,
                         includeTop = true,
                         includeBottom = true,
                     )
@@ -135,7 +142,7 @@ class SettingsSearchController :
                         bottom = maxOf(shellPadding.calculateBottomPadding(), imeBottom) + 4.dp,
                     )
                 Surface(
-                    modifier = Modifier.fillMaxSize(),
+                    modifier = Modifier.fillMaxSize().nestedScroll(scrollConnection),
                     color = MaterialTheme.colorScheme.background,
                 ) {
                     SettingsSearchScreen(
@@ -143,11 +150,6 @@ class SettingsSearchController :
                         query = activeQuery,
                         contentPadding = contentPadding,
                         onResultClick = ::onResultClick,
-                        onScrollProgressChanged = { progress ->
-                            if (isControllerVisible) {
-                                recordAppBarScrollProgress(progress)
-                            }
-                        },
                     )
                 }
             }
@@ -202,15 +204,7 @@ private fun SettingsSearchScreen(
     query: String,
     contentPadding: PaddingValues,
     onResultClick: (SettingsSearchHelper.SettingsSearchResult) -> Unit,
-    onScrollProgressChanged: (Float) -> Unit,
 ) {
-    val listState = rememberLazyListState()
-    LaunchedEffect(listState) {
-        snapshotFlow {
-            if (listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0) 1f else 0f
-        }.distinctUntilChanged().collect(onScrollProgressChanged)
-    }
-
     if (query.isNotBlank() && results.isEmpty()) {
         Box(
             modifier =
@@ -230,7 +224,6 @@ private fun SettingsSearchScreen(
 
     val highlightColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.29f)
     LazyColumn(
-        state = listState,
         modifier = Modifier.fillMaxSize(),
         contentPadding = contentPadding,
     ) {

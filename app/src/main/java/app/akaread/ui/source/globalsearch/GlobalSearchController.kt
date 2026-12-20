@@ -329,6 +329,7 @@ open class GlobalSearchController(
                         setAppBarProgress = ::recordAppBarScrollProgress,
                         getBottomBarProgress = { shellState?.bottomBarHiddenProgress ?: 0f },
                         setBottomBarProgress = ::recordBottomBarHiddenProgress,
+                        appBarRangePxProvider = { shellState?.actualAppBarHeightPx?.toFloat() ?: 0f },
                     )
                 Surface(
                     modifier = Modifier.fillMaxSize(),

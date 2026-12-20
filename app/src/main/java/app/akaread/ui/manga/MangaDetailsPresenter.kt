@@ -43,6 +43,7 @@ import app.akaread.ui.security.SecureActivityDelegate
 import app.akaread.util.chapter.ChapterFilter
 import app.akaread.util.chapter.ChapterSort
 import app.akaread.util.chapter.ChapterUtil
+import kotlinx.coroutines.CancellationException
 import app.akaread.util.chapter.syncChaptersWithSource
 import app.akaread.util.chapter.syncChaptersWithTrackServiceTwoWay
 import app.akaread.util.chapter.updateTrackChapterMarkedAsRead
@@ -399,22 +400,47 @@ class MangaDetailsPresenter(
             isLoading = true
             var error: java.lang.Exception? = null
             val thumbnailUrl = manga.thumbnail_url
-            val update =
+            val (networkManga, finChapters) =
                 withContext(Dispatchers.IO) {
-                    try {
-                        source.getMangaUpdate(
-                            manga.copy(),
-                            emptyList(),
-                            fetchDetails = true,
-                            fetchChapters = true,
-                        )
-                    } catch (e: Exception) {
-                        error = e
-                        null
+                    val update =
+                        try {
+                            source.getMangaUpdate(
+                                manga.copy(),
+                                emptyList(),
+                                fetchDetails = true,
+                                fetchChapters = true,
+                            )
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            error = e
+                            null
+                        }
+                    if (update == null) {
+                        null to emptyList()
+                    } else {
+                        val fetchedManga =
+                            try {
+                                update.getManga()
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (e: Exception) {
+                                error = e
+                                null
+                            }
+                        val fetchedChapters =
+                            try {
+                                update.getChapters()
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (e: Exception) {
+                                if (error == null) error = e
+                                emptyList()
+                            }
+                        fetchedManga to fetchedChapters
                     }
                 }
 
-            val networkManga = update?.manga
             if (networkManga != null) {
                 manga.copyFrom(networkManga)
                 manga.initialized = true
@@ -441,7 +467,6 @@ class MangaDetailsPresenter(
                     }
                 }
             }
-            val finChapters = update?.chapters.orEmpty()
             if (finChapters.isNotEmpty()) {
                 val newChapters = syncChaptersWithSource(db, finChapters, manga, source)
                 if (newChapters.first.isNotEmpty()) {
@@ -507,7 +532,7 @@ class MangaDetailsPresenter(
                             emptyList(),
                             fetchDetails = false,
                             fetchChapters = true,
-                        ).chapters
+                        ).getChapters()
                 } catch (e: Exception) {
                     withContext(Dispatchers.Main) { view?.showError(trimException(e)) }
                     return@launch

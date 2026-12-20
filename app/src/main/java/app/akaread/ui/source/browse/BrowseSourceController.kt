@@ -154,7 +154,10 @@ open class BrowseSourceController(
                 if (uiState.showFloatingBar) floatingBarHeightPx else 0
             },
             currentSourceId = { presenter.source.id },
-            onHidden = { },
+            onHidden = {
+                recordBottomBarHiddenProgress(0f)
+                recordAppBarScrollProgress(0f)
+            },
         )
 
     private var filterSheet: SourceFilterSheet? = null
@@ -216,6 +219,7 @@ open class BrowseSourceController(
                         setAppBarProgress = ::recordAppBarScrollProgress,
                         getBottomBarProgress = { shellState?.bottomBarHiddenProgress ?: 0f },
                         setBottomBarProgress = ::recordBottomBarHiddenProgress,
+                        appBarRangePxProvider = { shellState?.actualAppBarHeightPx?.toFloat() ?: 0f },
                     )
                 Surface(
                     modifier = Modifier.fillMaxSize(),
@@ -224,6 +228,7 @@ open class BrowseSourceController(
                     BrowseSourceScreen(
                         state = uiState,
                         contentPadding = contentPadding,
+                        bottomBarHiddenProgressProvider = { shellState?.bottomBarHiddenProgress ?: 0f },
                         nestedScrollConnection = scrollConnection,
                         onMangaClick = { index, item -> findMangaItem(index, item)?.let { handleMangaClick(it) } },
                         onMangaLongClick = { index, item, x, y -> findMangaItem(index, item)?.let { handleMangaLongClick(it, x, y) } },
@@ -368,6 +373,8 @@ open class BrowseSourceController(
 
     private fun onPopularClick() {
         if (!presenter.sourceIsInitialized) return
+        recordBottomBarHiddenProgress(0f)
+        recordAppBarScrollProgress(0f)
         if (presenter.useLatest || !presenter.filtersMatchDefault() || presenter.query.isNotBlank()) {
             presenter.useLatest = false
             resetPager()
@@ -377,6 +384,8 @@ open class BrowseSourceController(
 
     private fun onLatestClick() {
         if (!presenter.sourceIsInitialized) return
+        recordBottomBarHiddenProgress(0f)
+        recordAppBarScrollProgress(0f)
         if (!presenter.useLatest || !presenter.filtersMatchDefault() || presenter.query.isNotBlank()) {
             presenter.useLatest = true
             resetPager()
@@ -785,6 +794,8 @@ open class BrowseSourceController(
                 isListMode = presenter.prefs.browseAsList().get(),
                 libraryLayoutType = presenter.prefs.libraryLayout().get(),
                 gridSize = presenter.prefs.gridSize().get(),
+                portraitColumns = presenter.prefs.portraitColumns().get(),
+                landscapeColumns = presenter.prefs.landscapeColumns().get(),
                 outlineOnCovers = presenter.prefs.outlineOnCovers().get(),
                 showFloatingBar = showFloatingBar,
                 showLatestButton = presenter.source.supportsLatest,

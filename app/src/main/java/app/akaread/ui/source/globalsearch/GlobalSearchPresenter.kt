@@ -413,11 +413,14 @@ open class GlobalSearchPresenter(
     ): Manga {
         val includeChapters = preferences.fetchMangaChapters().get()
         val update = source.getMangaUpdate(manga.copy(), emptyList(), fetchDetails = true, fetchChapters = includeChapters)
-        manga.copyFrom(update.manga)
+        manga.copyFrom(update.getManga())
         manga.initialized = true
         db.insertManga(manga).executeAsBlocking()
-        if (includeChapters && update.chapters.isNotEmpty()) {
-            syncChaptersWithSource(db, update.chapters, manga, source)
+        if (includeChapters) {
+            val fetchedChapters = update.getChapters()
+            if (fetchedChapters.isNotEmpty()) {
+                syncChaptersWithSource(db, fetchedChapters, manga, source)
+            }
         }
         return manga
     }

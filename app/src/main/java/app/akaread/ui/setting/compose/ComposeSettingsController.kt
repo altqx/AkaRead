@@ -13,6 +13,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.compose.ui.unit.dp
@@ -24,10 +25,13 @@ import com.bluelinelabs.conductor.ControllerChangeHandler
 import com.bluelinelabs.conductor.ControllerChangeType
 import com.bluelinelabs.conductor.Router
 import app.akaread.R
+import app.akaread.presentation.browse.rememberShellScrollConnection
 import app.akaread.ui.base.SmallToolbarInterface
 import app.akaread.ui.main.FloatingSearchInterface
 import app.akaread.ui.main.TabbedInterface
 import app.akaread.ui.main.compose.mainShellState
+import app.akaread.ui.main.compose.recordAppBarScrollProgress
+import app.akaread.ui.main.compose.recordBottomBarHiddenProgress
 import app.akaread.ui.main.compose.rememberShellContentPadding
 import app.akaread.ui.setting.SettingsController
 import app.akaread.ui.setting.SettingsMainController
@@ -101,8 +105,23 @@ abstract class ComposeSettingsController : SettingsController() {
 
         composeView.setContent {
             AppComposeTheme {
+                val shellState = mainShellState
+                val scrollModifier =
+                    if (!isEmbeddedInPane) {
+                        val scrollConnection =
+                            rememberShellScrollConnection(
+                                getAppBarProgress = { shellState?.appBarScrollProgress ?: 0f },
+                                setAppBarProgress = ::recordAppBarScrollProgress,
+                                getBottomBarProgress = { shellState?.bottomBarHiddenProgress ?: 0f },
+                                setBottomBarProgress = ::recordBottomBarHiddenProgress,
+                                appBarRangePxProvider = { shellState?.actualAppBarHeightPx?.toFloat() ?: 0f },
+                            )
+                        Modifier.nestedScroll(scrollConnection)
+                    } else {
+                        Modifier
+                    }
                 Surface(
-                    modifier = Modifier.fillMaxSize(),
+                    modifier = Modifier.fillMaxSize().then(scrollModifier),
                     color = if (isEmbeddedInPane) Color.Transparent else MaterialTheme.colorScheme.background,
                 ) {
                     CompositionLocalProvider(LocalScrollToKeyState provides scrollToKeyState) {

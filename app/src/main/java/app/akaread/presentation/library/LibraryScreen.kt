@@ -4,9 +4,11 @@ import android.content.res.Configuration
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
@@ -112,6 +114,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import dev.chrisbanes.haze.ExperimentalHazeApi
 import dev.chrisbanes.haze.HazeState
@@ -130,6 +133,7 @@ import app.akaread.ui.library.LibraryGridColumns
 import app.akaread.ui.main.compose.blurBarBackground
 import app.akaread.util.compose.AppComposeTheme
 import app.akaread.util.view.numberOfRowsForValue
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
@@ -210,14 +214,28 @@ fun LibraryScreen(
 
     val density = LocalDensity.current
     val layoutDirection = LocalLayoutDirection.current
-    val appBarScrollDistancePx = with(density) { 80.dp.toPx() }
-    val bottomBarScrollDistancePx = with(density) { 72.dp.toPx() }
+    val coroutineScope = rememberCoroutineScope()
+    val appBarScrollDistancePx = with(density) { 114.dp.toPx() }
+    val bottomBarScrollDistancePx = with(density) { 80.dp.toPx() }
     var appBarScrollOffsetPx by remember { mutableFloatStateOf(0f) }
     var bottomBarScrollOffsetPx by remember { mutableFloatStateOf(0f) }
 
     val nestedScrollConnection =
-        remember(appBarScrollDistancePx, bottomBarScrollDistancePx) {
+        remember(appBarScrollDistancePx, bottomBarScrollDistancePx, coroutineScope) {
             object : NestedScrollConnection {
+                private var snapJob: Job? = null
+
+                override fun onPreScroll(
+                    available: Offset,
+                    source: NestedScrollSource,
+                ): Offset {
+                    if (available.y != 0f) {
+                        snapJob?.cancel()
+                        snapJob = null
+                    }
+                    return Offset.Zero
+                }
+
                 override fun onPostScroll(
                     consumed: Offset,
                     available: Offset,
@@ -225,14 +243,71 @@ fun LibraryScreen(
                 ): Offset {
                     val dy = -consumed.y
                     if (dy != 0f) {
+                        snapJob?.cancel()
+                        snapJob = null
                         appBarScrollOffsetPx = (appBarScrollOffsetPx + dy).coerceIn(0f, appBarScrollDistancePx)
                         bottomBarScrollOffsetPx = (bottomBarScrollOffsetPx + dy).coerceIn(0f, bottomBarScrollDistancePx)
                         currentOnScrollProgressChanged(
                             appBarScrollOffsetPx / appBarScrollDistancePx,
                             bottomBarScrollOffsetPx / bottomBarScrollDistancePx,
                         )
+                    } else if (available.y > 0f) {
+                        snapJob?.cancel()
+                        snapJob = null
+                        appBarScrollOffsetPx = 0f
+                        bottomBarScrollOffsetPx = 0f
+                        currentOnScrollProgressChanged(0f, 0f)
                     }
                     return Offset.Zero
+                }
+
+                override suspend fun onPostFling(
+                    consumed: Velocity,
+                    available: Velocity,
+                ): Velocity {
+                    val startAppBar = (appBarScrollOffsetPx / appBarScrollDistancePx).coerceIn(0f, 1f)
+                    val startBottomBar = (bottomBarScrollOffsetPx / bottomBarScrollDistancePx).coerceIn(0f, 1f)
+                    val snapAppBar = startAppBar in 0.01f..0.99f
+                    val snapBottomBar = startBottomBar in 0.01f..0.99f
+                    if (!snapAppBar && !snapBottomBar) return Velocity.Zero
+
+                    val targetAppBar = if (startAppBar >= 0.5f) 1f else 0f
+                    val targetBottomBar = if (startBottomBar >= 0.5f) 1f else 0f
+                    snapJob?.cancel()
+                    snapJob =
+                        coroutineScope.launch {
+                            if (snapAppBar) {
+                                launch {
+                                    animate(
+                                        initialValue = startAppBar,
+                                        targetValue = targetAppBar,
+                                        animationSpec = tween(durationMillis = 180),
+                                    ) { value, _ ->
+                                        appBarScrollOffsetPx = value * appBarScrollDistancePx
+                                        currentOnScrollProgressChanged(
+                                            value,
+                                            (bottomBarScrollOffsetPx / bottomBarScrollDistancePx).coerceIn(0f, 1f),
+                                        )
+                                    }
+                                }
+                            }
+                            if (snapBottomBar) {
+                                launch {
+                                    animate(
+                                        initialValue = startBottomBar,
+                                        targetValue = targetBottomBar,
+                                        animationSpec = tween(durationMillis = 180),
+                                    ) { value, _ ->
+                                        bottomBarScrollOffsetPx = value * bottomBarScrollDistancePx
+                                        currentOnScrollProgressChanged(
+                                            (appBarScrollOffsetPx / appBarScrollDistancePx).coerceIn(0f, 1f),
+                                            value,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    return Velocity.Zero
                 }
             }
         }
@@ -523,6 +598,7 @@ fun LibraryScreen(
                             .align(Alignment.TopCenter)
                             .fillMaxWidth()
                             .padding(top = topPadding)
+                            .graphicsLayer { translationY = -appBarScrollOffsetPx }
                             .blurBarBackground(
                                 libraryBlurState,
                                 MaterialTheme.colorScheme.surface.copy(alpha = 0.74f),

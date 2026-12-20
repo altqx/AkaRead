@@ -265,6 +265,7 @@ class RecentsController(
                         setAppBarProgress = ::recordAppBarScrollProgress,
                         getBottomBarProgress = { shellState?.bottomBarHiddenProgress ?: 0f },
                         setBottomBarProgress = ::recordBottomBarHiddenProgress,
+                        appBarRangePxProvider = { shellState?.actualAppBarHeightPx?.toFloat() ?: 0f },
                     )
                 Surface(
                     modifier = Modifier.fillMaxSize(),
@@ -1095,6 +1096,10 @@ class RecentsController(
     private fun setDownloadsSheetVisible(visible: Boolean) {
         if (!isBindingInitialized) return
         if (uiState.downloadsSheetVisible == visible) return
+        if (visible) {
+            recordAppBarScrollProgress(0f)
+            recordBottomBarHiddenProgress(0f)
+        }
         uiState =
             uiState.copy(
                 downloadsSheetVisible = visible,

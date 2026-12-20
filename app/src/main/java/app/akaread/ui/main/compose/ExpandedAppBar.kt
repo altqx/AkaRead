@@ -127,7 +127,7 @@ fun ExpandedAppBar(
                     }
                 }
         } else if (containerColorOverride != null) {
-            Modifier.background(containerColorOverride)
+            Modifier
         } else {
             Modifier.drawBehind {
                 val progress = scrollProgressProvider().coerceIn(0f, 1f)
@@ -144,12 +144,38 @@ fun ExpandedAppBar(
             }
         }
 
-    Column(
-        modifier =
-            modifier
-                .fillMaxWidth()
-                .then(containerModifier),
-    ) {
+    Box(modifier = modifier.fillMaxWidth()) {
+        if (containerColorOverride != null && containerColorOverride.alpha > 0.01f) {
+            val fillModifier =
+                if (blurState != null) {
+                    Modifier
+                        .blurBarBackground(blurState, containerColorOverride.copy(alpha = 0.72f))
+                        .drawBehind {
+                            val strokePx = 0.5.dp.toPx()
+                            drawLine(
+                                color = hairlineBaseColor.copy(alpha = 0.35f),
+                                start = Offset(0f, size.height - strokePx / 2f),
+                                end = Offset(size.width, size.height - strokePx / 2f),
+                                strokeWidth = strokePx,
+                            )
+                        }
+                } else {
+                    Modifier.background(containerColorOverride.copy(alpha = 1f))
+                }
+            Box(
+                modifier =
+                    Modifier
+                        .matchParentSize()
+                        .graphicsLayer { alpha = containerColorOverride.alpha }
+                        .then(fillModifier),
+            )
+        }
+        Column(
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .then(containerModifier),
+        ) {
         when (effectiveMode) {
             AppBarMode.SEARCH_ONLY -> {
                 if (searchActive) {
@@ -309,6 +335,7 @@ fun ExpandedAppBar(
                 )
             }
         }
+    }
     }
 }
 

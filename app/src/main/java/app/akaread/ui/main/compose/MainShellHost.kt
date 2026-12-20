@@ -2,6 +2,7 @@ package app.akaread.ui.main.compose
 
 import android.view.View
 import android.view.ViewGroup
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -53,7 +54,9 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
@@ -260,9 +263,13 @@ fun MainShellHost(
                     } else if (state.appBarVisible) {
                         val surfaceColor = MaterialTheme.colorScheme.surface
                         val surfaceContainerColor = MaterialTheme.colorScheme.surfaceContainer
+                        val hairlineBaseColor = MaterialTheme.colorScheme.outlineVariant
                         val containerOverride =
                             state.appBarContainerColor
                                 ?: if (state.statusBarTransparent && !state.appBarSolid) Color.Transparent else null
+                        val isImmersiveBar = state.appBarContainerColor != null
+                        val canCollapseAppBar = !isImmersiveBar && !state.searchActive
+                        val topRowPx = with(density) { topRowDp.toPx() }
                         Column(
                             modifier =
                                 Modifier
@@ -273,44 +280,88 @@ fun MainShellHost(
                                 val transparentStatus =
                                     state.statusBarTransparent && !state.appBarSolid && state.appBarContainerColor == null
                                 val blurStatusBar = blurState != null && !transparentStatus && state.appBarContainerColor == null
-                                val statusBarModifier =
-                                    when {
-                                        transparentStatus -> Modifier
-                                        state.appBarContainerColor != null -> {
-                                            val overrideColor = state.appBarContainerColor!!
-                                            if (blurState != null) {
-                                                Modifier.blurBarBackground(blurState, overrideColor.copy(alpha = 0.72f))
-                                            } else {
-                                                Modifier.drawBehind { drawRect(overrideColor) }
-                                            }
-                                        }
-                                        blurStatusBar ->
-                                            Modifier
-                                                .blurBarBackground(blurState, surfaceColor.copy(alpha = 0.72f))
-                                                .drawBehind {
-                                                    val p = state.appBarScrollProgress.coerceIn(0f, 1f)
-                                                    if (p > 0.01f) {
-                                                        drawRect(surfaceContainerColor.copy(alpha = 0.22f * p))
-                                                    }
-                                                }
-                                        else ->
-                                            Modifier.drawBehind {
-                                                val p = state.appBarScrollProgress.coerceIn(0f, 1f)
-                                                drawRect(lerp(surfaceColor, surfaceContainerColor, p))
-                                            }
-                                    }
+                                val overrideColor = state.appBarContainerColor
                                 Box(
                                     modifier =
                                         Modifier
                                             .fillMaxWidth()
-                                            .height(statusTopDp)
-                                            .then(statusBarModifier),
-                                )
+                                            .height(statusTopDp),
+                                ) {
+                                    when {
+                                        transparentStatus -> Unit
+                                        overrideColor != null -> {
+                                            if (overrideColor.alpha > 0.01f) {
+                                                val fillModifier =
+                                                    if (blurState != null) {
+                                                        Modifier.blurBarBackground(
+                                                            blurState,
+                                                            overrideColor.copy(alpha = 0.72f),
+                                                        )
+                                                    } else {
+                                                        Modifier.background(overrideColor.copy(alpha = 1f))
+                                                    }
+                                                Box(
+                                                    modifier =
+                                                        Modifier
+                                                            .fillMaxSize()
+                                                            .graphicsLayer { alpha = overrideColor.alpha }
+                                                            .then(fillModifier),
+                                                )
+                                            }
+                                        }
+                                        blurStatusBar -> {
+                                            Box(
+                                                modifier =
+                                                    Modifier
+                                                        .fillMaxSize()
+                                                        .blurBarBackground(blurState, surfaceColor.copy(alpha = 0.72f))
+                                                        .drawBehind {
+                                                            val p = state.appBarScrollProgress.coerceIn(0f, 1f)
+                                                            if (p > 0.01f) {
+                                                                drawRect(surfaceContainerColor.copy(alpha = 0.22f * p))
+                                                            }
+                                                            if (canCollapseAppBar && !state.isTablet && p > 0.85f) {
+                                                                val edgeAlpha = ((p - 0.85f) / 0.15f).coerceIn(0f, 1f)
+                                                                val strokePx = 0.5.dp.toPx()
+                                                                drawLine(
+                                                                    color = hairlineBaseColor.copy(alpha = 0.35f * edgeAlpha),
+                                                                    start = Offset(0f, size.height - strokePx / 2f),
+                                                                    end = Offset(size.width, size.height - strokePx / 2f),
+                                                                    strokeWidth = strokePx,
+                                                                )
+                                                            }
+                                                        },
+                                            )
+                                        }
+                                        else -> {
+                                            Box(
+                                                modifier =
+                                                    Modifier
+                                                        .fillMaxSize()
+                                                        .drawBehind {
+                                                            val p = state.appBarScrollProgress.coerceIn(0f, 1f)
+                                                            drawRect(lerp(surfaceColor, surfaceContainerColor, p))
+                                                            if (canCollapseAppBar && !state.isTablet && p > 0.85f) {
+                                                                val edgeAlpha = ((p - 0.85f) / 0.15f).coerceIn(0f, 1f)
+                                                                val strokePx = 0.5.dp.toPx()
+                                                                drawLine(
+                                                                    color = hairlineBaseColor.copy(alpha = 0.35f * edgeAlpha),
+                                                                    start = Offset(0f, size.height - strokePx / 2f),
+                                                                    end = Offset(size.width, size.height - strokePx / 2f),
+                                                                    strokeWidth = strokePx,
+                                                                )
+                                                            }
+                                                        },
+                                            )
+                                        }
+                                    }
+                                }
                             }
                             Box(
                                 modifier =
                                     Modifier
                                         .fillMaxWidth()
+                                        .clipToBounds()
                                         .onSizeChanged { state.actualAppBarHeightPx = it.height },
                             ) {
                                 ExpandedAppBar(
@@ -340,6 +391,21 @@ fun MainShellHost(
                                     incognitoVisible = state.incognitoVisible,
                                     searchHint = state.searchHint.ifEmpty { state.searchTitleText.orEmpty() },
                                     blurState = blurState,
+                                    modifier =
+                                        Modifier.graphicsLayer {
+                                            if (!canCollapseAppBar) {
+                                                translationY = 0f
+                                                return@graphicsLayer
+                                            }
+                                            val p = state.appBarScrollProgress.coerceIn(0f, 1f)
+                                            val collapsePx =
+                                                if (state.isTablet) {
+                                                    if (effectiveMode == AppBarMode.EXPANDED && showSearchBar) topRowPx else 0f
+                                                } else {
+                                                    size.height
+                                                }
+                                            translationY = -collapsePx * p
+                                        },
                                     trailingActions = {
                                         if (effectiveMode == AppBarMode.COMPACT && state.hasSearch && !state.searchActive) {
                                             IconButton(onClick = { activity.expandSearchNow() }) {

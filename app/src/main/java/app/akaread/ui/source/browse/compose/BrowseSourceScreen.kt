@@ -1,16 +1,24 @@
 package app.akaread.ui.source.browse.compose
 
+import android.content.res.Configuration
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -40,8 +48,10 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -49,24 +59,34 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import dev.chrisbanes.haze.rememberHazeState
 import app.akaread.R
 import app.akaread.presentation.core.components.EmptyScreen
 import app.akaread.presentation.core.components.MangaCover
+import app.akaread.ui.library.LibraryGridColumns
 import app.akaread.ui.library.LibraryItem
+import app.akaread.ui.main.compose.LocalBlurBarsEnabled
+import app.akaread.ui.main.compose.blurBarBackground
+import app.akaread.ui.main.compose.blurBarSource
+import app.akaread.util.view.numberOfRowsForValue
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlin.math.pow
 import kotlin.math.roundToInt
 
 private const val LOAD_MORE_THRESHOLD = 4
@@ -81,6 +101,7 @@ private class ItemRootPosition(
 fun BrowseSourceScreen(
     state: BrowseSourceUiState,
     contentPadding: PaddingValues = PaddingValues(0.dp),
+    bottomBarHiddenProgressProvider: () -> Float = { 0f },
     nestedScrollConnection: NestedScrollConnection? = null,
     modifier: Modifier = Modifier,
     onMangaClick: (Int, BrowseMangaUi) -> Unit = { _, _ -> },
@@ -98,8 +119,16 @@ fun BrowseSourceScreen(
     val listState = rememberLazyListState()
     val gridState = rememberLazyGridState()
     val currentOnFirstVisible by rememberUpdatedState(onFirstVisibleIndexChange)
+    val density = LocalDensity.current
+    val layoutDirection = LocalLayoutDirection.current
+    val startPadding = contentPadding.calculateStartPadding(layoutDirection)
+    val endPadding = contentPadding.calculateEndPadding(layoutDirection)
     val topPadding = contentPadding.calculateTopPadding()
     val bottomPadding = contentPadding.calculateBottomPadding()
+    val blurBarsEnabled = LocalBlurBarsEnabled.current
+    val hazeState = rememberHazeState()
+    val blurState = if (blurBarsEnabled) hazeState else null
+    var floatingBarHeightPx by remember { mutableIntStateOf(0) }
     val scrollModifier =
         if (nestedScrollConnection != null) {
             Modifier.nestedScroll(nestedScrollConnection)
@@ -128,6 +157,7 @@ fun BrowseSourceScreen(
     }
 
     Box(modifier = modifier.fillMaxSize()) {
+        Box(modifier = Modifier.fillMaxSize().blurBarSource(blurState)) {
         when {
             state.errorMessage != null && state.items.isEmpty() -> {
                 BrowseErrorContent(
@@ -204,78 +234,134 @@ fun BrowseSourceScreen(
                         onFirstVisibleIndexChange = currentOnFirstVisible,
                         onLoadMore = onLoadMore,
                     )
-                    LazyVerticalGrid(
-                        columns = GridCells.Adaptive(minSize = browseGridMinCellSize(state.gridSize)),
-                        state = gridState,
-                        modifier = Modifier.fillMaxSize().then(scrollModifier),
-                        contentPadding =
-                            PaddingValues(
-                                start = 6.dp,
-                                end = 6.dp,
-                                top = topPadding + 8.dp,
-                                bottom = bottomPadding + if (state.showFloatingBar) 72.dp else 8.dp,
-                            ),
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        itemsIndexed(
-                            items = state.items,
-                            key = { index, item -> browseItemKey(index, item) },
-                            contentType = { _, _ -> "browse-grid" },
-                        ) { index, item ->
-                            BrowseGridItem(
-                                item = item,
-                                libraryLayoutType = state.libraryLayoutType,
-                                outlineOnCovers = state.outlineOnCovers,
-                                onClick = { onMangaClick(index, item) },
-                                onLongClick = { x, y -> onMangaLongClick(index, item, x, y) },
+                    val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+                    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+                        val widthPx = with(density) { (maxWidth - startPadding - endPadding).roundToPx() }.coerceAtLeast(1)
+                        val rawSliderValue = ((state.gridSize + 0.5f) * 2f).roundToInt().toFloat()
+                        val columns =
+                            LibraryGridColumns.resolve(
+                                isLandscape = isLandscape,
+                                portraitColumns = state.portraitColumns,
+                                landscapeColumns = state.landscapeColumns,
+                                autoColumns = widthPx.numberOfRowsForValue(rawSliderValue),
                             )
-                        }
-                        if (state.isLoadingMore) {
-                            item(
-                                key = "browse-loading-more",
-                                span = { GridItemSpan(maxLineSpan) },
-                                contentType = "browse-footer",
-                            ) {
-                                BrowseLoadingFooter()
+                        LazyVerticalGrid(
+                            columns = GridCells.Fixed(columns),
+                            state = gridState,
+                            modifier = Modifier.fillMaxSize().then(scrollModifier),
+                            contentPadding =
+                                PaddingValues(
+                                    start = startPadding + 6.dp,
+                                    end = endPadding + 6.dp,
+                                    top = topPadding + 8.dp,
+                                    bottom = bottomPadding + if (state.showFloatingBar) 72.dp else 8.dp,
+                                ),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            itemsIndexed(
+                                items = state.items,
+                                key = { index, item -> browseItemKey(index, item) },
+                                contentType = { _, _ -> "browse-grid" },
+                            ) { index, item ->
+                                BrowseGridItem(
+                                    item = item,
+                                    libraryLayoutType = state.libraryLayoutType,
+                                    outlineOnCovers = state.outlineOnCovers,
+                                    onClick = { onMangaClick(index, item) },
+                                    onLongClick = { x, y -> onMangaLongClick(index, item, x, y) },
+                                )
+                            }
+                            if (state.isLoadingMore) {
+                                item(
+                                    key = "browse-loading-more",
+                                    span = { GridItemSpan(maxLineSpan) },
+                                    contentType = "browse-footer",
+                                ) {
+                                    BrowseLoadingFooter()
+                                }
                             }
                         }
                     }
                 }
             }
         }
+        }
 
         if (state.showFloatingBar) {
+            val pillShape = RoundedCornerShape(50)
+            val bottomOffsetPx = with(density) { (bottomPadding + 16.dp).toPx() }
             Box(
                 modifier =
                     Modifier
                         .align(Alignment.BottomCenter)
                         .fillMaxWidth()
-                        .padding(bottom = bottomPadding + 8.dp),
+                        .padding(bottom = bottomPadding + 8.dp)
+                        .graphicsLayer {
+                            val progress = bottomBarHiddenProgressProvider().coerceIn(0f, 1f)
+                            translationY = (floatingBarHeightPx + bottomOffsetPx) * progress
+                        },
                 contentAlignment = Alignment.Center,
             ) {
                 Surface(
-                    shape = RoundedCornerShape(50),
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    shape = pillShape,
+                    color =
+                        if (blurState != null) {
+                            Color.Transparent
+                        } else {
+                            MaterialTheme.colorScheme.surfaceContainerHigh
+                        },
                     contentColor = MaterialTheme.colorScheme.onSurface,
-                    shadowElevation = 6.dp,
-                    modifier = Modifier.onSizeChanged { onBarHeightChange(it.height) },
+                    border =
+                        if (blurState != null) {
+                            BorderStroke(
+                                0.75.dp,
+                                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
+                            )
+                        } else {
+                            null
+                        },
+                    tonalElevation = if (blurState != null) 0.dp else 3.dp,
+                    shadowElevation = if (blurState != null) 0.dp else 6.dp,
+                    modifier =
+                        Modifier
+                            .onSizeChanged {
+                                floatingBarHeightPx = it.height
+                                onBarHeightChange(it.height)
+                            }.clip(pillShape)
+                            .blurBarBackground(
+                                blurState = blurState,
+                                tint = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.72f),
+                                blurRadius = 18.dp,
+                            ),
                 ) {
                     Row(
                         modifier = Modifier.padding(4.dp),
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(2.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         BrowseBarButton(
                             text = stringResource(R.string.popular),
                             selected = state.popularChecked,
                             onClick = onPopularClick,
+                            iconRes =
+                                if (state.popularChecked) {
+                                    R.drawable.ic_heart_24dp
+                                } else {
+                                    R.drawable.ic_heart_outline_24dp
+                                },
                         )
                         if (state.showLatestButton) {
                             BrowseBarButton(
                                 text = stringResource(R.string.latest),
                                 selected = state.latestChecked,
                                 onClick = onLatestClick,
+                                iconRes =
+                                    if (state.latestChecked) {
+                                        R.drawable.ic_new_releases_24dp
+                                    } else {
+                                        R.drawable.ic_new_releases_outline_24dp
+                                    },
                             )
                         }
                         if (state.showFilterButton) {
@@ -297,12 +383,6 @@ private fun browseItemKey(
     index: Int,
     item: BrowseMangaUi,
 ): Any = if (item.id != -1L) item.id else "idx-$index"
-
-private fun browseGridMinCellSize(gridSize: Float): Dp {
-    val raw = 1.5f.pow(gridSize)
-    val cellDp = ((raw * 4f).roundToInt() / 4f * 100f)
-    return cellDp.dp.coerceIn(72.dp, 240.dp)
-}
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -374,11 +454,35 @@ private fun BrowseBarButton(
     onClick: () -> Unit,
     iconRes: Int? = null,
 ) {
+    val containerColor by animateColorAsState(
+        targetValue =
+            if (selected) {
+                MaterialTheme.colorScheme.secondaryContainer
+            } else {
+                Color.Transparent
+            },
+        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        label = "browseBarContainer",
+    )
+    val contentColor by animateColorAsState(
+        targetValue =
+            if (selected) {
+                MaterialTheme.colorScheme.onSecondaryContainer
+            } else {
+                MaterialTheme.colorScheme.onSurfaceVariant
+            },
+        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        label = "browseBarContent",
+    )
+    val segmentShape = RoundedCornerShape(50)
     Surface(
-        shape = RoundedCornerShape(50),
-        color = if (selected) MaterialTheme.colorScheme.primary else Color.Transparent,
-        contentColor = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
-        modifier = Modifier.combinedClickable(role = Role.Button, onClick = onClick),
+        shape = segmentShape,
+        color = containerColor,
+        contentColor = contentColor,
+        modifier =
+            Modifier
+                .clip(segmentShape)
+                .combinedClickable(role = Role.Button, onClick = onClick),
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
@@ -392,7 +496,12 @@ private fun BrowseBarButton(
                 )
                 Spacer(modifier = Modifier.width(6.dp))
             }
-            Text(text = text, style = MaterialTheme.typography.labelLarge, maxLines = 1)
+            Text(
+                text = text,
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                maxLines = 1,
+            )
         }
     }
 }

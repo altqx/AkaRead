@@ -210,6 +210,7 @@ class BrowseController :
                         setAppBarProgress = ::recordAppBarScrollProgress,
                         getBottomBarProgress = { shellState?.bottomBarHiddenProgress ?: 0f },
                         setBottomBarProgress = ::recordBottomBarHiddenProgress,
+                        appBarRangePxProvider = { shellState?.actualAppBarHeightPx?.toFloat() ?: 0f },
                     )
                 Surface(
                     modifier = Modifier.fillMaxSize(),
@@ -348,6 +349,8 @@ class BrowseController :
                         updateTitleAndMenu()
                         (activity as? MainActivity)?.reEnableBackPressedCallBack()
                         if (state == BottomSheetBehavior.STATE_EXPANDED) {
+                            recordAppBarScrollProgress(0f)
+                            recordBottomBarHiddenProgress(0f)
                             sheet.fetchOnlineExtensionsIfNeeded()
                         }
                     }
