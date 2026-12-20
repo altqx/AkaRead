@@ -1994,10 +1994,8 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
         shellState.toolbarTitleAlpha = null
         shellState.statusBarTransparent = false
         shellState.clearSheetBackdrop()
-        if (isPush) {
-            shellState.appBarScrollProgress = 0f
-            shellState.bottomBarHiddenProgress = 0f
-        }
+        shellState.appBarScrollProgress = 0f
+        shellState.bottomBarHiddenProgress = 0f
         refreshMenuSnapshot()
         requestShellSync()
 
