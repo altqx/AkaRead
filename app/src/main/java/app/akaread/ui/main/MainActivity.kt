@@ -1588,20 +1588,32 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
 
     override fun onProvideAssistContent(outContent: AssistContent) {
         super.onProvideAssistContent(outContent)
+        if (!::router.isInitialized) return
         when (val controller = router.backstack.lastOrNull()?.controller) {
             is MangaDetailsController -> {
                 val source = controller.presenter.source as? HttpSource ?: return
-                val url =
-                    try {
-                        source.getMangaUrl(controller.presenter.manga)
-                    } catch (_: Exception) {
-                        return
+                try {
+                    val url = source.getMangaUrl(controller.presenter.manga)
+                    if (url.isNotBlank()) {
+                        outContent.webUri = url.toUri()
                     }
-                outContent.webUri = url.toUri()
+                } catch (t: Throwable) {
+                    if (t is VirtualMachineError && t !is StackOverflowError) throw t
+                    Timber.w(t, "Failed to resolve assist content URL for %s", source::class.java.name)
+                }
             }
             is BrowseSourceController -> {
+                if (!controller.presenter.sourceIsInitialized) return
                 val source = controller.presenter.source as? HttpSource ?: return
-                outContent.webUri = source.baseUrl.toUri()
+                try {
+                    val url = source.baseUrl
+                    if (url.isNotBlank()) {
+                        outContent.webUri = url.toUri()
+                    }
+                } catch (t: Throwable) {
+                    if (t is VirtualMachineError && t !is StackOverflowError) throw t
+                    Timber.w(t, "Failed to resolve assist content URL for %s", source::class.java.name)
+                }
             }
         }
     }
