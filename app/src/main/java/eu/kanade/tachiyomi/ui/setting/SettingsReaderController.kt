@@ -381,6 +381,15 @@ class SettingsReaderController : ComposeSettingsController() {
                     defaultValue = false
                     preferences.pageLayout().asImmediateFlowIn(viewScope) { isVisible = it != PageLayout.SINGLE_PAGE.value }
                 }
+                switchPreference {
+                    bindTo(preferences.dualPageRotateToFit())
+                    titleRes = R.string.pref_page_rotate
+                }
+                switchPreference {
+                    bindTo(preferences.dualPageRotateToFitInvert())
+                    titleRes = R.string.pref_page_rotate_invert
+                    visibleIf(preferences.dualPageRotateToFit()) { it }
+                }
             }
             preferenceCategory {
                 titleRes = R.string.long_strip

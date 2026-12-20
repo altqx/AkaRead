@@ -124,6 +124,8 @@ data class ReaderSettingsState(
     val cropBordersWebtoon: Boolean = false,
     val pageTransitions: Boolean = true,
     val invertDoublePages: Boolean = false,
+    val dualPageRotateToFit: Boolean = false,
+    val dualPageRotateToFitInvert: Boolean = false,
     val navigationModePager: Int = 0,
     val navigationModeWebtoon: Int = 0,
     val pagerNavInverted: ViewerNavigation.TappingInvertMode = ViewerNavigation.TappingInvertMode.NONE,
@@ -184,6 +186,8 @@ fun ReaderSettingsSheetContent(
     onCropBordersWebtoonChange: (Boolean) -> Unit = {},
     onPageTransitionsChange: (Boolean) -> Unit = {},
     onInvertDoublePagesChange: (Boolean) -> Unit = {},
+    onDualPageRotateToFitChange: (Boolean) -> Unit = {},
+    onDualPageRotateToFitInvertChange: (Boolean) -> Unit = {},
     onNavigationModePagerChange: (Int) -> Unit = {},
     onNavigationModeWebtoonChange: (Int) -> Unit = {},
     onPagerNavInvertedChange: (ViewerNavigation.TappingInvertMode) -> Unit = {},
@@ -275,6 +279,8 @@ fun ReaderSettingsSheetContent(
                             onCropBordersWebtoonChange = onCropBordersWebtoonChange,
                             onPageTransitionsChange = onPageTransitionsChange,
                             onInvertDoublePagesChange = onInvertDoublePagesChange,
+                            onDualPageRotateToFitChange = onDualPageRotateToFitChange,
+                            onDualPageRotateToFitInvertChange = onDualPageRotateToFitInvertChange,
                             onNavigationModePagerChange = onNavigationModePagerChange,
                             onNavigationModeWebtoonChange = onNavigationModeWebtoonChange,
                             onPagerNavInvertedChange = onPagerNavInvertedChange,
@@ -419,6 +425,8 @@ private fun ViewerTab(
     onCropBordersWebtoonChange: (Boolean) -> Unit,
     onPageTransitionsChange: (Boolean) -> Unit,
     onInvertDoublePagesChange: (Boolean) -> Unit,
+    onDualPageRotateToFitChange: (Boolean) -> Unit,
+    onDualPageRotateToFitInvertChange: (Boolean) -> Unit,
     onNavigationModePagerChange: (Int) -> Unit,
     onNavigationModeWebtoonChange: (Int) -> Unit,
     onPagerNavInvertedChange: (ViewerNavigation.TappingInvertMode) -> Unit,
@@ -511,6 +519,16 @@ private fun ViewerTab(
                     SheetCardDivider()
                     SheetSwitchRow(stringResource(R.string.invert_double_pages), state.invertDoublePages, onInvertDoublePagesChange)
                 }
+                SheetCardDivider()
+                SheetSwitchRow(stringResource(R.string.pref_page_rotate), state.dualPageRotateToFit, onDualPageRotateToFitChange)
+                if (state.dualPageRotateToFit) {
+                    SheetCardDivider()
+                    SheetSwitchRow(
+                        stringResource(R.string.pref_page_rotate_invert),
+                        state.dualPageRotateToFitInvert,
+                        onDualPageRotateToFitInvertChange,
+                    )
+                }
             }
         } else {
             SheetSectionLabel(text = stringResource(R.string.navigation))
@@ -591,6 +609,16 @@ private fun ViewerTab(
                 if (state.pageLayout != PageLayout.SINGLE_PAGE.value) {
                     SheetCardDivider()
                     SheetSwitchRow(stringResource(R.string.invert_double_pages), state.invertDoublePages, onInvertDoublePagesChange)
+                }
+                SheetCardDivider()
+                SheetSwitchRow(stringResource(R.string.pref_page_rotate), state.dualPageRotateToFit, onDualPageRotateToFitChange)
+                if (state.dualPageRotateToFit) {
+                    SheetCardDivider()
+                    SheetSwitchRow(
+                        stringResource(R.string.pref_page_rotate_invert),
+                        state.dualPageRotateToFitInvert,
+                        onDualPageRotateToFitInvertChange,
+                    )
                 }
             }
         }

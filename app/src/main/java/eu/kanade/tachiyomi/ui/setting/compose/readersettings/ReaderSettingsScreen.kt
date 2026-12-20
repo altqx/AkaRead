@@ -185,6 +185,10 @@ fun ReaderSettingsScreen(
     val automaticSplitsPage by automaticSplitsPagePref.collectAsState()
     val invertDoublePagesPref = remember { preferences.invertDoublePages() }
     val invertDoublePages by invertDoublePagesPref.collectAsState()
+    val dualPageRotateToFitPref = remember { preferences.dualPageRotateToFit() }
+    val dualPageRotateToFit by dualPageRotateToFitPref.collectAsState()
+    val dualPageRotateToFitInvertPref = remember { preferences.dualPageRotateToFitInvert() }
+    val dualPageRotateToFitInvert by dualPageRotateToFitInvertPref.collectAsState()
 
     val navigationModeWebtoonPref = remember { preferences.navigationModeWebtoon() }
     val navigationModeWebtoon by navigationModeWebtoonPref.collectAsState()
@@ -358,6 +362,7 @@ fun ReaderSettingsScreen(
             showPagerCutout,
             imageScaleType,
             pageLayout,
+            dualPageRotateToFit,
             readWithVolumeKeys,
             readerVerticalSeekbarModes,
         ) {
@@ -411,6 +416,10 @@ fun ReaderSettingsScreen(
                 }
                 if (pageLayout != PageLayout.SINGLE_PAGE.value) {
                     put(Keys.invertDoublePages, index++)
+                }
+                put(Keys.dualPageRotateToFit, index++)
+                if (dualPageRotateToFit) {
+                    put(Keys.dualPageRotateToFitInvert, index++)
                 }
                 put("category_long_strip", index++)
                 put(Keys.navigationModeWebtoon, index++)
@@ -890,6 +899,29 @@ fun ReaderSettingsScreen(
                     title = stringResource(R.string.invert_double_pages),
                     checked = invertDoublePages,
                     onCheckedChange = { invertDoublePagesPref.set(it) },
+                )
+            }
+        }
+        item(key = Keys.dualPageRotateToFit) {
+            SwitchPreferenceRow(
+                modifier = if (highlightedKey == Keys.dualPageRotateToFit) Modifier.background(highlightedBackground) else Modifier,
+                title = stringResource(R.string.pref_page_rotate),
+                checked = dualPageRotateToFit,
+                onCheckedChange = { dualPageRotateToFitPref.set(it) },
+            )
+        }
+        if (dualPageRotateToFit) {
+            item(key = Keys.dualPageRotateToFitInvert) {
+                SwitchPreferenceRow(
+                    modifier =
+                        if (highlightedKey == Keys.dualPageRotateToFitInvert) {
+                            Modifier.background(highlightedBackground)
+                        } else {
+                            Modifier
+                        },
+                    title = stringResource(R.string.pref_page_rotate_invert),
+                    checked = dualPageRotateToFitInvert,
+                    onCheckedChange = { dualPageRotateToFitInvertPref.set(it) },
                 )
             }
         }

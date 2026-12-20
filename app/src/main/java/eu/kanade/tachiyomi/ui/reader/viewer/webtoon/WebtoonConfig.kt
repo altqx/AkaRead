@@ -49,6 +49,12 @@ class WebtoonConfig(
 
     var invertDoublePages = false
 
+    var rotateToFit = false
+        private set
+
+    var rotateToFitInvert = false
+        private set
+
     var menuThreshold = PreferenceValues.ReaderHideThreshold.LOW.threshold
 
     init {
@@ -105,6 +111,14 @@ class WebtoonConfig(
         preferences
             .webtoonInvertDoublePages()
             .register({ invertDoublePages = it }, { imagePropertyChangedListener?.invoke() })
+
+        preferences
+            .dualPageRotateToFit()
+            .register({ rotateToFit = it }, { imagePropertyChangedListener?.invoke() })
+
+        preferences
+            .dualPageRotateToFitInvert()
+            .register({ rotateToFitInvert = it }, { imagePropertyChangedListener?.invoke() })
 
         navigationOverlayForNewUser = preferences.showNavigationOverlayNewUserWebtoon().get()
         if (navigationOverlayForNewUser) {

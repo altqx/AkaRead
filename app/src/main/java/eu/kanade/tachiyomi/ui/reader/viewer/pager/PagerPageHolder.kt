@@ -26,6 +26,7 @@ import eu.kanade.tachiyomi.ui.reader.settings.ReaderBackgroundColor
 import eu.kanade.tachiyomi.ui.reader.viewer.ReaderErrorView
 import eu.kanade.tachiyomi.ui.reader.viewer.ReaderPageImageView
 import eu.kanade.tachiyomi.ui.reader.viewer.pager.PagerConfig.ZoomType
+import eu.kanade.tachiyomi.ui.reader.viewer.widePageRotationDegrees
 import eu.kanade.tachiyomi.util.system.ImageUtil
 import eu.kanade.tachiyomi.util.system.ImageUtil.isPagePadded
 import eu.kanade.tachiyomi.util.system.ThemeUtil
@@ -753,6 +754,12 @@ class PagerPageHolder(
             scope.launchUI { setProgress(100) }
             return imageStream
         }
+        if (viewer.config.rotateToFit && imageStream2 == null) {
+            scope.launchUI { setProgress(100) }
+            return supportHingeIfThere(
+                ImageUtil.rotateDualPage(imageStream, viewer.config.rotateToFitInvert),
+            )
+        }
         if (page.longPage == true && viewer.config.splitPages) {
             val imageBytes = imageStream.readBytes()
             val imageBitmap =
@@ -810,7 +817,15 @@ class PagerPageHolder(
             }
             return supportHingeIfThere(imageStream)
         }
-        if (page.fullPage == true) return supportHingeIfThere(imageStream)
+        if (page.fullPage == true) {
+            val stream =
+                if (viewer.config.rotateToFit) {
+                    ImageUtil.rotateDualPage(imageStream, viewer.config.rotateToFitInvert)
+                } else {
+                    imageStream
+                }
+            return supportHingeIfThere(stream)
+        }
         val imageBytes = imageStream.readBytes()
         val imageBitmap =
             try {
@@ -853,7 +868,22 @@ class PagerPageHolder(
                 }
                 extraPage = null
             }
-            return supportHingeIfThere(imageBytes.inputStream())
+            val degrees =
+                widePageRotationDegrees(
+                    width = width,
+                    height = height,
+                    isAnimated = false,
+                    rotateToFit = viewer.config.rotateToFit,
+                    invert = viewer.config.rotateToFitInvert,
+                )
+            val resultStream =
+                if (degrees != 0f) {
+                    imageBitmap.recycle()
+                    ImageUtil.rotateImage(imageBytes, degrees)
+                } else {
+                    imageBytes.inputStream()
+                }
+            return supportHingeIfThere(resultStream)
         }
         val isNotEndPage: ReaderPage.() -> Boolean =
             { isEndPage != true || (page.endPageConfidence ?: 0) > (endPageConfidence ?: 0) }

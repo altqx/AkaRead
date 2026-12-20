@@ -1567,6 +1567,8 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
             preferences.pageTransitions().asFlow(),
             preferences.invertDoublePages().asFlow(),
             preferences.webtoonInvertDoublePages().asFlow(),
+            preferences.dualPageRotateToFit().asFlow(),
+            preferences.dualPageRotateToFitInvert().asFlow(),
             preferences.navigationModePager().asFlow(),
             preferences.navigationModeWebtoon().asFlow(),
             preferences.pagerNavInverted().asFlow(),
@@ -1763,6 +1765,14 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
                 }
                 syncComposeSettingsState()
             },
+            onDualPageRotateToFitChange = { enabled ->
+                preferences.dualPageRotateToFit().set(enabled)
+                syncComposeSettingsState()
+            },
+            onDualPageRotateToFitInvertChange = { enabled ->
+                preferences.dualPageRotateToFitInvert().set(enabled)
+                syncComposeSettingsState()
+            },
             onNavigationModePagerChange = {
                 preferences.navigationModePager().set(it)
                 syncComposeSettingsState()
@@ -1922,6 +1932,8 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
                     } else {
                         preferences.invertDoublePages().get()
                     },
+                dualPageRotateToFit = preferences.dualPageRotateToFit().get(),
+                dualPageRotateToFitInvert = preferences.dualPageRotateToFitInvert().get(),
                 navigationModePager = preferences.navigationModePager().get(),
                 navigationModeWebtoon = preferences.navigationModeWebtoon().get(),
                 pagerNavInverted = preferences.pagerNavInverted().get(),

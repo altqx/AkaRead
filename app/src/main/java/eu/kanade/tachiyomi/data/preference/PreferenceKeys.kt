@@ -81,6 +81,10 @@ object PreferenceKeys {
 
     const val invertDoublePages = "invert_double_pages"
 
+    const val dualPageRotateToFit = "pref_dual_page_rotate"
+
+    const val dualPageRotateToFitInvert = "pref_dual_page_rotate_invert"
+
     const val webtoonPageLayout = "webtoon_page_layout"
 
     const val webtoonInvertDoublePages = "webtoon_invert_double_pages"

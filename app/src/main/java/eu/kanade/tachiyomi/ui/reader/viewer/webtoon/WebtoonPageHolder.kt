@@ -237,9 +237,8 @@ class WebtoonPageHolder(
             try {
                 withIOContext {
                     val stream = streamFn().buffered(16)
-                    val openStream = process(stream)
-
                     val isAnimated = ImageUtil.isAnimatedAndSupported(stream)
+                    val openStream = if (isAnimated) stream else process(stream)
                     Pair(openStream, isAnimated)
                 }
             } catch (e: Exception) {
@@ -272,6 +271,10 @@ class WebtoonPageHolder(
     }
 
     private fun process(imageStream: BufferedInputStream): InputStream {
+        if (viewer.config.rotateToFit) {
+            return ImageUtil.rotateDualPage(imageStream, viewer.config.rotateToFitInvert)
+        }
+
         if (!viewer.config.splitPages) {
             return imageStream
         }

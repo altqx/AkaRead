@@ -173,7 +173,7 @@ class PagerViewerAdapter(
     fun splitDoublePages(current: ReaderPage) {
         val oldCurrent = joinedItems.getOrNull(viewer.pager.currentItem)
         setJoinedItems(
-            if (viewer.config.splitPages) {
+            if (viewer.config.splitPages && !viewer.config.rotateToFit) {
                 (oldCurrent?.first as? ReaderPage)?.firstHalf == false
             } else {
                 oldCurrent?.second == current ||
@@ -202,7 +202,7 @@ class PagerViewerAdapter(
                     startPageConfidence = null
                 }
             }
-            if (viewer.config.splitPages) {
+            if (viewer.config.splitPages && !viewer.config.rotateToFit) {
                 var itemIndex = 0
                 val pagedItems = subItems.toMutableList()
                 while (itemIndex < pagedItems.size) {

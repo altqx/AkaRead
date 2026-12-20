@@ -220,6 +220,10 @@ class PreferencesHelper(
 
     fun invertDoublePages() = flowPrefs.getBoolean(Keys.invertDoublePages, false)
 
+    fun dualPageRotateToFit() = flowPrefs.getBoolean(Keys.dualPageRotateToFit, false)
+
+    fun dualPageRotateToFitInvert() = flowPrefs.getBoolean(Keys.dualPageRotateToFitInvert, false)
+
     fun webtoonPageLayout() = flowPrefs.getInt(Keys.webtoonPageLayout, PageLayout.SINGLE_PAGE.value)
 
     fun webtoonReaderHideThreshold() = flowPrefs.getEnum("reader_hide_threshold", Values.ReaderHideThreshold.LOW)

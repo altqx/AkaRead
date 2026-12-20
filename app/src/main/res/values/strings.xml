@@ -473,6 +473,8 @@
     <string name="page_preload_amount">Page preload amount</string>
     <string name="amount_of_pages_to_preload">The amount of pages to preload when reading. Higher values will result in a smoother reading experience, at the cost of higher cache and network usage.</string>
     <string name="invert_double_pages">Invert double pages</string>
+    <string name="pref_page_rotate">Rotate wide pages to fit</string>
+    <string name="pref_page_rotate_invert">Invert rotation</string>
     <string name="zoom_double_page_spreads">Zoom into double page spreads</string>
     <string name="navigate_pan">Navigate to pan</string>
     <string name="split_double_pages_portrait">Split double pages in portrait</string>

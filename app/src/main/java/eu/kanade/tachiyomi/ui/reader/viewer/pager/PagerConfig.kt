@@ -65,6 +65,12 @@ class PagerConfig(
 
     var invertDoublePages = false
 
+    var rotateToFit = false
+        private set
+
+    var rotateToFitInvert = false
+        private set
+
     var autoDoublePages = preferences.pageLayout().get() == PageLayout.AUTOMATIC.value
 
     var splitPages = preferences.pageLayout().get() == PageLayout.SPLIT_PAGES.value
@@ -127,6 +133,14 @@ class PagerConfig(
         preferences
             .invertDoublePages()
             .register({ invertDoublePages = it }, { imagePropertyChangedListener?.invoke() })
+
+        preferences
+            .dualPageRotateToFit()
+            .register({ rotateToFit = it }, { reloadChapterListener?.invoke(doublePages) })
+
+        preferences
+            .dualPageRotateToFitInvert()
+            .register({ rotateToFitInvert = it }, { imagePropertyChangedListener?.invoke() })
 
         preferences
             .pageLayout()

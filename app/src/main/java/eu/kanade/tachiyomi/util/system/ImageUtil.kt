@@ -9,6 +9,7 @@ import android.graphics.BitmapFactory
 import android.graphics.BitmapRegionDecoder
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Matrix
 import android.graphics.Rect
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.ColorDrawable
@@ -25,6 +26,7 @@ import androidx.core.graphics.red
 import androidx.core.graphics.scale
 import com.hippo.unifile.UniFile
 import eu.kanade.tachiyomi.R
+import eu.kanade.tachiyomi.ui.reader.viewer.widePageRotationDegrees
 import tachiyomi.decoder.Format
 import tachiyomi.decoder.ImageDecoder
 import timber.log.Timber
@@ -394,6 +396,71 @@ object ImageUtil {
         val options = extractImageOptions(imageStream)
         imageStream.reset()
         return options.outWidth > options.outHeight
+    }
+
+    fun rotateDualPage(
+        imageStream: InputStream,
+        invert: Boolean,
+    ): InputStream {
+        if (isAnimatedAndSupported(imageStream)) {
+            return imageStream
+        }
+        val imageBytes = imageStream.readBytes()
+        imageStream.close()
+        val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(imageBytes, 0, imageBytes.size, options)
+        val degrees =
+            widePageRotationDegrees(
+                width = options.outWidth,
+                height = options.outHeight,
+                isAnimated = false,
+                rotateToFit = true,
+                invert = invert,
+            )
+        return if (degrees != 0f) {
+            rotateImage(imageBytes, degrees)
+        } else {
+            ByteArrayInputStream(imageBytes)
+        }
+    }
+
+    fun rotateImage(
+        imageBytes: ByteArray,
+        degrees: Float,
+    ): ByteArrayInputStream {
+        val imageBitmap =
+            BitmapFactory.decodeByteArray(imageBytes, 0, imageBytes.size)
+                ?: return ByteArrayInputStream(imageBytes)
+        val rotated =
+            try {
+                rotateBitmap(imageBitmap, degrees)
+            } catch (e: Exception) {
+                imageBitmap.recycle()
+                Timber.e(e, "Cannot rotate image")
+                return ByteArrayInputStream(imageBytes)
+            } catch (e: OutOfMemoryError) {
+                imageBitmap.recycle()
+                Timber.e(e, "Cannot rotate image")
+                return ByteArrayInputStream(imageBytes)
+            }
+        return try {
+            val output = ByteArrayOutputStream()
+            rotated.compress(Bitmap.CompressFormat.JPEG, 100, output)
+            ByteArrayInputStream(output.toByteArray())
+        } finally {
+            if (rotated !== imageBitmap) {
+                imageBitmap.recycle()
+            }
+            rotated.recycle()
+        }
+    }
+
+    private fun rotateBitmap(
+        bitmap: Bitmap,
+        degrees: Float,
+    ): Bitmap {
+        val matrix = Matrix().apply { postRotate(degrees) }
+        return Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, matrix, true)
     }
 
     fun splitAndStackBitmap(
