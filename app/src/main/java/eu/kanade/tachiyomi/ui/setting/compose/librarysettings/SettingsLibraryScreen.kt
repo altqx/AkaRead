@@ -17,6 +17,7 @@ import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.data.database.models.Category
 import eu.kanade.tachiyomi.data.preference.DEVICE_BATTERY_NOT_LOW
 import eu.kanade.tachiyomi.data.preference.DEVICE_CHARGING
+import eu.kanade.tachiyomi.data.preference.DEVICE_NETWORK_NOT_METERED
 import eu.kanade.tachiyomi.data.preference.DEVICE_ONLY_ON_WIFI
 import eu.kanade.tachiyomi.data.preference.MANGA_HAS_UNREAD
 import eu.kanade.tachiyomi.data.preference.MANGA_NON_COMPLETED
@@ -97,10 +98,17 @@ fun SettingsLibraryScreen(
     val updateIntervalEntryValues = listOf(0, 12, 24, 48, 72, 168)
     val updateIntervalSelectedIndex = updateIntervalEntryValues.indexOf(libraryUpdateInterval)
 
-    val deviceRestrictionEntryValues = listOf(DEVICE_ONLY_ON_WIFI, DEVICE_CHARGING, DEVICE_BATTERY_NOT_LOW)
+    val deviceRestrictionEntryValues =
+        listOf(
+            DEVICE_ONLY_ON_WIFI,
+            DEVICE_NETWORK_NOT_METERED,
+            DEVICE_CHARGING,
+            DEVICE_BATTERY_NOT_LOW,
+        )
     val deviceRestrictionEntries =
         listOf(
             stringResource(R.string.wifi),
+            stringResource(R.string.network_not_metered),
             stringResource(R.string.charging),
             stringResource(R.string.battery_not_low),
         )

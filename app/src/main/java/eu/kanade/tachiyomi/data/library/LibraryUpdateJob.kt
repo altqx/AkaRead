@@ -2,6 +2,8 @@ package eu.kanade.tachiyomi.data.library
 
 import android.content.Context
 import android.content.pm.ServiceInfo
+import android.net.NetworkCapabilities
+import android.net.NetworkRequest
 import android.os.Build
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
@@ -31,6 +33,7 @@ import eu.kanade.tachiyomi.data.download.DownloadManager
 import eu.kanade.tachiyomi.data.notification.Notifications
 import eu.kanade.tachiyomi.data.preference.DEVICE_BATTERY_NOT_LOW
 import eu.kanade.tachiyomi.data.preference.DEVICE_CHARGING
+import eu.kanade.tachiyomi.data.preference.DEVICE_NETWORK_NOT_METERED
 import eu.kanade.tachiyomi.data.preference.DEVICE_ONLY_ON_WIFI
 import eu.kanade.tachiyomi.data.preference.MANGA_HAS_UNREAD
 import eu.kanade.tachiyomi.data.preference.MANGA_NON_COMPLETED
@@ -50,6 +53,7 @@ import eu.kanade.tachiyomi.util.chapter.syncChaptersWithTrackServiceTwoWay
 import eu.kanade.tachiyomi.util.manga.MangaShortcutManager
 import eu.kanade.tachiyomi.util.shouldDownloadNewChapters
 import eu.kanade.tachiyomi.util.storage.getUriCompat
+import eu.kanade.tachiyomi.util.system.connectivityManager
 import eu.kanade.tachiyomi.util.system.createFileInCacheDir
 import eu.kanade.tachiyomi.util.system.isConnectedToWifi
 import eu.kanade.tachiyomi.util.system.localeContext
@@ -137,8 +141,15 @@ class LibraryUpdateJob(
         if (tags.contains(WORK_NAME_AUTO)) {
             val preferences = Injekt.get<PreferencesHelper>()
             val restrictions = preferences.libraryUpdateDeviceRestriction().get()
-            if ((DEVICE_ONLY_ON_WIFI in restrictions) && !context.isConnectedToWifi()) {
-                return Result.failure()
+            if (
+                shouldRetryForNetworkRestrictions(
+                    sdkInt = Build.VERSION.SDK_INT,
+                    restrictions = restrictions,
+                    isConnectedToWifi = { context.isConnectedToWifi() },
+                    isActiveNetworkMetered = { context.connectivityManager.isActiveNetworkMetered },
+                )
+            ) {
+                return Result.retry()
             }
 
             // Find a running manual worker. If exists, try again later
@@ -748,13 +759,28 @@ class LibraryUpdateJob(
             val interval = prefInterval ?: preferences.libraryUpdateInterval().get()
             if (interval > 0) {
                 val restrictions = preferences.libraryUpdateDeviceRestriction().get()
+                val spec = resolveLibraryUpdateConstraints(restrictions)
+                val networkRequest =
+                    NetworkRequest
+                        .Builder()
+                        .apply {
+                            addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                            removeCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)
+                            if (spec.requireWifi) {
+                                addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
+                            }
+                            if (spec.requireUnmetered) {
+                                addCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
+                            }
+                        }.build()
 
                 val constraints =
                     Constraints
                         .Builder()
-                        .setRequiredNetworkType(NetworkType.CONNECTED)
-                        .setRequiresCharging(DEVICE_CHARGING in restrictions)
-                        .setRequiresBatteryNotLow(DEVICE_BATTERY_NOT_LOW in restrictions)
+                        // WorkManager applies networkRequest on API 28+ and falls back to networkType on older APIs.
+                        .setRequiredNetworkRequest(networkRequest, spec.fallbackNetworkType)
+                        .setRequiresCharging(spec.requiresCharging)
+                        .setRequiresBatteryNotLow(spec.requiresBatteryNotLow)
                         .build()
 
                 val request =
@@ -856,4 +882,38 @@ class LibraryUpdateJob(
                 }
         }
     }
+}
+
+internal data class LibraryUpdateConstraintSpec(
+    val fallbackNetworkType: NetworkType,
+    val requireWifi: Boolean,
+    val requireUnmetered: Boolean,
+    val requiresCharging: Boolean,
+    val requiresBatteryNotLow: Boolean,
+)
+
+internal fun resolveLibraryUpdateConstraints(restrictions: Set<String>): LibraryUpdateConstraintSpec =
+    LibraryUpdateConstraintSpec(
+        fallbackNetworkType =
+            if (DEVICE_NETWORK_NOT_METERED in restrictions) {
+                NetworkType.UNMETERED
+            } else {
+                NetworkType.CONNECTED
+            },
+        requireWifi = DEVICE_ONLY_ON_WIFI in restrictions,
+        requireUnmetered = DEVICE_NETWORK_NOT_METERED in restrictions,
+        requiresCharging = DEVICE_CHARGING in restrictions,
+        requiresBatteryNotLow = DEVICE_BATTERY_NOT_LOW in restrictions,
+    )
+
+internal fun shouldRetryForNetworkRestrictions(
+    sdkInt: Int,
+    restrictions: Set<String>,
+    isConnectedToWifi: () -> Boolean,
+    isActiveNetworkMetered: () -> Boolean,
+): Boolean {
+    if (sdkInt >= Build.VERSION_CODES.P) return false
+    if (DEVICE_ONLY_ON_WIFI in restrictions && !isConnectedToWifi()) return true
+    if (DEVICE_NETWORK_NOT_METERED in restrictions && isActiveNetworkMetered()) return true
+    return false
 }

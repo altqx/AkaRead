@@ -90,6 +90,21 @@ class NotificationReceiver : BroadcastReceiver() {
                 val mangaId = intent.getLongExtra(EXTRA_MANGA_ID, -1)
                 markAsRead(urls, mangaId)
             }
+            ACTION_DOWNLOAD_CHAPTER -> {
+                val notificationId = intent.getIntExtra(EXTRA_NOTIFICATION_ID, -1)
+                if (notificationId > -1) {
+                    dismissNotification(
+                        context,
+                        notificationId,
+                        intent.getIntExtra(EXTRA_GROUP_ID, 0),
+                    )
+                }
+                val urls = intent.getStringArrayExtra(EXTRA_CHAPTER_URL) ?: return
+                val mangaId = intent.getLongExtra(EXTRA_MANGA_ID, -1)
+                if (mangaId > -1) {
+                    downloadChapters(urls, mangaId)
+                }
+            }
 
             // Share crash dump file
             ACTION_SHARE_CRASH_LOG ->
@@ -235,6 +250,18 @@ class NotificationReceiver : BroadcastReceiver() {
         updateTrackChapterMarkedAsRead(db, preferences, newLastChapter, mangaId, 0)
     }
 
+    private fun downloadChapters(
+        chapterUrls: Array<String>,
+        mangaId: Long,
+    ) {
+        val db: DatabaseHelper = Injekt.get()
+        val manga = db.getManga(mangaId).executeAsBlocking() ?: return
+        val chapters = chapterUrls.mapNotNull { db.getChapter(it, mangaId).executeAsBlocking() }
+        if (chapters.isNotEmpty()) {
+            downloadManager.downloadChapters(manga, chapters)
+        }
+    }
+
     /** Method called when user wants to stop a restore
      *
      * @param context context of application
@@ -281,6 +308,7 @@ class NotificationReceiver : BroadcastReceiver() {
 
         // Called to mark as read
         private const val ACTION_MARK_AS_READ = "$ID.$NAME.MARK_AS_READ"
+        private const val ACTION_DOWNLOAD_CHAPTER = "$ID.$NAME.ACTION_DOWNLOAD_CHAPTER"
 
         // Called to cancel restore
         private const val ACTION_CANCEL_RESTORE = "$ID.$NAME.CANCEL_RESTORE"
@@ -590,6 +618,28 @@ class NotificationReceiver : BroadcastReceiver() {
                     action = ACTION_MARK_AS_READ
                     putExtra(EXTRA_CHAPTER_URL, chapters.map { it.url }.toTypedArray())
                     putExtra(EXTRA_MANGA_ID, manga.id)
+                    putExtra(EXTRA_NOTIFICATION_ID, manga.id.hashCode())
+                    putExtra(EXTRA_GROUP_ID, groupId)
+                }
+            return PendingIntent.getBroadcast(
+                context,
+                manga.id.hashCode(),
+                newIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            )
+        }
+
+        internal fun downloadChaptersPendingBroadcast(
+            context: Context,
+            manga: Manga,
+            chapters: Array<Chapter>,
+            groupId: Int,
+        ): PendingIntent {
+            val newIntent =
+                Intent(context, NotificationReceiver::class.java).apply {
+                    action = ACTION_DOWNLOAD_CHAPTER
+                    putExtra(EXTRA_CHAPTER_URL, chapters.map { it.url }.toTypedArray())
+                    putExtra(EXTRA_MANGA_ID, manga.id ?: -1L)
                     putExtra(EXTRA_NOTIFICATION_ID, manga.id.hashCode())
                     putExtra(EXTRA_GROUP_ID, groupId)
                 }

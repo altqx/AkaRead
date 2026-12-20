@@ -9,6 +9,7 @@ import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.drawable.BitmapDrawable
 import android.net.Uri
+import android.os.SystemClock
 import androidx.core.app.ActivityCompat
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
@@ -23,6 +24,7 @@ import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.data.database.models.Chapter
 import eu.kanade.tachiyomi.data.database.models.LibraryManga
 import eu.kanade.tachiyomi.data.database.models.Manga
+import eu.kanade.tachiyomi.data.download.Downloader
 import eu.kanade.tachiyomi.data.notification.NotificationHandler
 import eu.kanade.tachiyomi.data.notification.NotificationReceiver
 import eu.kanade.tachiyomi.data.notification.Notifications
@@ -74,6 +76,8 @@ class LibraryUpdateNotifier(
         }
     }
 
+    private var lastProgressNotificationTime: Long? = null
+
     /**
      * Shows the notification containing the currently updating manga and the progress.
      *
@@ -81,11 +85,18 @@ class LibraryUpdateNotifier(
      * @param current the current progress.
      * @param total the total progress.
      */
+    @Synchronized
     fun showProgressNotification(
         manga: Manga,
         current: Int,
         total: Int,
     ) {
+        val now = SystemClock.elapsedRealtime()
+        if (!shouldEmitProgressNotification(current, total, now, lastProgressNotificationTime)) {
+            return
+        }
+        lastProgressNotificationTime = now
+
         context.notificationManager.notify(
             Notifications.ID_LIBRARY_PROGRESS,
             progressNotificationBuilder
@@ -361,6 +372,18 @@ class LibraryUpdateNotifier(
                     Notifications.ID_NEW_CHAPTERS,
                 ),
             )
+            if (chapters.size <= Downloader.CHAPTERS_PER_SOURCE_QUEUE_WARNING_THRESHOLD) {
+                addAction(
+                    android.R.drawable.stat_sys_download_done,
+                    context.getString(R.string.download),
+                    NotificationReceiver.downloadChaptersPendingBroadcast(
+                        context,
+                        manga,
+                        chapters,
+                        Notifications.ID_NEW_CHAPTERS,
+                    ),
+                )
+            }
             setAutoCancel(true)
         }
 
@@ -384,7 +407,9 @@ class LibraryUpdateNotifier(
     /**
      * Cancels the progress notification.
      */
+    @Synchronized
     fun cancelProgressNotification() {
+        lastProgressNotificationTime = null
         context.notificationManager.cancel(Notifications.ID_LIBRARY_PROGRESS)
     }
 
@@ -404,7 +429,20 @@ class LibraryUpdateNotifier(
         private const val MAX_CHAPTERS = 5
         private const val TITLE_MAX_LEN = 45
         private const val ICON_SIZE = 192
+        internal const val NOTIF_PROGRESS_INTERVAL_MS = 500L
         const val HELP_SKIPPED_URL = "https://mihon.app/docs/faq/library#why-is-my-global-update-skipping-entries"
         const val HELP_WARNING_URL = "https://mihon.app/docs/faq/library#why-am-i-warned-about-large-bulk-updates-and-downloads"
     }
+}
+
+internal fun shouldEmitProgressNotification(
+    current: Int,
+    total: Int,
+    nowMs: Long,
+    lastEmitMs: Long?,
+    minIntervalMs: Long = LibraryUpdateNotifier.NOTIF_PROGRESS_INTERVAL_MS,
+): Boolean {
+    if (lastEmitMs == null) return true
+    if (current == 0 || current >= total - 1) return true
+    return nowMs - lastEmitMs >= minIntervalMs
 }
