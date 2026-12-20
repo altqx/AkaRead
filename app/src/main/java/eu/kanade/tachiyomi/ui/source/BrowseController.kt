@@ -1,6 +1,7 @@
 package eu.kanade.tachiyomi.ui.source
 
 import android.app.Activity
+import android.content.Context
 import android.os.Build
 import android.os.Parcelable
 import android.view.LayoutInflater
@@ -12,13 +13,25 @@ import android.view.View
 import android.view.ViewGroup
 import androidx.activity.BackEventCompat
 import androidx.appcompat.widget.SearchView
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.dp
 import androidx.core.graphics.ColorUtils
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.doOnLayout
 import androidx.core.view.doOnNextLayout
 import androidx.core.view.isInvisible
 import androidx.core.view.isVisible
 import androidx.core.view.updateLayoutParams
-import androidx.core.view.updatePaddingRelative
-import androidx.recyclerview.widget.RecyclerView
 import com.bluelinelabs.conductor.ControllerChangeHandler
 import com.bluelinelabs.conductor.ControllerChangeType
 import com.google.android.material.bottomsheet.BottomSheetBehavior
@@ -28,49 +41,61 @@ import eu.davidea.flexibleadapter.items.IFlexible
 import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.data.preference.PreferenceValues
 import eu.kanade.tachiyomi.data.preference.PreferencesHelper
-import eu.kanade.tachiyomi.databinding.BrowseControllerBinding
 import eu.kanade.tachiyomi.extension.ExtensionManager
 import eu.kanade.tachiyomi.extension.util.ExtensionInstaller
+import eu.kanade.tachiyomi.presentation.browse.BrowseSourceUi
+import eu.kanade.tachiyomi.presentation.browse.SourceLanguageSectionUi
+import eu.kanade.tachiyomi.presentation.browse.SourceListState
+import eu.kanade.tachiyomi.presentation.browse.rememberShellScrollConnection
 import eu.kanade.tachiyomi.source.CatalogueSource
 import eu.kanade.tachiyomi.source.LocalSource
 import eu.kanade.tachiyomi.source.Source
 import eu.kanade.tachiyomi.source.isIncognitoModeForSource
 import eu.kanade.tachiyomi.ui.base.controller.BaseController
+import eu.kanade.tachiyomi.ui.extension.ExtensionBottomSheet
 import eu.kanade.tachiyomi.ui.extension.ExtensionFilterController
 import eu.kanade.tachiyomi.ui.main.BottomSheetController
 import eu.kanade.tachiyomi.ui.main.FloatingSearchInterface
 import eu.kanade.tachiyomi.ui.main.MainActivity
 import eu.kanade.tachiyomi.ui.main.RootSearchInterface
+import eu.kanade.tachiyomi.ui.main.compose.mainShellState
+import eu.kanade.tachiyomi.ui.main.compose.recordAppBarScrollProgress
+import eu.kanade.tachiyomi.ui.main.compose.recordBottomBarHiddenProgress
+import eu.kanade.tachiyomi.ui.main.compose.rememberShellContentPadding
+import eu.kanade.tachiyomi.ui.more.stats.compose.ComposeViewBinding
+import eu.kanade.tachiyomi.ui.more.stats.compose.createComposeViewBinding
+import eu.kanade.tachiyomi.ui.more.stats.compose.setOwnersFrom
 import eu.kanade.tachiyomi.ui.setting.SettingsBrowseController
 import eu.kanade.tachiyomi.ui.setting.SettingsSourcesController
 import eu.kanade.tachiyomi.ui.source.browse.BrowseSourceController
 import eu.kanade.tachiyomi.ui.source.browse.repos.RepoController
+import eu.kanade.tachiyomi.ui.source.compose.BrowseComposeHost
+import eu.kanade.tachiyomi.ui.source.compose.buildSourceListState
 import eu.kanade.tachiyomi.ui.source.globalsearch.GlobalSearchController
 import eu.kanade.tachiyomi.ui.source.searchhistory.FilterApplyResult
 import eu.kanade.tachiyomi.ui.source.searchhistory.SearchHistoryDelegate
 import eu.kanade.tachiyomi.ui.source.searchhistory.SearchHistoryEntry
 import eu.kanade.tachiyomi.ui.source.searchhistory.addToSearchHistory
+import eu.kanade.tachiyomi.util.compose.AppComposeTheme
 import eu.kanade.tachiyomi.util.system.dpToPx
 import eu.kanade.tachiyomi.util.system.getBottomGestureInsets
 import eu.kanade.tachiyomi.util.system.getResourceColor
 import eu.kanade.tachiyomi.util.system.openInBrowser
 import eu.kanade.tachiyomi.util.system.rootWindowInsetsCompat
 import eu.kanade.tachiyomi.util.system.spToPx
-import eu.kanade.tachiyomi.util.view.GroupedRowDivider
 import eu.kanade.tachiyomi.util.view.activityBinding
-import eu.kanade.tachiyomi.util.view.checkHeightThen
 import eu.kanade.tachiyomi.util.view.collapse
 import eu.kanade.tachiyomi.util.view.expand
+import eu.kanade.tachiyomi.util.view.fullAppBarHeight
 import eu.kanade.tachiyomi.util.view.isCollapsed
 import eu.kanade.tachiyomi.util.view.isControllerVisible
+import eu.kanade.tachiyomi.util.view.requestApplyInsetsWhenAttached
 import eu.kanade.tachiyomi.util.view.requestFilePermissionsSafe
-import eu.kanade.tachiyomi.util.view.scrollViewWith
 import eu.kanade.tachiyomi.util.view.setOnQueryTextChangeListener
 import eu.kanade.tachiyomi.util.view.snack
 import eu.kanade.tachiyomi.util.view.toolbarHeight
 import eu.kanade.tachiyomi.util.view.updateGradiantBGRadius
 import eu.kanade.tachiyomi.util.view.withFadeTransaction
-import eu.kanade.tachiyomi.widget.LinearLayoutManagerAccurateOffset
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
@@ -82,35 +107,37 @@ import java.util.Date
 import java.util.Locale
 import kotlin.math.max
 
-/**
- * This controller shows and manages the different catalogues enabled by the user.
- * This controller should only handle UI actions, IO actions should be done by [SourcePresenter]
- * [SourceAdapter.SourceListener] call function data on browse item click.
- */
 class BrowseController :
-    BaseController<BrowseControllerBinding>(),
+    BaseController<ComposeViewBinding>(),
     FlexibleAdapter.OnItemClickListener,
     FlexibleAdapter.OnItemLongClickListener,
     SourceAdapter.SourceListener,
     RootSearchInterface,
     FloatingSearchInterface,
     BottomSheetController {
-    /**
-     * Application preferences.
-     */
     private val preferences: PreferencesHelper = Injekt.get()
     private val extensionManager: ExtensionManager by injectLazy()
 
-    /**
-     * Adapter containing sources.
-     */
     private var adapter: SourceAdapter? = null
+
+    val presenter = SourcePresenter(this)
+
+    private var sourceListState by mutableStateOf(SourceListState(isLoading = true))
+    private var cachedSources: List<SourceItem> = emptyList()
+    private var cachedLastUsed: SourceItem? = null
+    private var sourcesLoaded = false
+    private var hasCreatedView = false
+    private var topPaddingPx by mutableIntStateOf(0)
+    private var bottomPaddingPx by mutableIntStateOf(0)
+
+    private var sheetCoordinator: androidx.coordinatorlayout.widget.CoordinatorLayout? = null
+    private var extSheet: ExtensionBottomSheet? = null
 
     private val searchHistory =
         SearchHistoryDelegate(
             controller = this,
-            container = { binding.browseFrameLayout },
-            recycler = { binding.sourceRecycler },
+            container = { sheetCoordinator ?: binding.composeView },
+            recycler = { null },
             extraShouldShow = { !showingExtensions },
             showFilterSnapshots = { true },
             onApplyFilters = { entry ->
@@ -139,12 +166,6 @@ class BrowseController :
     private var deviceRadius = 0f to 0f
     private var lastScale = 1f
 
-    override val mainRecycler: RecyclerView
-        get() = binding.sourceRecycler
-
-    /**
-     * Called when controller is initialized.
-     */
     init {
         setHasOptionsMenu(true)
     }
@@ -153,83 +174,122 @@ class BrowseController :
 
     override fun getSearchTitle(): String? = searchTitle(view?.context?.getString(R.string.sources)?.lowercase(Locale.ROOT))
 
-    val presenter = SourcePresenter(this)
-
-    override fun createBinding(inflater: LayoutInflater) = BrowseControllerBinding.inflate(inflater)
+    override fun createBinding(inflater: LayoutInflater) = createComposeViewBinding(inflater.context)
 
     override fun onViewCreated(view: View) {
         super.onViewCreated(view)
-        val isReturning = adapter != null
-        adapter = SourceAdapter(this)
-        // Create binding.sourceRecycler and set adapter.
-        binding.sourceRecycler.layoutManager = LinearLayoutManagerAccurateOffset(view.context)
-
-        binding.sourceRecycler.adapter = adapter
-        binding.sourceRecycler.addItemDecoration(GroupedRowDivider(view.context, { it is SourceHolder }))
-        adapter?.isSwipeEnabled = true
-        adapter?.stateRestorationPolicy = RecyclerView.Adapter.StateRestorationPolicy.PREVENT_WHEN_EMPTY
+        val isReturning = hasCreatedView
+        hasCreatedView = true
+        activity?.let { binding.setOwnersFrom(it) }
+        ogRadius = view.resources.getDimension(R.dimen.rounded_radius)
+        setupWindowInsets()
+        ensureSheet(view.context)
         searchHistory.setUp()
-        scrollViewWith(
-            binding.sourceRecycler,
-            afterInsets = {
-                headerHeight = binding.sourceRecycler.paddingTop
-                binding.sourceRecycler.updatePaddingRelative(
-                    bottom = (activityBinding?.bottomNav?.height ?: it.getBottomGestureInsets()) + 58.spToPx,
-                )
-                searchHistory.updatePadding()
-                if (activityBinding?.bottomNav == null) {
-                    setBottomPadding()
-                }
-                deviceRadius =
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                        val wInsets = it.toWindowInsets()
-                        val lCorner = wInsets?.getRoundedCorner(RoundedCorner.POSITION_TOP_LEFT)
-                        val rCorner = wInsets?.getRoundedCorner(RoundedCorner.POSITION_TOP_RIGHT)
-                        (lCorner?.radius?.toFloat() ?: 0f) to (rCorner?.radius?.toFloat() ?: 0f)
-                    } else {
-                        ogRadius to ogRadius
-                    }
-            },
-            onBottomNavUpdate = {
-                setBottomPadding()
-            },
-        )
         if (!isReturning) {
             activityBinding?.appBar?.lockYPos = true
         }
-        binding.sourceRecycler.post {
-            setBottomSheetTabs(
-                if (binding.bottomSheet.root.sheetBehavior
-                        .isCollapsed()
+        requestFilePermissionsSafe(301, preferences)
+        val coordinator = checkNotNull(sheetCoordinator)
+        binding.composeView.setContent {
+            val density = LocalDensity.current
+            AppComposeTheme {
+                val shellState = mainShellState
+                LaunchedEffect(
+                    shellState?.restingBottomPaddingPx,
+                    shellState?.bottomBarHiddenProgress,
+                    shellState?.bottomNavVisible,
                 ) {
-                    0f
-                } else {
-                    1f
-                },
-            )
-            binding.sourceRecycler.updatePaddingRelative(
-                bottom = (activityBinding?.bottomNav?.height ?: 0) + 58.spToPx,
-            )
+                    setBottomPadding()
+                }
+                val peekExtraBottom = 68.dp
+                val contentPadding =
+                    rememberShellContentPadding(
+                        shellState = shellState,
+                        extraBottom = peekExtraBottom,
+                    )
+                val scrollConnection =
+                    rememberShellScrollConnection(
+                        getAppBarProgress = { shellState?.appBarScrollProgress ?: 0f },
+                        setAppBarProgress = ::recordAppBarScrollProgress,
+                        getBottomBarProgress = { shellState?.bottomBarHiddenProgress ?: 0f },
+                        setBottomBarProgress = ::recordBottomBarHiddenProgress,
+                    )
+                Surface(
+                    modifier = Modifier.fillMaxSize(),
+                    color = MaterialTheme.colorScheme.background,
+                ) {
+                    BrowseComposeHost(
+                        state = sourceListState,
+                        contentPadding = contentPadding,
+                        nestedScrollConnection = scrollConnection,
+                        sheetCoordinator = coordinator,
+                        onSourceClick = { onSourceClick(it) },
+                        onPinClick = { onSourcePinClick(it) },
+                        onLatestClick = { onSourceLatestClick(it) },
+                        onLanguageClick = { onLanguageClick(it) },
+                        onLongPress = ::onSourceLongPress,
+                        onSwipeHide = ::onSourceSwipeHide,
+                    )
+                }
+            }
+        }
+        binding.composeView.post {
+            val sheet = extSheet
+            if (sheet != null) {
+                setBottomSheetTabs(if (sheet.sheetBehavior.isCollapsed()) 0f else 1f)
+            }
             updateTitleAndMenu()
         }
+        presenter.onCreate()
+        if (presenter.sourceItems.isNotEmpty()) {
+            setSources(presenter.sourceItems, presenter.lastUsedItem)
+        }
+        setBottomPadding()
+    }
 
-        requestFilePermissionsSafe(301, preferences)
-        binding.bottomSheet.root.onCreate(this)
+    private fun setupWindowInsets() {
+        ViewCompat.setOnApplyWindowInsetsListener(binding.composeView) { _, insets ->
+            val systemInsets = insets.getInsets(WindowInsetsCompat.Type.systemBars())
+            topPaddingPx = systemInsets.top + (fullAppBarHeight ?: activityBinding?.appBar?.height ?: 0)
+            headerHeight = topPaddingPx
+            bottomPaddingPx =
+                (activityBinding?.bottomNav?.height ?: systemInsets.bottom) + 58.spToPx
+            deviceRadius =
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    val wInsets = insets.toWindowInsets()
+                    val lCorner = wInsets?.getRoundedCorner(RoundedCorner.POSITION_TOP_LEFT)
+                    val rCorner = wInsets?.getRoundedCorner(RoundedCorner.POSITION_TOP_RIGHT)
+                    (lCorner?.radius?.toFloat() ?: 0f) to (rCorner?.radius?.toFloat() ?: 0f)
+                } else {
+                    ogRadius to ogRadius
+                }
+            searchHistory.view?.setContentPadding(top = topPaddingPx, bottom = bottomPaddingPx)
+            insets
+        }
+        binding.composeView.requestApplyInsetsWhenAttached()
+        activityBinding?.appBar?.doOnLayout { binding.composeView.requestApplyInsets() }
+    }
 
+    private fun ensureSheet(context: Context) {
+        if (sheetCoordinator != null) return
+        val coordinator = androidx.coordinatorlayout.widget.CoordinatorLayout(context)
+        val sheet =
+            LayoutInflater.from(context).inflate(R.layout.extensions_bottom_sheet, coordinator, false)
+                as ExtensionBottomSheet
+        coordinator.addView(sheet)
+        sheetCoordinator = coordinator
+        extSheet = sheet
+        sheet.onCreate(this)
+        sheet.sheetBehavior?.isGestureInsetBottomIgnored = true
         preferences
             .extensionInstaller()
             .asFlow()
             .drop(1)
             .onEach {
-                binding.bottomSheet.root.setCanInstallPrivately(it == ExtensionInstaller.PRIVATE)
+                sheet.setCanInstallPrivately(it == ExtensionInstaller.PRIVATE)
             }.launchIn(viewScope)
-
-        binding.bottomSheet.root.sheetBehavior
-            ?.isGestureInsetBottomIgnored = true
-
-        binding.bottomSheet.root.sheetBehavior?.addBottomSheetCallback(
-            object : BottomSheetBehavior
-                .BottomSheetCallback() {
+        sheet.sheetBehavior?.addBottomSheetCallback(
+            object : BottomSheetBehavior.BottomSheetCallback() {
                 override fun onSlide(
                     bottomSheet: View,
                     progress: Float,
@@ -240,7 +300,7 @@ class BrowseController :
                         updateTitleAndMenu()
                         (activity as? MainActivity)?.reEnableBackPressedCallBack()
                     }
-                    binding.bottomSheet.root.apply {
+                    sheet.apply {
                         if (lastScale != 1f && scaleY != 1f) {
                             val scaleProgress = ((1f - progress) * (1f - lastScale)) + lastScale
                             scaleX = scaleProgress
@@ -251,7 +311,7 @@ class BrowseController :
                             }
                         }
                     }
-                    binding.bottomSheet.sheetToolbar.isVisible = true
+                    sheet.sheetToolbarView.isVisible = true
                     setBottomSheetTabs(max(0f, progress))
                 }
 
@@ -260,13 +320,13 @@ class BrowseController :
                     state: Int,
                 ) {
                     if (state == BottomSheetBehavior.STATE_SETTLING) {
-                        binding.bottomSheet.root.updatedNestedRecyclers()
-                    } else if (state == BottomSheetBehavior.STATE_EXPANDED && binding.bottomSheet.root.isExpanding) {
-                        binding.bottomSheet.root.updatedNestedRecyclers()
-                        binding.bottomSheet.root.isExpanding = false
+                        sheet.updatedNestedRecyclers()
+                    } else if (state == BottomSheetBehavior.STATE_EXPANDED && sheet.isExpanding) {
+                        sheet.updatedNestedRecyclers()
+                        sheet.isExpanding = false
                     }
 
-                    binding.bottomSheet.root.apply {
+                    sheet.apply {
                         if ((
                                 state == BottomSheetBehavior.STATE_COLLAPSED ||
                                     state == BottomSheetBehavior.STATE_EXPANDED ||
@@ -286,19 +346,17 @@ class BrowseController :
                         }
                     }
 
-                    val extBottomSheet = binding.bottomSheet.root
                     if (state == BottomSheetBehavior.STATE_EXPANDED ||
                         state == BottomSheetBehavior.STATE_COLLAPSED
                     ) {
-                        binding.bottomSheet.root.sheetBehavior
-                            ?.isDraggable = true
+                        sheet.sheetBehavior?.isDraggable = true
                         showingExtensions = state == BottomSheetBehavior.STATE_EXPANDED
-                        binding.bottomSheet.sheetToolbar.isVisible = showingExtensions
+                        sheet.sheetToolbarView.isVisible = showingExtensions
                         updateTitleAndMenu()
                         if (state == BottomSheetBehavior.STATE_EXPANDED) {
-                            extBottomSheet.fetchOnlineExtensionsIfNeeded()
+                            sheet.fetchOnlineExtensionsIfNeeded()
                         } else {
-                            extBottomSheet.shouldCallApi = true
+                            sheet.shouldCallApi = true
                         }
                     }
 
@@ -308,56 +366,45 @@ class BrowseController :
                         } else {
                             RetainViewMode.RELEASE_DETACH
                         }
-                    binding.bottomSheet.sheetLayout.isClickable = state == BottomSheetBehavior.STATE_COLLAPSED
-                    binding.bottomSheet.sheetLayout.isFocusable = state == BottomSheetBehavior.STATE_COLLAPSED
+                    sheet.sheetLayoutView.isClickable = state == BottomSheetBehavior.STATE_COLLAPSED
+                    sheet.sheetLayoutView.isFocusable = state == BottomSheetBehavior.STATE_COLLAPSED
                     if (state == BottomSheetBehavior.STATE_COLLAPSED || state == BottomSheetBehavior.STATE_EXPANDED) {
                         setBottomSheetTabs(if (state == BottomSheetBehavior.STATE_COLLAPSED) 0f else 1f)
                     }
                 }
             },
         )
-
         if (showingExtensions) {
-            binding.bottomSheet.root.sheetBehavior
-                ?.expand()
+            sheet.sheetBehavior?.expand()
         }
-        ogRadius = view.resources.getDimension(R.dimen.rounded_radius)
-
         setSheetToolbar()
-        presenter.onCreate()
-        if (presenter.sourceItems.isNotEmpty()) {
-            setSources(presenter.sourceItems, presenter.lastUsedItem)
-        } else {
-            binding.sourceRecycler.checkHeightThen {
-                binding.sourceRecycler.scrollToPosition(0)
-            }
-        }
     }
 
     private fun updateSheetMenu() {
-        binding.bottomSheet.sheetToolbar.title =
-            if (binding.bottomSheet.tabs.selectedTabPosition != 0) {
-                binding.bottomSheet.root.currentSourceTitle
+        val sheet = extSheet ?: return
+        sheet.sheetToolbarView.title =
+            if (sheet.tabsView.selectedTabPosition != 0) {
+                sheet.currentSourceTitle
                     ?: view?.context?.getString(R.string.source_migration)
             } else {
                 view?.context?.getString(R.string.extensions)
             }
-        val onExtensionTab = binding.bottomSheet.tabs.selectedTabPosition == 0
-        if (binding.bottomSheet.sheetToolbar.menu
+        val onExtensionTab = sheet.tabsView.selectedTabPosition == 0
+        if (sheet.sheetToolbarView.menu
                 .findItem(if (onExtensionTab) R.id.action_search else R.id.action_migration_guide) !=
             null
         ) {
             return
         }
         val oldSearchView =
-            binding.bottomSheet.sheetToolbar.menu
+            sheet.sheetToolbarView.menu
                 .findItem(R.id.action_search)
                 ?.actionView as? SearchView
         oldSearchView?.setOnQueryTextListener(null)
-        binding.bottomSheet.sheetToolbar.menu
+        sheet.sheetToolbarView.menu
             .clear()
-        binding.bottomSheet.sheetToolbar.inflateMenu(
-            if (binding.bottomSheet.tabs.selectedTabPosition == 0) {
+        sheet.sheetToolbarView.inflateMenu(
+            if (sheet.tabsView.selectedTabPosition == 0) {
                 R.menu.extension_main
             } else {
                 R.menu.migration_main
@@ -370,15 +417,13 @@ class BrowseController :
                 PreferenceValues.MigrationSourceOrder.MostEntries -> R.id.action_sort_largest
                 PreferenceValues.MigrationSourceOrder.Obsolete -> R.id.action_sort_obsolete
             }
-        binding.bottomSheet.sheetToolbar.menu
+        sheet.sheetToolbarView.menu
             .findItem(id)
             ?.isChecked = true
 
-        // Initialize search option.
-        binding.bottomSheet.sheetToolbar.menu.findItem(R.id.action_search)?.let { searchItem ->
+        sheet.sheetToolbarView.menu.findItem(R.id.action_search)?.let { searchItem ->
             val searchView = searchItem.actionView as SearchView
 
-            // Change hint to show global search.
             searchView.queryHint = view?.context?.getString(R.string.search_extensions)
             if (extQuery.isNotEmpty()) {
                 searchView.setOnQueryTextListener(null)
@@ -388,17 +433,17 @@ class BrowseController :
             } else {
                 searchItem.collapseActionView()
             }
-            // Create query listener which opens the global search view.
             setOnQueryTextChangeListener(searchView) {
                 extQuery = it ?: ""
-                binding.bottomSheet.root.drawExtensions()
+                extSheet?.drawExtensions()
                 true
             }
         }
     }
 
     private fun setSheetToolbar() {
-        binding.bottomSheet.sheetToolbar.setOnMenuItemClickListener { item ->
+        val sheet = extSheet ?: return
+        sheet.sheetToolbarView.setOnMenuItemClickListener { item ->
             val sorting =
                 when (item.itemId) {
                     R.id.action_sort_alpha -> PreferenceValues.MigrationSourceOrder.Alphabetically
@@ -408,13 +453,11 @@ class BrowseController :
                 }
             if (sorting != null) {
                 preferences.migrationSourceOrder().set(sorting.value)
-                binding.bottomSheet.root.presenter
-                    .refreshMigrations()
+                extSheet?.presenter?.refreshMigrations()
                 item.isChecked = true
                 return@setOnMenuItemClickListener true
             }
             when (item.itemId) {
-                // Initialize option to open catalogue settings.
                 R.id.action_filter -> {
                     router.pushController(ExtensionFilterController().withFadeTransaction())
                 }
@@ -430,9 +473,8 @@ class BrowseController :
             }
             return@setOnMenuItemClickListener true
         }
-        binding.bottomSheet.sheetToolbar.setNavigationOnClickListener {
-            binding.bottomSheet.root.sheetBehavior
-                ?.collapse()
+        sheet.sheetToolbarView.setNavigationOnClickListener {
+            extSheet?.sheetBehavior?.collapse()
         }
         updateSheetMenu()
     }
@@ -441,15 +483,17 @@ class BrowseController :
         if (isControllerVisible) {
             val activity = (activity as? MainActivity) ?: return
             activityBinding?.appBar?.isInvisible = showingExtensions
-            (activity as? MainActivity)?.setStatusBarColorTransparent(showingExtensions)
+            mainShellState?.appBarVisible = !showingExtensions
+            activity.setStatusBarColorTransparent(showingExtensions)
             updateSheetMenu()
         }
     }
 
     fun setBottomSheetTabs(progress: Float) {
-        val bottomSheet = binding.bottomSheet.root
+        val sheet = extSheet ?: return
+        val bottomSheet = sheet
         val halfStepProgress = (max(0.5f, progress) - 0.5f) * 2
-        binding.bottomSheet.tabs.updateLayoutParams<ViewGroup.MarginLayoutParams> {
+        sheet.tabsView.updateLayoutParams<ViewGroup.MarginLayoutParams> {
             topMargin =
                 (
                     (
@@ -461,17 +505,17 @@ class BrowseController :
                     ) * halfStepProgress
                 ).toInt()
         }
-        binding.bottomSheet.pill.alpha = (1 - progress) * 0.25f
-        binding.bottomSheet.sheetToolbar.alpha = progress
+        sheet.pillView.alpha = (1 - progress) * 0.25f
+        sheet.sheetToolbarView.alpha = progress
         if (isControllerVisible) {
             activityBinding?.appBar?.alpha = (1 - progress * 3) + 0.5f
         }
 
-        binding.bottomSheet.root.updateGradiantBGRadius(
+        bottomSheet.updateGradiantBGRadius(
             ogRadius,
             deviceRadius,
             progress,
-            binding.bottomSheet.sheetLayout,
+            sheet.sheetLayoutView,
         )
 
         val selectedColor =
@@ -484,9 +528,9 @@ class BrowseController :
                 bottomSheet.context.getResourceColor(R.attr.actionBarTintColor),
                 153,
             )
-        binding.bottomSheet.pager.alpha = progress * 10
-        binding.bottomSheet.tabs.setSelectedTabIndicatorColor(selectedColor)
-        binding.bottomSheet.tabs.setTabTextColors(
+        sheet.pagerView.alpha = progress * 10
+        sheet.tabsView.setSelectedTabIndicatorColor(selectedColor)
+        sheet.tabsView.setTabTextColors(
             ColorUtils.blendARGB(
                 bottomSheet.context.getResourceColor(R.attr.actionBarTintColor),
                 unselectedColor,
@@ -498,92 +542,75 @@ class BrowseController :
                 progress,
             ),
         )
-
-        /*binding.bottomSheet.sheetLayout.backgroundTintList = ColorStateList.valueOf(
-            ColorUtils.blendARGB(
-                bottomSheet.context.getResourceColor(R.attr.colorSurfaceContainer),
-                bottomSheet.context.getResourceColor(R.attr.colorSurface),
-                progress
-            )
-        )*/
     }
 
     private fun setBottomPadding() {
-        val bottomBar = activityBinding?.bottomNav
-        val pad = bottomBar?.translationY?.minus(bottomBar.height) ?: 0f
+        val sheet = extSheet ?: return
+        val systemBottom = view?.rootWindowInsetsCompat?.getBottomGestureInsets() ?: 0
+        val shellState = mainShellState
         val padding =
-            max(
-                (-pad).toInt(),
-                view?.rootWindowInsetsCompat?.getBottomGestureInsets() ?: 0,
-            )
-        binding.bottomSheet.root.sheetBehavior
-            ?.peekHeight = 56.spToPx + padding
-        binding.bottomSheet.root.extensionFrameLayout?.binding?.fastScroller?.updateLayoutParams<ViewGroup.MarginLayoutParams> {
-            bottomMargin = -pad.toInt()
+            if (shellState != null && !shellState.isTablet && shellState.bottomNavVisible) {
+                val barPx = shellState.restingBottomPaddingPx
+                val visibleBarPx = (barPx * (1f - shellState.bottomBarHiddenProgress)).toInt()
+                max(visibleBarPx, systemBottom)
+            } else {
+                val bottomBar = activityBinding?.bottomNav
+                val pad = bottomBar?.translationY?.minus(bottomBar.height) ?: 0f
+                max((-pad).toInt(), systemBottom)
+            }
+        sheet.sheetBehavior?.peekHeight = 68.dpToPx + padding
+        sheet.migrationFrameLayout?.binding?.fastScroller?.updateLayoutParams<ViewGroup.MarginLayoutParams> {
+            bottomMargin = padding
         }
-        binding.bottomSheet.root.migrationFrameLayout?.binding?.fastScroller?.updateLayoutParams<ViewGroup.MarginLayoutParams> {
-            bottomMargin = -pad.toInt()
-        }
-        binding.sourceRecycler.updatePaddingRelative(
-            bottom =
-                (
-                    activityBinding?.bottomNav?.height
-                        ?: view?.rootWindowInsetsCompat?.getBottomGestureInsets() ?: 0
-                ) + 58.spToPx,
-        )
+        bottomPaddingPx = padding + 68.dpToPx
     }
 
     override fun showSheet() {
         if (!isBindingInitialized) return
-        binding.bottomSheet.root.sheetBehavior
-            ?.expand()
+        extSheet?.sheetBehavior?.expand()
     }
 
     fun updateAllPendingExtensions() {
         if (!isBindingInitialized) return
-        binding.bottomSheet.root.updateAllPendingExtensions()
+        extSheet?.updateAllPendingExtensions()
     }
 
     override fun hideSheet() {
         if (!isBindingInitialized) return
-        binding.bottomSheet.root.sheetBehavior
-            ?.collapse()
+        extSheet?.sheetBehavior?.collapse()
     }
 
     override fun toggleSheet() {
-        if (!binding.bottomSheet.root.sheetBehavior
-                .isCollapsed()
-        ) {
-            binding.bottomSheet.root.sheetBehavior
-                ?.collapse()
+        val sheet = extSheet ?: return
+        if (!sheet.sheetBehavior.isCollapsed()) {
+            sheet.sheetBehavior?.collapse()
         } else {
-            binding.bottomSheet.root.sheetBehavior
-                ?.expand()
+            sheet.sheetBehavior?.expand()
         }
     }
 
     override fun canStillGoBack(): Boolean = showingExtensions
 
     override fun handleOnBackStarted(backEvent: BackEventCompat) {
-        if (showingExtensions && !binding.bottomSheet.root.canStillGoBack()) {
-            binding.bottomSheet.root.sheetBehavior
-                ?.startBackProgress(backEvent)
+        val sheet = extSheet
+        if (showingExtensions && sheet != null && !sheet.canStillGoBack()) {
+            sheet.sheetBehavior?.startBackProgress(backEvent)
         }
     }
 
     override fun handleOnBackProgressed(backEvent: BackEventCompat) {
-        if (showingExtensions && !binding.bottomSheet.root.canStillGoBack()) {
-            binding.bottomSheet.root.sheetBehavior
-                ?.updateBackProgress(backEvent)
+        val sheet = extSheet
+        if (showingExtensions && sheet != null && !sheet.canStillGoBack()) {
+            sheet.sheetBehavior?.updateBackProgress(backEvent)
         } else {
             super.handleOnBackProgressed(backEvent)
         }
     }
 
     override fun handleOnBackCancelled() {
-        if (showingExtensions && !binding.bottomSheet.root.canStillGoBack()) {
-            binding.bottomSheet.root.sheetBehavior
-                ?.cancelBackProgress()
+        val sheet = extSheet
+        if (showingExtensions && sheet != null && !sheet.canStillGoBack()) {
+            sheet.sheetBehavior?.cancelBackProgress()
         } else {
             super.handleOnBackCancelled()
         }
@@ -591,10 +618,10 @@ class BrowseController :
 
     override fun handleBack(): Boolean {
         if (showingExtensions) {
-            if (binding.bottomSheet.root.canGoBack()) {
-                lastScale = binding.bottomSheet.root.scaleX
-                binding.bottomSheet.root.sheetBehavior
-                    ?.collapse()
+            val sheet = extSheet
+            if (sheet != null && sheet.canGoBack()) {
+                lastScale = sheet.scaleX
+                sheet.sheetBehavior?.collapse()
             }
             return true
         }
@@ -604,7 +631,9 @@ class BrowseController :
     override fun onDestroyView(view: View) {
         adapter = null
         searchHistory.onDestroyView()
-        binding.bottomSheet.root.onDestroy()
+        extSheet?.onDestroy()
+        extSheet = null
+        sheetCoordinator = null
         super.onDestroyView(view)
     }
 
@@ -619,29 +648,29 @@ class BrowseController :
     ) {
         super.onChangeStarted(handler, type)
         if (!type.isPush) {
-            binding.bottomSheet.root.updateExtTitle()
-            binding.bottomSheet.root.presenter
-                .refreshExtensions()
+            extSheet?.updateExtTitle()
+            extSheet?.presenter?.refreshExtensions()
             presenter.updateSources()
             if (type.isEnter && isControllerVisible) {
                 activityBinding?.appBar?.doOnNextLayout {
                     activityBinding?.appBar?.y = 0f
-                    activityBinding?.appBar?.updateAppBarAfterY(binding.sourceRecycler)
+                    activityBinding?.appBar?.updateAppBarAfterY(null)
                 }
                 updateSheetMenu()
             }
         }
         if (!type.isEnter) {
-            binding.bottomSheet.root.canExpand = false
+            val sheet = extSheet
+            sheet?.canExpand = false
             activityBinding?.appBar?.alpha = 1f
             activityBinding?.appBar?.isInvisible = false
-            binding.bottomSheet.sheetToolbar.menu.findItem(R.id.action_search)?.let { searchItem ->
+            mainShellState?.appBarVisible = true
+            sheet?.sheetToolbarView?.menu?.findItem(R.id.action_search)?.let { searchItem ->
                 val searchView = searchItem.actionView as SearchView
                 searchView.clearFocus()
             }
         } else {
-            binding.bottomSheet.root.presenter
-                .refreshMigrations()
+            extSheet?.presenter?.refreshMigrations()
             updateTitleAndMenu()
         }
         setBottomPadding()
@@ -653,7 +682,7 @@ class BrowseController :
     ) {
         super.onChangeEnded(handler, type)
         if (type.isEnter) {
-            binding.bottomSheet.root.canExpand = true
+            extSheet?.canExpand = true
             setBottomPadding()
             updateTitleAndMenu()
         }
@@ -662,10 +691,8 @@ class BrowseController :
     override fun onActivityResumed(activity: Activity) {
         super.onActivityResumed(activity)
         if (!isBindingInitialized) return
-        binding.bottomSheet.root.presenter
-            .refreshExtensions()
-        binding.bottomSheet.root.presenter
-            .refreshMigrations()
+        extSheet?.presenter?.refreshExtensions()
+        extSheet?.presenter?.refreshMigrations()
         setBottomPadding()
         if (showingExtensions) {
             updateSheetMenu()
@@ -676,22 +703,28 @@ class BrowseController :
         view: View,
         position: Int,
     ): Boolean {
-        val item = adapter?.getItem(position) as? SourceItem ?: return false
-        val source = item.source
-        // Open the catalogue view.
-        openCatalogue(source, BrowseSourceController(source))
+        val item = cachedSources.getOrNull(position) ?: return false
+        openCatalogue(item.source, BrowseSourceController(item.source))
         return false
     }
 
     override fun onItemLongClick(position: Int) {
-        val item = adapter?.getItem(position) as? SourceItem ?: return
+        val item = cachedSources.getOrNull(position) ?: return
+        uninstallExtensionForSource(item.source)
+    }
+
+    private fun uninstallExtensionForSource(source: CatalogueSource) {
         val extension =
-            extensionManager.installedExtensionsFlow.value.find { it.sources.any { source -> source.id == item.source.id } } ?: return
+            extensionManager.installedExtensionsFlow.value.find { it.sources.any { s -> s.id == source.id } } ?: return
         extensionManager.uninstallExtension(extension.pkgName)
     }
 
     fun hideCatalogue(position: Int) {
-        val source = (adapter?.getItem(position) as? SourceItem)?.source ?: return
+        val source = cachedSources.getOrNull(position)?.source ?: return
+        hideCatalogue(source)
+    }
+
+    fun hideCatalogue(source: CatalogueSource) {
         val current = preferences.hiddenSources().get()
         preferences.hiddenSources().set(current + source.id.toString())
 
@@ -699,7 +732,7 @@ class BrowseController :
 
         snackbar =
             view?.snack(R.string.source_hidden, Snackbar.LENGTH_INDEFINITE) {
-                anchorView = binding.bottomSheet.root
+                anchorView = extSheet ?: binding.composeView
                 setAction(R.string.undo) {
                     val newCurrent = preferences.hiddenSources().get()
                     preferences.hiddenSources().set(newCurrent - source.id.toString())
@@ -723,28 +756,54 @@ class BrowseController :
         presenter.updateSources()
     }
 
-    /**
-     * Called when browse is clicked in [SourceAdapter]
-     */
     override fun onPinClick(position: Int) {
-        val item = adapter?.getItem(position) as? SourceItem ?: return
+        val item = cachedSources.getOrNull(position) ?: return
         val isPinned =
             item.isPinned ?: item.header?.code?.equals(SourcePresenter.PINNED_KEY)
                 ?: false
         pinCatalogue(item.source, isPinned)
     }
 
-    /**
-     * Called when latest is clicked in [SourceAdapter]
-     */
     override fun onLatestClick(position: Int) {
-        val item = adapter?.getItem(position) as? SourceItem ?: return
+        val item = cachedSources.getOrNull(position) ?: return
         openCatalogue(item.source, BrowseSourceController(item.source, useLatest = true))
     }
 
-    /**
-     * Opens a catalogue with the given controller.
-     */
+    private fun sourceForUi(ui: BrowseSourceUi): CatalogueSource? =
+        cachedSources.firstOrNull { it.source.id == ui.id }?.source
+            ?: presenter.sources.firstOrNull { it.id == ui.id }
+
+    private fun onSourceClick(ui: BrowseSourceUi) {
+        val source = sourceForUi(ui) ?: return
+        openCatalogue(source, BrowseSourceController(source))
+    }
+
+    private fun onSourcePinClick(ui: BrowseSourceUi) {
+        val source = sourceForUi(ui) ?: return
+        pinCatalogue(source, ui.isPinned)
+    }
+
+    private fun onSourceLatestClick(ui: BrowseSourceUi) {
+        val source = sourceForUi(ui) ?: return
+        openCatalogue(source, BrowseSourceController(source, useLatest = true))
+    }
+
+    private fun onSourceLongPress(ui: BrowseSourceUi) {
+        val source = sourceForUi(ui) ?: return
+        uninstallExtensionForSource(source)
+    }
+
+    private fun onSourceSwipeHide(ui: BrowseSourceUi) {
+        val source = sourceForUi(ui) ?: return
+        hideCatalogue(source)
+    }
+
+    private fun onLanguageClick(
+        @Suppress("UNUSED_PARAMETER") section: SourceLanguageSectionUi,
+    ) {
+        router.pushController(SettingsSourcesController().withFadeTransaction())
+    }
+
     private fun openCatalogue(
         source: CatalogueSource,
         controller: BrowseSourceController,
@@ -769,8 +828,7 @@ class BrowseController :
 
     override fun expandSearch() {
         if (showingExtensions) {
-            binding.bottomSheet.root.sheetBehavior
-                ?.collapse()
+            extSheet?.sheetBehavior?.collapse()
         } else {
             activityBinding
                 ?.searchToolbar
@@ -780,26 +838,16 @@ class BrowseController :
         }
     }
 
-    /**
-     * Adds items to the options menu.
-     *
-     * @param menu menu containing options.
-     * @param inflater used to load the menu xml.
-     */
     override fun onCreateOptionsMenu(
         menu: Menu,
         inflater: MenuInflater,
     ) {
-        // Inflate menu
         inflater.inflate(R.menu.catalogue_main, menu)
 
-        // Initialize search option.
         val searchView = activityBinding?.searchToolbar?.searchView
 
-        // Change hint to show global search.
         activityBinding?.searchToolbar?.searchQueryHint = view?.context?.getString(R.string.global_search)
 
-        // Create query listener which opens the global search view.
         setOnQueryTextChangeListener(
             searchView,
             true,
@@ -835,15 +883,8 @@ class BrowseController :
 
     override fun onActionViewCollapse(item: MenuItem?) = searchHistory.onActionViewCollapse(item)
 
-    /**
-     * Called when an option menu item has been selected by the user.
-     *
-     * @param item The selected item.
-     * @return True if this event has been consumed, false if it has not.
-     */
     override fun onOptionsItemSelected(item: MenuItem): Boolean {
         when (item.itemId) {
-            // Initialize option to open catalogue settings.
             R.id.action_filter -> {
                 router.pushController(SettingsSourcesController().withFadeTransaction())
             }
@@ -858,29 +899,35 @@ class BrowseController :
         return true
     }
 
-    /**
-     * Called to update adapter containing sources.
-     */
     fun setSources(
         sources: List<IFlexible<*>>,
         lastUsed: SourceItem?,
     ) {
-        adapter?.updateDataSet(sources, false)
-        setLastUsedSource(lastUsed)
+        cachedSources = sources.filterIsInstance<SourceItem>()
+        cachedLastUsed = lastUsed
+        sourcesLoaded = true
+        rebuildSourceState()
         if (isControllerVisible) {
             activityBinding?.appBar?.lockYPos = false
         }
     }
 
-    /**
-     * Called to set the last used catalogue at the top of the view.
-     */
     fun setLastUsedSource(item: SourceItem?) {
-        adapter?.removeAllScrollableHeaders()
-        if (item != null) {
-            adapter?.addScrollableHeader(item)
-            adapter?.addScrollableHeader(LangItem(SourcePresenter.LAST_USED_KEY))
-        }
+        cachedLastUsed = item
+        rebuildSourceState()
+    }
+
+    private fun rebuildSourceState() {
+        if (!isBindingInitialized) return
+        sourceListState =
+            buildSourceListState(
+                context = binding.composeView.context,
+                sources = cachedSources,
+                lastUsed = cachedLastUsed,
+                enabledLanguages = preferences.enabledLanguages().get(),
+                extensionManager = extensionManager,
+                isLoading = !sourcesLoaded,
+            )
     }
 
     @Parcelize

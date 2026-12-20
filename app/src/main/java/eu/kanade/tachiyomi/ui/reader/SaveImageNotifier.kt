@@ -5,9 +5,10 @@ import android.graphics.Bitmap
 import android.graphics.drawable.BitmapDrawable
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
-import coil.Coil
-import coil.request.CachePolicy
-import coil.request.ImageRequest
+import coil3.asDrawable
+import coil3.imageLoader
+import coil3.request.CachePolicy
+import coil3.request.ImageRequest
 import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.data.notification.NotificationHandler
 import eu.kanade.tachiyomi.data.notification.NotificationReceiver
@@ -48,15 +49,18 @@ class SaveImageNotifier(
                 .size(720, 1280)
                 .target(
                     onSuccess = {
-                        val bitmap = (it as BitmapDrawable).bitmap
+                        val bitmap = (it.asDrawable(context.resources) as? BitmapDrawable)?.bitmap
                         if (bitmap != null) {
                             showCompleteNotification(file, bitmap)
                         } else {
                             onError(null)
                         }
                     },
+                    onError = {
+                        onError(null)
+                    },
                 ).build()
-        Coil.imageLoader(context).enqueue(request)
+        context.imageLoader.enqueue(request)
     }
 
     private fun showCompleteNotification(

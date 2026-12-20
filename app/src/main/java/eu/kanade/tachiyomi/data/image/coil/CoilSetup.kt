@@ -4,12 +4,15 @@ import android.app.ActivityManager
 import android.content.Context
 import android.os.Build
 import androidx.core.content.getSystemService
-import coil.Coil
-import coil.ImageLoader
-import coil.decode.GifDecoder
-import coil.decode.ImageDecoderDecoder
-import coil.disk.DiskCache
-import coil.memory.MemoryCache
+import coil3.ImageLoader
+import coil3.SingletonImageLoader
+import coil3.disk.DiskCache
+import coil3.disk.directory
+import coil3.memory.MemoryCache
+import coil3.network.okhttp.OkHttpNetworkFetcherFactory
+import coil3.request.allowHardware
+import coil3.request.allowRgb565
+import coil3.request.crossfade
 import eu.kanade.tachiyomi.network.NetworkHelper
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
@@ -18,33 +21,28 @@ class CoilSetup(
     context: Context,
 ) {
     init {
-        val imageLoader =
+        SingletonImageLoader.setSafe {
+            val callFactoryInit = { Injekt.get<NetworkHelper>().client }
+            val diskCacheInit = { CoilDiskCache.get(context) }
             ImageLoader
                 .Builder(context)
                 .apply {
-                    val callFactoryInit = { Injekt.get<NetworkHelper>().client }
-                    val diskCacheInit = { CoilDiskCache.get(context) }
                     components {
-                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                            add(ImageDecoderDecoder.Factory())
-                        } else {
-                            add(GifDecoder.Factory())
-                        }
+                        add(OkHttpNetworkFetcherFactory(callFactoryInit))
                         add(TachiyomiImageDecoder.Factory())
                         add(MangaCoverFetcher.Factory(lazy(callFactoryInit), lazy(diskCacheInit)))
                         add(MangaCoverKeyer())
                     }
-                    callFactory(callFactoryInit)
                     diskCache(diskCacheInit)
                     eventListenerFactory(CoverDecodeErrorListener.Factory(lazy(diskCacheInit)))
-                    memoryCache { MemoryCache.Builder(context).maxSizePercent(0.40).build() }
+                    memoryCache { MemoryCache.Builder().maxSizePercent(context, 0.40).build() }
                     crossfade(true)
                     allowRgb565(context.getSystemService<ActivityManager>()!!.isLowRamDevice)
                     // Android 8.0/8.1 crash when a hardware bitmap is drawn to the software
                     // https://github.com/coil-kt/coil/issues/159
                     allowHardware(Build.VERSION.SDK_INT >= Build.VERSION_CODES.P)
                 }.build()
-        Coil.setImageLoader(imageLoader)
+        }
     }
 }
 

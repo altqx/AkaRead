@@ -5,37 +5,47 @@ import android.view.Menu
 import android.view.MenuInflater
 import android.view.MenuItem
 import android.view.View
-import androidx.recyclerview.widget.LinearLayoutManager
-import com.mikepenz.fastadapter.FastAdapter
-import com.mikepenz.fastadapter.adapters.ItemAdapter
 import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.data.backup.models.Backup
-import eu.kanade.tachiyomi.databinding.SubDebugControllerBinding
 import eu.kanade.tachiyomi.ui.base.controller.BaseController
+import eu.kanade.tachiyomi.ui.main.compose.mainShellState
+import eu.kanade.tachiyomi.ui.main.compose.rememberShellContentPadding
+import eu.kanade.tachiyomi.ui.more.stats.compose.ComposeViewBinding
+import eu.kanade.tachiyomi.ui.more.stats.compose.createComposeViewBinding
+import eu.kanade.tachiyomi.ui.more.stats.compose.setOwnersFrom
+import eu.kanade.tachiyomi.ui.setting.debug.compose.BackupSchemaScreen
+import eu.kanade.tachiyomi.util.compose.AppComposeTheme
 import eu.kanade.tachiyomi.util.view.copyToClipboard
-import eu.kanade.tachiyomi.util.view.scrollViewWith
 import kotlinx.serialization.protobuf.schema.ProtoBufSchemaGenerator
 
-class BackupSchemaController : BaseController<SubDebugControllerBinding>() {
+class BackupSchemaController : BaseController<ComposeViewBinding>() {
     companion object {
         const val title = "Backup file schema"
     }
 
-    private val itemAdapter = ItemAdapter<DebugInfoItem>()
-    private val fastAdapter = FastAdapter.with(itemAdapter)
     private val schema = ProtoBufSchemaGenerator.generateSchemaText(Backup.serializer().descriptor)
 
     override fun getTitle() = title
 
-    override fun createBinding(inflater: LayoutInflater) = SubDebugControllerBinding.inflate(inflater)
+    override fun createBinding(inflater: LayoutInflater) = createComposeViewBinding(inflater.context)
 
     override fun onViewCreated(view: View) {
         super.onViewCreated(view)
-        scrollViewWith(binding.recycler, padBottom = true)
-        fastAdapter.setHasStableIds(true)
-        binding.recycler.layoutManager = LinearLayoutManager(view.context)
-        binding.recycler.adapter = fastAdapter
-        itemAdapter.add(DebugInfoItem(schema, false))
+        activity?.let { binding.setOwnersFrom(it) }
+        binding.composeView.setContent {
+            val contentPadding =
+                rememberShellContentPadding(
+                    shellState = mainShellState,
+                    includeTop = true,
+                    includeBottom = true,
+                )
+            AppComposeTheme {
+                BackupSchemaScreen(
+                    schema = schema,
+                    contentPadding = contentPadding,
+                )
+            }
+        }
     }
 
     override fun onCreateOptionsMenu(

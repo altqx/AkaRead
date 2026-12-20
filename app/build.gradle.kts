@@ -146,6 +146,16 @@ dependencies {
     debugImplementation("androidx.compose.ui:ui-tooling")
     implementation("com.google.accompanist:accompanist-webview:0.36.0")
     implementation("androidx.glance:glance-appwidget:1.2.0")
+    // Haze backdrop blur for shell bars (opt-in pref, scrim fallback when off)
+    implementation("dev.chrisbanes.haze:haze:2.3.0")
+    implementation("dev.chrisbanes.haze:haze-blur:2.3.0")
+
+    // Navigation 3 + predictive back + adaptive suite (shell flip)
+    implementation("androidx.navigation3:navigation3-runtime:1.2.2")
+    implementation("androidx.navigation3:navigation3-ui:1.2.2")
+    implementation("androidx.navigationevent:navigationevent-compose:1.2.0")
+    implementation("androidx.compose.material3:material3-adaptive-navigation-suite")
+    implementation("androidx.paging:paging-compose:3.5.3")
 
     // Modified dependencies
     implementation("com.github.jays2kings:subsampling-scale-image-view:7bb1a05")
@@ -183,6 +193,7 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-common:$lifecycleVersion")
     implementation("androidx.lifecycle:lifecycle-process:$lifecycleVersion")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:$lifecycleVersion")
+    implementation("androidx.lifecycle:lifecycle-viewmodel-navigation3:$lifecycleVersion")
 
     // ReactiveX
     implementation("io.reactivex:rxandroid:1.2.1")
@@ -250,10 +261,12 @@ dependencies {
     implementation("com.github.mihonapp:injekt:91edab2317")
 
     // Image library
-    val coilVersion = "2.7.0"
-    implementation("io.coil-kt:coil:$coilVersion")
-    implementation("io.coil-kt:coil-gif:$coilVersion")
-    implementation("io.coil-kt:coil-svg:$coilVersion")
+    val coilVersion = "3.7.0"
+    implementation("io.coil-kt.coil3:coil:$coilVersion")
+    implementation("io.coil-kt.coil3:coil-network-okhttp:$coilVersion")
+    implementation("io.coil-kt.coil3:coil-gif:$coilVersion")
+    implementation("io.coil-kt.coil3:coil-svg:$coilVersion")
+    implementation("io.coil-kt.coil3:coil-compose:$coilVersion")
 
     // Logging
     implementation("com.jakewharton.timber:timber:5.0.1")
@@ -269,9 +282,7 @@ dependencies {
     implementation("com.github.arkon.FlexibleAdapter:flexible-adapter:$flexibleAdapterVersion")
     implementation("com.github.arkon.FlexibleAdapter:flexible-adapter-ui:$flexibleAdapterVersion")
     implementation("com.nightlynexus.viewstatepageradapter:viewstatepageradapter:1.1.0")
-    implementation("com.github.mthli:Slice:1.3")
     implementation("io.noties.markwon:core:4.6.2")
-    implementation("io.noties.markwon:image-coil:4.6.2")
     implementation("io.noties.markwon:linkify:4.6.2")
 
     implementation("com.github.chrisbanes:PhotoView:2.3.0")
@@ -302,9 +313,6 @@ dependencies {
 
     // TLS 1.3 support for Android < 10
     implementation("org.conscrypt:conscrypt-android:2.10.0")
-
-    // Android Chart
-    implementation("com.github.PhilJay:MPAndroidChart:v3.1.0")
 }
 
 tasks {
@@ -322,7 +330,7 @@ tasks {
             "-opt-in=androidx.compose.foundation.ExperimentalFoundationApi",
             "-opt-in=androidx.compose.animation.ExperimentalAnimationApi",
             "-opt-in=androidx.compose.animation.graphics.ExperimentalAnimationGraphicsApi",
-            "-opt-in=coil.annotation.ExperimentalCoilApi",
+            "-opt-in=coil3.annotation.ExperimentalCoilApi",
             "-opt-in=com.google.accompanist.permissions.ExperimentalPermissionsApi",
             "-opt-in=kotlinx.coroutines.ExperimentalCoroutinesApi",
             "-opt-in=kotlinx.coroutines.FlowPreview",

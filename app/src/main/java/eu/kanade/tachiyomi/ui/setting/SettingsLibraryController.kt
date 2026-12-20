@@ -1,5 +1,7 @@
 package eu.kanade.tachiyomi.ui.setting
 
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.preference.PreferenceScreen
 import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.data.database.DatabaseHelper
@@ -19,6 +21,8 @@ import eu.kanade.tachiyomi.ui.category.CategoryController
 import eu.kanade.tachiyomi.ui.library.LibraryPresenter
 import eu.kanade.tachiyomi.ui.library.display.TabbedLibraryDisplaySheet
 import eu.kanade.tachiyomi.ui.main.MainActivity
+import eu.kanade.tachiyomi.ui.setting.compose.ComposeSettingsController
+import eu.kanade.tachiyomi.ui.setting.compose.librarysettings.SettingsLibraryScreen
 import eu.kanade.tachiyomi.util.system.launchIO
 import eu.kanade.tachiyomi.util.system.launchUI
 import eu.kanade.tachiyomi.util.view.withFadeTransaction
@@ -26,9 +30,56 @@ import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 import eu.kanade.tachiyomi.data.preference.PreferenceKeys as Keys
 
-class SettingsLibraryController : SettingsController() {
+class SettingsLibraryController : ComposeSettingsController() {
+    override val settingsTitleRes: Int = R.string.library
+
     private val db: DatabaseHelper = Injekt.get()
 
+    @Composable
+    override fun ComposeContent() {
+        val dbCategories = remember { db.getCategories().executeAsBlocking() }
+        SettingsLibraryScreen(
+            preferences = preferences,
+            dbCategories = dbCategories,
+            onSearchSuggestionsChange = ::onSearchSuggestionsChange,
+            onDisplayOptionsClick = { TabbedLibraryDisplaySheet(this).show() },
+            onEditCategoriesClick = { router.pushController(CategoryController().withFadeTransaction()) },
+            onLibraryUpdateIntervalChange = ::onLibraryUpdateIntervalChange,
+            onLibraryUpdateDeviceRestrictionChange = ::onLibraryUpdateDeviceRestrictionChange,
+            contentPadding = contentPaddingValues(),
+        )
+    }
+
+    private fun onSearchSuggestionsChange(enabled: Boolean) {
+        val ctx = activity ?: applicationContext ?: return
+        if (enabled) {
+            launchIO {
+                LibraryPresenter.setSearchSuggestion(preferences, db, Injekt.get())
+            }
+        } else {
+            DelayedLibrarySuggestionsJob.setupTask(ctx, false)
+            preferences.librarySearchSuggestion().set("")
+        }
+    }
+
+    private fun onLibraryUpdateIntervalChange(interval: Int) {
+        val ctx = activity ?: applicationContext ?: return
+        // Always cancel the previous task, it seems that sometimes they are not updated.
+        LibraryUpdateJob.setupTask(ctx, 0)
+
+        if (interval > 0) {
+            (activity as? MainActivity)?.showNotificationPermissionPrompt(true)
+            LibraryUpdateJob.setupTask(ctx, interval)
+        }
+    }
+
+    private fun onLibraryUpdateDeviceRestrictionChange() {
+        val ctx = activity ?: applicationContext ?: return
+        // Post to event looper to allow the preference to be updated.
+        viewScope.launchUI { LibraryUpdateJob.setupTask(ctx) }
+    }
+
+    // Settings search indexes via setupPreferenceScreen; the Compose UI path never calls it.
     override fun setupPreferenceScreen(screen: PreferenceScreen) =
         screen.apply {
             titleRes = R.string.library

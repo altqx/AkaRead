@@ -3,8 +3,11 @@ package eu.kanade.tachiyomi.ui.setting
 import android.app.Activity
 import android.content.Intent
 import android.provider.Settings
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.setValue
 import androidx.preference.PreferenceScreen
-import androidx.preference.SwitchPreferenceCompat
 import eu.kanade.tachiyomi.BuildConfig
 import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.data.notification.Notifications
@@ -17,16 +20,100 @@ import eu.kanade.tachiyomi.extension.util.ExtensionInstaller
 import eu.kanade.tachiyomi.source.SourceManager
 import eu.kanade.tachiyomi.ui.main.MainActivity
 import eu.kanade.tachiyomi.ui.migration.MigrationController
+import eu.kanade.tachiyomi.ui.setting.compose.ComposeSettingsController
+import eu.kanade.tachiyomi.ui.setting.compose.browsesettings.BrowseSettingsScreen
 import eu.kanade.tachiyomi.ui.source.browse.repos.RepoController
 import eu.kanade.tachiyomi.ui.source.searchhistory.clearSearchHistory
 import eu.kanade.tachiyomi.util.view.snack
 import eu.kanade.tachiyomi.util.view.withFadeTransaction
 import uy.kohesive.injekt.injectLazy
 
-class SettingsBrowseController : SettingsController() {
-    val sourceManager: SourceManager by injectLazy()
-    var updatedExtNotifPref: SwitchPreferenceCompat? = null
+class SettingsBrowseController : ComposeSettingsController() {
+    override val settingsTitleRes: Int = R.string.browse
 
+    val sourceManager: SourceManager by injectLazy()
+
+    private var notifyExtUpdatedRefreshKey by mutableIntStateOf(0)
+
+    @Composable
+    override fun ComposeContent() {
+        BrowseSettingsScreen(
+            preferences = preferences,
+            notifyExtUpdatedRefreshKey = notifyExtUpdatedRefreshKey,
+            onExtensionReposClick = { router.pushController(RepoController().withFadeTransaction()) },
+            onSourceMigrationClick = { router.pushController(MigrationController().withFadeTransaction()) },
+            onNotifyExtUpdatedClick = ::openExtUpdatedNotificationSettings,
+            onClearSearchHistoryClick = ::clearSearchHistoryWithUndo,
+            onMatchPinnedSourcesClick = ::matchPinnedSources,
+            onMatchEnabledSourcesClick = ::matchEnabledSources,
+            contentPadding = contentPaddingValues(),
+        )
+    }
+
+    private fun openExtUpdatedNotificationSettings() {
+        val intent =
+            Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS).apply {
+                putExtra(Settings.EXTRA_APP_PACKAGE, BuildConfig.APPLICATION_ID)
+                putExtra(
+                    Settings.EXTRA_CHANNEL_ID,
+                    Notifications.CHANNEL_EXT_UPDATED,
+                )
+            }
+        startActivity(intent)
+    }
+
+    private fun clearSearchHistoryWithUndo() {
+        val oldHistory = preferences.browseSearchHistory().get()
+        preferences.clearSearchHistory()
+        (activity as? MainActivity)?.setUndoSnackBar(
+            view?.snack(R.string.search_history_cleared) {
+                setAction(R.string.undo) {
+                    preferences.browseSearchHistory().set(oldHistory)
+                }
+            },
+        )
+    }
+
+    private fun matchPinnedSources() {
+        val ogSources = preferences.migrationSources().get()
+        val pinnedSources =
+            preferences.pinnedCatalogues().get().joinToString("/")
+        preferences.migrationSources().set(pinnedSources)
+        (activity as? MainActivity)?.setUndoSnackBar(
+            view?.snack(
+                R.string.migration_sources_changed,
+            ) {
+                setAction(R.string.undo) {
+                    preferences.migrationSources().set(ogSources)
+                }
+            },
+        )
+    }
+
+    private fun matchEnabledSources() {
+        val ogSources = preferences.migrationSources().get()
+        val languages = preferences.enabledLanguages().get()
+        val hiddenCatalogues = preferences.hiddenSources().get()
+        val enabledSources =
+            sourceManager
+                .getCatalogueSources()
+                .filter { it.lang in languages }
+                .filterNot { it.id.toString() in hiddenCatalogues }
+                .sortedBy { "(${it.lang}) ${it.name}" }
+                .joinToString("/") { it.id.toString() }
+        preferences.migrationSources().set(enabledSources)
+        (activity as? MainActivity)?.setUndoSnackBar(
+            view?.snack(
+                R.string.migration_sources_changed,
+            ) {
+                setAction(R.string.undo) {
+                    preferences.migrationSources().set(ogSources)
+                }
+            },
+        )
+    }
+
+    // Settings search indexes via setupPreferenceScreen; the Compose UI path never calls it.
     override fun setupPreferenceScreen(screen: PreferenceScreen) =
         screen.apply {
             titleRes = R.string.browse
@@ -100,7 +187,6 @@ class SettingsBrowseController : SettingsController() {
                                     context,
                                     Notifications.CHANNEL_EXT_UPDATED,
                                 )
-                            updatedExtNotifPref = this
                             onChange {
                                 false
                             }
@@ -255,6 +341,6 @@ class SettingsBrowseController : SettingsController() {
 
     override fun onActivityResumed(activity: Activity) {
         super.onActivityResumed(activity)
-        updatedExtNotifPref?.isChecked = Notifications.isNotificationChannelEnabled(activity, Notifications.CHANNEL_EXT_UPDATED)
+        notifyExtUpdatedRefreshKey++
     }
 }

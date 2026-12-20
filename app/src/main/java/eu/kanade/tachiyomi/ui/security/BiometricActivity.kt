@@ -56,4 +56,9 @@ class BiometricActivity : BaseThemedActivity() {
 
         biometricPrompt.authenticate(promptInfo)
     }
+
+    override fun onDestroy() {
+        executor.shutdown()
+        super.onDestroy()
+    }
 }

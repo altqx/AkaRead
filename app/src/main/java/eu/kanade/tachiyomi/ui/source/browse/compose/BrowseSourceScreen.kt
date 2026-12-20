@@ -1,0 +1,666 @@
+package eu.kanade.tachiyomi.ui.source.browse.compose
+
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyGridState
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import eu.kanade.tachiyomi.R
+import eu.kanade.tachiyomi.presentation.core.components.EmptyScreen
+import eu.kanade.tachiyomi.presentation.core.components.MangaCover
+import eu.kanade.tachiyomi.ui.library.LibraryItem
+import kotlinx.coroutines.flow.collect
+import kotlin.math.pow
+import kotlin.math.roundToInt
+
+private const val LOAD_MORE_THRESHOLD = 4
+
+@Composable
+fun BrowseSourceScreen(
+    state: BrowseSourceUiState,
+    contentPadding: PaddingValues = PaddingValues(0.dp),
+    nestedScrollConnection: NestedScrollConnection? = null,
+    modifier: Modifier = Modifier,
+    onMangaClick: (Int, BrowseMangaUi) -> Unit = { _, _ -> },
+    onMangaLongClick: (Int, BrowseMangaUi, Float, Float) -> Unit = { _, _, _, _ -> },
+    onPopularClick: () -> Unit = {},
+    onLatestClick: () -> Unit = {},
+    onFilterClick: () -> Unit = {},
+    onRetryClick: () -> Unit = {},
+    onOpenInWebViewClick: () -> Unit = {},
+    onLocalSourceHelpClick: () -> Unit = {},
+    onLoadMore: () -> Unit = {},
+    onFirstVisibleIndexChange: (Int) -> Unit = {},
+    onBarHeightChange: (Int) -> Unit = {},
+) {
+    val listState = rememberLazyListState()
+    val gridState = rememberLazyGridState()
+    val currentOnFirstVisible by rememberUpdatedState(onFirstVisibleIndexChange)
+    val topPadding = contentPadding.calculateTopPadding()
+    val bottomPadding = contentPadding.calculateBottomPadding()
+    val scrollModifier =
+        if (nestedScrollConnection != null) {
+            Modifier.nestedScroll(nestedScrollConnection)
+        } else {
+            Modifier
+        }
+
+    LaunchedEffect(state.scrollResetToken) {
+        if (state.scrollResetToken > 0) {
+            if (state.isListMode) {
+                listState.scrollToItem(0)
+            } else {
+                gridState.scrollToItem(0)
+            }
+        }
+    }
+    LaunchedEffect(state.scrollRestoreToken) {
+        if (state.scrollRestoreToken > 0 && state.items.isNotEmpty()) {
+            val index = state.scrollRestoreIndex.coerceIn(0, state.items.lastIndex)
+            if (state.isListMode) {
+                listState.scrollToItem(index)
+            } else {
+                gridState.scrollToItem(index)
+            }
+        }
+    }
+
+    Box(modifier = modifier.fillMaxSize()) {
+        when {
+            state.errorMessage != null && state.items.isEmpty() -> {
+                BrowseErrorContent(
+                    state = state,
+                    topPadding = topPadding,
+                    bottomPadding = bottomPadding + if (state.showFloatingBar) 72.dp else 16.dp,
+                    onRetryClick = onRetryClick,
+                    onOpenInWebViewClick = onOpenInWebViewClick,
+                    onLocalSourceHelpClick = onLocalSourceHelpClick,
+                )
+            }
+            state.items.isEmpty() && state.isLoading -> {
+                Box(
+                    modifier = Modifier.fillMaxSize().padding(top = topPadding, bottom = bottomPadding),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    CircularProgressIndicator()
+                }
+            }
+            state.items.isEmpty() -> {
+                EmptyScreen(
+                    title = stringResource(R.string.no_results_found),
+                    icon = Icons.Filled.Search,
+                    modifier =
+                        Modifier
+                            .fillMaxSize()
+                            .padding(
+                                top = topPadding,
+                                bottom = bottomPadding + if (state.showFloatingBar) 72.dp else 16.dp,
+                            ),
+                )
+            }
+            state.items.isNotEmpty() -> {
+                if (state.isListMode) {
+                    ListLoadMoreEffect(
+                        listState = listState,
+                        totalItems = state.items.size,
+                        isLoadingMore = state.isLoadingMore,
+                        onFirstVisibleIndexChange = currentOnFirstVisible,
+                        onLoadMore = onLoadMore,
+                    )
+                    LazyColumn(
+                        state = listState,
+                        modifier = Modifier.fillMaxSize().then(scrollModifier),
+                        contentPadding =
+                            PaddingValues(
+                                top = topPadding,
+                                bottom = bottomPadding + if (state.showFloatingBar) 72.dp else 8.dp,
+                            ),
+                    ) {
+                        itemsIndexed(
+                            items = state.items,
+                            key = { index, item -> browseItemKey(index, item) },
+                            contentType = { _, _ -> "browse-list" },
+                        ) { index, item ->
+                            BrowseListItem(
+                                item = item,
+                                outlineOnCovers = state.outlineOnCovers,
+                                onClick = { onMangaClick(index, item) },
+                                onLongClick = { x, y -> onMangaLongClick(index, item, x, y) },
+                            )
+                        }
+                        if (state.isLoadingMore) {
+                            item(key = "browse-loading-more", contentType = "browse-footer") {
+                                BrowseLoadingFooter()
+                            }
+                        }
+                    }
+                } else {
+                    GridLoadMoreEffect(
+                        gridState = gridState,
+                        totalItems = state.items.size,
+                        isLoadingMore = state.isLoadingMore,
+                        onFirstVisibleIndexChange = currentOnFirstVisible,
+                        onLoadMore = onLoadMore,
+                    )
+                    LazyVerticalGrid(
+                        columns = GridCells.Adaptive(minSize = browseGridMinCellSize(state.gridSize)),
+                        state = gridState,
+                        modifier = Modifier.fillMaxSize().then(scrollModifier),
+                        contentPadding =
+                            PaddingValues(
+                                start = 6.dp,
+                                end = 6.dp,
+                                top = topPadding + 8.dp,
+                                bottom = bottomPadding + if (state.showFloatingBar) 72.dp else 8.dp,
+                            ),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        itemsIndexed(
+                            items = state.items,
+                            key = { index, item -> browseItemKey(index, item) },
+                            contentType = { _, _ -> "browse-grid" },
+                        ) { index, item ->
+                            BrowseGridItem(
+                                item = item,
+                                libraryLayoutType = state.libraryLayoutType,
+                                outlineOnCovers = state.outlineOnCovers,
+                                onClick = { onMangaClick(index, item) },
+                                onLongClick = { x, y -> onMangaLongClick(index, item, x, y) },
+                            )
+                        }
+                        if (state.isLoadingMore) {
+                            item(
+                                key = "browse-loading-more",
+                                span = { GridItemSpan(maxLineSpan) },
+                                contentType = "browse-footer",
+                            ) {
+                                BrowseLoadingFooter()
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        if (state.showFloatingBar) {
+            Box(
+                modifier =
+                    Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .padding(bottom = bottomPadding + 8.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(50),
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    contentColor = MaterialTheme.colorScheme.onSurface,
+                    shadowElevation = 6.dp,
+                    modifier = Modifier.onSizeChanged { onBarHeightChange(it.height) },
+                ) {
+                    Row(
+                        modifier = Modifier.padding(4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        BrowseBarButton(
+                            text = stringResource(R.string.popular),
+                            selected = state.popularChecked,
+                            onClick = onPopularClick,
+                        )
+                        if (state.showLatestButton) {
+                            BrowseBarButton(
+                                text = stringResource(R.string.latest),
+                                selected = state.latestChecked,
+                                onClick = onLatestClick,
+                            )
+                        }
+                        if (state.showFilterButton) {
+                            BrowseBarButton(
+                                text = stringResource(R.string.filter),
+                                selected = state.filterChecked,
+                                onClick = onFilterClick,
+                                iconRes = R.drawable.ic_filter_list_24dp,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fun browseItemKey(
+    index: Int,
+    item: BrowseMangaUi,
+): Any = if (item.id != -1L) item.id else "idx-$index"
+
+private fun browseGridMinCellSize(gridSize: Float): Dp {
+    val raw = 1.5f.pow(gridSize)
+    val cellDp = ((raw * 4f).roundToInt() / 4f * 100f)
+    return cellDp.dp.coerceIn(72.dp, 240.dp)
+}
+
+@Composable
+private fun BrowseLoadingFooter() {
+    Box(
+        modifier = Modifier.fillMaxWidth().padding(16.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        CircularProgressIndicator(modifier = Modifier.size(24.dp))
+    }
+}
+
+@Composable
+private fun BrowseErrorContent(
+    state: BrowseSourceUiState,
+    topPadding: Dp,
+    bottomPadding: Dp,
+    onRetryClick: () -> Unit,
+    onOpenInWebViewClick: () -> Unit,
+    onLocalSourceHelpClick: () -> Unit,
+) {
+    Column(
+        modifier =
+            Modifier
+                .fillMaxSize()
+                .padding(top = topPadding + 32.dp, bottom = bottomPadding, start = 24.dp, end = 24.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Icon(
+            painter =
+                painterResource(
+                    if (state.showOpenInWebViewAction) R.drawable.ic_browse_off_24dp else R.drawable.ic_local_library_24dp,
+                ),
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(64.dp),
+        )
+        Spacer(modifier = Modifier.size(16.dp))
+        Text(
+            text = state.errorMessage.orEmpty(),
+            style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.onSurface,
+        )
+        Spacer(modifier = Modifier.size(16.dp))
+        if (state.showRetryAction) {
+            Button(onClick = onRetryClick) {
+                Text(text = stringResource(R.string.retry))
+            }
+        }
+        if (state.showLocalSourceHelpAction) {
+            TextButton(onClick = onLocalSourceHelpClick) {
+                Text(text = stringResource(R.string.local_source_help_guide))
+            }
+        }
+        if (state.showOpenInWebViewAction) {
+            TextButton(onClick = onOpenInWebViewClick) {
+                Text(text = stringResource(R.string.open_in_webview))
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun BrowseBarButton(
+    text: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    iconRes: Int? = null,
+) {
+    Surface(
+        shape = RoundedCornerShape(50),
+        color = if (selected) MaterialTheme.colorScheme.primary else Color.Transparent,
+        contentColor = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
+        modifier = Modifier.combinedClickable(role = Role.Button, onClick = onClick),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (iconRes != null) {
+                Icon(
+                    painter = painterResource(iconRes),
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+            }
+            Text(text = text, style = MaterialTheme.typography.labelLarge, maxLines = 1)
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun BrowseGridItem(
+    item: BrowseMangaUi,
+    libraryLayoutType: Int,
+    outlineOnCovers: Boolean,
+    onClick: () -> Unit,
+    onLongClick: (Float, Float) -> Unit,
+) {
+    var positionX by remember(item.id) { mutableFloatStateOf(0f) }
+    var positionY by remember(item.id) { mutableFloatStateOf(0f) }
+    val dimmed = item.isFavorite || item.isDuplicateInLibrary
+    val coverShape = RoundedCornerShape(6.dp)
+    val coverModifier =
+        Modifier
+            .fillMaxWidth()
+            .aspectRatio(2f / 3f)
+            .clip(coverShape)
+            .then(if (outlineOnCovers) Modifier.border(1.dp, MaterialTheme.colorScheme.outlineVariant, coverShape) else Modifier)
+
+    Column(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .onGloballyPositioned { coordinates ->
+                    val position = coordinates.positionInRoot()
+                    positionX = position.x
+                    positionY = position.y
+                }.combinedClickable(role = Role.Button, onClick = onClick, onLongClick = { onLongClick(positionX, positionY) }),
+    ) {
+        when (libraryLayoutType) {
+            LibraryItem.LAYOUT_COMPACT_GRID -> {
+                Box(modifier = coverModifier) {
+                    MangaCover(
+                        model = item.coverModel,
+                        modifier = Modifier.fillMaxSize().then(if (dimmed) Modifier.alpha(0.34f) else Modifier),
+                        contentDescription = item.title,
+                    )
+                    Box(
+                        modifier =
+                            Modifier
+                                .align(Alignment.BottomStart)
+                                .fillMaxWidth()
+                                .background(
+                                    Brush.verticalGradient(
+                                        colors = listOf(Color.Transparent, Color.Black.copy(alpha = 0.72f)),
+                                    ),
+                                ).padding(horizontal = 8.dp, vertical = 6.dp),
+                    ) {
+                        Text(
+                            text = item.title,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Color.White,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    BrowseGridBadges(item = item)
+                }
+            }
+            LibraryItem.LAYOUT_COVER_ONLY_GRID -> {
+                Box(modifier = coverModifier) {
+                    MangaCover(
+                        model = item.coverModel,
+                        modifier = Modifier.fillMaxSize().then(if (dimmed) Modifier.alpha(0.34f) else Modifier),
+                        contentDescription = item.title,
+                    )
+                    BrowseGridBadges(item = item)
+                }
+            }
+            else -> {
+                Box(
+                    modifier = coverModifier,
+                ) {
+                    MangaCover(
+                        model = item.coverModel,
+                        modifier = Modifier.fillMaxSize().then(if (dimmed) Modifier.alpha(0.34f) else Modifier),
+                        contentDescription = item.title,
+                    )
+                    BrowseGridBadges(item = item)
+                }
+                Text(
+                    text = item.title,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(top = 4.dp),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun BrowseGridBadges(item: BrowseMangaUi) {
+    if (!item.isFavorite && !item.isDuplicateInLibrary) return
+    Column(
+        modifier = Modifier.padding(4.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        if (item.isFavorite) {
+            BrowseBadge(text = stringResource(R.string.in_library))
+        }
+        if (item.isDuplicateInLibrary) {
+            BrowseBadge(text = stringResource(R.string.duplicate_in_library))
+        }
+    }
+}
+
+@Composable
+private fun BrowseBadge(
+    text: String,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        modifier = modifier,
+        shape = RoundedCornerShape(4.dp),
+        color = MaterialTheme.colorScheme.primary,
+        contentColor = MaterialTheme.colorScheme.onPrimary,
+    ) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelSmall,
+            modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp),
+            maxLines = 1,
+        )
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun BrowseListItem(
+    item: BrowseMangaUi,
+    outlineOnCovers: Boolean,
+    onClick: () -> Unit,
+    onLongClick: (Float, Float) -> Unit,
+) {
+    var positionX by remember(item.id) { mutableFloatStateOf(0f) }
+    var positionY by remember(item.id) { mutableFloatStateOf(0f) }
+    val dimmed = item.isFavorite || item.isDuplicateInLibrary
+    val coverShape = RoundedCornerShape(6.dp)
+
+    Row(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 8.dp, vertical = 4.dp)
+                .clip(RoundedCornerShape(8.dp))
+                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                .onGloballyPositioned { coordinates ->
+                    val position = coordinates.positionInRoot()
+                    positionX = position.x
+                    positionY = position.y
+                }.combinedClickable(role = Role.Button, onClick = onClick, onLongClick = { onLongClick(positionX, positionY) })
+                .padding(horizontal = 8.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        MangaCover(
+            model = item.coverModel,
+            modifier =
+                Modifier
+                    .size(width = 52.dp, height = 72.dp)
+                    .clip(coverShape)
+                    .then(
+                        if (outlineOnCovers) {
+                            Modifier.border(1.dp, MaterialTheme.colorScheme.outlineVariant, coverShape)
+                        } else {
+                            Modifier
+                        },
+                    ).then(if (dimmed) Modifier.alpha(0.34f) else Modifier),
+            contentDescription = item.title,
+        )
+        Spacer(modifier = Modifier.width(12.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = item.title,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (item.isFavorite || item.isDuplicateInLibrary) {
+                Spacer(modifier = Modifier.size(6.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (item.isFavorite) {
+                        BrowseBadge(text = stringResource(R.string.in_library))
+                    }
+                    if (item.isDuplicateInLibrary) {
+                        BrowseBadge(text = stringResource(R.string.duplicate_in_library))
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun GridLoadMoreEffect(
+    gridState: LazyGridState,
+    totalItems: Int,
+    isLoadingMore: Boolean,
+    onFirstVisibleIndexChange: (Int) -> Unit,
+    onLoadMore: () -> Unit,
+) {
+    val currentTotal by rememberUpdatedState(totalItems)
+    val currentLoading by rememberUpdatedState(isLoadingMore)
+    val currentOnLoadMore by rememberUpdatedState(onLoadMore)
+    val currentOnFirstVisible by rememberUpdatedState(onFirstVisibleIndexChange)
+
+    LaunchedEffect(gridState) {
+        snapshotFlow {
+            val info = gridState.layoutInfo.visibleItemsInfo
+            (info.firstOrNull()?.index ?: -1) to (info.lastOrNull()?.index ?: -1)
+        }.collect { (first, last) ->
+            if (first >= 0) currentOnFirstVisible(first)
+            val total = currentTotal
+            if (total > 0 && !currentLoading && last >= total - LOAD_MORE_THRESHOLD) {
+                currentOnLoadMore()
+            }
+        }
+    }
+    LaunchedEffect(totalItems, isLoadingMore) {
+        val total = currentTotal
+        if (total > 0 && !isLoadingMore) {
+            val last =
+                gridState.layoutInfo.visibleItemsInfo
+                    .lastOrNull()
+                    ?.index ?: -1
+            if (last >= total - LOAD_MORE_THRESHOLD) {
+                onLoadMore()
+            }
+        }
+    }
+}
+
+@Composable
+private fun ListLoadMoreEffect(
+    listState: LazyListState,
+    totalItems: Int,
+    isLoadingMore: Boolean,
+    onFirstVisibleIndexChange: (Int) -> Unit,
+    onLoadMore: () -> Unit,
+) {
+    val currentTotal by rememberUpdatedState(totalItems)
+    val currentLoading by rememberUpdatedState(isLoadingMore)
+    val currentOnLoadMore by rememberUpdatedState(onLoadMore)
+    val currentOnFirstVisible by rememberUpdatedState(onFirstVisibleIndexChange)
+
+    LaunchedEffect(listState) {
+        snapshotFlow {
+            val info = listState.layoutInfo.visibleItemsInfo
+            (info.firstOrNull()?.index ?: -1) to (info.lastOrNull()?.index ?: -1)
+        }.collect { (first, last) ->
+            if (first >= 0) currentOnFirstVisible(first)
+            val total = currentTotal
+            if (total > 0 && !currentLoading && last >= total - LOAD_MORE_THRESHOLD) {
+                currentOnLoadMore()
+            }
+        }
+    }
+    LaunchedEffect(totalItems, isLoadingMore) {
+        val total = currentTotal
+        if (total > 0 && !isLoadingMore) {
+            val last =
+                listState.layoutInfo.visibleItemsInfo
+                    .lastOrNull()
+                    ?.index ?: -1
+            if (last >= total - LOAD_MORE_THRESHOLD) {
+                onLoadMore()
+            }
+        }
+    }
+}

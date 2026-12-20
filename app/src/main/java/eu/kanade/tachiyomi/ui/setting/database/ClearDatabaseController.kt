@@ -1,45 +1,32 @@
 package eu.kanade.tachiyomi.ui.setting.database
 
-import android.annotation.SuppressLint
 import android.view.LayoutInflater
 import android.view.Menu
 import android.view.MenuInflater
 import android.view.MenuItem
 import android.view.View
-import android.view.ViewGroup
-import androidx.core.view.WindowInsetsCompat.Type.systemBars
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.core.view.forEach
-import androidx.core.view.isInvisible
-import androidx.core.view.isVisible
-import androidx.core.view.marginBottom
-import androidx.core.view.marginTop
-import androidx.core.view.updateLayoutParams
-import androidx.core.view.updatePadding
-import androidx.recyclerview.widget.LinearLayoutManager
-import androidx.recyclerview.widget.RecyclerView
-import eu.davidea.flexibleadapter.FlexibleAdapter
-import eu.davidea.flexibleadapter.Payload
 import eu.kanade.tachiyomi.R
-import eu.kanade.tachiyomi.databinding.ClearDatabaseControllerBinding
 import eu.kanade.tachiyomi.ui.base.controller.BaseCoroutineController
-import eu.kanade.tachiyomi.util.system.materialAlertDialog
-import eu.kanade.tachiyomi.util.system.rootWindowInsetsCompat
-import eu.kanade.tachiyomi.util.system.setCustomTitleAndMessage
-import eu.kanade.tachiyomi.util.view.activityBinding
-import eu.kanade.tachiyomi.util.view.fullAppBarHeight
-import eu.kanade.tachiyomi.util.view.scrollViewWith
+import eu.kanade.tachiyomi.ui.main.compose.mainShellState
+import eu.kanade.tachiyomi.ui.main.compose.rememberShellContentPadding
+import eu.kanade.tachiyomi.ui.more.stats.compose.ComposeViewBinding
+import eu.kanade.tachiyomi.ui.more.stats.compose.createComposeViewBinding
+import eu.kanade.tachiyomi.ui.more.stats.compose.setOwnersFrom
+import eu.kanade.tachiyomi.ui.setting.database.compose.ClearDatabaseScreen
+import eu.kanade.tachiyomi.util.compose.AppComposeTheme
 import eu.kanade.tachiyomi.util.view.snack
-import kotlin.math.max
-import kotlin.math.roundToInt
 
-class ClearDatabaseController :
-    BaseCoroutineController<ClearDatabaseControllerBinding, ClearDatabasePresenter>(),
-    FlexibleAdapter.OnItemClickListener,
-    FlexibleAdapter.OnUpdateListener {
-    private var adapter: FlexibleAdapter<ClearDatabaseSourceItem>? = null
+class ClearDatabaseController : BaseCoroutineController<ComposeViewBinding, ClearDatabasePresenter>() {
+    private var sourceItems by mutableStateOf<List<ClearDatabaseSourceItem>>(emptyList())
+    private var selectedSourceIds by mutableStateOf<Set<Long>>(emptySet())
+    private var showClearDialog by mutableStateOf(false)
     private var menu: Menu? = null
 
-    override fun createBinding(inflater: LayoutInflater): ClearDatabaseControllerBinding = ClearDatabaseControllerBinding.inflate(inflater)
+    override fun createBinding(inflater: LayoutInflater): ComposeViewBinding = createComposeViewBinding(inflater.context)
 
     override val presenter = ClearDatabasePresenter()
 
@@ -47,96 +34,39 @@ class ClearDatabaseController :
 
     override fun onViewCreated(view: View) {
         super.onViewCreated(view)
-
-        adapter = FlexibleAdapter<ClearDatabaseSourceItem>(null, this, true)
-        binding.recycler.adapter = adapter
-        binding.recycler.layoutManager = LinearLayoutManager(view.context)
-        binding.recycler.setHasFixedSize(true)
-        adapter?.fastScroller = binding.fastScroller
-        val fabBaseMarginBottom = binding.fab.marginBottom
-
-        scrollViewWith(
-            binding.recycler,
-            true,
-            afterInsets = { insets ->
-                if (binding.fastScroller.marginBottom != insets.getInsets(systemBars()).bottom + fabBaseMarginBottom) {
-                    binding.fab.updateLayoutParams<ViewGroup.MarginLayoutParams> {
-                        bottomMargin = insets.getInsets(systemBars()).bottom + fabBaseMarginBottom
-                    }
-                }
-                binding.recycler.updatePadding(
-                    bottom =
-                        if (adapter?.selectedItemCount ?: 0 > 0) {
-                            binding.fab.height + binding.fab.marginBottom
-                        } else {
-                            insets.getInsets(systemBars()).bottom
-                        },
+        activity?.let { binding.setOwnersFrom(it) }
+        binding.composeView.setContent {
+            val contentPadding =
+                rememberShellContentPadding(
+                    shellState = mainShellState,
+                    includeTop = true,
+                    includeBottom = true,
                 )
-                binding.fastScroller.updateLayoutParams<ViewGroup.MarginLayoutParams> {
-                    bottomMargin = insets.getInsets(systemBars()).bottom
-                }
-                binding.emptyView.updatePadding(
-                    top = (fullAppBarHeight ?: 0) + (activityBinding?.appBar?.paddingTop ?: 0),
-                    bottom = insets.getInsets(systemBars()).bottom,
-                )
-            },
-        )
-        binding.recycler.addOnScrollListener(
-            object : RecyclerView.OnScrollListener() {
-                fun updateFastScrollMargins() {
-                    if (binding.fastScroller.isFastScrolling) return
-                    val activityBinding = activityBinding ?: return
-                    val bigToolbarHeight = fullAppBarHeight ?: return
-                    val value =
-                        max(
-                            0,
-                            bigToolbarHeight + activityBinding.appBar.y.roundToInt(),
-                        ) + activityBinding.appBar.paddingTop
-                    if (value != binding.fastScroller.marginTop) {
-                        binding.fastScroller.updateLayoutParams<ViewGroup.MarginLayoutParams> {
-                            topMargin = value
+            AppComposeTheme {
+                ClearDatabaseScreen(
+                    items = sourceItems,
+                    selectedSourceIds = selectedSourceIds,
+                    showClearDialog = showClearDialog,
+                    topPadding = contentPadding.calculateTopPadding(),
+                    bottomPadding = contentPadding.calculateBottomPadding(),
+                    onItemClick = ::onItemClick,
+                    onClearClick = {
+                        if (selectedSourceIds.isNotEmpty()) {
+                            showClearDialog = true
                         }
-                    }
-                }
-
-                override fun onScrolled(
-                    recyclerView: RecyclerView,
-                    dx: Int,
-                    dy: Int,
-                ) {
-                    super.onScrolled(recyclerView, dx, dy)
-                    updateFastScrollMargins()
-                }
-
-                override fun onScrollStateChanged(
-                    recyclerView: RecyclerView,
-                    newState: Int,
-                ) {
-                    super.onScrollStateChanged(recyclerView, newState)
-                    updateFastScrollMargins()
-                }
-            },
-        )
-        binding.fab.isInvisible = true
-        binding.fab.setOnClickListener {
-            if (adapter!!.selectedItemCount > 0) {
-                val item = arrayOf(activity!!.getString(R.string.clear_db_exclude_read))
-                val selected = booleanArrayOf(true)
-                activity!!
-                    .materialAlertDialog()
-                    .setCustomTitleAndMessage(0, activity!!.getString(R.string.clear_database_confirmation))
-                    .setMultiChoiceItems(item, selected) { _, which, checked ->
-                        selected[which] = checked
-                    }.setPositiveButton(android.R.string.ok) { _, _ ->
-                        clearDatabaseForSelectedSources(selected.last())
-                    }.setNegativeButton(android.R.string.cancel, null)
-                    .show()
+                    },
+                    onClearDialogDismiss = { showClearDialog = false },
+                    onClearConfirm = { keepReadManga ->
+                        showClearDialog = false
+                        clearDatabaseForSelectedSources(keepReadManga)
+                    },
+                )
             }
         }
     }
 
     override fun onDestroyView(view: View) {
-        adapter = null
+        menu = null
         super.onDestroyView(view)
     }
 
@@ -152,24 +82,25 @@ class ClearDatabaseController :
                 ClearDatabasePresenter.SortSources.MOST_ENTRIES -> R.id.action_sort_largest
             }
         menu.findItem(id).isChecked = true
-        menu.forEach { menuItem -> menuItem.isVisible = (adapter?.itemCount ?: 0) > 0 }
+        val hasItems = sourceItems.isNotEmpty()
+        menu.forEach { menuItem -> menuItem.isVisible = hasItems }
         setUninstalledMenuItem()
     }
 
     private fun setUninstalledMenuItem() {
         menu?.findItem(R.id.action_select_uninstalled)?.isVisible =
             presenter.hasStubSources &&
-            adapter?.itemCount ?: 0 > 0
+            sourceItems.isNotEmpty()
     }
 
     override fun onOptionsItemSelected(item: MenuItem): Boolean {
-        val adapter = adapter ?: return false
         when (item.itemId) {
-            R.id.action_select_all -> adapter.selectAll()
+            R.id.action_select_all -> {
+                selectedSourceIds = sourceItems.map { it.source.id }.toSet()
+            }
             R.id.action_select_inverse -> {
-                adapter.currentItems.forEachIndexed { index, _ ->
-                    adapter.toggleSelection(index)
-                }
+                val allIds = sourceItems.map { it.source.id }.toSet()
+                selectedSourceIds = allIds - selectedSourceIds
             }
             R.id.action_sort_alpha, R.id.action_sort_largest -> {
                 val sortBy =
@@ -180,89 +111,46 @@ class ClearDatabaseController :
                     }
                 presenter.reorder(sortBy)
                 item.isChecked = true
-                adapter.clearSelection()
+                selectedSourceIds = emptySet()
             }
             R.id.action_select_uninstalled -> {
-                val currentSelection = adapter.selectedPositionsAsSet
-                val uninstalledSelection =
-                    (0 until adapter.itemCount)
-                        .filter { adapter.getItem(it)?.isStub == true }
-                currentSelection.clear()
-                currentSelection.addAll(uninstalledSelection)
+                selectedSourceIds = sourceItems.filter { it.isStub }.map { it.source.id }.toSet()
             }
+            else -> return super.onOptionsItemSelected(item)
         }
-        adapter.notifyItemRangeChanged(0, adapter.itemCount, Payload.SELECTION)
-        updateFab()
-        return super.onOptionsItemSelected(item)
-    }
-
-    override fun onUpdateEmptyView(size: Int) {
-        if (size > 0) {
-            binding.emptyView.hide()
-        } else {
-            binding.emptyView.show(
-                R.drawable.ic_book_24dp,
-                R.string.database_clean,
-            )
-        }
-        menu?.forEach { menuItem -> menuItem.isVisible = size > 0 }
-        setUninstalledMenuItem()
-    }
-
-    override fun onItemClick(
-        view: View?,
-        position: Int,
-    ): Boolean {
-        val adapter = adapter ?: return false
-        adapter.toggleSelection(position)
-        adapter.notifyItemChanged(position, Payload.SELECTION)
-        updateFab()
         return true
     }
 
     override fun onPrepareOptionsMenu(menu: Menu) {
         super.onPrepareOptionsMenu(menu)
-        val size = adapter?.itemCount ?: 0
-        menu.forEach { menuItem -> menuItem.isVisible = size > 0 }
+        val hasItems = sourceItems.isNotEmpty()
+        menu.forEach { menuItem -> menuItem.isVisible = hasItems }
         setUninstalledMenuItem()
     }
 
     fun setItems(items: List<ClearDatabaseSourceItem>) {
-        adapter?.updateDataSet(items)
-        menu?.findItem(R.id.action_select_uninstalled)?.isVisible = presenter.hasStubSources
+        this.sourceItems = items
+        val itemIds = items.map { it.source.id }.toSet()
+        selectedSourceIds = selectedSourceIds.intersect(itemIds)
+        menu?.findItem(R.id.action_select_uninstalled)?.isVisible =
+            presenter.hasStubSources &&
+            items.isNotEmpty()
     }
 
-    private fun updateFab() {
-        val adapter = adapter ?: return
-        if (adapter.selectedItemCount > 0) {
-            binding.fab.show()
-        } else {
-            binding.fab.hide()
-        }
-        val bottomPadding =
-            if (adapter.selectedItemCount > 0) {
-                binding.fab.height + binding.fab.marginBottom
+    private fun onItemClick(item: ClearDatabaseSourceItem) {
+        val id = item.source.id
+        selectedSourceIds =
+            if (id in selectedSourceIds) {
+                selectedSourceIds - id
             } else {
-                binding.root.rootWindowInsetsCompat
-                    ?.getInsets(systemBars())
-                    ?.bottom ?: 0
+                selectedSourceIds + id
             }
-        if (bottomPadding != binding.recycler.paddingBottom) {
-            binding.recycler.updatePadding(bottom = bottomPadding)
-        }
     }
 
-    @SuppressLint("NotifyDataSetChanged")
     private fun clearDatabaseForSelectedSources(keepReadManga: Boolean) {
-        val adapter = adapter ?: return
-        val selectedSourceIds =
-            adapter.selectedPositions.mapNotNull { position ->
-                adapter.getItem(position)?.source?.id
-            }
-        presenter.clearDatabaseForSourceIds(selectedSourceIds, keepReadManga)
-        binding.fab.isVisible = false
-        adapter.clearSelection()
-        adapter.notifyDataSetChanged()
+        val selectedIds = sourceItems.filter { it.source.id in selectedSourceIds }.map { it.source.id }
+        presenter.clearDatabaseForSourceIds(selectedIds, keepReadManga)
+        selectedSourceIds = emptySet()
         view?.snack(R.string.clear_database_completed)
     }
 }

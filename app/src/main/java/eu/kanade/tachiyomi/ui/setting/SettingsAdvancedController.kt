@@ -11,10 +11,18 @@ import android.webkit.WebView
 import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
 import androidx.core.net.toUri
 import androidx.lifecycle.lifecycleScope
+import androidx.preference.PreferenceManager
 import androidx.preference.PreferenceScreen
-import eu.kanade.tachiyomi.BuildConfig
+import com.fredporciuncula.flow.preferences.FlowSharedPreferences
 import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.data.cache.ChapterCache
 import eu.kanade.tachiyomi.data.cache.CoverCache
@@ -44,6 +52,9 @@ import eu.kanade.tachiyomi.network.PREF_DOH_QUAD9
 import eu.kanade.tachiyomi.network.PREF_DOH_SHECAN
 import eu.kanade.tachiyomi.source.SourceManager
 import eu.kanade.tachiyomi.ui.main.MainActivity
+import eu.kanade.tachiyomi.ui.setting.compose.ComposeSettingsController
+import eu.kanade.tachiyomi.ui.setting.compose.advancedsettings.AdvancedSettingsScreen
+import eu.kanade.tachiyomi.ui.setting.compose.collectAsState
 import eu.kanade.tachiyomi.ui.setting.database.ClearDatabaseController
 import eu.kanade.tachiyomi.ui.setting.debug.DebugController
 import eu.kanade.tachiyomi.util.CrashLogUtil
@@ -71,7 +82,9 @@ import uy.kohesive.injekt.api.get
 import uy.kohesive.injekt.injectLazy
 import java.io.File
 
-class SettingsAdvancedController : SettingsController() {
+class SettingsAdvancedController : ComposeSettingsController() {
+    override val settingsTitleRes: Int = R.string.advanced
+
     private val network: NetworkHelper by injectLazy()
 
     private val chapterCache: ChapterCache by injectLazy()
@@ -84,8 +97,184 @@ class SettingsAdvancedController : SettingsController() {
 
     val trustExtension: TrustExtension by injectLazy()
 
-    private val isUpdaterEnabled = BuildConfig.INCLUDE_UPDATER
+    private var chapterCacheSizeState by mutableStateOf<String?>(null)
 
+    @Composable
+    override fun ComposeContent() {
+        val context = LocalContext.current
+
+        LaunchedEffect(Unit) {
+            (activity as? MainActivity)?.showNotificationPermissionPrompt(true)
+        }
+
+        val flowPrefs =
+            remember {
+                FlowSharedPreferences(PreferenceManager.getDefaultSharedPreferences(context))
+            }
+        val dohProviderPref = remember { preferences.getInt(PreferenceKeys.dohProvider, -1) }
+        val userAgentPref = remember { preferences.defaultUserAgent() }
+        val forceBypassCloudflarePref =
+            remember { flowPrefs.getBoolean(PreferenceKeys.forceBypassCloudflare, false) }
+        val useFlareSolverrPref =
+            remember { flowPrefs.getBoolean(PreferenceKeys.useFlareSolverr, false) }
+        val flareSolverrUrlPref =
+            remember { preferences.getStringPref(PreferenceKeys.flareSolverrUrl, "") }
+        val extensionInstallerPref = remember { preferences.extensionInstaller() }
+
+        val dohProvider by dohProviderPref.collectAsState()
+        val userAgent by userAgentPref.collectAsState()
+        val forceBypassCloudflare by forceBypassCloudflarePref.collectAsState()
+        val useFlareSolverr by useFlareSolverrPref.collectAsState()
+        val flareSolverrUrl by flareSolverrUrlPref.collectAsState()
+        val extensionInstaller by extensionInstallerPref.collectAsState()
+
+        val powerManager =
+            remember(context) {
+                context.getSystemService(Context.POWER_SERVICE) as? PowerManager?
+            }
+        val initialChapterCacheSize = remember { chapterCache.readableSize }
+        val chapterCacheSize = chapterCacheSizeState ?: initialChapterCacheSize
+        val cleanCoversSize = remember { coverCache.getChapterCacheSize() }
+        val nonLibraryCoversSize = remember { coverCache.getOnlineCoverCacheSize() }
+
+        fun onUserAgentChange(input: String): Boolean {
+            try {
+                Headers.Builder().add("User-Agent", input)
+            } catch (_: IllegalArgumentException) {
+                context.toast(R.string.error_user_agent_string_invalid)
+                return false
+            }
+            if (input.isBlank()) {
+                userAgentPref.delete()
+            } else {
+                userAgentPref.set(input)
+            }
+            return true
+        }
+
+        fun onFlareSolverrUrlChange(input: String): Boolean {
+            val url = input.trim()
+            when {
+                url.isEmpty() -> useFlareSolverrPref.set(false)
+                FlareSolverr.endpoint(url) == null -> {
+                    context.toast(R.string.flaresolverr_invalid_url)
+                    return false
+                }
+                flareSolverrUrlPref.get().trim().isEmpty() -> useFlareSolverrPref.set(true)
+            }
+            if (input.isBlank()) {
+                flareSolverrUrlPref.delete()
+            } else {
+                flareSolverrUrlPref.set(input)
+            }
+            return true
+        }
+
+        fun onUseFlareSolverrChange(enabled: Boolean): Boolean {
+            if (enabled && FlareSolverr.endpoint(flareSolverrUrlPref.get()) == null) {
+                return false
+            }
+            useFlareSolverrPref.set(enabled)
+            return true
+        }
+
+        fun onExtensionInstallerChange(value: Int) {
+            if (value == ExtensionInstaller.SHIZUKU) {
+                if (!context.isPackageInstalled(ShizukuInstaller.shizukuPkgName) && !Sui.isSui()) {
+                    val hostActivity = activity
+                    if (hostActivity != null) {
+                        hostActivity
+                            .materialAlertDialog()
+                            .setTitle(R.string.ext_installer_shizuku)
+                            .setMessage(R.string.ext_installer_shizuku_unavailable_dialog)
+                            .setPositiveButton(R.string.download) { _, _ ->
+                                openInBrowser(ShizukuInstaller.downloadLink)
+                            }.setNegativeButton(android.R.string.cancel, null)
+                            .show()
+                    }
+                    return
+                }
+            }
+            extensionInstallerPref.set(value)
+        }
+
+        AdvancedSettingsScreen(
+            onDumpCrashLogsClick = {
+                viewScope.launchIO {
+                    CrashLogUtil(context.localeContext).dumpLogs()
+                }
+            },
+            onDebugInfoClick = {
+                router.pushController(DebugController().withFadeTransaction())
+            },
+            showBatteryOptimization = powerManager != null,
+            onDisableBatteryOptimizationClick = ::onDisableBatteryOptimizationClick,
+            onDontKillMyAppClick = {
+                openInBrowser("https://dontkillmyapp.com/")
+            },
+            chapterCacheSize = chapterCacheSize,
+            onClearChapterCacheClick = ::clearChapterCache,
+            onForceDownloadCacheRefreshClick = {
+                downloadManager.refreshCache()
+                context.toast(R.string.finding_downloads)
+            },
+            cleanCoversSize = cleanCoversSize,
+            onCleanCachedCoversClick = {
+                context.toast(R.string.starting_cleanup)
+                (activity as? AppCompatActivity)?.lifecycleScope?.launchIO {
+                    coverCache.deleteOldCovers()
+                }
+            },
+            nonLibraryCoversSize = nonLibraryCoversSize,
+            onClearNonLibraryCoversClick = {
+                context.toast(R.string.starting_cleanup)
+                (activity as? AppCompatActivity)?.lifecycleScope?.launchIO {
+                    coverCache.deleteAllCachedCovers()
+                }
+            },
+            onCleanDownloadedChaptersClick = ::showCleanDownloadsDialog,
+            onClearWebViewDataClick = ::clearWebViewData,
+            onClearDatabaseClick = {
+                router.pushController(ClearDatabaseController().withFadeTransaction())
+            },
+            onClearCookiesClick = {
+                network.cookieJar.removeAll()
+                activity?.toast(R.string.cookies_cleared)
+            },
+            dohProvider = dohProvider,
+            onDohProviderChange = { value ->
+                dohProviderPref.set(value)
+                context.toast(R.string.requires_app_restart)
+            },
+            userAgent = userAgent,
+            userAgentDefaultValue = userAgentPref.defaultValue,
+            onUserAgentChange = ::onUserAgentChange,
+            forceBypassCloudflare = forceBypassCloudflare,
+            onForceBypassCloudflareChange = { forceBypassCloudflarePref.set(it) },
+            useFlareSolverr = useFlareSolverr,
+            onUseFlareSolverrChange = ::onUseFlareSolverrChange,
+            flareSolverrUrl = flareSolverrUrl,
+            onFlareSolverrUrlChange = ::onFlareSolverrUrlChange,
+            extensionInstaller = extensionInstaller,
+            onExtensionInstallerChange = ::onExtensionInstallerChange,
+            showExtensionInstallerInfo =
+                extensionInstaller != ExtensionInstaller.PACKAGE_INSTALLER &&
+                    Build.VERSION.SDK_INT < Build.VERSION_CODES.S,
+            onRevokeTrustClick = {
+                trustExtension.revokeAll()
+                activity?.toast(R.string.requires_app_restart)
+            },
+            onRefreshLibraryMetadataClick = {
+                LibraryUpdateJob.startNow(context, target = Target.DETAILS)
+            },
+            onRefreshTrackingMetadataClick = {
+                LibraryUpdateJob.startNow(context, target = Target.TRACKING)
+            },
+            contentPadding = contentPaddingValues(),
+        )
+    }
+
+    // Settings search indexes via setupPreferenceScreen; the Compose UI path never calls it.
     @SuppressLint("BatteryLife")
     override fun setupPreferenceScreen(screen: PreferenceScreen) =
         screen.apply {
@@ -99,7 +288,6 @@ class SettingsAdvancedController : SettingsController() {
                 summaryRes = R.string.saves_error_logs
 
                 onClick {
-                    // Off the main thread since dumping now waits for logcat to finish writing
                     viewScope.launchIO {
                         CrashLogUtil(context.localeContext).dumpLogs()
                     }
@@ -124,19 +312,7 @@ class SettingsAdvancedController : SettingsController() {
                         titleRes = R.string.disable_battery_optimization
                         summaryRes = R.string.disable_if_issues_with_updating
 
-                        onClick {
-                            val packageName: String = context.packageName
-                            if (!pm.isIgnoringBatteryOptimizations(packageName)) {
-                                val intent =
-                                    Intent().apply {
-                                        action = Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS
-                                        data = "package:$packageName".toUri()
-                                    }
-                                startActivity(intent)
-                            } else {
-                                context.toast(R.string.battery_optimization_disabled)
-                            }
-                        }
+                        onClick { onDisableBatteryOptimizationClick() }
                     }
                 }
 
@@ -150,31 +326,7 @@ class SettingsAdvancedController : SettingsController() {
                     }
                 }
             }
-/*
-            if (isUpdaterEnabled) {
-                switchPreference {
-                    titleRes = R.string.check_for_beta_releases
-                    summaryRes = R.string.try_new_features
-                    bindTo(preferences.checkForBetas())
 
-                    onChange {
-                        it as Boolean
-                        if (it != BuildConfig.BETA) {
-                            activity!!
-                                .materialAlertDialog()
-                                .setTitle(R.string.warning)
-                                .setMessage(if (it) R.string.warning_enroll_into_beta else R.string.warning_unenroll_from_beta)
-                                .setPositiveButton(android.R.string.ok) { _, _ -> isChecked = it }
-                                .setNegativeButton(android.R.string.cancel, null)
-                                .show()
-                            false
-                        } else {
-                            true
-                        }
-                    }
-                }
-            }
-*/
             preferenceCategory {
                 titleRes = R.string.data_management
                 preference {
@@ -232,29 +384,7 @@ class SettingsAdvancedController : SettingsController() {
 
                     summaryRes = R.string.delete_unused_chapters
 
-                    onClick {
-                        activity!!
-                            .materialAlertDialog()
-                            .setTitle(R.string.clean_up_downloaded_chapters)
-                            .setMultiChoiceItems(
-                                R.array.clean_up_downloads,
-                                booleanArrayOf(true, true, true),
-                            ) { dialog, position, _ ->
-                                if (position == 0) {
-                                    val listView = (dialog as AlertDialog).listView
-                                    listView.setItemChecked(position, true)
-                                }
-                            }.setPositiveButton(android.R.string.ok) { dialog, _ ->
-                                val listView = (dialog as AlertDialog).listView
-                                val deleteRead = listView.isItemChecked(1)
-                                val deleteNonFavorite = listView.isItemChecked(2)
-                                cleanupDownloads(deleteRead, deleteNonFavorite)
-                            }.setNegativeButton(android.R.string.cancel, null)
-                            .show()
-                            .apply {
-                                disableItems(arrayOf(activity!!.getString(R.string.clean_orphaned_downloads)))
-                            }
-                    }
+                    onClick { showCleanDownloadsDialog() }
                 }
                 preference {
                     key = "pref_clear_webview_data"
@@ -330,7 +460,6 @@ class SettingsAdvancedController : SettingsController() {
                     onChange {
                         it as String
                         try {
-                            // OkHttp checks for valid values internally
                             Headers.Builder().add("User-Agent", it)
                         } catch (_: IllegalArgumentException) {
                             context.toast(R.string.error_user_agent_string_invalid)
@@ -457,6 +586,47 @@ class SettingsAdvancedController : SettingsController() {
             }
         }
 
+    private fun onDisableBatteryOptimizationClick() {
+        val context = activity ?: applicationContext ?: return
+        val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager? ?: return
+        val packageName: String = context.packageName
+        if (!pm.isIgnoringBatteryOptimizations(packageName)) {
+            val intent =
+                Intent().apply {
+                    action = Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS
+                    data = "package:$packageName".toUri()
+                }
+            startActivity(intent)
+        } else {
+            context.toast(R.string.battery_optimization_disabled)
+        }
+    }
+
+    private fun showCleanDownloadsDialog() {
+        val activity = activity ?: return
+        activity
+            .materialAlertDialog()
+            .setTitle(R.string.clean_up_downloaded_chapters)
+            .setMultiChoiceItems(
+                R.array.clean_up_downloads,
+                booleanArrayOf(true, true, true),
+            ) { dialog, position, _ ->
+                if (position == 0) {
+                    val listView = (dialog as AlertDialog).listView
+                    listView.setItemChecked(position, true)
+                }
+            }.setPositiveButton(android.R.string.ok) { dialog, _ ->
+                val listView = (dialog as AlertDialog).listView
+                val deleteRead = listView.isItemChecked(1)
+                val deleteNonFavorite = listView.isItemChecked(2)
+                cleanupDownloads(deleteRead, deleteNonFavorite)
+            }.setNegativeButton(android.R.string.cancel, null)
+            .show()
+            .apply {
+                disableItems(arrayOf(activity.getString(R.string.clean_orphaned_downloads)))
+            }
+    }
+
     private fun cleanupDownloads(
         removeRead: Boolean,
         removeNonFavorite: Boolean,
@@ -478,7 +648,6 @@ class SettingsAdvancedController : SettingsController() {
                     for (mangaFolder in mangaFolders) {
                         val manga = sourceManga.find { downloadProvider.getMangaDirName(it) == mangaFolder.name }
                         if (manga == null) {
-                            // download is orphaned and not even in the db delete it if remove non favorited is enabled
                             if (removeNonFavorite) {
                                 foldersCleared += 1 + (mangaFolder.listFiles()?.size ?: 0)
                                 mangaFolder.delete()
@@ -525,7 +694,8 @@ class SettingsAdvancedController : SettingsController() {
                             deletedFiles,
                         ),
                     )
-                    findPreference(CLEAR_CACHE_KEY)?.summary =
+                    chapterCacheSizeState = chapterCache.readableSize
+                    preferenceScreen?.findPreference<androidx.preference.Preference>(CLEAR_CACHE_KEY)?.summary =
                         resources?.getString(R.string.used_, chapterCache.readableSize)
                 }
             } catch (_: Exception) {

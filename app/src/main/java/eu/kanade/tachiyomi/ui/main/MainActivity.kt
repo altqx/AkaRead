@@ -17,6 +17,8 @@ import android.graphics.Rect
 import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
+import android.text.Editable
+import android.text.TextWatcher
 import android.view.GestureDetector
 import android.view.Gravity
 import android.view.Menu
@@ -29,6 +31,7 @@ import android.view.Window
 import android.view.WindowManager
 import android.view.animation.AccelerateDecelerateInterpolator
 import android.view.animation.DecelerateInterpolator
+import android.widget.EditText
 import android.widget.FrameLayout
 import androidx.activity.BackEventCompat
 import androidx.activity.OnBackPressedCallback
@@ -39,6 +42,10 @@ import androidx.appcompat.view.menu.ActionMenuItemView
 import androidx.appcompat.view.menu.MenuItemImpl
 import androidx.appcompat.widget.ActionMenuView
 import androidx.appcompat.widget.Toolbar
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarResult
+import androidx.compose.ui.platform.ComposeView
+import androidx.coordinatorlayout.widget.CoordinatorLayout
 import androidx.core.animation.doOnEnd
 import androidx.core.app.ActivityCompat
 import androidx.core.content.getSystemService
@@ -60,6 +67,9 @@ import androidx.core.view.updatePadding
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
+import androidx.lifecycle.setViewTreeLifecycleOwner
+import androidx.lifecycle.setViewTreeViewModelStoreOwner
+import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import androidx.window.layout.DisplayFeature
 import androidx.window.layout.FoldingFeature
 import androidx.window.layout.WindowInfoTracker
@@ -103,6 +113,11 @@ import eu.kanade.tachiyomi.ui.base.controller.BaseController
 import eu.kanade.tachiyomi.ui.base.controller.DialogController
 import eu.kanade.tachiyomi.ui.base.controller.currentIncognitoSourceId
 import eu.kanade.tachiyomi.ui.library.LibraryController
+import eu.kanade.tachiyomi.ui.main.compose.MainRecentsItem
+import eu.kanade.tachiyomi.ui.main.compose.MainShellHost
+import eu.kanade.tachiyomi.ui.main.compose.MainShellState
+import eu.kanade.tachiyomi.ui.main.compose.MainTab
+import eu.kanade.tachiyomi.ui.main.compose.ShellMenuItem
 import eu.kanade.tachiyomi.ui.manga.MangaDetailsController
 import eu.kanade.tachiyomi.ui.more.AboutController
 import eu.kanade.tachiyomi.ui.more.OverflowDialog
@@ -117,6 +132,7 @@ import eu.kanade.tachiyomi.ui.source.BrowseController
 import eu.kanade.tachiyomi.ui.source.browse.BrowseSourceController
 import eu.kanade.tachiyomi.ui.source.browse.repos.RepoController
 import eu.kanade.tachiyomi.ui.source.globalsearch.GlobalSearchController
+import eu.kanade.tachiyomi.util.compose.AppComposeTheme
 import eu.kanade.tachiyomi.util.manga.MangaCoverMetadata
 import eu.kanade.tachiyomi.util.manga.MangaShortcutManager
 import eu.kanade.tachiyomi.util.system.contextCompatDrawable
@@ -146,7 +162,6 @@ import eu.kanade.tachiyomi.util.view.getItemView
 import eu.kanade.tachiyomi.util.view.gradientBackgroundColor
 import eu.kanade.tachiyomi.util.view.isControllerVisible
 import eu.kanade.tachiyomi.util.view.mainRecyclerView
-import eu.kanade.tachiyomi.util.view.snack
 import eu.kanade.tachiyomi.util.view.withFadeInTransaction
 import eu.kanade.tachiyomi.util.view.withFadeTransaction
 import kotlinx.coroutines.Dispatchers
@@ -170,6 +185,12 @@ import kotlin.time.Duration.Companion.seconds
 open class MainActivity : BaseActivity<MainActivityBinding>() {
     protected lateinit var router: Router
     private var recreatingForSettingsChange = false
+
+    val shellState = MainShellState()
+    private var continueSwitchingTabs = false
+    private var shellActionModeCallback: ActionMode.Callback? = null
+    private var lastMenuSignature = ""
+    private var lastActionModeSignature = ""
 
     /** Set while [syncRecentsNavSelection] moves the checked item, so it isn't taken as a tap. */
     private var isSyncingNavSelection = false
@@ -247,7 +268,20 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
     }
 
     val toolbarHeight: Int
-        get() = max(binding.toolbar.height, binding.cardFrame.height, binding.appBar.attrToolbarHeight)
+        get() =
+            if (!isBindingInitialized) {
+                attrToolbarHeightPx()
+            } else {
+                max(binding.toolbar.height, binding.cardFrame.height, binding.appBar.attrToolbarHeight)
+            }
+
+    private fun attrToolbarHeightPx(): Int {
+        val attrsArray = intArrayOf(R.attr.mainActionBarSize)
+        val array = obtainStyledAttributes(attrsArray)
+        val height = array.getDimensionPixelSize(0, 56.dpToPx)
+        array.recycle()
+        return height
+    }
 
     private var actionMode: ActionMode? = null
     private var backPressedCallback: OnBackPressedCallback? = null
@@ -266,12 +300,21 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
         includeSearchToolbar: Boolean,
         includeTabs: Boolean,
         includeLargeToolbar: Boolean,
-    ): Int =
-        if (!includeLargeToolbar || !binding.appBar.useLargeToolbar) {
-            toolbarHeight + if (includeTabs) 48.dpToPx else 0
-        } else {
-            binding.appBar.getEstimatedLayout(includeSearchToolbar, includeTabs, includeLargeToolbar)
+    ): Int {
+        val useLarge =
+            includeLargeToolbar &&
+                if (isBindingInitialized) {
+                    binding.appBar.useLargeToolbar
+                } else {
+                    preferences.useLargeToolbar().get()
+                }
+        val tabsHeight = if (includeTabs) 56.dpToPx else 0
+        return when {
+            includeSearchToolbar && !useLarge -> 68.dpToPx
+            !useLarge -> 64.dpToPx + tabsHeight
+            else -> 64.dpToPx + 80.dpToPx + (if (includeSearchToolbar) 68.dpToPx else 0) + tabsHeight
         }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         // Set up shared element transition and disable overlay so views don't show above system bars
@@ -282,18 +325,7 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
                     names: MutableList<String>,
                     sharedElements: MutableMap<String, View>,
                 ) {
-                    val mangaController =
-                        router.backstack.lastOrNull()?.controller as? MangaDetailsController
-                    if (mangaController == null || chapterIdToExitTo == 0L) {
-                        super.onMapSharedElements(names, sharedElements)
-                        return
-                    }
-                    if (names.isEmpty()) return
-                    val recyclerView = mangaController.binding.recycler
-                    val selectedViewHolder =
-                        recyclerView.findViewHolderForItemId(chapterIdToExitTo) ?: return
-                    sharedElements[names[0]] = selectedViewHolder.itemView
-                    chapterIdToExitTo = 0L
+                    super.onMapSharedElements(names, sharedElements)
                 }
             },
         )
@@ -351,8 +383,7 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
                         ) &&
                         actionMode == null &&
                         !(
-                            binding.searchToolbar.hasExpandedActionView() &&
-                                binding.cardFrame.isVisible &&
+                            isShimSearchExpanded() &&
                                 controller !is SearchControllerInterface
                         )
                     ) {
@@ -412,7 +443,58 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
         gestureDetector = GestureDetector(this, GestureListener())
         binding = MainActivityBinding.inflate(layoutInflater)
 
-        setContentView(binding.root)
+        val controllerContainerView = binding.controllerContainer
+        binding.mainContent.removeView(controllerContainerView)
+        controllerContainerView.layoutParams =
+            FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+        val containerHost =
+            FrameLayout(this).apply {
+                addView(controllerContainerView)
+            }
+        binding.mainContent.visibility = View.INVISIBLE
+        binding.mainContent.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS)
+
+        val initialPortrait = resources.configuration.orientation == Configuration.ORIENTATION_PORTRAIT
+        shellState.isSearchActivity = this is SearchActivity
+        shellState.isTablet = isTablet()
+        shellState.sideRailExpanded = preferences.sideNavExpanded().get() || initialPortrait
+        shellState.showSideRailToggle = !initialPortrait
+        shellState.useLargeToolbar = preferences.useLargeToolbar().get()
+        shellState.bottomNavVisible = this !is SearchActivity
+        shellState.recentsBadge = if (downloadManager.hasQueue()) downloadManager.queue.size else 0
+        shellState.recentsBadgeIsDownloading = downloadManager.isRunning
+
+        val composeView =
+            ComposeView(this).apply {
+                setViewTreeLifecycleOwner(this@MainActivity)
+                setViewTreeSavedStateRegistryOwner(this@MainActivity)
+                setViewTreeViewModelStoreOwner(this@MainActivity)
+                setContent {
+                    AppComposeTheme {
+                        MainShellHost(
+                            activity = this@MainActivity,
+                            state = shellState,
+                            containerHost = containerHost,
+                        )
+                    }
+                }
+            }
+
+        val coordinator =
+            CoordinatorLayout(this).apply {
+                // containerHost enters the hierarchy only via Compose's AndroidView in
+                // MainShellHost; adding it here too reparents it mid-attach and crashes
+                // dispatchAttachedToWindow with a null child.
+                addView(
+                    composeView,
+                    ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT),
+                )
+                addView(
+                    binding.mainContent,
+                    ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT),
+                )
+            }
+        setContentView(coordinator)
 
         binding.toolbar.overflowIcon?.setTint(getResourceColor(R.attr.actionBarTintColor))
         if (isTablet()) {
@@ -443,42 +525,14 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
             window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_PAN)
         }
-        var continueSwitchingTabs = false
         nav.getItemView(R.id.nav_library)?.setOnLongClickListener {
-            if (!LibraryUpdateJob.isRunning(this)) {
-                LibraryUpdateJob.startNow(this)
-                binding.mainContent.snack(R.string.updating_library) {
-                    anchorView = binding.bottomNav
-                    setAction(R.string.cancel) {
-                        LibraryUpdateJob.stop(context)
-                        lifecycleScope.launchUI {
-                            NotificationReceiver.dismissNotification(
-                                context,
-                                Notifications.ID_LIBRARY_PROGRESS,
-                            )
-                        }
-                    }
-                }
-            }
+            onMainTabLongPress(MainTab.Library)
             true
         }
         nav.getItemView(R.id.nav_recents)?.setOnLongClickListener {
-            lifecycleScope.launchUI {
-                val lastReadChapter =
-                    db.getHistoryUngrouped("", 0, true).executeOnIO().maxByOrNull { it.history.last_read }
-                lastReadChapter ?: return@launchUI
-
-                val manga = lastReadChapter.manga
-                val activity = this@MainActivity
-                val chapter = lastReadChapter.chapter
-                activity.apply { startActivity(ReaderActivity.newIntent(activity, manga, chapter)) }
-            }
-            if (nav.selectedItemId != R.id.nav_recents) {
-                nav.selectedItemId = R.id.nav_recents
-            }
+            onMainTabLongPress(MainTab.Recents)
             true
         }
-        // Side nav's recents sub-items open their sheet on long press, like upstream J2K
         for (id in listOf(
             R.id.nav_summary,
             R.id.nav_ungrouped,
@@ -486,20 +540,12 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
             R.id.nav_updates,
         )) {
             nav.getItemView(id)?.setOnLongClickListener {
-                nav.selectedItemId = R.id.nav_recents
-                nav.post {
-                    val controller =
-                        router.backstack.firstOrNull()?.controller as? BottomSheetController
-                    controller?.showSheet()
-                }
+                onMainTabLongPress(MainTab.Recents)
                 true
             }
         }
         nav.getItemView(R.id.nav_browse)?.setOnLongClickListener {
-            if (nav.selectedItemId != R.id.nav_browse) {
-                nav.selectedItemId = R.id.nav_browse
-            }
-            router.pushController(GlobalSearchController().withFadeTransaction())
+            onMainTabLongPress(MainTab.Browse)
             true
         }
 
@@ -584,72 +630,8 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
         }
 
         nav.setOnItemSelectedListener { item ->
-            val id = item.itemId
-            // Only moving the checkmark to follow the recents view, the tab is already showing
             if (isSyncingNavSelection) return@setOnItemSelectedListener true
-            val currentController = router.backstack.lastOrNull()?.controller
-            if (id == R.id.nav_settings) {
-                showSettings()
-                return@setOnItemSelectedListener false
-            }
-            if (!continueSwitchingTabs && currentController is BottomNavBarInterface) {
-                if (!currentController.canChangeTabs {
-                        continueSwitchingTabs = true
-                        this@MainActivity.nav.selectedItemId = id
-                    }
-                ) {
-                    return@setOnItemSelectedListener false
-                }
-            }
-            continueSwitchingTabs = false
-            val currentRoot = router.backstack.firstOrNull()
-            when (id) {
-                R.id.nav_summary, R.id.nav_ungrouped, R.id.nav_history, R.id.nav_updates -> {
-                    val recentsType =
-                        when (id) {
-                            R.id.nav_summary -> RecentsViewType.GroupedAll
-                            R.id.nav_ungrouped -> RecentsViewType.UngroupedAll
-                            R.id.nav_history -> RecentsViewType.History
-                            else -> RecentsViewType.Updates
-                        }
-                    val updatePlace = {
-                        val controller =
-                            router.backstack.firstOrNull()?.controller as? RecentsController
-                        controller?.setViewType(recentsType)
-                        controller?.hideSheet()
-                        binding.mainTabs.run { selectTab(getTabAt(recentsType.mainValue)) }
-                    }
-                    if (currentRoot?.tag()?.toIntOrNull() != R.id.nav_recents) {
-                        setRoot(RecentsController(launchWithType = recentsType), R.id.nav_recents)
-                    } else {
-                        val controller =
-                            router.backstack.firstOrNull()?.controller as? RecentsController
-                        if (controller?.presenter?.viewType != recentsType) {
-                            updatePlace()
-                        } else if (router.backstackSize == 1) {
-                            controller.toggleSheet()
-                        }
-                    }
-                    return@setOnItemSelectedListener true
-                }
-            }
-            if (currentRoot?.tag()?.toIntOrNull() != id) {
-                setRoot(
-                    when (id) {
-                        R.id.nav_library -> LibraryController()
-                        R.id.nav_recents -> RecentsController()
-                        else -> BrowseController()
-                    },
-                    id,
-                )
-            } else if (currentRoot.tag()?.toIntOrNull() == id) {
-                if (router.backstackSize == 1) {
-                    val controller =
-                        router.getControllerWithTag(id.toString()) as? BottomSheetController
-                    controller?.toggleSheet()
-                }
-            }
-            id != R.id.nav_recents || (nav as? NavigationRailView)?.isExpanded != true
+            onNavItemChosen(item.itemId)
         }
 
         if (!router.hasRootController()) {
@@ -660,32 +642,22 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
         }
 
         binding.toolbar.setNavigationOnClickListener {
-            onBackPressedDispatcher.onBackPressed()
+            onMainNavIconClick()
         }
 
         binding.searchToolbar.setNavigationOnClickListener {
-            val rootSearchController = router.backstack.lastOrNull()?.controller
-            if ((
-                    rootSearchController is RootSearchInterface ||
-                        (currentToolbar != binding.searchToolbar && binding.appBar.useLargeToolbar)
-                ) &&
-                rootSearchController !is SmallToolbarInterface
-            ) {
-                binding.searchToolbar.menu
-                    .findItem(R.id.action_search)
-                    ?.expandActionView()
-            } else {
-                onBackPressedDispatcher.onBackPressed()
-            }
+            onSearchNavIconClick()
         }
 
         binding.searchToolbar.searchItem?.setOnActionExpandListener(
             object : MenuItem.OnActionExpandListener {
                 override fun onMenuItemActionExpand(item: MenuItem): Boolean {
+                    shellState.searchActive = true
                     val controller = router.backstack.lastOrNull()?.controller
                     binding.appBar.compactSearchMode =
                         binding.appBar.useLargeToolbar &&
                         resources.configuration.screenHeightDp < 600
+                    shellState.compactSearchMode = binding.appBar.compactSearchMode
                     if (binding.appBar.compactSearchMode) {
                         setFloatingToolbar(true)
                         controller?.mainRecyclerView?.requestApplyInsets()
@@ -702,8 +674,10 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
                 }
 
                 override fun onMenuItemActionCollapse(item: MenuItem): Boolean {
+                    shellState.searchActive = false
                     val controller = router.backstack.lastOrNull()?.controller
                     binding.appBar.compactSearchMode = false
+                    shellState.compactSearchMode = false
                     controller?.mainRecyclerView?.requestApplyInsets()
                     setupSearchTBMenu(binding.toolbar.menu, true)
                     lifecycleScope.launchUI {
@@ -858,6 +832,7 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
                 // Whichever recents entry is about to go away may be the checked one, so hand the
                 // selection over before the rail animates rather than during
                 val expanded = expanded || isPortrait
+                shellState.sideRailExpanded = expanded
                 syncRecentsNavSelection(expanded)
                 if (sideNav.isExpanded != expanded) {
                     if (expanded) sideNav.expand() else sideNav.collapse()
@@ -895,9 +870,15 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
 
     fun reEnableBackPressedCallBack() {
         val returnToStart = preferences.backReturnsToStart().get() && this !is SearchActivity
+        val searchExpanded =
+            if (isBindingInitialized) {
+                binding.searchToolbar.hasExpandedActionView() && binding.cardFrame.isVisible
+            } else {
+                shellState.searchActive
+            }
         backPressedCallback?.isEnabled = actionMode != null ||
-            (binding.searchToolbar.hasExpandedActionView() && binding.cardFrame.isVisible) ||
-            router.canStillGoBack() ||
+            searchExpanded ||
+            (this::router.isInitialized && router.canStillGoBack()) ||
             (returnToStart && !isOnStartingTab())
     }
 
@@ -944,6 +925,15 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
             } else {
                 R.id.nav_recents
             }
+        shellState.recentsItem =
+            MainRecentsItem.fromMainValue(
+                when (recents.getViewType()) {
+                    RecentsViewType.GroupedAll -> 0
+                    RecentsViewType.UngroupedAll -> 1
+                    RecentsViewType.History -> 2
+                    RecentsViewType.Updates -> 3
+                },
+            )
         // Asking the nav view which item is selected no longer works, but the item itself knows
         if (sideNav.menu.findItem(itemId)?.isChecked == true) return
         isSyncingNavSelection = true
@@ -956,6 +946,8 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
         color: Int,
     ) {
         super.onTitleChanged(title, color)
+        shellState.title = title?.toString().orEmpty()
+        if (!isBindingInitialized) return
         binding.searchToolbar.title = searchTitle
         val onExpandedController = if (this::router.isInitialized) router.backstack.lastOrNull()?.controller !is SmallToolbarInterface else false
         binding.appBar.setTitle(title, onExpandedController)
@@ -967,11 +959,14 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
                 (router.backstack.lastOrNull()?.controller as? BaseController<*>)?.getSearchTitle()
                     ?: (router.backstack.lastOrNull()?.controller as? SettingsController)?.getSearchTitle()
             } catch (_: Exception) {
-                binding.searchToolbar.title?.toString()
+                if (isBindingInitialized) binding.searchToolbar.title?.toString() else shellState.searchTitleText
             }
         }
         set(title) {
-            binding.searchToolbar.title = title
+            shellState.searchTitleText = title
+            if (isBindingInitialized) {
+                binding.searchToolbar.title = title
+            }
         }
 
     open fun setFloatingToolbar(
@@ -980,6 +975,13 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
         changeBG: Boolean = true,
         showSearchAnyway: Boolean = false,
     ) {
+        if (!isBindingInitialized) {
+            val fallbackController = if (this::router.isInitialized) router.backstack.lastOrNull()?.controller else null
+            shellState.floatingSearch = canShowFloatingToolbar(fallbackController)
+            shellState.smallToolbar = fallbackController is SmallToolbarInterface
+            shellState.useLargeToolbar = preferences.useLargeToolbar().get()
+            return
+        }
         val controller = if (this::router.isInitialized) router.backstack.lastOrNull()?.controller else null
         val useLargeTB = binding.appBar.useLargeToolbar
         val onSearchController = canShowFloatingToolbar(controller)
@@ -1042,6 +1044,12 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
             binding.searchToolbar.navigationIcon = if (!show || onRoot) searchDrawable else backDrawable
         }
         binding.searchToolbar.title = searchTitle
+        shellState.floatingSearch = onSearchController
+        shellState.smallToolbar = controller is SmallToolbarInterface
+        shellState.useLargeToolbar = useLargeTB
+        shellState.compactSearchMode = binding.appBar.compactSearchMode
+        shellState.hasSearch = currentSearchItem() != null
+        refreshMenuSnapshot()
     }
 
     private fun setSearchTBLongClick() {
@@ -1089,36 +1097,89 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
     }
 
     override fun startSupportActionMode(callback: ActionMode.Callback): ActionMode? {
-        binding.actionModeStatusBar.backgroundColor = getResourceColor(R.attr.colorSurfaceContainer)
-        binding.actionModeStatusBar.animate().cancel()
-        binding.actionModeStatusBar.alpha = 0f
-        binding.actionModeStatusBar.isVisible = true
-        binding.actionModeStatusBar
-            .animate()
-            .alpha(1f)
-            .setDuration(ACTION_MODE_FADE_DURATION)
-            .setInterpolator(AccelerateDecelerateInterpolator())
-            .start()
-        actionMode = super.startSupportActionMode(callback)
+        shellActionModeCallback = callback
+        val wrapper =
+            object : ActionMode.Callback {
+                override fun onCreateActionMode(
+                    mode: ActionMode?,
+                    menu: Menu?,
+                ): Boolean {
+                    val result = callback.onCreateActionMode(mode, menu)
+                    syncActionModeSnapshot()
+                    return result
+                }
+
+                override fun onPrepareActionMode(
+                    mode: ActionMode?,
+                    menu: Menu?,
+                ): Boolean {
+                    val result = callback.onPrepareActionMode(mode, menu)
+                    syncActionModeSnapshot()
+                    return result
+                }
+
+                override fun onActionItemClicked(
+                    mode: ActionMode?,
+                    item: MenuItem?,
+                ): Boolean {
+                    val result = callback.onActionItemClicked(mode, item)
+                    syncActionModeSnapshot()
+                    return result
+                }
+
+                override fun onDestroyActionMode(mode: ActionMode?) {
+                    callback.onDestroyActionMode(mode)
+                }
+            }
+        if (isBindingInitialized) {
+            binding.actionModeStatusBar.backgroundColor = getResourceColor(R.attr.colorSurfaceContainer)
+            binding.actionModeStatusBar.animate().cancel()
+            binding.actionModeStatusBar.alpha = 0f
+            binding.actionModeStatusBar.isVisible = true
+            binding.actionModeStatusBar
+                .animate()
+                .alpha(1f)
+                .setDuration(ACTION_MODE_FADE_DURATION)
+                .setInterpolator(AccelerateDecelerateInterpolator())
+                .start()
+        }
+        actionMode = super.startSupportActionMode(wrapper)
+        // AppCompat inflates its own overlay action_mode_bar in decorView because
+        // windowActionModeOverlay=true; hide it so only the Compose shell bar renders.
+        window?.decorView?.post {
+            window?.decorView?.findViewById<View>(androidx.appcompat.R.id.action_mode_bar)?.isVisible = false
+        }
+        window?.decorView?.findViewById<View>(androidx.appcompat.R.id.action_mode_bar)?.isVisible = false
+        lastActionModeSignature = ""
+        shellState.actionModeActive = actionMode != null
+        syncActionModeSnapshot()
         reEnableBackPressedCallBack()
         return actionMode
     }
 
     override fun onSupportActionModeFinished(mode: ActionMode) {
-        binding.actionModeStatusBar.animate().cancel()
-        binding.actionModeStatusBar
-            .animate()
-            .alpha(0f)
-            .setDuration(ACTION_MODE_FADE_DURATION)
-            .setInterpolator(AccelerateDecelerateInterpolator())
-            .withEndAction { binding.actionModeStatusBar.isVisible = false }
-            .start()
+        if (isBindingInitialized) {
+            binding.actionModeStatusBar.animate().cancel()
+            binding.actionModeStatusBar
+                .animate()
+                .alpha(0f)
+                .setDuration(ACTION_MODE_FADE_DURATION)
+                .setInterpolator(AccelerateDecelerateInterpolator())
+                .withEndAction { binding.actionModeStatusBar.isVisible = false }
+                .start()
+        }
         actionMode = null
+        shellActionModeCallback = null
+        shellState.actionModeActive = false
+        shellState.actionModeItems = emptyList()
+        shellState.actionModeTitle = null
         reEnableBackPressedCallBack()
         super.onSupportActionModeFinished(mode)
     }
 
     fun setStatusBarColorTransparent(show: Boolean) {
+        shellState.statusBarTransparent = show
+        if (!isBindingInitialized) return
         binding.statusBar.gradientBackgroundColor =
             if (show) {
                 ColorUtils.setAlphaComponent(binding.statusBar.gradientBackgroundColor ?: Color.TRANSPARENT, 0)
@@ -1130,6 +1191,8 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
 
     private fun setExtensionsBadge() {
         val updates = preferences.extensionUpdatesCount().get()
+        shellState.browseBadge = updates
+        if (!isBindingInitialized) return
         if (updates > 0) {
             val badge = nav.getOrCreateBadge(R.id.nav_browse)
             badge.number = updates
@@ -1273,15 +1336,15 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
             )
         }
         when (intent.action) {
-            SHORTCUT_LIBRARY -> nav.selectedItemId = R.id.nav_library
+            SHORTCUT_LIBRARY -> selectNavId(R.id.nav_library)
             SHORTCUT_RECENTLY_UPDATED, SHORTCUT_RECENTLY_READ, SHORTCUT_RECENTS -> {
                 if (currentTabId() != R.id.nav_recents) {
-                    nav.selectedItemId = R.id.nav_recents
+                    selectNavId(R.id.nav_recents)
                 } else {
                     router.popToRoot()
                 }
                 if (intent.action == SHORTCUT_RECENTS) return true
-                nav.post {
+                postToMain {
                     val controller =
                         router.backstack.firstOrNull()?.controller as? RecentsController
                     controller?.tempJumpTo(
@@ -1292,15 +1355,15 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
                     )
                 }
             }
-            SHORTCUT_BROWSE -> nav.selectedItemId = R.id.nav_browse
+            SHORTCUT_BROWSE -> selectNavId(R.id.nav_browse)
             SHORTCUT_EXTENSIONS -> {
                 if (currentTabId() != R.id.nav_browse) {
-                    nav.selectedItemId = R.id.nav_browse
+                    selectNavId(R.id.nav_browse)
                 } else {
                     router.popToRoot()
                 }
                 val runUpdateAll = intent.getBooleanExtra(EXTRA_UPDATE_ALL_EXTENSIONS, false)
-                nav.post {
+                postToMain {
                     val controller =
                         router.backstack.firstOrNull()?.controller as? BrowseController
                     controller?.showSheet()
@@ -1311,25 +1374,25 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
             }
             SHORTCUT_MANGA -> {
                 val extras = intent.extras ?: return false
-                if (router.backstack.isEmpty()) nav.selectedItemId = R.id.nav_library
+                if (router.backstack.isEmpty()) selectNavId(R.id.nav_library)
                 router.pushController(MangaDetailsController(extras).withFadeTransaction())
             }
             SHORTCUT_UPDATE_NOTES -> {
                 val extras = intent.extras ?: return false
-                if (router.backstack.isEmpty()) nav.selectedItemId = R.id.nav_library
+                if (router.backstack.isEmpty()) selectNavId(R.id.nav_library)
                 if (router.backstack.lastOrNull()?.controller !is AboutController.NewUpdateDialogController) {
                     AboutController.NewUpdateDialogController(extras).showDialog(router)
                 }
             }
             SHORTCUT_SOURCE -> {
                 val extras = intent.extras ?: return false
-                if (router.backstack.isEmpty()) nav.selectedItemId = R.id.nav_library
+                if (router.backstack.isEmpty()) selectNavId(R.id.nav_library)
                 router.pushController(BrowseSourceController(extras).withFadeTransaction())
             }
             SHORTCUT_DOWNLOADS -> {
-                nav.selectedItemId = R.id.nav_recents
+                selectNavId(R.id.nav_recents)
                 router.popToRoot()
-                nav.post {
+                postToMain {
                     val controller =
                         router.backstack.firstOrNull()?.controller as? RecentsController
                     controller?.showSheet()
@@ -1407,11 +1470,14 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
                 .getRootWindowInsets(window.decorView)
                 ?.isVisible(WindowInsetsCompat.Type.ime()) == true
         ) {
-            WindowInsetsControllerCompat(window, binding.root).hide(WindowInsetsCompat.Type.ime())
+            val target = if (isBindingInitialized) binding.root else window.decorView
+            WindowInsetsControllerCompat(window, target).hide(WindowInsetsCompat.Type.ime())
         } else if (actionMode != null) {
             actionMode?.finish()
-        } else if (binding.searchToolbar.hasExpandedActionView() && binding.cardFrame.isVisible) {
-            binding.searchToolbar.collapseActionView()
+        } else if (isShimSearchExpanded() && (!isBindingInitialized || binding.cardFrame.isVisible)) {
+            collapseSearchFromShell()
+        } else if (shellState.searchActive && !isBindingInitialized) {
+            collapseSearchFromShell()
         } else {
             backPress()
         }
@@ -1469,7 +1535,7 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
         }
 
     private fun goToStartingTab() {
-        nav.selectedItemId = startingTab()
+        selectNavId(startingTab())
     }
 
     private fun setRoot(
@@ -1493,7 +1559,9 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
         return prepare
     }
 
-    fun setSearchTBMenuIfInvalid() = setupSearchTBMenu(binding.toolbar.menu)
+    fun setSearchTBMenuIfInvalid() {
+        if (isBindingInitialized) setupSearchTBMenu(binding.toolbar.menu)
+    }
 
     private fun setupSearchTBMenu(
         menu: Menu?,
@@ -1548,6 +1616,7 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
         if (canShowFloatingToolbar(controller)) {
             binding.toolbar.menu.removeItem(R.id.action_search)
         }
+        refreshMenuSnapshot()
     }
 
     private fun addOrUpdateMenuItem(
@@ -1618,7 +1687,9 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
                     isCheckable = oldSubMenuItem.isCheckable
                 }
             }
-            menuItem.subMenu?.setGroupCheckable(oldSubMenu.children.first().groupId, isCheckable, isExclusiveCheckable)
+            oldSubMenu.children.firstOrNull()?.let { firstItem ->
+                menuItem.subMenu?.setGroupCheckable(firstItem.groupId, isCheckable, isExclusiveCheckable)
+            }
             menuItem.subMenu?.children?.toList()?.forEach {
                 if (!newMenuIds.contains(it.itemId)) {
                     menuItem.subMenu?.removeItem(it.itemId)
@@ -1718,6 +1789,7 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
         if (!isBindingInitialized) return
         val sourceId = currentIncognitoSourceId()
         val incognito = isIncognitoModeForSource(sourceId, preferences)
+        shellState.incognitoVisible = incognito
         binding.toolbar.setIncognitoMode(incognito)
         binding.searchToolbar.setIncognitoMode(incognito)
         SecureActivityDelegate.setSecure(this, sourceId)
@@ -1743,6 +1815,23 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
                 else -> navIcon
             }
         binding.searchToolbar.subtitle = null
+        shellState.stackSize = router.backstackSize
+        shellState.bottomNavVisible = this !is SearchActivity && !hideBottomNav
+        shellState.selectedMainTab =
+            when (currentTabId()) {
+                R.id.nav_recents -> MainTab.Recents
+                R.id.nav_browse -> MainTab.Browse
+                else -> MainTab.Library
+            }
+        shellState.appBarVisible = true
+        shellState.appBarContainerColor = null
+        shellState.toolbarTitleAlpha = null
+        shellState.statusBarTransparent = false
+        if (isPush) {
+            shellState.appBarScrollProgress = 0f
+            shellState.bottomBarHiddenProgress = 0f
+        }
+        refreshMenuSnapshot()
 
         nav.visibility = if (!hideBottomNav) View.VISIBLE else nav.visibility
         if (nav == binding.sideNav) {
@@ -1778,30 +1867,20 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
 
     private fun updateControllersWithSideNavChanges(extraController: Controller? = null) {
         if (!isBindingInitialized || !this::router.isInitialized || this is SearchActivity) return
-        binding.sideNav?.let { sideNav ->
-            val controllers =
-                (router.backstack.map { it?.controller } + extraController)
-                    .filterNotNull()
-                    .distinct()
-            val navWidth = sideNav.width.takeIf { it != 0 } ?: 80.dpToPx
-            controllers.forEach { controller ->
-                val isRootController = controller is RootSearchInterface
-                if (controller.view?.layoutParams !is ViewGroup.MarginLayoutParams) return@forEach
+        val controllers =
+            (router.backstack.map { it?.controller } + extraController)
+                .filterNotNull()
+                .distinct()
+        controllers.forEach { controller ->
+            if (controller.view?.layoutParams is ViewGroup.MarginLayoutParams) {
                 controller.view?.updateLayoutParams<ViewGroup.MarginLayoutParams> {
-                    marginStart =
-                        if (sideNav.isVisible) {
-                            if (isRootController) 0 else -navWidth
-                        } else {
-                            if (isRootController) navWidth else 0
-                        }
+                    if (marginStart != 0) marginStart = 0
                 }
-                when (controller) {
-                    // The library grid fits its columns to the width it has been given
-                    is LibraryController -> controller.onSideNavWidthChanged()
-                    // The recents submenu stands in for the tabs, but only while it is showing
-                    is RecentsController -> if (controller.isControllerVisible) controller.setupTabs(false)
-                    else -> Unit
-                }
+            }
+            when (controller) {
+                is LibraryController -> controller.onSideNavWidthChanged()
+                is RecentsController -> if (controller.isControllerVisible) controller.setupTabs(false)
+                else -> Unit
             }
         }
     }
@@ -1810,6 +1889,29 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
         show: Boolean,
         animate: Boolean = true,
     ) {
+        if (!isBindingInitialized) {
+            shellState.showTabs = show
+            if (!show) shellState.tabs = emptyList()
+            return
+        }
+        if (show) {
+            val labels =
+                (0 until binding.mainTabs.tabCount).map {
+                    binding.mainTabs
+                        .getTabAt(it)
+                        ?.text
+                        ?.toString()
+                        .orEmpty()
+                }
+            if (labels.isNotEmpty()) {
+                shellState.tabs = labels
+                shellState.selectedTabIndex =
+                    binding.mainTabs.selectedTabPosition.coerceIn(0, labels.lastIndex)
+            }
+            shellState.showTabs = labels.isNotEmpty()
+        } else {
+            shellState.showTabs = false
+        }
         tabAnimation?.cancel()
         if (animate) {
             if (show && !binding.tabsFrameLayout.isVisible) {
@@ -1827,6 +1929,7 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
             tA.doOnEnd {
                 binding.tabsFrameLayout.isVisible = show
                 if (!show) {
+                    shellState.tabs = emptyList()
                     binding.mainTabs.clearOnTabSelectedListeners()
                     binding.mainTabs.removeAllTabs()
                 }
@@ -1837,12 +1940,20 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
         } else {
             binding.tabsFrameLayout.alpha = show.toInt().toFloat()
             binding.tabsFrameLayout.isVisible = show
+            if (!show) {
+                shellState.tabs = emptyList()
+                binding.mainTabs.clearOnTabSelectedListeners()
+                binding.mainTabs.removeAllTabs()
+            }
         }
     }
 
     fun downloadStatusChanged(downloading: Boolean) {
         lifecycleScope.launchUI {
             val hasQueue = downloading || downloadManager.hasQueue()
+            shellState.recentsBadge = if (hasQueue) downloadManager.queue.size else 0
+            shellState.recentsBadgeIsDownloading = downloading
+            if (!isBindingInitialized) return@launchUI
             if (hasQueue) {
                 val badge = nav.getOrCreateBadge(R.id.nav_recents)
                 badge.number = downloadManager.queue.size
@@ -1851,6 +1962,569 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
             } else {
                 nav.removeBadge(R.id.nav_recents)
             }
+        }
+    }
+
+    private fun postToMain(block: () -> Unit) {
+        window.decorView.post(block)
+    }
+
+    private fun navGestureRect(): Rect {
+        val metrics = resources.displayMetrics
+        val width = metrics.widthPixels
+        val height = metrics.heightPixels
+        val navHeight =
+            if (isBindingInitialized) {
+                nav.height.takeIf { it > 0 } ?: 80.dpToPx
+            } else {
+                80.dpToPx
+            }
+        val navWidth =
+            if (isBindingInitialized) {
+                nav.width.takeIf { it > 0 } ?: 80.dpToPx
+            } else {
+                80.dpToPx
+            }
+        return if (shellState.isTablet) {
+            Rect(0, 0, navWidth, height)
+        } else {
+            Rect(0, height - navHeight, width, height)
+        }
+    }
+
+    private fun selectNavId(
+        @IdRes id: Int,
+    ): Boolean {
+        if (!isBindingInitialized) {
+            shellState.selectedMainTab =
+                when (id) {
+                    R.id.nav_recents, R.id.nav_summary, R.id.nav_ungrouped, R.id.nav_history, R.id.nav_updates -> MainTab.Recents
+                    R.id.nav_browse -> MainTab.Browse
+                    else -> MainTab.Library
+                }
+            return true
+        }
+        nav.selectedItemId = id
+        return true
+    }
+
+    private fun onNavItemChosen(id: Int): Boolean {
+        val currentController = router.backstack.lastOrNull()?.controller
+        if (id == R.id.nav_settings) {
+            showSettings()
+            return false
+        }
+        if (!continueSwitchingTabs && currentController is BottomNavBarInterface) {
+            if (!currentController.canChangeTabs {
+                    continueSwitchingTabs = true
+                    if (isBindingInitialized) nav.selectedItemId = id
+                }
+            ) {
+                return false
+            }
+        }
+        continueSwitchingTabs = false
+        val currentRoot = router.backstack.firstOrNull()
+        when (id) {
+            R.id.nav_summary, R.id.nav_ungrouped, R.id.nav_history, R.id.nav_updates -> {
+                val recentsType =
+                    when (id) {
+                        R.id.nav_summary -> RecentsViewType.GroupedAll
+                        R.id.nav_ungrouped -> RecentsViewType.UngroupedAll
+                        R.id.nav_history -> RecentsViewType.History
+                        else -> RecentsViewType.Updates
+                    }
+                val updatePlace = {
+                    val controller =
+                        router.backstack.firstOrNull()?.controller as? RecentsController
+                    controller?.setViewType(recentsType)
+                    controller?.hideSheet()
+                    if (isBindingInitialized) {
+                        binding.mainTabs.run { selectTab(getTabAt(recentsType.mainValue)) }
+                    }
+                }
+                if (currentRoot?.tag()?.toIntOrNull() != R.id.nav_recents) {
+                    setRoot(RecentsController(launchWithType = recentsType), R.id.nav_recents)
+                } else {
+                    val controller =
+                        router.backstack.firstOrNull()?.controller as? RecentsController
+                    if (controller?.presenter?.viewType != recentsType) {
+                        updatePlace()
+                    } else if (router.backstackSize == 1) {
+                        controller.toggleSheet()
+                    }
+                }
+                return true
+            }
+        }
+        if (currentRoot?.tag()?.toIntOrNull() != id) {
+            setRoot(
+                when (id) {
+                    R.id.nav_library -> LibraryController()
+                    R.id.nav_recents -> RecentsController()
+                    else -> BrowseController()
+                },
+                id,
+            )
+        } else if (currentRoot.tag()?.toIntOrNull() == id) {
+            if (router.backstackSize == 1) {
+                val controller =
+                    router.getControllerWithTag(id.toString()) as? BottomSheetController
+                controller?.toggleSheet()
+            }
+        }
+        return id != R.id.nav_recents || (isBindingInitialized && (nav as? NavigationRailView)?.isExpanded != true)
+    }
+
+    fun onMainTabSelected(tab: MainTab) {
+        if (this is SearchActivity) return
+        val id =
+            when (tab) {
+                MainTab.Library -> R.id.nav_library
+                MainTab.Recents -> R.id.nav_recents
+                MainTab.Browse -> R.id.nav_browse
+            }
+        navigateToNavId(id)
+    }
+
+    fun onMainRecentsSubSelected(item: MainRecentsItem) {
+        if (this is SearchActivity) return
+        val id =
+            when (item) {
+                MainRecentsItem.Summary -> R.id.nav_summary
+                MainRecentsItem.Ungrouped -> R.id.nav_ungrouped
+                MainRecentsItem.History -> R.id.nav_history
+                MainRecentsItem.Updates -> R.id.nav_updates
+            }
+        navigateToNavId(id)
+    }
+
+    private fun navigateToNavId(
+        @IdRes id: Int,
+    ) {
+        if (!isBindingInitialized) {
+            selectNavId(id)
+            return
+        }
+        if (nav.selectedItemId != id) {
+            nav.selectedItemId = id
+        } else {
+            onNavItemChosen(id)
+        }
+    }
+
+    fun onMainTabLongPress(tab: MainTab) {
+        when (tab) {
+            MainTab.Library -> {
+                if (!LibraryUpdateJob.isRunning(this)) {
+                    LibraryUpdateJob.startNow(this)
+                    lifecycleScope.launch {
+                        val result =
+                            shellState.snackbarHostState.showSnackbar(
+                                message = getString(R.string.updating_library),
+                                actionLabel = getString(R.string.cancel),
+                                duration = SnackbarDuration.Long,
+                            )
+                        if (result == SnackbarResult.ActionPerformed) {
+                            LibraryUpdateJob.stop(this@MainActivity)
+                            lifecycleScope.launchUI {
+                                NotificationReceiver.dismissNotification(
+                                    this@MainActivity,
+                                    Notifications.ID_LIBRARY_PROGRESS,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+            MainTab.Recents -> {
+                if (shellState.isTablet && shellState.sideRailExpanded) {
+                    selectNavId(R.id.nav_recents)
+                    postToMain {
+                        val controller =
+                            router.backstack.firstOrNull()?.controller as? BottomSheetController
+                        controller?.showSheet()
+                    }
+                } else {
+                    lifecycleScope.launchUI {
+                        val lastReadChapter =
+                            db.getHistoryUngrouped("", 0, true).executeOnIO().maxByOrNull { it.history.last_read }
+                        lastReadChapter ?: return@launchUI
+                        val manga = lastReadChapter.manga
+                        val activity = this@MainActivity
+                        val chapter = lastReadChapter.chapter
+                        activity.apply { startActivity(ReaderActivity.newIntent(activity, manga, chapter)) }
+                    }
+                    if (currentTabId() != R.id.nav_recents) {
+                        selectNavId(R.id.nav_recents)
+                    }
+                }
+            }
+            MainTab.Browse -> {
+                if (currentTabId() != R.id.nav_browse) {
+                    selectNavId(R.id.nav_browse)
+                }
+                router.pushController(GlobalSearchController().withFadeTransaction())
+            }
+        }
+    }
+
+    fun onSideRailToggle() {
+        preferences.sideNavExpanded().toggle()
+    }
+
+    fun onShellTabSelected(index: Int) {
+        if (!isBindingInitialized) return
+        binding.mainTabs.getTabAt(index)?.let { binding.mainTabs.selectTab(it) }
+    }
+
+    fun onShellFilterClick() {
+        if (!isBindingInitialized) return
+        binding.toolbarFilterButton.performClick()
+    }
+
+    open fun onMainNavIconClick() {
+        onBackPressedDispatcher.onBackPressed()
+    }
+
+    open fun onSearchNavIconClick() {
+        if (shellState.searchActive) {
+            collapseSearchFromShell()
+            return
+        }
+        if (!this::router.isInitialized) return
+        val rootSearchController = router.backstack.lastOrNull()?.controller
+        val useLarge =
+            if (isBindingInitialized) binding.appBar.useLargeToolbar else shellState.useLargeToolbar
+        if ((
+                rootSearchController is RootSearchInterface ||
+                    (isBindingInitialized && currentToolbar != binding.searchToolbar && useLarge)
+            ) &&
+            rootSearchController !is SmallToolbarInterface
+        ) {
+            expandSearchNow()
+        } else {
+            onBackPressedDispatcher.onBackPressed()
+        }
+    }
+
+    fun handleAppBarNavigationClick() {
+        if (shellState.searchActive) {
+            onSearchNavIconClick()
+        } else {
+            onMainNavIconClick()
+        }
+    }
+
+    private fun isShimSearchExpanded(): Boolean {
+        if (!isBindingInitialized) return shellState.searchActive
+        val searchToolbarExpanded = binding.searchToolbar.searchItem?.isActionViewExpanded == true
+        val toolbarExpanded =
+            binding.toolbar.menu
+                .findItem(R.id.action_search)
+                ?.isActionViewExpanded == true
+        return searchToolbarExpanded || toolbarExpanded
+    }
+
+    private fun currentSearchItem(): MenuItem? {
+        if (!isBindingInitialized) return null
+        val searchToolbarItem = binding.searchToolbar.searchItem
+        val toolbarItem = binding.toolbar.menu.findItem(R.id.action_search)
+        return if (shellState.floatingSearch) {
+            searchToolbarItem ?: toolbarItem
+        } else {
+            toolbarItem ?: searchToolbarItem
+        }
+    }
+
+    private fun activeSearchView(): androidx.appcompat.widget.SearchView? {
+        if (!isBindingInitialized) return null
+        return if (shellState.floatingSearch) {
+            binding.searchToolbar.searchView ?: binding.toolbar.searchViewCompat()
+        } else {
+            binding.toolbar.searchViewCompat() ?: binding.searchToolbar.searchView
+        }
+    }
+
+    private fun Toolbar.searchViewCompat(): androidx.appcompat.widget.SearchView? =
+        menu.findItem(R.id.action_search)?.actionView as? androidx.appcompat.widget.SearchView
+
+    fun expandSearchNow() {
+        if (!isBindingInitialized) return
+        val item = currentSearchItem() ?: return
+        if (!item.isActionViewExpanded) {
+            item.expandActionView()
+        }
+        shellState.searchActive = true
+    }
+
+    fun collapseSearchFromShell() {
+        if (!isBindingInitialized) {
+            shellState.searchActive = false
+            shellState.searchQuery = ""
+            return
+        }
+        activeSearchView()?.setQuery("", false)
+        val item = currentSearchItem()
+        if (item?.isActionViewExpanded == true) {
+            item.collapseActionView()
+        } else {
+            shellState.searchActive = false
+        }
+    }
+
+    fun onShellSearchQueryChange(text: String) {
+        shellState.searchQuery = text
+        if (!isBindingInitialized) return
+        if (!shellState.searchActive) {
+            expandSearchNow()
+        }
+        val searchView = activeSearchView() ?: return
+        if (searchView.query.toString() != text) {
+            searchView.setQuery(text, false)
+        }
+    }
+
+    fun onShellSearchLongPress() {
+        if (!isBindingInitialized || !this::router.isInitialized) return
+        expandSearchNow()
+        val visibleController = router.backstack.lastOrNull()?.controller as? BaseController<*>
+        val longClickQuery = visibleController?.onSearchActionViewLongClickQuery()
+        val searchView = activeSearchView()
+        if (longClickQuery != null) {
+            searchView?.setQuery(longClickQuery, true)
+            return
+        }
+        val clipboard: ClipboardManager? = getSystemService()
+        if (clipboard != null && clipboard.hasPrimaryClip()) {
+            clipboard.primaryClip?.getItemAt(0)?.text?.let { text ->
+                searchView?.setQuery(text, true)
+            }
+        }
+    }
+
+    fun dispatchShellMenuItem(id: Int) {
+        if (!isBindingInitialized) return
+        val item =
+            currentToolbar?.menu?.findItem(id)
+                ?: binding.toolbar.menu.findItem(id)
+                ?: binding.searchToolbar.menu.findItem(id)
+                ?: return
+        val controller = if (this::router.isInitialized) router.backstack.lastOrNull()?.controller else null
+        if (controller?.onOptionsItemSelected(item) == true) return
+        onOptionsItemSelected(item)
+    }
+
+    fun finishShellActionMode() {
+        actionMode?.finish()
+    }
+
+    fun dispatchShellActionModeItem(id: Int) {
+        val mode = actionMode ?: return
+        val item = mode.menu.findItem(id) ?: return
+        shellActionModeCallback?.onActionItemClicked(mode, item)
+    }
+
+    @SuppressLint("RestrictedApi")
+    private fun MenuItem.toShellMenuItem(): ShellMenuItem {
+        val impl = this as? MenuItemImpl
+        val wantsAction =
+            if (impl != null) {
+                impl.requiresActionButton() || impl.requestsActionButton() || impl.isActionButton
+            } else {
+                icon != null
+            }
+        val subItems =
+            if (hasSubMenu()) {
+                subMenu
+                    ?.children
+                    ?.toList()
+                    ?.filter { it.isVisible }
+                    ?.map { it.toShellMenuItem() }
+                    .orEmpty()
+            } else {
+                emptyList()
+            }
+        return ShellMenuItem(
+            id = itemId,
+            title = title?.toString(),
+            icon = icon,
+            enabled = isEnabled,
+            isActionButton = wantsAction,
+            isCheckable = isCheckable,
+            isChecked = isChecked,
+            hasSubMenu = hasSubMenu(),
+            subMenuItems = subItems,
+        )
+    }
+
+    private fun List<ShellMenuItem>.menuSignature(): String =
+        joinToString("|") {
+            val sub = if (it.subMenuItems.isNotEmpty()) "[${it.subMenuItems.menuSignature()}]" else ""
+            "${it.id}:${it.title}:${it.enabled}:${it.isActionButton}:${it.isCheckable}:${it.isChecked}:${it.hasSubMenu}:${System.identityHashCode(
+                it.icon,
+            )}$sub"
+        }
+
+    private fun syncActionModeSnapshot() {
+        val mode = actionMode ?: return
+        val title = mode.title?.toString()
+        if (title != shellState.actionModeTitle) {
+            shellState.actionModeTitle = title
+        }
+        val items =
+            mode.menu.children
+                .toList()
+                .filter { it.isVisible }
+                .map { it.toShellMenuItem() }
+        val signature = items.menuSignature()
+        if (signature != lastActionModeSignature) {
+            lastActionModeSignature = signature
+            shellState.actionModeItems = items
+        }
+    }
+
+    private fun menuSnapshotFrom(menu: Menu?): List<ShellMenuItem> {
+        if (menu == null) return emptyList()
+        return menu.children
+            .toList()
+            .filter { it.isVisible && it.itemId != R.id.action_search }
+            .map { it.toShellMenuItem() }
+    }
+
+    private fun refreshMenuSnapshot() {
+        if (!isBindingInitialized) return
+        val menu = currentToolbar?.menu ?: binding.toolbar.menu
+        val items = menuSnapshotFrom(menu)
+        val signature = items.menuSignature()
+        if (signature != lastMenuSignature) {
+            lastMenuSignature = signature
+            shellState.menuItems = items
+        }
+        shellState.hasSearch = currentSearchItem() != null
+    }
+
+    private fun attachSearchWatcher(searchView: androidx.appcompat.widget.SearchView?) {
+        if (searchView == null) return
+        val editText =
+            searchView.findViewById<EditText>(androidx.appcompat.R.id.search_src_text) ?: return
+        if (editText.getTag(R.id.action_search) == true) return
+        editText.setTag(R.id.action_search, true)
+        editText.addTextChangedListener(
+            object : TextWatcher {
+                override fun beforeTextChanged(
+                    s: CharSequence?,
+                    start: Int,
+                    count: Int,
+                    after: Int,
+                ) {
+                }
+
+                override fun onTextChanged(
+                    s: CharSequence?,
+                    start: Int,
+                    before: Int,
+                    count: Int,
+                ) {
+                }
+
+                override fun afterTextChanged(s: Editable?) {
+                    val text = s?.toString().orEmpty()
+                    if (text != shellState.searchQuery) {
+                        shellState.searchQuery = text
+                    }
+                }
+            },
+        )
+    }
+
+    fun syncShellFromShim() {
+        if (!isBindingInitialized || !this::router.isInitialized) return
+        val topController = router.backstack.lastOrNull()?.controller
+        shellState.stackSize = router.backstackSize
+        shellState.isSearchActivity = this is SearchActivity
+        shellState.useLargeToolbar = binding.appBar.useLargeToolbar
+        shellState.floatingSearch = canShowFloatingToolbar(topController)
+        shellState.smallToolbar = topController is SmallToolbarInterface
+        shellState.hasSearch = currentSearchItem() != null
+        shellState.appBarVisible = binding.appBar.isVisible
+        val bg = binding.appBar.backgroundColor
+        shellState.appBarSolid = bg == null || Color.alpha(bg) > 0
+        shellState.isTablet = isTablet()
+        val portrait = resources.configuration.orientation == Configuration.ORIENTATION_PORTRAIT
+        shellState.sideRailExpanded = preferences.sideNavExpanded().get() || portrait
+        shellState.showSideRailToggle = !portrait
+        shellState.bottomNavVisible = this !is SearchActivity && !hideBottomNav
+        shellState.selectedMainTab =
+            when (currentTabId()) {
+                R.id.nav_recents -> MainTab.Recents
+                R.id.nav_browse -> MainTab.Browse
+                else -> MainTab.Library
+            }
+        val recentsController = router.backstack.firstOrNull()?.controller as? RecentsController
+        shellState.recentsItem =
+            recentsController?.getViewType()?.let { MainRecentsItem.fromMainValue(it.mainValue) }
+        shellState.incognitoVisible = isIncognitoModeForSource(currentIncognitoSourceId(), preferences)
+        shellState.browseBadge = preferences.extensionUpdatesCount().get()
+        val hasQueue = downloadManager.isRunning || downloadManager.hasQueue()
+        shellState.recentsBadge = if (hasQueue) downloadManager.queue.size else 0
+        shellState.recentsBadgeIsDownloading = downloadManager.isRunning
+
+        attachSearchWatcher(binding.searchToolbar.searchView)
+        attachSearchWatcher(binding.toolbar.searchViewCompat())
+
+        val expanded = isShimSearchExpanded()
+        if (expanded != shellState.searchActive) {
+            shellState.searchActive = expanded
+        }
+        val searchView = activeSearchView()
+        val query = searchView?.query?.toString()
+        if (query != null && query != shellState.searchQuery && !expanded) {
+            shellState.searchQuery = query
+        }
+        val hint = searchView?.queryHint?.toString()
+        val effectiveHint =
+            hint?.takeIf { it.isNotEmpty() }
+                ?: shellState.searchTitleText?.takeIf { it.isNotEmpty() }
+                ?: ""
+        if (effectiveHint != shellState.searchHint) {
+            shellState.searchHint = effectiveHint
+        }
+        shellState.compactSearchMode = binding.appBar.compactSearchMode
+        shellState.filterButtonVisible = binding.toolbarFilterButton.isVisible
+
+        if (binding.tabsFrameLayout.isVisible && binding.mainTabs.tabCount > 0) {
+            val labels =
+                (0 until binding.mainTabs.tabCount).map {
+                    binding.mainTabs
+                        .getTabAt(it)
+                        ?.text
+                        ?.toString()
+                        .orEmpty()
+                }
+            if (labels != shellState.tabs) {
+                shellState.tabs = labels
+            }
+            val selectedTab = binding.mainTabs.selectedTabPosition.coerceIn(0, labels.lastIndex)
+            if (selectedTab != shellState.selectedTabIndex) {
+                shellState.selectedTabIndex = selectedTab
+            }
+            if (!shellState.showTabs) {
+                shellState.showTabs = true
+            }
+        } else if (shellState.showTabs) {
+            shellState.showTabs = false
+            shellState.tabs = emptyList()
+        }
+
+        val activityTitle = title?.toString().orEmpty()
+        if (activityTitle != shellState.title) {
+            shellState.title = activityTitle
+        }
+
+        refreshMenuSnapshot()
+        if (actionMode != null) {
+            syncActionModeSnapshot()
         }
     }
 
@@ -1909,8 +2583,7 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
             val diffY = e2.y - startingY
             val diffX = e2.x - startingX
             if (abs(diffX) <= abs(diffY)) {
-                val sheetRect = Rect()
-                nav.getGlobalVisibleRect(sheetRect)
+                val sheetRect = navGestureRect()
                 if (sheetRect.contains(startingX.toInt(), startingY.toInt()) &&
                     abs(diffY) > Companion.SWIPE_THRESHOLD &&
                     abs(velocityY) > Companion.SWIPE_VELOCITY_THRESHOLD &&
@@ -1975,10 +2648,7 @@ interface BottomNavBarInterface {
 interface RootSearchInterface {
     fun expandSearch() {
         if (this is Controller) {
-            val mainActivity = activity as? MainActivity ?: return
-            mainActivity.binding.searchToolbar.menu
-                .findItem(R.id.action_search)
-                ?.expandActionView()
+            (activity as? MainActivity)?.expandSearchNow()
         }
     }
 }

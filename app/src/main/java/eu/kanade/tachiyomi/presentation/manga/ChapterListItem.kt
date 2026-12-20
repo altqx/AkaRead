@@ -1,0 +1,624 @@
+package eu.kanade.tachiyomi.presentation.manga
+
+import android.content.res.Configuration
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ArrowDownward
+import androidx.compose.material.icons.filled.Bookmark
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.HourglassEmpty
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.SwipeToDismissBox
+import androidx.compose.material3.SwipeToDismissBoxValue
+import androidx.compose.material3.Text
+import androidx.compose.material3.rememberSwipeToDismissBoxState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.res.colorResource
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.dp
+import eu.kanade.tachiyomi.R
+import eu.kanade.tachiyomi.util.compose.AppComposeTheme
+
+@Composable
+fun ChapterDownloadButton(
+    state: ChapterDownloadUiState,
+    modifier: Modifier = Modifier,
+    progress: Float = 0f,
+    onClick: (() -> Unit)? = null,
+    onMenuAction: ((ChapterDownloadMenuAction) -> Unit)? = null,
+    accentColor: Color? = null,
+    contentDescription: String? = null,
+) {
+    val accent = accentColor ?: MaterialTheme.colorScheme.primary
+    val onAccent = accent.contentColorForBackground()
+    val hasMenu =
+        onMenuAction != null &&
+            state in
+            setOf(
+                ChapterDownloadUiState.Pending,
+                ChapterDownloadUiState.Queued,
+                ChapterDownloadUiState.Downloading,
+                ChapterDownloadUiState.Downloaded,
+            )
+    var menuExpanded by remember { mutableStateOf(false) }
+
+    val description =
+        contentDescription
+            ?: stringResource(
+                when (state) {
+                    ChapterDownloadUiState.Downloaded -> R.string.downloaded
+                    ChapterDownloadUiState.Checked -> R.string.selection
+                    ChapterDownloadUiState.Error -> R.string.cancel
+                    else -> R.string.download
+                },
+            )
+    Box(
+        modifier =
+            modifier
+                .size(40.dp)
+                .clip(CircleShape)
+                .clickable(enabled = onClick != null || hasMenu) {
+                    if (hasMenu) {
+                        menuExpanded = true
+                    } else {
+                        onClick?.invoke()
+                    }
+                },
+        contentAlignment = Alignment.Center,
+    ) {
+        when (state) {
+            ChapterDownloadUiState.NotDownloaded -> {
+                Box(
+                    modifier =
+                        Modifier
+                            .size(28.dp)
+                            .border(1.5.dp, accent, CircleShape),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.ArrowDownward,
+                        contentDescription = description,
+                        tint = accent,
+                        modifier = Modifier.size(16.dp),
+                    )
+                }
+            }
+            ChapterDownloadUiState.Downloaded -> {
+                Box(
+                    modifier =
+                        Modifier
+                            .size(28.dp)
+                            .clip(CircleShape)
+                            .background(accent.copy(alpha = 0.85f)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Check,
+                        contentDescription = description,
+                        tint = onAccent,
+                        modifier = Modifier.size(17.dp),
+                    )
+                }
+            }
+            ChapterDownloadUiState.Checked -> {
+                val selectionColor = MaterialTheme.colorScheme.primary
+                val onSelectionColor = selectionColor.contentColorForBackground()
+                Box(
+                    modifier =
+                        Modifier
+                            .size(32.dp)
+                            .border(2.dp, selectionColor, CircleShape)
+                            .padding(3.dp)
+                            .clip(CircleShape)
+                            .background(selectionColor),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Check,
+                        contentDescription = description,
+                        tint = onSelectionColor,
+                        modifier = Modifier.size(16.dp),
+                    )
+                }
+            }
+            ChapterDownloadUiState.Error -> {
+                Box(
+                    modifier =
+                        Modifier
+                            .size(28.dp)
+                            .border(1.5.dp, MaterialTheme.colorScheme.error, CircleShape),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Close,
+                        contentDescription = description,
+                        tint = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.size(17.dp),
+                    )
+                }
+            }
+            ChapterDownloadUiState.Pending -> {
+                Box(
+                    modifier =
+                        Modifier
+                            .size(28.dp)
+                            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.HourglassEmpty,
+                        contentDescription = description,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(16.dp),
+                    )
+                }
+            }
+            ChapterDownloadUiState.Queued -> {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(28.dp),
+                    strokeWidth = 2.dp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Icon(
+                    imageVector = Icons.Filled.ArrowDownward,
+                    contentDescription = description,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(15.dp),
+                )
+            }
+            ChapterDownloadUiState.Downloading -> {
+                CircularProgressIndicator(
+                    progress = { progress.coerceIn(0f, 1f) },
+                    modifier = Modifier.size(28.dp),
+                    strokeWidth = 2.dp,
+                    color = accent,
+                    trackColor = accent.copy(alpha = 0.25f),
+                )
+                Icon(
+                    imageVector = Icons.Filled.ArrowDownward,
+                    contentDescription = description,
+                    tint = accent,
+                    modifier = Modifier.size(15.dp),
+                )
+            }
+        }
+        if (hasMenu) {
+            DropdownMenu(
+                expanded = menuExpanded,
+                onDismissRequest = { menuExpanded = false },
+            ) {
+                if (state == ChapterDownloadUiState.Pending) {
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.finding_downloads)) },
+                        enabled = false,
+                        onClick = {},
+                    )
+                } else {
+                    if (state == ChapterDownloadUiState.Queued) {
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.start_downloading_now)) },
+                            leadingIcon = {
+                                Icon(Icons.Filled.Download, contentDescription = null)
+                            },
+                            onClick = {
+                                menuExpanded = false
+                                onMenuAction?.invoke(ChapterDownloadMenuAction.START_NOW)
+                            },
+                        )
+                    }
+                    DropdownMenuItem(
+                        text = {
+                            Text(
+                                stringResource(
+                                    if (state == ChapterDownloadUiState.Downloaded) {
+                                        R.string.remove_download
+                                    } else {
+                                        R.string.cancel
+                                    },
+                                ),
+                            )
+                        },
+                        leadingIcon = {
+                            Icon(
+                                if (state == ChapterDownloadUiState.Downloaded) {
+                                    Icons.Filled.Delete
+                                } else {
+                                    Icons.Filled.Close
+                                },
+                                contentDescription = null,
+                            )
+                        },
+                        onClick = {
+                            menuExpanded = false
+                            onMenuAction?.invoke(
+                                if (state == ChapterDownloadUiState.Downloaded) {
+                                    ChapterDownloadMenuAction.DELETE
+                                } else {
+                                    ChapterDownloadMenuAction.CANCEL
+                                },
+                            )
+                        },
+                    )
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3Api::class)
+@Composable
+fun ChapterListItem(
+    chapter: ChapterUiState,
+    modifier: Modifier = Modifier,
+    isFirstInGroup: Boolean = true,
+    isLastInGroup: Boolean = true,
+    onClick: () -> Unit = {},
+    onDownloadClick: () -> Unit = {},
+    onDownloadMenuAction: ((ChapterDownloadMenuAction) -> Unit)? = null,
+    onLongClick: () -> Unit = {},
+    accentColor: Color? = null,
+    missingGap: Boolean = chapter.missingGap,
+    missingGapText: String? = chapter.missingGapText,
+    onSwipeMarkRead: (() -> Unit)? = null,
+    onSwipeBookmark: (() -> Unit)? = null,
+) {
+    val accent = accentColor ?: MaterialTheme.colorScheme.primary
+    val onAccent = accent.contentColorForBackground()
+    val subtitle =
+        listOfNotNull(chapter.dateText, chapter.subtitleText)
+            .filter { it.isNotBlank() }
+            .joinToString(" • ")
+
+    val topRadius = if (isFirstInGroup) 16.dp else 4.dp
+    val bottomRadius = if (isLastInGroup) 16.dp else 4.dp
+    val cardShape =
+        RoundedCornerShape(
+            topStart = topRadius,
+            topEnd = topRadius,
+            bottomEnd = bottomRadius,
+            bottomStart = bottomRadius,
+        )
+
+    Column(modifier = modifier) {
+        if (missingGap && missingGapText != null) {
+            MissingChaptersItem(
+                text = missingGapText,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+        if (onSwipeMarkRead == null && onSwipeBookmark == null) {
+            ChapterRowSurface(
+                chapter = chapter,
+                accent = accent,
+                subtitle = subtitle,
+                cardShape = cardShape,
+                onClick = onClick,
+                onDownloadClick = onDownloadClick,
+                onDownloadMenuAction = onDownloadMenuAction,
+                onLongClick = onLongClick,
+            )
+            return@Column
+        }
+        val dismissState =
+            rememberSwipeToDismissBoxState(
+                confirmValueChange = { value ->
+                    when (value) {
+                        SwipeToDismissBoxValue.StartToEnd -> {
+                            onSwipeBookmark?.invoke()
+                            false
+                        }
+                        SwipeToDismissBoxValue.EndToStart -> {
+                            onSwipeMarkRead?.invoke()
+                            false
+                        }
+                        SwipeToDismissBoxValue.Settled -> true
+                    }
+                },
+            )
+        SwipeToDismissBox(
+            state = dismissState,
+            enableDismissFromStartToEnd = onSwipeBookmark != null,
+            enableDismissFromEndToStart = onSwipeMarkRead != null,
+            backgroundContent = {
+                when (dismissState.dismissDirection) {
+                    SwipeToDismissBoxValue.StartToEnd -> {
+                        Box(
+                            modifier =
+                                Modifier
+                                    .fillMaxSize()
+                                    .padding(horizontal = 10.dp, vertical = 1.5.dp)
+                                    .clip(cardShape)
+                                    .background(accent),
+                            contentAlignment = Alignment.CenterStart,
+                        ) {
+                            if (chapter.bookmarked) {
+                                Icon(
+                                    painter = painterResource(R.drawable.ic_bookmark_off_24dp),
+                                    contentDescription = stringResource(R.string.removed_bookmark),
+                                    tint = onAccent,
+                                    modifier = Modifier.padding(start = 21.dp).size(24.dp),
+                                )
+                            } else {
+                                Icon(
+                                    imageVector = Icons.Filled.Bookmark,
+                                    contentDescription = stringResource(R.string.bookmarked),
+                                    tint = onAccent,
+                                    modifier = Modifier.padding(start = 21.dp).size(24.dp),
+                                )
+                            }
+                        }
+                    }
+                    SwipeToDismissBoxValue.EndToStart -> {
+                        val readBg = colorResource(R.color.download)
+                        val onReadBg = readBg.contentColorForBackground()
+                        Box(
+                            modifier =
+                                Modifier
+                                    .fillMaxSize()
+                                    .padding(horizontal = 10.dp, vertical = 1.5.dp)
+                                    .clip(cardShape)
+                                    .background(readBg),
+                            contentAlignment = Alignment.CenterEnd,
+                        ) {
+                            Icon(
+                                painter =
+                                    painterResource(
+                                        if (chapter.read) {
+                                            R.drawable.ic_eye_off_24dp
+                                        } else {
+                                            R.drawable.ic_read_24dp
+                                        },
+                                    ),
+                                contentDescription =
+                                    stringResource(
+                                        if (chapter.read) {
+                                            R.string.mark_as_unread
+                                        } else {
+                                            R.string.mark_as_read
+                                        },
+                                    ),
+                                tint = onReadBg,
+                                modifier = Modifier.padding(end = 21.dp).size(24.dp),
+                            )
+                        }
+                    }
+                    SwipeToDismissBoxValue.Settled -> Unit
+                }
+            },
+        ) {
+            ChapterRowSurface(
+                chapter = chapter,
+                accent = accent,
+                subtitle = subtitle,
+                cardShape = cardShape,
+                onClick = onClick,
+                onDownloadClick = onDownloadClick,
+                onDownloadMenuAction = onDownloadMenuAction,
+                onLongClick = onLongClick,
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun ChapterRowSurface(
+    chapter: ChapterUiState,
+    accent: Color,
+    subtitle: String,
+    cardShape: RoundedCornerShape,
+    onClick: () -> Unit,
+    onDownloadClick: () -> Unit,
+    onDownloadMenuAction: ((ChapterDownloadMenuAction) -> Unit)?,
+    onLongClick: () -> Unit,
+) {
+    val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+    val containerColor =
+        when {
+            chapter.selected -> accent.copy(alpha = 0.16f)
+            isDark -> MaterialTheme.colorScheme.surfaceContainerLow
+            else -> MaterialTheme.colorScheme.surfaceContainerLowest
+        }
+    Surface(
+        shape = cardShape,
+        color = containerColor,
+        border =
+            if (chapter.selected) {
+                BorderStroke(1.5.dp, accent)
+            } else {
+                null
+            },
+        modifier =
+            Modifier
+                .padding(horizontal = 10.dp, vertical = 1.5.dp)
+                .fillMaxWidth()
+                .clip(cardShape)
+                .combinedClickable(
+                    enabled = chapter.enabled,
+                    onClick = onClick,
+                    onLongClick = onLongClick,
+                ),
+    ) {
+        Row(
+            modifier = Modifier.padding(start = 16.dp, top = 12.dp, bottom = 12.dp, end = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (chapter.bookmarked) {
+                        Icon(
+                            imageVector = Icons.Filled.Bookmark,
+                            contentDescription = stringResource(R.string.bookmarked),
+                            tint = if (chapter.read) accent.copy(alpha = 0.6f) else accent,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                    }
+                    Text(
+                        text = chapter.title,
+                        style =
+                            MaterialTheme.typography.bodyMedium.copy(
+                                fontWeight = if (chapter.read) FontWeight.Normal else FontWeight.Medium,
+                            ),
+                        color =
+                            when {
+                                chapter.selected -> accent
+                                chapter.read -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.54f)
+                                chapter.bookmarked -> accent
+                                else -> MaterialTheme.colorScheme.onSurface
+                            },
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                if (subtitle.isNotBlank()) {
+                    Text(
+                        text = subtitle,
+                        style = MaterialTheme.typography.bodySmall,
+                        color =
+                            if (chapter.read) {
+                                MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(top = 2.dp),
+                    )
+                }
+            }
+            if (chapter.showDownloadButton) {
+                ChapterDownloadButton(
+                    state = chapter.downloadState,
+                    progress = chapter.downloadProgress,
+                    onClick = onDownloadClick,
+                    onMenuAction = onDownloadMenuAction,
+                    accentColor = accent,
+                )
+            }
+        }
+    }
+}
+
+@Preview(name = "ChapterListItem", showBackground = true)
+@Composable
+private fun ChapterListItemPreview() {
+    AppComposeTheme {
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            ChapterListItem(
+                chapter =
+                    ChapterUiState(
+                        id = 1,
+                        title = "Chapter 1 - The Real One",
+                        dateText = "3 days ago",
+                        subtitleText = "Scanlator",
+                        bookmarked = true,
+                        downloadState = ChapterDownloadUiState.Downloaded,
+                        missingGap = true,
+                        missingGapText = "Missing 2 chapters",
+                    ),
+            )
+            ChapterListItem(
+                chapter =
+                    ChapterUiState(
+                        id = 2,
+                        title = "Chapter 2",
+                        dateText = "2 days ago",
+                        read = true,
+                        downloadState = ChapterDownloadUiState.Downloading,
+                        downloadProgress = 0.4f,
+                    ),
+            )
+            ChapterListItem(
+                chapter =
+                    ChapterUiState(
+                        id = 3,
+                        title = "Chapter 3",
+                        subtitleText = "On page 45 of 60",
+                        downloadState = ChapterDownloadUiState.Checked,
+                    ),
+            )
+        }
+    }
+}
+
+@Preview(name = "ChapterListItem (Night)", uiMode = Configuration.UI_MODE_NIGHT_YES, showBackground = true)
+@Composable
+private fun ChapterListItemNightPreview() {
+    AppComposeTheme {
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            ChapterListItem(
+                chapter =
+                    ChapterUiState(
+                        id = 1,
+                        title = "Chapter 1 - The Real One",
+                        dateText = "3 days ago",
+                        subtitleText = "Scanlator",
+                        bookmarked = true,
+                        downloadState = ChapterDownloadUiState.Downloaded,
+                        missingGap = true,
+                        missingGapText = "Missing 2 chapters",
+                    ),
+            )
+            ChapterListItem(
+                chapter =
+                    ChapterUiState(
+                        id = 2,
+                        title = "Chapter 2",
+                        dateText = "2 days ago",
+                        read = true,
+                        downloadState = ChapterDownloadUiState.Downloading,
+                        downloadProgress = 0.4f,
+                    ),
+            )
+            ChapterListItem(
+                chapter =
+                    ChapterUiState(
+                        id = 3,
+                        title = "Chapter 3",
+                        subtitleText = "On page 45 of 60",
+                        downloadState = ChapterDownloadUiState.Checked,
+                    ),
+            )
+        }
+    }
+}

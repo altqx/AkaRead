@@ -1,0 +1,274 @@
+package eu.kanade.tachiyomi.ui.setting.compose.trackingsettings
+
+import androidx.annotation.StringRes
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import eu.kanade.tachiyomi.R
+import eu.kanade.tachiyomi.data.preference.PreferencesHelper
+import eu.kanade.tachiyomi.data.track.TrackPreferences
+import eu.kanade.tachiyomi.data.track.TrackService
+import eu.kanade.tachiyomi.ui.setting.compose.CategoryHeader
+import eu.kanade.tachiyomi.ui.setting.compose.ClickPreferenceRow
+import eu.kanade.tachiyomi.ui.setting.compose.SwitchPreferenceRow
+import eu.kanade.tachiyomi.ui.setting.compose.collectAsState
+import eu.kanade.tachiyomi.ui.setting.compose.rememberScrollToKeyEffect
+import com.fredporciuncula.flow.preferences.Preference as FlowPreference
+import eu.kanade.tachiyomi.data.preference.PreferenceKeys as Keys
+
+@Composable
+fun TrackingScreen(
+    autoUpdateTrack: FlowPreference<Boolean>,
+    trackMarkedAsRead: FlowPreference<Boolean>,
+    twowaySyncTracking: FlowPreference<Boolean>,
+    services: List<TrackService>,
+    aniList: TrackService,
+    enhancedServices: List<TrackService>,
+    preferences: PreferencesHelper,
+    onServiceClick: (TrackService) -> Unit,
+    onAniListScoringClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    contentPadding: PaddingValues = PaddingValues(),
+) {
+    val autoUpdateTrackChecked by autoUpdateTrack.collectAsState()
+    val trackMarkedAsReadChecked by trackMarkedAsRead.collectAsState()
+    val twowaySyncTrackingChecked by twowaySyncTracking.collectAsState()
+
+    val listState = rememberLazyListState()
+    val keyToIndex =
+        remember(services, enhancedServices, aniList) {
+            buildMap {
+                var index = 0
+                put(Keys.autoUpdateTrack, index++)
+                put(Keys.trackMarkedAsRead, index++)
+                put(Keys.twowaySyncTracking, index++)
+                put("tracking_services_header", index++)
+                services.forEach { service ->
+                    val serviceIndex = index++
+                    put(TrackPreferences.trackUsername(service.id), serviceIndex)
+                    if (service === aniList) {
+                        put("update_anilist_scoring", serviceIndex)
+                    }
+                }
+                put("tracking_info", index++)
+                put("tracking_enhanced_header", index++)
+                enhancedServices.forEach { service ->
+                    put(TrackPreferences.trackUsername(service.id), index++)
+                }
+                put("tracking_enhanced_info", index++)
+            }
+        }
+    val highlightedKey = rememberScrollToKeyEffect(listState, keyToIndex)
+    val highlightedBackground = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f)
+
+    LazyColumn(
+        state = listState,
+        modifier = modifier.fillMaxSize(),
+        contentPadding = contentPadding,
+    ) {
+        item(key = Keys.autoUpdateTrack) {
+            SwitchPreferenceRow(
+                modifier = if (highlightedKey == Keys.autoUpdateTrack) Modifier.background(highlightedBackground) else Modifier,
+                title = stringResource(R.string.update_tracking_after_reading),
+                checked = autoUpdateTrackChecked,
+                onCheckedChange = { autoUpdateTrack.set(it) },
+            )
+        }
+        item(key = Keys.trackMarkedAsRead) {
+            SwitchPreferenceRow(
+                modifier = if (highlightedKey == Keys.trackMarkedAsRead) Modifier.background(highlightedBackground) else Modifier,
+                title = stringResource(R.string.update_tracking_marked_read),
+                checked = trackMarkedAsReadChecked,
+                onCheckedChange = { trackMarkedAsRead.set(it) },
+            )
+        }
+        item(key = Keys.twowaySyncTracking) {
+            SwitchPreferenceRow(
+                modifier = if (highlightedKey == Keys.twowaySyncTracking) Modifier.background(highlightedBackground) else Modifier,
+                title = stringResource(R.string.two_way_sync_tracking),
+                checked = twowaySyncTrackingChecked,
+                onCheckedChange = { twowaySyncTracking.set(it) },
+            )
+        }
+        item(key = "tracking_services_header") {
+            CategoryHeader(
+                modifier = if (highlightedKey == "tracking_services_header") Modifier.background(highlightedBackground) else Modifier,
+                title = stringResource(R.string.services),
+            )
+        }
+        items(services, key = { "tracking_service_${it.id}" }) { service ->
+            val serviceKey = TrackPreferences.trackUsername(service.id)
+            Column {
+                TrackerServiceRow(
+                    service = service,
+                    preferences = preferences,
+                    modifier = if (highlightedKey == serviceKey) Modifier.background(highlightedBackground) else Modifier,
+                    onClick = { onServiceClick(service) },
+                )
+                if (service === aniList) {
+                    AniListScoringRow(
+                        aniList = aniList,
+                        preferences = preferences,
+                        modifier = if (highlightedKey == "update_anilist_scoring") Modifier.background(highlightedBackground) else Modifier,
+                        onClick = onAniListScoringClick,
+                    )
+                }
+            }
+        }
+        item(key = "tracking_info") {
+            TrackingInfoRow(infoRes = R.string.tracking_info)
+        }
+        item(key = "tracking_enhanced_header") {
+            CategoryHeader(
+                modifier = if (highlightedKey == "tracking_enhanced_header") Modifier.background(highlightedBackground) else Modifier,
+                title = stringResource(R.string.enhanced_services),
+            )
+        }
+        items(enhancedServices, key = { "tracking_enhanced_${it.id}" }) { service ->
+            val serviceKey = TrackPreferences.trackUsername(service.id)
+            TrackerServiceRow(
+                service = service,
+                preferences = preferences,
+                modifier = if (highlightedKey == serviceKey) Modifier.background(highlightedBackground) else Modifier,
+                onClick = { onServiceClick(service) },
+            )
+        }
+        item(key = "tracking_enhanced_info") {
+            TrackingInfoRow(infoRes = R.string.enhanced_tracking_info)
+        }
+    }
+}
+
+@Composable
+private fun TrackerServiceRow(
+    service: TrackService,
+    preferences: PreferencesHelper,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val usernamePref = remember(service.id) { preferences.getStringPref(TrackPreferences.trackUsername(service.id)) }
+    val username by usernamePref.collectAsState()
+    val logoColor = service.getLogoColor()
+    val iconPadding = if ((logoColor ushr 24) == 0) 0.dp else 4.dp
+
+    Row(
+        modifier =
+            modifier
+                .fillMaxWidth()
+                .clickable(onClick = onClick)
+                .defaultMinSize(minHeight = 56.dp)
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            modifier =
+                Modifier
+                    .size(36.dp)
+                    .background(Color(logoColor), RoundedCornerShape(4.dp)),
+        ) {
+            Icon(
+                painter = painterResource(service.getLogo()),
+                contentDescription = null,
+                tint = Color.Unspecified,
+                modifier =
+                    Modifier
+                        .fillMaxSize()
+                        .padding(iconPadding),
+            )
+        }
+        Spacer(modifier = Modifier.width(16.dp))
+        Text(
+            text = stringResource(service.nameRes()),
+            style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+        if (username.isNotEmpty()) {
+            Icon(
+                painter = painterResource(R.drawable.ic_done_24dp),
+                contentDescription = stringResource(R.string.successfully_logged_in),
+                tint = Color(0xFF4CAF50),
+                modifier = Modifier.size(32.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun AniListScoringRow(
+    aniList: TrackService,
+    preferences: PreferencesHelper,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val usernamePref = remember(aniList.id) { preferences.getStringPref(TrackPreferences.trackUsername(aniList.id)) }
+    val username by usernamePref.collectAsState()
+    if (username.isNotEmpty()) {
+        ClickPreferenceRow(
+            modifier = modifier,
+            title =
+                stringResource(
+                    R.string.update_tracking_scoring_type,
+                    stringResource(R.string.anilist),
+                ),
+            onClick = onClick,
+        )
+    }
+}
+
+@Composable
+private fun TrackingInfoRow(
+    @StringRes infoRes: Int,
+) {
+    Row(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .defaultMinSize(minHeight = 56.dp)
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            painter = painterResource(R.drawable.ic_info_outline_24dp),
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(24.dp),
+        )
+        Spacer(modifier = Modifier.width(16.dp))
+        Text(
+            text = stringResource(infoRes),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.weight(1f),
+        )
+    }
+}

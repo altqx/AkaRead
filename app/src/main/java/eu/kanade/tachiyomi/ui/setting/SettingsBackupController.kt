@@ -10,7 +10,14 @@ import android.view.MenuInflater
 import android.view.MenuItem
 import android.view.View
 import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.ActivityResultLauncher
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.platform.LocalContext
 import androidx.core.net.toUri
 import androidx.preference.PreferenceScreen
 import com.hippo.unifile.UniFile
@@ -21,6 +28,9 @@ import eu.kanade.tachiyomi.data.backup.BackupFileValidator
 import eu.kanade.tachiyomi.data.backup.BackupRestoreJob
 import eu.kanade.tachiyomi.data.backup.models.Backup
 import eu.kanade.tachiyomi.ui.main.MainActivity
+import eu.kanade.tachiyomi.ui.setting.compose.ComposeSettingsController
+import eu.kanade.tachiyomi.ui.setting.compose.backupsettings.BackupSettingsScreen
+import eu.kanade.tachiyomi.ui.setting.compose.collectAsState
 import eu.kanade.tachiyomi.util.system.DeviceUtil
 import eu.kanade.tachiyomi.util.system.disableItems
 import eu.kanade.tachiyomi.util.system.materialAlertDialog
@@ -30,11 +40,16 @@ import eu.kanade.tachiyomi.util.view.requestFilePermissionsSafe
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 
-class SettingsBackupController : SettingsController() {
-    /**
-     * Flags containing information of what to backup.
-     */
+class SettingsBackupController : ComposeSettingsController() {
+    override val settingsTitleRes: Int = R.string.backup_and_restore
+
     private var backupFlags = 0
+
+    private var createBackupLauncher: ActivityResultLauncher<Intent>? = null
+
+    private var restoreBackupLauncher: ActivityResultLauncher<Intent>? = null
+
+    private var backupsDirectoryLauncher: ActivityResultLauncher<Intent>? = null
 
     override fun onViewCreated(
         view: View,
@@ -44,6 +59,85 @@ class SettingsBackupController : SettingsController() {
         requestFilePermissionsSafe(500, preferences)
     }
 
+    @Composable
+    override fun ComposeContent() {
+        val backupInterval by preferences.backupInterval().collectAsState()
+        val backupsDirectory by preferences.backupsDirectory().collectAsState()
+        val numberOfBackups by preferences.numberOfBackups().collectAsState()
+        val context = LocalContext.current
+        val backupsDirectorySummary =
+            UniFile.fromUri(context, backupsDirectory.toUri()).filePath + "/automatic"
+
+        val createLauncher =
+            rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+                val activity = activity
+                if (activity != null && result.resultCode == Activity.RESULT_OK) {
+                    val uri = result.data?.data
+                    if (uri == null) {
+                        activity.toast(R.string.backup_restore_invalid_uri)
+                    } else {
+                        val flags =
+                            Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                                Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                        activity.contentResolver.takePersistableUriPermission(uri, flags)
+                        activity.toast(R.string.creating_backup)
+                        BackupCreatorJob.startNow(activity, uri, backupFlags)
+                    }
+                }
+            }
+        val restoreLauncher =
+            rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+                val activity = activity
+                if (activity != null && result.resultCode == Activity.RESULT_OK) {
+                    val uri = result.data?.data
+                    if (uri == null) {
+                        activity.toast(R.string.backup_restore_invalid_uri)
+                    } else {
+                        (activity as? MainActivity)?.showNotificationPermissionPrompt(true)
+                        showBackupRestoreDialog(uri)
+                    }
+                }
+            }
+        val directoryLauncher =
+            rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+                val activity = activity
+                if (activity != null && result.resultCode == Activity.RESULT_OK) {
+                    val uri = result.data?.data
+                    if (uri == null) {
+                        activity.toast(R.string.backup_restore_invalid_uri)
+                    } else {
+                        val flags =
+                            Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                                Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                        activity.contentResolver.takePersistableUriPermission(uri, flags)
+                        preferences.backupsDirectory().set(uri.toString())
+                    }
+                }
+            }
+
+        SideEffect {
+            createBackupLauncher = createLauncher
+            restoreBackupLauncher = restoreLauncher
+            backupsDirectoryLauncher = directoryLauncher
+        }
+
+        BackupSettingsScreen(
+            onCreateBackupClick = ::onCreateBackupClick,
+            onRestoreBackupClick = ::onRestoreBackupClick,
+            backupInterval = backupInterval,
+            onBackupIntervalChange = { interval ->
+                preferences.backupInterval().set(interval)
+                BackupCreatorJob.setupTask(context, interval)
+            },
+            backupsDirectorySummary = backupsDirectorySummary,
+            onBackupsDirectoryClick = ::onBackupsDirectoryClick,
+            numberOfBackups = numberOfBackups,
+            onNumberOfBackupsChange = { preferences.numberOfBackups().set(it) },
+            contentPadding = contentPaddingValues(),
+        )
+    }
+
+    // Settings search indexes via setupPreferenceScreen; the Compose UI path never calls it.
     override fun setupPreferenceScreen(screen: PreferenceScreen) =
         screen.apply {
             titleRes = R.string.backup_and_restore
@@ -53,40 +147,14 @@ class SettingsBackupController : SettingsController() {
                 titleRes = R.string.create_backup
                 summaryRes = R.string.can_be_used_to_restore
 
-                onClick {
-                    if (DeviceUtil.isMiui && DeviceUtil.isMiuiOptimizationDisabled()) {
-                        context.toast(R.string.restore_miui_warning, Toast.LENGTH_LONG)
-                    }
-
-                    if (!BackupCreatorJob.isManualJobRunning(context)) {
-                        showBackupCreateDialog()
-                    } else {
-                        context.toast(R.string.backup_in_progress)
-                    }
-                }
+                onClick { onCreateBackupClick() }
             }
             preference {
                 key = "pref_restore_backup"
                 titleRes = R.string.restore_backup
                 summaryRes = R.string.restore_from_backup_file
 
-                onClick {
-                    if (DeviceUtil.isMiui && DeviceUtil.isMiuiOptimizationDisabled()) {
-                        context.toast(R.string.restore_miui_warning, Toast.LENGTH_LONG)
-                    }
-
-                    if (!BackupRestoreJob.isRunning(context)) {
-                        (activity as? MainActivity)?.getExtensionUpdates(true)
-                        val intent = Intent(Intent.ACTION_GET_CONTENT)
-                        intent.addCategory(Intent.CATEGORY_OPENABLE)
-                        intent.type = "*/*"
-                        val title = resources?.getString(R.string.select_backup_file)
-                        val chooser = Intent.createChooser(intent, title)
-                        startActivityForResult(chooser, CODE_BACKUP_RESTORE)
-                    } else {
-                        context.toast(R.string.restore_in_progress)
-                    }
-                }
+                onClick { onRestoreBackupClick() }
             }
 
             preferenceCategory {
@@ -117,14 +185,7 @@ class SettingsBackupController : SettingsController() {
                     bindTo(preferences.backupsDirectory())
                     titleRes = R.string.backup_location
 
-                    onClick {
-                        try {
-                            val intent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE)
-                            startActivityForResult(intent, CODE_BACKUP_DIR)
-                        } catch (e: ActivityNotFoundException) {
-                            activity?.toast(R.string.file_picker_error)
-                        }
-                    }
+                    onClick { onBackupsDirectoryClick() }
 
                     visibleIf(preferences.backupInterval()) { it > 0 }
 
@@ -149,6 +210,61 @@ class SettingsBackupController : SettingsController() {
             infoPreference(R.string.backup_info)
         }
 
+    private fun onCreateBackupClick() {
+        val context = activity ?: applicationContext ?: return
+        if (DeviceUtil.isMiui && DeviceUtil.isMiuiOptimizationDisabled()) {
+            context.toast(R.string.restore_miui_warning, Toast.LENGTH_LONG)
+        }
+
+        if (!BackupCreatorJob.isManualJobRunning(context)) {
+            showBackupCreateDialog()
+        } else {
+            context.toast(R.string.backup_in_progress)
+        }
+    }
+
+    private fun onRestoreBackupClick() {
+        val context = activity ?: applicationContext ?: return
+        if (DeviceUtil.isMiui && DeviceUtil.isMiuiOptimizationDisabled()) {
+            context.toast(R.string.restore_miui_warning, Toast.LENGTH_LONG)
+        }
+
+        if (!BackupRestoreJob.isRunning(context)) {
+            (activity as? MainActivity)?.getExtensionUpdates(true)
+            val intent = Intent(Intent.ACTION_GET_CONTENT)
+            intent.addCategory(Intent.CATEGORY_OPENABLE)
+            intent.type = "*/*"
+            val title = applicationContext?.getString(R.string.select_backup_file)
+            val chooser = Intent.createChooser(intent, title)
+            try {
+                val launcher = restoreBackupLauncher
+                if (launcher != null) {
+                    launcher.launch(chooser)
+                } else {
+                    activity?.toast(R.string.file_picker_error)
+                }
+            } catch (e: ActivityNotFoundException) {
+                activity?.toast(R.string.file_picker_error)
+            }
+        } else {
+            context.toast(R.string.restore_in_progress)
+        }
+    }
+
+    private fun onBackupsDirectoryClick() {
+        try {
+            val intent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE)
+            val launcher = backupsDirectoryLauncher
+            if (launcher != null) {
+                launcher.launch(intent)
+            } else {
+                activity?.toast(R.string.file_picker_error)
+            }
+        } catch (e: ActivityNotFoundException) {
+            activity?.toast(R.string.file_picker_error)
+        }
+    }
+
     override fun onCreateOptionsMenu(
         menu: Menu,
         inflater: MenuInflater,
@@ -163,60 +279,21 @@ class SettingsBackupController : SettingsController() {
         return super.onOptionsItemSelected(item)
     }
 
-    override fun onActivityResult(
-        requestCode: Int,
-        resultCode: Int,
-        data: Intent?,
-    ) {
-        if (data != null && resultCode == Activity.RESULT_OK) {
-            val activity = activity ?: return
-            val uri = data.data
-
-            if (uri == null) {
-                activity.toast(R.string.backup_restore_invalid_uri)
-                return
-            }
-
-            when (requestCode) {
-                CODE_BACKUP_DIR -> {
-                    // Get UriPermission so it's possible to write files
-                    val flags =
-                        Intent.FLAG_GRANT_READ_URI_PERMISSION or
-                            Intent.FLAG_GRANT_WRITE_URI_PERMISSION
-
-                    activity.contentResolver.takePersistableUriPermission(uri, flags)
-                    preferences.backupsDirectory().set(uri.toString())
-                }
-
-                CODE_BACKUP_CREATE -> {
-                    val flags =
-                        Intent.FLAG_GRANT_READ_URI_PERMISSION or
-                            Intent.FLAG_GRANT_WRITE_URI_PERMISSION
-
-                    activity.contentResolver.takePersistableUriPermission(uri, flags)
-                    activity.toast(R.string.creating_backup)
-                    BackupCreatorJob.startNow(activity, uri, backupFlags)
-                }
-
-                CODE_BACKUP_RESTORE -> {
-                    (activity as? MainActivity)?.showNotificationPermissionPrompt(true)
-                    showBackupRestoreDialog(uri)
-                }
-            }
-        }
-    }
-
     fun createBackup(flags: Int) {
         backupFlags = flags
         try {
-            // Use Android's built-in file creator
             val intent =
                 Intent(Intent.ACTION_CREATE_DOCUMENT)
                     .addCategory(Intent.CATEGORY_OPENABLE)
                     .setType("application/*")
                     .putExtra(Intent.EXTRA_TITLE, Backup.getBackupFilename())
 
-            startActivityForResult(intent, CODE_BACKUP_CREATE)
+            val launcher = createBackupLauncher
+            if (launcher != null) {
+                launcher.launch(intent)
+            } else {
+                activity?.toast(R.string.file_picker_error)
+            }
         } catch (e: ActivityNotFoundException) {
             activity?.toast(R.string.file_picker_error)
         }
@@ -362,9 +439,5 @@ class SettingsBackupController : SettingsController() {
             .show()
     }
 }
-
-private const val CODE_BACKUP_DIR = 503
-private const val CODE_BACKUP_CREATE = 504
-private const val CODE_BACKUP_RESTORE = 505
 
 private const val HELP_URL = "https://mihon.app/docs/guides/backups"

@@ -8,7 +8,6 @@ import androidx.core.view.isVisible
 import com.bluelinelabs.conductor.Controller
 import com.bluelinelabs.conductor.RouterTransaction
 import com.bluelinelabs.conductor.changehandler.SimpleSwapChangeHandler
-import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.data.database.DatabaseHelper
 import eu.kanade.tachiyomi.data.notification.NotificationReceiver
 import eu.kanade.tachiyomi.ui.base.SmallToolbarInterface
@@ -34,25 +33,34 @@ class SearchActivity : MainActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        binding.toolbar.navigationIcon = backDrawable
-        binding.toolbar.setNavigationOnClickListener { popToRoot() }
-        binding.searchToolbar.setNavigationOnClickListener {
-            val rootSearchController = router.backstack.lastOrNull()?.controller
-            if ((
-                    rootSearchController is RootSearchInterface ||
-                        (currentToolbar != binding.searchToolbar && binding.appBar.useLargeToolbar)
-                ) &&
-                rootSearchController !is SmallToolbarInterface
-            ) {
-                binding.searchToolbar.menu
-                    .findItem(R.id.action_search)
-                    ?.expandActionView()
-            } else {
-                popToRoot()
-            }
+        if (isBindingInitialized) {
+            binding.toolbar.navigationIcon = backDrawable
         }
+        shellState.bottomNavVisible = false
         (router.backstack.lastOrNull()?.controller as? BaseController<*>)?.setTitle()
         (router.backstack.lastOrNull()?.controller as? SettingsController)?.setTitle()
+    }
+
+    override fun onMainNavIconClick() {
+        popToRoot()
+    }
+
+    override fun onSearchNavIconClick() {
+        if (shellState.searchActive) {
+            collapseSearchFromShell()
+            return
+        }
+        val rootSearchController = router.backstack.lastOrNull()?.controller
+        if ((
+                rootSearchController is RootSearchInterface ||
+                    (isBindingInitialized && currentToolbar != binding.searchToolbar && binding.appBar.useLargeToolbar)
+            ) &&
+            rootSearchController !is SmallToolbarInterface
+        ) {
+            expandSearchNow()
+        } else {
+            popToRoot()
+        }
     }
 
     // Override finishAfterTransition since the animation gets weird when launching this from other apps
@@ -91,6 +99,8 @@ class SearchActivity : MainActivity() {
         showSearchAnyway: Boolean,
     ) {
         super.setFloatingToolbar(show, solidBG, changeBG, showSearchAnyway)
+        shellState.bottomNavVisible = false
+        if (!isBindingInitialized) return
         val useLargeTB = binding.appBar.useLargeToolbar
         if (!useLargeTB) {
             binding.searchToolbar.navigationIcon = backDrawable
@@ -113,6 +123,13 @@ class SearchActivity : MainActivity() {
         }
         reEnableBackPressedCallBack()
         setFloatingToolbar(canShowFloatingToolbar(to))
+        shellState.bottomNavVisible = false
+        shellState.isSearchActivity = true
+        shellState.stackSize = router.backstackSize
+        shellState.appBarContainerColor = null
+        shellState.toolbarTitleAlpha = null
+        syncShellFromShim()
+        if (!isBindingInitialized) return
         nav.isVisible = false
         binding.bottomView?.isVisible = false
     }

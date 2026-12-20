@@ -1,9 +1,15 @@
 package eu.kanade.tachiyomi.ui.setting
 
-import android.app.Activity
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.preference.PreferenceGroup
+import androidx.preference.PreferenceManager
 import androidx.preference.PreferenceScreen
+import com.fredporciuncula.flow.preferences.FlowSharedPreferences
 import eu.kanade.tachiyomi.R
+import eu.kanade.tachiyomi.data.preference.TypeSafeSharedPreferences
 import eu.kanade.tachiyomi.data.preference.asImmediateFlowIn
 import eu.kanade.tachiyomi.data.track.EnhancedTrackService
 import eu.kanade.tachiyomi.data.track.TrackManager
@@ -16,6 +22,8 @@ import eu.kanade.tachiyomi.data.track.mangabaka.MangaBakaApi
 import eu.kanade.tachiyomi.data.track.myanimelist.MyAnimeListApi
 import eu.kanade.tachiyomi.data.track.shikimori.ShikimoriApi
 import eu.kanade.tachiyomi.source.SourceManager
+import eu.kanade.tachiyomi.ui.setting.compose.ComposeSettingsController
+import eu.kanade.tachiyomi.ui.setting.compose.trackingsettings.TrackingScreen
 import eu.kanade.tachiyomi.util.system.launchIO
 import eu.kanade.tachiyomi.util.system.openInBrowser
 import eu.kanade.tachiyomi.util.view.snack
@@ -28,12 +36,145 @@ import uy.kohesive.injekt.injectLazy
 import eu.kanade.tachiyomi.data.preference.PreferenceKeys as Keys
 
 class SettingsTrackingController :
-    SettingsController(),
+    ComposeSettingsController(),
     TrackLoginDialog.Listener,
     TrackLogoutDialog.Listener {
+    override val settingsTitleRes: Int = R.string.tracking
+
     private val trackManager: TrackManager by injectLazy()
     val trackPreferences: TrackPreferences by injectLazy()
+    private val sourceManager: SourceManager by injectLazy()
 
+    private val flowPrefs by lazy {
+        FlowSharedPreferences(
+            TypeSafeSharedPreferences(PreferenceManager.getDefaultSharedPreferences(preferences.context)),
+        )
+    }
+    private val autoUpdateTrackPref by lazy { flowPrefs.getBoolean(Keys.autoUpdateTrack, true) }
+    private val trackMarkedAsReadPref by lazy { flowPrefs.getBoolean(Keys.trackMarkedAsRead, false) }
+    private val twowaySyncTrackingPref by lazy { flowPrefs.getBoolean(Keys.twowaySyncTracking, false) }
+
+    @Composable
+    override fun ComposeContent() {
+        val catalogueSources by
+            sourceManager.catalogueSources.collectAsState(initial = sourceManager.getCatalogueSources())
+        val enhancedServices =
+            remember(catalogueSources) {
+                trackManager.services.filter { service ->
+                    if (service !is EnhancedTrackService) return@filter false
+                    catalogueSources.any { service.accept(it) }
+                }
+            }
+        TrackingScreen(
+            autoUpdateTrack = autoUpdateTrackPref,
+            trackMarkedAsRead = trackMarkedAsReadPref,
+            twowaySyncTracking = twowaySyncTrackingPref,
+            services =
+                listOf(
+                    trackManager.myAnimeList,
+                    trackManager.aniList,
+                    trackManager.kitsu,
+                    trackManager.mangaUpdates,
+                    trackManager.shikimori,
+                    trackManager.bangumi,
+                    trackManager.hikka,
+                    trackManager.mangaBaka,
+                ),
+            aniList = trackManager.aniList,
+            enhancedServices = enhancedServices,
+            preferences = preferences,
+            onServiceClick = ::onServiceClick,
+            onAniListScoringClick = ::onAniListScoringClick,
+            contentPadding = contentPaddingValues(),
+        )
+    }
+
+    private fun onServiceClick(service: TrackService) {
+        if (service.isLogged) {
+            if (service is EnhancedTrackService) {
+                service.logout()
+            } else {
+                val dialog = TrackLogoutDialog(service)
+                dialog.targetController = this@SettingsTrackingController
+                dialog.showDialog(router)
+            }
+        } else if (service is EnhancedTrackService) {
+            service.loginNoop()
+        } else {
+            login(service)
+        }
+    }
+
+    private fun login(service: TrackService) {
+        when (service) {
+            trackManager.myAnimeList ->
+                activity?.openInBrowser(
+                    MyAnimeListApi.authUrl(),
+                    trackManager.myAnimeList.getLogoColor(),
+                    true,
+                )
+            trackManager.aniList ->
+                activity?.openInBrowser(
+                    AnilistApi.authUrl(),
+                    trackManager.aniList.getLogoColor(),
+                    true,
+                )
+            trackManager.kitsu -> {
+                val dialog = TrackLoginDialog(trackManager.kitsu, R.string.email)
+                dialog.targetController = this@SettingsTrackingController
+                dialog.showDialog(router)
+            }
+            trackManager.mangaUpdates -> {
+                val dialog = TrackLoginDialog(trackManager.mangaUpdates, R.string.username)
+                dialog.targetController = this@SettingsTrackingController
+                dialog.showDialog(router)
+            }
+            trackManager.shikimori ->
+                activity?.openInBrowser(
+                    ShikimoriApi.authUrl(),
+                    trackManager.shikimori.getLogoColor(),
+                    true,
+                )
+            trackManager.bangumi ->
+                activity?.openInBrowser(
+                    BangumiApi.authUrl(),
+                    trackManager.bangumi.getLogoColor(),
+                    true,
+                )
+            trackManager.hikka ->
+                activity?.openInBrowser(
+                    HikkaApi.authUrl(),
+                    trackManager.hikka.getLogoColor(),
+                    true,
+                )
+            trackManager.mangaBaka ->
+                activity?.openInBrowser(
+                    MangaBakaApi.authUrl(),
+                    trackManager.mangaBaka.getLogoColor(),
+                    true,
+                )
+            else -> Unit
+        }
+    }
+
+    private fun onAniListScoringClick() {
+        viewScope.launchIO {
+            val (result, error) = trackManager.aniList.updatingScoring()
+            val hostView = view ?: return@launchIO
+            if (result) {
+                hostView.snack(R.string.scoring_type_updated)
+            } else {
+                hostView.snack(
+                    hostView.context.getString(
+                        R.string.could_not_update_scoring_,
+                        error?.localizedMessage.orEmpty(),
+                    ),
+                )
+            }
+        }
+    }
+
+    // SettingsSearchHelper indexes this preference tree; the Compose UI above does not build it.
     override fun setupPreferenceScreen(screen: PreferenceScreen) =
         screen.apply {
             titleRes = R.string.tracking
@@ -160,26 +301,12 @@ class SettingsTrackingController :
             },
         )
 
-    override fun onActivityResumed(activity: Activity) {
-        super.onActivityResumed(activity)
-        updatePreference(trackManager.myAnimeList)
-        updatePreference(trackManager.aniList)
-        updatePreference(trackManager.shikimori)
-        updatePreference(trackManager.bangumi)
-        updatePreference(trackManager.hikka)
-        updatePreference(trackManager.mangaBaka)
-    }
-
     private fun updatePreference(service: TrackService) {
         val pref = findPreference(trackPreferences.trackUsername(service).key()) as? TrackerPreference
         pref?.notifyChanged()
     }
 
-    override fun trackLoginDialogClosed(service: TrackService) {
-        updatePreference(service)
-    }
+    override fun trackLoginDialogClosed(service: TrackService) = Unit
 
-    override fun trackLogoutDialogClosed(service: TrackService) {
-        updatePreference(service)
-    }
+    override fun trackLogoutDialogClosed(service: TrackService) = Unit
 }

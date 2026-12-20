@@ -122,6 +122,10 @@ class LibraryPresenter(
     /** List of all manga to update the */
     var libraryItems: List<LibraryItem> = emptyList()
     private var sectionedLibraryItems: MutableMap<Int, List<LibraryItem>> = mutableMapOf()
+
+    /** Sectioned items by category id, for the Compose library pager. */
+    val sectionedItems: Map<Int, List<LibraryItem>>
+        get() = sectionedLibraryItems
     var currentCategory = -1
         private set
     var allLibraryItems: List<LibraryItem> = emptyList()
@@ -250,6 +254,17 @@ class LibraryPresenter(
             items.firstOrNull()?.manga?.read ?: 0
         } else {
             sectionedLibraryItems[categoryId]?.size ?: 0
+        }
+    }
+
+    fun getItemsForCategory(categoryId: Int): List<LibraryItem> {
+        val sectionItems = sectionedLibraryItems[categoryId].orEmpty()
+        val visibleItems = sectionItems.filter { !it.manga.isBlank() && !it.manga.isHidden() }
+        if (visibleItems.isNotEmpty()) return visibleItems
+        return hiddenLibraryItems.filter {
+            (it.header.catId == categoryId || it.manga.category == categoryId) &&
+                !it.manga.isBlank() &&
+                !it.manga.isHidden()
         }
     }
 

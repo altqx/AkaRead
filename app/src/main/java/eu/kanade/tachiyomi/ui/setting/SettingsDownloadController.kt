@@ -4,6 +4,9 @@ import android.app.Activity
 import android.content.Intent
 import android.net.Uri
 import android.os.Environment
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
 import androidx.core.net.toUri
 import androidx.preference.PreferenceScreen
@@ -14,6 +17,8 @@ import eu.kanade.tachiyomi.data.database.DatabaseHelper
 import eu.kanade.tachiyomi.data.database.models.Category
 import eu.kanade.tachiyomi.data.preference.PreferencesHelper
 import eu.kanade.tachiyomi.data.preference.asImmediateFlowIn
+import eu.kanade.tachiyomi.ui.setting.compose.ComposeSettingsController
+import eu.kanade.tachiyomi.ui.setting.compose.downloads.DownloadsSettingsScreen
 import eu.kanade.tachiyomi.util.system.withOriginalWidth
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
@@ -21,9 +26,28 @@ import uy.kohesive.injekt.injectLazy
 import java.io.File
 import eu.kanade.tachiyomi.data.preference.PreferenceKeys as Keys
 
-class SettingsDownloadController : SettingsController() {
+class SettingsDownloadController : ComposeSettingsController() {
+    override val settingsTitleRes: Int = R.string.downloads
+
     private val db: DatabaseHelper by injectLazy()
 
+    @Composable
+    override fun ComposeContent() {
+        val context = LocalContext.current
+        val categories =
+            remember {
+                listOf(Category.createDefault(context)) + db.getCategories().executeAsBlocking()
+            }
+        DownloadsSettingsScreen(
+            preferences = preferences,
+            categoryNames = categories.map { it.name },
+            categoryValues = categories.map { it.id.toString() },
+            onDownloadLocationClick = { DownloadDirectoriesDialog(this@SettingsDownloadController).show() },
+            contentPadding = contentPaddingValues(),
+        )
+    }
+
+    // Settings search indexes via setupPreferenceScreen; the Compose UI path never calls it.
     override fun setupPreferenceScreen(screen: PreferenceScreen) =
         screen.apply {
             titleRes = R.string.downloads

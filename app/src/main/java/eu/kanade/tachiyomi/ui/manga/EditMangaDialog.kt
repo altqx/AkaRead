@@ -1,34 +1,32 @@
 package eu.kanade.tachiyomi.ui.manga
 
-import android.app.Dialog
 import android.content.Context
 import android.net.Uri
 import android.os.Bundle
 import android.view.ActionMode
-import android.view.LayoutInflater
 import android.view.Menu
 import android.view.MenuItem
 import android.view.View
-import android.view.WindowManager
-import android.view.inputmethod.EditorInfo
-import android.view.inputmethod.InputMethodManager
-import androidx.core.view.children
-import androidx.core.view.isVisible
-import coil.load
-import coil.request.Parameters
-import com.google.android.material.chip.Chip
-import com.google.android.material.chip.ChipGroup
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.res.stringArrayResource
+import androidx.core.graphics.drawable.toBitmap
+import coil3.request.ImageRequest
 import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.data.database.DatabaseHelper
 import eu.kanade.tachiyomi.data.database.models.Manga
-import eu.kanade.tachiyomi.data.image.coil.MangaCoverFetcher
-import eu.kanade.tachiyomi.data.image.coil.loadManga
-import eu.kanade.tachiyomi.databinding.EditMangaDialogBinding
+import eu.kanade.tachiyomi.data.image.coil.useCustomCover
 import eu.kanade.tachiyomi.extension.ExtensionManager
 import eu.kanade.tachiyomi.source.LocalSource
 import eu.kanade.tachiyomi.source.icon
 import eu.kanade.tachiyomi.source.model.SManga
-import eu.kanade.tachiyomi.ui.base.controller.DialogController
+import eu.kanade.tachiyomi.ui.base.controller.compose.ComposeDialogController
+import eu.kanade.tachiyomi.ui.manga.compose.EditMangaDialogContent
 import eu.kanade.tachiyomi.util.isLocal
 import eu.kanade.tachiyomi.util.lang.chop
 import eu.kanade.tachiyomi.util.system.ImageUtil
@@ -36,28 +34,22 @@ import eu.kanade.tachiyomi.util.system.LocaleHelper
 import eu.kanade.tachiyomi.util.system.clipboardHasImage
 import eu.kanade.tachiyomi.util.system.dpToPx
 import eu.kanade.tachiyomi.util.system.getClipboardImageUri
-import eu.kanade.tachiyomi.util.system.isInNightMode
-import eu.kanade.tachiyomi.util.system.materialAlertDialog
-import eu.kanade.tachiyomi.util.view.applyTagColors
-import eu.kanade.tachiyomi.util.view.tagChipColors
-import eu.kanade.tachiyomi.widget.TachiyomiTextInputEditText
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 import uy.kohesive.injekt.injectLazy
 
-class EditMangaDialog : DialogController {
+class EditMangaDialog : ComposeDialogController {
     private val manga: Manga
 
-    private var customCoverUri: Uri? = null
+    private var customCoverUri by mutableStateOf<Uri?>(null)
 
-    private var willResetCover = false
+    private var willResetCover by mutableStateOf(false)
 
-    lateinit var binding: EditMangaDialogBinding
-    private val languages = mutableListOf<String>()
     private val originalGenres by lazy { manga.getOriginalGenres().orEmpty() }
+    private val extensionManager: ExtensionManager by injectLazy()
 
-    private val infoController
-        get() = targetController as MangaDetailsController
+    private val infoController: MangaDetailsController?
+        get() = targetController as? MangaDetailsController
 
     constructor(target: MangaDetailsController, manga: Manga) : super(
         Bundle()
@@ -78,279 +70,215 @@ class EditMangaDialog : DialogController {
                 .executeAsBlocking()!!
     }
 
-    override fun onCreateDialog(savedViewState: Bundle?): Dialog {
-        binding = EditMangaDialogBinding.inflate(activity!!.layoutInflater)
-        val dialog =
-            activity!!.materialAlertDialog().apply {
-                setView(binding.root)
-                setNegativeButton(android.R.string.cancel, null)
-                setPositiveButton(R.string.save) { _, _ -> onPositiveButtonClick() }
-            }
-        onViewCreated()
-        val updateScrollIndicators = {
-            binding.scrollIndicatorDown.isVisible = binding.scrollView.canScrollVertically(1)
-        }
-        binding.scrollView.setOnScrollChangeListener { _, _, _, _, _ ->
-            updateScrollIndicators()
-        }
-        binding.scrollView.post {
-            updateScrollIndicators()
-        }
-        return dialog.create()
+    fun updateCover(uri: Uri) {
+        willResetCover = false
+        customCoverUri = uri
     }
 
-    fun onViewCreated() {
-        binding.mangaCover.loadManga(manga)
+    @Composable
+    override fun DialogContent() {
+        val context = LocalContext.current
+        val view = LocalView.current
         val isLocal = manga.isLocal()
 
-        binding.mangaLang.isVisible = isLocal
-        if (isLocal) {
-            if (manga.title != manga.url) {
-                binding.title.append(manga.title)
-            }
-            binding.title.hint = "${resources?.getString(R.string.title)}: ${manga.url}"
-            binding.mangaAuthor.append(manga.author ?: "")
-            binding.mangaArtist.append(manga.artist ?: "")
-            binding.mangaDescription.append(manga.description ?: "")
-            val preferences = infoController.presenter.preferences
-            val extensionManager: ExtensionManager by injectLazy()
-            val activeLangs = preferences.enabledLanguages().get()
-
-            languages.add("")
-            languages.addAll(
-                extensionManager.availableExtensionsFlow.value
-                    .groupBy { it.lang }
-                    .keys
-                    .sortedWith(
-                        compareBy(
-                            { it !in activeLangs },
-                            { LocaleHelper.getSourceDisplayName(it, binding.root.context) },
-                        ),
-                    ).filter { it != "all" && it != "other" },
-            )
-            binding.mangaLang.setEntries(
-                languages.map {
-                    LocaleHelper.getSourceDisplayName(it, binding.root.context)
-                },
-            )
-            binding.mangaLang.setSelection(
-                languages
-                    .indexOf(LocalSource.getMangaLang(manga, binding.root.context))
-                    .takeIf { it > -1 } ?: 0,
-            )
-        } else {
-            if (manga.title != manga.originalTitle) {
-                binding.title.append(manga.title)
-            }
-            if (manga.author != manga.originalAuthor) {
-                binding.mangaAuthor.append(manga.author ?: "")
-            }
-            if (manga.artist != manga.originalArtist) {
-                binding.mangaArtist.append(manga.artist ?: "")
-            }
-            if (manga.description != manga.originalDescription) {
-                binding.mangaDescription.append(manga.description ?: "")
-            }
-            binding.title.appendOriginalTextOnLongClick(manga.originalTitle)
-            binding.mangaAuthor.appendOriginalTextOnLongClick(manga.originalAuthor)
-            binding.mangaArtist.appendOriginalTextOnLongClick(manga.originalArtist)
-            binding.mangaDescription.appendOriginalTextOnLongClick(manga.originalDescription)
-            binding.title.hint = "${resources?.getString(R.string.title)}: ${manga.originalTitle}"
-            if (manga.originalAuthor != null) {
-                binding.mangaAuthor.hint = "${resources?.getString(R.string.author)}: ${manga.originalAuthor}"
-            }
-            if (manga.originalArtist != null) {
-                binding.mangaArtist.hint = "${resources?.getString(R.string.artist)}: ${manga.originalArtist}"
-            }
-            if (manga.originalDescription != null) {
-                binding.mangaDescription.hint =
-                    "${resources?.getString(R.string.description)}: ${manga.originalDescription?.replace(
-                        "\n",
-                        " ",
-                    )?.chop(20)}"
-            }
-        }
-        setGenreTags(manga.getGenres().orEmpty())
-        if (!isLocal) {
-            binding.mangaStatus.originalPosition = manga.originalStatus
-            binding.seriesType.originalPosition = manga.seriesType(true) - 1
-            infoController.presenter.source.icon()?.let { icon ->
-                val bitD = ImageUtil.resizeBitMapDrawable(icon, resources, 24.dpToPx)
-                binding.mangaStatus.originalIcon = bitD ?: icon
-                binding.seriesType.originalIcon = bitD ?: icon
-            }
-        }
-        binding.mangaStatus.setSelection(manga.status.coerceIn(SManga.UNKNOWN, SManga.ON_HIATUS))
-        val oldType = manga.seriesType()
-        binding.seriesType.setSelection(oldType - 1)
-        binding.seriesType.onItemSelectedListener = {
-            binding.resetsReadingMode.isVisible = it + 1 != oldType
-        }
-        binding.mangaGenresTags.clearFocus()
-        binding.coverLayout.setOnClickListener {
-            infoController.changeCover()
-        }
-        binding.coverLayout.setOnLongClickListener { view ->
-            if (!view.context.clipboardHasImage()) return@setOnLongClickListener false
-            view.startActionMode(pasteCoverActionModeCallback(view), ActionMode.TYPE_FLOATING)
-            true
-        }
-        binding.resetTags.setOnClickListener { resetTags() }
-        binding.resetTags.text =
-            resources?.getString(
-                if (manga.originalGenre.isNullOrBlank() || isLocal) {
-                    R.string.clear_tags
+        val languages =
+            remember(manga, context) {
+                if (isLocal) {
+                    buildLanguages(context)
                 } else {
-                    R.string.reset_tags
-                },
-            )
-        binding.addTagChip.setOnClickListener {
-            binding.addTagChip.isVisible = false
-            binding.addTagEditText.isVisible = true
-            binding.addTagEditText.requestFocus()
-            showKeyboard()
-        }
-        binding.addTagEditText.setOnFocusChangeListener { v, hasFocus ->
-            if (!hasFocus && v.parent != null) {
-                addTags()
+                    emptyList()
+                }
             }
-        }
-        binding.addTagEditText.setOnEditorActionListener { _, actionId, _ ->
-            if (actionId == EditorInfo.IME_ACTION_DONE) {
-                addTags(true)
-                binding.addTagEditText.clearFocus()
-                hideKeyboard()
+        val languageEntries =
+            remember(languages, context) {
+                languages.map { LocaleHelper.getSourceDisplayName(it, context) }
+            }
+        val initialLanguagePosition =
+            remember(languages, context) {
+                if (isLocal) {
+                    languages
+                        .indexOf(LocalSource.getMangaLang(manga, context))
+                        .takeIf { it > -1 } ?: 0
+                } else {
+                    0
+                }
+            }
+
+        val titleLabel = context.getString(R.string.title)
+        val authorLabel = context.getString(R.string.author)
+        val artistLabel = context.getString(R.string.artist)
+        val descriptionLabel = context.getString(R.string.description)
+
+        val initialTitle =
+            if (isLocal) {
+                if (manga.title != manga.url) manga.title else ""
             } else {
-                binding.addTagChip.isVisible = true
-                binding.addTagEditText.isVisible = false
+                if (manga.title != manga.originalTitle) manga.title else ""
             }
-            true
-        }
-
-        binding.resetCover.isVisible = !isLocal
-        binding.resetCover.setOnClickListener {
-            binding.mangaCover.load(
-                manga,
-                builder = {
-                    parameters(Parameters.Builder().set(MangaCoverFetcher.useCustomCover, false).build())
-                },
-            )
-            customCoverUri = null
-            willResetCover = true
-        }
-    }
-
-    private fun addTags(textCanBeBlank: Boolean = false) {
-        if ((textCanBeBlank || !binding.addTagEditText.text.isNullOrBlank()) &&
-            binding.addTagEditText.isVisible
-        ) {
-            val newTags =
-                binding.addTagEditText.text
-                    .toString()
-                    .split(",")
-                    .mapNotNull { tag -> tag.trim().takeUnless { it.isBlank() } }
-            val tags: List<String> = binding.mangaGenresTags.tags.toList() + newTags
-            binding.addTagEditText.setText("")
-            setGenreTags(tags)
-            binding.seriesType.setSelection(manga.seriesType(customTags = tags.joinToString(", ")) - 1)
-            binding.addTagChip.isVisible = true
-            binding.addTagEditText.isVisible = false
-        }
-    }
-
-    private fun TachiyomiTextInputEditText.appendOriginalTextOnLongClick(originalText: String?) {
-        setOnLongClickListener {
-            if (this.text.isNullOrBlank()) {
-                this.append(originalText ?: "")
-                true
+        val titleHint =
+            if (isLocal) {
+                "$titleLabel: ${manga.url}"
             } else {
-                false
+                "$titleLabel: ${manga.originalTitle}"
             }
-        }
-    }
+        val initialAuthor =
+            if (isLocal) {
+                manga.author ?: ""
+            } else {
+                if (manga.author != manga.originalAuthor) manga.author ?: "" else ""
+            }
+        val authorHint =
+            if (isLocal || manga.originalAuthor == null) {
+                authorLabel
+            } else {
+                "$authorLabel: ${manga.originalAuthor}"
+            }
+        val initialArtist =
+            if (isLocal) {
+                manga.artist ?: ""
+            } else {
+                if (manga.artist != manga.originalArtist) manga.artist ?: "" else ""
+            }
+        val artistHint =
+            if (isLocal || manga.originalArtist == null) {
+                artistLabel
+            } else {
+                "$artistLabel: ${manga.originalArtist}"
+            }
+        val initialDescription =
+            if (isLocal) {
+                manga.description ?: ""
+            } else {
+                if (manga.description != manga.originalDescription) manga.description ?: "" else ""
+            }
+        val descriptionHint =
+            if (isLocal || manga.originalDescription == null) {
+                descriptionLabel
+            } else {
+                "$descriptionLabel: ${manga.originalDescription?.replace("\n", " ")?.chop(20)}"
+            }
 
-    private fun showKeyboard() {
-        val inputMethodManager: InputMethodManager =
-            binding.root.context.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
-        inputMethodManager.showSoftInput(
-            binding.addTagEditText,
-            WindowManager.LayoutParams
-                .SOFT_INPUT_ADJUST_PAN,
+        val resetCoverRequest =
+            remember(manga, context) {
+                ImageRequest
+                    .Builder(context)
+                    .data(manga)
+                    .useCustomCover(false)
+                    .build()
+            }
+        val coverModel: Any? =
+            when {
+                customCoverUri != null -> customCoverUri
+                willResetCover -> resetCoverRequest
+                else -> manga
+            }
+
+        val originalIconBitmap =
+            remember(manga, context, isLocal) {
+                if (isLocal) {
+                    null
+                } else {
+                    infoController?.presenter?.source?.icon()?.let { icon ->
+                        val resized = ImageUtil.resizeBitMapDrawable(icon, context.resources, 24.dpToPx)
+                        (resized ?: icon).toBitmap(24.dpToPx, 24.dpToPx)
+                    }
+                }
+            }
+
+        EditMangaDialogContent(
+            coverModel = coverModel,
+            showResetCover = !isLocal,
+            onCoverClick = { infoController?.changeCover() },
+            onCoverLongClick = {
+                if (!view.context.clipboardHasImage()) {
+                    false
+                } else {
+                    view.startActionMode(pasteCoverActionModeCallback(view), ActionMode.TYPE_FLOATING)
+                    true
+                }
+            },
+            onResetCoverClick = {
+                customCoverUri = null
+                willResetCover = true
+            },
+            initialTitle = initialTitle,
+            titleHint = titleHint,
+            titleOriginal = if (isLocal) null else manga.originalTitle,
+            initialAuthor = initialAuthor,
+            authorHint = authorHint,
+            authorOriginal = if (isLocal) null else manga.originalAuthor,
+            initialArtist = initialArtist,
+            artistHint = artistHint,
+            artistOriginal = if (isLocal) null else manga.originalArtist,
+            initialDescription = initialDescription,
+            descriptionHint = descriptionHint,
+            descriptionOriginal = if (isLocal) null else manga.originalDescription,
+            statusEntries = stringArrayResource(R.array.manga_statuses).toList(),
+            initialStatusPosition = manga.status.coerceIn(SManga.UNKNOWN, SManga.ON_HIATUS),
+            statusOriginalIndex = if (isLocal) null else manga.originalStatus,
+            seriesTypeEntries = stringArrayResource(R.array.series_type).toList(),
+            initialSeriesTypePosition = manga.seriesType() - 1,
+            seriesTypeOriginalIndex = if (isLocal) null else manga.seriesType(true) - 1,
+            originalIconBitmap = originalIconBitmap,
+            showLanguage = isLocal,
+            languageEntries = languageEntries,
+            initialLanguagePosition = initialLanguagePosition,
+            initialTags = manga.getGenres().orEmpty(),
+            tagIsCustom = { tag -> originalGenres.none { it.equals(tag, ignoreCase = true) } },
+            seriesTypeForTags = { currentTags -> manga.seriesType(customTags = currentTags.joinToString(", ")) },
+            originalSeriesTypePosition = manga.seriesType(true) - 1,
+            resetTagsLabel =
+                context.getString(
+                    if (manga.originalGenre.isNullOrBlank() || isLocal) {
+                        R.string.clear_tags
+                    } else {
+                        R.string.reset_tags
+                    },
+                ),
+            canResetToOriginalTags = !(manga.originalGenre.isNullOrBlank() || isLocal),
+            originalTags = manga.getOriginalGenres().orEmpty(),
+            amoled =
+                infoController
+                    ?.presenter
+                    ?.preferences
+                    ?.themeDarkAmoled()
+                    ?.get() ?: false,
+            onSave = { title, author, artist, description, tags, statusPosition, seriesTypePosition, languagePosition ->
+                infoController?.presenter?.updateManga(
+                    title,
+                    author,
+                    artist,
+                    customCoverUri,
+                    description,
+                    tags.toTypedArray(),
+                    statusPosition,
+                    seriesTypePosition,
+                    languages.getOrNull(languagePosition),
+                    willResetCover,
+                )
+            },
+            onDismiss = { dismissShowingDialog() },
         )
     }
 
-    private fun hideKeyboard() {
-        val inputMethodManager: InputMethodManager =
-            binding.root.context.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
-        inputMethodManager.hideSoftInputFromWindow(binding.addTagEditText.windowToken, 0)
-    }
-
-    private fun setGenreTags(genres: List<String>) {
-        with(binding.mangaGenresTags) {
-            val addTagChip = binding.addTagChip
-            val addTagEditText = binding.addTagEditText
-            removeAllViews()
-            val dark = context.isInNightMode()
-            val amoled =
-                infoController.presenter.preferences
-                    .themeDarkAmoled()
-                    .get()
-            val tagColors = tagChipColors(dark, amoled)
-            genres.forEach { genreText ->
-                val chip =
-                    LayoutInflater.from(binding.root.context).inflate(
-                        R.layout.genre_chip,
-                        this,
-                        false,
-                    ) as Chip
-                val id = View.generateViewId()
-                chip.id = id
-                val isCustom = originalGenres.none { it.equals(genreText, ignoreCase = true) }
-                chip.applyTagColors(tagColors, isCustom)
-                chip.text = genreText
-                chip.isCloseIconVisible = true
-                chip.setOnCloseIconClickListener { view ->
-                    this.removeView(view)
-                    val tags: List<String> = tags.toList() - (view as Chip).text.toString()
-                    binding.seriesType.setSelection(
-                        manga.seriesType(
-                            customTags =
-                                tags.joinToString(
-                                    ", ",
-                                ),
-                        ) - 1,
-                    )
-                }
-                this.addView(chip)
-            }
-            addView(addTagChip)
-            addView(addTagEditText)
-        }
-    }
-
-    private val ChipGroup.tags: Array<String>
-        get() =
-            children
-                .toList()
-                .filterIsInstance<Chip>()
-                .filter { it.isCloseIconVisible }
-                .map { it.text.toString() }
-                .toTypedArray()
-
-    private fun resetTags() {
-        if (manga.genre.isNullOrBlank() || manga.isLocal()) {
-            setGenreTags(emptyList())
-        } else {
-            setGenreTags(manga.getOriginalGenres().orEmpty())
-            binding.seriesType.setSelection(manga.seriesType(true) - 1)
-            binding.resetsReadingMode.isVisible = false
-        }
-    }
-
-    fun updateCover(uri: Uri) {
-        willResetCover = false
-        binding.mangaCover.load(uri)
-        customCoverUri = uri
+    private fun buildLanguages(context: Context): List<String> {
+        val activeLangs =
+            infoController
+                ?.presenter
+                ?.preferences
+                ?.enabledLanguages()
+                ?.get()
+                .orEmpty()
+        return listOf("") +
+            extensionManager.availableExtensionsFlow.value
+                .groupBy { it.lang }
+                .keys
+                .sortedWith(
+                    compareBy(
+                        { it !in activeLangs },
+                        { LocaleHelper.getSourceDisplayName(it, context) },
+                    ),
+                ).filter { it != "all" && it != "other" }
     }
 
     private fun pasteCoverActionModeCallback(view: View): ActionMode.Callback =
@@ -381,22 +309,6 @@ class EditMangaDialog : DialogController {
 
             override fun onDestroyActionMode(mode: ActionMode?) = Unit
         }
-
-    private fun onPositiveButtonClick() {
-        addTags()
-        infoController.presenter.updateManga(
-            binding.title.text.toString(),
-            binding.mangaAuthor.text.toString(),
-            binding.mangaArtist.text.toString(),
-            customCoverUri,
-            binding.mangaDescription.text.toString(),
-            binding.mangaGenresTags.tags,
-            binding.mangaStatus.selectedPosition,
-            if (binding.resetsReadingMode.isVisible) binding.seriesType.selectedPosition + 1 else null,
-            languages.getOrNull(binding.mangaLang.selectedPosition),
-            willResetCover,
-        )
-    }
 
     private companion object {
         const val KEY_MANGA = "manga_id"

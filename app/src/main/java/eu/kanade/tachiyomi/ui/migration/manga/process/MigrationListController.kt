@@ -12,16 +12,17 @@ import android.view.MenuItem
 import android.view.View
 import android.widget.Toast
 import androidx.activity.BackEventCompat
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.core.animation.doOnEnd
 import androidx.core.graphics.ColorUtils
 import androidx.core.view.isVisible
-import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.vectordrawable.graphics.drawable.VectorDrawableCompat
 import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.data.database.DatabaseHelper
 import eu.kanade.tachiyomi.data.database.models.Manga
 import eu.kanade.tachiyomi.data.preference.PreferencesHelper
-import eu.kanade.tachiyomi.databinding.MigrationListControllerBinding
 import eu.kanade.tachiyomi.smartsearch.SmartSearchEngine
 import eu.kanade.tachiyomi.source.CatalogueSource
 import eu.kanade.tachiyomi.source.Source
@@ -31,20 +32,30 @@ import eu.kanade.tachiyomi.ui.base.SmallToolbarInterface
 import eu.kanade.tachiyomi.ui.base.controller.BaseController
 import eu.kanade.tachiyomi.ui.base.controller.FadeChangeHandler
 import eu.kanade.tachiyomi.ui.main.BottomNavBarInterface
+import eu.kanade.tachiyomi.ui.main.compose.mainShellState
+import eu.kanade.tachiyomi.ui.main.compose.recordAppBarScrollProgress
+import eu.kanade.tachiyomi.ui.main.compose.rememberShellContentPadding
 import eu.kanade.tachiyomi.ui.manga.MangaDetailsController
 import eu.kanade.tachiyomi.ui.migration.SearchController
+import eu.kanade.tachiyomi.ui.migration.compose.ComposeViewBinding
+import eu.kanade.tachiyomi.ui.migration.compose.createComposeViewBinding
+import eu.kanade.tachiyomi.ui.migration.compose.setOwnersFrom
 import eu.kanade.tachiyomi.ui.migration.manga.design.PreMigrationController
+import eu.kanade.tachiyomi.ui.migration.manga.process.compose.MigrationListScreen
+import eu.kanade.tachiyomi.ui.migration.manga.process.compose.MigrationProcessAction
+import eu.kanade.tachiyomi.ui.migration.manga.process.compose.MigrationProcessCardUi
+import eu.kanade.tachiyomi.ui.migration.manga.process.compose.MigrationProcessRowUi
+import eu.kanade.tachiyomi.ui.migration.manga.process.compose.MigrationProcessUiState
 import eu.kanade.tachiyomi.util.chapter.syncChaptersWithSource
+import eu.kanade.tachiyomi.util.compose.AppComposeTheme
 import eu.kanade.tachiyomi.util.lang.toNormalized
 import eu.kanade.tachiyomi.util.system.executeOnIO
 import eu.kanade.tachiyomi.util.system.getResourceColor
 import eu.kanade.tachiyomi.util.system.launchUI
 import eu.kanade.tachiyomi.util.system.materialAlertDialog
 import eu.kanade.tachiyomi.util.system.toast
-import eu.kanade.tachiyomi.util.view.RecyclerWindowInsetsListener
 import eu.kanade.tachiyomi.util.view.activityBinding
 import eu.kanade.tachiyomi.util.view.isControllerVisible
-import eu.kanade.tachiyomi.util.view.liftAppbarWith
 import eu.kanade.tachiyomi.util.view.previousController
 import eu.kanade.tachiyomi.util.view.setTextColorAlpha
 import eu.kanade.tachiyomi.util.view.withFadeTransaction
@@ -60,12 +71,13 @@ import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import timber.log.Timber
 import uy.kohesive.injekt.injectLazy
+import java.text.DecimalFormat
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.coroutines.CoroutineContext
 
 class MigrationListController(
     bundle: Bundle? = null,
-) : BaseController<MigrationListControllerBinding>(bundle),
+) : BaseController<ComposeViewBinding>(bundle),
     MigrationProcessAdapter.MigrationProcessInterface,
     BottomNavBarInterface,
     SmallToolbarInterface,
@@ -92,7 +104,13 @@ class MigrationListController(
     private var selectedPosition: Int? = null
     private var manaulMigrations = 0
 
-    override fun createBinding(inflater: LayoutInflater) = MigrationListControllerBinding.inflate(inflater)
+    private var uiState by mutableStateOf(MigrationProcessUiState())
+    private var loadedRows by mutableStateOf<Map<Long, MigrationProcessRowUi>>(emptyMap())
+    private val loadedRowKeys = mutableMapOf<Long, String>()
+    private var processSignature: String? = null
+    private var processReloadToken = 0
+
+    override fun createBinding(inflater: LayoutInflater) = createComposeViewBinding(inflater.context)
 
     override fun getTitle(): String {
         val progress = adapter?.items?.count { it.manga.migrationStatus != MigrationStatus.RUNNUNG }
@@ -101,36 +119,140 @@ class MigrationListController(
 
     override fun onViewCreated(view: View) {
         super.onViewCreated(view)
-        liftAppbarWith(binding.recycler)
+        binding.setOwnersFrom(activity ?: binding.composeView.context)
         val toolbarTextView = activityBinding?.toolbar?.toolbarTitle
         toolbarTextView?.setTextColorAlpha(255)
-        val config = this.config ?: return
+        val config = this.config
 
         val newMigratingManga =
-            migratingManga ?: run {
+            migratingManga ?: config?.let { cfg ->
                 val new =
-                    config.mangaIds.map {
+                    cfg.mangaIds.map {
                         MigratingManga(db, sourceManager, it, coroutineContext)
                     }
                 migratingManga = new.toMutableList()
                 new
-            }
+            } ?: emptyList()
 
-        adapter = MigrationProcessAdapter(this)
-
-        binding.recycler.adapter = adapter
-        binding.recycler.layoutManager = LinearLayoutManager(view.context)
-        binding.recycler.setHasFixedSize(true)
-        binding.recycler.setOnApplyWindowInsetsListener(RecyclerWindowInsetsListener)
-
+        if (adapter == null) {
+            adapter = MigrationProcessAdapter(this)
+        }
         adapter?.updateDataSet(newMigratingManga.map { it.toModal() })
+        processSignature = null
+        refreshProcessState(force = true)
 
-        if (migrationsJob == null) {
+        binding.composeView.setContent {
+            AppComposeTheme {
+                MigrationListScreen(
+                    state = uiState,
+                    contentPadding = rememberShellContentPadding(mainShellState),
+                    onFromMangaClick = { manga ->
+                        router.pushController(MangaDetailsController(manga, true).withFadeTransaction())
+                    },
+                    onToMangaClick = { manga ->
+                        router.pushController(MangaDetailsController(manga, true).withFadeTransaction())
+                    },
+                    onAction = { position, action -> onProcessAction(position, action) },
+                    onCopyClick = { showCopyMigrateDialog(true, adapter?.itemCount ?: 0, adapter?.mangasSkipped() ?: 0) },
+                    onMigrateClick = { showCopyMigrateDialog(false, adapter?.itemCount ?: 0, adapter?.mangasSkipped() ?: 0) },
+                    onScrollProgress = { recordAppBarScrollProgress(it) },
+                )
+            }
+        }
+
+        if (config != null && migrationsJob == null) {
             migrationsJob =
                 launch {
                     runMigrations(newMigratingManga)
                 }
         }
+    }
+
+    private fun refreshProcessState(force: Boolean = false) {
+        val items = adapter?.items?.map { it.manga } ?: migratingManga.orEmpty()
+        val signature =
+            items.joinToString(",") { "${it.mangaId}:${it.migrationStatus}:${it.searchResult.content}" }
+        if (!force && signature == processSignature) return
+        processSignature = signature
+        processReloadToken++
+        val activeIds = items.map { it.mangaId }.toSet()
+        loadedRowKeys.keys.retainAll(activeIds)
+        val retainedRows = loadedRows.filterKeys { it in activeIds }
+        loadedRows = retainedRows
+        uiState =
+            MigrationProcessUiState(
+                items = items,
+                rows = retainedRows,
+                reloadToken = processReloadToken,
+                doneCount = items.count { it.migrationStatus != MigrationStatus.RUNNUNG },
+                totalCount = items.size,
+                allDone = adapter?.allMangasDone() == true,
+                skippedCount = adapter?.mangasSkipped() ?: 0,
+            )
+        items.forEach { migrating ->
+            val key = "${migrating.mangaId}:${migrating.migrationStatus}:${migrating.searchResult.content}"
+            if (loadedRowKeys[migrating.mangaId] != key) {
+                loadedRowKeys[migrating.mangaId] = key
+                launchUI {
+                    val loaded = loadRow(migrating)
+                    if (loadedRowKeys[migrating.mangaId] == key) {
+                        val updatedRows = loadedRows + (migrating.mangaId to loaded)
+                        loadedRows = updatedRows
+                        uiState = uiState.copy(rows = updatedRows)
+                    }
+                }
+            }
+        }
+    }
+
+    private suspend fun loadRow(migrating: MigratingManga): MigrationProcessRowUi {
+        val fromManga = migrating.manga()
+        val fromSource = migrating.mangaSource()
+        val fromCard = fromManga?.let { buildCard(it, fromSource.toString()) }
+        var toCard: MigrationProcessCardUi? = null
+        var hasResult = false
+        if (migrating.migrationStatus == MigrationStatus.MANGA_FOUND) {
+            val resultId = migrating.searchResult.get()
+            hasResult = migrating.searchResult.content != null
+            val toManga = resultId?.let { db.getManga(it).executeOnIO() }
+            val toSourceName = toManga?.source?.let { sourceManager.get(it)?.toString() } ?: ""
+            toCard = toManga?.let { buildCard(it, toSourceName) }
+        }
+        return MigrationProcessRowUi(
+            mangaId = migrating.mangaId,
+            status = migrating.migrationStatus,
+            from = fromCard,
+            to = toCard,
+            hasResult = hasResult,
+        )
+    }
+
+    private suspend fun buildCard(
+        manga: Manga,
+        sourceName: String,
+    ): MigrationProcessCardUi {
+        val chapters = db.getChapters(manga).executeOnIO()
+        val latestChapter = chapters.maxOfOrNull { it.chapter_number } ?: -1f
+        val res = resources
+        val latestText =
+            if (res != null) {
+                res.getString(
+                    R.string.latest_,
+                    if (latestChapter > 0f) {
+                        DecimalFormat("#.#").format(latestChapter)
+                    } else {
+                        res.getString(R.string.unknown)
+                    },
+                )
+            } else {
+                ""
+            }
+        return MigrationProcessCardUi(
+            manga = manga,
+            sourceName = sourceName,
+            latestText = latestText,
+            chapterCount = chapters.size,
+        )
     }
 
     private suspend fun runMigrations(mangas: List<MigratingManga>) {
@@ -305,13 +427,14 @@ class MigrationListController(
 
                 manga.migrationStatus =
                     if (result == null) MigrationStatus.MANGA_NOT_FOUND else MigrationStatus.MANGA_FOUND
-                adapter?.sourceFinished()
                 manga.searchResult.initialize(result?.id)
+                adapter?.sourceFinished()
             }
         }
     }
 
     override fun updateCount() {
+        refreshProcessState()
         viewScope.launchUI {
             if (isControllerVisible) {
                 setTitle()
@@ -326,6 +449,7 @@ class MigrationListController(
     }
 
     override fun enableButtons() {
+        refreshProcessState()
         activity?.invalidateOptionsMenu()
     }
 
@@ -338,6 +462,7 @@ class MigrationListController(
             val index2 = migratingManga?.indexOf(item.manga) ?: return
             if (index2 > -1) migratingManga?.removeAt(index2)
         }
+        refreshProcessState()
     }
 
     override fun noMigration() {
@@ -360,8 +485,23 @@ class MigrationListController(
         position: Int,
         item: MenuItem,
     ) {
-        when (item.itemId) {
-            R.id.action_search_manually -> {
+        val action =
+            when (item.itemId) {
+                R.id.action_search_manually -> MigrationProcessAction.SEARCH_MANUALLY
+                R.id.action_skip -> MigrationProcessAction.SKIP
+                R.id.action_migrate_now -> MigrationProcessAction.MIGRATE_NOW
+                R.id.action_copy_now -> MigrationProcessAction.COPY_NOW
+                else -> return
+            }
+        onProcessAction(position, action)
+    }
+
+    fun onProcessAction(
+        position: Int,
+        action: MigrationProcessAction,
+    ) {
+        when (action) {
+            MigrationProcessAction.SEARCH_MANUALLY -> {
                 launchUI {
                     val manga = adapter?.getItem(position)?.manga?.manga() ?: return@launchUI
                     selectedPosition = position
@@ -382,12 +522,15 @@ class MigrationListController(
                     router.pushController(searchController.withFadeTransaction())
                 }
             }
-            R.id.action_skip -> adapter?.removeManga(position)
-            R.id.action_migrate_now -> {
+            MigrationProcessAction.SKIP -> {
+                adapter?.removeManga(position)
+                refreshProcessState()
+            }
+            MigrationProcessAction.MIGRATE_NOW -> {
                 adapter?.migrateManga(position, false)
                 manaulMigrations++
             }
-            R.id.action_copy_now -> {
+            MigrationProcessAction.COPY_NOW -> {
                 adapter?.migrateManga(position, true)
                 manaulMigrations++
             }
@@ -401,7 +544,7 @@ class MigrationListController(
         val firstIndex = selectedPosition ?: return
         val migratingManga = adapter?.getItem(firstIndex) ?: return
         migratingManga.manga.migrationStatus = MigrationStatus.RUNNUNG
-        adapter?.notifyItemChanged(firstIndex)
+        refreshProcessState()
         launchUI {
             val result =
                 CoroutineScope(migratingManga.manga.migrationJob)
@@ -441,11 +584,11 @@ class MigrationListController(
 
                 migratingManga.manga.migrationStatus = MigrationStatus.MANGA_FOUND
                 migratingManga.manga.searchResult.set(result.id)
-                adapter?.notifyItemChanged(firstIndex)
+                refreshProcessState()
             } else {
                 migratingManga.manga.migrationStatus = MigrationStatus.MANGA_NOT_FOUND
                 activity?.toast(R.string.no_chapters_found_for_migration, Toast.LENGTH_LONG)
-                adapter?.notifyItemChanged(firstIndex)
+                refreshProcessState()
             }
         }
     }
@@ -610,6 +753,7 @@ class MigrationListController(
                     block()
                     migrationsJob?.cancel()
                 }?.setNegativeButton(android.R.string.cancel, null)
+                ?.show()
             return false
         }
         return true

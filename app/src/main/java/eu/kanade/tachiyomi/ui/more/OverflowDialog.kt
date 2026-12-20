@@ -1,128 +1,83 @@
 package eu.kanade.tachiyomi.ui.more
 
 import android.app.Dialog
-import android.content.res.ColorStateList
-import android.view.ViewGroup
-import androidx.core.graphics.ColorUtils
-import androidx.core.view.WindowCompat
-import androidx.core.view.WindowInsetsControllerCompat
-import androidx.core.view.updateLayoutParams
-import androidx.vectordrawable.graphics.drawable.AnimatedVectorDrawableCompat
-import eu.kanade.tachiyomi.BuildConfig
+import android.content.DialogInterface
+import android.view.View
 import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.data.preference.PreferencesHelper
-import eu.kanade.tachiyomi.data.preference.toggle
 import eu.kanade.tachiyomi.databinding.TachiOverflowLayoutBinding
 import eu.kanade.tachiyomi.ui.main.MainActivity
-import eu.kanade.tachiyomi.util.lang.withSubtitle
-import eu.kanade.tachiyomi.util.system.dpToPx
-import eu.kanade.tachiyomi.util.system.end
-import eu.kanade.tachiyomi.util.system.getResourceColor
-import eu.kanade.tachiyomi.util.system.isLTR
+import eu.kanade.tachiyomi.ui.more.compose.OverflowDialogContent
 import eu.kanade.tachiyomi.util.system.openInBrowser
+import eu.kanade.tachiyomi.widget.ComposeAnchoredDialog
 import uy.kohesive.injekt.injectLazy
 
 class OverflowDialog(
-    activity: MainActivity,
+    private val activity: MainActivity,
 ) : Dialog(activity, R.style.OverflowDialogTheme) {
-    val binding = TachiOverflowLayoutBinding.inflate(activity.layoutInflater, null, false)
     val preferences: PreferencesHelper by injectLazy()
 
-    init {
-        setContentView(binding.root)
+    // MainActivity still updates binding.overflowCardView margins on insets changes; the anchored dialog positions itself.
+    val binding = TachiOverflowLayoutBinding.inflate(activity.layoutInflater, null, false)
 
-        binding.overflowCardView.backgroundTintList =
-            ColorStateList.valueOf(
-                ColorUtils.blendARGB(
-                    activity.getResourceColor(R.attr.background),
-                    activity.getResourceColor(R.attr.colorPrimary),
-                    0.075f,
-                ),
-            )
-        binding.touchOutside.setOnClickListener {
-            cancel()
-        }
-        val incogText = context.getString(R.string.incognito_mode)
-        with(binding.incognitoModeItem) {
-            val titleText =
-                context.getString(
-                    if (preferences.incognitoMode().get()) {
-                        R.string.turn_off_
-                    } else {
-                        R.string.turn_on_
-                    },
-                    incogText,
-                )
-            val subtitleText = context.getString(R.string.pauses_reading_history)
-            text = titleText.withSubtitle(context, subtitleText)
-            setIcon(
-                if (preferences.incognitoMode().get()) {
-                    R.drawable.ic_incognito_24dp
-                } else {
-                    R.drawable.ic_glasses_24dp
+    private val anchorView: View =
+        activity.currentToolbar
+            ?: if (activity.isBindingInitialized) {
+                activity.binding.toolbar
+            } else {
+                View(activity)
+            }
+
+    private val anchoredDialog = ComposeAnchoredDialog(activity, anchorView)
+
+    init {
+        anchoredDialog.setContent {
+            OverflowDialogContent(
+                preferences = preferences,
+                onSettingsClick = {
+                    activity.showSettings()
+                    dismiss()
+                },
+                onStatsClick = {
+                    activity.showStats()
+                    dismiss()
+                },
+                onAboutClick = {
+                    activity.showAbout()
+                    dismiss()
+                },
+                onHelpClick = {
+                    activity.openInBrowser(URL_HELP)
+                    dismiss()
                 },
             )
-            setOnClickListener {
-                preferences.incognitoMode().toggle()
-                val incog = preferences.incognitoMode().get()
-                val newTitle =
-                    context.getString(
-                        if (incog) {
-                            R.string.turn_off_
-                        } else {
-                            R.string.turn_on_
-                        },
-                        incogText,
-                    )
-                text = newTitle.withSubtitle(context, subtitleText)
-                val drawable =
-                    AnimatedVectorDrawableCompat.create(
-                        context,
-                        if (incog) {
-                            R.drawable.anim_read_to_incog
-                        } else {
-                            R.drawable.anim_incog_to_read
-                        },
-                    )
-                setIcon(drawable)
-                (getIcon() as? AnimatedVectorDrawableCompat)?.start()
-            }
         }
-        binding.settingsItem.setOnClickListener {
-            activity.showSettings()
-            dismiss()
-        }
+    }
 
-        binding.helpItem.setOnClickListener {
-            activity.openInBrowser(URL_HELP)
-            dismiss()
-        }
+    override fun show() {
+        anchoredDialog.show()
+    }
 
-        val version = if (BuildConfig.DEBUG) "r" + BuildConfig.COMMIT_COUNT else "v" + BuildConfig.VERSION_NAME
-        binding.aboutItem.text = context.getString(R.string.about).withSubtitle(binding.aboutItem.context, version)
+    override fun dismiss() {
+        anchoredDialog.dismiss()
+    }
 
-        binding.aboutItem.setOnClickListener {
-            activity.showAbout()
-            dismiss()
-        }
+    override fun cancel() {
+        anchoredDialog.cancel()
+    }
 
-        binding.statsItem.setOnClickListener {
-            activity.showStats()
-            dismiss()
-        }
+    override fun isShowing(): Boolean = anchoredDialog.isShowing
 
-        val insets = activity.cachedSystemInsets
-        binding.overflowCardView.updateLayoutParams<ViewGroup.MarginLayoutParams> {
-            topMargin = activity.toolbarHeight - 2.dpToPx + insets.top
-            marginEnd = 14.dpToPx + insets.end(context.resources.isLTR)
-        }
-        window?.let { window ->
-            window.decorView.fitsSystemWindows = false
-            val wic = WindowInsetsControllerCompat(window, window.decorView)
-            WindowCompat.setDecorFitsSystemWindows(window, false)
-            wic.isAppearanceLightStatusBars = false
-            wic.isAppearanceLightNavigationBars = false
-        }
+    override fun setOnShowListener(listener: DialogInterface.OnShowListener?) {
+        anchoredDialog.setOnShowListener(listener)
+    }
+
+    override fun setOnDismissListener(listener: DialogInterface.OnDismissListener?) {
+        anchoredDialog.setOnDismissListener(listener)
+    }
+
+    override fun setOnCancelListener(listener: DialogInterface.OnCancelListener?) {
+        anchoredDialog.setOnCancelListener(listener)
     }
 
     private companion object {

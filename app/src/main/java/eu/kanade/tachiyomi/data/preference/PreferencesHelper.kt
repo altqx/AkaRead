@@ -323,6 +323,8 @@ class PreferencesHelper(
 
     fun libraryLayout() = flowPrefs.getInt(Keys.libraryLayout, LibraryItem.LAYOUT_COMFORTABLE_GRID)
 
+    fun libraryCategoryTabs() = flowPrefs.getBoolean(Keys.libraryCategoryTabs, false)
+
     fun gridSize() = flowPrefs.getFloat(Keys.gridSize, 1f)
 
     fun uniformGrid() = flowPrefs.getBoolean(Keys.uniformGrid, true)
@@ -530,7 +532,7 @@ class PreferencesHelper(
 
     fun showAllCategoriesWhenSearchingSingleCategory() = flowPrefs.getBoolean("show_all_categories_when_searching_single_category", false)
 
-    fun hopperGravity() = flowPrefs.getInt("hopper_gravity", 1)
+    fun hopperGravity() = flowPrefs.getInt("hopper_gravity", 0)
 
     fun filterOrder() = flowPrefs.getString("filter_order", FilterBottomSheet.Filters.DEFAULT_ORDER)
 
@@ -584,6 +586,8 @@ class PreferencesHelper(
     fun showChapterMissingWarnings() = flowPrefs.getBoolean(Keys.showChapterMissingWarnings, true)
 
     fun useLargeToolbar() = flowPrefs.getBoolean("use_large_toolbar", true)
+
+    fun blurBarsEnabled() = flowPrefs.getBoolean("blur_bars", false)
 
     fun dohProvider() = prefs.getInt(Keys.dohProvider, -1)
 

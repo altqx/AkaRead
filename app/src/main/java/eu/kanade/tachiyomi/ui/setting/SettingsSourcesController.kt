@@ -1,178 +1,104 @@
 package eu.kanade.tachiyomi.ui.setting
 
-import android.graphics.drawable.Drawable
 import android.view.Menu
 import android.view.MenuInflater
 import android.view.MenuItem
 import androidx.appcompat.widget.SearchView
-import androidx.preference.CheckBoxPreference
-import androidx.preference.PreferenceGroup
-import androidx.preference.PreferenceScreen
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.data.preference.minusAssign
 import eu.kanade.tachiyomi.data.preference.plusAssign
 import eu.kanade.tachiyomi.source.SourceManager
-import eu.kanade.tachiyomi.source.icon
 import eu.kanade.tachiyomi.source.online.HttpSource
 import eu.kanade.tachiyomi.ui.main.FloatingSearchInterface
 import eu.kanade.tachiyomi.ui.main.MainActivity
-import eu.kanade.tachiyomi.util.system.LocaleHelper
+import eu.kanade.tachiyomi.ui.setting.compose.ComposeSettingsController
+import eu.kanade.tachiyomi.ui.setting.compose.sourcessettings.SourcesScreen
 import eu.kanade.tachiyomi.util.view.activityBinding
 import eu.kanade.tachiyomi.util.view.setOnQueryTextChangeListener
-import eu.kanade.tachiyomi.widget.preference.SwitchPreferenceCategory
-import uy.kohesive.injekt.Injekt
-import uy.kohesive.injekt.api.get
-import java.util.TreeMap
+import uy.kohesive.injekt.injectLazy
 
 class SettingsSourcesController :
-    SettingsController(),
+    ComposeSettingsController(),
     FloatingSearchInterface {
     init {
         setHasOptionsMenu(true)
     }
 
-    private val onlineSources by lazy { Injekt.get<SourceManager>().getOnlineSources() }
+    override val settingsTitleRes: Int = R.string.filter
 
-    private var query = ""
+    private val sourceManager: SourceManager by injectLazy()
 
-    private var orderedLangs = listOf<String>()
-    private var langPrefs = mutableListOf<Pair<String, SwitchPreferenceCategory>>()
-    private var sourcesByLang: TreeMap<String, MutableList<HttpSource>> = TreeMap()
-    private var sorting = SourcesSort.Alpha
+    private var query by mutableStateOf("")
+    private var sorting by mutableStateOf(SourcesSort.from(preferences.sourceSorting().get()) ?: SourcesSort.Alpha)
 
-    override fun getSearchTitle(): String? = view?.context?.getString(R.string.search)
+    var expandActionViewFromInteraction = false
 
-    override fun setupPreferenceScreen(screen: PreferenceScreen) =
-        screen.apply {
-            titleRes = R.string.filter
-            sorting = SourcesSort.from(preferences.sourceSorting().get()) ?: SourcesSort.Alpha
-            activity?.invalidateOptionsMenu()
-            // Get the list of active language codes.
-            val activeLangsCodes = preferences.enabledLanguages().get()
+    override fun getSearchTitle(): String? = applicationContext?.getString(R.string.search)
 
-            // Get a map of sources grouped by language.
-            sourcesByLang = onlineSources.groupByTo(TreeMap()) { it.lang }
-
-            // Order first by active languages, then inactive ones
-            orderedLangs = sourcesByLang.keys.filter { it in activeLangsCodes } +
-                sourcesByLang.keys
-                    .filterNot { it in activeLangsCodes }
-
-            orderedLangs.forEach { lang ->
-                // Create a preference group and set initial state and change listener
-                langPrefs.add(
-                    Pair(
-                        lang,
-                        SwitchPreferenceCategory(context).apply {
-                            preferenceScreen.addPreference(this)
-                            title = LocaleHelper.getSourceDisplayName(lang, context)
-                            isPersistent = false
-                            if (lang in activeLangsCodes) {
-                                setChecked(true)
-                                addLanguageSources(this, sortedSources(sourcesByLang[lang]))
-                            }
-
-                            onChange { newValue ->
-                                val checked = newValue as Boolean
-                                if (!checked) {
-                                    preferences.enabledLanguages() -= lang
-                                    removeAll()
-                                } else {
-                                    preferences.enabledLanguages() += lang
-                                    addLanguageSources(this, sortedSources(sourcesByLang[lang]))
-                                }
-                                true
-                            }
-                        },
-                    ),
-                )
-            }
-        }
-
-    override fun setDivider(divider: Drawable?) {
-        super.setDivider(null)
+    @Composable
+    override fun ComposeContent() {
+        val onlineSources by
+            sourceManager.onlineSources.collectAsState(initial = sourceManager.getOnlineSources())
+        SourcesScreen(
+            sources = onlineSources,
+            enabledLanguages = preferences.enabledLanguages(),
+            hiddenSources = preferences.hiddenSources(),
+            sorting = sorting,
+            query = query,
+            onLanguageCheckedChange = ::onLanguageCheckedChange,
+            onSourceCheckedChange = ::onSourceCheckedChange,
+            onAllSourcesCheckedChange = ::onAllSourcesCheckedChange,
+            contentPadding = contentPaddingValues(),
+        )
     }
 
-    /**
-     * Adds the source list for the given group (language).
-     *
-     * @param group the language category.
-     */
-    private fun addLanguageSources(
-        group: PreferenceGroup,
-        sources: List<HttpSource>,
+    private fun onLanguageCheckedChange(
+        lang: String,
+        checked: Boolean,
     ) {
-        val hiddenCatalogues = preferences.hiddenSources().get()
-
-        val selectAllPreference =
-            CheckBoxPreference(group.context).apply {
-                title = "\t\t${context.getString(R.string.all_sources)}"
-                key = "all_${sources.first().lang}"
-                isPersistent = false
-                isChecked = sources.all { it.id.toString() !in hiddenCatalogues }
-                isVisible = query.isEmpty()
-
-                onChange { newValue ->
-                    val checked = newValue as Boolean
-                    val current = preferences.hiddenSources().get().toMutableSet()
-                    if (checked) {
-                        current.removeAll(sources.map { it.id.toString() })
-                    } else {
-                        current.addAll(sources.map { it.id.toString() })
-                    }
-                    preferences.hiddenSources().set(current)
-                    group.removeAll()
-                    addLanguageSources(group, sortedSources(sources))
-                    true
-                }
-            }
-        group.addPreference(selectAllPreference)
-
-        sources.forEach { source ->
-            val sourcePreference =
-                CheckBoxPreference(group.context).apply {
-                    val id = source.id.toString()
-                    title = source.name
-                    key = getSourceKey(source.id)
-                    isPersistent = false
-                    isChecked = id !in hiddenCatalogues
-                    isVisible = query.isEmpty() || source.name.contains(query, ignoreCase = true)
-
-                    val sourceIcon = source.icon()
-                    if (sourceIcon != null) {
-                        icon = sourceIcon
-                    }
-
-                    onChange { newValue ->
-                        val checked = newValue as Boolean
-                        val current = preferences.hiddenSources().get()
-
-                        preferences.hiddenSources().set(
-                            if (checked) {
-                                current - id
-                            } else {
-                                current + id
-                            },
-                        )
-
-                        group.removeAll()
-                        addLanguageSources(group, sortedSources(sources))
-                        true
-                    }
-                }
-
-            group.addPreference(sourcePreference)
+        if (checked) {
+            preferences.enabledLanguages() += lang
+        } else {
+            preferences.enabledLanguages() -= lang
         }
     }
 
-    private fun getSourceKey(sourceId: Long): String = "source_$sourceId"
+    private fun onSourceCheckedChange(
+        source: HttpSource,
+        checked: Boolean,
+    ) {
+        val id = source.id.toString()
+        val current = preferences.hiddenSources().get()
+        preferences.hiddenSources().set(
+            if (checked) {
+                current - id
+            } else {
+                current + id
+            },
+        )
+    }
 
-    /**
-     * Adds items to the options menu.
-     *
-     * @param menu menu containing options.
-     * @param inflater used to load the menu xml.
-     */
+    private fun onAllSourcesCheckedChange(
+        sources: List<HttpSource>,
+        checked: Boolean,
+    ) {
+        val current = preferences.hiddenSources().get().toMutableSet()
+        val sourceIds = sources.map { it.id.toString() }
+        if (checked) {
+            current.removeAll(sourceIds)
+        } else {
+            current.addAll(sourceIds)
+        }
+        preferences.hiddenSources().set(current)
+    }
+
+    override fun showFloatingBar() = activityBinding?.appBar?.useLargeToolbar == true
+
     override fun onCreateOptionsMenu(
         menu: Menu,
         inflater: MenuInflater,
@@ -211,48 +137,15 @@ class SettingsSourcesController :
 
         setOnQueryTextChangeListener(activityBinding?.searchToolbar?.searchView) {
             query = it ?: ""
-            drawSources()
             true
         }
 
         setOnQueryTextChangeListener(searchView) {
             query = it ?: ""
-            drawSources()
             true
         }
     }
 
-    override fun showFloatingBar() = activityBinding?.appBar?.useLargeToolbar == true
-
-    var expandActionViewFromInteraction = false
-
-    private fun drawSources() {
-        val activeLangsCodes = preferences.enabledLanguages().get()
-        langPrefs.forEach { group ->
-            if (group.first in activeLangsCodes) {
-                group.second.removeAll()
-                addLanguageSources(group.second, sortedSources(sourcesByLang[group.first]))
-            }
-        }
-    }
-
-    private fun sortedSources(sources: List<HttpSource>?): List<HttpSource> {
-        val sourceAlpha = sources.orEmpty().sortedBy { it.name }
-        return if (sorting == SourcesSort.Enabled) {
-            val hiddenCatalogues = preferences.hiddenSources().get()
-            sourceAlpha.filter { it.id.toString() !in hiddenCatalogues } +
-                sourceAlpha.filterNot { it.id.toString() !in hiddenCatalogues }
-        } else {
-            sourceAlpha
-        }
-    }
-
-    /**
-     * Called when an option menu item has been selected by the user.
-     *
-     * @param item The selected item.
-     * @return True if this event has been consumed, false if it has not.
-     */
     override fun onOptionsItemSelected(item: MenuItem): Boolean {
         sorting =
             when (item.itemId) {
@@ -271,7 +164,6 @@ class SettingsSourcesController :
             otherTB.menu.findItem(item.itemId).isChecked = true
         }
         preferences.sourceSorting().set(sorting.value)
-        drawSources()
         return true
     }
 

@@ -6,18 +6,16 @@
     style="@style/BottomSheetDialogTheme"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@drawable/bottom_sheet_rounded_background"
-    android:backgroundTint="?attr/colorSurfaceContainer"
+    android:background="@drawable/filter_sheet_dock_background"
     android:orientation="vertical"
-    app:behavior_peekHeight="60sp"
+    app:behavior_peekHeight="68dp"
     app:layout_behavior="com.google.android.material.bottomsheet.BottomSheetBehavior">
 
     <androidx.constraintlayout.widget.ConstraintLayout
         android:id="@+id/sheet_layout"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:background="@drawable/bottom_sheet_rounded_background"
-        android:backgroundTint="?attr/colorSurfaceContainer"
+        android:background="@drawable/filter_sheet_dock_background"
         android:orientation="vertical"
         app:layout_constraintBottom_toBottomOf="parent"
         app:layout_constraintEnd_toEndOf="parent"
@@ -45,7 +43,7 @@
             android:clipChildren="false"
             android:clipToPadding="false"
             app:collapseIcon="@drawable/ic_arrow_back_24dp"
-            app:layout_constraintBottom_toTopOf="@id/tabs"
+            app:layout_constraintBottom_toTopOf="@id/compose_tabs"
             app:layout_constraintHeight_max="?mainActionBarSize"
             app:layout_constraintTop_toBottomOf="@id/pill"
             app:layout_constraintVertical_bias="1.0"
@@ -77,6 +75,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:background="@android:color/transparent"
+            android:visibility="gone"
             app:layout_constraintBottom_toBottomOf="parent"
             app:layout_constraintStart_toStartOf="parent"
             app:layout_constraintTop_toBottomOf="@id/pill"
@@ -85,6 +84,15 @@
             app:tabMaxWidth="0dp"
             app:tabGravity="fill"
             app:tabMode="fixed" />
+
+        <androidx.compose.ui.platform.ComposeView
+            android:id="@+id/compose_tabs"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            app:layout_constraintBottom_toBottomOf="parent"
+            app:layout_constraintEnd_toEndOf="parent"
+            app:layout_constraintStart_toStartOf="parent"
+            app:layout_constraintTop_toBottomOf="@id/pill" />
     </androidx.constraintlayout.widget.ConstraintLayout>
 
     <androidx.viewpager.widget.ViewPager

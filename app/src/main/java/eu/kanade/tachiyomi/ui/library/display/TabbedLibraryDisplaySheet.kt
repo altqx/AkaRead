@@ -1,66 +1,60 @@
 package eu.kanade.tachiyomi.ui.library.display
 
 import android.view.View
-import android.view.View.inflate
-import androidx.core.view.isVisible
+import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.unit.dp
 import com.bluelinelabs.conductor.Controller
-import eu.kanade.tachiyomi.R
+import com.google.android.material.bottomsheet.BottomSheetBehavior
+import eu.kanade.tachiyomi.data.preference.PreferencesHelper
 import eu.kanade.tachiyomi.ui.library.LibraryController
+import eu.kanade.tachiyomi.ui.library.display.compose.LibraryDisplaySheetContent
 import eu.kanade.tachiyomi.ui.setting.SettingsLibraryController
-import eu.kanade.tachiyomi.util.system.contextCompatDrawable
+import eu.kanade.tachiyomi.util.view.expand
 import eu.kanade.tachiyomi.util.view.withFadeTransaction
-import eu.kanade.tachiyomi.widget.TabbedBottomSheetDialog
+import eu.kanade.tachiyomi.widget.ComposeBottomSheetDialog
+import uy.kohesive.injekt.injectLazy
 
 open class TabbedLibraryDisplaySheet(
     val controller: Controller,
-) : TabbedBottomSheetDialog(controller.activity!!) {
-    private val displayView: LibraryDisplayView =
-        inflate(
-            controller.activity!!,
-            R.layout.library_display_layout,
-            null,
-        ) as LibraryDisplayView
-    private val badgesView: LibraryBadgesView = inflate(controller.activity!!, R.layout.library_badges_layout, null) as LibraryBadgesView
-    private val categoryView: LibraryCategoryView =
-        inflate(
-            controller.activity!!,
-            R.layout.library_category_layout,
-            null,
-        ) as LibraryCategoryView
+) : ComposeBottomSheetDialog(controller.activity!! as ComponentActivity) {
+    private val preferences: PreferencesHelper by injectLazy()
+    private val libraryController = controller as? LibraryController
 
     init {
-        (controller as? LibraryController)?.let { libraryController ->
-            displayView.controller = libraryController
-            badgesView.controller = libraryController
-            categoryView.controller = libraryController
+        setContent {
+            Box(modifier = Modifier.clip(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp))) {
+                LibraryDisplaySheetContent(
+                    preferences = preferences,
+                    libraryController = libraryController,
+                    showSettingsButton = controller !is SettingsLibraryController,
+                    onSettingsClick = {
+                        controller.router.pushController(SettingsLibraryController().withFadeTransaction())
+                        dismiss()
+                    },
+                )
+            }
         }
-        displayView.mainView = controller.view
-        binding.menu.isVisible = controller !is SettingsLibraryController
-        binding.menu.tooltipText = context.getString(R.string.more_library_settings)
-        binding.menu.setImageDrawable(context.contextCompatDrawable(R.drawable.ic_outline_settings_24dp))
-        binding.menu.setOnClickListener {
-            controller.router.pushController(SettingsLibraryController().withFadeTransaction())
-            dismiss()
+    }
+
+    override fun onStart() {
+        super.onStart()
+        sheetBehavior()?.let { behavior ->
+            behavior.skipCollapsed = true
+            behavior.expand()
         }
-        categoryView.binding.addCategoriesButton.isVisible = controller is LibraryController
     }
 
     override fun dismiss() {
         super.dismiss()
-        (controller as? LibraryController)?.displaySheet = null
+        libraryController?.displaySheet = null
     }
 
-    override fun getTabViews(): List<View> =
-        listOf(
-            displayView,
-            badgesView,
-            categoryView,
-        )
-
-    override fun getTabTitles(): List<Int> =
-        listOf(
-            R.string.display,
-            R.string.badges,
-            R.string.categories,
-        )
+    private fun sheetBehavior(): BottomSheetBehavior<View>? {
+        val sheet = findViewById<View>(com.google.android.material.R.id.design_bottom_sheet) ?: return null
+        return BottomSheetBehavior.from(sheet)
+    }
 }

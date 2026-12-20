@@ -5,10 +5,10 @@
     style="@style/BottomSheetDialogTheme"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:background="@drawable/bottom_sheet_rounded_background"
-    android:elevation="7dp"
+    android:background="@drawable/filter_sheet_dock_background"
+    android:elevation="0dp"
     android:orientation="vertical"
-    app:behavior_peekHeight="60dp"
+    app:behavior_peekHeight="66dp"
     app:layout_behavior="com.google.android.material.bottomsheet.BottomSheetBehavior">
 
     <androidx.constraintlayout.widget.ConstraintLayout
@@ -40,11 +40,11 @@
                 android:id="@+id/filter_scroll"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="2dp"
+                android:layout_marginTop="4dp"
                 android:clipToPadding="false"
                 android:fadingEdgeLength="20dp"
-                android:paddingTop="8dp"
-                android:paddingBottom="6dp"
+                android:paddingTop="14dp"
+                android:paddingBottom="10dp"
                 android:requiresFadingEdge="horizontal"
                 android:scrollbars="none">
 
@@ -54,22 +54,22 @@
                     android:layout_height="wrap_content"
                     android:gravity="center_vertical"
                     android:orientation="horizontal"
-                    android:paddingStart="10dp"
+                    android:paddingStart="12dp"
                     android:paddingEnd="20dp">
 
                     <ImageView
                         android:id="@+id/filter_button"
-                        android:layout_width="48dp"
-                        android:layout_height="32dp"
-                        android:layout_marginStart="10dp"
-                        android:layout_marginEnd="10dp"
+                        android:layout_width="44dp"
+                        android:layout_height="36dp"
+                        android:layout_marginStart="4dp"
+                        android:layout_marginEnd="8dp"
                         android:background="@drawable/round_clear_border"
                         android:clickable="true"
                         android:contentDescription="@string/filter"
                         android:focusable="true"
-                        android:padding="4dp"
+                        android:padding="7dp"
                         android:src="@drawable/ic_filter_list_24dp"
-                        app:tint="@color/gray_button" />
+                        app:tint="?attr/colorOnSurfaceVariant" />
 
                     <com.google.android.material.button.MaterialButton
                         android:id="@+id/clear_filters_button"
@@ -77,7 +77,7 @@
                         android:layout_width="wrap_content"
                         android:paddingTop="0dp"
                         android:paddingBottom="0dp"
-                        android:layout_height="32dp"
+                        android:layout_height="36dp"
                         android:maxLines="1"
                         android:text="@string/clear_filters"
                         android:textColor="?attr/colorPrimary" />
@@ -140,11 +140,11 @@
             android:id="@+id/pill"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginTop="5dp"
-            android:alpha="0.25"
+            android:layout_marginTop="8dp"
+            android:alpha="0.32"
             android:contentDescription="@string/drag_handle"
             android:src="@drawable/draggable_pill"
-            app:tint="?attr/colorOnBackground"
+            app:tint="?attr/colorOnSurfaceVariant"
             app:layout_constraintEnd_toEndOf="parent"
             app:layout_constraintStart_toStartOf="parent"
             app:layout_constraintTop_toTopOf="parent" />

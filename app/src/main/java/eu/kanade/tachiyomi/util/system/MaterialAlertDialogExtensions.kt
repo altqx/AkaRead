@@ -1,6 +1,8 @@
 package eu.kanade.tachiyomi.util.system
 
+import android.app.Activity
 import android.content.Context
+import android.content.ContextWrapper
 import android.content.DialogInterface
 import android.view.LayoutInflater
 import android.view.View
@@ -14,11 +16,50 @@ import androidx.recyclerview.widget.LinearLayoutManager
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import eu.kanade.tachiyomi.databinding.CustomDialogTitleMessageBinding
 import eu.kanade.tachiyomi.databinding.DialogQuadstateBinding
+import eu.kanade.tachiyomi.ui.base.controller.compose.applyDialogWindowBlur
+import eu.kanade.tachiyomi.ui.base.controller.compose.clearDialogWindowBlur
 import eu.kanade.tachiyomi.widget.TriStateCheckBox
 import eu.kanade.tachiyomi.widget.materialdialogs.TriStateMultiChoiceDialogAdapter
 import eu.kanade.tachiyomi.widget.materialdialogs.TriStateMultiChoiceListener
 
-fun Context.materialAlertDialog() = MaterialAlertDialogBuilder(withOriginalWidth())
+fun Context.materialAlertDialog(): MaterialAlertDialogBuilder = BlurMaterialAlertDialogBuilder(withOriginalWidth())
+
+private tailrec fun Context.findDialogHostActivity(): Activity? =
+    when (this) {
+        is Activity -> this
+        is ContextWrapper -> baseContext.findDialogHostActivity()
+        else -> null
+    }
+
+private class BlurMaterialAlertDialogBuilder(
+    context: Context,
+) : MaterialAlertDialogBuilder(context) {
+    override fun create(): AlertDialog {
+        val hostActivity = context.findDialogHostActivity()
+        val dialog = super.create()
+        if (hostActivity != null) {
+            var blurApplied = false
+            dialog.window?.decorView?.addOnAttachStateChangeListener(
+                object : View.OnAttachStateChangeListener {
+                    override fun onViewAttachedToWindow(v: View) {
+                        if (!blurApplied) {
+                            blurApplied = true
+                            applyDialogWindowBlur(hostActivity)
+                        }
+                    }
+
+                    override fun onViewDetachedFromWindow(v: View) {
+                        if (blurApplied) {
+                            blurApplied = false
+                            clearDialogWindowBlur(hostActivity)
+                        }
+                    }
+                },
+            )
+        }
+        return dialog
+    }
+}
 
 fun MaterialAlertDialogBuilder.addCheckBoxPrompt(
     @StringRes stringRes: Int,

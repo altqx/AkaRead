@@ -94,6 +94,8 @@
 
     <!-- Category -->
     <string name="category">Category</string>
+    <string name="show_category_tabs">Use category tabs</string>
+    <string name="show_category_tabs_summary">Show categories as swipeable tabs instead of one continuous scrolling list</string>
     <string name="categories">Categories</string>
     <string name="adding_category_to_queue">Adding %1$s to update queue</string>
     <string name="_already_in_queue">%1$s is already in queue</string>
@@ -211,6 +213,9 @@
     <string name="tap_library_to_show_filters">Tap the Library icon to show filters</string>
     <string name="display_as">Display as</string>
     <string name="hide_category_hopper">Hide category hopper</string>
+    <string name="show_category_hopper">Show category hopper</string>
+    <string name="hide_hopper_on_scroll">Hide hopper when scrolling</string>
+    <string name="category_hopper_position">Category hopper position</string>
     <string name="more_library_settings">More library settings</string>
     <string name="shift_one_page_over">Shift one page over</string>
     <string name="shift_double_pages">Shift double pages</string>
@@ -808,6 +813,8 @@
     <string name="secure_screen">Secure screen</string>
     <string name="secure_screen_summary">Secure screen hides app contents when switching apps and block screenshots</string>
     <string name="hide_bottom_nav">Auto-hide bottom navigation</string>
+    <string name="pref_blur_bars">Blur UI surfaces</string>
+    <string name="pref_blur_bars_summary">Frosted blur behind bars, sheets, dialogs, and floating controls (Android 12 and newer; turns off in power-save mode)</string>
     <string name="side_nav_icon_alignment">Side navigation icon alignment</string>
     <string name="use_side_navigation">Use side navigation</string>
     <string name="default_behavior">Default behavior</string>

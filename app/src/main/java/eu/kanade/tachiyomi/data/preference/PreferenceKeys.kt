@@ -176,6 +176,8 @@ object PreferenceKeys {
 
     const val libraryLayout = "pref_display_library_layout"
 
+    const val libraryCategoryTabs = "pref_library_category_tabs"
+
     const val gridSize = "grid_size_float"
 
     const val uniformGrid = "uniform_grid"

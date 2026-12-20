@@ -9,9 +9,9 @@ import android.os.Bundle
 import android.text.method.LinkMovementMethod
 import android.view.View
 import android.widget.TextView
+import androidx.compose.runtime.Composable
 import androidx.core.content.getSystemService
 import androidx.core.net.toUri
-import androidx.preference.PreferenceScreen
 import com.google.android.gms.oss.licenses.OssLicensesMenuActivity
 import eu.kanade.tachiyomi.BuildConfig
 import eu.kanade.tachiyomi.R
@@ -22,12 +22,8 @@ import eu.kanade.tachiyomi.data.updater.AppUpdateResult
 import eu.kanade.tachiyomi.data.updater.GITHUB_URL
 import eu.kanade.tachiyomi.data.updater.RELEASE_URL
 import eu.kanade.tachiyomi.ui.base.controller.DialogController
-import eu.kanade.tachiyomi.ui.setting.SettingsController
-import eu.kanade.tachiyomi.ui.setting.add
-import eu.kanade.tachiyomi.ui.setting.onClick
-import eu.kanade.tachiyomi.ui.setting.preference
-import eu.kanade.tachiyomi.ui.setting.preferenceCategory
-import eu.kanade.tachiyomi.ui.setting.titleRes
+import eu.kanade.tachiyomi.ui.setting.compose.AboutScreen
+import eu.kanade.tachiyomi.ui.setting.compose.ComposeSettingsController
 import eu.kanade.tachiyomi.util.CrashLogUtil
 import eu.kanade.tachiyomi.util.lang.toTimestampString
 import eu.kanade.tachiyomi.util.system.isOnline
@@ -46,11 +42,11 @@ import java.text.ParseException
 import java.text.SimpleDateFormat
 import java.util.Locale
 import java.util.TimeZone
+import eu.kanade.tachiyomi.util.system.openInBrowser as openInBrowserInTab
 
-class AboutController : SettingsController() {
-    /**
-     * Checks for new releases
-     */
+class AboutController : ComposeSettingsController() {
+    override val settingsTitleRes: Int = R.string.about
+
     private val updateChecker by lazy { AppUpdateChecker() }
 
     private val dateFormat: DateFormat by lazy {
@@ -59,99 +55,79 @@ class AboutController : SettingsController() {
 
     private val isUpdaterEnabled = BuildConfig.INCLUDE_UPDATER
 
-    override fun setupPreferenceScreen(screen: PreferenceScreen) =
-        screen.apply {
-            titleRes = R.string.about
+    @Composable
+    override fun ComposeContent() {
+        AboutScreen(
+            versionSummary =
+                if (BuildConfig.DEBUG) {
+                    "r" + BuildConfig.COMMIT_COUNT
+                } else {
+                    BuildConfig.VERSION_NAME
+                },
+            buildTimeSummary = getFormattedBuildTime(dateFormat),
+            showCheckForUpdates = isUpdaterEnabled,
+            onWhatsNewClick = ::onWhatsNewClick,
+            onCheckForUpdatesClick = ::onCheckForUpdatesClick,
+            onVersionClick = ::onVersionClick,
+            onHelpTranslateClick = ::onHelpTranslateClick,
+            onHelpfulTranslationLinksClick = ::onHelpfulTranslationLinksClick,
+            onOssLicensesClick = ::onOssLicensesClick,
+            onLinkClick = ::onLinkClick,
+            contentPadding = contentPaddingValues(),
+        )
+    }
 
-            preference {
-                key = "pref_whats_new"
-                titleRes = R.string.whats_new_this_release
-                onClick {
-                    val intent =
-                        Intent(
-                            Intent.ACTION_VIEW,
-                            if (BuildConfig.DEBUG) {
-                                "$GITHUB_URL/commits"
-                            } else {
-                                RELEASE_URL
-                            }.toUri(),
-                        )
-                    startActivity(intent)
-                }
-            }
-            if (isUpdaterEnabled) {
-                preference {
-                    key = "pref_check_for_updates"
-                    titleRes = R.string.check_for_updates
-                    onClick {
-                        if (activity!!.isOnline()) {
-                            checkVersion()
-                        } else {
-                            activity!!.toast(R.string.no_network_connection)
-                        }
-                    }
-                }
-            }
-            preference {
-                key = "pref_version"
-                titleRes = R.string.version
-                summary =
-                    if (BuildConfig.DEBUG) {
-                        "r" + BuildConfig.COMMIT_COUNT
-                    } else {
-                        BuildConfig.VERSION_NAME
-                    }
+    private fun onWhatsNewClick() {
+        val intent =
+            Intent(
+                Intent.ACTION_VIEW,
+                if (BuildConfig.DEBUG) {
+                    "$GITHUB_URL/commits"
+                } else {
+                    RELEASE_URL
+                }.toUri(),
+            )
+        startActivity(intent)
+    }
 
-                onClick {
-                    activity?.let {
-                        val deviceInfo = CrashLogUtil(it.localeContext).getDebugInfo()
-                        val clipboard = it.getSystemService<ClipboardManager>()!!
-                        val appInfo = it.getString(R.string.app_info)
-                        clipboard.setPrimaryClip(ClipData.newPlainText(appInfo, deviceInfo))
-                        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
-                            view?.snack(context.getString(R.string._copied_to_clipboard, appInfo))
-                        }
-                    }
-                }
-            }
-            preference {
-                key = "pref_build_time"
-                titleRes = R.string.build_time
-                summary = getFormattedBuildTime(dateFormat)
-            }
-
-            preferenceCategory {
-                preference {
-                    key = "pref_about_help_translate"
-                    titleRes = R.string.help_translate
-
-                    onClick {
-                        openInBrowser("https://hosted.weblate.org/projects/mihon/tachiyomij2k/")
-                    }
-                }
-                preference {
-                    key = "pref_about_helpful_translation_links"
-                    titleRes = R.string.helpful_translation_links
-
-                    onClick {
-                        openInBrowser("https://mihon.app/docs/contribute#translation")
-                    }
-                }
-                preference {
-                    key = "pref_oss"
-                    titleRes = R.string.open_source_licenses
-
-                    onClick {
-                        startActivity(Intent(activity, OssLicensesMenuActivity::class.java))
-                    }
-                }
-            }
-            add(AboutLinksPreference(context))
+    private fun onCheckForUpdatesClick() {
+        val hostActivity = activity ?: return
+        if (hostActivity.isOnline()) {
+            checkVersion()
+        } else {
+            hostActivity.toast(R.string.no_network_connection)
         }
+    }
 
-    /**
-     * Checks version and shows a user prompt if an update is available.
-     */
+    private fun onVersionClick() {
+        val hostActivity = activity ?: return
+        val deviceInfo = CrashLogUtil(hostActivity.localeContext).getDebugInfo()
+        val clipboard = hostActivity.getSystemService<ClipboardManager>()!!
+        val appInfo = hostActivity.getString(R.string.app_info)
+        clipboard.setPrimaryClip(ClipData.newPlainText(appInfo, deviceInfo))
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+            view?.snack(hostActivity.getString(R.string._copied_to_clipboard, appInfo))
+        }
+    }
+
+    private fun onHelpTranslateClick() {
+        openInBrowser("https://hosted.weblate.org/projects/mihon/tachiyomij2k/")
+    }
+
+    private fun onHelpfulTranslationLinksClick() {
+        openInBrowser("https://mihon.app/docs/contribute#translation")
+    }
+
+    private fun onOssLicensesClick() {
+        activity?.let {
+            startActivity(Intent(it, OssLicensesMenuActivity::class.java))
+        }
+    }
+
+    private fun onLinkClick(url: String) {
+        activity?.openInBrowserInTab(url)
+    }
+
     private fun checkVersion() {
         val activity = activity ?: return
 
@@ -172,7 +148,6 @@ class AboutController : SettingsController() {
                     val url = result.release.downloadLink
                     val isBeta = result.release.preRelease == true
 
-                    // Create confirmation window
                     withContext(Dispatchers.Main) {
                         AppUpdateNotifier.releasePageUrl = result.release.releaseLink
                         NewUpdateDialogController(body, url, isBeta).showDialog(router)
@@ -218,7 +193,6 @@ class AboutController : SettingsController() {
                 .setPositiveButton(if (isOnA12) R.string.update else R.string.download) { _, _ ->
                     val appContext = applicationContext
                     if (appContext != null) {
-                        // Start download
                         val url = args.getString(URL_KEY) ?: ""
                         AppDownloadInstallJob.start(appContext, url, true)
                     }

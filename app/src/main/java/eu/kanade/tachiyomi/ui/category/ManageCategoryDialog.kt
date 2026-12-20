@@ -1,29 +1,26 @@
 package eu.kanade.tachiyomi.ui.category
 
 import android.app.Activity
-import android.app.Dialog
-import android.content.DialogInterface
 import android.os.Bundle
-import androidx.core.view.isVisible
-import androidx.core.widget.addTextChangedListener
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.platform.LocalContext
 import com.fredporciuncula.flow.preferences.Preference
-import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.data.database.DatabaseHelper
 import eu.kanade.tachiyomi.data.database.models.Category
 import eu.kanade.tachiyomi.data.library.LibraryUpdateJob
 import eu.kanade.tachiyomi.data.preference.PreferencesHelper
-import eu.kanade.tachiyomi.databinding.MangaCategoryDialogBinding
-import eu.kanade.tachiyomi.ui.base.controller.DialogController
+import eu.kanade.tachiyomi.ui.base.controller.compose.ComposeDialogController
+import eu.kanade.tachiyomi.ui.category.compose.ManageCategoryDialogContent
 import eu.kanade.tachiyomi.ui.library.LibrarySort
-import eu.kanade.tachiyomi.util.system.materialAlertDialog
 import eu.kanade.tachiyomi.util.view.withFadeTransaction
 import eu.kanade.tachiyomi.widget.TriStateCheckBox
 import uy.kohesive.injekt.injectLazy
 
 class ManageCategoryDialog(
     bundle: Bundle? = null,
-) : DialogController(bundle) {
+) : ComposeDialogController(bundle) {
     constructor(category: Category?, updateLibrary: ((Int?) -> Unit)) : this() {
         this.updateLibrary = updateLibrary
         this.category = category
@@ -34,78 +31,81 @@ class ManageCategoryDialog(
 
     private val preferences by injectLazy<PreferencesHelper>()
     private val db by injectLazy<DatabaseHelper>()
-    lateinit var binding: MangaCategoryDialogBinding
-
-    override fun onCreateDialog(savedViewState: Bundle?): Dialog {
-        val dialog = dialog(activity!!).create()
-        onViewCreated()
-        dialog.setOnShowListener {
-            dialog.getButton(DialogInterface.BUTTON_POSITIVE)?.setOnClickListener {
-                if (onPositiveButtonClick()) {
-                    dialog.dismiss()
-                }
-            }
-        }
-        return dialog
-    }
-
-    fun dialog(activity: Activity): MaterialAlertDialogBuilder =
-        activity.materialAlertDialog().apply {
-            setTitle(if (category == null) R.string.new_category else R.string.manage_category)
-            binding = MangaCategoryDialogBinding.inflate(activity.layoutInflater)
-            setView(binding.root)
-            setNegativeButton(android.R.string.cancel, null)
-            setPositiveButton(R.string.save) { dialog, _ ->
-                if (onPositiveButtonClick()) {
-                    dialog.dismiss()
-                }
-            }
-        }
 
     fun show(activity: Activity) {
-        val dialog = dialog(activity).create()
-        onViewCreated()
-        dialog.setOnShowListener {
-            binding.title.requestFocus()
-        }
-        dialog.show()
+        showStandaloneDialog(activity)
     }
 
-    private fun onPositiveButtonClick(): Boolean {
-        val text = binding.title.text.toString()
-        val categoryExists = categoryExists(text)
-        val category = this.category ?: Category.create(text)
-        if (category.id != 0) {
-            if (text.isNotBlank() &&
+    @Composable
+    override fun DialogContent() {
+        val context = LocalContext.current
+        val downloadInitial = remember { downloadNewInitial() }
+        val includeInitial = remember { includeGlobalInitial() }
+        ManageCategoryDialogContent(
+            titleRes = if (category == null) R.string.new_category else R.string.manage_category,
+            initialName = category?.name ?: "",
+            nameHint = category?.name ?: context.getString(R.string.category),
+            nameVisible = !(((category?.id ?: 0) <= 0) && category != null),
+            downloadNewVisible = downloadInitial.visible,
+            initialDownloadNewState = downloadInitial.state,
+            includeGlobalVisible = includeInitial.visible,
+            initialIncludeGlobalState = includeInitial.state,
+            showEditCategories = category != null && router != null,
+            onEditCategoriesClick = {
+                val navRouter = router ?: return@ManageCategoryDialogContent
+                navRouter.popCurrentController()
+                navRouter.pushController(CategoryController().withFadeTransaction())
+            },
+            onDismiss = { dismissShowingDialog() },
+            onSave = { name, downloadState, includeState ->
+                saveCategory(
+                    nameText = name,
+                    downloadState = downloadState,
+                    downloadVisible = downloadInitial.visible,
+                    includeState = includeState,
+                    includeVisible = includeInitial.visible,
+                )
+            },
+        )
+    }
+
+    private fun saveCategory(
+        nameText: String,
+        downloadState: TriStateCheckBox.State,
+        downloadVisible: Boolean,
+        includeState: TriStateCheckBox.State,
+        includeVisible: Boolean,
+    ): Int? {
+        val categoryExists = categoryExists(nameText)
+        val editedCategory = category ?: Category.create(nameText)
+        if (editedCategory.id != 0) {
+            if (nameText.isNotBlank() &&
                 !categoryExists &&
-                !text.equals(this.category?.name ?: "", true)
+                !nameText.equals(category?.name ?: "", ignoreCase = false)
             ) {
-                category.name = text
-                if (this.category == null) {
+                editedCategory.name = nameText
+                if (category == null) {
                     val categories = db.getCategories().executeAsBlocking()
-                    category.order = (categories.maxOfOrNull { it.order } ?: 0) + 1
-                    category.mangaSort = LibrarySort.Title.categoryValue
-                    val dbCategory = db.insertCategory(category).executeAsBlocking()
-                    category.id = dbCategory.insertedId()?.toInt()
-                    this.category = category
+                    editedCategory.order = (categories.maxOfOrNull { it.order } ?: 0) + 1
+                    editedCategory.mangaSort = LibrarySort.Title.categoryValue
+                    val dbCategory = db.insertCategory(editedCategory).executeAsBlocking()
+                    editedCategory.id = dbCategory.insertedId()?.toInt()
+                    category = editedCategory
                 } else {
-                    db.insertCategory(category).executeAsBlocking()
+                    db.insertCategory(editedCategory).executeAsBlocking()
                 }
             } else if (categoryExists) {
-                binding.categoryTextLayout.error =
-                    binding.categoryTextLayout.context.getString(R.string.category_with_name_exists)
-                return false
-            } else if (text.isBlank()) {
-                binding.categoryTextLayout.error =
-                    binding.categoryTextLayout.context.getString(R.string.category_cannot_be_blank)
-                return false
+                return R.string.category_with_name_exists
+            } else if (nameText.isBlank()) {
+                return R.string.category_cannot_be_blank
             }
         }
         when (
             updatePref(
                 preferences.downloadNewChaptersInCategories(),
                 preferences.excludeCategoriesInDownloadNew(),
-                binding.downloadNew,
+                downloadState,
+                downloadVisible,
             )
         ) {
             true -> preferences.downloadNewChapters().set(true)
@@ -116,73 +116,82 @@ class ManageCategoryDialog(
             updatePref(
                 preferences.libraryUpdateCategories(),
                 preferences.libraryUpdateCategoriesExclude(),
-                binding.includeGlobal,
+                includeState,
+                includeVisible,
             ) == false
         ) {
             preferences.libraryUpdateInterval().set(0)
             LibraryUpdateJob.setupTask(preferences.context, 0)
         }
-        updateLibrary?.invoke(category.id)
-        return true
+        updateLibrary?.invoke(editedCategory.id)
+        return null
     }
 
-    /**
-     * Returns true if a category with the given name already exists.
-     */
     private fun categoryExists(name: String): Boolean =
         db.getCategories().executeAsBlocking().any {
             it.name.equals(name, true) && category?.id != it.id
         }
 
-    fun onViewCreated() {
-        if (category?.id ?: 0 <= 0 && category != null) {
-            binding.categoryTextLayout.isVisible = false
-        }
-        binding.editCategories.isVisible = category != null
-        binding.editCategories.setOnClickListener {
-            router.popCurrentController()
-            router.pushController(CategoryController().withFadeTransaction())
-        }
-        binding.title.addTextChangedListener {
-            binding.categoryTextLayout.error = null
-        }
-        binding.title.hint =
-            category?.name ?: binding.editCategories.context.getString(R.string.category)
-        binding.title.append(category?.name ?: "")
+    private fun downloadNewInitial(): TriStateInitial {
+        val initial =
+            initialTriState(
+                preferences.downloadNewChaptersInCategories(),
+                preferences.excludeCategoriesInDownloadNew(),
+                shouldShow = true,
+            )
         val downloadNew = preferences.downloadNewChapters().get()
-        setCheckbox(
-            binding.downloadNew,
-            preferences.downloadNewChaptersInCategories(),
-            preferences.excludeCategoriesInDownloadNew(),
-            true,
-        )
+        var visible = initial.visible
+        var state = initial.state
         if (downloadNew && preferences.downloadNewChaptersInCategories().get().isEmpty()) {
-            binding.downloadNew.isVisible = false
+            visible = false
         } else if (!downloadNew) {
-            binding.downloadNew.isVisible = true
+            visible = true
         }
         if (!downloadNew) {
-            binding.downloadNew.isChecked = false
+            state = TriStateCheckBox.State.CHECKED
         }
-        setCheckbox(
-            binding.includeGlobal,
-            preferences.libraryUpdateCategories(),
-            preferences.libraryUpdateCategoriesExclude(),
-            preferences.libraryUpdateInterval().get() > 0,
-        )
+        return TriStateInitial(visible, state)
     }
 
-    /** Update a pref based on checkbox, and return if the pref is not empty */
+    private fun includeGlobalInitial(): TriStateInitial =
+        initialTriState(
+            preferences.libraryUpdateCategories(),
+            preferences.libraryUpdateCategoriesExclude(),
+            shouldShow = preferences.libraryUpdateInterval().get() > 0,
+        )
+
+    private fun initialTriState(
+        categories: Preference<Set<String>>,
+        excludeCategories: Preference<Set<String>>,
+        shouldShow: Boolean,
+    ): TriStateInitial {
+        val updateCategories = categories.get()
+        val excludeUpdateCategories = excludeCategories.get()
+        val visible = (updateCategories.isNotEmpty() || excludeUpdateCategories.isNotEmpty()) && shouldShow
+        val state =
+            if (shouldShow) {
+                when {
+                    updateCategories.any { category?.id == it.toIntOrNull() } -> TriStateCheckBox.State.CHECKED
+                    excludeUpdateCategories.any { category?.id == it.toIntOrNull() } -> TriStateCheckBox.State.IGNORE
+                    else -> TriStateCheckBox.State.UNCHECKED
+                }
+            } else {
+                TriStateCheckBox.State.UNCHECKED
+            }
+        return TriStateInitial(visible, state)
+    }
+
     private fun updatePref(
         categories: Preference<Set<String>>,
         excludeCategories: Preference<Set<String>>,
-        box: TriStateCheckBox,
+        state: TriStateCheckBox.State,
+        visible: Boolean,
     ): Boolean? {
         val categoryId = category?.id ?: return null
-        if (!box.isVisible) return null
+        if (!visible) return null
         val updateCategories = categories.get().toMutableSet()
         val excludeUpdateCategories = excludeCategories.get().toMutableSet()
-        when (box.state) {
+        when (state) {
             TriStateCheckBox.State.CHECKED -> {
                 updateCategories.add(categoryId.toString())
                 excludeUpdateCategories.remove(categoryId.toString())
@@ -201,22 +210,8 @@ class ManageCategoryDialog(
         return updateCategories.isNotEmpty()
     }
 
-    private fun setCheckbox(
-        box: TriStateCheckBox,
-        categories: Preference<Set<String>>,
-        excludeCategories: Preference<Set<String>>,
-        shouldShow: Boolean,
-    ) {
-        val updateCategories = categories.get()
-        val excludeUpdateCategories = excludeCategories.get()
-        box.isVisible = (updateCategories.isNotEmpty() || excludeUpdateCategories.isNotEmpty()) && shouldShow
-        if (shouldShow) {
-            box.state =
-                when {
-                    updateCategories.any { category?.id == it.toIntOrNull() } -> TriStateCheckBox.State.CHECKED
-                    excludeUpdateCategories.any { category?.id == it.toIntOrNull() } -> TriStateCheckBox.State.IGNORE
-                    else -> TriStateCheckBox.State.UNCHECKED
-                }
-        }
-    }
+    private data class TriStateInitial(
+        val visible: Boolean,
+        val state: TriStateCheckBox.State,
+    )
 }

@@ -1,29 +1,68 @@
 package eu.kanade.tachiyomi.ui.base
 
-import android.animation.ValueAnimator
 import android.app.Activity
-import android.content.res.ColorStateList
-import android.view.LayoutInflater
+import android.graphics.Color
+import android.view.View
+import androidx.activity.ComponentActivity
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
-import androidx.constraintlayout.widget.ConstraintLayout
-import androidx.core.view.isVisible
-import androidx.core.view.updateLayoutParams
-import androidx.recyclerview.widget.LinearLayoutManager
-import androidx.recyclerview.widget.RecyclerView
-import com.mikepenz.fastadapter.FastAdapter
-import com.mikepenz.fastadapter.adapters.ItemAdapter
-import eu.kanade.tachiyomi.R
-import eu.kanade.tachiyomi.databinding.BottomMenuSheetBinding
-import eu.kanade.tachiyomi.ui.main.MainActivity
-import eu.kanade.tachiyomi.util.system.dpToPx
-import eu.kanade.tachiyomi.util.system.getResourceColor
-import eu.kanade.tachiyomi.util.view.RecyclerWindowInsetsListener
-import eu.kanade.tachiyomi.util.view.checkHeightThen
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.ViewCompositionStrategy
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.core.view.WindowInsetsControllerCompat
+import androidx.lifecycle.setViewTreeLifecycleOwner
+import androidx.lifecycle.setViewTreeViewModelStoreOwner
+import androidx.savedstate.setViewTreeSavedStateRegistryOwner
+import com.google.android.material.bottomsheet.BottomSheetBehavior
+import com.google.android.material.bottomsheet.BottomSheetDialog
+import eu.kanade.tachiyomi.presentation.core.components.SheetCardDivider
+import eu.kanade.tachiyomi.presentation.core.components.SheetCardGroup
+import eu.kanade.tachiyomi.presentation.core.components.SheetDragHandle
+import eu.kanade.tachiyomi.presentation.core.components.SheetHeader
+import eu.kanade.tachiyomi.util.compose.AppComposeTheme
 import eu.kanade.tachiyomi.util.view.expand
-import eu.kanade.tachiyomi.widget.E2EBottomSheetDialog
-import kotlin.math.max
-import kotlin.math.min
 
 class MaterialMenuSheet(
     activity: Activity,
@@ -34,109 +73,75 @@ class MaterialMenuSheet(
     showDivider: Boolean = false,
     subtitle: String? = null,
     onMenuItemClicked: (MaterialMenuSheet, Int) -> Boolean,
-) : E2EBottomSheetDialog<BottomMenuSheetBinding>(activity) {
-    override fun createBinding(inflater: LayoutInflater) = BottomMenuSheetBinding.inflate(inflater)
+) : BottomSheetDialog(activity) {
+    private var selectedIds by mutableStateOf(
+        if (selectedId != null && items.any { it.id == selectedId }) setOf(selectedId) else emptySet(),
+    )
+    private var endDrawables by mutableStateOf(
+        items.associate { it.id to it.endDrawableRes },
+    )
 
-    private val fastAdapter: FastAdapter<MaterialMenuSheetItem>
-    private val itemAdapter = ItemAdapter<MaterialMenuSheetItem>()
-
-    override var recyclerView: RecyclerView? = binding.menuSheetRecycler
+    private val composeView = ComposeView(activity)
 
     init {
-        binding.menuSheetLayout.checkHeightThen {
-            binding.menuSheetRecycler.updateLayoutParams<ConstraintLayout.LayoutParams> {
-                val fullHeight = activity.window.decorView.height
-                val insets = (activity as? MainActivity)?.cachedSystemInsets
-                matchConstraintMaxHeight =
-                    min(
-                        (maxHeight ?: fullHeight) + (insets?.bottom ?: 0),
-                        fullHeight - (insets?.top ?: 0) - binding.titleLayout.height - 26.dpToPx,
-                    )
+        composeView.setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnDetachedFromWindow)
+        (activity as? ComponentActivity)?.let { componentActivity ->
+            composeView.setViewTreeLifecycleOwner(componentActivity)
+            composeView.setViewTreeViewModelStoreOwner(componentActivity)
+            composeView.setViewTreeSavedStateRegistryOwner(componentActivity)
+            window?.decorView?.let { decor ->
+                decor.setViewTreeLifecycleOwner(componentActivity)
+                decor.setViewTreeViewModelStoreOwner(componentActivity)
+                decor.setViewTreeSavedStateRegistryOwner(componentActivity)
             }
         }
 
-        binding.divider.isVisible = showDivider
+        setContentView(composeView)
 
-        fastAdapter = FastAdapter.with(itemAdapter)
-        fastAdapter.setHasStableIds(true)
-        itemAdapter.set(items.map(::MaterialMenuSheetItem))
-
-        binding.menuSheetRecycler.layoutManager = LinearLayoutManager(context)
-        binding.menuSheetRecycler.adapter = fastAdapter
-
-        fastAdapter.onClickListener = { _, _, item, _ ->
-            val shouldDismiss = onMenuItemClicked(this@MaterialMenuSheet, item.sheetItem.id)
-            if (shouldDismiss) {
-                dismiss()
-            }
-            false
-        }
-
-        sheetBehavior.expand()
-        sheetBehavior.skipCollapsed = true
-
-        binding.menuSheetRecycler.setOnApplyWindowInsetsListener(RecyclerWindowInsetsListener)
-        binding.titleLayout.isVisible = title != null || subtitle != null
-        binding.toolbarTitle.isVisible = title != null
-        binding.toolbarTitle.text = title
-        binding.toolbarSubtitle.isVisible = subtitle != null
-        binding.toolbarSubtitle.text = subtitle
-
-        if (selectedId != null) {
-            val pos = max(items.indexOfFirst { it.id == selectedId }, 0)
-            itemAdapter.getAdapterItem(pos).isSelected = true
-            binding.root.post {
-                binding.root.post {
-                    binding.menuSheetRecycler.scrollBy(
-                        0,
-                        pos * 48.dpToPx - binding.menuSheetRecycler.height / 2,
-                    )
+        setOnShowListener {
+            findViewById<View>(com.google.android.material.R.id.design_bottom_sheet)?.let { sheet ->
+                sheet.setBackgroundColor(Color.TRANSPARENT)
+                BottomSheetBehavior.from(sheet).apply {
+                    skipCollapsed = true
+                    expand()
                 }
             }
         }
 
-        var isElevated = false
-        var elevationAnimator: ValueAnimator? = null
+        val activityWic = WindowInsetsControllerCompat(activity.window, activity.window.decorView)
+        window?.let { dialogWindow ->
+            val wic = WindowInsetsControllerCompat(dialogWindow, composeView)
+            wic.isAppearanceLightNavigationBars = activityWic.isAppearanceLightNavigationBars
+            wic.isAppearanceLightStatusBars = activityWic.isAppearanceLightStatusBars
+        }
 
-        fun elevate(elevate: Boolean) {
-            elevationAnimator?.cancel()
-            isElevated = elevate
-            elevationAnimator?.cancel()
-            val nonElevateColor = activity.getResourceColor(R.attr.colorSurface)
-            val elevateColor = activity.getResourceColor(R.attr.colorSurfaceContainer)
+        val cleanSubtitle = subtitle?.trim()?.takeIf { it.isNotEmpty() }
 
-            elevationAnimator =
-                ValueAnimator.ofArgb(
-                    if (elevate) nonElevateColor else elevateColor,
-                    if (elevate) elevateColor else nonElevateColor,
-                )
-
-            elevationAnimator?.addUpdateListener {
-                binding.titleLayout.backgroundTintList = ColorStateList.valueOf(it.animatedValue as Int)
+        composeView.setContent {
+            AppComposeTheme {
+                Surface(
+                    shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)),
+                ) {
+                    MaterialMenuSheetContent(
+                        items = items,
+                        title = title,
+                        subtitle = cleanSubtitle,
+                        showDivider = showDivider,
+                        initialSelectedId = selectedId,
+                        selectedIds = selectedIds,
+                        endDrawables = endDrawables,
+                        maxHeightPx = maxHeight,
+                        onItemClick = { id ->
+                            if (onMenuItemClicked(this@MaterialMenuSheet, id)) {
+                                dismiss()
+                            }
+                        },
+                    )
+                }
             }
-            elevationAnimator?.start()
         }
-        elevate(binding.menuSheetRecycler.canScrollVertically(-1))
-        if (binding.titleLayout.isVisible) {
-            binding.menuSheetRecycler.addOnScrollListener(
-                object : RecyclerView.OnScrollListener() {
-                    override fun onScrolled(
-                        recyclerView: RecyclerView,
-                        dx: Int,
-                        dy: Int,
-                    ) {
-                        val notAtTop = binding.menuSheetRecycler.canScrollVertically(-1)
-                        if (notAtTop != isElevated) {
-                            elevate(notAtTop)
-                        }
-                    }
-                },
-            )
-        }
-    }
-
-    private fun clearEndDrawables() {
-        itemAdapter.adapterItems.forEach { it.isSelected = false }
     }
 
     fun setDrawable(
@@ -144,14 +149,16 @@ class MaterialMenuSheet(
         @DrawableRes drawableRes: Int,
         clearAll: Boolean = true,
     ) {
+        val target = items.find { it.id == id }
         if (clearAll) {
-            clearEndDrawables()
+            items.forEach { it.endDrawableRes = 0 }
+            selectedIds = if (target != null) setOf(id) else emptySet()
+            endDrawables = if (target != null) mapOf(id to drawableRes) else emptyMap()
+        } else if (target != null) {
+            selectedIds = selectedIds + id
+            endDrawables = endDrawables + (id to drawableRes)
         }
-        val pos = max(items.indexOfFirst { it.id == id }, 0)
-        val item = itemAdapter.getAdapterItem(pos)
-        item.sheetItem.endDrawableRes = drawableRes
-        item.isSelected = true
-        fastAdapter.notifyAdapterDataSetChanged()
+        target?.endDrawableRes = drawableRes
     }
 
     data class MenuSheetItem(
@@ -161,4 +168,181 @@ class MaterialMenuSheet(
         val text: String? = null,
         var endDrawableRes: Int = 0,
     )
+}
+
+@Composable
+private fun MaterialMenuSheetContent(
+    items: List<MaterialMenuSheet.MenuSheetItem>,
+    title: String?,
+    subtitle: String?,
+    showDivider: Boolean,
+    initialSelectedId: Int?,
+    selectedIds: Set<Int>,
+    endDrawables: Map<Int, Int>,
+    maxHeightPx: Int?,
+    onItemClick: (Int) -> Unit,
+) {
+    val density = LocalDensity.current
+    val screenMaxHeight = (LocalConfiguration.current.screenHeightDp - 140).dp
+    val listMaxHeight =
+        maxHeightPx
+            ?.let { with(density) { it.toDp() }.coerceAtMost(screenMaxHeight) }
+            ?: screenMaxHeight
+    val listState = rememberLazyListState()
+
+    LaunchedEffect(initialSelectedId, items.size) {
+        if (initialSelectedId != null) {
+            val index = items.indexOfFirst { it.id == initialSelectedId }
+            if (index > 2) {
+                listState.scrollToItem((index - 2).coerceAtLeast(0))
+            }
+        }
+    }
+
+    val hasHeader = title != null || subtitle != null
+
+    Column(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(bottom = 16.dp),
+    ) {
+        SheetDragHandle()
+
+        if (hasHeader) {
+            if (title != null) {
+                SheetHeader(title = title, subtitle = subtitle)
+            } else if (subtitle != null) {
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
+                )
+            }
+            if (showDivider) {
+                SheetCardDivider(modifier = Modifier.padding(vertical = 4.dp))
+            }
+            Spacer(modifier = Modifier.height(6.dp))
+        } else {
+            Spacer(modifier = Modifier.height(6.dp))
+        }
+
+        SheetCardGroup(modifier = Modifier.heightIn(max = listMaxHeight)) {
+            LazyColumn(
+                state = listState,
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 6.dp),
+            ) {
+                itemsIndexed(items, key = { _, item -> item.id }) { index, item ->
+                    val isSelected = item.id in selectedIds
+                    val prevSelected = index > 0 && items[index - 1].id in selectedIds
+                    if (index > 0 && !isSelected && !prevSelected) {
+                        SheetCardDivider()
+                    }
+                    MaterialMenuRow(
+                        item = item,
+                        isSelected = isSelected,
+                        endDrawableRes = endDrawables[item.id] ?: item.endDrawableRes,
+                        onClick = { onItemClick(item.id) },
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MaterialMenuRow(
+    item: MaterialMenuSheet.MenuSheetItem,
+    isSelected: Boolean,
+    @DrawableRes endDrawableRes: Int,
+    onClick: () -> Unit,
+) {
+    val label = item.text ?: if (item.textRes != 0) stringResource(item.textRes) else ""
+    val rowBg =
+        if (isSelected) {
+            MaterialTheme.colorScheme.secondaryContainer
+        } else {
+            androidx.compose.ui.graphics.Color.Transparent
+        }
+    val contentColor =
+        if (isSelected) {
+            MaterialTheme.colorScheme.onSecondaryContainer
+        } else {
+            MaterialTheme.colorScheme.onSurface
+        }
+
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .heightIn(min = 50.dp)
+                .padding(horizontal = 8.dp, vertical = 2.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .background(rowBg)
+                .semantics { selected = isSelected }
+                .clickable(role = Role.Button, onClick = onClick)
+                .padding(horizontal = 10.dp, vertical = 8.dp),
+    ) {
+        if (item.drawable != 0) {
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier =
+                    Modifier
+                        .size(34.dp)
+                        .clip(CircleShape)
+                        .background(
+                            if (isSelected) {
+                                MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
+                            } else {
+                                MaterialTheme.colorScheme.surfaceContainerHighest
+                            },
+                        ),
+            ) {
+                Icon(
+                    painter = painterResource(item.drawable),
+                    contentDescription = null,
+                    tint =
+                        if (isSelected) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+            Spacer(modifier = Modifier.width(12.dp))
+        }
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodyLarge,
+            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+            color = contentColor,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+        if (endDrawableRes != 0) {
+            Spacer(modifier = Modifier.width(8.dp))
+            Icon(
+                painter = painterResource(endDrawableRes),
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(20.dp),
+            )
+        } else if (isSelected) {
+            Spacer(modifier = Modifier.width(8.dp))
+            Icon(
+                imageVector = Icons.Rounded.Check,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(20.dp),
+            )
+        }
+    }
 }

@@ -1,18 +1,22 @@
 package eu.kanade.tachiyomi.util.compose
 
 import android.content.Context
+import android.util.TypedValue
 import androidx.compose.material3.ColorScheme
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialExpressiveTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.core.content.ContextCompat
 import androidx.core.graphics.ColorUtils
 import eu.kanade.tachiyomi.R
-import eu.kanade.tachiyomi.util.system.getResourceColor
 
 /**
  * Builds a Compose [ColorScheme] from [this] context's currently active XML Material3 theme
@@ -21,45 +25,66 @@ import eu.kanade.tachiyomi.util.system.getResourceColor
  * deprecated/archived) theme-adapter library.
  */
 fun Context.toComposeColorScheme(): ColorScheme {
-    fun color(attr: Int) = Color(getResourceColor(attr))
+    val typedValue = TypedValue()
 
-    val surface = color(R.attr.colorSurface)
+    fun resolveColor(
+        attr: Int,
+        fallback: Color,
+    ): Color {
+        if (!theme.resolveAttribute(attr, typedValue, true)) return fallback
+        return when {
+            typedValue.resourceId != 0 ->
+                runCatching { Color(ContextCompat.getColor(this, typedValue.resourceId)) }
+                    .getOrDefault(fallback)
+            typedValue.type in TypedValue.TYPE_FIRST_COLOR_INT..TypedValue.TYPE_LAST_COLOR_INT ->
+                Color(typedValue.data)
+            else -> fallback
+        }
+    }
+
+    val lightFallback = lightColorScheme()
+    val surface = resolveColor(R.attr.colorSurface, lightFallback.surface)
     val isLight = ColorUtils.calculateLuminance(surface.toArgb()) > 0.5
-    val base = if (isLight) lightColorScheme() else darkColorScheme()
+    val base = if (isLight) lightFallback else darkColorScheme()
+    val primary = resolveColor(R.attr.colorPrimary, base.primary)
 
     return base.copy(
-        primary = color(R.attr.colorPrimary),
-        onPrimary = color(R.attr.colorOnPrimary),
-        primaryContainer = color(R.attr.colorPrimaryContainer),
-        onPrimaryContainer = color(R.attr.colorOnPrimaryContainer),
-        inversePrimary = color(R.attr.colorPrimaryInverse),
-        secondary = color(R.attr.colorSecondary),
-        onSecondary = color(R.attr.colorOnSecondary),
-        secondaryContainer = color(R.attr.colorSecondaryContainer),
-        onSecondaryContainer = color(R.attr.colorOnSecondaryContainer),
-        tertiary = color(R.attr.colorTertiary),
-        onTertiary = color(R.attr.colorOnTertiary),
-        tertiaryContainer = color(R.attr.colorTertiaryContainer),
-        onTertiaryContainer = color(R.attr.colorOnTertiaryContainer),
-        background = color(android.R.attr.colorBackground),
-        onBackground = color(R.attr.colorOnBackground),
+        primary = primary,
+        onPrimary = resolveColor(R.attr.colorOnPrimary, base.onPrimary),
+        primaryContainer = resolveColor(R.attr.colorPrimaryContainer, base.primaryContainer),
+        onPrimaryContainer = resolveColor(R.attr.colorOnPrimaryContainer, base.onPrimaryContainer),
+        inversePrimary = resolveColor(R.attr.colorPrimaryInverse, base.inversePrimary),
+        secondary = resolveColor(R.attr.colorSecondary, base.secondary),
+        onSecondary = resolveColor(R.attr.colorOnSecondary, base.onSecondary),
+        secondaryContainer = resolveColor(R.attr.colorSecondaryContainer, base.secondaryContainer),
+        onSecondaryContainer = resolveColor(R.attr.colorOnSecondaryContainer, base.onSecondaryContainer),
+        tertiary = resolveColor(R.attr.colorTertiary, base.tertiary),
+        onTertiary = resolveColor(R.attr.colorOnTertiary, base.onTertiary),
+        tertiaryContainer = resolveColor(R.attr.colorTertiaryContainer, base.tertiaryContainer),
+        onTertiaryContainer = resolveColor(R.attr.colorOnTertiaryContainer, base.onTertiaryContainer),
+        background = resolveColor(android.R.attr.colorBackground, base.background),
+        onBackground = resolveColor(R.attr.colorOnBackground, base.onBackground),
         surface = surface,
-        onSurface = color(R.attr.colorOnSurface),
-        surfaceVariant = color(R.attr.colorSurfaceVariant),
-        onSurfaceVariant = color(R.attr.colorOnSurfaceVariant),
-        surfaceContainer = color(R.attr.colorSurfaceContainer),
-        surfaceContainerHigh = color(R.attr.colorSurfaceContainerHigh),
-        surfaceContainerHighest = color(R.attr.colorSurfaceContainerHighest),
-        surfaceContainerLow = color(R.attr.colorSurfaceContainerLow),
-        surfaceContainerLowest = color(R.attr.colorSurfaceContainerLowest),
-        surfaceDim = color(R.attr.colorSurfaceDim),
-        surfaceBright = color(R.attr.colorSurfaceBright),
-        outline = color(R.attr.colorOutline),
-        outlineVariant = color(R.attr.colorOutlineVariant),
-        error = color(R.attr.colorError),
-        onError = color(R.attr.colorOnError),
-        errorContainer = color(R.attr.colorErrorContainer),
-        onErrorContainer = color(R.attr.colorOnErrorContainer),
+        onSurface = resolveColor(R.attr.colorOnSurface, base.onSurface),
+        surfaceVariant = resolveColor(R.attr.colorSurfaceVariant, base.surfaceVariant),
+        onSurfaceVariant = resolveColor(R.attr.colorOnSurfaceVariant, base.onSurfaceVariant),
+        surfaceTint = primary,
+        inverseSurface = resolveColor(R.attr.colorSurfaceInverse, base.inverseSurface),
+        inverseOnSurface = resolveColor(R.attr.colorOnSurfaceInverse, base.inverseOnSurface),
+        surfaceContainer = resolveColor(R.attr.colorSurfaceContainer, base.surfaceContainer),
+        surfaceContainerHigh = resolveColor(R.attr.colorSurfaceContainerHigh, base.surfaceContainerHigh),
+        surfaceContainerHighest = resolveColor(R.attr.colorSurfaceContainerHighest, base.surfaceContainerHighest),
+        surfaceContainerLow = resolveColor(R.attr.colorSurfaceContainerLow, base.surfaceContainerLow),
+        surfaceContainerLowest = resolveColor(R.attr.colorSurfaceContainerLowest, base.surfaceContainerLowest),
+        surfaceDim = resolveColor(R.attr.colorSurfaceDim, base.surfaceDim),
+        surfaceBright = resolveColor(R.attr.colorSurfaceBright, base.surfaceBright),
+        outline = resolveColor(R.attr.colorOutline, base.outline),
+        outlineVariant = resolveColor(R.attr.colorOutlineVariant, base.outlineVariant),
+        scrim = Color.Black,
+        error = resolveColor(R.attr.colorError, base.error),
+        onError = resolveColor(R.attr.colorOnError, base.onError),
+        errorContainer = resolveColor(R.attr.colorErrorContainer, base.errorContainer),
+        onErrorContainer = resolveColor(R.attr.colorOnErrorContainer, base.onErrorContainer),
     )
 }
 
@@ -72,6 +97,11 @@ fun Context.toComposeColorScheme(): ColorScheme {
 @Composable
 fun AppComposeTheme(content: @Composable () -> Unit) {
     val context = LocalContext.current
-    val colorScheme = remember(context) { context.toComposeColorScheme() }
-    MaterialExpressiveTheme(colorScheme = colorScheme, content = content)
+    val uiMode = LocalConfiguration.current.uiMode
+    val colorScheme = remember(context, uiMode) { context.toComposeColorScheme() }
+    MaterialExpressiveTheme(colorScheme = colorScheme) {
+        CompositionLocalProvider(LocalContentColor provides colorScheme.onSurface) {
+            content()
+        }
+    }
 }
