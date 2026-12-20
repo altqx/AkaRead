@@ -17,7 +17,7 @@ AkaRead is an Android manga reader written in Kotlin and Jetpack Compose with Ma
   </tr>
 </table>
 
-## Highlights since 0.0.3
+## What AkaRead adds over TachiyomiJ2K
 
 ### Interface and themes
 
@@ -58,14 +58,14 @@ AkaRead is an Android manga reader written in Kotlin and Jetpack Compose with Ma
 
 ### Backups, network, and privacy
 
-- Streaming `.akabk` backups (up to 12 automatic copies, as often as hourly) with extension store entries, source languages, persistent stub sources, category-ID remapping, and non-library backup support. Restoring `.tachibk` and `.proto.gz` files from 0.0.3 and earlier keeps working.
+- Streaming `.akabk` backups (up to 12 automatic copies, as often as hourly) with extension store entries, source languages, persistent stub sources, category-ID remapping, and non-library backup support. Restoring `.tachibk` and `.proto.gz` backups keeps working.
 - 12 DNS-over-HTTPS providers (including Mullvad, Control D, Njalla, and Shecan), challenge-header Cloudflare checks shared per host, a multi-window WebView popup tab stack, verbose HTTP logging with header redaction, and an optional self-hosted [FlareSolverr](https://github.com/FlareSolverr/FlareSolverr) server with WebView fallback.
 - When FlareSolverr runs a Cloudflare check, AkaRead sends only the site's scheme, host, and port — never page paths, search queries, login cookies, or request bodies. Both FlareSolverr settings stay on the device.
 - Lock-after biometric timeout, per-extension incognito mode, and opt-in crash/analytics controls in **Settings → Security**.
 
 ## Getting started
 
-AkaRead installs under its own app ID (`app.akaread`) and supports devices with 16 KB memory pages. Upgrading in place from `0.0.3` migrates `tachiyomi.db` to `akaread.db` automatically and keeps home-screen shortcuts, widgets, preferences, and local folders intact.
+AkaRead installs under its own app ID (`app.akaread`) and supports devices with 16 KB memory pages. Existing installs migrate their database automatically while keeping home-screen shortcuts, widgets, preferences, and local folders intact.
 
 - **Online sources:** Add a trusted repository in **Settings → Browse → Extension stores** (or tap an `akaread://`, `tachiyomi://add-repo`, or `mihon://extension-store` link), then install extensions from **Browse → Extensions**.
 - **Local files:** Pick a storage folder in **Settings → Backup and restore → Storage location** and place each series in its own subfolder under `local/`. AkaRead also scans legacy `AkaRead/local/`, `TachiyomiS97/local/`, and `Tachiyomi/local/` directories.
