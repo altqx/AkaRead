@@ -16,6 +16,8 @@ import androidx.appcompat.view.ActionMode
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -87,7 +89,12 @@ import app.akaread.util.addOrRemoveToFavorites
 import app.akaread.util.chapter.updateTrackChapterMarkedAsRead
 import app.akaread.util.compose.AppComposeTheme
 import app.akaread.util.isLocal
+import app.akaread.util.manga.FetchInterval
 import app.akaread.util.manga.ReleaseScheduleFormatter
+import eu.kanade.tachiyomi.source.model.SManga
+import eu.kanade.tachiyomi.source.model.UpdateStrategy
+import java.time.LocalDate
+import java.time.ZoneId
 import app.akaread.util.system.addCheckBoxPrompt
 import app.akaread.util.system.ignoredSystemInsets
 import app.akaread.util.system.isPromptChecked
@@ -902,33 +909,54 @@ class RecentsController(
     private fun startLibraryUpdate() {
         val view = view ?: return
         val context = view.context
+        (activity as? MainActivity)?.showNotificationPermissionPrompt(true)
         if (!LibraryUpdateJob.isRunning(context)) {
-            snack?.dismiss()
-            snack =
-                view.snack(R.string.updating_library) {
-                    anchorView = activityBinding?.bottomNav ?: binding.composeView
-                    setAction(R.string.cancel) {
-                        LibraryUpdateJob.stop(context)
-                        viewScope.launchUI {
-                            NotificationReceiver.dismissNotification(
-                                context,
-                                Notifications.ID_LIBRARY_PROGRESS,
-                            )
-                        }
-                    }
-                    addCallback(
-                        object : BaseTransientBottomBar.BaseCallback<Snackbar>() {
-                            override fun onDismissed(
-                                transientBottomBar: Snackbar?,
-                                event: Int,
-                            ) {
-                                super.onDismissed(transientBottomBar, event)
-                                setRefreshing(LibraryUpdateJob.isRunning(context))
-                            }
-                        },
-                    )
-                }
             LibraryUpdateJob.startNow(context)
+            val hostState = mainShellState?.snackbarHostState
+            if (hostState != null) {
+                viewScope.launchUI {
+                    val result =
+                        hostState.showSnackbar(
+                            message = context.getString(R.string.updating_library),
+                            actionLabel = context.getString(R.string.cancel),
+                            duration = SnackbarDuration.Long,
+                        )
+                    if (result == SnackbarResult.ActionPerformed) {
+                        LibraryUpdateJob.stop(context)
+                        NotificationReceiver.dismissNotification(
+                            context,
+                            Notifications.ID_LIBRARY_PROGRESS,
+                        )
+                    }
+                    setRefreshing(LibraryUpdateJob.isRunning(context))
+                }
+            } else {
+                snack?.dismiss()
+                snack =
+                    view.snack(R.string.updating_library) {
+                        anchorView = activityBinding?.bottomNav ?: binding.composeView
+                        setAction(R.string.cancel) {
+                            LibraryUpdateJob.stop(context)
+                            viewScope.launchUI {
+                                NotificationReceiver.dismissNotification(
+                                    context,
+                                    Notifications.ID_LIBRARY_PROGRESS,
+                                )
+                            }
+                        }
+                        addCallback(
+                            object : BaseTransientBottomBar.BaseCallback<Snackbar>() {
+                                override fun onDismissed(
+                                    transientBottomBar: Snackbar?,
+                                    event: Int,
+                                ) {
+                                    super.onDismissed(transientBottomBar, event)
+                                    setRefreshing(LibraryUpdateJob.isRunning(context))
+                                }
+                            },
+                        )
+                    }
+            }
         }
     }
 
@@ -1193,6 +1221,32 @@ class RecentsController(
         val context = view?.context ?: return
         viewScope.launchIO {
             val favorites = presenter.db.getFavoriteMangas().executeAsBlocking()
+            val today = LocalDate.now()
+            val zone = ZoneId.systemDefault()
+            favorites.forEach { manga ->
+                if (manga.id != null &&
+                    manga.next_update <= 0L &&
+                    manga.update_strategy == UpdateStrategy.ALWAYS_UPDATE &&
+                    manga.status != SManga.COMPLETED
+                ) {
+                    val chapters = presenter.db.getChapters(manga).executeAsBlocking()
+                    if (chapters.isNotEmpty()) {
+                        val result =
+                            FetchInterval.calculate(
+                                manga = manga,
+                                chapters = chapters,
+                                today = today,
+                                zone = zone,
+                                foundRelease = false,
+                            )
+                        if (result.fetchInterval != manga.fetch_interval || result.nextUpdate != manga.next_update) {
+                            manga.fetch_interval = result.fetchInterval
+                            manga.next_update = result.nextUpdate
+                            presenter.db.updateMangaFetchInterval(manga).executeAsBlocking()
+                        }
+                    }
+                }
+            }
             val groups =
                 ReleaseScheduleFormatter.buildUpcomingGroups(
                     context = context,

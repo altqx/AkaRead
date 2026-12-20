@@ -13,12 +13,14 @@ import eu.kanade.tachiyomi.source.model.SManga
 import app.akaread.source.online.DelegatedHttpSource
 import eu.kanade.tachiyomi.source.online.HttpSource
 import app.akaread.source.online.all.Cubari
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import timber.log.Timber
@@ -36,6 +38,11 @@ class SourceManager(
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     private val sourcesMapFlow = MutableStateFlow(ConcurrentHashMap<Long, Source>())
+    private val initialSourcesLoaded = CompletableDeferred<Unit>()
+
+    suspend fun awaitLoaded() {
+        initialSourcesLoaded.await()
+    }
 
     private val stubSourcesMap = ConcurrentHashMap<Long, StubSource>()
 
@@ -66,20 +73,24 @@ class SourceManager(
         }
 
         scope.launch {
-            extensionManager.installedExtensionsFlow
-                .collectLatest { extensions ->
-                    val mutableMap = ConcurrentHashMap<Long, Source>(mapOf(LocalSource.ID to LocalSource(context)))
-                    val stubs = mutableListOf<DbStubSource>()
-                    extensions.forEach { extension ->
-                        extension.sources.forEach {
-                            mutableMap[it.id] = it
-                            delegatedSources[it.id]?.delegatedHttpSource?.delegate = it as? HttpSource
-                            stubs += DbStubSource(id = it.id, lang = it.lang, name = it.name)
-                        }
+            combine(extensionManager.installedExtensionsFlow, extensionManager.isInitialized) { extensions, initialized ->
+                extensions to initialized
+            }.collectLatest { (extensions, initialized) ->
+                val mutableMap = ConcurrentHashMap<Long, Source>(mapOf(LocalSource.ID to LocalSource(context)))
+                val stubs = mutableListOf<DbStubSource>()
+                extensions.forEach { extension ->
+                    extension.sources.forEach {
+                        mutableMap[it.id] = it
+                        delegatedSources[it.id]?.delegatedHttpSource?.delegate = it as? HttpSource
+                        stubs += DbStubSource(id = it.id, lang = it.lang, name = it.name)
                     }
-                    sourcesMapFlow.value = mutableMap
-                    registerStubSources(stubs)
                 }
+                sourcesMapFlow.value = mutableMap
+                if (initialized) {
+                    initialSourcesLoaded.complete(Unit)
+                }
+                registerStubSources(stubs)
+            }
         }
     }
 

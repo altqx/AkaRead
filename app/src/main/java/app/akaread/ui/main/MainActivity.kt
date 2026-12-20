@@ -2336,6 +2336,7 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
     fun onMainTabLongPress(tab: MainTab) {
         when (tab) {
             MainTab.Library -> {
+                showNotificationPermissionPrompt(true)
                 if (!LibraryUpdateJob.isRunning(this)) {
                     LibraryUpdateJob.startNow(this)
                     lifecycleScope.launch {

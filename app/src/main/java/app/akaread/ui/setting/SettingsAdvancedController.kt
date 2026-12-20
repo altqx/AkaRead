@@ -312,9 +312,11 @@ class SettingsAdvancedController : ComposeSettingsController() {
                 activity?.toast(R.string.requires_app_restart)
             },
             onRefreshLibraryMetadataClick = {
+                (activity as? MainActivity)?.showNotificationPermissionPrompt(true)
                 LibraryUpdateJob.startNow(context, target = Target.DETAILS)
             },
             onRefreshTrackingMetadataClick = {
+                (activity as? MainActivity)?.showNotificationPermissionPrompt(true)
                 LibraryUpdateJob.startNow(context, target = Target.TRACKING)
             },
             contentPadding = contentPaddingValues(),

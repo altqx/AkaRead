@@ -112,10 +112,9 @@ class ExtensionUpdateJob
                 LibraryUpdateJob.runExtensionUpdatesAfterJob()
             }
         }
+        Notifications.ensureChannelsCreated(context)
         NotificationManagerCompat.from(context).apply {
-            if (ActivityCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS)
-                != PackageManager.PERMISSION_GRANTED
-            ) {
+            if (!Notifications.hasNotificationPermission(context)) {
                 return@apply
             }
             notify(

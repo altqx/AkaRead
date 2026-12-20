@@ -69,6 +69,7 @@ class LibraryUpdateNotifier(
      * Cached progress notification to avoid creating a lot.
      */
     val progressNotificationBuilder by lazy {
+        Notifications.ensureChannelsCreated(context)
         context.notificationBuilder(Notifications.CHANNEL_LIBRARY_PROGRESS) {
             setContentTitle(context.getString(R.string.updating_library))
             setSmallIcon(R.drawable.ic_refresh_24dp)
@@ -225,9 +226,7 @@ class LibraryUpdateNotifier(
                     if (cachedIcon == null) {
                         launch {
                             val networkIcon = getMangaIconBitmap(manga, allowNetwork = true) ?: return@launch
-                            if (ActivityCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS)
-                                != PackageManager.PERMISSION_GRANTED
-                            ) {
+                            if (!Notifications.hasNotificationPermission(context)) {
                                 return@launch
                             }
                             NotificationManagerCompat.from(context).notify(
@@ -239,10 +238,9 @@ class LibraryUpdateNotifier(
                 }
             }
 
+            Notifications.ensureChannelsCreated(context)
             NotificationManagerCompat.from(context).apply {
-                if (ActivityCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS)
-                    != PackageManager.PERMISSION_GRANTED
-                ) {
+                if (!Notifications.hasNotificationPermission(context)) {
                     return@apply
                 }
                 notify(

@@ -118,10 +118,7 @@ open class App :
             return
         }
 
-        val notificationChannelsJob =
-            ProcessLifecycleOwner.get().lifecycleScope.launch(appGraph.dispatchers.io) {
-                setupNotificationChannels()
-            }
+        setupNotificationChannels()
 
         ProcessLifecycleOwner.get().lifecycleScope.launch(appGraph.dispatchers.io) {
             appGraph.database
@@ -196,14 +193,10 @@ open class App :
                                 )
                             setContentIntent(pendingIntent)
                         }
-                    if (ActivityCompat.checkSelfPermission(
-                            this,
-                            Manifest.permission.POST_NOTIFICATIONS,
-                        ) != PackageManager.PERMISSION_GRANTED
-                    ) {
+                    if (!Notifications.hasNotificationPermission(this)) {
                         return@onEach
                     }
-                    notificationChannelsJob.join()
+                    Notifications.ensureChannelsCreated(this)
                     NotificationManagerCompat.from(this).notify(Notifications.ID_INCOGNITO_MODE, notification)
                 } else {
                     disableIncognitoReceiver.unregister()

@@ -13,6 +13,7 @@ import androidx.work.ExistingWorkPolicy
 import androidx.work.ForegroundInfo
 import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.OutOfQuotaPolicy
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkInfo
 import androidx.work.WorkManager
@@ -44,6 +45,7 @@ import app.akaread.data.track.EnhancedTrackService
 import app.akaread.data.track.TrackManager
 import app.akaread.data.track.TrackService
 import app.akaread.extension.ExtensionUpdateJob
+import app.akaread.source.LocalSource
 import app.akaread.source.SourceManager
 import eu.kanade.tachiyomi.source.UnmeteredSource
 import eu.kanade.tachiyomi.source.model.SManga
@@ -165,7 +167,9 @@ class LibraryUpdateJob(
             }
         }
 
+        Notifications.ensureChannelsCreated(context)
         tryToSetForeground()
+        sourceManager.awaitLoaded()
 
         instance = WeakReference(this)
 
@@ -233,9 +237,41 @@ class LibraryUpdateJob(
             sendUpdate(STARTING_UPDATE_SOURCE)
         }
         when (target) {
-            Target.CHAPTERS -> updateChaptersJob(filterMangaToUpdate(mangaToAdd))
-            Target.DETAILS -> updateDetails(mangaToAdd)
+            Target.CHAPTERS -> {
+                updateChaptersJob(filterMangaToUpdate(mangaToAdd))
+                populateMissingReleaseSchedules(mangaToAdd)
+            }
+            Target.DETAILS -> {
+                updateDetails(mangaToAdd)
+                populateMissingReleaseSchedules(mangaToAdd)
+            }
             else -> updateTrackings(mangaToAdd)
+        }
+    }
+
+    private fun populateMissingReleaseSchedules(mangaList: List<LibraryManga>) {
+        val today = LocalDate.now()
+        val zone = ZoneId.systemDefault()
+        mangaList.forEach { manga ->
+            if (manga.id == null || !manga.favorite) return@forEach
+            if (manga.next_update > 0L) return@forEach
+            if (manga.update_strategy != UpdateStrategy.ALWAYS_UPDATE) return@forEach
+            if (manga.status == SManga.COMPLETED) return@forEach
+            val chapters = db.getChapters(manga).executeAsBlocking()
+            if (chapters.isEmpty()) return@forEach
+            val result =
+                FetchInterval.calculate(
+                    manga = manga,
+                    chapters = chapters,
+                    today = today,
+                    zone = zone,
+                    foundRelease = false,
+                )
+            if (result.fetchInterval != manga.fetch_interval || result.nextUpdate != manga.next_update) {
+                manga.fetch_interval = result.fetchInterval
+                manga.next_update = result.nextUpdate
+                db.updateMangaFetchInterval(manga).executeAsBlocking()
+            }
         }
     }
 
@@ -471,7 +507,23 @@ class LibraryUpdateJob(
         val sourceMangas = mangaToUpdateMap[source] ?: return false
         var count = 0
         var hasDownloads = false
-        val httpSource = sourceManager.get(source) as? HttpSource ?: return false
+        val resolvedSource = sourceManager.get(source)
+        if (resolvedSource == null) {
+            val message = context.getString(R.string.source_not_installed)
+            sourceMangas.forEach { failedUpdates[it] = message }
+            mangaToUpdateMap[source] = emptyList()
+            return false
+        }
+        if (resolvedSource is LocalSource) {
+            while (count < sourceMangas.size) {
+                val manga = sourceMangas[count]
+                updateLocalMangaChapters(manga, this.count.andIncrement, resolvedSource)
+                count++
+            }
+            mangaToUpdateMap[source] = emptyList()
+            return false
+        }
+        val httpSource = resolvedSource as? HttpSource ?: return false
         val autoUpdateMetadata = preferences.autoUpdateMetadata().get()
         val refreshCoversToo = preferences.refreshCoversToo().get()
         val autoUpdateMangaTitles = preferences.autoUpdateMangaTitles().get()
@@ -501,6 +553,33 @@ class LibraryUpdateJob(
         }
         mangaToUpdateMap[source] = emptyList()
         return hasDownloads
+    }
+
+    private suspend fun updateLocalMangaChapters(
+        manga: LibraryManga,
+        progress: Int,
+        source: LocalSource,
+    ) = coroutineScope {
+        try {
+            ensureActive()
+            notifier.showProgressNotification(manga, progress, mangaToUpdate.size)
+            val fetchedChapters = source.getChapterList(manga)
+            if (fetchedChapters.isNotEmpty()) {
+                val newChapters = syncChaptersWithSource(db, fetchedChapters, manga, source)
+                if (newChapters.first.isNotEmpty()) {
+                    newUpdates[manga] =
+                        newChapters.first.sortedBy { it.chapter_number }.toTypedArray()
+                }
+                if (newChapters.first.size + newChapters.second.size > 0) {
+                    sendUpdate(manga.id)
+                }
+            }
+        } catch (e: Exception) {
+            if (e !is CancellationException) {
+                failedUpdates[manga] = e.message
+                Timber.e("Failed updating local manga: ${manga.title}: $e")
+            }
+        }
     }
 
     private suspend fun updateMangaChapters(
@@ -678,6 +757,7 @@ class LibraryUpdateJob(
     }
 
     override suspend fun getForegroundInfo(): ForegroundInfo {
+        Notifications.ensureChannelsCreated(context)
         val notification = notifier.progressNotificationBuilder.build()
         val id = Notifications.ID_LIBRARY_PROGRESS
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
@@ -917,11 +997,12 @@ class LibraryUpdateJob(
                 OneTimeWorkRequestBuilder<LibraryUpdateJob>()
                     .addTag(TAG)
                     .addTag(WORK_NAME_MANUAL)
+                    .setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
                     .setInputData(inputData)
                     .build()
             WorkManager
                 .getInstance(context)
-                .enqueueUniqueWork(WORK_NAME_MANUAL, ExistingWorkPolicy.KEEP, request)
+                .enqueueUniqueWork(WORK_NAME_MANUAL, ExistingWorkPolicy.REPLACE, request)
 
             return true
         }

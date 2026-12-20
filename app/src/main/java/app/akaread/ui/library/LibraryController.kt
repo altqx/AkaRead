@@ -26,6 +26,8 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.view.ActionMode
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -1509,32 +1511,54 @@ open class LibraryController(
 
     private fun updateCategoryInternal(category: Category): Boolean {
         val context = view?.context ?: return false
+        (activity as? MainActivity)?.showNotificationPermissionPrompt(true)
         val inQueue = LibraryUpdateJob.categoryInQueue(category.id)
-        snack?.dismiss()
-        snack =
-            view?.snack(
-                resources!!.getString(
-                    when {
-                        inQueue -> R.string._already_in_queue
-                        LibraryUpdateJob.isRunning(context) -> R.string.adding_category_to_queue
-                        else -> R.string.updating_
-                    },
-                    category.name,
-                ),
-                Snackbar.LENGTH_LONG,
-            ) {
-                anchorView = anchorView()
-                view.elevation = 15f.dpToPx
-                setAction(R.string.cancel) {
+        val message =
+            resources!!.getString(
+                when {
+                    inQueue -> R.string._already_in_queue
+                    LibraryUpdateJob.isRunning(context) -> R.string.adding_category_to_queue
+                    else -> R.string.updating_
+                },
+                category.name,
+            )
+        val hostState = mainShellState?.snackbarHostState
+        if (hostState != null) {
+            viewScope.launchUI {
+                val result =
+                    hostState.showSnackbar(
+                        message = message,
+                        actionLabel = context.getString(R.string.cancel),
+                        duration = SnackbarDuration.Long,
+                    )
+                if (result == SnackbarResult.ActionPerformed) {
                     LibraryUpdateJob.stop(context)
-                    viewScope.launchUI {
-                        NotificationReceiver.dismissNotification(
-                            context,
-                            Notifications.ID_LIBRARY_PROGRESS,
-                        )
-                    }
+                    NotificationReceiver.dismissNotification(
+                        context,
+                        Notifications.ID_LIBRARY_PROGRESS,
+                    )
                 }
             }
+        } else {
+            snack?.dismiss()
+            snack =
+                view?.snack(
+                    message,
+                    Snackbar.LENGTH_LONG,
+                ) {
+                    anchorView = anchorView()
+                    view.elevation = 15f.dpToPx
+                    setAction(R.string.cancel) {
+                        LibraryUpdateJob.stop(context)
+                        viewScope.launchUI {
+                            NotificationReceiver.dismissNotification(
+                                context,
+                                Notifications.ID_LIBRARY_PROGRESS,
+                            )
+                        }
+                    }
+                }
+        }
         if (!inQueue) {
             LibraryUpdateJob.startNow(
                 context,
@@ -1626,21 +1650,42 @@ open class LibraryController(
 
     private fun updateLibrary(category: Category? = null) {
         val view = view ?: return
-        LibraryUpdateJob.startNow(view.context, category)
-        snack =
-            view.snack(R.string.updating_library) {
-                anchorView = anchorView()
-                this.view.elevation = 15f.dpToPx
-                setAction(R.string.cancel) {
+        val context = view.context
+        (activity as? MainActivity)?.showNotificationPermissionPrompt(true)
+        LibraryUpdateJob.startNow(context, category)
+        val hostState = mainShellState?.snackbarHostState
+        if (hostState != null) {
+            viewScope.launchUI {
+                val result =
+                    hostState.showSnackbar(
+                        message = context.getString(R.string.updating_library),
+                        actionLabel = context.getString(R.string.cancel),
+                        duration = SnackbarDuration.Long,
+                    )
+                if (result == SnackbarResult.ActionPerformed) {
                     LibraryUpdateJob.stop(context)
-                    viewScope.launchUI {
-                        NotificationReceiver.dismissNotification(
-                            context,
-                            Notifications.ID_LIBRARY_PROGRESS,
-                        )
-                    }
+                    NotificationReceiver.dismissNotification(
+                        context,
+                        Notifications.ID_LIBRARY_PROGRESS,
+                    )
                 }
             }
+        } else {
+            snack =
+                view.snack(R.string.updating_library) {
+                    anchorView = anchorView()
+                    this.view.elevation = 15f.dpToPx
+                    setAction(R.string.cancel) {
+                        LibraryUpdateJob.stop(context)
+                        viewScope.launchUI {
+                            NotificationReceiver.dismissNotification(
+                                context,
+                                Notifications.ID_LIBRARY_PROGRESS,
+                            )
+                        }
+                    }
+                }
+        }
     }
 
     fun onSideNavWidthChanged() { }

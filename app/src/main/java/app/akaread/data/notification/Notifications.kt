@@ -1,10 +1,15 @@
 package app.akaread.data.notification
 
+import android.Manifest
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationChannelGroup
 import android.app.NotificationManager
 import android.content.Context
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.core.app.ActivityCompat
+import androidx.core.app.NotificationManagerCompat
 import app.akaread.R
 import app.akaread.util.system.notificationManager
 
@@ -88,6 +93,18 @@ object Notifications {
             "backup_restore_channel",
             "library_channel",
         )
+
+    @Volatile
+    private var channelsCreated = false
+
+    fun ensureChannelsCreated(context: Context) {
+        if (channelsCreated) return
+        synchronized(this) {
+            if (channelsCreated) return
+            createChannels(context.applicationContext)
+            channelsCreated = true
+        }
+    }
 
     /**
      * Creates the notification channels introduced in Android Oreo.
@@ -228,16 +245,26 @@ object Notifications {
                 },
             )
         context.notificationManager.createNotificationChannels(channels)
+        channelsCreated = true
     }
+
+    fun hasNotificationPermission(context: Context): Boolean =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            ActivityCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) ==
+                PackageManager.PERMISSION_GRANTED
+        } else {
+            NotificationManagerCompat.from(context).areNotificationsEnabled()
+        }
 
     fun isNotificationChannelEnabled(
         context: Context,
         channelId: String?,
     ): Boolean {
         if (!channelId.isNullOrBlank()) {
+            ensureChannelsCreated(context)
             val manager =
                 context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-            val channel = manager.getNotificationChannel(channelId)
+            val channel = manager.getNotificationChannel(channelId) ?: return false
             return channel.importance != NotificationManager.IMPORTANCE_NONE
         }
         return false

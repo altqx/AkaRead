@@ -19,6 +19,7 @@ import app.akaread.ui.extension.ExtensionIntallInfo
 import app.akaread.util.system.launchNow
 import app.akaread.di.AppGraph
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -72,6 +73,15 @@ class ExtensionManager(
      */
     private val _installedExtensionsFlow = MutableStateFlow(emptyList<Extension.Installed>())
     val installedExtensionsFlow = _installedExtensionsFlow.asStateFlow()
+
+    private val _isInitialized = MutableStateFlow(false)
+    val isInitialized = _isInitialized.asStateFlow()
+
+    private val initialLoadComplete = CompletableDeferred<Unit>()
+
+    suspend fun awaitLoaded() {
+        initialLoadComplete.await()
+    }
 
     private var subLanguagesEnabledOnFirstRun = preferences.enabledLanguages().isSet()
 
@@ -163,11 +173,16 @@ class ExtensionManager(
      */
     private fun initExtensions() {
         scope.launch {
-            preferences.migrateContentRatingPreferences()
-            publishLoadedExtensions(ExtensionLoader.loadExtensions(context))
-            val available = _availableExtensionsFlow.value
-            if (available.isNotEmpty()) {
-                updatedInstalledExtensionsStatuses(available)
+            try {
+                preferences.migrateContentRatingPreferences()
+                publishLoadedExtensions(ExtensionLoader.loadExtensions(context))
+                val available = _availableExtensionsFlow.value
+                if (available.isNotEmpty()) {
+                    updatedInstalledExtensionsStatuses(available)
+                }
+            } finally {
+                _isInitialized.value = true
+                initialLoadComplete.complete(Unit)
             }
         }
     }
