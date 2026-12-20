@@ -16,6 +16,7 @@ import android.view.LayoutInflater
 import androidx.core.view.isVisible
 import androidx.core.view.updateLayoutParams
 import com.davemorrissey.labs.subscaleview.SubsamplingScaleImageView
+import com.github.chrisbanes.photoview.PhotoView
 import com.google.android.material.progressindicator.CircularProgressIndicator
 import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.data.preference.PreferencesHelper
@@ -125,6 +126,7 @@ class PagerPageHolder(
 
     init {
         addView(progressBar)
+        pageColorFilter = viewer.pageColorFilter
         if (viewer.config.hingeGapSize > 0) {
             progressBar.updateLayoutParams<MarginLayoutParams> {
                 marginStart = ((context.resources.displayMetrics.widthPixels) / 2 + viewer.config.hingeGapSize) / 2
@@ -365,6 +367,20 @@ class PagerPageHolder(
             val factor = 1f + (ZOOM_HOLD_FACTOR - 1f) * rate.coerceIn(-1f, 1f)
             val target = (view.scale * factor).coerceIn(view.minScale, view.maxScale)
             view.setScaleAndCenter(target, center)
+        }
+    }
+
+    fun zoomByFactor(factor: Float) {
+        when (val view = pageView) {
+            is SubsamplingScaleImageView -> {
+                val center = view.center ?: return
+                val target = (view.scale * factor).coerceIn(view.minScale, view.maxScale)
+                view.setScaleAndCenter(target, center)
+            }
+            is PhotoView -> {
+                val target = (view.scale * factor).coerceIn(view.minimumScale, view.maximumScale)
+                view.setScale(target, false)
+            }
         }
     }
 
@@ -736,7 +752,11 @@ class PagerPageHolder(
             } else {
                 viewer.activity.viewModel.getChapterUrl(page.chapter.chapter)
             }
-        return errorLayout!!.configureView(imageUrl)
+        return errorLayout!!.configureView(
+            imageUrl,
+            viewer.activity.viewModel.manga
+                ?.source,
+        )
     }
 
     private suspend fun mergeOrSplitPages(

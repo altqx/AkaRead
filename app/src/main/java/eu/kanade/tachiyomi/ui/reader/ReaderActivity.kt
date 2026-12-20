@@ -5,6 +5,7 @@ import android.app.Activity
 import android.app.ActivityOptions
 import android.app.assist.AssistContent
 import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.res.ColorStateList
@@ -12,9 +13,6 @@ import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
-import android.graphics.ColorMatrix
-import android.graphics.ColorMatrixColorFilter
-import android.graphics.Paint
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.LayerDrawable
 import android.os.Build
@@ -46,6 +44,7 @@ import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.coordinatorlayout.widget.CoordinatorLayout
 import androidx.core.content.ContextCompat
+import androidx.core.content.getSystemService
 import androidx.core.content.withStyledAttributes
 import androidx.core.graphics.ColorUtils
 import androidx.core.graphics.createBitmap
@@ -116,6 +115,7 @@ import eu.kanade.tachiyomi.ui.reader.settings.PageLayout
 import eu.kanade.tachiyomi.ui.reader.settings.ReaderBottomButton
 import eu.kanade.tachiyomi.ui.reader.settings.ReadingModeType
 import eu.kanade.tachiyomi.ui.reader.viewer.BaseViewer
+import eu.kanade.tachiyomi.ui.reader.viewer.buildPageColorFilter
 import eu.kanade.tachiyomi.ui.reader.viewer.pager.L2RPagerViewer
 import eu.kanade.tachiyomi.ui.reader.viewer.pager.PagerViewer
 import eu.kanade.tachiyomi.ui.reader.viewer.pager.R2LPagerViewer
@@ -493,6 +493,9 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
                     }
                     is ReaderViewModel.Event.ShareImage -> {
                         onShareImageResult(event.file, event.page)
+                    }
+                    is ReaderViewModel.Event.CopyImage -> {
+                        onCopyImageResult(event.file)
                     }
                     is ReaderViewModel.Event.SetCoverResult -> {
                         onSetAsCoverResult(event.result)
@@ -1652,6 +1655,9 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
                 shiftDoublePages()
                 manuallyShiftedPages = true
             },
+            onToggleBookmark = { toggleCurrentChapterBookmark() },
+            onOpenInBrowser = { openChapterInBrowser() },
+            onShareChapterUrl = { shareChapterUrl() },
             onSeekProgressChange = { onComposeSeekProgressChange(it) },
             onSeekProgressFinished = { onComposeSeekFinished() },
             onPreviousChapter = { loadAdjacentChapterByDirection(false) },
@@ -2369,6 +2375,12 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
             binding.viewerContainer.removeAllViews()
         }
         viewer = newViewer
+        newViewer.setPageColorFilter(
+            buildPageColorFilter(
+                preferences.grayscale().get(),
+                preferences.invertedColors().get(),
+            ),
+        )
         binding.viewerContainer.addView(newViewer.getView())
 
         if (newViewer is R2LPagerViewer && !binding.readerNav.pageSeekbar.isVertical) {
@@ -2533,6 +2545,7 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
             chapter.preferredChapterName(this, viewModel.manga!!, preferences)
         composeChromeState.title = binding.toolbar.title?.toString() ?: viewModel.manga!!.title
         composeChromeState.subtitle = binding.toolbar.subtitle?.toString()
+        syncComposeTopBarChapterState(chapter)
         composeChromeState.hasMultiplePages = currentChapterPageCount > 1
         composeChromeState.hasPreviousChapter = viewerChapters.prevChapter != null
         composeChromeState.hasNextChapter = viewerChapters.nextChapter != null
@@ -2735,6 +2748,7 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
         }
         if (binding.chaptersSheet.chaptersBottomSheet.selectedChapterId != page.chapter.chapter.id) {
             binding.chaptersSheet.chaptersBottomSheet.refreshList()
+            syncComposeTopBarChapterState(page.chapter.chapter)
         }
         // Set seekbar progress
         binding.readerNav.pageSeekbar.valueTo = max(pages.lastIndex.toFloat(), 1f)
@@ -2790,6 +2804,11 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
                         R.string.save_second_page,
                     ),
                     MaterialMenuSheet.MenuSheetItem(
+                        9,
+                        R.drawable.ic_content_copy_24dp,
+                        R.string.copy_second_page,
+                    ),
+                    MaterialMenuSheet.MenuSheetItem(
                         5,
                         R.drawable.ic_outline_photo_24dp,
                         R.string.set_second_page_as_cover,
@@ -2803,6 +2822,11 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
                         1,
                         R.drawable.ic_save_24dp,
                         R.string.save_first_page,
+                    ),
+                    MaterialMenuSheet.MenuSheetItem(
+                        8,
+                        R.drawable.ic_content_copy_24dp,
+                        R.string.copy_first_page,
                     ),
                     MaterialMenuSheet.MenuSheetItem(
                         2,
@@ -2833,6 +2857,11 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
                         R.string.save,
                     ),
                     MaterialMenuSheet.MenuSheetItem(
+                        8,
+                        R.drawable.ic_content_copy_24dp,
+                        R.string.copy_value,
+                    ),
+                    MaterialMenuSheet.MenuSheetItem(
                         2,
                         R.drawable.ic_photo_24dp,
                         R.string.set_as_cover,
@@ -2847,6 +2876,8 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
                 3 -> extraPage?.let { shareImage(it) }
                 4 -> extraPage?.let { saveImage(it) }
                 5 -> extraPage?.let { showSetCoverPrompt(it) }
+                8 -> copyImage(page)
+                9 -> extraPage?.let { copyImage(it) }
                 6, 7 ->
                     extraPage?.let { secondPage ->
                         (viewer as? PagerViewer)?.let { viewer ->
@@ -2914,6 +2945,17 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
      */
     private fun shareImage(page: ReaderPage) {
         viewModel.shareImage(page)
+    }
+
+    private fun copyImage(page: ReaderPage) {
+        viewModel.copyImage(page)
+    }
+
+    private fun onCopyImageResult(file: File) {
+        val clipboardManager = getSystemService<ClipboardManager>() ?: return
+        val uri = file.getUriCompat(this)
+        clipboardManager.setPrimaryClip(ClipData.newUri(contentResolver, "", uri))
+        toast(R.string.image_copied_to_clipboard)
     }
 
     private fun showSetCoverPrompt(page: ReaderPage) {
@@ -3156,6 +3198,45 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
         startActivity(intent)
     }
 
+    private fun syncComposeTopBarChapterState(chapter: Chapter? = viewModel.getCurrentChapter()?.chapter) {
+        composeChromeState.isChapterBookmarked = chapter?.bookmark ?: false
+        composeChromeState.canOpenChapterInBrowser = viewModel.getSource() != null && viewModel.getChapterUrl(chapter) != null
+    }
+
+    fun onChapterBookmarkChanged(chapter: Chapter) {
+        val currentChapter = viewModel.getCurrentChapter()?.chapter ?: return
+        if (currentChapter.id == chapter.id) {
+            currentChapter.bookmark = chapter.bookmark
+            composeChromeState.isChapterBookmarked = chapter.bookmark
+        }
+    }
+
+    private fun toggleCurrentChapterBookmark() {
+        val currentChapter = viewModel.getCurrentChapter()?.chapter ?: return
+        viewModel.toggleBookmark(currentChapter)
+        composeChromeState.isChapterBookmarked = currentChapter.bookmark
+        binding.chaptersSheet.chaptersBottomSheet.refreshList()
+    }
+
+    private fun openChapterInBrowser() {
+        val chapterUrl = viewModel.getChapterUrl() ?: return
+        openInBrowser(chapterUrl, forceBrowser = true, fullBrowser = true)
+    }
+
+    private fun shareChapterUrl() {
+        val chapterUrl = viewModel.getChapterUrl() ?: return
+        val manga = viewModel.manga ?: return
+        val chapter = viewModel.getCurrentChapter()?.chapter ?: return
+        val chapterName = chapter.preferredChapterName(this, manga, preferences)
+        val intent =
+            Intent(Intent.ACTION_SEND).apply {
+                type = "text/plain"
+                putExtra(Intent.EXTRA_TEXT, chapterUrl)
+                putExtra(Intent.EXTRA_TITLE, "${manga.title} - $chapterName")
+            }
+        startActivity(Intent.createChooser(intent, getString(R.string.share)))
+    }
+
     /**
      * Forces the user preferred [orientation] on the activity.
      */
@@ -3300,49 +3381,6 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
             }
         }
 
-        private fun getCombinedPaint(
-            grayscale: Boolean,
-            invertedColors: Boolean,
-        ): Paint =
-            Paint().apply {
-                colorFilter =
-                    ColorMatrixColorFilter(
-                        ColorMatrix().apply {
-                            if (grayscale) {
-                                setSaturation(0f)
-                            }
-                            if (invertedColors) {
-                                postConcat(
-                                    ColorMatrix(
-                                        floatArrayOf(
-                                            -1f,
-                                            0f,
-                                            0f,
-                                            0f,
-                                            255f,
-                                            0f,
-                                            -1f,
-                                            0f,
-                                            0f,
-                                            255f,
-                                            0f,
-                                            0f,
-                                            -1f,
-                                            0f,
-                                            255f,
-                                            0f,
-                                            0f,
-                                            0f,
-                                            1f,
-                                            0f,
-                                        ),
-                                    ),
-                                )
-                            }
-                        },
-                    )
-            }
-
         /**
          * Sets the brightness of the screen. Range is [-75, 100].
          * From -75 to -1 a semi-transparent black view is overlaid with the minimum brightness.
@@ -3386,8 +3424,7 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
             grayscale: Boolean,
             invertedColors: Boolean,
         ) {
-            val paint = if (grayscale || invertedColors) getCombinedPaint(grayscale, invertedColors) else null
-            binding.viewerContainer.setLayerType(View.LAYER_TYPE_HARDWARE, paint)
+            viewer?.setPageColorFilter(buildPageColorFilter(grayscale, invertedColors))
         }
     }
 }

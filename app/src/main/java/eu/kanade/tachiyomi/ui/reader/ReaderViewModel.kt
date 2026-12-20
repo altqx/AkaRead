@@ -991,6 +991,24 @@ class ReaderViewModel(
         }
     }
 
+    fun copyImage(page: ReaderPage) {
+        if (page.status != Page.State.READY) return
+        val manga = manga ?: return
+        val context = Injekt.get<Application>()
+
+        val destDir = File(context.cacheDir, "shared_image")
+
+        viewModelScope.launchNonCancellable {
+            try {
+                destDir.deleteRecursively()
+                val file = saveImage(page, destDir, manga)
+                eventChannel.send(Event.CopyImage(file))
+            } catch (e: Exception) {
+                Timber.e(e)
+            }
+        }
+    }
+
     fun shareImages(
         firstPage: ReaderPage,
         secondPage: ReaderPage,
@@ -1139,6 +1157,10 @@ class ReaderViewModel(
             val file: File,
             val page: ReaderPage,
             val extraPage: ReaderPage? = null,
+        ) : Event()
+
+        data class CopyImage(
+            val file: File,
         ) : Event()
 
         data class ShareTrackingError(

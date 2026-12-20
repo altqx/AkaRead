@@ -167,6 +167,7 @@ class ReaderChapterSheet
                         onBookmarkClick = { item ->
                             if (!activity.isLoading && sheetBehavior.isExpanded()) {
                                 viewModel.toggleBookmark(item.chapter)
+                                activity.onChapterBookmarkChanged(item.chapter)
                                 refreshList()
                             }
                         },

@@ -87,6 +87,7 @@ class WebtoonPageHolder(
     init {
         refreshLayoutParams()
         frame.setBackgroundColor(Color.BLACK)
+        frame.pageColorFilter = viewer.pageColorFilter
 
         frame.onImageLoaded = { onImageDecoded() }
         frame.onImageLoadError = { onImageDecodeError() }
@@ -98,6 +99,7 @@ class WebtoonPageHolder(
      */
     fun bind(page: ReaderPage) {
         this.page = page
+        frame.pageColorFilter = viewer.pageColorFilter
         launchLoadJob()
         refreshLayoutParams()
     }
@@ -348,7 +350,11 @@ class WebtoonPageHolder(
             } else {
                 viewer.activity.viewModel.getChapterUrl(page?.chapter?.chapter)
             }
-        return errorLayout!!.configureView(imageUrl)
+        return errorLayout!!.configureView(
+            imageUrl,
+            viewer.activity.viewModel.manga
+                ?.source,
+        )
     }
 
     private fun removeErrorLayout() {

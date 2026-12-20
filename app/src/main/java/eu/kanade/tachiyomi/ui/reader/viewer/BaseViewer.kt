@@ -1,5 +1,6 @@
 package eu.kanade.tachiyomi.ui.reader.viewer
 
+import android.graphics.ColorFilter
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
@@ -74,6 +75,8 @@ interface BaseViewer {
      * such as the L2/R2 trigger axes. No-op if unsupported.
      */
     fun zoomBy(rate: Float) {}
+
+    fun setPageColorFilter(filter: ColorFilter?) {}
 
     /**
      * Returns whether the current page is the "next chapter" transition with no chapter beyond

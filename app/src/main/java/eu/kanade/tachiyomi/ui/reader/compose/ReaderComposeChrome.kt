@@ -10,12 +10,14 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
@@ -23,6 +25,7 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -56,6 +59,8 @@ class ReaderComposeChromeState {
     var bottomButtons by mutableStateOf<List<ReaderBottomButtonUi>>(emptyList())
     var showShiftInTopBar by mutableStateOf(false)
     var shiftTopIconRes by mutableStateOf(R.drawable.ic_page_next_outline_24dp)
+    var isChapterBookmarked by mutableStateOf(false)
+    var canOpenChapterInBrowser by mutableStateOf(false)
 
     var seekProgress by mutableStateOf(0f)
     var seekTotalPages by mutableStateOf(1)
@@ -95,6 +100,9 @@ data class ReaderChromeHandlers(
     val onSelectOrientationFlag: (Int) -> Unit = {},
     val onSelectPageLayoutValue: (Int) -> Unit = {},
     val onShiftDoublePageTop: () -> Unit = {},
+    val onToggleBookmark: () -> Unit = {},
+    val onOpenInBrowser: () -> Unit = {},
+    val onShareChapterUrl: () -> Unit = {},
     val onSeekProgressChange: (Float) -> Unit = {},
     val onSeekProgressFinished: () -> Unit = {},
     val onPreviousChapter: () -> Unit = {},
@@ -178,6 +186,62 @@ fun ReaderComposeChromeRoot(
                             painter = painterResource(state.shiftTopIconRes),
                             contentDescription = stringResource(R.string.shift_double_pages),
                         )
+                    }
+                }
+                IconButton(onClick = handlers.onToggleBookmark) {
+                    Icon(
+                        painter =
+                            painterResource(
+                                if (state.isChapterBookmarked) {
+                                    R.drawable.ic_bookmark_24dp
+                                } else {
+                                    R.drawable.ic_bookmark_border_24dp
+                                },
+                            ),
+                        contentDescription =
+                            stringResource(
+                                if (state.isChapterBookmarked) {
+                                    R.string.action_remove_bookmark
+                                } else {
+                                    R.string.action_bookmark
+                                },
+                            ),
+                        tint =
+                            if (state.isChapterBookmarked) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                LocalContentColor.current
+                            },
+                    )
+                }
+                if (state.canOpenChapterInBrowser) {
+                    var overflowExpanded by remember { mutableStateOf(false) }
+                    Box {
+                        IconButton(onClick = { overflowExpanded = true }) {
+                            Icon(
+                                imageVector = Icons.Filled.MoreVert,
+                                contentDescription = stringResource(R.string.more),
+                            )
+                        }
+                        DropdownMenu(
+                            expanded = overflowExpanded,
+                            onDismissRequest = { overflowExpanded = false },
+                        ) {
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.open_in_browser)) },
+                                onClick = {
+                                    overflowExpanded = false
+                                    handlers.onOpenInBrowser()
+                                },
+                            )
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.share_chapter)) },
+                                onClick = {
+                                    overflowExpanded = false
+                                    handlers.onShareChapterUrl()
+                                },
+                            )
+                        }
                     }
                 }
             }

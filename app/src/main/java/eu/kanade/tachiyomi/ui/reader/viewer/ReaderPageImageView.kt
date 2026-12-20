@@ -1,6 +1,10 @@
 package eu.kanade.tachiyomi.ui.reader.viewer
 
 import android.content.Context
+import android.graphics.ColorFilter
+import android.graphics.ColorMatrix
+import android.graphics.ColorMatrixColorFilter
+import android.graphics.Paint
 import android.graphics.PointF
 import android.graphics.drawable.Animatable
 import android.graphics.drawable.BitmapDrawable
@@ -52,6 +56,25 @@ open class ReaderPageImageView
         private val isWebtoon: Boolean = false,
     ) : FrameLayout(context, attrs, defStyleAttrs, defStyleRes) {
         protected var pageView: View? = null
+
+        var pageColorFilter: ColorFilter? = null
+            set(value) {
+                if (field == value) return
+                field = value
+                applyPageColorFilter()
+            }
+
+        private fun applyPageColorFilter() {
+            val filter = pageColorFilter
+            when (val view = pageView) {
+                is AppCompatImageView -> view.colorFilter = filter
+                is SubsamplingScaleImageView ->
+                    view.setLayerType(
+                        if (filter == null) LAYER_TYPE_NONE else LAYER_TYPE_HARDWARE,
+                        filter?.let { Paint().apply { colorFilter = it } },
+                    )
+            }
+        }
 
         private var config: Config? = null
 
@@ -153,6 +176,7 @@ open class ReaderPageImageView
                     setOnClickListener { this@ReaderPageImageView.onViewClicked() }
                 }
             addView(pageView, MATCH_PARENT, MATCH_PARENT)
+            applyPageColorFilter()
         }
 
         protected fun SubsamplingScaleImageView.setupZoom(config: Config?) {
@@ -314,6 +338,7 @@ open class ReaderPageImageView
                     }
                 }
             addView(pageView, MATCH_PARENT, MATCH_PARENT)
+            applyPageColorFilter()
         }
 
         private fun setAnimatedImage(
@@ -375,5 +400,47 @@ open class ReaderPageImageView
             val insets: WindowInsets?,
         )
     }
+
+fun buildPageColorFilter(
+    grayscale: Boolean,
+    invertedColors: Boolean,
+): ColorFilter? {
+    if (!grayscale && !invertedColors) return null
+    return ColorMatrixColorFilter(
+        ColorMatrix().apply {
+            if (grayscale) {
+                setSaturation(0f)
+            }
+            if (invertedColors) {
+                postConcat(
+                    ColorMatrix(
+                        floatArrayOf(
+                            -1f,
+                            0f,
+                            0f,
+                            0f,
+                            255f,
+                            0f,
+                            -1f,
+                            0f,
+                            0f,
+                            255f,
+                            0f,
+                            0f,
+                            -1f,
+                            0f,
+                            255f,
+                            0f,
+                            0f,
+                            0f,
+                            1f,
+                            0f,
+                        ),
+                    ),
+                )
+            }
+        },
+    )
+}
 
 private const val MAX_ZOOM_SCALE = 5F

@@ -1,13 +1,16 @@
 package eu.kanade.tachiyomi.ui.reader.viewer.webtoon
 
 import android.graphics.Color
+import android.graphics.ColorFilter
 import android.graphics.PointF
 import android.view.InputDevice
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
+import android.view.ViewConfiguration
 import android.view.ViewGroup
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
+import androidx.core.view.children
 import androidx.core.view.isGone
 import androidx.core.view.isVisible
 import androidx.recyclerview.widget.RecyclerView
@@ -23,7 +26,10 @@ import eu.kanade.tachiyomi.ui.reader.viewer.JOYSTICK_DEADZONE
 import eu.kanade.tachiyomi.ui.reader.viewer.JOYSTICK_PAN_INTERVAL_MS
 import eu.kanade.tachiyomi.ui.reader.viewer.JOYSTICK_PAN_STEP
 import eu.kanade.tachiyomi.ui.reader.viewer.PAN_STEP
+import eu.kanade.tachiyomi.ui.reader.viewer.ReaderPageImageView
+import eu.kanade.tachiyomi.ui.reader.viewer.ViewerEasing
 import eu.kanade.tachiyomi.ui.reader.viewer.ViewerNavigation
+import eu.kanade.tachiyomi.ui.reader.viewer.WHEEL_ZOOM_FACTOR
 import eu.kanade.tachiyomi.ui.reader.viewer.ZOOM_HOLD_INTERVAL_MS
 import eu.kanade.tachiyomi.ui.reader.viewer.gamepadZoomRate
 import eu.kanade.tachiyomi.ui.reader.viewer.isDpadHatMotion
@@ -38,6 +44,7 @@ import uy.kohesive.injekt.injectLazy
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.pow
 import kotlin.math.roundToInt
 import kotlin.time.Duration.Companion.milliseconds
 
@@ -110,6 +117,15 @@ class WebtoonViewer(
      * Keeps zooming for as long as [zoomRate] is non-zero, e.g. while a trigger is held.
      */
     private val zoomLoop = GamepadHoldLoop(scope, activity, ZOOM_HOLD_INTERVAL_MS, { zoomRate }, ::zoomBy)
+
+    private val wheelEasing =
+        ViewerEasing(
+            onScroll = { dy -> recycler.scrollBy(0, dy) },
+            onZoom = { factor -> recycler.onScale(factor) },
+        )
+
+    var pageColorFilter: ColorFilter? = null
+        private set
 
     init {
         recycler.setBackgroundColor(Color.BLACK)
@@ -374,6 +390,13 @@ class WebtoonViewer(
         recycler.onScale(factor)
     }
 
+    override fun setPageColorFilter(filter: ColorFilter?) {
+        pageColorFilter = filter
+        recycler.children
+            .filterIsInstance(ReaderPageImageView::class.java)
+            .forEach { it.pageColorFilter = filter }
+    }
+
     /**
      * Called from the containing activity when a key [event] is received. It should return true
      * if the event was handled, false otherwise.
@@ -449,6 +472,17 @@ class WebtoonViewer(
      * return true if the event was handled, false otherwise.
      */
     override fun handleGenericMotionEvent(event: MotionEvent): Boolean {
+        if (event.isFromSource(InputDevice.SOURCE_CLASS_POINTER) && event.action == MotionEvent.ACTION_SCROLL) {
+            val vScroll = event.getAxisValue(MotionEvent.AXIS_VSCROLL)
+            if (vScroll == 0.0f) return false
+            if (event.metaState and KeyEvent.META_CTRL_ON != 0) {
+                wheelEasing.zoomBy(WHEEL_ZOOM_FACTOR.pow(vScroll), scope)
+            } else {
+                val scrollFactor = ViewConfiguration.get(activity).scaledVerticalScrollFactor
+                wheelEasing.scrollBy(-vScroll * scrollFactor, scope)
+            }
+            return true
+        }
         if (!event.isFromSource(InputDevice.SOURCE_JOYSTICK) || event.action != MotionEvent.ACTION_MOVE) {
             return false
         }

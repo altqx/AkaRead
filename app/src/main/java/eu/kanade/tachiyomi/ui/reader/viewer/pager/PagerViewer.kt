@@ -1,5 +1,6 @@
 package eu.kanade.tachiyomi.ui.reader.viewer.pager
 
+import android.graphics.ColorFilter
 import android.graphics.PointF
 import android.view.InputDevice
 import android.view.KeyEvent
@@ -24,7 +25,9 @@ import eu.kanade.tachiyomi.ui.reader.viewer.JOYSTICK_DEADZONE
 import eu.kanade.tachiyomi.ui.reader.viewer.JOYSTICK_PAN_INTERVAL_MS
 import eu.kanade.tachiyomi.ui.reader.viewer.JOYSTICK_PAN_STEP
 import eu.kanade.tachiyomi.ui.reader.viewer.PAN_STEP
+import eu.kanade.tachiyomi.ui.reader.viewer.ViewerEasing
 import eu.kanade.tachiyomi.ui.reader.viewer.ViewerNavigation
+import eu.kanade.tachiyomi.ui.reader.viewer.WHEEL_ZOOM_FACTOR
 import eu.kanade.tachiyomi.ui.reader.viewer.ZOOM_HOLD_INTERVAL_MS
 import eu.kanade.tachiyomi.ui.reader.viewer.gamepadZoomRate
 import eu.kanade.tachiyomi.ui.reader.viewer.isDpadHatMotion
@@ -38,6 +41,7 @@ import kotlinx.coroutines.launch
 import timber.log.Timber
 import uy.kohesive.injekt.injectLazy
 import kotlin.math.abs
+import kotlin.math.pow
 import kotlin.time.Duration.Companion.milliseconds
 
 /**
@@ -128,6 +132,11 @@ abstract class PagerViewer(
      * Keeps zooming for as long as [zoomRate] is non-zero, e.g. while a trigger is held.
      */
     private val zoomLoop = GamepadHoldLoop(scope, activity, ZOOM_HOLD_INTERVAL_MS, { zoomRate }, ::zoomBy)
+
+    private val wheelEasing = ViewerEasing(onZoom = { factor -> currentPageHolder()?.zoomByFactor(factor) })
+
+    var pageColorFilter: ColorFilter? = null
+        private set
 
     /**
      * Which dpad directions are currently held, used by [startDpadPanLoop] to combine
@@ -267,6 +276,13 @@ abstract class PagerViewer(
 
     override fun zoomBy(rate: Float) {
         currentPageHolder()?.zoomBy(rate)
+    }
+
+    override fun setPageColorFilter(filter: ColorFilter?) {
+        pageColorFilter = filter
+        pager.children
+            .filterIsInstance(PagerPageHolder::class.java)
+            .forEach { it.pageColorFilter = filter }
     }
 
     /**
@@ -671,17 +687,17 @@ abstract class PagerViewer(
      * return true if the event was handled, false otherwise.
      */
     override fun handleGenericMotionEvent(event: MotionEvent): Boolean {
-        if (event.isFromSource(InputDevice.SOURCE_CLASS_POINTER)) {
-            when (event.action) {
-                MotionEvent.ACTION_SCROLL -> {
-                    if (event.getAxisValue(MotionEvent.AXIS_VSCROLL) < 0.0f) {
-                        moveDown()
-                    } else {
-                        moveUp()
-                    }
-                    return true
-                }
+        if (event.isFromSource(InputDevice.SOURCE_CLASS_POINTER) && event.action == MotionEvent.ACTION_SCROLL) {
+            val vScroll = event.getAxisValue(MotionEvent.AXIS_VSCROLL)
+            if (vScroll == 0.0f) return false
+            if (event.metaState and KeyEvent.META_CTRL_ON != 0) {
+                wheelEasing.zoomBy(WHEEL_ZOOM_FACTOR.pow(vScroll), scope)
+            } else if (vScroll < 0.0f) {
+                moveDown()
+            } else {
+                moveUp()
             }
+            return true
         }
         if (event.isFromSource(InputDevice.SOURCE_JOYSTICK) && event.action == MotionEvent.ACTION_MOVE) {
             if (event.isDpadHatMotion()) return false
