@@ -61,6 +61,9 @@ interface MangaDao {
     @Query("SELECT * FROM mangas WHERE source = :sourceId")
     suspend fun getBySource(sourceId: Long): List<MangaEntity>
 
+    @Query("SELECT * FROM mangas WHERE source IN (:sourceIds)")
+    fun getBySourcesBlocking(sourceIds: List<Long>): List<MangaEntity>
+
     @Query("SELECT * FROM mangas WHERE favorite = 1 AND LOWER(title) = :titleLower AND source != :excludeSourceId LIMIT 1")
     fun getDuplicateLibraryMangaBlocking(
         titleLower: String,
@@ -241,6 +244,20 @@ interface MangaDao {
     fun updateNotesBlocking(
         id: Long,
         notes: String,
+    ): Int
+
+    @Query("UPDATE mangas SET source_migrator_version = :version WHERE _id = :id")
+    fun updateSourceMigratorVersionBlocking(
+        id: Long,
+        version: Int,
+    ): Int
+
+    @Query("UPDATE mangas SET source = :source, url = :url, source_migrator_version = :version WHERE _id = :id")
+    fun updateSourceAndUrlBlocking(
+        id: Long,
+        source: Long,
+        url: String,
+        version: Int,
     ): Int
 
     @Query("DELETE FROM mangas WHERE _id = :id")

@@ -2,11 +2,17 @@ package app.akaread.core.database
 
 import android.database.Cursor
 import androidx.sqlite.db.SupportSQLiteDatabase
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import java.io.File
 import java.lang.reflect.Proxy
 import java.sql.Connection
 import java.sql.DriverManager
@@ -399,6 +405,108 @@ class AkaReadDatabaseMigrationTest {
         }
     }
 
+    @Test
+    fun migratesV24ThroughV25WithPartialIndexesToV26MatchingExportedSchema() {
+        withConnection { conn ->
+            createV24Schema(conn)
+            insertSampleV24Data(conn)
+
+            runInTransaction(conn) { db ->
+                AkaReadMigrations.MIGRATION_24_25.migrate(db)
+            }
+            val db = conn.asSupportSQLiteDatabase()
+            AkaReadMigrations.createPartialPerformanceIndexes(db)
+            assertPartialIndexesExist(conn)
+
+            runInTransaction(conn) { migrationDb ->
+                AkaReadMigrations.MIGRATION_25_26.migrate(migrationDb)
+            }
+
+            assertZeroForeignKeyViolations(conn)
+            assertMatchesExportedRoomSchema(conn, version = 26)
+            assertExactRoomIndexes(conn)
+
+            AkaReadMigrations.createPartialPerformanceIndexes(db)
+            assertPartialIndexesExist(conn)
+
+            conn.createStatement().executeQuery(
+                "SELECT title, memo, notes, rich_metadata, source_migrator_version FROM mangas WHERE _id = 1",
+            ).use { rs ->
+                assertTrue(rs.next())
+                assertEquals("Series One", rs.getString("title"))
+                assertEquals("{\"k\":\"v\"}", rs.getString("memo"))
+                assertEquals("my note", rs.getString("notes"))
+                assertEquals("{}", rs.getString("rich_metadata"))
+                assertEquals(0, rs.getInt("source_migrator_version"))
+            }
+
+            conn.createStatement().executeQuery(
+                "SELECT name, memo, has_music, content_access FROM chapters WHERE _id = 10",
+            ).use { rs ->
+                assertTrue(rs.next())
+                assertEquals("Chapter 1", rs.getString("name"))
+                assertEquals("{\"c\":1}", rs.getString("memo"))
+                assertEquals(0, rs.getInt("has_music"))
+                assertEquals("open", rs.getString("content_access"))
+            }
+        }
+    }
+
+    @Test
+    fun migratesExportedV25SchemaDirectlyToV26WithDefaults() {
+        withConnection { conn ->
+            createSchemaFromExportedJson(conn, version = 25)
+            conn.createStatement().use { st ->
+                st.execute(
+                    """
+                    INSERT INTO mangas(
+                        _id, source, url, title, status, favorite, last_update, initialized,
+                        viewer, hideTitle, chapter_flags, date_added, update_strategy, memo,
+                        notes, fetch_interval, next_update
+                    ) VALUES (
+                        1, 55, '/m/v25', 'V25 Series', 1, 1, 100, 1, 0, 0, 0, 200, 0, '{}', '', 0, 0
+                    )
+                    """.trimIndent(),
+                )
+                st.execute(
+                    """
+                    INSERT INTO chapters(
+                        _id, manga_id, url, name, read, bookmark, last_page_read, pages_left,
+                        chapter_number, source_order, date_fetch, date_upload, memo
+                    ) VALUES (
+                        10, 1, '/c/v25', 'V25 Ch 1', 0, 0, 0, 0, 1.0, 0, 300, 400, '{}'
+                    )
+                    """.trimIndent(),
+                )
+            }
+
+            AkaReadMigrations.createPartialPerformanceIndexes(conn.asSupportSQLiteDatabase())
+
+            runInTransaction(conn) { db ->
+                AkaReadMigrations.MIGRATION_25_26.migrate(db)
+            }
+
+            assertZeroForeignKeyViolations(conn)
+            assertMatchesExportedRoomSchema(conn, version = 26)
+            assertExactRoomIndexes(conn)
+
+            conn.createStatement().executeQuery(
+                "SELECT rich_metadata, source_migrator_version FROM mangas WHERE _id = 1",
+            ).use { rs ->
+                assertTrue(rs.next())
+                assertEquals("{}", rs.getString("rich_metadata"))
+                assertEquals(0, rs.getInt("source_migrator_version"))
+            }
+            conn.createStatement().executeQuery(
+                "SELECT has_music, content_access FROM chapters WHERE _id = 10",
+            ).use { rs ->
+                assertTrue(rs.next())
+                assertEquals(0, rs.getInt("has_music"))
+                assertEquals("open", rs.getString("content_access"))
+            }
+        }
+    }
+
     private fun withConnection(block: (Connection) -> Unit) {
         val dbFile = tempFolder.newFile("test-${System.nanoTime()}.db")
         DriverManager.getConnection("jdbc:sqlite:${dbFile.absolutePath}").use { conn ->
@@ -747,6 +855,87 @@ class AkaReadDatabaseMigrationTest {
         assertTrue("chapters_unread_by_manga_index" in chapterIndexes)
         assertTrue("chapters_read_by_scanlator_index" in chapterIndexes)
         assertTrue("chapters_bookmarked_by_manga_index" in chapterIndexes)
+    }
+
+    private fun schemaJsonFile(version: Int): File {
+        val rel = "schemas/app.akaread.core.database.AkaReadDatabase/$version.json"
+        return listOf(File(rel), File("core/database/$rel")).firstOrNull(File::exists)
+            ?: error("Exported Room schema $version.json not found")
+    }
+
+    private fun createSchemaFromExportedJson(
+        conn: Connection,
+        version: Int,
+    ) {
+        val root = Json.parseToJsonElement(schemaJsonFile(version).readText()).jsonObject
+        val entities = root.getValue("database").jsonObject.getValue("entities").jsonArray
+        conn.createStatement().use { st ->
+            for (entityElement in entities) {
+                val entity = entityElement.jsonObject
+                val tableName = entity.getValue("tableName").jsonPrimitive.content
+                val createSql = entity.getValue("createSql").jsonPrimitive.content.replace("\${TABLE_NAME}", tableName)
+                st.execute(createSql)
+                entity["indices"]?.jsonArray?.forEach { idx ->
+                    val idxSql = idx.jsonObject.getValue("createSql").jsonPrimitive.content.replace("\${TABLE_NAME}", tableName)
+                    st.execute(idxSql)
+                }
+            }
+        }
+    }
+
+    private fun assertMatchesExportedRoomSchema(
+        conn: Connection,
+        version: Int,
+    ) {
+        val root = Json.parseToJsonElement(schemaJsonFile(version).readText()).jsonObject
+        val dbObj = root.getValue("database").jsonObject
+        assertEquals(version, dbObj.getValue("version").jsonPrimitive.content.toInt())
+        val entities = dbObj.getValue("entities").jsonArray
+        for (entityElement in entities) {
+            val entity = entityElement.jsonObject
+            val tableName = entity.getValue("tableName").jsonPrimitive.content
+            val pkColumns = entity.getValue("primaryKey").jsonObject.getValue("columnNames").jsonArray.map { it.jsonPrimitive.content }
+            val expectedCols =
+                entity.getValue("fields").jsonArray.map { fieldElement ->
+                    val field = fieldElement.jsonObject
+                    val colName = field.getValue("columnName").jsonPrimitive.content
+                    ColSpec(
+                        name = colName,
+                        type = field.getValue("affinity").jsonPrimitive.content,
+                        notNull = if (field["notNull"]?.jsonPrimitive?.booleanOrNull == true) 1 else 0,
+                        defaultValue = field["defaultValue"]?.jsonPrimitive?.content,
+                        pk = if (colName in pkColumns) pkColumns.indexOf(colName) + 1 else 0,
+                    )
+                }
+
+            val actual = mutableListOf<ColSpec>()
+            conn.createStatement().executeQuery("PRAGMA table_info($tableName)").use { rs ->
+                while (rs.next()) {
+                    actual.add(
+                        ColSpec(
+                            name = rs.getString("name"),
+                            type = rs.getString("type"),
+                            notNull = rs.getInt("notnull"),
+                            defaultValue = rs.getString("dflt_value"),
+                            pk = rs.getInt("pk"),
+                        ),
+                    )
+                }
+            }
+            assertEquals("Column mismatch against $version.json for $tableName", expectedCols, actual)
+
+            val expectedIndexes =
+                entity["indices"]
+                    ?.jsonArray
+                    ?.map { it.jsonObject.getValue("name").jsonPrimitive.content }
+                    ?.toSet()
+                    .orEmpty()
+            assertEquals(
+                "Index mismatch against $version.json for $tableName",
+                expectedIndexes,
+                readCreatedIndexNames(conn, tableName),
+            )
+        }
     }
 
     private fun readCreatedIndexNames(

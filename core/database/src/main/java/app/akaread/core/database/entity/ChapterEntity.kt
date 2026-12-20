@@ -55,4 +55,8 @@ data class ChapterEntity(
     val memo: JsonObject = JsonObject(emptyMap()),
     @ColumnInfo(name = "chapter_thumbnail_url")
     val thumbnailUrl: String? = null,
+    @ColumnInfo(name = "has_music", defaultValue = "0")
+    val hasMusic: Boolean = false,
+    @ColumnInfo(name = "content_access", defaultValue = "'open'")
+    val contentAccess: String = "open",
 )

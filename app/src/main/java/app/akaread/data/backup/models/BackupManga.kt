@@ -1,5 +1,7 @@
 package app.akaread.data.backup.models
 
+import app.akaread.data.database.decodeMangaRichMetadata
+import app.akaread.data.database.encodeMangaRichMetadata
 import app.akaread.data.database.memoAdapter
 import app.akaread.data.database.models.ChapterImpl
 import app.akaread.data.database.models.Manga
@@ -56,6 +58,7 @@ data class BackupManga(
     @ProtoNumber(804) var customDescription: String? = null,
     @ProtoNumber(805) var customGenre: List<String>? = null,
     @ProtoNumber(806) var fetchInterval: Int = 0,
+    @ProtoNumber(807) var richMetadata: String = "{}",
 ) {
     fun getMangaImpl(): MangaImpl =
         MangaImpl().apply {
@@ -81,6 +84,8 @@ data class BackupManga(
             memo = memoAdapter.decode(this@BackupManga.memo)
             fetch_interval = this@BackupManga.fetchInterval
             next_update = this@BackupManga.nextUpdate
+            decodeMangaRichMetadata(this@BackupManga.richMetadata, this)
+            source_migrator_version = 0
         }
 
     fun getChaptersImpl(): List<ChapterImpl> =
@@ -140,6 +145,7 @@ data class BackupManga(
                 memo = memoAdapter.encode(manga.memo),
                 fetchInterval = manga.fetch_interval,
                 nextUpdate = manga.next_update,
+                richMetadata = encodeMangaRichMetadata(manga),
             ).also { backupManga ->
                 customMangaManager?.getManga(manga)?.let {
                     backupManga.customTitle = it.title

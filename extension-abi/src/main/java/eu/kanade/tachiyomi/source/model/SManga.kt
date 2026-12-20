@@ -318,16 +318,17 @@ interface SManga : Serializable {
      * @since extensions-lib 1.7
      */
     enum class Tracker {
-        MY_ANIME_LIST,
-        ANILIST,
-        KITSU,
-        SHIKIMORI,
-        BANGUMI,
-        KOMGA,
-        MANGA_UPDATES,
-        KAVITA,
-        SUWAYOMI,
-        MANGADEX,
+        AniList,
+        Bangumi,
+        Comick,
+        Hikka,
+        Kitsu,
+        MangaBaka,
+        MangaUpdates,
+        MyAnimeList,
+        Shikimori,
+        AnimePlanet,
+        NovelUpdates,
     }
 
     /**

@@ -2,9 +2,18 @@ package eu.kanade.tachiyomi.source.model
 
 import eu.kanade.tachiyomi.source.ResolvableSource
 import eu.kanade.tachiyomi.source.Source
+import eu.kanade.tachiyomi.source.SourceMigrator
+import eu.kanade.tachiyomi.source.SourceMigrators
+import eu.kanade.tachiyomi.source.online.HttpSource
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import okhttp3.Headers
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Protocol
+import okhttp3.Response
+import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -141,7 +150,23 @@ class Tachiyomix17AbiTest {
         manga.rating = SManga.Rating(value = 4.5, scale = 5.0, count = 250L)
         manga.externalLinks = listOf(SManga.ExternalLink("Official", "https://example.com"))
         manga.extraInfo = listOf(SManga.ExtraInfo("Demographic", "Seinen"))
-        manga.trackers = mapOf(SManga.Tracker.ANILIST to "12345", SManga.Tracker.MY_ANIME_LIST to "67890")
+        manga.trackers = mapOf(SManga.Tracker.AniList to "12345", SManga.Tracker.MyAnimeList to "67890")
+        assertEquals(
+            listOf(
+                "AniList",
+                "Bangumi",
+                "Comick",
+                "Hikka",
+                "Kitsu",
+                "MangaBaka",
+                "MangaUpdates",
+                "MyAnimeList",
+                "Shikimori",
+                "AnimePlanet",
+                "NovelUpdates",
+            ),
+            SManga.Tracker.entries.map { it.name },
+        )
         manga.stats = SManga.Stats(followers = 500L, views = 10_000L, likes = 300L)
         manga.readingMode = SManga.ReadingMode.WEBTOON
         manga.update_strategy = UpdateStrategy.ONLY_FETCH_ONCE
@@ -239,6 +264,76 @@ class Tachiyomix17AbiTest {
 
             val resource: ResolvableSource.Resource = ResolvableSource.Resource.Manga(manga, chapter)
             assertTrue(resource is ResolvableSource.Resource.Manga)
+        }
+
+    @Test
+    fun httpSourceGetMusicDispatchesMusicRequest() =
+        runBlocking {
+            var requestedUrl: String? = null
+            val testClient =
+                OkHttpClient
+                    .Builder()
+                    .addInterceptor { chain ->
+                        val request = chain.request()
+                        requestedUrl = request.url.toString()
+                        Response
+                            .Builder()
+                            .request(request)
+                            .protocol(Protocol.HTTP_1_1)
+                            .code(200)
+                            .message("OK")
+                            .body("audio-bytes".toResponseBody("audio/mpeg".toMediaType()))
+                            .build()
+                    }.build()
+
+            val source =
+                object : HttpSource() {
+                    override val name: String = "MusicTest"
+                    override val baseUrl: String = "https://example.com"
+                    override val lang: String = "en"
+                    override val supportsLatest: Boolean = false
+                    override val client: OkHttpClient = testClient
+
+                    override fun headersBuilder(): Headers.Builder = Headers.Builder()
+                }
+
+            val page = Page(url = "/p/1", imageUrl = "https://example.com/1.png", musicKey = "https://cdn.example.com/bgm.mp3")
+            source.getMusic(page).use { response ->
+                assertEquals(200, response.code)
+                assertEquals("audio-bytes", response.body.string())
+            }
+            assertEquals("https://cdn.example.com/bgm.mp3", requestedUrl)
+        }
+
+    @Test
+    fun sourceMigratorAndFactoryExposeAbiContract() =
+        runBlocking {
+            val defaultMigrator =
+                object : SourceMigrator {
+                    override val version: Int = 2
+                    override val sourceId: Long = 200L
+
+                    override suspend fun migrate(entries: List<SourceMigrator.Entry>): List<SManga?> =
+                        entries.map { entry ->
+                            entry.manga.copy().apply { url = "/v2${entry.manga.url}" }
+                        }
+                }
+            val factory =
+                object : SourceMigrators {
+                    override fun invoke(): List<SourceMigrator> = listOf(defaultMigrator)
+                }
+
+            assertEquals(emptySet<Long>(), defaultMigrator.fromSourceIds)
+            val migrators = factory()
+            assertEquals(1, migrators.size)
+            val input = SManga.create().apply {
+                url = "/old"
+                title = "Old"
+            }
+            val result = migrators.single().migrate(listOf(SourceMigrator.Entry(100L, input)))
+            assertEquals(1, result.size)
+            assertEquals("/v2/old", result.single()?.url)
+            assertEquals("Old", result.single()?.title)
         }
 
     private fun sourceWithLang(lang: String): Source =

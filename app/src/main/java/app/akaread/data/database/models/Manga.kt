@@ -37,6 +37,8 @@ interface Manga : SManga {
 
     var next_update: Long
 
+    var source_migrator_version: Int
+
     fun isBlank() = id == Long.MIN_VALUE
 
     fun isHidden() = status == -1

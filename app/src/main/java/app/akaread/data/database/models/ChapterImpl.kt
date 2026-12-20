@@ -1,5 +1,6 @@
 package app.akaread.data.database.models
 
+import eu.kanade.tachiyomi.source.model.SChapter
 import kotlinx.serialization.json.JsonObject
 
 class ChapterImpl : Chapter {
@@ -30,6 +31,10 @@ class ChapterImpl : Chapter {
     override var source_order: Int = 0
 
     override var thumbnail_url: String? = null
+
+    override var hasMusic: Boolean = false
+
+    override var contentAccess: SChapter.ContentAccess = SChapter.ContentAccess.Open
 
     override var memo: JsonObject = JsonObject(emptyMap())
 

@@ -37,6 +37,7 @@ import app.akaread.extension.model.RepoMetadata
 import app.akaread.extension.util.ExtensionInstaller
 import app.akaread.source.SourceManager
 import eu.kanade.tachiyomi.source.model.SChapter
+import eu.kanade.tachiyomi.source.model.SManga
 import eu.kanade.tachiyomi.source.sourcePreferences
 import app.akaread.ui.library.LibrarySort
 import app.akaread.util.BackupUtil
@@ -300,7 +301,7 @@ class BackupRestorer(
         try {
             val dbManga = db.getManga(manga.url, manga.source).executeAsBlocking()
             if (dbManga == null) {
-                // Manga not in database
+                manga.source_migrator_version = 0
                 restoreExistingManga(
                     manga,
                     chapters,
@@ -313,9 +314,11 @@ class BackupRestorer(
                 )
             } else {
                 val backupMemo = manga.memo
+                val backupStats = manga.stats
                 manga.id = dbManga.id
                 manga.filtered_scanlators = dbManga.filtered_scanlators
                 manga.copyFrom(dbManga)
+                manga.source_migrator_version = 0
                 manga.favorite = manga.favorite || dbManga.favorite
                 manga.last_update = max(manga.last_update, dbManga.last_update)
                 manga.hide_title = dbManga.hide_title
@@ -330,6 +333,9 @@ class BackupRestorer(
                 }
                 if (dbManga.memo.isEmpty() && backupMemo.isNotEmpty()) {
                     manga.memo = backupMemo
+                }
+                if (dbManga.stats == SManga.Stats() && backupStats != SManga.Stats()) {
+                    manga.stats = backupStats
                 }
                 if (manga.notes.isBlank()) {
                     manga.notes = dbManga.notes

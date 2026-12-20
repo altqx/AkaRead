@@ -1,0 +1,161 @@
+package app.akaread.data.database
+
+import eu.kanade.tachiyomi.source.model.SChapter
+import eu.kanade.tachiyomi.source.model.SManga
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+import kotlin.time.Instant
+
+private val richMetadataJson =
+    Json {
+        ignoreUnknownKeys = true
+        encodeDefaults = false
+    }
+
+@Serializable
+private data class RichMetadataDto(
+    val altTitles: List<String> = emptyList(),
+    val banner: String? = null,
+    val language: String? = null,
+    val originalLanguage: String? = null,
+    val contentRating: String? = null,
+    val rating: RatingDto? = null,
+    val externalLinks: List<ExternalLinkDto> = emptyList(),
+    val extraInfo: List<ExtraInfoDto> = emptyList(),
+    val trackers: Map<String, String> = emptyMap(),
+    val stats: StatsDto? = null,
+    val readingMode: String? = null,
+)
+
+@Serializable
+private data class RatingDto(
+    val value: Double,
+    val scale: Double = 5.0,
+    val count: Long? = null,
+)
+
+@Serializable
+private data class ExternalLinkDto(
+    val name: String,
+    val url: String,
+)
+
+@Serializable
+private data class ExtraInfoDto(
+    val key: String,
+    val value: String,
+)
+
+@Serializable
+private data class StatsDto(
+    val followers: Long? = null,
+    val views: Long? = null,
+    val likes: Long? = null,
+)
+
+fun encodeMangaRichMetadata(manga: SManga): String {
+    val stats = manga.stats
+    val hasStats = stats.followers != null || stats.views != null || stats.likes != null
+    if (manga.altTitles.isEmpty() &&
+        manga.banner == null &&
+        manga.language == null &&
+        manga.originalLanguage == null &&
+        manga.contentRating == null &&
+        manga.rating == null &&
+        manga.externalLinks.isEmpty() &&
+        manga.extraInfo.isEmpty() &&
+        manga.trackers.isEmpty() &&
+        !hasStats &&
+        manga.readingMode == null
+    ) {
+        return "{}"
+    }
+
+    val dto =
+        RichMetadataDto(
+            altTitles = manga.altTitles,
+            banner = manga.banner,
+            language = manga.language,
+            originalLanguage = manga.originalLanguage,
+            contentRating = manga.contentRating?.name,
+            rating = manga.rating?.let { RatingDto(value = it.value, scale = it.scale, count = it.count) },
+            externalLinks = manga.externalLinks.map { ExternalLinkDto(name = it.name, url = it.url) },
+            extraInfo = manga.extraInfo.map { ExtraInfoDto(key = it.key, value = it.value) },
+            trackers = manga.trackers.entries.associate { (tracker, id) -> tracker.name to id },
+            stats =
+                if (hasStats) {
+                    StatsDto(followers = stats.followers, views = stats.views, likes = stats.likes)
+                } else {
+                    null
+                },
+            readingMode = manga.readingMode?.name,
+        )
+    return richMetadataJson.encodeToString(RichMetadataDto.serializer(), dto)
+}
+
+fun decodeMangaRichMetadata(
+    raw: String?,
+    target: SManga,
+) {
+    if (raw.isNullOrBlank() || raw == "{}") return
+
+    val dto =
+        runCatching {
+            richMetadataJson.decodeFromString(RichMetadataDto.serializer(), raw)
+        }.getOrNull() ?: return
+
+    target.altTitles = dto.altTitles
+    target.banner = dto.banner
+    target.language = dto.language
+    target.originalLanguage = dto.originalLanguage
+    target.contentRating =
+        dto.contentRating?.let { name ->
+            SManga.ContentRating.entries.firstOrNull { it.name == name }
+        }
+    target.rating = dto.rating?.let { SManga.Rating(value = it.value, scale = it.scale, count = it.count) }
+    target.externalLinks = dto.externalLinks.map { SManga.ExternalLink(name = it.name, url = it.url) }
+    target.extraInfo = dto.extraInfo.map { SManga.ExtraInfo(key = it.key, value = it.value) }
+    target.trackers =
+        dto.trackers.entries
+            .mapNotNull { (name, id) ->
+                SManga.Tracker.entries.firstOrNull { it.name == name }?.let { it to id }
+            }.toMap()
+    target.stats =
+        dto.stats?.let { SManga.Stats(followers = it.followers, views = it.views, likes = it.likes) }
+            ?: SManga.Stats()
+    target.readingMode =
+        dto.readingMode?.let { name ->
+            SManga.ReadingMode.entries.firstOrNull { it.name == name }
+        }
+}
+
+private const val CONTENT_ACCESS_OPEN = "open"
+private const val CONTENT_ACCESS_UNLOCKED = "unlocked"
+private const val CONTENT_ACCESS_LOCKED = "locked"
+private const val CONTENT_ACCESS_SCHEDULED_PREFIX = "scheduled:"
+
+fun encodeContentAccess(access: SChapter.ContentAccess): String =
+    when (access) {
+        SChapter.ContentAccess.Open -> CONTENT_ACCESS_OPEN
+        SChapter.ContentAccess.Unlocked -> CONTENT_ACCESS_UNLOCKED
+        SChapter.ContentAccess.Locked -> CONTENT_ACCESS_LOCKED
+        is SChapter.ContentAccess.Scheduled -> "$CONTENT_ACCESS_SCHEDULED_PREFIX${access.unlockAt.toEpochMilliseconds()}"
+    }
+
+fun decodeContentAccess(raw: String?): SChapter.ContentAccess {
+    if (raw.isNullOrBlank() || raw == CONTENT_ACCESS_OPEN) return SChapter.ContentAccess.Open
+    return when {
+        raw == CONTENT_ACCESS_UNLOCKED -> SChapter.ContentAccess.Unlocked
+        raw == CONTENT_ACCESS_LOCKED -> SChapter.ContentAccess.Locked
+        raw.startsWith(CONTENT_ACCESS_SCHEDULED_PREFIX) ->
+            raw
+                .removePrefix(CONTENT_ACCESS_SCHEDULED_PREFIX)
+                .toLongOrNull()
+                ?.let { millis ->
+                    runCatching { SChapter.ContentAccess.Scheduled(Instant.fromEpochMilliseconds(millis)) }
+                        .getOrNull()
+                }
+                ?: SChapter.ContentAccess.Open
+        else -> SChapter.ContentAccess.Open
+    }
+}

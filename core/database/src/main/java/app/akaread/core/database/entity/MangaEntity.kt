@@ -61,4 +61,8 @@ data class MangaEntity(
     val fetchInterval: Int = 0,
     @ColumnInfo(name = "next_update", defaultValue = "0")
     val nextUpdate: Long = 0L,
+    @ColumnInfo(name = "rich_metadata", defaultValue = "'{}'")
+    val richMetadata: String = "{}",
+    @ColumnInfo(name = "source_migrator_version", defaultValue = "0")
+    val sourceMigratorVersion: Int = 0,
 )

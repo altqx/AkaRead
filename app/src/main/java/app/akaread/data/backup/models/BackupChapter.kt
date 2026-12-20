@@ -1,5 +1,7 @@
 package app.akaread.data.backup.models
 
+import app.akaread.data.database.decodeContentAccess
+import app.akaread.data.database.encodeContentAccess
 import app.akaread.data.database.memoAdapter
 import app.akaread.data.database.models.Chapter
 import app.akaread.data.database.models.ChapterImpl
@@ -26,6 +28,8 @@ data class BackupChapter(
     @ProtoNumber(21) var thumbnailUrl: String? = null,
     // J2K specific values
     @ProtoNumber(800) var pagesLeft: Int = 0,
+    @ProtoNumber(801) var hasMusic: Boolean = false,
+    @ProtoNumber(802) var contentAccess: String = "open",
 ) {
     fun toChapterImpl(): ChapterImpl =
         ChapterImpl().apply {
@@ -41,6 +45,8 @@ data class BackupChapter(
             source_order = this@BackupChapter.sourceOrder
             pages_left = this@BackupChapter.pagesLeft
             thumbnail_url = this@BackupChapter.thumbnailUrl
+            hasMusic = this@BackupChapter.hasMusic
+            contentAccess = decodeContentAccess(this@BackupChapter.contentAccess)
             memo = memoAdapter.decode(this@BackupChapter.memo)
         }
 
@@ -59,6 +65,8 @@ data class BackupChapter(
                 sourceOrder = chapter.source_order,
                 pagesLeft = chapter.pages_left,
                 thumbnailUrl = chapter.thumbnail_url,
+                hasMusic = chapter.hasMusic,
+                contentAccess = encodeContentAccess(chapter.contentAccess),
                 memo = memoAdapter.encode(chapter.memo),
             )
     }

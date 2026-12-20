@@ -7,7 +7,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 object AkaReadMigrations {
     const val DATABASE_NAME = "akaread.db"
     const val LEGACY_DATABASE_NAME = "tachiyomi.db"
-    const val DATABASE_VERSION = 25
+    const val DATABASE_VERSION = 26
 
     private const val MANGA_UPDATES_SYNC_ID = 7
 
@@ -24,6 +24,17 @@ object AkaReadMigrations {
             }
         }
 
+    val MIGRATION_25_26: Migration =
+        object : Migration(25, 26) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                dropPartialPerformanceIndexes(db)
+                db.execSQL("ALTER TABLE mangas ADD COLUMN rich_metadata TEXT NOT NULL DEFAULT '{}'")
+                db.execSQL("ALTER TABLE mangas ADD COLUMN source_migrator_version INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE chapters ADD COLUMN has_music INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE chapters ADD COLUMN content_access TEXT NOT NULL DEFAULT 'open'")
+            }
+        }
+
     val MIGRATIONS_PRE_24: Array<Migration> =
         (1 until 24)
             .map { fromVersion ->
@@ -34,7 +45,7 @@ object AkaReadMigrations {
                 }
             }.toTypedArray()
 
-    val ALL: Array<Migration> = MIGRATIONS_PRE_24 + MIGRATION_24_25
+    val ALL: Array<Migration> = MIGRATIONS_PRE_24 + MIGRATION_24_25 + MIGRATION_25_26
 
     /**
      * Creates partial performance indexes outside Room's schema validation step.
@@ -79,6 +90,21 @@ object AkaReadMigrations {
         db.execSQL(
             "CREATE INDEX IF NOT EXISTS history_last_read_desc_chapter_id_index ON history(history_last_read DESC, history_chapter_id)",
         )
+    }
+
+    fun dropPartialPerformanceIndexes(db: SupportSQLiteDatabase) {
+        db.execSQL("DROP INDEX IF EXISTS library_favorite_index")
+        db.execSQL("DROP INDEX IF EXISTS chapters_unread_by_manga_index")
+        db.execSQL("DROP INDEX IF EXISTS chapters_read_by_scanlator_index")
+        db.execSQL("DROP INDEX IF EXISTS chapters_bookmarked_by_manga_index")
+        db.execSQL("DROP INDEX IF EXISTS chapters_manga_id_source_order_index")
+        db.execSQL("DROP INDEX IF EXISTS chapters_manga_read_bookmark_upload_index")
+        db.execSQL("DROP INDEX IF EXISTS chapters_date_fetch_desc_manga_id_index")
+        db.execSQL("DROP INDEX IF EXISTS chapters_manga_id_url_index")
+        db.execSQL("DROP INDEX IF EXISTS mangas_favorite_title_nocase_index")
+        db.execSQL("DROP INDEX IF EXISTS mangas_source_url_index")
+        db.execSQL("DROP INDEX IF EXISTS manga_sync_manga_id_sync_id_score_index")
+        db.execSQL("DROP INDEX IF EXISTS history_last_read_desc_chapter_id_index")
     }
 
     private fun renameOldTables(db: SupportSQLiteDatabase) {

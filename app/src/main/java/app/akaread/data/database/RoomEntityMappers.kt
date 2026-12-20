@@ -29,6 +29,7 @@ import app.akaread.data.database.tables.ChapterTable
 import app.akaread.data.database.tables.HistoryTable
 import app.akaread.data.database.tables.MangaTable
 import app.akaread.util.chapter.ChapterUtil
+import eu.kanade.tachiyomi.source.model.SChapter
 
 internal const val SQLITE_BATCH_SIZE = 500
 internal const val COL_MANGA_COUNT = "manga_count"
@@ -58,6 +59,8 @@ internal fun MangaEntity.toAppModel(): Manga =
         notes = this@toAppModel.notes
         fetch_interval = this@toAppModel.fetchInterval
         next_update = this@toAppModel.nextUpdate
+        decodeMangaRichMetadata(this@toAppModel.richMetadata, this)
+        source_migrator_version = this@toAppModel.sourceMigratorVersion
     }
 
 internal fun Manga.toRoomEntity(): MangaEntity =
@@ -85,6 +88,8 @@ internal fun Manga.toRoomEntity(): MangaEntity =
         notes = notes,
         fetchInterval = fetch_interval,
         nextUpdate = next_update,
+        richMetadata = encodeMangaRichMetadata(this),
+        sourceMigratorVersion = source_migrator_version,
     )
 
 internal fun ChapterEntity.toAppModel(): Chapter =
@@ -104,6 +109,8 @@ internal fun ChapterEntity.toAppModel(): Chapter =
         date_upload = this@toAppModel.dateUpload
         memo = this@toAppModel.memo
         thumbnail_url = this@toAppModel.thumbnailUrl
+        hasMusic = this@toAppModel.hasMusic
+        contentAccess = decodeContentAccess(this@toAppModel.contentAccess)
     }
 
 internal fun Chapter.toRoomEntity(): ChapterEntity =
@@ -123,6 +130,8 @@ internal fun Chapter.toRoomEntity(): ChapterEntity =
         dateUpload = date_upload,
         memo = memo,
         thumbnailUrl = thumbnail_url,
+        hasMusic = hasMusic,
+        contentAccess = encodeContentAccess(contentAccess),
     )
 
 internal fun CategoryEntity.toAppModel(): Category =
@@ -277,6 +286,8 @@ private class BaseMangaColumns(
     val notes = cursor.getColumnIndex(MangaTable.COL_NOTES)
     val fetchInterval = cursor.getColumnIndex(MangaTable.COL_FETCH_INTERVAL)
     val nextUpdate = cursor.getColumnIndex(MangaTable.COL_NEXT_UPDATE)
+    val richMetadata = cursor.getColumnIndex(MangaTable.COL_RICH_METADATA)
+    val sourceMigratorVersion = cursor.getColumnIndex(MangaTable.COL_SOURCE_MIGRATOR_VERSION)
 }
 
 private class ChapterColumns(
@@ -297,6 +308,8 @@ private class ChapterColumns(
     val sourceOrder = cursor.getColumnIndex(ChapterTable.COL_SOURCE_ORDER)
     val thumbnailUrl = cursor.getColumnIndex(ChapterTable.COL_THUMBNAIL_URL)
     val memo = cursor.columnIndexOrFallback("chapterMemo", ChapterTable.COL_MEMO)
+    val hasMusic = cursor.getColumnIndex(ChapterTable.COL_HAS_MUSIC)
+    val contentAccess = cursor.getColumnIndex(ChapterTable.COL_CONTENT_ACCESS)
 }
 
 private class HistoryColumns(
@@ -451,6 +464,10 @@ private fun mapBaseMangaFromCursor(
         notes = cursor.getString(cols.notes).orEmpty()
         fetch_interval = cursor.getInt(cols.fetchInterval)
         next_update = cursor.getLong(cols.nextUpdate)
+        if (cols.richMetadata >= 0) {
+            decodeMangaRichMetadata(cursor.getString(cols.richMetadata), this)
+        }
+        source_migrator_version = if (cols.sourceMigratorVersion >= 0) cursor.getInt(cols.sourceMigratorVersion) else 0
     }
 
 private fun mapChapterFromCursor(
@@ -473,6 +490,13 @@ private fun mapChapterFromCursor(
         source_order = cursor.getInt(cols.sourceOrder)
         thumbnail_url = if (cols.thumbnailUrl >= 0) cursor.getString(cols.thumbnailUrl) else null
         memo = memoAdapter.decode(cursor.getString(cols.memo).orEmpty())
+        hasMusic = cols.hasMusic >= 0 && cursor.getInt(cols.hasMusic) == 1
+        contentAccess =
+            if (cols.contentAccess >= 0) {
+                decodeContentAccess(cursor.getString(cols.contentAccess))
+            } else {
+                SChapter.ContentAccess.Open
+            }
     }
 
 private fun mapHistoryFromCursor(

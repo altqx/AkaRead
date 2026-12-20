@@ -283,4 +283,35 @@ interface MangaQueries : DbProvider {
             val id = manga.id ?: return@DbOperation DbPutResult(numberOfRowsUpdated = 0)
             DbPutResult(numberOfRowsUpdated = roomDb.mangaDao().updateNotesBlocking(id, manga.notes))
         }
+
+    fun getMangasBySources(sourceIds: List<Long>): DbOperation<List<Manga>> =
+        DbOperation {
+            if (sourceIds.isEmpty()) return@DbOperation emptyList()
+            val dao = roomDb.mangaDao()
+            sourceIds.chunked(SQLITE_BATCH_SIZE).flatMap { chunk ->
+                dao.getBySourcesBlocking(chunk).map { it.toAppModel() }
+            }
+        }
+
+    fun updateSourceMigratorVersion(
+        mangaId: Long,
+        version: Int,
+    ): DbOperation<DbPutResult> =
+        DbOperation {
+            DbPutResult(
+                numberOfRowsUpdated = roomDb.mangaDao().updateSourceMigratorVersionBlocking(mangaId, version),
+            )
+        }
+
+    fun updateMangaSourceAndUrl(
+        mangaId: Long,
+        source: Long,
+        url: String,
+        version: Int,
+    ): DbOperation<DbPutResult> =
+        DbOperation {
+            DbPutResult(
+                numberOfRowsUpdated = roomDb.mangaDao().updateSourceAndUrlBlocking(mangaId, source, url, version),
+            )
+        }
 }

@@ -65,6 +65,10 @@ object MangaTable {
 
     const val COL_NEXT_UPDATE = "next_update"
 
+    const val COL_RICH_METADATA = "rich_metadata"
+
+    const val COL_SOURCE_MIGRATOR_VERSION = "source_migrator_version"
+
     val createTableQuery: String
         get() =
             """CREATE TABLE $TABLE(

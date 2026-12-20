@@ -93,6 +93,30 @@ open class MangaImpl : Manga {
 
     override var next_update: Long = 0
 
+    override var source_migrator_version: Int = 0
+
+    override var altTitles: List<String> = emptyList()
+
+    override var banner: String? = null
+
+    override var language: String? = null
+
+    override var originalLanguage: String? = null
+
+    override var contentRating: SManga.ContentRating? = null
+
+    override var rating: SManga.Rating? = null
+
+    override var externalLinks: List<SManga.ExternalLink> = emptyList()
+
+    override var extraInfo: List<SManga.ExtraInfo> = emptyList()
+
+    override var trackers: Map<SManga.Tracker, String> = emptyMap()
+
+    override var stats: SManga.Stats = SManga.Stats()
+
+    override var readingMode: SManga.ReadingMode? = null
+
     lateinit var ogTitle: String
         private set
     var ogAuthor: String? = null

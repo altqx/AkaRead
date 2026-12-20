@@ -33,6 +33,10 @@ object ChapterTable {
 
     const val COL_THUMBNAIL_URL = "chapter_thumbnail_url"
 
+    const val COL_HAS_MUSIC = "has_music"
+
+    const val COL_CONTENT_ACCESS = "content_access"
+
     val createTableQuery: String
         get() =
             """CREATE TABLE $TABLE(

@@ -524,6 +524,18 @@ abstract class HttpSource : CatalogueSource {
     protected open fun imageRequest(page: Page): Request = GET(page.imageUrl!!, headers)
 
     /**
+     * Returns the response of the background music associated with [page].
+     * Typically does not need to be overridden.
+     *
+     * @since extensions-lib 1.7
+     * @param page the page whose music should be downloaded.
+     */
+    open suspend fun getMusic(page: Page): Response =
+        client
+            .newCall(musicRequest(page))
+            .awaitSuccess()
+
+    /**
      * Returns the request for getting background music associated with [page].
      *
      * @since extensions-lib 1.7
