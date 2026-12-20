@@ -68,6 +68,8 @@ fun AdvancedSettingsScreen(
     onDontKillMyAppClick: () -> Unit,
     chapterCacheSize: String,
     onClearChapterCacheClick: () -> Unit,
+    autoClearChapterCache: Boolean,
+    onAutoClearChapterCacheChange: (Boolean) -> Unit,
     onForceDownloadCacheRefreshClick: () -> Unit,
     cleanCoversSize: String,
     onCleanCachedCoversClick: () -> Unit,
@@ -143,6 +145,7 @@ fun AdvancedSettingsScreen(
                 put("pref_dont_kill_my_app", index++)
                 put("data_management", index++)
                 put("pref_clear_cache_key", index++)
+                put(PreferenceKeys.autoClearChapterCache, index++)
                 put("force_download_cache_refresh", index++)
                 put("clean_cached_covers", index++)
                 put("clear_cached_not_library", index++)
@@ -228,6 +231,19 @@ fun AdvancedSettingsScreen(
                 title = stringResource(R.string.clear_chapter_cache),
                 summary = stringResource(R.string.used_, chapterCacheSize),
                 onClick = onClearChapterCacheClick,
+            )
+        }
+        item(key = PreferenceKeys.autoClearChapterCache) {
+            SwitchPreferenceRow(
+                modifier =
+                    if (highlightedKey == PreferenceKeys.autoClearChapterCache) {
+                        Modifier.background(highlightedBackground)
+                    } else {
+                        Modifier
+                    },
+                title = stringResource(R.string.pref_auto_clear_chapter_cache),
+                checked = autoClearChapterCache,
+                onCheckedChange = onAutoClearChapterCacheChange,
             )
         }
         item(key = "force_download_cache_refresh") {

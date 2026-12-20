@@ -24,6 +24,7 @@ import androidx.multidex.MultiDex
 import eu.kanade.tachiyomi.appwidget.TachiyomiWidgetManager
 import eu.kanade.tachiyomi.crash.CrashActivity
 import eu.kanade.tachiyomi.crash.GlobalExceptionHandler
+import eu.kanade.tachiyomi.data.cache.ChapterCache
 import eu.kanade.tachiyomi.data.image.coil.CoilSetup
 import eu.kanade.tachiyomi.data.notification.Notifications
 import eu.kanade.tachiyomi.data.preference.PreferencesHelper
@@ -39,11 +40,13 @@ import eu.kanade.tachiyomi.util.system.launchIO
 import eu.kanade.tachiyomi.util.system.localeContext
 import eu.kanade.tachiyomi.util.system.notification
 import eu.kanade.tachiyomi.util.system.registerCurrentActivityTracker
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import org.conscrypt.Conscrypt
 import timber.log.Timber
 import uy.kohesive.injekt.Injekt
+import uy.kohesive.injekt.api.get
 import uy.kohesive.injekt.injectLazy
 import java.security.Security
 
@@ -99,6 +102,18 @@ open class App :
 
         ProcessLifecycleOwner.get().lifecycleScope.launchIO {
             with(TachiyomiWidgetManager()) { this@App.init() }
+        }
+
+        if (preferences.autoClearChapterCache().get()) {
+            ProcessLifecycleOwner.get().lifecycleScope.launchIO {
+                try {
+                    Injekt.get<ChapterCache>().clear()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Timber.e(e)
+                }
+            }
         }
 
         // Show notification to disable Incognito Mode when it's enabled

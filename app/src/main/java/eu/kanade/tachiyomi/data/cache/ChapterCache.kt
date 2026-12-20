@@ -102,6 +102,17 @@ class ChapterCache(
             (PARAMETER_CACHE_SIZE * cacheSize.toFloat().pow(0.6f)).roundToLong(),
         )
 
+    fun clear(): Int {
+        val files = cacheDir.listFiles() ?: return 0
+        var deletedFiles = 0
+        files.forEach { file ->
+            if (removeFileFromCache(file.name)) {
+                deletedFiles++
+            }
+        }
+        return deletedFiles
+    }
+
     /**
      * Remove file from cache.
      *

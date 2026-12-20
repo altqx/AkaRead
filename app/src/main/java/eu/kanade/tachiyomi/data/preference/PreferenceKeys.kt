@@ -124,6 +124,8 @@ object PreferenceKeys {
 
     const val enableChapterNameHash = "pref_enable_chapter_name_hash"
 
+    const val autoClearChapterCache = "auto_clear_chapter_cache"
+
     const val downloadOnlyOverWifi = "pref_download_only_over_wifi_key"
 
     const val showLibrarySearchSuggestions = "show_library_search_suggestions"

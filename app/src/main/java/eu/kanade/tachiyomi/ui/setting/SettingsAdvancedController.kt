@@ -112,6 +112,7 @@ class SettingsAdvancedController : ComposeSettingsController() {
                 FlowSharedPreferences(PreferenceManager.getDefaultSharedPreferences(context))
             }
         val dohProviderPref = remember { preferences.getInt(PreferenceKeys.dohProvider, -1) }
+        val autoClearChapterCachePref = remember { preferences.autoClearChapterCache() }
         val disallowNonAsciiFilenamesPref = remember { preferences.disallowNonAsciiFilenames() }
         val enableChapterNameHashPref = remember { preferences.enableChapterNameHash() }
         val userAgentPref = remember { preferences.defaultUserAgent() }
@@ -124,6 +125,7 @@ class SettingsAdvancedController : ComposeSettingsController() {
         val extensionInstallerPref = remember { preferences.extensionInstaller() }
 
         val dohProvider by dohProviderPref.collectAsState()
+        val autoClearChapterCache by autoClearChapterCachePref.collectAsState()
         val disallowNonAsciiFilenames by disallowNonAsciiFilenamesPref.collectAsState()
         val enableChapterNameHash by enableChapterNameHashPref.collectAsState()
         val userAgent by userAgentPref.collectAsState()
@@ -218,6 +220,8 @@ class SettingsAdvancedController : ComposeSettingsController() {
             },
             chapterCacheSize = chapterCacheSize,
             onClearChapterCacheClick = ::clearChapterCache,
+            autoClearChapterCache = autoClearChapterCache,
+            onAutoClearChapterCacheChange = { autoClearChapterCachePref.set(it) },
             onForceDownloadCacheRefreshClick = {
                 downloadManager.refreshCache()
                 context.toast(R.string.finding_downloads)
@@ -343,6 +347,11 @@ class SettingsAdvancedController : ComposeSettingsController() {
                     summary = context.getString(R.string.used_, chapterCache.readableSize)
 
                     onClick { clearChapterCache() }
+                }
+
+                switchPreference {
+                    bindTo(preferences.autoClearChapterCache())
+                    titleRes = R.string.pref_auto_clear_chapter_cache
                 }
 
                 preference {
@@ -696,14 +705,8 @@ class SettingsAdvancedController : ComposeSettingsController() {
     private fun clearChapterCache() {
         if (activity == null) return
         viewScope.launchIO {
-            val files = chapterCache.cacheDir.listFiles() ?: return@launchIO
-            var deletedFiles = 0
             try {
-                files.forEach { file ->
-                    if (chapterCache.removeFileFromCache(file.name)) {
-                        deletedFiles++
-                    }
-                }
+                val deletedFiles = chapterCache.clear()
                 withUIContext {
                     activity?.toast(
                         resources?.getQuantityString(
