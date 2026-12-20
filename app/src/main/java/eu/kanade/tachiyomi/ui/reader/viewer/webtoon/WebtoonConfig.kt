@@ -39,7 +39,11 @@ class WebtoonConfig(
     var enableZoomOut = false
         private set
 
+    var doubleTapZoom = true
+        private set
+
     var zoomPropertyChangedListener: ((Boolean) -> Unit)? = null
+    var doubleTapZoomPropertyChangedListener: ((Boolean) -> Unit)? = null
 
     var splitPages = preferences.webtoonPageLayout().get() == PageLayout.SPLIT_PAGES.webtoonValue
 
@@ -82,6 +86,10 @@ class WebtoonConfig(
         preferences
             .webtoonSidePadding()
             .register({ sidePadding = it }, { imagePropertyChangedListener?.invoke() })
+
+        preferences
+            .webtoonDoubleTapZoomEnabled()
+            .register({ doubleTapZoom = it }, { doubleTapZoomPropertyChangedListener?.invoke(it) })
 
         preferences
             .webtoonEnableZoomOut()

@@ -200,6 +200,8 @@ fun ReaderSettingsScreen(
     val webtoonPageLayout by webtoonPageLayoutPref.collectAsState()
     val webtoonInvertDoublePagesPref = remember { preferences.webtoonInvertDoublePages() }
     val webtoonInvertDoublePages by webtoonInvertDoublePagesPref.collectAsState()
+    val webtoonDoubleTapZoomEnabledPref = remember { preferences.webtoonDoubleTapZoomEnabled() }
+    val webtoonDoubleTapZoomEnabled by webtoonDoubleTapZoomEnabledPref.collectAsState()
     val webtoonEnableZoomOutPref = remember { preferences.webtoonEnableZoomOut() }
     val webtoonEnableZoomOut by webtoonEnableZoomOutPref.collectAsState()
 
@@ -418,6 +420,7 @@ fun ReaderSettingsScreen(
                 put(Keys.webtoonSidePadding, index++)
                 put(Keys.webtoonPageLayout, index++)
                 put(Keys.webtoonInvertDoublePages, index++)
+                put(Keys.webtoonDoubleTapZoomEnabled, index++)
                 put(Keys.webtoonEnableZoomOut, index++)
                 put("category_navigation", index++)
                 put(Keys.readWithVolumeKeys, index++)
@@ -989,6 +992,14 @@ fun ReaderSettingsScreen(
                 title = stringResource(R.string.invert_double_pages),
                 checked = webtoonInvertDoublePages,
                 onCheckedChange = { webtoonInvertDoublePagesPref.set(it) },
+            )
+        }
+        item(key = Keys.webtoonDoubleTapZoomEnabled) {
+            SwitchPreferenceRow(
+                modifier = if (highlightedKey == Keys.webtoonDoubleTapZoomEnabled) Modifier.background(highlightedBackground) else Modifier,
+                title = stringResource(R.string.pref_double_tap_zoom),
+                checked = webtoonDoubleTapZoomEnabled,
+                onCheckedChange = { webtoonDoubleTapZoomEnabledPref.set(it) },
             )
         }
         item(key = Keys.webtoonEnableZoomOut) {

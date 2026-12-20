@@ -140,6 +140,7 @@ data class ReaderSettingsState(
     val pagerCutoutBehavior: Int = 0,
     val landscapeCutoutBehavior: Int = 0,
     val webtoonSidePadding: Int = 0,
+    val webtoonDoubleTapZoomEnabled: Boolean = true,
     val webtoonEnableZoomOut: Boolean = false,
     val webtoonPageLayout: Int = 0,
 ) {
@@ -198,6 +199,7 @@ fun ReaderSettingsSheetContent(
     onPagerCutoutChange: (Int) -> Unit = {},
     onLandscapeCutoutChange: (Int) -> Unit = {},
     onWebtoonSidePaddingChange: (Int) -> Unit = {},
+    onWebtoonDoubleTapZoomEnabledChange: (Boolean) -> Unit = {},
     onWebtoonEnableZoomOutChange: (Boolean) -> Unit = {},
     onWebtoonPageLayoutChange: (Int) -> Unit = {},
 ) {
@@ -285,6 +287,7 @@ fun ReaderSettingsSheetContent(
                             onPagerCutoutChange = onPagerCutoutChange,
                             onLandscapeCutoutChange = onLandscapeCutoutChange,
                             onWebtoonSidePaddingChange = onWebtoonSidePaddingChange,
+                            onWebtoonDoubleTapZoomEnabledChange = onWebtoonDoubleTapZoomEnabledChange,
                             onWebtoonEnableZoomOutChange = onWebtoonEnableZoomOutChange,
                             onWebtoonPageLayoutChange = onWebtoonPageLayoutChange,
                         )
@@ -428,6 +431,7 @@ private fun ViewerTab(
     onPagerCutoutChange: (Int) -> Unit,
     onLandscapeCutoutChange: (Int) -> Unit,
     onWebtoonSidePaddingChange: (Int) -> Unit,
+    onWebtoonDoubleTapZoomEnabledChange: (Boolean) -> Unit,
     onWebtoonEnableZoomOutChange: (Boolean) -> Unit,
     onWebtoonPageLayoutChange: (Int) -> Unit,
 ) {
@@ -493,6 +497,12 @@ private fun ViewerTab(
             }
             SheetCardGroup {
                 SheetSwitchRow(stringResource(R.string.crop_borders), state.cropBordersWebtoon, onCropBordersWebtoonChange)
+                SheetCardDivider()
+                SheetSwitchRow(
+                    stringResource(R.string.pref_double_tap_zoom),
+                    state.webtoonDoubleTapZoomEnabled,
+                    onWebtoonDoubleTapZoomEnabledChange,
+                )
                 SheetCardDivider()
                 SheetSwitchRow(stringResource(R.string.enable_zoom_out), state.webtoonEnableZoomOut, onWebtoonEnableZoomOutChange)
                 SheetCardDivider()

@@ -26,6 +26,13 @@ class WebtoonFrame(
      */
     private val flingDetector = GestureDetector(context, FlingListener())
 
+    var doubleTapZoom = true
+        set(value) {
+            field = value
+            recycler?.doubleTapZoom = value
+            scaleDetector.isQuickScaleEnabled = value
+        }
+
     var enableZoomOut = false
         set(value) {
             field = value

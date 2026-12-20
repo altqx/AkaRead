@@ -94,6 +94,8 @@ object PreferenceKeys {
 
     const val webtoonSidePadding = "webtoon_side_padding"
 
+    const val webtoonDoubleTapZoomEnabled = "pref_enable_double_tap_zoom_webtoon"
+
     const val webtoonEnableZoomOut = "webtoon_enable_zoom_out"
 
     const val autoUpdateTrack = "pref_auto_update_manga_sync_key"

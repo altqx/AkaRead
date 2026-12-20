@@ -178,6 +178,9 @@ class WebtoonViewer(
         config.zoomPropertyChangedListener = {
             frame.enableZoomOut = it
         }
+        config.doubleTapZoomPropertyChangedListener = {
+            frame.doubleTapZoom = it
+        }
 
         config.navigationModeChangedListener = {
             val showOnStart = config.navigationOverlayForNewUser
@@ -187,6 +190,7 @@ class WebtoonViewer(
 
         frame.layoutParams = ViewGroup.LayoutParams(MATCH_PARENT, MATCH_PARENT)
         frame.addView(recycler)
+        frame.doubleTapZoom = config.doubleTapZoom
     }
 
     private fun checkAllowPreload(page: ReaderPage?): Boolean {

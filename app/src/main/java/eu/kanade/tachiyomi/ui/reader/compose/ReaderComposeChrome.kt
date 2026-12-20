@@ -141,6 +141,7 @@ data class ReaderChromeHandlers(
     val onPagerCutoutChange: (Int) -> Unit = {},
     val onLandscapeCutoutChange: (Int) -> Unit = {},
     val onWebtoonSidePaddingChange: (Int) -> Unit = {},
+    val onWebtoonDoubleTapZoomEnabledChange: (Boolean) -> Unit = {},
     val onWebtoonEnableZoomOutChange: (Boolean) -> Unit = {},
     val onWebtoonPageLayoutChange: (Int) -> Unit = {},
 )
@@ -304,6 +305,7 @@ fun ReaderComposeChromeRoot(
                             onPagerCutoutChange = handlers.onPagerCutoutChange,
                             onLandscapeCutoutChange = handlers.onLandscapeCutoutChange,
                             onWebtoonSidePaddingChange = handlers.onWebtoonSidePaddingChange,
+                            onWebtoonDoubleTapZoomEnabledChange = handlers.onWebtoonDoubleTapZoomEnabledChange,
                             onWebtoonEnableZoomOutChange = handlers.onWebtoonEnableZoomOutChange,
                             onWebtoonPageLayoutChange = handlers.onWebtoonPageLayoutChange,
                         )

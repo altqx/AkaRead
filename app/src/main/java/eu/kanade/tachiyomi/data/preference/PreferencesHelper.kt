@@ -194,6 +194,8 @@ class PreferencesHelper(
 
     fun webtoonSidePadding() = flowPrefs.getInt(Keys.webtoonSidePadding, 0)
 
+    fun webtoonDoubleTapZoomEnabled() = flowPrefs.getBoolean(Keys.webtoonDoubleTapZoomEnabled, true)
+
     fun webtoonEnableZoomOut() = flowPrefs.getBoolean(Keys.webtoonEnableZoomOut, false)
 
     fun readWithLongTap() = flowPrefs.getBoolean(Keys.readWithLongTap, true)

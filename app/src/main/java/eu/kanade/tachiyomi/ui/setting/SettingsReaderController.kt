@@ -452,6 +452,12 @@ class SettingsReaderController : ComposeSettingsController() {
                 }
 
                 switchPreference {
+                    key = Keys.webtoonDoubleTapZoomEnabled
+                    titleRes = R.string.pref_double_tap_zoom
+                    defaultValue = true
+                }
+
+                switchPreference {
                     key = Keys.webtoonEnableZoomOut
                     titleRes = R.string.enable_zoom_out
                     defaultValue = false

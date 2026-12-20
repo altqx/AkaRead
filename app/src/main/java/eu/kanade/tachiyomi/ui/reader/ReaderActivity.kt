@@ -1580,6 +1580,7 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
             preferences.pagerCutoutBehavior().asFlow(),
             preferences.landscapeCutoutBehavior().asFlow(),
             preferences.webtoonSidePadding().asFlow(),
+            preferences.webtoonDoubleTapZoomEnabled().asFlow(),
             preferences.webtoonEnableZoomOut().asFlow(),
             preferences.webtoonPageLayout().asFlow(),
         ).forEach { flow ->
@@ -1828,6 +1829,10 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
                 preferences.webtoonSidePadding().set(it)
                 syncComposeSettingsState()
             },
+            onWebtoonDoubleTapZoomEnabledChange = {
+                preferences.webtoonDoubleTapZoomEnabled().set(it)
+                syncComposeSettingsState()
+            },
             onWebtoonEnableZoomOutChange = {
                 preferences.webtoonEnableZoomOut().set(it)
                 syncComposeSettingsState()
@@ -1933,6 +1938,7 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
                 pagerCutoutBehavior = preferences.pagerCutoutBehavior().get(),
                 landscapeCutoutBehavior = preferences.landscapeCutoutBehavior().get(),
                 webtoonSidePadding = preferences.webtoonSidePadding().get(),
+                webtoonDoubleTapZoomEnabled = preferences.webtoonDoubleTapZoomEnabled().get(),
                 webtoonEnableZoomOut = preferences.webtoonEnableZoomOut().get(),
                 webtoonPageLayout = preferences.webtoonPageLayout().get(),
             )

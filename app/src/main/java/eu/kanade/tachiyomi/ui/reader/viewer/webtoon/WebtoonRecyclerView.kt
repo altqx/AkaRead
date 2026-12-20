@@ -33,6 +33,7 @@ open class WebtoonRecyclerView
         private var firstVisibleItemPosition = 0
         private var lastVisibleItemPosition = 0
         private var currentScale = DEFAULT_RATE
+        var doubleTapZoom = true
         var canZoomOut = false
             set(value) {
                 field = value
@@ -257,7 +258,7 @@ open class WebtoonRecyclerView
             }
 
             fun onDoubleTapConfirmed(ev: MotionEvent) {
-                if (!isZooming) {
+                if (!isZooming && doubleTapZoom) {
                     if (scaleX != DEFAULT_RATE) {
                         zoom(currentScale, DEFAULT_RATE, x, 0f, y, 0f)
                     } else {
