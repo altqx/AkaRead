@@ -29,15 +29,16 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Delete
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -149,6 +150,7 @@ fun TrackingSheetListContent(
     }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun TrackerLogoBadge(
     item: TrackItem,
@@ -170,10 +172,9 @@ private fun TrackerLogoBadge(
         contentAlignment = Alignment.Center,
     ) {
         if (progressing) {
-            CircularProgressIndicator(
-                modifier = Modifier.size(20.dp),
+            LoadingIndicator(
+                modifier = Modifier.size(32.dp),
                 color = Color.White,
-                strokeWidth = 2.dp,
             )
         } else {
             Icon(

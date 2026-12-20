@@ -61,11 +61,12 @@ import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Shuffle
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -133,7 +134,7 @@ import kotlin.math.roundToInt
 
 private val CategoryTabRowFallbackHeight = 48.dp
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class, ExperimentalHazeApi::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class, ExperimentalFoundationApi::class, ExperimentalHazeApi::class)
 @Composable
 fun LibraryScreen(
     state: LibraryUiState,
@@ -457,7 +458,7 @@ fun LibraryScreen(
                     state = pullToRefreshState,
                     modifier = Modifier.fillMaxSize().blurBarSource(libraryBlurState),
                     indicator = {
-                        PullToRefreshDefaults.Indicator(
+                        PullToRefreshDefaults.LoadingIndicator(
                             state = pullToRefreshState,
                             isRefreshing = state.isRefreshing,
                             modifier =
@@ -651,7 +652,7 @@ private fun buildContinuousSections(
     }
 }
 
-@OptIn(ExperimentalFoundationApi::class)
+@OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun CategorySectionHeader(
     category: CategoryUi,
@@ -839,9 +840,8 @@ private fun CategorySectionHeader(
                     modifier = Modifier.size(36.dp),
                 ) {
                     if (category.isRefreshing) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(16.dp),
-                            strokeWidth = 2.dp,
+                        LoadingIndicator(
+                            modifier = Modifier.size(24.dp),
                             color = MaterialTheme.colorScheme.primary,
                         )
                     } else {

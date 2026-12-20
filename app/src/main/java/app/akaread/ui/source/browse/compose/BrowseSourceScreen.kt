@@ -30,8 +30,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -71,6 +72,7 @@ import kotlin.math.roundToInt
 
 private const val LOAD_MORE_THRESHOLD = 4
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun BrowseSourceScreen(
     state: BrowseSourceUiState,
@@ -138,7 +140,7 @@ fun BrowseSourceScreen(
                     modifier = Modifier.fillMaxSize().padding(top = topPadding, bottom = bottomPadding),
                     contentAlignment = Alignment.Center,
                 ) {
-                    CircularProgressIndicator()
+                    LoadingIndicator()
                 }
             }
             state.items.isEmpty() -> {
@@ -298,13 +300,14 @@ private fun browseGridMinCellSize(gridSize: Float): Dp {
     return cellDp.dp.coerceIn(72.dp, 240.dp)
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun BrowseLoadingFooter() {
     Box(
         modifier = Modifier.fillMaxWidth().padding(16.dp),
         contentAlignment = Alignment.Center,
     ) {
-        CircularProgressIndicator(modifier = Modifier.size(24.dp))
+        LoadingIndicator(modifier = Modifier.size(36.dp))
     }
 }
 

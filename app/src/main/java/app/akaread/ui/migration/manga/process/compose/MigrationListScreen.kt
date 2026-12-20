@@ -21,13 +21,14 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
@@ -352,6 +353,7 @@ private fun MigrationProcessRow(
     }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun ProcessCard(
     card: MigrationProcessCardUi?,
@@ -381,7 +383,7 @@ private fun ProcessCard(
                     contentDescription = card.manga.title,
                 )
             } else if (showProgress || isLoading) {
-                CircularProgressIndicator(modifier = Modifier.size(32.dp))
+                LoadingIndicator(modifier = Modifier.size(36.dp))
             }
         }
         if (card != null) {

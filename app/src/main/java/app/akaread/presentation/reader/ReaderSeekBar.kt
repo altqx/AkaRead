@@ -9,9 +9,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
@@ -149,6 +150,7 @@ fun ReaderSeekBar(
     }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun ReaderChapterButton(
     isLoading: Boolean,
@@ -159,7 +161,7 @@ private fun ReaderChapterButton(
 ) {
     Box(modifier = Modifier.size(40.dp), contentAlignment = Alignment.Center) {
         if (isLoading) {
-            CircularProgressIndicator(modifier = Modifier.size(24.dp), strokeWidth = 2.dp)
+            LoadingIndicator(modifier = Modifier.size(28.dp))
         } else {
             IconButton(onClick = onClick, enabled = enabled) {
                 Icon(painterResource(iconRes), contentDescription = contentDescription)

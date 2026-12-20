@@ -12,6 +12,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
@@ -125,13 +127,14 @@ class ProgressPage(
 
     private var progressState by mutableFloatStateOf(0f)
 
+    @OptIn(ExperimentalMaterial3ExpressiveApi::class)
     @Composable
     override fun PageContent() {
         val indicator: @Composable () -> Unit = {
             if (progress > 0f) {
                 CircularProgressIndicator(progress = { progress })
             } else {
-                CircularProgressIndicator()
+                LoadingIndicator()
             }
         }
         if (viewer !is WebGpuViewerContinuous) {
