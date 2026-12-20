@@ -147,7 +147,9 @@ suspend fun TrackService.updateNewTrackInfo(track: Track) {
     val manga = db.getManga(track.manga_id).executeOnIO()
     val allRead =
         manga?.isOneShotOrCompleted(db) == true &&
-            db.getChapters(track.manga_id).executeOnIO().all { it.read }
+            db.getChapters(track.manga_id).executeOnIO().let { chapters ->
+                chapters.isNotEmpty() && chapters.all { it.read }
+            }
     if (supportsReadingDates) {
         track.started_reading_date = getStartDate(track)
         track.finished_reading_date = getCompletedDate(track, allRead)

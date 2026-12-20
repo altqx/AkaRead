@@ -14,6 +14,48 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import timber.log.Timber
 
+internal data class TrackSyncResolution(
+    val chaptersToMarkRead: List<Chapter>,
+    val remoteLastChapterRead: Float?,
+)
+
+internal fun resolveTwoWayTrackSync(
+    chapters: List<Chapter>,
+    remoteLastChapterRead: Float,
+): TrackSyncResolution {
+    val recognizedChapters = chapters.filter { it.isRecognizedNumber }.sortedBy { it.chapter_number }
+    if (recognizedChapters.isEmpty()) {
+        return TrackSyncResolution(emptyList(), null)
+    }
+
+    val chaptersToMarkRead =
+        recognizedChapters.filter { chapter ->
+            chapter.chapter_number <= remoteLastChapterRead &&
+                !chapter.read &&
+                remoteLastChapterRead >= 2f
+        }
+
+    val localLastRead =
+        recognizedChapters
+            .takeWhile { chapter ->
+                chapter.read ||
+                    (chapter.chapter_number <= remoteLastChapterRead && remoteLastChapterRead >= 2f)
+            }.lastOrNull()
+            ?.chapter_number ?: 0f
+
+    val updatedRemote =
+        if (localLastRead > 0f && localLastRead > remoteLastChapterRead) {
+            localLastRead
+        } else {
+            null
+        }
+
+    return TrackSyncResolution(
+        chaptersToMarkRead = chaptersToMarkRead,
+        remoteLastChapterRead = updatedRemote,
+    )
+}
+
 /**
  * Helper method for syncing a remote track with the local chapters, and back
  *
@@ -28,21 +70,14 @@ fun syncChaptersWithTrackServiceTwoWay(
     remoteTrack: Track,
     service: TrackService,
 ) {
-    val sortedChapters = chapters.sortedBy { it.chapter_number }
-    sortedChapters
-        .filter { chapter ->
-            chapter.chapter_number <= remoteTrack.last_chapter_read &&
-                !chapter.read &&
-                remoteTrack.last_chapter_read >= 2 &&
-                chapter.chapter_number >= 0
-        }.forEach { it.read = true }
-    db.updateChaptersProgress(sortedChapters).executeAsBlocking()
+    val resolution = resolveTwoWayTrackSync(chapters, remoteTrack.last_chapter_read)
+    if (resolution.chaptersToMarkRead.isNotEmpty()) {
+        resolution.chaptersToMarkRead.forEach { it.read = true }
+        db.updateChaptersProgress(resolution.chaptersToMarkRead).executeAsBlocking()
+    }
 
-    // only take into account continuous reading
-    val localLastRead = sortedChapters.takeWhile { it.read }.lastOrNull()?.chapter_number ?: 0F
-
-    // update remote
-    remoteTrack.last_chapter_read = localLastRead
+    val updatedRemoteLastRead = resolution.remoteLastChapterRead ?: return
+    remoteTrack.last_chapter_read = updatedRemoteLastRead
 
     launchIO {
         try {
