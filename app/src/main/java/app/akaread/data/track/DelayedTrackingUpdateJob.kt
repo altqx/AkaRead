@@ -9,9 +9,9 @@ import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
-import app.akaread.data.database.DatabaseHelper
-import app.akaread.data.preference.PreferencesHelper
+import app.akaread.data.database.models.Track
 import app.akaread.di.AppGraph
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import timber.log.Timber
@@ -25,44 +25,41 @@ class DelayedTrackingUpdateJob(
         val preferences = AppGraph.get().preferencesHelper
         val db = AppGraph.get().databaseHelper
         val trackManager = AppGraph.get().trackManager
-        val trackings =
-            preferences
-                .trackingsToAddOnline()
-                .get()
-                .toMutableSet()
-                .mapNotNull {
-                    val items = it.split(":")
-                    if (items.size != 3) {
-                        null
-                    } else {
-                        val mangaId = items[0].toLongOrNull() ?: return@mapNotNull null
-                        val trackId = items[1].toIntOrNull() ?: return@mapNotNull null
-                        val chapterNumber = items[2].toFloatOrNull() ?: return@mapNotNull null
-                        mangaId to (trackId to chapterNumber)
-                    }
-                }.groupBy { it.first }
-        withContext(Dispatchers.IO) {
-            for ((mangaId, entries) in trackings) {
-                val manga = db.getManga(mangaId).executeAsBlocking() ?: continue
-                val trackList = db.getTracks(manga).executeAsBlocking()
-                entries.forEach { tC ->
-                    val trackChapter = tC.second
-                    val service = trackManager.getService(trackChapter.first)
-                    val track = trackList.find { track -> track.sync_id == trackChapter.first }
-                    if (service != null && track != null) {
+        val cachedTracksByManga = mutableMapOf<Long, List<Track>?>()
+        val hasFailures =
+            withContext(Dispatchers.IO) {
+                processDelayedTrackings(
+                    readPending = { preferences.trackingsToAddOnline().get() },
+                    writePending = { preferences.trackingsToAddOnline().set(it) },
+                    processEntry = { entry ->
+                        val trackList =
+                            if (entry.mangaId in cachedTracksByManga) {
+                                cachedTracksByManga[entry.mangaId]
+                            } else {
+                                db.getManga(entry.mangaId).executeAsBlocking()?.let { manga ->
+                                    db.getTracks(manga).executeAsBlocking()
+                                }.also { cachedTracksByManga[entry.mangaId] = it }
+                            } ?: return@processDelayedTrackings DelayedTrackingOutcome.INVALID
+                        val service = trackManager.getService(entry.trackId)
+                        val track = trackList.find { it.sync_id == entry.trackId }
+                        if (service == null || track == null) {
+                            return@processDelayedTrackings DelayedTrackingOutcome.INVALID
+                        }
                         try {
-                            track.last_chapter_read = trackChapter.second
+                            track.last_chapter_read = entry.chapterNumber
                             service.update(track, true)
                             db.insertTrack(track).executeAsBlocking()
+                            DelayedTrackingOutcome.SUCCESS
+                        } catch (e: CancellationException) {
+                            throw e
                         } catch (e: Exception) {
                             Timber.e(e)
+                            DelayedTrackingOutcome.RETRY
                         }
-                    }
-                }
+                    },
+                )
             }
-            preferences.trackingsToAddOnline().set(emptySet())
-        }
-        return Result.success()
+        return if (hasFailures) Result.retry() else Result.success()
     }
 
     companion object {
@@ -83,4 +80,70 @@ class DelayedTrackingUpdateJob(
                 .enqueueUniqueWork(TAG, ExistingWorkPolicy.REPLACE, request)
         }
     }
+}
+
+internal data class DelayedTrackingEntry(
+    val raw: String,
+    val mangaId: Long,
+    val trackId: Int,
+    val chapterNumber: Float,
+)
+
+internal enum class DelayedTrackingOutcome {
+    SUCCESS,
+    INVALID,
+    RETRY,
+}
+
+internal fun parseDelayedTrackingEntry(raw: String): DelayedTrackingEntry? {
+    val items = raw.split(":")
+    if (items.size != 3) return null
+    val mangaId = items[0].toLongOrNull() ?: return null
+    val trackId = items[1].toIntOrNull() ?: return null
+    val chapterNumber = items[2].toFloatOrNull() ?: return null
+    return DelayedTrackingEntry(raw, mangaId, trackId, chapterNumber)
+}
+
+internal fun reconcileDelayedTrackings(
+    current: Set<String>,
+    completedOrInvalid: Set<String>,
+): Set<String> = current - completedOrInvalid
+
+internal suspend fun processDelayedTrackings(
+    readPending: () -> Set<String>,
+    writePending: (Set<String>) -> Unit,
+    processEntry: suspend (DelayedTrackingEntry) -> DelayedTrackingOutcome,
+): Boolean {
+    val snapshot = readPending()
+    if (snapshot.isEmpty()) return false
+
+    val completedOrInvalid = mutableSetOf<String>()
+    val parsed = mutableListOf<DelayedTrackingEntry>()
+    for (raw in snapshot) {
+        val entry = parseDelayedTrackingEntry(raw)
+        if (entry == null) {
+            completedOrInvalid.add(raw)
+        } else {
+            parsed.add(entry)
+        }
+    }
+
+    var hasFailures = false
+    try {
+        for ((_, entries) in parsed.groupBy { it.mangaId }) {
+            for (entry in entries.sortedBy { it.chapterNumber }) {
+                when (processEntry(entry)) {
+                    DelayedTrackingOutcome.SUCCESS,
+                    DelayedTrackingOutcome.INVALID,
+                    -> completedOrInvalid.add(entry.raw)
+                    DelayedTrackingOutcome.RETRY -> hasFailures = true
+                }
+            }
+        }
+    } finally {
+        if (completedOrInvalid.isNotEmpty()) {
+            writePending(reconcileDelayedTrackings(readPending(), completedOrInvalid))
+        }
+    }
+    return hasFailures
 }
