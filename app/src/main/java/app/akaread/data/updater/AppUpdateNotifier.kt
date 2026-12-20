@@ -55,7 +55,7 @@ internal class AppUpdateNotifier(
 
         val pendingIntent = NotificationReceiver.openUpdatePendingActivity(context, body, url, release.version)
         releasePageUrl = releaseUrl
-        with(notificationBuilder) {
+        with(NotificationCompat.Builder(context, Notifications.CHANNEL_COMMON)) {
             setContentTitle(context.getString(R.string.app_name))
             setContentText(
                 context.getString(
@@ -68,19 +68,19 @@ internal class AppUpdateNotifier(
             )
             setContentIntent(pendingIntent)
             setAutoCancel(true)
+            setOngoing(false)
+            setProgress(0, 0, false)
             setSmallIcon(android.R.drawable.stat_sys_download_done)
             color = context.getResourceColor(R.attr.colorPrimary)
-            clearActions()
             val isOnA12 = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
-            // Download action
             addAction(
                 android.R.drawable.stat_sys_download_done,
                 context.getString(if (isOnA12) R.string.update else R.string.download),
                 NotificationReceiver.startAppUpdatePendingJob(context, url, true),
             )
             addReleasePageAction()
+            show()
         }
-        notificationBuilder.show()
     }
 
     private fun NotificationCompat.Builder.addReleasePageAction() {
@@ -160,35 +160,67 @@ internal class AppUpdateNotifier(
         }
     }
 
+    fun onInstallConfirmationRequired(confirmIntent: Intent) {
+        val pendingIntent =
+            PendingIntent.getActivity(
+                context,
+                Notifications.ID_UPDATER,
+                confirmIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            )
+        with(NotificationCompat.Builder(context, Notifications.CHANNEL_INSTALLING)) {
+            setContentTitle(context.getString(R.string.app_name))
+            setContentText(context.getString(R.string.download_complete))
+            setSmallIcon(android.R.drawable.stat_sys_download_done)
+            priority = NotificationCompat.PRIORITY_HIGH
+            setAutoCancel(true)
+            setOngoing(false)
+            setOnlyAlertOnce(false)
+            setProgress(0, 0, false)
+            setContentIntent(pendingIntent)
+            addAction(
+                R.drawable.ic_system_update_24dp,
+                context.getString(R.string.install),
+                pendingIntent,
+            )
+            addAction(
+                R.drawable.ic_close_24dp,
+                context.getString(R.string.cancel),
+                NotificationReceiver.dismissNotificationPendingBroadcast(context, Notifications.ID_UPDATER),
+            )
+            addReleasePageAction()
+            show(Notifications.ID_UPDATER)
+        }
+    }
+
     /**
      * Call when apk download is finished.
      *
      * @param uri path location of apk.
      */
     fun onDownloadFinished(uri: Uri) {
-        with(notificationBuilder) {
+        with(NotificationCompat.Builder(context, Notifications.CHANNEL_COMMON)) {
+            setContentTitle(context.getString(R.string.app_name))
             setContentText(context.getString(R.string.download_complete))
             setSmallIcon(android.R.drawable.stat_sys_download_done)
             setAutoCancel(false)
+            setOngoing(false)
             setOnlyAlertOnce(false)
             setProgress(0, 0, false)
-            // Install action
             setContentIntent(NotificationHandler.installApkPendingActivity(context, uri))
-            clearActions()
             addAction(
                 R.drawable.ic_system_update_24dp,
                 context.getString(R.string.install),
                 NotificationHandler.installApkPendingActivity(context, uri),
             )
-            // Cancel action
             addAction(
                 R.drawable.ic_close_24dp,
                 context.getString(R.string.cancel),
                 NotificationReceiver.dismissNotificationPendingBroadcast(context, Notifications.ID_INSTALL),
             )
             addReleasePageAction()
+            show(Notifications.ID_INSTALL)
         }
-        notificationBuilder.show(Notifications.ID_INSTALL)
     }
 
     /** Call when apk download is finished. */
@@ -200,20 +232,21 @@ internal class AppUpdateNotifier(
             setAutoCancel(true)
             setOngoing(false)
             setProgress(0, 0, false)
-            val pendingIntent =
-                PendingIntent.getActivity(
-                    context,
-                    0,
-                    context.packageManager.getLaunchIntentForPackage(BuildConfig.APPLICATION_ID),
-                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            context.packageManager.getLaunchIntentForPackage(BuildConfig.APPLICATION_ID)?.let { launchIntent ->
+                val pendingIntent =
+                    PendingIntent.getActivity(
+                        context,
+                        0,
+                        launchIntent,
+                        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+                    )
+                setContentIntent(pendingIntent)
+                addAction(
+                    R.drawable.ic_system_update_24dp,
+                    context.getString(R.string.open),
+                    pendingIntent,
                 )
-            setContentIntent(pendingIntent)
-            clearActions()
-            addAction(
-                R.drawable.ic_system_update_24dp,
-                context.getString(R.string.open),
-                pendingIntent,
-            )
+            }
             addReleasePageAction()
             show(Notifications.ID_INSTALLED)
         }
@@ -225,56 +258,53 @@ internal class AppUpdateNotifier(
      * @param url web location of apk to download.
      */
     fun onDownloadError(url: String) {
-        with(notificationBuilder) {
+        with(NotificationCompat.Builder(context, Notifications.CHANNEL_COMMON)) {
+            setContentTitle(context.getString(R.string.app_name))
             setContentText(context.getString(R.string.download_error))
             setSmallIcon(android.R.drawable.stat_sys_warning)
             setOnlyAlertOnce(false)
             setAutoCancel(false)
+            setOngoing(false)
             setProgress(0, 0, false)
             color = ContextCompat.getColor(context, R.color.primaryAkaRead)
-            clearActions()
-            // Retry action
             addAction(
                 R.drawable.ic_refresh_24dp,
                 context.getString(R.string.retry),
                 NotificationReceiver.startAppUpdatePendingJob(context, url),
             )
-            // Cancel action
             addAction(
                 R.drawable.ic_close_24dp,
                 context.getString(R.string.cancel),
                 NotificationReceiver.dismissNotificationPendingBroadcast(context, Notifications.ID_UPDATER),
             )
             addReleasePageAction()
+            show(Notifications.ID_UPDATER)
         }
-        notificationBuilder.show(Notifications.ID_UPDATER)
     }
 
     fun onInstallError(uri: Uri) {
-        with(notificationBuilder) {
+        with(NotificationCompat.Builder(context, Notifications.CHANNEL_COMMON)) {
             setContentTitle(context.getString(R.string.app_name))
             setContentText(context.getString(R.string.could_not_install_update))
             setSmallIcon(android.R.drawable.stat_sys_warning)
             setOnlyAlertOnce(false)
             setAutoCancel(false)
+            setOngoing(false)
             setProgress(0, 0, false)
             color = ContextCompat.getColor(context, R.color.primaryAkaRead)
-            clearActions()
-            // Retry action
             addAction(
                 R.drawable.ic_refresh_24dp,
                 context.getString(R.string.retry),
                 NotificationHandler.installApkPendingActivity(context, uri),
             )
-            // Cancel action
             addAction(
                 R.drawable.ic_close_24dp,
                 context.getString(R.string.cancel),
                 NotificationReceiver.dismissNotificationPendingBroadcast(context, Notifications.ID_UPDATER),
             )
             addReleasePageAction()
+            show(Notifications.ID_UPDATER)
         }
-        notificationBuilder.show(Notifications.ID_UPDATER)
     }
 
     fun cancel() {

@@ -37,6 +37,7 @@ import app.akaread.util.system.notificationManager
 import app.akaread.util.system.toast
 import app.akaread.util.system.tryToSetForeground
 import app.akaread.util.system.withIOContext
+import app.akaread.util.system.withUIContext
 import app.akaread.di.AppGraph
 import app.akaread.di.fromAppGraph
 import kotlinx.coroutines.CancellationException
@@ -247,13 +248,15 @@ class AppDownloadInstallJob(
                 }
             }
         } catch (error: Exception) {
-            // Either install package can't be found (probably bots) or there's a security exception
-            // with the download manager. Nothing we can workaround.
-            context.toast(error.message)
+            if (error is CancellationException) throw error
+            Timber.e(error)
             notifier.cancelInstallNotification()
             notifier.onDownloadFinished(file.getUriCompat(context))
             PreferenceManager.getDefaultSharedPreferences(context).edit {
                 remove(NOTIFY_ON_INSTALL_KEY)
+            }
+            withUIContext {
+                context.toast(error.message)
             }
         }
     }
