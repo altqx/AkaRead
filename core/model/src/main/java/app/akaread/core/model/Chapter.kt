@@ -18,4 +18,6 @@ data class Chapter(
     val dateUpload: Long = 0L,
     val memo: JsonObject = JsonObject(emptyMap()),
     val thumbnailUrl: String? = null,
+    val hasMusic: Boolean = false,
+    val contentAccess: String = "open",
 )

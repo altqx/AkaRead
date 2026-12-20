@@ -41,6 +41,7 @@ import app.akaread.util.system.withUIContext
 import app.akaread.util.view.snack
 import app.akaread.util.view.withFadeTransaction
 import app.akaread.widget.TriStateCheckBox
+import kotlinx.coroutines.CancellationException
 import timber.log.Timber
 import java.util.Date
 import java.util.Locale
@@ -471,21 +472,25 @@ fun Manga.autoAddTrack(
         .forEach { service ->
             launchIO {
                 try {
+                    val mangaId = this@autoAddTrack.id ?: return@launchIO
                     service.match(this@autoAddTrack)?.let { track ->
-                        track.manga_id = this@autoAddTrack.id!!
-                        (service as TrackService).bind(track)
-                        db.insertTrack(track).executeAsBlocking()
+                        track.manga_id = mangaId
+                        val boundTrack = (service as TrackService).bind(track)
+                        boundTrack.manga_id = mangaId
+                        db.insertTrack(boundTrack).executeAsBlocking()
 
                         syncChaptersWithTrackServiceTwoWay(
                             db,
                             db.getChapters(this@autoAddTrack).executeAsBlocking(),
-                            track,
+                            boundTrack,
                             service as TrackService,
                         )
                         withUIContext {
                             onMangaMoved()
                         }
                     }
+                } catch (e: CancellationException) {
+                    throw e
                 } catch (e: Exception) {
                     Timber.w(e, "Could not match manga: ${this@autoAddTrack.title} with service $service")
                 }

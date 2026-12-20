@@ -47,6 +47,8 @@ class BackupWriter(
 class BackupReader(
     private val source: BufferedSource,
     private val parser: ProtoBuf,
+    private val maxEntryBytes: Long = MAX_ENTRY_BYTES,
+    private val maxMetadataBytes: Long = MAX_METADATA_BYTES,
 ) {
     private val metadata = Buffer()
     private var entryLength = NO_ENTRY
@@ -65,20 +67,31 @@ class BackupReader(
             if (fieldNumber == 0L) throw IOException("Invalid field number 0")
 
             if (tag == ENTRY_TAG) {
-                entryLength = source.readLength()
+                entryLength = source.readLength(maxEntryBytes)
                 return true
             }
 
             metadata.writeVarint(tag)
+            checkMetadataCapacity(0L)
             when (wireType) {
-                WIRE_TYPE_VARINT -> metadata.writeVarint(source.readVarint())
-                WIRE_TYPE_FIXED64 -> metadata.write(source, 8)
+                WIRE_TYPE_VARINT -> {
+                    metadata.writeVarint(source.readVarint())
+                    checkMetadataCapacity(0L)
+                }
+                WIRE_TYPE_FIXED64 -> {
+                    checkMetadataCapacity(8L)
+                    metadata.write(source, 8)
+                }
                 WIRE_TYPE_LENGTH_DELIMITED -> {
-                    val length = source.readLength()
+                    val length = source.readLength(maxMetadataBytes)
                     metadata.writeVarint(length)
+                    checkMetadataCapacity(length)
                     metadata.write(source, length)
                 }
-                WIRE_TYPE_FIXED32 -> metadata.write(source, 4)
+                WIRE_TYPE_FIXED32 -> {
+                    checkMetadataCapacity(4L)
+                    metadata.write(source, 4)
+                }
                 else -> throw IOException("Unsupported wire type $wireType")
             }
         }
@@ -108,6 +121,12 @@ class BackupReader(
         return decode(Backup.serializer(), metadata.readByteArray())
     }
 
+    private fun checkMetadataCapacity(additionalBytes: Long) {
+        if (metadata.size > maxMetadataBytes || additionalBytes > maxMetadataBytes - metadata.size) {
+            throw IOException("Backup metadata exceeds maximum size of $maxMetadataBytes bytes")
+        }
+    }
+
     private fun takeEntryLength(): Long {
         check(entryLength != NO_ENTRY)
         return entryLength.also { entryLength = NO_ENTRY }
@@ -122,6 +141,11 @@ class BackupReader(
         } catch (e: SerializationException) {
             throw IOException(e)
         }
+
+    companion object {
+        const val MAX_ENTRY_BYTES = 64L * 1024L * 1024L
+        const val MAX_METADATA_BYTES = 64L * 1024L * 1024L
+    }
 }
 
 private fun BufferedSource.readVarint(): Long {
@@ -134,9 +158,9 @@ private fun BufferedSource.readVarint(): Long {
     throw IOException("Malformed varint")
 }
 
-private fun BufferedSource.readLength(): Long {
+private fun BufferedSource.readLength(maxLength: Long): Long {
     val length = readVarint()
-    if (length !in 0..Int.MAX_VALUE) throw IOException("Invalid length $length")
+    if (length !in 0..maxLength) throw IOException("Invalid length $length")
     return length
 }
 

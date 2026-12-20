@@ -280,6 +280,7 @@ object AkaReadMigrations {
                 COALESCE(source_order, 0), date_fetch, date_upload,
                 COALESCE(memo, '{}'), chapter_thumbnail_url
             FROM chapters_old
+            WHERE manga_id IN (SELECT _id FROM mangas)
             """.trimIndent(),
         )
         db.execSQL(
@@ -295,6 +296,7 @@ object AkaReadMigrations {
                 COALESCE(remote_url, ''), COALESCE(start_date, 0),
                 COALESCE(finish_date, 0), COALESCE(private, 0)
             FROM manga_sync_old
+            WHERE manga_id IN (SELECT _id FROM mangas)
             """.trimIndent(),
         )
         db.execSQL(
@@ -302,6 +304,8 @@ object AkaReadMigrations {
             INSERT INTO mangas_categories(_id, manga_id, category_id)
             SELECT _id, manga_id, category_id
             FROM mangas_categories_old
+            WHERE manga_id IN (SELECT _id FROM mangas)
+              AND category_id IN (SELECT _id FROM categories)
             """.trimIndent(),
         )
         db.execSQL(
@@ -313,6 +317,7 @@ object AkaReadMigrations {
                 history_id, history_chapter_id,
                 COALESCE(history_last_read, 0), COALESCE(history_time_read, 0)
             FROM history_old
+            WHERE history_chapter_id IN (SELECT _id FROM chapters)
             """.trimIndent(),
         )
     }
@@ -449,7 +454,7 @@ object AkaReadMigrations {
             db.execSQL(
                 """
                 INSERT INTO manga_sync(_id, manga_id, sync_id, remote_id, library_id, title, last_chapter_read, total_chapters, status, score, remote_url, start_date, finish_date)
-                SELECT _id, manga_id, sync_id, remote_id, library_id, title, last_chapter_read, total_chapters, status, score, remote_url, start_date, finish_date
+                SELECT _id, manga_id, sync_id, remote_id, library_id, title, last_chapter_read, total_chapters, status, score, COALESCE(remote_url, ''), COALESCE(start_date, 0), COALESCE(finish_date, 0)
                 FROM manga_sync_tmp
                 """.trimIndent(),
             )

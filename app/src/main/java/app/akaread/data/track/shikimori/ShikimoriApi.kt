@@ -14,12 +14,13 @@ import eu.kanade.tachiyomi.network.jsonMime
 import eu.kanade.tachiyomi.network.parseAs
 import app.akaread.util.system.withIOContext
 import app.akaread.di.fromAppGraph
+import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
-import kotlinx.serialization.json.float
+import kotlinx.serialization.json.floatOrNull
 import kotlinx.serialization.json.int
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonObject
@@ -127,12 +128,17 @@ class ShikimoriApi(
                 val rates = getUserRates(track, user_id)
                 val id =
                     rates
-                        .last()
-                        .jsonObject["id"]!!
-                        .jsonPrimitive.content
+                        .lastOrNull()
+                        ?.jsonObject
+                        ?.get("id")
+                        ?.jsonPrimitive
+                        ?.contentOrNull
+                        ?: return@withIOContext false
                 val url = "$apiUrl/v2/user_rates/$id"
-                authClient.newCall(DELETE(url)).awaitSuccess()
+                authClient.newCall(DELETE(url)).awaitSuccess().close()
                 true
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 Timber.w(e)
                 false
@@ -144,16 +150,16 @@ class ShikimoriApi(
         mangas: JsonObject,
     ): Track =
         Track.create(TrackManager.SHIKIMORI).apply {
-            title = mangas["name"]!!.jsonPrimitive.content
+            title = mangas["name"]?.jsonPrimitive?.contentOrNull.orEmpty()
             media_id = obj["id"]!!.jsonPrimitive.long
-            total_chapters = mangas["chapters"]!!.jsonPrimitive.int
-            last_chapter_read = obj["chapters"]!!.jsonPrimitive.float
-            score = (obj["score"]!!.jsonPrimitive.int).toFloat()
-            status = toTrackStatus(obj["status"]!!.jsonPrimitive.content)
-            tracking_url = baseUrl + mangas["url"]!!.jsonPrimitive.content
+            total_chapters = mangas["chapters"]?.jsonPrimitive?.intOrNull ?: 0
+            last_chapter_read = obj["chapters"]?.jsonPrimitive?.floatOrNull ?: 0f
+            score = (obj["score"]?.jsonPrimitive?.intOrNull ?: 0).toFloat()
+            status = toTrackStatus(obj["status"]?.jsonPrimitive?.contentOrNull.orEmpty())
+            tracking_url = baseUrl + mangas["url"]?.jsonPrimitive?.contentOrNull.orEmpty()
         }
 
-    private fun getUserRates(
+    private suspend fun getUserRates(
         track: Track,
         user_id: String,
     ): JsonArray {
@@ -168,7 +174,7 @@ class ShikimoriApi(
         return with(json) {
             authClient
                 .newCall(GET(url.toString()))
-                .execute()
+                .awaitSuccess()
                 .parseAs()
         }
     }
@@ -256,17 +262,18 @@ class ShikimoriApi(
         internal fun jsonToSearch(obj: JsonObject): TrackSearch =
             TrackSearch.create(TrackManager.SHIKIMORI).apply {
                 media_id = obj["id"]!!.jsonPrimitive.long
-                title = obj["name"]!!.jsonPrimitive.content
+                title = obj["name"]?.jsonPrimitive?.contentOrNull.orEmpty()
                 total_chapters = obj["chapters"]?.jsonPrimitive?.intOrNull ?: 0
-                cover_url = baseUrl + obj["image"]!!.jsonObject["preview"]!!.jsonPrimitive.content
+                val previewPath = (obj["image"] as? JsonObject)?.get("preview")?.jsonPrimitive?.contentOrNull
+                cover_url = if (!previewPath.isNullOrEmpty()) baseUrl + previewPath else ""
                 summary = ""
-                tracking_url = baseUrl + obj["url"]!!.jsonPrimitive.content
-                publishing_status = obj["status"]!!.jsonPrimitive.content
-                publishing_type = obj["kind"]!!.jsonPrimitive.content
-                start_date = obj["aired_on"]?.jsonPrimitive?.contentOrNull ?: ""
+                tracking_url = baseUrl + obj["url"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                publishing_status = obj["status"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                publishing_type = obj["kind"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                start_date = obj["aired_on"]?.jsonPrimitive?.contentOrNull.orEmpty()
             }
 
-        private val oauthState = OAuthStateValidator()
+        private val oauthState = OAuthStateValidator("shikimori")
 
         fun authUrl() =
             loginUrl

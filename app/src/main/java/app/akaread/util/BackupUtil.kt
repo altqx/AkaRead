@@ -29,9 +29,10 @@ object BackupUtil {
         val backupCreator = BackupCreator(context)
 
         val backupStringSource =
-            context.contentResolver
-                .openInputStream(uri)!!
-                .source()
+            (
+                context.contentResolver.openInputStream(uri)
+                    ?: throw IOException("Unable to open backup file")
+            ).source()
                 .buffer()
 
         val backupBytes =

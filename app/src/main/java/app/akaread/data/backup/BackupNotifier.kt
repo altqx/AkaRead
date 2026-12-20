@@ -60,6 +60,7 @@ class BackupNotifier(
         with(completeNotificationBuilder) {
             setContentTitle(context.getString(R.string.backup_failed))
             setContentText(error)
+            clearActions()
 
             show(Notifications.ID_BACKUP_COMPLETE)
         }
@@ -118,12 +119,25 @@ class BackupNotifier(
         return builder
     }
 
-    fun showRestoreError(error: String?) {
+    fun showRestoreError(
+        error: String?,
+        logFile: File? = null,
+    ) {
         context.notificationManager.cancel(Notifications.ID_RESTORE_PROGRESS)
 
         with(completeNotificationBuilder) {
             setContentTitle(context.getString(R.string.restore_error))
             setContentText(error)
+            clearActions()
+
+            if (logFile != null && logFile.isFile) {
+                val uri = logFile.getUriCompat(context)
+                addAction(
+                    R.drawable.ic_eye_24dp,
+                    context.getString(R.string.open_log),
+                    NotificationReceiver.openErrorOrSkippedLogPendingActivity(context, uri),
+                )
+            }
 
             show(Notifications.ID_RESTORE_COMPLETE)
         }

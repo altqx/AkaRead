@@ -6,6 +6,7 @@ import androidx.lifecycle.lifecycleScope
 import app.akaread.data.track.comick.ComickMissingScopesException
 import app.akaread.util.system.launchIO
 import app.akaread.util.system.toast
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import timber.log.Timber
@@ -19,14 +20,15 @@ class ComickLoginActivity : BaseOAuthLoginActivity() {
             return
         }
         val code = data?.getQueryParameter("code")
-        if (code == null) {
-            trackManager.comick.logout()
+        if (code.isNullOrEmpty()) {
             returnToSettings()
             return
         }
         lifecycleScope.launchIO {
             try {
                 trackManager.comick.login(code)
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: ComickMissingScopesException) {
                 withContext(Dispatchers.Main) {
                     toast(e.message, Toast.LENGTH_LONG)

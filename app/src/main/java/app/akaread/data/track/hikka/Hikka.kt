@@ -101,6 +101,7 @@ class Hikka(
         return if (readContent != null) {
             track.score = readContent.score.toFloat()
             track.last_chapter_read = readContent.chapters.toFloat()
+            track.status = toTrackStatus(readContent.status)
             track.started_reading_date = (readContent.startDate ?: 0L) * 1000
             track.finished_reading_date = (readContent.endDate ?: 0L) * 1000
             update(track)

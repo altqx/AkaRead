@@ -92,23 +92,13 @@ class KavitaApi(
         val requestUrl = getApiVolumesUrl(url)
         try {
             val listVolumeDto =
-                with(json) {
-                    authClient
-                        .newCall(GET(requestUrl))
-                        .execute()
-                        .parseAs<List<VolumeDto>>()
+                authClient.newCall(GET(requestUrl)).execute().use { response ->
+                    if (!response.isSuccessful) {
+                        throw IOException("HTTP ${response.code} fetching total chapters")
+                    }
+                    with(json) { response.parseAs<List<VolumeDto>>() }
                 }
-            var volumeNumber = 0
-            var maxChapterNumber = 0
-            for (volume in listVolumeDto) {
-                if (volume.chapters.maxOf { it.number!!.toFloat() } == 0f) {
-                    volumeNumber++
-                } else if (maxChapterNumber < volume.chapters.maxOf { it.number!!.toFloat() }) {
-                    maxChapterNumber = volume.chapters.maxOf { it.number!!.toFloat().toInt() }
-                }
-            }
-
-            return if (maxChapterNumber > volumeNumber) maxChapterNumber else volumeNumber
+            return computeTotalChapters(listVolumeDto)
         } catch (e: Exception) {
             Timber.w(e, "Exception fetching Total Chapters. Request:$requestUrl")
             throw e
@@ -122,11 +112,7 @@ class KavitaApi(
             authClient.newCall(GET(requestUrl)).execute().use {
                 if (it.code == 200) {
                     return with(json) {
-                        it
-                            .parseAs<ChapterDto>()
-                            .number!!
-                            .replace(",", ".")
-                            .toFloat()
+                        parseChapterNumber(it.parseAs<ChapterDto>().number) ?: 0F
                     }
                 }
                 if (it.code == 204) {
@@ -179,6 +165,40 @@ class KavitaApi(
         authClient
             .newCall(POST(requestUrl, body = "{}".toRequestBody("application/json; charset=utf-8".toMediaTypeOrNull())))
             .awaitSuccess()
-        return getTrackSearch(track.tracking_url)
+            .close()
+        return getTrackSearch(track.tracking_url).apply {
+            id = track.id
+            manga_id = track.manga_id
+        }
+    }
+
+    companion object {
+        internal fun parseChapterNumber(raw: String?): Float? {
+            val trimmed = raw?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+            val normalized = trimmed.replace(",", ".")
+            normalized.toFloatOrNull()?.let { return it }
+            return normalized
+                .split("-")
+                .mapNotNull { it.trim().toFloatOrNull() }
+                .maxOrNull()
+        }
+
+        internal fun computeTotalChapters(volumes: List<VolumeDto>): Int {
+            var volumeNumber = 0
+            var maxChapterNumber = 0
+            for (volume in volumes) {
+                val maxInVolume =
+                    volume.chapters
+                        .mapNotNull { parseChapterNumber(it.number) }
+                        .maxOrNull()
+                        ?: continue
+                if (maxInVolume == 0f) {
+                    volumeNumber++
+                } else if (maxChapterNumber < maxInVolume) {
+                    maxChapterNumber = maxInVolume.toInt()
+                }
+            }
+            return maxOf(maxChapterNumber, volumeNumber)
+        }
     }
 }

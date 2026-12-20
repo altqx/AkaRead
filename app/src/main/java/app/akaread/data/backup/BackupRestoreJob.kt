@@ -16,9 +16,11 @@ import app.akaread.R
 import app.akaread.data.notification.Notifications
 import app.akaread.util.system.jobIsRunning
 import app.akaread.util.system.localeContext
+import app.akaread.util.system.notificationManager
 import app.akaread.util.system.tryToSetForeground
 import app.akaread.util.system.withIOContext
 import kotlinx.coroutines.CancellationException
+import timber.log.Timber
 
 class BackupRestoreJob(
     val context: Context,
@@ -28,6 +30,7 @@ class BackupRestoreJob(
     private val restorer = BackupRestorer(context, notifier)
 
     override suspend fun getForegroundInfo(): ForegroundInfo {
+        Notifications.ensureChannelsCreated(context)
         val notification = notifier.showRestoreProgress(progress = -1).build()
         val id = Notifications.ID_RESTORE_PROGRESS
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
@@ -38,6 +41,7 @@ class BackupRestoreJob(
     }
 
     override suspend fun doWork(): Result {
+        Notifications.ensureChannelsCreated(context)
         tryToSetForeground()
 
         val uriPath = inputData.getString(BackupConst.EXTRA_URI) ?: return Result.failure()
@@ -45,21 +49,28 @@ class BackupRestoreJob(
 
         val uri = Uri.parse(uriPath) ?: return Result.failure()
 
-        withIOContext {
-            try {
-                if (!restorer.restoreBackup(uri, flags)) {
-                    notifier.showRestoreError(context.getString(R.string.restoring_backup_canceled))
+        return try {
+            val completed =
+                withIOContext {
+                    restorer.restoreBackup(uri, flags)
                 }
-            } catch (exception: Exception) {
-                if (exception is CancellationException) {
-                    notifier.showRestoreError(context.getString(R.string.restoring_backup_canceled))
-                } else {
-                    restorer.writeErrorLog()
-                    notifier.showRestoreError(exception.message)
-                }
+            if (!completed) {
+                notifier.showRestoreError(context.getString(R.string.restoring_backup_canceled))
+                Result.failure()
+            } else {
+                Result.success()
             }
+        } catch (exception: CancellationException) {
+            notifier.showRestoreError(context.getString(R.string.restoring_backup_canceled))
+            throw exception
+        } catch (exception: Exception) {
+            Timber.e(exception)
+            val logFile = restorer.writeErrorLog(exception.message).takeIf { it.isFile }
+            notifier.showRestoreError(exception.message, logFile)
+            Result.failure()
+        } finally {
+            context.notificationManager.cancel(Notifications.ID_RESTORE_PROGRESS)
         }
-        return Result.success()
     }
 
     companion object {

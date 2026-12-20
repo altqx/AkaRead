@@ -83,9 +83,12 @@ interface HistoryQueries : DbProvider {
     fun getTotalReadDuration(): Long =
         roomDb.historyDao().getTotalReadDurationBlocking()?.coerceAtLeast(0L) ?: 0L
 
-    fun getHistoryByChapterUrl(chapterUrl: String): DbOperation<History?> =
+    fun getHistoryByChapterUrl(
+        chapterUrl: String,
+        mangaId: Long,
+    ): DbOperation<History?> =
         DbOperation {
-            roomDb.historyDao().getByChapterUrlBlocking(chapterUrl)?.toAppModel()
+            roomDb.historyDao().getByChapterUrlBlocking(chapterUrl, mangaId)?.toAppModel()
         }
 
     fun upsertHistoryLastRead(history: History): DbOperation<DbPutResult> =

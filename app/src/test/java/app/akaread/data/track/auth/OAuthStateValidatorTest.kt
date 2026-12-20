@@ -1,5 +1,6 @@
 package app.akaread.data.track.auth
 
+import app.akaread.core.common.Clock
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -42,6 +43,56 @@ class OAuthStateValidatorTest {
         guard.markPending()
         assertTrue(guard.consumePending())
         assertFalse(guard.consumePending())
+    }
+
+    @Test
+    fun pendingStateAndPkceVerifierSurviveProcessDeathWithinTtl() {
+        val backing = mutableMapOf<String, String>()
+        val store =
+            object : OAuthPendingStore {
+                override fun getString(key: String): String? = backing[key]
+
+                override fun putString(
+                    key: String,
+                    value: String,
+                ) {
+                    backing[key] = value
+                }
+
+                override fun remove(key: String) {
+                    backing.remove(key)
+                }
+            }
+        var now = 1_000_000L
+        val clock = Clock { now }
+
+        val beforeDeath = OAuthStateValidator("mal", store, clock, ttlMillis = 60_000L)
+        val state = beforeDeath.createState(codeVerifier = "pkce_verifier_123")
+
+        now += 30_000L
+        val afterDeath = OAuthStateValidator("mal", store, clock, ttlMillis = 60_000L)
+        assertTrue(afterDeath.verify(state))
+        assertFalse(afterDeath.verify(state))
+        assertEquals("pkce_verifier_123", afterDeath.consumeCodeVerifier())
+        assertEquals("", afterDeath.consumeCodeVerifier())
+
+        val expiredState = afterDeath.createState(codeVerifier = "expired_verifier")
+        now += 60_001L
+        val afterExpiry = OAuthStateValidator("mal", store, clock, ttlMillis = 60_000L)
+        assertFalse(afterExpiry.verify(expiredState))
+        assertEquals("", afterExpiry.consumeCodeVerifier())
+
+        val guardBefore = PendingLoginGuard("hikka", store, clock, ttlMillis = 60_000L)
+        guardBefore.markPending()
+        now += 10_000L
+        val guardAfter = PendingLoginGuard("hikka", store, clock, ttlMillis = 60_000L)
+        assertTrue(guardAfter.consumePending())
+        assertFalse(guardAfter.consumePending())
+
+        guardAfter.markPending()
+        now += 60_001L
+        val guardExpired = PendingLoginGuard("hikka", store, clock, ttlMillis = 60_000L)
+        assertFalse(guardExpired.consumePending())
     }
 
     @Test

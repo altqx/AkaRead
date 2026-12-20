@@ -46,6 +46,7 @@ import app.akaread.ui.main.MainActivity
 import app.akaread.util.compose.AppComposeTheme
 import app.akaread.util.system.isInNightMode
 import app.akaread.util.system.launchIO
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import timber.log.Timber
@@ -91,13 +92,17 @@ abstract class BaseOAuthLoginActivity : BaseThemedActivity() {
             }
         }
 
-        handleResult(intent.data)
+        if (savedInstanceState == null) {
+            handleResult(intent.data)
+        }
     }
 
     internal fun login(block: suspend () -> Unit) {
         lifecycleScope.launchIO {
             try {
                 block()
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 Timber.e(e)
             }

@@ -1,6 +1,7 @@
 package app.akaread.data.backup
 
 import app.akaread.core.preferences.PreferenceBackupMetadata
+import app.akaread.data.preference.Preference
 import app.akaread.data.preference.PreferenceKeys
 import app.akaread.BuildConfig.APPLICATION_ID as ID
 
@@ -50,10 +51,17 @@ object BackupConst {
 
     fun isAppState(key: String): Boolean = key in APP_STATE_PREFERENCE_KEYS || key.startsWith(APP_STATE_PREFIX)
 
+    fun isPrivatePreference(key: String): Boolean = Preference.isPrivate(key) || key in PRIVATE_PREFERENCE_KEYS
+
     fun isAppPreference(key: String): Boolean =
         key !in EXTENSION_REPO_PREFERENCE_KEYS &&
             key !in DEVICE_ONLY_PREFERENCE_KEYS &&
             !isAppState(key)
+
+    fun shouldBackupAppPreference(
+        key: String,
+        includePrivate: Boolean,
+    ): Boolean = isAppPreference(key) && (includePrivate || !isPrivatePreference(key))
 
     private const val APP_STATE_PREFIX = "__APP_STATE_"
 
@@ -62,7 +70,14 @@ object BackupConst {
             setOf(
                 PreferenceKeys.backupDirectory,
                 PreferenceKeys.downloadsDirectory,
+                PreferenceKeys.deniedA11FilePermission,
             )
+
+    private val PRIVATE_PREFERENCE_KEYS =
+        setOf(
+            PreferenceKeys.browseSearchHistory,
+            PreferenceKeys.librarySearchSuggestion,
+        )
 
     private val APP_STATE_PREFERENCE_KEYS =
         PreferenceBackupMetadata.appStateKeys +
@@ -74,6 +89,8 @@ object BackupConst {
                 PreferenceKeys.lastUsedCategory,
                 PreferenceKeys.lastUsedCategoryAtTop,
                 PreferenceKeys.lastUnlock,
+                PreferenceKeys.trackingsToAddOnline,
+                PreferenceKeys.skipUpdateVersion,
                 "library_unseen_updates_count",
                 "library_update_last_timestamp",
                 "last_library_suggestion",

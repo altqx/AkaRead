@@ -189,4 +189,30 @@ class BackupStreamTest {
             }
         }
     }
+
+    @Test
+    fun oversizedEntryOrMetadataThrowsIOExceptionBeforeAllocating() {
+        // Entry tag (field 1, length-delimited) followed by varint length = 64 MiB + 1.
+        val oversizedEntryLength = BackupReader.MAX_ENTRY_BYTES + 1L
+        val oversizedEntry = Buffer().apply { writeByte(0x0A) }
+        var remaining = oversizedEntryLength
+        while ((remaining and 0x7FL.inv()) != 0L) {
+            oversizedEntry.writeByte((remaining and 0x7F).toInt() or 0x80)
+            remaining = remaining ushr 7
+        }
+        oversizedEntry.writeByte(remaining.toInt())
+
+        assertThrows(IOException::class.java) {
+            BackupReader(oversizedEntry, parser).nextEntry()
+        }
+
+        val metadataBytes = parser.encodeToByteArray(sampleMetadata())
+        assertThrows(IOException::class.java) {
+            BackupReader(
+                source = Buffer().write(metadataBytes),
+                parser = parser,
+                maxMetadataBytes = 16L,
+            ).readMetadata()
+        }
+    }
 }

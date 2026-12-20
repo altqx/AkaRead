@@ -18,6 +18,7 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.protobuf.ProtoNumber
 import okio.buffer
 import okio.source
+import java.io.IOException
 import kotlin.time.Duration.Companion.seconds
 
 class BackupFileValidator(
@@ -40,9 +41,10 @@ class BackupFileValidator(
         val backup =
             try {
                 val rawSource =
-                    context.contentResolver
-                        .openInputStream(uri)!!
-                        .source()
+                    (
+                        context.contentResolver.openInputStream(uri)
+                            ?: throw IOException("Unable to open backup file")
+                    ).source()
                         .buffer()
                 BackupUtil
                     .openBackupSource(rawSource) {

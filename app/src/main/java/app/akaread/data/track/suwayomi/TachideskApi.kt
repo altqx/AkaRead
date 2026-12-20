@@ -84,7 +84,12 @@ class TachideskApi {
             with(json) {
                 client.newCall(GET("$url/chapters", headers)).awaitSuccess().parseAs<List<ChapterDataClass>>()
             }
-        val lastChapterIndex = chapters.first { it.chapterNumber == track.last_chapter_read }.index
+        val lastChapterIndex =
+            chapters
+                .filter { it.chapterNumber <= track.last_chapter_read }
+                .maxByOrNull { it.chapterNumber }
+                ?.index
+                ?: return track
 
         client
             .newCall(
@@ -98,8 +103,12 @@ class TachideskApi {
                         .build(),
                 ),
             ).awaitSuccess()
+            .close()
 
-        return getTrackSearch(track.tracking_url)
+        return getTrackSearch(track.tracking_url).apply {
+            id = track.id
+            manga_id = track.manga_id
+        }
     }
 
     val tachideskExtensionId by lazy {

@@ -44,6 +44,8 @@ internal fun MangaEntity.toDomain(): Series =
         notes = notes,
         fetchInterval = fetchInterval,
         nextUpdate = nextUpdate,
+        richMetadata = richMetadata,
+        sourceMigratorVersion = sourceMigratorVersion,
     )
 
 internal fun Series.toEntity(): MangaEntity =
@@ -71,6 +73,8 @@ internal fun Series.toEntity(): MangaEntity =
         notes = notes,
         fetchInterval = fetchInterval,
         nextUpdate = nextUpdate,
+        richMetadata = richMetadata,
+        sourceMigratorVersion = sourceMigratorVersion,
     )
 
 internal fun ChapterEntity.toDomain(): Chapter =
@@ -90,6 +94,8 @@ internal fun ChapterEntity.toDomain(): Chapter =
         dateUpload = dateUpload,
         memo = memo,
         thumbnailUrl = thumbnailUrl,
+        hasMusic = hasMusic,
+        contentAccess = contentAccess,
     )
 
 internal fun Chapter.toEntity(): ChapterEntity =
@@ -109,6 +115,8 @@ internal fun Chapter.toEntity(): ChapterEntity =
         dateUpload = dateUpload,
         memo = memo,
         thumbnailUrl = thumbnailUrl,
+        hasMusic = hasMusic,
+        contentAccess = contentAccess,
     )
 
 internal fun TrackEntity.toDomain(): Track =

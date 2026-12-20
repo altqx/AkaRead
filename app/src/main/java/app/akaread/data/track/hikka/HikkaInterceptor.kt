@@ -2,6 +2,7 @@ package app.akaread.data.track.hikka
 
 import app.akaread.core.common.Clock
 import app.akaread.core.common.SystemClock
+import app.akaread.data.track.auth.OAuthRefreshHttpException
 import app.akaread.data.track.auth.TrackerAuthInterceptor
 import app.akaread.data.track.auth.defaultTrackerJson
 import app.akaread.data.track.auth.executeTokenRefresh
@@ -10,7 +11,6 @@ import app.akaread.data.track.hikka.dto.HKAuthTokenInfo
 import app.akaread.data.track.hikka.dto.HKOAuth
 import kotlinx.serialization.json.Json
 import okhttp3.internal.closeQuietly
-import java.io.IOException
 
 class HikkaInterceptor(
     hikka: Hikka,
@@ -31,7 +31,7 @@ class HikkaInterceptor(
             if (!refreshResponse.isSuccessful) {
                 val code = refreshResponse.code
                 refreshResponse.closeQuietly()
-                throw IOException("Token refresh failed with HTTP $code")
+                throw OAuthRefreshHttpException(code)
             }
             refreshResponse.closeQuietly()
 

@@ -13,6 +13,7 @@ import app.akaread.data.backup.models.BackupProtoBuf
 import app.akaread.data.backup.models.BackupSource
 import app.akaread.data.backup.models.BackupSourcePreferences
 import app.akaread.data.backup.models.BooleanPreferenceValue
+import app.akaread.data.backup.models.BrokenBackupHistory
 import app.akaread.data.backup.models.FloatPreferenceValue
 import app.akaread.data.backup.models.IntPreferenceValue
 import app.akaread.data.backup.models.LongPreferenceValue
@@ -54,6 +55,7 @@ import okio.buffer
 import okio.source
 import timber.log.Timber
 import java.io.File
+import java.io.IOException
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -116,9 +118,10 @@ class BackupRestorer(
         block: (BackupReader) -> T,
     ): T {
         val rawSource =
-            context.contentResolver
-                .openInputStream(uri)!!
-                .source()
+            (
+                context.contentResolver.openInputStream(uri)
+                    ?: throw IOException("Unable to open backup file")
+            ).source()
                 .buffer()
         return BackupUtil
             .openBackupSource(rawSource) {
@@ -301,8 +304,7 @@ class BackupRestorer(
         val manga = backupManga.getMangaImpl()
         val chapters = backupManga.getChaptersImpl()
         val categories = backupManga.categories
-        val history =
-            backupManga.brokenHistory.map { BackupHistory(it.url, it.lastRead, it.readDuration) } + backupManga.history
+        val history = mergeBackupHistory(backupManga.brokenHistory, backupManga.history)
         val tracks = backupManga.getTrackingImpl()
         val customManga = backupManga.getCustomMangaInfo()
         val filteredScanlators = backupManga.excludedScanlators
@@ -361,6 +363,8 @@ class BackupRestorer(
                     customManga,
                 )
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             val sourceName = sourceMapping[manga.source] ?: manga.source.toString()
             errors.add(Date() to "${manga.title} [$sourceName]: ${e.message}")
@@ -768,21 +772,27 @@ class BackupRestorer(
         notifier.showRestoreProgress(title, progress, amount)
     }
 
-    internal fun writeErrorLog(): File {
+    internal fun writeErrorLog(fatalError: String? = null): File {
         try {
-            if (errors.isNotEmpty()) {
+            val entries =
+                if (!fatalError.isNullOrBlank()) {
+                    errors + (Date() to fatalError)
+                } else {
+                    errors
+                }
+            if (entries.isNotEmpty()) {
                 val file = context.createFileInCacheDir("akaread_restore.txt")
                 val sdf = SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS", Locale.getDefault())
 
                 file.bufferedWriter().use { out ->
-                    errors.forEach { (date, message) ->
+                    entries.forEach { (date, message) ->
                         out.write("[${sdf.format(date)}] $message\n")
                     }
                 }
                 return file
             }
         } catch (e: Exception) {
-            // Empty
+            Timber.w(e, "Failed writing restore error log")
         }
         return File("")
     }
@@ -807,6 +817,36 @@ class BackupRestorer(
                 PreferenceKeys.defaultChapterSortBySourceOrNumber,
                 PreferenceKeys.defaultChapterSortByAscendingOrDescending,
             )
+
+        internal fun mergeBackupHistory(
+            brokenHistory: List<BrokenBackupHistory>,
+            history: List<BackupHistory>,
+        ): List<BackupHistory> {
+            if (brokenHistory.isEmpty() && history.isEmpty()) return emptyList()
+            val merged = LinkedHashMap<String, BackupHistory>(brokenHistory.size + history.size)
+
+            fun mergeEntry(
+                url: String,
+                lastRead: Long,
+                readDuration: Long,
+            ) {
+                val existing = merged[url]
+                if (existing == null) {
+                    merged[url] = BackupHistory(url, lastRead, readDuration)
+                } else {
+                    merged[url] =
+                        BackupHistory(
+                            url = url,
+                            lastRead = max(existing.lastRead, lastRead),
+                            readDuration = max(existing.readDuration, readDuration),
+                        )
+                }
+            }
+
+            brokenHistory.forEach { mergeEntry(it.url, it.lastRead, it.readDuration) }
+            history.forEach { mergeEntry(it.url, it.lastRead, it.readDuration) }
+            return merged.values.toList()
+        }
 
         internal fun mergeExtensionStores(
             existingRepos: Set<String>,

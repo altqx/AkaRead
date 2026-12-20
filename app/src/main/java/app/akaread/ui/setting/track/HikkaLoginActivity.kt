@@ -11,10 +11,9 @@ class HikkaLoginActivity : BaseOAuthLoginActivity() {
             return
         }
         val reference = data?.getQueryParameter("reference")
-        if (reference != null) {
+        if (!reference.isNullOrEmpty()) {
             login { trackManager.hikka.login(reference) }
         } else {
-            trackManager.hikka.logout()
             returnToSettings()
         }
     }

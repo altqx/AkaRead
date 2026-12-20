@@ -235,7 +235,7 @@ class ComickApi(
                     .add("client_id", CLIENT_ID)
                     .add("code", code)
                     .add("redirect_uri", REDIRECT_URI)
-                    .add("code_verifier", codeVerifier)
+                    .add("code_verifier", oauthState.consumeCodeVerifier())
                     .add("resource", RESOURCE_URL)
                     .build()
 
@@ -272,11 +272,12 @@ class ComickApi(
         private const val API_BASE_URL = "https://api.comick.dev"
         private const val RESOURCE_URL = "$API_BASE_URL/integrations/v1"
 
-        private var codeVerifier: String = ""
-        private val oauthState = OAuthStateValidator()
+        private val oauthState = OAuthStateValidator("comick")
 
-        fun authUrl(): Uri =
-            "$OAUTH_URL/authorize"
+        fun authUrl(): Uri {
+            val codes = PkceUtil.generateS256Codes()
+            val state = oauthState.createState(codeVerifier = codes.codeVerifier)
+            return "$OAUTH_URL/authorize"
                 .toUri()
                 .buildUpon()
                 .appendQueryParameter("response_type", "code")
@@ -284,10 +285,11 @@ class ComickApi(
                 .appendQueryParameter("redirect_uri", REDIRECT_URI)
                 .appendQueryParameter("scope", SCOPES)
                 .appendQueryParameter("resource", RESOURCE_URL)
-                .appendQueryParameter("state", oauthState.createState())
-                .appendQueryParameter("code_challenge", getPkceS256ChallengeCode())
+                .appendQueryParameter("state", state)
+                .appendQueryParameter("code_challenge", codes.codeChallenge)
                 .appendQueryParameter("code_challenge_method", "S256")
                 .build()
+        }
 
         fun refreshTokenRequest(refreshToken: String) =
             POST(
@@ -310,11 +312,5 @@ class ComickApi(
                 .setScale(2, RoundingMode.HALF_UP)
                 .stripTrailingZeros()
                 .toPlainString()
-
-        private fun getPkceS256ChallengeCode(): String {
-            val codes = PkceUtil.generateS256Codes()
-            codeVerifier = codes.codeVerifier
-            return codes.codeChallenge
-        }
     }
 }

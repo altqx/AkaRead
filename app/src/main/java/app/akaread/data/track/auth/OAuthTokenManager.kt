@@ -3,10 +3,16 @@ package app.akaread.data.track.auth
 import app.akaread.core.common.Clock
 import app.akaread.core.common.SystemClock
 import app.akaread.data.track.TrackService
+import eu.kanade.tachiyomi.network.HttpException
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import java.io.IOException
+
+class OAuthRefreshHttpException(
+    val statusCode: Int,
+    message: String = "Token refresh failed with HTTP $statusCode",
+) : IOException(message)
 
 class OAuthTokenManager<T : Any>(
     private val trackerName: String,
@@ -80,11 +86,17 @@ class OAuthTokenManager<T : Any>(
             val refreshed =
                 try {
                     refreshToken(latest)
+                } catch (e: OAuthRefreshHttpException) {
+                    if (e.statusCode in AUTH_REJECTED_HTTP_CODES) {
+                        markAuthExpired()
+                    }
+                    throw e
                 } catch (e: IOException) {
-                    markAuthExpired()
                     throw e
                 } catch (e: Exception) {
-                    markAuthExpired()
+                    if (e is HttpException && e.code in AUTH_REJECTED_HTTP_CODES) {
+                        markAuthExpired()
+                    }
                     throw IOException("Failed to refresh token for $trackerName", e)
                 } ?: run {
                     markAuthExpired()
@@ -105,6 +117,10 @@ class OAuthTokenManager<T : Any>(
             loaded = true
         }
         return cachedToken
+    }
+
+    companion object {
+        private val AUTH_REJECTED_HTTP_CODES = setOf(400, 401, 403)
     }
 }
 

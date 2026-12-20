@@ -17,7 +17,6 @@ class AnilistLoginActivity : BaseOAuthLoginActivity() {
         if (!accessToken.isNullOrEmpty()) {
             login { trackManager.aniList.login(accessToken) }
         } else {
-            trackManager.aniList.logout()
             returnToSettings()
         }
     }

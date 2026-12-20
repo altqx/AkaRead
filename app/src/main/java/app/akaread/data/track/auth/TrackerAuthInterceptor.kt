@@ -7,7 +7,6 @@ import okhttp3.Interceptor
 import okhttp3.Request
 import okhttp3.Response
 import okhttp3.internal.closeQuietly
-import java.io.IOException
 
 open class TrackerAuthInterceptor<T : Any>(
     protected val tokenManager: OAuthTokenManager<T>,
@@ -47,7 +46,7 @@ internal inline fun <reified T : Any> executeTokenRefresh(
     if (!response.isSuccessful) {
         val code = response.code
         response.closeQuietly()
-        throw IOException("Token refresh failed with HTTP $code")
+        throw OAuthRefreshHttpException(code)
     }
     return response.use {
         json.decodeFromString<T>(it.body.string())

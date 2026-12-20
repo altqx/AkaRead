@@ -31,6 +31,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
+import java.net.URLEncoder
 
 class KitsuApi(
     private val client: OkHttpClient,
@@ -135,12 +136,11 @@ class KitsuApi(
                     ).awaitSuccess()
                     .parseAs<JsonObject>()
                     .let {
-                        val manga = it["data"]?.jsonObject
-                        if (manga != null) {
-                            val startedAt =
-                                manga["attributes"]!!.jsonObject["startedAt"]?.jsonPrimitive?.contentOrNull
-                            val finishedAt =
-                                manga["attributes"]!!.jsonObject["finishedAt"]?.jsonPrimitive?.contentOrNull
+                        val manga = it["data"] as? JsonObject
+                        val attrs = manga?.get("attributes") as? JsonObject
+                        if (attrs != null) {
+                            val startedAt = attrs["startedAt"]?.jsonPrimitive?.contentOrNull
+                            val finishedAt = attrs["finishedAt"]?.jsonPrimitive?.contentOrNull
                             val startedDate = KitsuDateHelper.parse(startedAt)
                             if (track.started_reading_date <= 0L || startedDate > 0) {
                                 track.started_reading_date = startedDate
@@ -257,7 +257,7 @@ class KitsuApi(
         withIOContext {
             val jsonObject =
                 buildJsonObject {
-                    put("params", "query=$query$algoliaFilter")
+                    put("params", buildAlgoliaSearchParams(query))
                 }
             with(json) {
                 client
@@ -303,13 +303,10 @@ class KitsuApi(
                     .awaitSuccess()
                     .parseAs<JsonObject>()
                     .let {
-                        val data = it["data"]!!.jsonArray
-                        if (data.size > 0) {
-                            val manga = it["included"]!!.jsonArray[0].jsonObject
-                            KitsuLibManga(data[0].jsonObject, manga).toTrack()
-                        } else {
-                            null
-                        }
+                        val data = it["data"] as? JsonArray ?: return@let null
+                        val entry = data.firstOrNull() as? JsonObject ?: return@let null
+                        val manga = (it["included"] as? JsonArray)?.firstOrNull() as? JsonObject ?: return@let null
+                        KitsuLibManga(entry, manga).toTrack()
                     }
             }
         }
@@ -329,10 +326,11 @@ class KitsuApi(
                     .awaitSuccess()
                     .parseAs<JsonObject>()
                     .let {
-                        val data = it["data"]!!.jsonArray
-                        if (data.size > 0) {
-                            val manga = it["included"]!!.jsonArray[0].jsonObject
-                            KitsuLibManga(data[0].jsonObject, manga).toTrack()
+                        val data = it["data"] as? JsonArray
+                        val entry = data?.firstOrNull() as? JsonObject
+                        val manga = (it["included"] as? JsonArray)?.firstOrNull() as? JsonObject
+                        if (entry != null && manga != null) {
+                            KitsuLibManga(entry, manga).toTrack()
                         } else {
                             throw Exception("Could not find manga")
                         }
@@ -416,8 +414,11 @@ class KitsuApi(
 
         fun mangaUrl(remoteId: Long): String = baseMangaUrl + remoteId
 
+        internal fun buildAlgoliaSearchParams(query: String): String =
+            "query=${URLEncoder.encode(query, Charsets.UTF_8.name())}$algoliaFilter"
+
         internal fun parseMangaDetails(data: JsonObject): TrackSearch {
-            val attributes = data["attributes"]!!.jsonObject
+            val attributes = data["attributes"] as? JsonObject ?: JsonObject(emptyMap())
             val id = data["id"]!!.jsonPrimitive.long
             val endDate = attributes["endDate"]?.jsonPrimitive?.contentOrNull
             val posterOriginal =

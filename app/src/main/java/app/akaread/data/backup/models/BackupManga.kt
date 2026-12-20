@@ -49,7 +49,7 @@ data class BackupManga(
     @ProtoNumber(112) var memo: String = "{}",
     @ProtoNumber(113) var nextUpdate: Long = 0,
     // SY specific values
-    @ProtoNumber(602) var customStatus: Int = 0,
+    @ProtoNumber(602) var customStatus: Int = -1,
     // J2K specific values
     @ProtoNumber(800) var customTitle: String? = null,
     @ProtoNumber(801) var customArtist: String? = null,
@@ -94,21 +94,23 @@ data class BackupManga(
         }
 
     fun getCustomMangaInfo(): CustomMangaManager.MangaJson? {
-        if (customTitle != null ||
+        val normalizedTitle = customTitle?.takeUnless(String::isBlank)
+        val normalizedStatus = customStatus.takeIf { it >= 0 }
+        if (normalizedTitle != null ||
             customArtist != null ||
             customAuthor != null ||
             customDescription != null ||
             customGenre != null ||
-            customStatus != 0
+            normalizedStatus != null
         ) {
             return CustomMangaManager.MangaJson(
                 id = 0L,
-                title = customTitle,
+                title = normalizedTitle,
                 author = customAuthor,
                 artist = customArtist,
                 description = customDescription,
                 genre = customGenre?.toTypedArray(),
-                status = customStatus.takeUnless { it == 0 },
+                status = normalizedStatus,
             )
         }
         return null
@@ -148,7 +150,7 @@ data class BackupManga(
                 richMetadata = encodeMangaRichMetadata(manga),
             ).also { backupManga ->
                 customMangaManager?.getManga(manga)?.let {
-                    backupManga.customTitle = it.title
+                    backupManga.customTitle = it.title.takeUnless(String::isBlank)
                     backupManga.customArtist = it.artist
                     backupManga.customAuthor = it.author
                     backupManga.customDescription = it.description

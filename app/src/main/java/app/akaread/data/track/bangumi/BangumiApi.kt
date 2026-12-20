@@ -192,7 +192,7 @@ class BangumiApi(
 
         private const val APP_JSON = "application/json"
 
-        private val oauthState = OAuthStateValidator()
+        private val oauthState = OAuthStateValidator("bangumi")
 
         fun authUrl(): Uri =
             loginUrl

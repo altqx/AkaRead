@@ -26,6 +26,8 @@ data class Series(
     val notes: String = "",
     val fetchInterval: Int = 0,
     val nextUpdate: Long = 0L,
+    val richMetadata: String = "{}",
+    val sourceMigratorVersion: Int = 0,
 )
 
 object SeriesStatus {

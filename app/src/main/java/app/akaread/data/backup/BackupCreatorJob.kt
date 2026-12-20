@@ -93,7 +93,9 @@ class BackupCreatorJob(
                         createAutomaticSubdir = unifiedAutoBackupDir == null,
                     )
                 }
-            if (!isAutoBackup) notifier.showBackupComplete(UniFile.fromUri(context, location.toUri()))
+            if (!isAutoBackup) {
+                UniFile.fromUri(context, location.toUri())?.let(notifier::showBackupComplete)
+            }
             Result.success()
         } catch (e: Exception) {
             if (e is CancellationException) throw e

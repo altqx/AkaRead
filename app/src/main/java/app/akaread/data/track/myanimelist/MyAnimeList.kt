@@ -158,6 +158,8 @@ class MyAnimeList(
         }
     }
 
+    fun verifyOAuthState(state: String?): Boolean = MyAnimeListApi.verifyOAuthState(state)
+
     override fun logout() {
         super.logout()
         interceptor.setAuth(null)

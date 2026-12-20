@@ -12,6 +12,7 @@ import app.akaread.data.backup.models.BackupSource
 import app.akaread.data.backup.models.BackupSourcePreferences
 import app.akaread.data.backup.models.BackupTracking
 import app.akaread.data.backup.models.BooleanPreferenceValue
+import app.akaread.data.backup.models.BrokenBackupHistory
 import app.akaread.data.backup.models.StringSetPreferenceValue
 import app.akaread.data.database.models.CategoryImpl
 import app.akaread.data.database.models.ChapterImpl
@@ -23,6 +24,7 @@ import app.akaread.data.preference.PreferenceKeys
 import app.akaread.data.track.TrackPreferences
 import app.akaread.extension.model.RepoMetadata
 import eu.kanade.tachiyomi.source.model.SChapter
+import eu.kanade.tachiyomi.source.model.SManga
 import app.akaread.source.model.toChapter
 import app.akaread.util.BackupUtil
 import kotlinx.serialization.Serializable
@@ -65,10 +67,19 @@ class BackupCompatibilityTest {
         assertFalse(BackupConst.isAppPreference("last_used_sources"))
         assertFalse(BackupConst.isAppPreference("last_version_code"))
         assertFalse(BackupConst.isAppPreference(PreferenceKeys.skipUpdateVersion))
+        assertFalse(BackupConst.isAppPreference(PreferenceKeys.trackingsToAddOnline))
+        assertFalse(BackupConst.isAppPreference(PreferenceKeys.deniedA11FilePermission))
         assertFalse(BackupConst.isAppPreference("__APP_STATE_custom_key"))
         assertTrue(BackupConst.isAppState(PreferenceKeys.lastAutoBackupTimestamp))
         assertTrue(BackupConst.isAppState(PreferenceKeys.skipUpdateVersion))
+        assertTrue(BackupConst.isAppState(PreferenceKeys.trackingsToAddOnline))
         assertTrue(BackupConst.isAppState("__APP_STATE_custom_key"))
+        assertTrue(BackupConst.isPrivatePreference(PreferenceKeys.browseSearchHistory))
+        assertTrue(BackupConst.isPrivatePreference(PreferenceKeys.librarySearchSuggestion))
+        assertFalse(BackupConst.shouldBackupAppPreference(PreferenceKeys.browseSearchHistory, includePrivate = false))
+        assertFalse(BackupConst.shouldBackupAppPreference(PreferenceKeys.librarySearchSuggestion, includePrivate = false))
+        assertTrue(BackupConst.shouldBackupAppPreference(PreferenceKeys.browseSearchHistory, includePrivate = true))
+        assertTrue(BackupConst.shouldBackupAppPreference(PreferenceKeys.librarySearchSuggestion, includePrivate = true))
         assertTrue(BackupConst.isAppPreference(PreferenceKeys.dohProvider))
         assertFalse(BackupConst.isAppState(PreferenceKeys.dohProvider))
         PreferenceBackupMetadata.deviceOnlyKeys.forEach { key ->
@@ -467,6 +478,62 @@ class BackupCompatibilityTest {
         assertEquals(existingMeta, mergedMeta["https://local.example.com/repo.json"])
         assertEquals("Filled", mergedMeta["https://nometa.example.com/repo.json"]?.name)
         assertEquals(meta, mergedMeta["https://one.example.com/repo.json"])
+    }
+
+    @Test
+    fun backupHistoryDeduplicationPruningAndCustomStatusRoundtripWork() {
+        val mergedHistory =
+            BackupRestorer.mergeBackupHistory(
+                brokenHistory =
+                    listOf(
+                        BrokenBackupHistory(url = "/ch/1", lastRead = 500L, readDuration = 120L),
+                        BrokenBackupHistory(url = "/ch/2", lastRead = 200L, readDuration = 30L),
+                    ),
+                history =
+                    listOf(
+                        BackupHistory(url = "/ch/1", lastRead = 900L, readDuration = 80L),
+                        BackupHistory(url = "/ch/3", lastRead = 300L, readDuration = 40L),
+                    ),
+            )
+        assertEquals(
+            listOf(
+                BackupHistory(url = "/ch/1", lastRead = 900L, readDuration = 120L),
+                BackupHistory(url = "/ch/2", lastRead = 200L, readDuration = 30L),
+                BackupHistory(url = "/ch/3", lastRead = 300L, readDuration = 40L),
+            ),
+            mergedHistory,
+        )
+
+        val names = listOf("a_2025-01-01.akabk", "a_2025-01-02.akabk", "a_2025-01-03.akabk", "a_2025-01-04.akabk")
+        assertEquals(
+            listOf("a_2025-01-03.akabk", "a_2025-01-02.akabk", "a_2025-01-01.akabk"),
+            selectBackupsToPrune(names, newBackupName = "a_2025-01-04.akabk", numberOfBackups = 0),
+        )
+        assertEquals(
+            listOf("a_2025-01-03.akabk", "a_2025-01-02.akabk", "a_2025-01-01.akabk"),
+            selectBackupsToPrune(names, newBackupName = "a_2025-01-04.akabk", numberOfBackups = 1),
+        )
+        assertEquals(
+            listOf("a_2025-01-02.akabk", "a_2025-01-01.akabk"),
+            selectBackupsToPrune(names, newBackupName = "a_2025-01-04.akabk", numberOfBackups = 2),
+        )
+
+        val noCustom = BackupManga(source = 1L, url = "/m")
+        assertEquals(-1, noCustom.customStatus)
+        assertNull(noCustom.getCustomMangaInfo())
+
+        val unknownStatusManga = BackupManga(source = 1L, url = "/m", customStatus = SManga.UNKNOWN)
+        val decodedUnknown = ProtoBuf.decodeFromByteArray<BackupManga>(ProtoBuf.encodeToByteArray(unknownStatusManga))
+        assertEquals(SManga.UNKNOWN, decodedUnknown.customStatus)
+        assertEquals(SManga.UNKNOWN, decodedUnknown.getCustomMangaInfo()?.status)
+        assertNull(decodedUnknown.getCustomMangaInfo()?.title)
+
+        val blankTitleAuthorOnly = BackupManga(source = 1L, url = "/m", customTitle = "   ", customAuthor = "A", customStatus = -1)
+        val decodedAuthorOnly = ProtoBuf.decodeFromByteArray<BackupManga>(ProtoBuf.encodeToByteArray(blankTitleAuthorOnly))
+        val customInfo = decodedAuthorOnly.getCustomMangaInfo()
+        assertNull(customInfo?.title)
+        assertEquals("A", customInfo?.author)
+        assertNull(customInfo?.status)
     }
 
     @Serializable

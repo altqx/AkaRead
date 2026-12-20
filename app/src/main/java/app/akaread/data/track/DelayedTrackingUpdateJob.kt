@@ -47,8 +47,8 @@ class DelayedTrackingUpdateJob(
                         }
                         try {
                             track.last_chapter_read = entry.chapterNumber
-                            service.update(track, true)
-                            db.insertTrack(track).executeAsBlocking()
+                            val updated = service.update(track, true)
+                            db.insertTrack(updated).executeAsBlocking()
                             DelayedTrackingOutcome.SUCCESS
                         } catch (e: CancellationException) {
                             throw e

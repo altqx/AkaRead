@@ -14,6 +14,7 @@ import eu.kanade.tachiyomi.network.awaitSuccess
 import eu.kanade.tachiyomi.network.parseAs
 import app.akaread.util.system.withIOContext
 import app.akaread.di.fromAppGraph
+import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.add
@@ -125,6 +126,8 @@ class MangaUpdatesApi(
                     ).awaitSuccess()
                     .parseAs<Rating>()
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             null
         }
@@ -142,13 +145,19 @@ class MangaUpdatesApi(
                         body = body.toString().toRequestBody(contentType),
                     ),
                 ).awaitSuccess()
+                .close()
         } else {
-            authClient
-                .newCall(
-                    DELETE(
-                        url = "$baseUrl/v1/series/${track.media_id}/rating",
-                    ),
-                ).awaitSuccess()
+            try {
+                authClient
+                    .newCall(
+                        DELETE(
+                            url = "$baseUrl/v1/series/${track.media_id}/rating",
+                        ),
+                    ).awaitSuccess()
+                    .close()
+            } catch (e: HttpException) {
+                if (e.code != 404) throw e
+            }
         }
     }
 

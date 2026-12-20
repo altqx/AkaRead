@@ -12,10 +12,9 @@ class ShikimoriLoginActivity : BaseOAuthLoginActivity() {
             return
         }
         val code = data?.getQueryParameter("code")
-        if (code != null) {
+        if (!code.isNullOrEmpty()) {
             login { trackManager.shikimori.login(code) }
         } else {
-            trackManager.shikimori.logout()
             returnToSettings()
         }
     }

@@ -17,8 +17,7 @@ class AnilistInterceptor(
                 trackerName = "Anilist",
                 json = json,
                 clock = clock,
-                // AniList returns epoch seconds; expire 1 minute early.
-                isExpired = { token, nowMillis -> nowMillis > token.expires * 1000L - EXPIRY_BUFFER_MILLIS },
+                isExpired = { token, nowMillis -> nowMillis > token.expires - EXPIRY_BUFFER_MILLIS },
             ),
         authorizationHeader = { "Authorization" to "Bearer ${it.access_token}" },
     ) {

@@ -10,9 +10,11 @@ import app.akaread.data.track.model.AutoTrackState
 import app.akaread.di.AppGraph
 import app.akaread.util.system.isOnline
 import app.akaread.util.system.launchIO
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import timber.log.Timber
+import java.util.concurrent.ConcurrentHashMap
 
 internal data class TrackSyncResolution(
     val chaptersToMarkRead: List<Chapter>,
@@ -81,15 +83,17 @@ fun syncChaptersWithTrackServiceTwoWay(
 
     launchIO {
         try {
-            service.update(remoteTrack)
-            db.insertTrack(remoteTrack).executeAsBlocking()
-        } catch (e: Throwable) {
+            val updated = service.update(remoteTrack)
+            db.insertTrack(updated).executeAsBlocking()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
             Timber.w(e)
         }
     }
 }
 
-private var trackingJobs = HashMap<Long, Pair<Job?, Float?>>()
+private val trackingJobs = ConcurrentHashMap<Long, Pair<Job, Float>>()
 
 /**
  * Starts the service that updates the last chapter read in sync services. This operation
@@ -109,17 +113,27 @@ fun updateTrackChapterMarkedAsRead(
 
     val newChapterRead = newLastChapter?.chapter_number ?: 0f
 
-    // To avoid unnecessary calls if multiple marked as read for same manga
-    if (trackingJobs[mangaId]?.second ?: 0f < newChapterRead) {
-        trackingJobs[mangaId]?.first?.cancel()
-
-        // We want these to execute even if the presenter is destroyed
-        trackingJobs[mangaId] = launchIO {
-            delay(delay)
-            updateTrackChapterRead(db, preferences, mangaId, newChapterRead)
-            fetchTracks?.invoke()
-            trackingJobs.remove(mangaId)
-        } to newChapterRead
+    trackingJobs.compute(mangaId) { _, existing ->
+        val existingChapter = existing?.second ?: 0f
+        if (existingChapter < newChapterRead) {
+            existing?.first?.cancel()
+            val job =
+                launchIO {
+                    val selfJob = coroutineContext[Job]
+                    try {
+                        delay(delay)
+                        updateTrackChapterRead(db, preferences, mangaId, newChapterRead)
+                        fetchTracks?.invoke()
+                    } finally {
+                        trackingJobs.computeIfPresent(mangaId) { _, current ->
+                            if (current.first === selfJob) null else current
+                        }
+                    }
+                }
+            job to newChapterRead
+        } else {
+            existing
+        }
     }
 }
 
@@ -133,7 +147,7 @@ suspend fun updateTrackChapterRead(
     val trackManager = AppGraph.get().trackManager
     val trackList = db.getTracks(mangaId).executeAsBlocking()
     val failures = mutableListOf<Pair<TrackService, String?>>()
-    trackList.map { track ->
+    trackList.forEach { track ->
         val service = trackManager.getService(track.sync_id)
         if (service != null && service.isLogged && newChapterRead > track.last_chapter_read) {
             if (retryWhenOnline && !preferences.context.isOnline()) {
@@ -141,8 +155,10 @@ suspend fun updateTrackChapterRead(
             } else if (preferences.context.isOnline()) {
                 try {
                     track.last_chapter_read = newChapterRead
-                    service.update(track, true)
-                    db.insertTrack(track).executeAsBlocking()
+                    val updated = service.update(track, true)
+                    db.insertTrack(updated).executeAsBlocking()
+                } catch (e: CancellationException) {
+                    throw e
                 } catch (e: Exception) {
                     Timber.e(e)
                     failures.add(service to e.localizedMessage)

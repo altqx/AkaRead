@@ -51,7 +51,6 @@ import app.akaread.data.database.models.Manga
 import app.akaread.data.database.models.MangaCategory
 import app.akaread.data.database.models.Track
 import app.akaread.data.library.CustomMangaManager
-import app.akaread.data.preference.Preference
 import app.akaread.data.preference.PreferenceStore
 import app.akaread.data.preference.PreferencesHelper
 import eu.kanade.tachiyomi.source.ConfigurableSource
@@ -89,26 +88,16 @@ class BackupCreator(
         createAutomaticSubdir: Boolean = true,
     ): String {
         var file: UniFile? = null
+        var autoBackupDir: UniFile? = null
         try {
             file = (
                 if (isAutoBackup) {
-                    // Get dir of file and create
                     var dir = UniFile.fromUri(context, uri)
                     if (createAutomaticSubdir) {
-                        dir = dir.createDirectory("automatic")
+                        dir = dir?.createDirectory("automatic")
                     }
-
-                    // Delete older backups
-                    val numberOfBackups = preferences.numberOfBackups().get()
-                    dir
-                        .listFiles { _, filename -> Backup.filenameRegex.matches(filename) }
-                        .orEmpty()
-                        .sortedByDescending { it.name }
-                        .drop(numberOfBackups - 1)
-                        .forEach { it.delete() }
-
-                    // Create new file to place backup
-                    dir.createFile(Backup.getBackupFilename())
+                    autoBackupDir = dir
+                    dir?.createFile(Backup.getBackupFilename())
                 } else {
                     UniFile.fromUri(context, uri)
                 }
@@ -122,65 +111,120 @@ class BackupCreator(
             file
                 .openOutputStream()
                 .also {
-                    // Force overwrite old file
                     (it as? FileOutputStream)?.channel?.truncate(0)
                 }.sink()
                 .gzip()
                 .buffer()
                 .use { sink ->
                     val writer = BackupWriter(sink, parser)
-                    db.inTransaction {
-                        val databaseManga =
-                            if (flags and BACKUP_LIBRARY_MASK == BACKUP_LIBRARY) {
-                                db.getFavoriteMangas().executeAsBlocking() +
-                                    if (flags and BACKUP_READ_MANGA_MASK == BACKUP_READ_MANGA) {
-                                        db.getReadNotInLibraryMangas().executeAsBlocking()
-                                    } else {
-                                        emptyList()
-                                    }
-                            } else {
-                                emptyList()
-                            }
-                        val categories =
-                            if (flags and BACKUP_CATEGORY_MASK == BACKUP_CATEGORY) {
-                                db.getCategories().executeAsBlocking()
-                            } else {
-                                emptyList()
-                            }
-                        val metadataPreview =
-                            Backup(
-                                backupManga = emptyList(),
-                                backupCategories = categories.map { BackupCategory.copyFrom(it) },
-                                backupPreferences = backupAppPreferences(flags) + backupExtensionRepoPreferences(flags),
-                                backupSourcePreferences = backupSourcePreferences(flags),
-                                backupExtensionStores = backupExtensionStores(flags),
-                            )
-                        if (!BackupFileValidator.hasRestorableContent(metadataPreview, databaseManga.isNotEmpty())) {
-                            throw IllegalStateException(context.getString(R.string.empty_backup_error))
+                    val databaseManga =
+                        if (flags and BACKUP_LIBRARY_MASK == BACKUP_LIBRARY) {
+                            db.getFavoriteMangas().executeAsBlocking() +
+                                if (flags and BACKUP_READ_MANGA_MASK == BACKUP_READ_MANGA) {
+                                    db.getReadNotInLibraryMangas().executeAsBlocking()
+                                } else {
+                                    emptyList()
+                                }
+                        } else {
+                            emptyList()
+                        }
+                    val categories =
+                        if (flags and BACKUP_CATEGORY_MASK == BACKUP_CATEGORY) {
+                            db.getCategories().executeAsBlocking()
+                        } else {
+                            emptyList()
+                        }
+                    val metadataPreview =
+                        Backup(
+                            backupManga = emptyList(),
+                            backupCategories = categories.map { BackupCategory.copyFrom(it) },
+                            backupPreferences = backupAppPreferences(flags) + backupExtensionRepoPreferences(flags),
+                            backupSourcePreferences = backupSourcePreferences(flags),
+                            backupExtensionStores = backupExtensionStores(flags),
+                        )
+                    if (!BackupFileValidator.hasRestorableContent(metadataPreview, databaseManga.isNotEmpty())) {
+                        throw IllegalStateException(context.getString(R.string.empty_backup_error))
+                    }
+
+                    val includeChapters = flags and BACKUP_CHAPTER_MASK == BACKUP_CHAPTER
+                    val includeHistory = flags and BACKUP_HISTORY_MASK == BACKUP_HISTORY
+                    val includeCategories = flags and BACKUP_CATEGORY_MASK == BACKUP_CATEGORY
+                    val includeTracks = flags and BACKUP_TRACK_MASK == BACKUP_TRACK
+
+                    val categoryOrdersByMangaId =
+                        if (databaseManga.isNotEmpty() && includeCategories && categories.isNotEmpty()) {
+                            indexBackupCategoryOrdersByMangaId(categories, loadAllMangaCategories())
+                        } else {
+                            emptyMap()
+                        }
+                    val tracksByMangaId =
+                        if (databaseManga.isNotEmpty() && includeTracks) {
+                            db.getTracks().executeAsBlocking().groupBy { it.manga_id }
+                        } else {
+                            emptyMap()
+                        }
+                    val historyByChapterId =
+                        if (databaseManga.isNotEmpty() && includeHistory) {
+                            loadAllHistory().associateBy { it.chapter_id }
+                        } else {
+                            emptyMap()
                         }
 
-                        val batchData = loadBackupBatchData(databaseManga, categories, flags)
-                        val sourceIds = linkedSetOf<Long>()
-                        databaseManga.forEach { manga ->
+                    val sourceIds = linkedSetOf<Long>()
+                    databaseManga.chunked(MANGA_CHUNK_SIZE).forEach { chunk ->
+                        val chunkMangaIds = chunk.mapNotNull { it.id }.distinct()
+                        val chaptersByMangaId =
+                            if (includeChapters || includeHistory) {
+                                loadChaptersByMangaId(chunkMangaIds)
+                            } else {
+                                emptyMap()
+                            }
+                        val historyByMangaId =
+                            if (includeHistory && chaptersByMangaId.isNotEmpty() && historyByChapterId.isNotEmpty()) {
+                                buildChunkHistoryByMangaId(chaptersByMangaId, historyByChapterId)
+                            } else {
+                                emptyMap()
+                            }
+                        val chunkData =
+                            BackupBatchData(
+                                chaptersByMangaId = chaptersByMangaId,
+                                categoryOrdersByMangaId = categoryOrdersByMangaId,
+                                tracksByMangaId = tracksByMangaId,
+                                historyByMangaId = historyByMangaId,
+                            )
+                        chunk.forEach { manga ->
                             sourceIds.add(manga.source)
-                            writer.writeEntry(backupManga(manga, flags, batchData))
+                            writer.writeEntry(backupManga(manga, flags, chunkData))
                         }
-                        writer.writeMetadata(
-                            metadataPreview.copy(
-                                backupSources = backupExtensionInfo(sourceIds),
-                            ),
-                        )
                     }
+                    writer.writeMetadata(
+                        metadataPreview.copy(
+                            backupSources = backupExtensionInfo(sourceIds),
+                        ),
+                    )
                     if (writer.isEmpty) {
                         throw IllegalStateException(context.getString(R.string.empty_backup_error))
                     }
                 }
             val fileUri = file.uri
 
-            // Make sure it's a valid backup file
             BackupFileValidator().validate(context, fileUri)
 
             if (isAutoBackup) {
+                val numberOfBackups = preferences.numberOfBackups().get()
+                val existingBackups =
+                    autoBackupDir
+                        ?.listFiles { _, filename -> Backup.filenameRegex.matches(filename) }
+                        .orEmpty()
+                val namesToDelete =
+                    selectBackupsToPrune(
+                        existingNames = existingBackups.mapNotNull { it.name },
+                        newBackupName = file.name,
+                        numberOfBackups = numberOfBackups,
+                    ).toSet()
+                existingBackups
+                    .filter { it.uri != fileUri && it.name in namesToDelete }
+                    .forEach { it.delete() }
                 preferences.lastAutoBackupTimestamp().set(System.currentTimeMillis())
             }
 
@@ -197,49 +241,23 @@ class BackupCreator(
             .map { sourceManager.getOrStub(it) }
             .map { BackupSource.copyFrom(it) }
 
-    private fun loadBackupBatchData(
-        databaseManga: List<Manga>,
-        categories: List<Category>,
-        flags: Int,
-    ): BackupBatchData {
-        if (databaseManga.isEmpty()) return BackupBatchData()
-        val mangaIds = databaseManga.mapNotNull { it.id }.distinct()
-        val includeChapters = flags and BACKUP_CHAPTER_MASK == BACKUP_CHAPTER
-        val includeHistory = flags and BACKUP_HISTORY_MASK == BACKUP_HISTORY
-        val includeCategories = flags and BACKUP_CATEGORY_MASK == BACKUP_CATEGORY
-        val includeTracks = flags and BACKUP_TRACK_MASK == BACKUP_TRACK
-
-        val chaptersByMangaId =
-            if (includeChapters || includeHistory) {
-                loadChaptersByMangaId(mangaIds)
-            } else {
-                emptyMap()
+    private fun buildChunkHistoryByMangaId(
+        chaptersByMangaId: Map<Long, List<Chapter>>,
+        historyByChapterId: Map<Long, History>,
+    ): Map<Long, List<BackupHistory>> {
+        val result = HashMap<Long, List<BackupHistory>>()
+        chaptersByMangaId.forEach { (mangaId, chapters) ->
+            val entries =
+                chapters.mapNotNull { chapter ->
+                    val chapterId = chapter.id ?: return@mapNotNull null
+                    val entry = historyByChapterId[chapterId] ?: return@mapNotNull null
+                    BackupHistory(chapter.url, entry.last_read, entry.time_read)
+                }
+            if (entries.isNotEmpty()) {
+                result[mangaId] = entries
             }
-        val categoryOrdersByMangaId =
-            if (includeCategories && categories.isNotEmpty()) {
-                indexBackupCategoryOrdersByMangaId(categories, loadAllMangaCategories())
-            } else {
-                emptyMap()
-            }
-        val tracksByMangaId =
-            if (includeTracks) {
-                db.getTracks().executeAsBlocking().groupBy { it.manga_id }
-            } else {
-                emptyMap()
-            }
-        val historyByMangaId =
-            if (includeHistory && chaptersByMangaId.isNotEmpty()) {
-                indexBackupHistoryByMangaId(chaptersByMangaId, loadAllHistory())
-            } else {
-                emptyMap()
-            }
-
-        return BackupBatchData(
-            chaptersByMangaId = chaptersByMangaId,
-            categoryOrdersByMangaId = categoryOrdersByMangaId,
-            tracksByMangaId = tracksByMangaId,
-            historyByMangaId = historyByMangaId,
-        )
+        }
+        return result
     }
 
     private fun loadChaptersByMangaId(mangaIds: List<Long>): Map<Long, List<Chapter>> {
@@ -348,7 +366,7 @@ class BackupCreator(
     @Suppress("UNCHECKED_CAST")
     private fun Map<String, *>.toBackupPreferences(includePrivate: Boolean): List<BackupPreference> {
         return this
-            .filterKeys { (includePrivate || !Preference.isPrivate(it)) && !BackupConst.isAppState(it) }
+            .filterKeys { (includePrivate || !BackupConst.isPrivatePreference(it)) && !BackupConst.isAppState(it) }
             .mapNotNull { (key, value) ->
                 // j2k fork differences
                 if (key == "library_sorting_mode" && value is Int) {
@@ -373,8 +391,19 @@ class BackupCreator(
 
     private companion object {
         const val SQLITE_MAX_BIND_CHUNK = 500
+        const val MANGA_CHUNK_SIZE = 100
     }
 }
+
+internal fun selectBackupsToPrune(
+    existingNames: List<String>,
+    newBackupName: String?,
+    numberOfBackups: Int,
+): List<String> =
+    existingNames
+        .filterNot { it == newBackupName }
+        .sortedDescending()
+        .drop((numberOfBackups - 1).coerceAtLeast(0))
 
 private data class BackupBatchData(
     val chaptersByMangaId: Map<Long, List<Chapter>> = emptyMap(),

@@ -43,11 +43,14 @@ interface HistoryDao {
         """
         SELECT history.* FROM history
         INNER JOIN chapters ON history.history_chapter_id = chapters._id
-        WHERE chapters.url = :chapterUrl
+        WHERE chapters.url = :chapterUrl AND chapters.manga_id = :mangaId
         LIMIT 1
         """,
     )
-    fun getByChapterUrlBlocking(chapterUrl: String): HistoryEntity?
+    fun getByChapterUrlBlocking(
+        chapterUrl: String,
+        mangaId: Long,
+    ): HistoryEntity?
 
     @Query("SELECT SUM(history_time_read) FROM history")
     fun getTotalReadDurationBlocking(): Long?

@@ -110,13 +110,19 @@ interface ChapterQueries : DbProvider {
                 val dao = roomDb.chapterDao()
                 val results = LinkedHashMap<Chapter, DbPutResult>(chapters.size)
                 chapters.forEach { chapter ->
+                    val mangaId = chapter.manga_id
                     val updated =
-                        dao.updateBackupByUrlBlocking(
-                            url = chapter.url,
-                            read = chapter.read,
-                            bookmark = chapter.bookmark,
-                            lastPageRead = chapter.last_page_read,
-                        )
+                        if (mangaId != null) {
+                            dao.updateBackupByUrlBlocking(
+                                url = chapter.url,
+                                mangaId = mangaId,
+                                read = chapter.read,
+                                bookmark = chapter.bookmark,
+                                lastPageRead = chapter.last_page_read,
+                            )
+                        } else {
+                            0
+                        }
                     results[chapter] = DbPutResult(numberOfRowsUpdated = updated)
                 }
                 DbPutResults(results)

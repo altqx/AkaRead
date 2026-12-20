@@ -6,6 +6,7 @@ import app.akaread.data.database.models.Manga
 import app.akaread.presentation.recents.UpcomingDateGroupUiState
 import app.akaread.presentation.recents.UpcomingMangaUiState
 import app.akaread.source.SourceManager
+import eu.kanade.tachiyomi.source.model.SManga
 import eu.kanade.tachiyomi.source.model.UpdateStrategy
 import java.time.Instant
 import java.time.LocalDate
@@ -18,6 +19,20 @@ import java.util.Locale
 object ReleaseScheduleFormatter {
     private val headerDateFormatter = DateTimeFormatter.ofPattern("EEE, MMM d", Locale.getDefault())
     private val shortDateFormatter = DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM)
+    private val NON_UPCOMING_STATUSES =
+        setOf(
+            SManga.COMPLETED,
+            SManga.CANCELLED,
+            SManga.PUBLISHING_FINISHED,
+            SManga.DROPPED,
+        )
+
+    internal fun isUpcomingEligible(manga: Manga): Boolean =
+        manga.id != null &&
+            manga.favorite &&
+            manga.next_update > 0L &&
+            manga.update_strategy == UpdateStrategy.ALWAYS_UPDATE &&
+            manga.status !in NON_UPCOMING_STATUSES
 
     fun formatNextUpdateBadge(
         context: Context,
@@ -113,8 +128,7 @@ object ReleaseScheduleFormatter {
         val scheduled =
             mangas
                 .asSequence()
-                .filter { it.id != null && it.favorite && it.next_update > 0L }
-                .filter { it.update_strategy == UpdateStrategy.ALWAYS_UPDATE }
+                .filter(::isUpcomingEligible)
                 .map { manga ->
                     val date = Instant.ofEpochMilli(manga.next_update).atZone(zone).toLocalDate()
                     manga to date

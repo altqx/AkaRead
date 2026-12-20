@@ -12,10 +12,9 @@ class MangaBakaLoginActivity : BaseOAuthLoginActivity() {
             return
         }
         val code = data?.getQueryParameter("code")
-        if (code != null) {
+        if (!code.isNullOrEmpty()) {
             login { trackManager.mangaBaka.login(code) }
         } else {
-            trackManager.mangaBaka.logout()
             returnToSettings()
         }
     }

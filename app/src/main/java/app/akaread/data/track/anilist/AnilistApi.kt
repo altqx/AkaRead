@@ -20,6 +20,7 @@ import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.encodeToJsonElement
+import kotlinx.serialization.json.floatOrNull
 import kotlinx.serialization.json.int
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonArray
@@ -246,8 +247,8 @@ class AnilistApi(
         ALUserManga(
             struct["id"]!!.jsonPrimitive.long,
             struct["status"]!!.jsonPrimitive.content,
-            struct["scoreRaw"]!!.jsonPrimitive.int,
-            struct["progress"]!!.jsonPrimitive.int,
+            struct["scoreRaw"]?.jsonPrimitive?.floatOrNull?.toInt() ?: 0,
+            struct["progress"]?.jsonPrimitive?.intOrNull ?: 0,
             parseDate(struct, "startedAt"),
             parseDate(struct, "completedAt"),
             struct["private"]?.jsonPrimitive?.booleanOrNull ?: false,
@@ -289,11 +290,11 @@ class AnilistApi(
         private fun jsonToALManga(struct: JsonObject): ALManga =
             ALManga(
                 struct["id"]!!.jsonPrimitive.long,
-                struct["title"]!!.jsonObject["userPreferred"]!!.jsonPrimitive.content,
-                struct["coverImage"]!!.jsonObject["large"]!!.jsonPrimitive.content,
+                (struct["title"] as? JsonObject)?.get("userPreferred")?.jsonPrimitive?.contentOrNull.orEmpty(),
+                (struct["coverImage"] as? JsonObject)?.get("large")?.jsonPrimitive?.contentOrNull.orEmpty(),
                 struct["description"]?.jsonPrimitive?.contentOrNull,
-                struct["format"]!!.jsonPrimitive.content.replace("_", "-"),
-                struct["status"]?.jsonPrimitive?.contentOrNull ?: "",
+                struct["format"]?.jsonPrimitive?.contentOrNull?.replace("_", "-").orEmpty(),
+                struct["status"]?.jsonPrimitive?.contentOrNull.orEmpty(),
                 parseDate(struct, "startDate"),
                 struct["chapters"]?.jsonPrimitive?.intOrNull ?: 0,
             )
@@ -303,17 +304,18 @@ class AnilistApi(
             dateKey: String,
         ): Long =
             try {
+                val dateObj = struct[dateKey] as? JsonObject ?: return 0L
+                val year = dateObj["year"]?.jsonPrimitive?.intOrNull ?: return 0L
+                val month = (dateObj["month"]?.jsonPrimitive?.intOrNull ?: return 0L) - 1
+                val day = dateObj["day"]?.jsonPrimitive?.intOrNull ?: return 0L
                 val date = Calendar.getInstance()
-                val year = struct[dateKey]!!.jsonObject["year"]!!.jsonPrimitive.int
-                val month = struct[dateKey]!!.jsonObject["month"]!!.jsonPrimitive.int - 1
-                val day = struct[dateKey]!!.jsonObject["day"]!!.jsonPrimitive.int
                 date.set(year, month, day)
                 date.timeInMillis
             } catch (_: Exception) {
                 0L
             }
 
-        private val oauthState = OAuthStateValidator()
+        private val oauthState = OAuthStateValidator("anilist")
 
         fun authUrl() =
             "${baseUrl.toUri()}oauth/authorize"

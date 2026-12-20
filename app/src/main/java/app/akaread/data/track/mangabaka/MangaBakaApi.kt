@@ -33,7 +33,12 @@ import okhttp3.Headers.Companion.headersOf
 import okhttp3.OkHttpClient
 import okhttp3.RequestBody.Companion.toRequestBody
 import java.math.RoundingMode
-import java.text.SimpleDateFormat
+import java.time.Instant
+import java.time.LocalDate
+import java.time.OffsetDateTime
+import java.time.ZoneOffset
+import java.time.format.DateTimeFormatter
+import java.time.format.DateTimeParseException
 import java.util.Locale
 
 class MangaBakaApi(
@@ -260,7 +265,7 @@ class MangaBakaApi(
                     .Builder()
                     .add("client_id", CLIENT_ID)
                     .add("code", code)
-                    .add("code_verifier", codeVerifier)
+                    .add("code_verifier", oauthState.consumeCodeVerifier())
                     .add("code_challenge_method", "S256")
                     .add("grant_type", "authorization_code")
                     .add("redirect_uri", REDIRECT_URI)
@@ -288,39 +293,51 @@ class MangaBakaApi(
 
         private const val REDIRECT_URI = "tachiyomij2k://mangabaka-auth"
 
-        private var codeVerifier: String = ""
-        private val oauthState = OAuthStateValidator()
+        private val oauthState = OAuthStateValidator("mangabaka")
 
-        private val isoDateFormat = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US)
-        private val dateOnlyFormat = SimpleDateFormat("yyyy-MM-dd", Locale.US)
+        internal fun formatIsoDate(epochMillis: Long): String =
+            Instant
+                .ofEpochMilli(epochMillis)
+                .atZone(ZoneOffset.UTC)
+                .toLocalDate()
+                .format(DateTimeFormatter.ISO_LOCAL_DATE)
 
-        private fun formatIsoDate(epochMillis: Long): String = dateOnlyFormat.format(epochMillis)
-
-        private fun parseIsoDate(dateString: String?): Long {
-            if (dateString.isNullOrEmpty()) return 0L
+        internal fun parseIsoDate(dateString: String?): Long {
+            if (dateString.isNullOrBlank()) return 0L
             return try {
-                isoDateFormat.parse(dateString)?.time ?: 0L
-            } catch (e: Exception) {
+                Instant.parse(dateString).toEpochMilli()
+            } catch (_: DateTimeParseException) {
                 try {
-                    dateOnlyFormat.parse(dateString)?.time ?: 0L
-                } catch (e: Exception) {
-                    0L
+                    OffsetDateTime.parse(dateString, DateTimeFormatter.ISO_OFFSET_DATE_TIME).toInstant().toEpochMilli()
+                } catch (_: DateTimeParseException) {
+                    try {
+                        LocalDate
+                            .parse(dateString, DateTimeFormatter.ISO_LOCAL_DATE)
+                            .atStartOfDay(ZoneOffset.UTC)
+                            .toInstant()
+                            .toEpochMilli()
+                    } catch (_: DateTimeParseException) {
+                        0L
+                    }
                 }
             }
         }
 
-        fun authUrl(): Uri =
-            "$OAUTH_URL/authorize"
+        fun authUrl(): Uri {
+            val codes = PkceUtil.generateS256Codes()
+            val state = oauthState.createState(codeVerifier = codes.codeVerifier)
+            return "$OAUTH_URL/authorize"
                 .toUri()
                 .buildUpon()
                 .appendQueryParameter("client_id", CLIENT_ID)
-                .appendQueryParameter("code_challenge", getPkceS256ChallengeCode())
+                .appendQueryParameter("code_challenge", codes.codeChallenge)
                 .appendQueryParameter("code_challenge_method", "S256")
                 .appendQueryParameter("response_type", "code")
                 .appendQueryParameter("scope", SCOPES)
                 .appendQueryParameter("redirect_uri", REDIRECT_URI)
-                .appendQueryParameter("state", oauthState.createState())
+                .appendQueryParameter("state", state)
                 .build()
+        }
 
         fun refreshTokenRequest(token: String) =
             POST(
@@ -334,16 +351,5 @@ class MangaBakaApi(
                         .add("redirect_uri", REDIRECT_URI)
                         .build(),
             )
-
-        private fun getPkceS256ChallengeCode(): String {
-            // MangaBaka requires an actually conformant PKCE process, unlike MAL
-            // 1. create verifier
-            // 2. create challenge from verifier (S256 hash -> base64 URL encode)
-            // 3. send challenge to /authorize
-            // 4. send verifier for access tokens to /token
-            val codes = PkceUtil.generateS256Codes()
-            codeVerifier = codes.codeVerifier
-            return codes.codeChallenge
-        }
     }
 }

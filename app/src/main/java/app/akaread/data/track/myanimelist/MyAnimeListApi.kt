@@ -4,6 +4,7 @@ import android.net.Uri
 import androidx.core.net.toUri
 import app.akaread.data.database.models.Track
 import app.akaread.data.track.TrackManager
+import app.akaread.data.track.auth.OAuthStateValidator
 import app.akaread.data.track.model.TrackSearch
 import eu.kanade.tachiyomi.network.GET
 import eu.kanade.tachiyomi.network.POST
@@ -16,10 +17,11 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.boolean
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
-import kotlinx.serialization.json.float
+import kotlinx.serialization.json.floatOrNull
 import kotlinx.serialization.json.int
+import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -47,7 +49,7 @@ class MyAnimeListApi(
                     .Builder()
                     .add("client_id", clientId)
                     .add("code", authCode)
-                    .add("code_verifier", codeVerifier)
+                    .add("code_verifier", oauthState.consumeCodeVerifier())
                     .add("grant_type", "authorization_code")
                     .build()
             with(json) {
@@ -117,30 +119,7 @@ class MyAnimeListApi(
                     .newCall(GET(url.toString()))
                     .awaitSuccess()
                     .parseAs<JsonObject>()
-                    .let {
-                        val obj = it.jsonObject
-                        TrackSearch.create(TrackManager.MYANIMELIST).apply {
-                            media_id = obj["id"]!!.jsonPrimitive.long
-                            title = obj["title"]!!.jsonPrimitive.content
-                            summary = obj["synopsis"]?.jsonPrimitive?.content ?: ""
-                            total_chapters = obj["num_chapters"]!!.jsonPrimitive.int
-                            cover_url = obj["main_picture"]
-                                ?.jsonObject
-                                ?.get("large")
-                                ?.jsonPrimitive
-                                ?.content ?: ""
-                            tracking_url = "https://myanimelist.net/manga/$media_id"
-                            publishing_status = obj["status"]!!.jsonPrimitive.content.replace("_", " ")
-                            publishing_type = obj["media_type"]!!.jsonPrimitive.content.replace("_", " ")
-                            start_date =
-                                try {
-                                    val outputDf = SimpleDateFormat("yyyy-MM-dd", Locale.US)
-                                    outputDf.format(obj["start_date"]!!)
-                                } catch (e: Exception) {
-                                    ""
-                                }
-                        }
-                    }
+                    .let(::parseMangaDetails)
             }
         }
 
@@ -151,7 +130,7 @@ class MyAnimeListApi(
                     .Builder()
                     .add("status", track.toMyAnimeListStatus() ?: "reading")
                     .add("is_rereading", (track.status == MyAnimeList.REREADING).toString())
-                    .add("score", track.score.toString())
+                    .add("score", track.score.toInt().toString())
                     .add("num_chapters_read", track.last_chapter_read.toInt().toString())
             convertToIsoDate(track.started_reading_date)?.let {
                 formBodyBuilder.add("start_date", it)
@@ -190,8 +169,8 @@ class MyAnimeListApi(
                     .awaitSuccess()
                     .parseAs<JsonObject>()
                     .let { obj ->
-                        track.total_chapters = obj["num_chapters"]!!.jsonPrimitive.int
-                        obj.jsonObject["my_list_status"]?.jsonObject?.let {
+                        track.total_chapters = obj["num_chapters"]?.jsonPrimitive?.intOrNull ?: 0
+                        (obj["my_list_status"] as? JsonObject)?.let {
                             parseMangaItem(it, track)
                         }
                     }
@@ -265,17 +244,17 @@ class MyAnimeListApi(
         response: JsonObject,
         track: Track,
     ): Track {
-        val obj = response.jsonObject
         return track.apply {
-            val isRereading = obj["is_rereading"]!!.jsonPrimitive.boolean
-            status = if (isRereading) MyAnimeList.REREADING else getStatus(obj["status"]!!.jsonPrimitive.content)
-            last_chapter_read = obj["num_chapters_read"]!!.jsonPrimitive.float
-            score = obj["score"]!!.jsonPrimitive.int.toFloat()
-            val startedDate = parseDate(obj["start_date"]?.jsonPrimitive?.content ?: "")
+            val isRereading = response["is_rereading"]?.jsonPrimitive?.booleanOrNull ?: false
+            val remoteStatus = response["status"]?.jsonPrimitive?.contentOrNull
+            status = if (isRereading) MyAnimeList.REREADING else getStatus(remoteStatus.orEmpty())
+            last_chapter_read = response["num_chapters_read"]?.jsonPrimitive?.floatOrNull ?: 0f
+            score = (response["score"]?.jsonPrimitive?.intOrNull ?: 0).toFloat()
+            val startedDate = parseDate(response["start_date"]?.jsonPrimitive?.contentOrNull.orEmpty())
             if (track.started_reading_date <= 0L || startedDate > 0) {
                 track.started_reading_date = startedDate
             }
-            val finishedDate = parseDate(obj["finish_date"]?.jsonPrimitive?.content ?: "")
+            val finishedDate = parseDate(response["finish_date"]?.jsonPrimitive?.contentOrNull.orEmpty())
             if (track.finished_reading_date <= 0L || finishedDate > 0) {
                 track.finished_reading_date = finishedDate
             }
@@ -327,16 +306,40 @@ class MyAnimeListApi(
 
         private const val listPaginationAmount = 250
 
-        private var codeVerifier: String = ""
+        private val oauthState = OAuthStateValidator("myanimelist")
 
-        fun authUrl(): Uri =
-            "$baseOAuthUrl/authorize"
+        internal fun parseMangaDetails(obj: JsonObject): TrackSearch =
+            TrackSearch.create(TrackManager.MYANIMELIST).apply {
+                media_id = obj["id"]!!.jsonPrimitive.long
+                title = obj["title"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                summary = obj["synopsis"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                total_chapters = obj["num_chapters"]?.jsonPrimitive?.intOrNull ?: 0
+                cover_url =
+                    (obj["main_picture"] as? JsonObject)
+                        ?.get("large")
+                        ?.jsonPrimitive
+                        ?.contentOrNull
+                        .orEmpty()
+                tracking_url = "https://myanimelist.net/manga/$media_id"
+                publishing_status = obj["status"]?.jsonPrimitive?.contentOrNull?.replace("_", " ").orEmpty()
+                publishing_type = obj["media_type"]?.jsonPrimitive?.contentOrNull?.replace("_", " ").orEmpty()
+                start_date = obj["start_date"]?.jsonPrimitive?.contentOrNull.orEmpty()
+            }
+
+        fun authUrl(): Uri {
+            val verifier = PkceUtil.generateCodeVerifier()
+            val state = oauthState.createState(codeVerifier = verifier)
+            return "$baseOAuthUrl/authorize"
                 .toUri()
                 .buildUpon()
                 .appendQueryParameter("client_id", clientId)
-                .appendQueryParameter("code_challenge", getPkceChallengeCode())
+                .appendQueryParameter("code_challenge", verifier)
                 .appendQueryParameter("response_type", "code")
+                .appendQueryParameter("state", state)
                 .build()
+        }
+
+        fun verifyOAuthState(state: String?): Boolean = oauthState.verify(state)
 
         fun mangaUrl(id: Long): Uri =
             "$baseApiUrl/manga"
@@ -355,9 +358,6 @@ class MyAnimeListApi(
                     .add("grant_type", "refresh_token")
                     .build()
 
-            // Add the Authorization header manually as this particular
-            // request is called by the interceptor itself so it doesn't reach
-            // the part where the token is added automatically.
             val headers =
                 Headers
                     .Builder()
@@ -365,11 +365,6 @@ class MyAnimeListApi(
                     .build()
 
             return POST("$baseOAuthUrl/token", body = formBody, headers = headers)
-        }
-
-        private fun getPkceChallengeCode(): String {
-            codeVerifier = PkceUtil.generateCodeVerifier()
-            return codeVerifier
         }
     }
 }

@@ -29,6 +29,7 @@ import app.akaread.data.database.models.Category
 import app.akaread.data.database.models.Chapter
 import app.akaread.data.database.models.LibraryManga
 import app.akaread.data.database.models.Manga
+import app.akaread.data.database.models.MangaImpl
 import app.akaread.data.download.DownloadJob
 import app.akaread.data.download.DownloadManager
 import app.akaread.data.notification.Notifications
@@ -66,6 +67,7 @@ import app.akaread.util.system.localeContext
 import app.akaread.util.system.tryToSetForeground
 import app.akaread.util.system.withIOContext
 import app.akaread.di.AppGraph
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
@@ -79,7 +81,6 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import timber.log.Timber
@@ -88,9 +89,10 @@ import java.lang.ref.WeakReference
 import java.time.LocalDate
 import java.time.ZoneId
 import java.util.Date
-import java.util.concurrent.CancellationException
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 
 class LibraryUpdateJob(
@@ -106,7 +108,9 @@ class LibraryUpdateJob(
     private val mangaShortcutManager: MangaShortcutManager = AppGraph.get().mangaShortcutManager
     private val customMangaManager: CustomMangaManager = AppGraph.get().customMangaManager
 
-    private var extraDeferredJobs = mutableListOf<Deferred<Any>>()
+    private val queueLock = Any()
+
+    private val extraDeferredJobs = ConcurrentLinkedQueue<Deferred<Boolean>>()
 
     private val extraScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val notifierScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -114,29 +118,27 @@ class LibraryUpdateJob(
 
     private val mangaToUpdate = mutableListOf<LibraryManga>()
 
-    private val mangaToUpdateMap = ConcurrentHashMap<Long, List<LibraryManga>>()
+    private val totalToUpdate = AtomicInteger(0)
 
-    private val categoryIds = mutableSetOf<Int>()
+    private val mangaToUpdateMap = ConcurrentHashMap<Long, ConcurrentLinkedQueue<LibraryManga>>()
 
-    // List containing new updates
+    private val activeSources = ConcurrentHashMap.newKeySet<Long>()
+
+    private val categoryIds = ConcurrentHashMap.newKeySet<Int>()
+
     private val newUpdates = ConcurrentHashMap<LibraryManga, Array<Chapter>>()
 
-    // List containing failed updates
-    private val failedUpdates = ConcurrentHashMap<Manga, String?>()
+    private val failedUpdates = ConcurrentHashMap<Manga, String>()
 
-    // List containing skipped updates
-    private val skippedUpdates = ConcurrentHashMap<Manga, String?>()
+    private val skippedUpdates = ConcurrentHashMap<Manga, String>()
 
-    // IDs of manga whose details were already refreshed alongside their chapter update
     private val detailsRefreshedMangaIds = ConcurrentHashMap.newKeySet<Long>()
 
     val count = AtomicInteger(0)
 
-    // Boolean to determine if user wants to automatically download new chapters.
     private val downloadNew: Boolean = preferences.downloadNewChapters().get()
 
-    // Boolean to determine if DownloadManager has downloads
-    private var hasDownloads = false
+    private val hasDownloads = AtomicBoolean(false)
 
     private val requestSemaphore = Semaphore(25)
 
@@ -183,8 +185,11 @@ class LibraryUpdateJob(
                     preferences.libraryUpdateLastTimestamp().set(Date().time)
                 }
 
-                val savedMangasSet = inputData.getLongArray(KEY_MANGAS)?.asList()?.plus(extraManga)?.toHashSet()
-                extraManga = emptyList()
+                val extraMangaSnapshot =
+                    synchronized(extraMangaLock) {
+                        extraManga.also { extraManga = emptyList() }
+                    }
+                val savedMangasSet = inputData.getLongArray(KEY_MANGAS)?.asList()?.plus(extraMangaSnapshot)?.toHashSet()
 
                 val mangaList =
                     (
@@ -258,7 +263,7 @@ class LibraryUpdateJob(
             if (manga.id == null || !manga.favorite) return@forEach
             if (manga.next_update > 0L) return@forEach
             if (manga.update_strategy != UpdateStrategy.ALWAYS_UPDATE) return@forEach
-            if (manga.status == SManga.COMPLETED) return@forEach
+            if (manga.status in NON_SCHEDULED_STATUSES) return@forEach
             val chapters = db.getChapters(manga).executeAsBlocking()
             if (chapters.isEmpty()) return@forEach
             val result =
@@ -282,23 +287,28 @@ class LibraryUpdateJob(
     }
 
     private suspend fun updateChaptersJob(mangaToAdd: List<LibraryManga>) {
-        // Initialize the variables holding the progress of the updates.
-        mangaToUpdate.addAll(mangaToAdd)
         val orderedGroups = orderLibraryUpdateGroups(mangaToAdd)
-        orderedGroups.forEach { (source, list) ->
-            mangaToUpdateMap[source] = list
+        synchronized(queueLock) {
+            mangaToUpdate.addAll(mangaToAdd)
+            totalToUpdate.set(mangaToUpdate.size)
+            orderedGroups.forEach { (source, list) ->
+                val queue = mangaToUpdateMap.computeIfAbsent(source) { ConcurrentLinkedQueue() }
+                queue.addAll(list)
+                activeSources.add(source)
+            }
         }
         orderedGroups.firstOrNull()?.second?.firstOrNull()?.let { firstManga ->
-            notifier.showProgressNotification(firstManga, 0, mangaToAdd.size)
+            notifier.showProgressNotification(firstManga, 0, totalToUpdate.get())
         }
         loggedServices = trackManager.services.filter { it.isLogged }
-        // checkIfMassiveUpdate()
         coroutineScope {
             val list =
                 orderedGroups.map { (source, _) ->
                     async {
                         try {
-                            requestSemaphore.withPermit { updateMangaInSource(source) }
+                            requestSemaphore.withPermit { drainSourceQueue(source) }
+                        } catch (e: CancellationException) {
+                            throw e
                         } catch (e: Exception) {
                             Timber.e(e)
                             false
@@ -306,8 +316,8 @@ class LibraryUpdateJob(
                     }
                 }
             val results = list.awaitAll()
-            if (!hasDownloads) {
-                hasDownloads = results.any { it }
+            if (results.any { it }) {
+                hasDownloads.set(true)
             }
             finishUpdates()
         }
@@ -321,7 +331,6 @@ class LibraryUpdateJob(
      */
     private suspend fun updateDetails(mangaToUpdate: List<LibraryManga>) =
         coroutineScope {
-            // Initialize the variables holding the progress of the updates.
             val count = AtomicInteger(0)
             val autoUpdateMangaTitles = preferences.autoUpdateMangaTitles().get()
             val asyncList =
@@ -346,7 +355,11 @@ class LibraryUpdateJob(
                                                 fetchDetails = true,
                                                 fetchChapters = false,
                                             ).getManga()
-                                    } catch (e: java.lang.Exception) {
+                                    } catch (e: CancellationException) {
+                                        throw e
+                                    } catch (e: VirtualMachineError) {
+                                        throw e
+                                    } catch (e: Throwable) {
                                         Timber.e(e)
                                         null
                                     }
@@ -371,23 +384,41 @@ class LibraryUpdateJob(
         networkManga: SManga,
         autoUpdateMangaTitles: Boolean = preferences.autoUpdateMangaTitles().get(),
     ) {
-        val thumbnailUrl = manga.thumbnail_url
+        val mangaId = manga.id
+        val oldThumbnailUrl = manga.thumbnail_url
         val hasCustomTitle = !customMangaManager.getManga(manga)?.title.isNullOrBlank()
-        val updateTitle =
-            shouldUpdateMangaTitle(
-                autoUpdateMangaTitles = autoUpdateMangaTitles,
-                hasCustomTitle = hasCustomTitle,
-                isFavorite = manga.favorite,
-            )
-        manga.copyFrom(networkManga, updateTitle = updateTitle)
-        manga.initialized = true
-        if (thumbnailUrl != manga.thumbnail_url) {
-            coverCache.deleteFromCache(thumbnailUrl)
-            // load new covers in background
+        var updatedThumbnailUrl: String? = null
+        var targetManga: Manga = manga
+        db.inTransaction {
+            val latest = mangaId?.let { db.getManga(it).executeAsBlocking() } ?: manga
+            val updateTitle =
+                shouldUpdateMangaTitle(
+                    autoUpdateMangaTitles = autoUpdateMangaTitles,
+                    hasCustomTitle = hasCustomTitle,
+                    isFavorite = latest.favorite,
+                )
+            if (latest is MangaImpl) {
+                latest.copyFrom(networkManga, updateTitle = updateTitle)
+            } else {
+                latest.copyFrom(networkManga)
+            }
+            latest.initialized = true
+            db.insertManga(latest).executeAsBlocking()
+            if (manga is MangaImpl) {
+                manga.copyFrom(networkManga, updateTitle = updateTitle)
+            } else {
+                manga.copyFrom(networkManga)
+            }
+            manga.initialized = true
+            updatedThumbnailUrl = latest.thumbnail_url
+            targetManga = latest
+        }
+        if (oldThumbnailUrl != updatedThumbnailUrl) {
+            coverCache.deleteFromCache(oldThumbnailUrl)
             val request =
                 ImageRequest
                     .Builder(context)
-                    .data(manga)
+                    .data(targetManga)
                     .memoryCachePolicy(CachePolicy.DISABLED)
                     .build()
             context.imageLoader.execute(request)
@@ -395,22 +426,19 @@ class LibraryUpdateJob(
             val request =
                 ImageRequest
                     .Builder(context)
-                    .data(manga)
+                    .data(targetManga)
                     .memoryCachePolicy(CachePolicy.DISABLED)
                     .diskCachePolicy(CachePolicy.WRITE_ONLY)
                     .build()
             context.imageLoader.execute(request)
         }
-        db.insertManga(manga).executeAsBlocking()
     }
 
     /**
      * Method that updates the metadata of the connected tracking services. It's called in a
      * background thread, so it's safe to do heavy operations or network calls here.
      */
-
     private suspend fun updateTrackings(mangaToUpdate: List<LibraryManga>) {
-        // Initialize the variables holding the progress of the updates.
         var count = 0
 
         val loggedServices = trackManager.services.filter { it.isLogged }
@@ -429,9 +457,16 @@ class LibraryUpdateJob(
                         db.insertTrack(newTrack).executeAsBlocking()
 
                         if (service is EnhancedTrackService || twowaySyncTracking) {
-                            syncChaptersWithTrackServiceTwoWay(db, db.getChapters(manga).executeAsBlocking(), track, service)
+                            syncChaptersWithTrackServiceTwoWay(
+                                db,
+                                db.getChapters(manga).executeAsBlocking(),
+                                newTrack,
+                                service,
+                            )
                             sendUpdate(manga.id)
                         }
+                    } catch (e: CancellationException) {
+                        throw e
                     } catch (e: Exception) {
                         Timber.e(e)
                     }
@@ -443,7 +478,17 @@ class LibraryUpdateJob(
 
     private suspend fun finishUpdates(wasStopped: Boolean = false) {
         if (!wasStopped && !isStopped) {
-            extraDeferredJobs.awaitAll()
+            while (true) {
+                val batch = mutableListOf<Deferred<Boolean>>()
+                while (true) {
+                    val deferred = extraDeferredJobs.poll() ?: break
+                    batch.add(deferred)
+                }
+                if (batch.isEmpty()) break
+                if (batch.awaitAll().any { it }) {
+                    hasDownloads.set(true)
+                }
+            }
         }
         if (newUpdates.isNotEmpty()) {
             val newChapterCount = newUpdates.values.sumOf { it.size }
@@ -455,11 +500,12 @@ class LibraryUpdateJob(
         }
         val shouldRunFollowUps = !wasStopped && !isStopped
         if (shouldRunFollowUps) {
+            val updatedSnapshot = synchronized(queueLock) { mangaToUpdate.toList() }
             val remainingDetails =
                 selectRemainingDetailsToRefresh(
                     autoUpdateMetadata = preferences.autoUpdateMetadata().get(),
                     refreshCoversToo = preferences.refreshCoversToo().get(),
-                    updatedManga = mangaToUpdate.toList(),
+                    updatedManga = updatedSnapshot,
                     mangaWithNewChapters = newUpdates.keys,
                     failedManga = failedUpdates.keys,
                     alreadyRefreshedIds = detailsRefreshedMangaIds,
@@ -469,27 +515,33 @@ class LibraryUpdateJob(
                 notifier.cancelProgressNotification()
             }
         }
-        if (newUpdates.isNotEmpty() && downloadNew && hasDownloads) {
+        if (newUpdates.isNotEmpty() && downloadNew && hasDownloads.get()) {
             DownloadJob.start(if (shouldRunFollowUps) context else applicationContext, runExtensionUpdatesAfter)
             runExtensionUpdatesAfter = false
         }
         newUpdates.clear()
         detailsRefreshedMangaIds.clear()
         if (skippedUpdates.isNotEmpty() && Notifications.isNotificationChannelEnabled(context, Notifications.CHANNEL_LIBRARY_SKIPPED)) {
-            val skippedFile =
+            val skippedUri =
                 writeErrorFile(
                     skippedUpdates,
                     "skipped",
                     context.getString(R.string.learn_why) + " - " + LibraryUpdateNotifier.HELP_SKIPPED_URL,
-                ).getUriCompat(context)
-            notifier.showUpdateSkippedNotification(skippedUpdates.map { it.key.title }, skippedFile)
+                )?.let { runCatching { it.getUriCompat(context) }.getOrNull() }
+            if (skippedUri != null) {
+                notifier.showUpdateSkippedNotification(skippedUpdates.map { it.key.title }, skippedUri)
+            }
         }
         if (failedUpdates.isNotEmpty() && Notifications.isNotificationChannelEnabled(context, Notifications.CHANNEL_LIBRARY_ERROR)) {
-            val errorFile = writeErrorFile(failedUpdates).getUriCompat(context)
-            notifier.showUpdateErrorNotification(failedUpdates.map { "${it.value}: ${it.key.title}" }, errorFile)
+            val errorUri =
+                writeErrorFile(failedUpdates)?.let { runCatching { it.getUriCompat(context) }.getOrNull() }
+            if (errorUri != null) {
+                notifier.showUpdateErrorNotification(failedUpdates.map { "${it.value}: ${it.key.title}" }, errorUri)
+            }
         }
         mangaShortcutManager.updateShortcuts(context)
         failedUpdates.clear()
+        skippedUpdates.clear()
         notifier.cancelProgressNotification()
         if (runExtensionUpdatesAfter && !DownloadJob.isRunning(context)) {
             ExtensionUpdateJob.runJobAgain(context, NetworkType.CONNECTED)
@@ -499,7 +551,7 @@ class LibraryUpdateJob(
 
     private fun checkIfMassiveUpdate() {
         val largestSourceSize =
-            mangaToUpdate
+            synchronized(queueLock) { mangaToUpdate.toList() }
                 .groupBy { it.source }
                 .filterKeys { sourceManager.get(it) !is UnmeteredSource }
                 .maxOfOrNull { it.value.size } ?: 0
@@ -508,27 +560,51 @@ class LibraryUpdateJob(
         }
     }
 
+    private suspend fun drainSourceQueue(source: Long): Boolean {
+        var sourceHasDownloads = false
+        while (true) {
+            if (updateMangaInSource(source)) {
+                sourceHasDownloads = true
+            }
+            val shouldContinue =
+                synchronized(queueLock) {
+                    val queue = mangaToUpdateMap[source]
+                    if (queue == null || queue.isEmpty()) {
+                        activeSources.remove(source)
+                        false
+                    } else {
+                        true
+                    }
+                }
+            if (!shouldContinue) break
+        }
+        return sourceHasDownloads
+    }
+
     private suspend fun updateMangaInSource(source: Long): Boolean {
-        val sourceMangas = mangaToUpdateMap[source] ?: return false
-        var count = 0
-        var hasDownloads = false
+        val queue = mangaToUpdateMap[source] ?: return false
+        var sourceHasDownloads = false
         val resolvedSource = sourceManager.get(source)
         if (resolvedSource == null) {
             val message = context.getString(R.string.source_not_installed)
-            sourceMangas.forEach { failedUpdates[it] = message }
-            mangaToUpdateMap[source] = emptyList()
+            while (true) {
+                val manga = queue.poll() ?: break
+                failedUpdates[manga] = message
+            }
             return false
         }
         if (resolvedSource is LocalSource) {
-            while (count < sourceMangas.size) {
-                val manga = sourceMangas[count]
+            while (true) {
+                val manga = queue.poll() ?: break
                 updateLocalMangaChapters(manga, this.count.andIncrement, resolvedSource)
-                count++
             }
-            mangaToUpdateMap[source] = emptyList()
             return false
         }
-        val httpSource = resolvedSource as? HttpSource ?: return false
+        val httpSource = resolvedSource as? HttpSource
+        if (httpSource == null) {
+            queue.clear()
+            return false
+        }
         val autoUpdateMetadata = preferences.autoUpdateMetadata().get()
         val refreshCoversToo = preferences.refreshCoversToo().get()
         val autoUpdateMangaTitles = preferences.autoUpdateMangaTitles().get()
@@ -539,8 +615,8 @@ class LibraryUpdateJob(
                 refreshCoversToo = refreshCoversToo,
                 sourceOverridesGetMangaUpdate = httpSource.overridesGetMangaUpdate,
             )
-        while (count < sourceMangas.size) {
-            val manga = sourceMangas[count]
+        while (true) {
+            val manga = queue.poll() ?: break
             val shouldDownload = manga.shouldDownloadNewChapters(db, preferences)
             if (updateMangaChapters(
                     manga,
@@ -552,12 +628,10 @@ class LibraryUpdateJob(
                     twowaySyncTracking,
                 )
             ) {
-                hasDownloads = true
+                sourceHasDownloads = true
             }
-            count++
         }
-        mangaToUpdateMap[source] = emptyList()
-        return hasDownloads
+        return sourceHasDownloads
     }
 
     private suspend fun updateLocalMangaChapters(
@@ -567,7 +641,7 @@ class LibraryUpdateJob(
     ) = coroutineScope {
         try {
             ensureActive()
-            notifier.showProgressNotification(manga, progress, mangaToUpdate.size)
+            notifier.showProgressNotification(manga, progress, totalToUpdate.get())
             val fetchedChapters = source.getChapterList(manga)
             if (fetchedChapters.isNotEmpty()) {
                 val newChapters = syncChaptersWithSource(db, fetchedChapters, manga, source)
@@ -580,11 +654,13 @@ class LibraryUpdateJob(
                     sendUpdate(manga.id)
                 }
             }
-        } catch (e: Exception) {
-            if (e !is CancellationException) {
-                failedUpdates[manga] = e.message
-                Timber.e("Failed updating local manga: ${manga.title}: $e")
-            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: VirtualMachineError) {
+            throw e
+        } catch (e: Throwable) {
+            failedUpdates[manga] = e.message ?: e::class.java.simpleName
+            Timber.e(e, "Failed updating local manga: ${manga.title}")
         }
     }
 
@@ -599,14 +675,10 @@ class LibraryUpdateJob(
     ): Boolean =
         coroutineScope {
             try {
-                var hasDownloads = false
+                var chapterHasDownloads = false
                 ensureActive()
-                notifier.showProgressNotification(manga, progress, mangaToUpdate.size)
+                notifier.showProgressNotification(manga, progress, totalToUpdate.get())
 
-                // Only worth combining with the details call if this source actually has its
-                // own implementation of getMangaUpdate; otherwise it's still two separate
-                // network calls under the hood, and refreshing details is better left to the
-                // dedicated pass that runs once everything else has finished.
                 val update =
                     source.getMangaUpdate(
                         if (fetchDetails) manga.copy() else manga,
@@ -634,7 +706,7 @@ class LibraryUpdateJob(
                                 )
                             if (chaptersToDownload.isNotEmpty()) {
                                 downloadChapters(manga, chaptersToDownload)
-                                hasDownloads = true
+                                chapterHasDownloads = true
                             }
                         }
                         val accessibleNewChapters = newChapters.first.filterNot { it.isRestricted() }
@@ -667,20 +739,29 @@ class LibraryUpdateJob(
                             try {
                                 val newTrack = service.refresh(track)
                                 db.insertTrack(newTrack).executeAsBlocking()
-                                syncChaptersWithTrackServiceTwoWay(db, db.getChapters(manga).executeAsBlocking(), track, service)
+                                syncChaptersWithTrackServiceTwoWay(
+                                    db,
+                                    db.getChapters(manga).executeAsBlocking(),
+                                    newTrack,
+                                    service,
+                                )
                                 sendUpdate(manga.id)
+                            } catch (e: CancellationException) {
+                                throw e
                             } catch (e: Exception) {
                                 Timber.e(e)
                             }
                         }
                     }
                 }
-                return@coroutineScope hasDownloads
-            } catch (e: Exception) {
-                if (e !is CancellationException) {
-                    failedUpdates[manga] = e.message
-                    Timber.e("Failed updating: ${manga.title}: $e")
-                }
+                return@coroutineScope chapterHasDownloads
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: VirtualMachineError) {
+                throw e
+            } catch (e: Throwable) {
+                failedUpdates[manga] = e.message ?: e::class.java.simpleName
+                Timber.e(e, "Failed updating: ${manga.title}")
                 return@coroutineScope false
             }
         }
@@ -782,16 +863,12 @@ class LibraryUpdateJob(
         errors: Map<Manga, String?>,
         fileName: String = "errors",
         additionalInfo: String? = null,
-    ): File {
+    ): File? {
         try {
             if (errors.isNotEmpty()) {
                 val file = context.createFileInCacheDir("akaread_update_$fileName.txt")
                 file.bufferedWriter().use { out ->
                     additionalInfo?.let { out.write("$it\n\n") }
-                    // Error file format:
-                    // ! Error
-                    //   # Source
-                    //     - Manga
                     errors.toList().groupBy({ it.second }, { it.first }).forEach { (error, mangas) ->
                         out.write("! ${error}\n")
                         mangas.groupBy { it.source }.forEach { (srcId, mangas) ->
@@ -806,17 +883,17 @@ class LibraryUpdateJob(
                 return file
             }
         } catch (e: Exception) {
-            // Empty
+            Timber.w(e, "Failed writing library update log file")
         }
-        return File("")
+        return null
     }
 
     private fun addMangaToQueue(
-        categoryId: Int,
+        categoryId: Int?,
         manga: List<LibraryManga>,
     ) {
         val mangas = filterMangaToUpdate(manga).sortedBy { it.title }
-        categoryIds.add(categoryId)
+        categoryId?.let { categoryIds.add(it) }
         addManga(mangas)
     }
 
@@ -827,33 +904,34 @@ class LibraryUpdateJob(
     }
 
     private fun addManga(mangaToAdd: List<LibraryManga>) {
-        val distinctManga = mangaToAdd.filter { it !in mangaToUpdate }
-        mangaToUpdate.addAll(distinctManga)
-        // checkIfMassiveUpdate()
-        distinctManga.groupBy { it.source }.forEach {
-            // if added queue items is a new source not in the async list or an async list has
-            // finished running
-            if (mangaToUpdateMap[it.key].isNullOrEmpty()) {
-                mangaToUpdateMap[it.key] = it.value
-                extraScope.launch {
-                    extraDeferredJobs.add(
-                        async(Dispatchers.IO) {
-                            val hasDLs =
-                                try {
-                                    requestSemaphore.withPermit { updateMangaInSource(it.key) }
-                                } catch (e: Exception) {
-                                    false
-                                }
-                            if (!hasDownloads) {
-                                hasDownloads = hasDLs
-                            }
-                        },
-                    )
+        val sourcesToStart = mutableListOf<Long>()
+        synchronized(queueLock) {
+            val existingIds = mangaToUpdate.mapNotNullTo(HashSet()) { it.id }
+            val distinctManga = mangaToAdd.filter { it.id == null || it.id !in existingIds }
+            if (distinctManga.isEmpty()) return
+            mangaToUpdate.addAll(distinctManga)
+            totalToUpdate.addAndGet(distinctManga.size)
+            distinctManga.groupBy { it.source }.forEach { (source, list) ->
+                val queue = mangaToUpdateMap.computeIfAbsent(source) { ConcurrentLinkedQueue() }
+                queue.addAll(list)
+                if (activeSources.add(source)) {
+                    sourcesToStart.add(source)
                 }
-            } else {
-                val list = mangaToUpdateMap[it.key] ?: emptyList()
-                mangaToUpdateMap[it.key] = (list + it.value)
             }
+        }
+        sourcesToStart.forEach { source ->
+            extraDeferredJobs.add(
+                extraScope.async(Dispatchers.IO) {
+                    try {
+                        requestSemaphore.withPermit { drainSourceQueue(source) }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        Timber.e(e)
+                        false
+                    }
+                },
+            )
         }
     }
 
@@ -887,8 +965,18 @@ class LibraryUpdateJob(
 
         private const val KEY_MANGAS = "mangas"
 
+        private val NON_SCHEDULED_STATUSES =
+            setOf(
+                SManga.COMPLETED,
+                SManga.CANCELLED,
+                SManga.PUBLISHING_FINISHED,
+                SManga.DROPPED,
+            )
+
+        @Volatile
         private var instance: WeakReference<LibraryUpdateJob>? = null
 
+        private val extraMangaLock = Any()
         private var extraManga = emptyList<Long>()
 
         val updateMutableFlow =
@@ -966,7 +1054,7 @@ class LibraryUpdateJob(
             return list.any { it.state == WorkInfo.State.RUNNING }
         }
 
-        fun categoryInQueue(id: Int?) = instance?.get()?.categoryIds?.contains(id) ?: false
+        fun categoryInQueue(id: Int?) = id != null && (instance?.get()?.categoryIds?.contains(id) == true)
 
         fun startNow(
             context: Context,
@@ -980,15 +1068,12 @@ class LibraryUpdateJob(
 
             if (isRunning(context)) {
                 if (target == Target.CHAPTERS) {
-                    category?.id?.let {
-                        if (mangaToUse != null) {
-                            instance?.get()?.addMangaToQueue(it, mangaToUse)
-                        } else {
-                            instance?.get()?.addCategory(it)
-                        }
+                    val runningJob = instance?.get()
+                    when {
+                        mangaToUse != null -> runningJob?.addMangaToQueue(category?.id, mangaToUse)
+                        category?.id != null -> runningJob?.addCategory(category.id!!)
                     }
                 }
-                // Already running either as a scheduled or manual job
                 return false
             }
 
@@ -996,12 +1081,15 @@ class LibraryUpdateJob(
             builder.putString(KEY_TARGET, target.name)
             category?.id?.let { id ->
                 builder.putInt(KEY_CATEGORY, id)
-                if (mangaToUse != null) {
-                    builder.putLongArray(
-                        KEY_MANGAS,
-                        mangaToUse.firstOrNull()?.id?.let { longArrayOf(it) } ?: longArrayOf(),
-                    )
-                    extraManga = mangaToUse.drop(1).mapNotNull { it.id }
+            }
+            if (mangaToUse != null) {
+                val mangaIds = mangaToUse.mapNotNull { it.id }
+                builder.putLongArray(
+                    KEY_MANGAS,
+                    mangaIds.firstOrNull()?.let { longArrayOf(it) } ?: longArrayOf(),
+                )
+                synchronized(extraMangaLock) {
+                    extraManga = mangaIds.drop(1)
                 }
             }
             val inputData = builder.build()

@@ -63,9 +63,12 @@ interface ChapterDao {
     @Update
     suspend fun update(chapter: ChapterEntity)
 
-    @Query("UPDATE chapters SET read = :read, bookmark = :bookmark, last_page_read = :lastPageRead WHERE url = :url")
+    @Query(
+        "UPDATE chapters SET read = :read, bookmark = :bookmark, last_page_read = :lastPageRead WHERE url = :url AND manga_id = :mangaId",
+    )
     fun updateBackupByUrlBlocking(
         url: String,
+        mangaId: Long,
         read: Boolean,
         bookmark: Boolean,
         lastPageRead: Int,

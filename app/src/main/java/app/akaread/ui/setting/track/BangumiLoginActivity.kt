@@ -12,10 +12,9 @@ class BangumiLoginActivity : BaseOAuthLoginActivity() {
             return
         }
         val code = data?.getQueryParameter("code")
-        if (code != null) {
+        if (!code.isNullOrEmpty()) {
             login { trackManager.bangumi.login(code) }
         } else {
-            trackManager.bangumi.logout()
             returnToSettings()
         }
     }

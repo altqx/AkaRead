@@ -141,7 +141,7 @@ class OAuthTokenManagerTest {
     }
 
     @Test
-    fun refreshFailureMarksAuthExpiredAndThrowsIOException() {
+    fun refreshFailureMarksAuthExpiredOnlyOnAuthRejectionOrMissingToken() {
         val clock = FakeClock(now = 2_000L)
         val store = FakeTokenStore(initial = "expired|1000")
         val manager = createManager(clock, store)
@@ -155,6 +155,39 @@ class OAuthTokenManagerTest {
         assertTrue(threwNull)
         assertEquals(1, store.expiredMarks.get())
 
+        for (code in listOf(400, 401, 403)) {
+            var threwAuth = false
+            try {
+                manager.requireValidToken { throw OAuthRefreshHttpException(code) }
+            } catch (e: OAuthRefreshHttpException) {
+                assertEquals(code, e.statusCode)
+                threwAuth = true
+            }
+            assertTrue(threwAuth)
+        }
+        assertEquals(4, store.expiredMarks.get())
+
+        for (code in listOf(500, 502, 503)) {
+            var threwServer = false
+            try {
+                manager.requireValidToken { throw OAuthRefreshHttpException(code) }
+            } catch (e: OAuthRefreshHttpException) {
+                assertEquals(code, e.statusCode)
+                threwServer = true
+            }
+            assertTrue(threwServer)
+        }
+        assertEquals(4, store.expiredMarks.get())
+
+        var threwOffline = false
+        try {
+            manager.requireValidToken { throw IOException("offline") }
+        } catch (_: IOException) {
+            threwOffline = true
+        }
+        assertTrue(threwOffline)
+        assertEquals(4, store.expiredMarks.get())
+
         var threwRuntime = false
         try {
             manager.requireValidToken { throw IllegalStateException("bad payload") }
@@ -162,7 +195,7 @@ class OAuthTokenManagerTest {
             threwRuntime = true
         }
         assertTrue(threwRuntime)
-        assertEquals(2, store.expiredMarks.get())
+        assertEquals(4, store.expiredMarks.get())
 
         val unauthenticatedStore = FakeTokenStore(initial = null)
         val unauthenticatedManager = createManager(clock, unauthenticatedStore)

@@ -128,7 +128,7 @@ class HikkaApi(
 
     suspend fun getRead(track: Track): HKRead? =
         withIOContext {
-            val slug = track.tracking_url.split("/")[4]
+            val slug = extractSlug(track.tracking_url)
             val url = "$BASE_API_URL/read/manga/$slug".toUri().buildUpon().build()
             with(json) {
                 try {
@@ -148,7 +148,7 @@ class HikkaApi(
 
     suspend fun getManga(track: Track): TrackSearch =
         withIOContext {
-            val slug = track.tracking_url.split("/")[4]
+            val slug = extractSlug(track.tracking_url)
             val url =
                 "$BASE_API_URL/manga/$slug"
                     .toUri()
@@ -166,7 +166,7 @@ class HikkaApi(
 
     suspend fun deleteUserManga(track: Track) =
         withIOContext {
-            val slug = track.tracking_url.split("/")[4]
+            val slug = extractSlug(track.tracking_url)
 
             val url =
                 "$BASE_API_URL/read/manga/$slug"
@@ -177,11 +177,12 @@ class HikkaApi(
             authClient
                 .newCall(DELETE(url.toString()))
                 .awaitSuccess()
+                .close()
         }
 
     suspend fun addUserManga(track: Track): Track =
         withIOContext {
-            val slug = track.tracking_url.split("/")[4]
+            val slug = extractSlug(track.tracking_url)
 
             val url =
                 "$BASE_API_URL/read/manga/$slug"
@@ -238,7 +239,25 @@ class HikkaApi(
         private const val CLIENT_SECRET =
             "ZQR9eSZiYg_T1-xlVQcfXRMzCeEmBj9GLfEwlM5ASEwVh6d2T_KBuXCKx9A818vKT155Bot6NpB61yIx8S_CaEJxDLh4L7xw5oxuOjAs8QFw7THwY-lS8uYfdVLE4zZ6"
 
-        private val pendingLogin = PendingLoginGuard()
+        private val pendingLogin = PendingLoginGuard("hikka")
+
+        internal fun extractSlug(trackingUrl: String): String {
+            val parsedSegment =
+                runCatching {
+                    val segments = Uri.parse(trackingUrl)?.pathSegments.orEmpty()
+                    if (segments.size >= 2) segments.last() else null
+                }.getOrNull()
+            val slug =
+                parsedSegment?.takeIf { it.isNotBlank() }
+                    ?: trackingUrl
+                        .substringBefore('?')
+                        .substringBefore('#')
+                        .trimEnd('/')
+                        .split("/")
+                        .getOrNull(4)
+                        ?.takeIf { it.isNotBlank() }
+            return slug ?: throw IllegalArgumentException("Invalid Hikka tracking URL: $trackingUrl")
+        }
 
         fun authUrl(): Uri {
             pendingLogin.markPending()
