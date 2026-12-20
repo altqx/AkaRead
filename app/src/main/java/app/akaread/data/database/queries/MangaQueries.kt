@@ -179,7 +179,7 @@ interface MangaQueries : DbProvider {
     fun updateMangaTitle(manga: Manga): DbOperation<DbPutResult> =
         DbOperation {
             val id = manga.id ?: return@DbOperation DbPutResult(numberOfRowsUpdated = 0)
-            DbPutResult(numberOfRowsUpdated = roomDb.mangaDao().updateTitleBlocking(id, manga.title))
+            DbPutResult(numberOfRowsUpdated = roomDb.mangaDao().updateTitleBlocking(id, manga.originalTitle))
         }
 
     fun updateMangaInfo(manga: Manga): DbOperation<DbPutResult> =
