@@ -40,6 +40,7 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SelectAll
 import androidx.compose.material.icons.outlined.EditNote
 import androidx.compose.material.icons.outlined.Event
+import androidx.compose.material.icons.outlined.Translate
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -78,8 +79,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
-import coil3.network.NetworkHeaders
-import coil3.network.httpHeaders
 import coil3.request.ImageRequest
 import coil3.request.crossfade
 import coil3.size.Precision
@@ -122,8 +121,7 @@ fun MangaDetailsHeader(
     MangaDetailsHeader(
         coverModel = state.coverModel,
         backdropModel = state.backdropModel,
-        bannerUrl = state.bannerUrl,
-        bannerHeaders = state.bannerHeaders,
+        bannerModel = state.bannerModel,
         title = state.title,
         author = state.author,
         artist = state.artist,
@@ -133,6 +131,7 @@ fun MangaDetailsHeader(
         ratingText = state.ratingText,
         contentRatingLabel = state.contentRatingLabel,
         contentRatingSeverity = state.contentRatingSeverity,
+        languageBadgeText = state.languageBadgeText,
         statsText = state.statsText,
         description = state.description,
         descriptionRaw = state.descriptionRaw,
@@ -178,8 +177,7 @@ fun MangaDetailsHeader(
     title: String,
     modifier: Modifier = Modifier,
     backdropModel: Any? = coverModel,
-    bannerUrl: String? = null,
-    bannerHeaders: Map<String, String> = emptyMap(),
+    bannerModel: Any? = null,
     author: String? = null,
     artist: String? = null,
     sourceText: String? = null,
@@ -188,6 +186,7 @@ fun MangaDetailsHeader(
     ratingText: String? = null,
     contentRatingLabel: String? = null,
     contentRatingSeverity: ContentRatingSeverity = ContentRatingSeverity.None,
+    languageBadgeText: String? = null,
     statsText: String? = null,
     description: String? = null,
     descriptionRaw: String? = null,
@@ -286,8 +285,7 @@ fun MangaDetailsHeader(
                 height = topPadding + 240.dp,
                 scrollOffsetProvider = scrollOffsetProvider,
                 backgroundColor = background,
-                bannerUrl = bannerUrl,
-                bannerHeaders = bannerHeaders,
+                bannerModel = bannerModel,
                 accentColor = accentColor,
             )
         }
@@ -509,7 +507,7 @@ fun MangaDetailsHeader(
                             }
                         }
                     }
-                    if (!ratingText.isNullOrBlank() || !contentRatingLabel.isNullOrBlank()) {
+                    if (!ratingText.isNullOrBlank() || !contentRatingLabel.isNullOrBlank() || !languageBadgeText.isNullOrBlank()) {
                         Spacer(modifier = Modifier.height(2.dp))
                         FlowRow(
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -572,6 +570,37 @@ fun MangaDetailsHeader(
                                         maxLines = 1,
                                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
                                     )
+                                }
+                            }
+                            if (!languageBadgeText.isNullOrBlank()) {
+                                Surface(
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                    border =
+                                        BorderStroke(
+                                            1.dp,
+                                            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
+                                        ),
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Outlined.Translate,
+                                            contentDescription = null,
+                                            tint = accent,
+                                            modifier = Modifier.size(13.dp),
+                                        )
+                                        Text(
+                                            text = languageBadgeText,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = sectionTitleColor,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -1379,27 +1408,19 @@ internal fun MangaDetailsBackdrop(
     scrollOffsetPx: Float = 0f,
     backgroundColor: Color,
     modifier: Modifier = Modifier,
-    bannerUrl: String? = null,
-    bannerHeaders: Map<String, String> = emptyMap(),
+    bannerModel: Any? = null,
     accentColor: Color? = null,
     scrollOffsetProvider: () -> Float = { scrollOffsetPx },
 ) {
     val context = LocalContext.current
-    var bannerFailed by remember(bannerUrl) { mutableStateOf(false) }
-    val useBanner = !bannerUrl.isNullOrBlank() && !bannerFailed
+    var bannerFailed by remember(bannerModel) { mutableStateOf(false) }
+    val useBanner = bannerModel != null && !bannerFailed
     val bannerRequest =
-        remember(context, bannerUrl, bannerHeaders) {
-            bannerUrl?.takeIf { it.isNotBlank() }?.let { url ->
+        remember(context, bannerModel) {
+            bannerModel?.let { data ->
                 ImageRequest
                     .Builder(context)
-                    .data(url)
-                    .apply {
-                        if (bannerHeaders.isNotEmpty()) {
-                            val headersBuilder = NetworkHeaders.Builder()
-                            bannerHeaders.forEach { (key, value) -> headersBuilder.set(key, value) }
-                            httpHeaders(headersBuilder.build())
-                        }
-                    }
+                    .data(data)
                     .crossfade(true)
                     .build()
             }

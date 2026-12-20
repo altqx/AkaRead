@@ -36,6 +36,7 @@ import eu.kanade.tachiyomi.source.model.SManga
 import eu.kanade.tachiyomi.source.online.HttpSource
 import app.akaread.ui.base.presenter.BaseCoroutinePresenter
 import app.akaread.ui.manga.chapter.ChapterItem
+import app.akaread.ui.manga.compose.formatLanguageDisplayName
 import app.akaread.ui.manga.track.TrackItem
 import app.akaread.ui.manga.track.TrackingBottomSheet
 import app.akaread.ui.reader.viewer.ChapterGap
@@ -124,6 +125,10 @@ class MangaDetailsPresenter(
     }
     var tabletChapterHeaderItem: MangaHeaderItem? = null
     var allChapterScanlators: Set<String> = emptySet()
+    var availableChapterLanguages: List<String> = emptyList()
+        private set
+    var selectedChapterLanguages: Set<String> = emptySet()
+        private set
 
     sealed interface RelatedLoadState {
         data object Hidden : RelatedLoadState
@@ -216,10 +221,17 @@ class MangaDetailsPresenter(
     private suspend fun getChapters() {
         val chapters = db.getChapters(manga).executeOnIO().map { it.toModel() }
 
-        // Find downloaded chapters
         setDownloadedChapters(chapters)
         allChapterScanlators = chapters.flatMap { ChapterUtil.scanlatorsOrUnknown(it.chapter.scanlator) }.toSet()
-        // Store the last emission
+        availableChapterLanguages = ChapterFilter.availableLanguages(chapters.map { it.chapter })
+        if (selectedChapterLanguages.isNotEmpty()) {
+            val availableNormalized =
+                availableChapterLanguages.mapTo(mutableSetOf()) { it.replace('_', '-').lowercase(Locale.ROOT) }
+            selectedChapterLanguages =
+                selectedChapterLanguages.filterTo(mutableSetOf()) {
+                    it.replace('_', '-').lowercase(Locale.ROOT) in availableNormalized
+                }
+        }
         allChapters = chapters
         this.chapters = applyChapterFilters(chapters)
         missingChapters =
@@ -317,7 +329,14 @@ class MangaDetailsPresenter(
             return chapterList
         }
         getScrollType(chapterList)
-        return chapterSort.getChaptersSorted(chapterList)
+        val sorted = chapterSort.getChaptersSorted(chapterList)
+        return if (selectedChapterLanguages.isEmpty()) {
+            sorted
+        } else {
+            with(ChapterFilter) {
+                sorted.filterChaptersByLanguages(selectedChapterLanguages)
+            }
+        }
     }
 
     fun getChapterUrl(chapter: Chapter): String? {
@@ -359,7 +378,8 @@ class MangaDetailsPresenter(
 
     fun hasDownloads(): Boolean = allChapters.any { it.isDownloaded }
 
-    fun hasChapterThumbnails(): Boolean = allChapters.any { !it.chapter.thumbnail_url.isNullOrBlank() }
+    fun hasChapterThumbnails(): Boolean =
+        allChapters.any { !it.chapter.thumbnail?.url.isNullOrBlank() || !it.chapter.thumbnail_url.isNullOrBlank() }
 
     fun getUnreadChaptersSorted() =
         chapters
@@ -458,11 +478,12 @@ class MangaDetailsPresenter(
             val thumbnailUrl = manga.thumbnail_url
             val (networkManga, finChapters, fetchedRelated) =
                 withContext(Dispatchers.IO) {
+                    val existingChapters = db.getChapters(manga).executeAsBlocking()
                     val update =
                         try {
                             source.getMangaUpdate(
                                 manga.copy(),
-                                emptyList(),
+                                existingChapters,
                                 fetchDetails = true,
                                 fetchChapters = true,
                             )
@@ -502,7 +523,6 @@ class MangaDetailsPresenter(
 
             var shouldAutoBindTrackers = false
             if (networkManga != null) {
-                val wasInitialized = manga.initialized
                 manga.copyFrom(networkManga)
                 manga.initialized = true
 
@@ -510,7 +530,7 @@ class MangaDetailsPresenter(
                     coverCache.deleteFromCache(thumbnailUrl)
                 }
                 db.insertManga(manga).executeAsBlocking()
-                shouldAutoBindTrackers = !wasInitialized && manga.favorite && manga.trackers.isNotEmpty()
+                shouldAutoBindTrackers = manga.favorite && manga.trackers.isNotEmpty()
 
                 launchIO {
                     val request =
@@ -605,7 +625,7 @@ class MangaDetailsPresenter(
                     httpSource
                         .getMangaUpdate(
                             manga.copy(),
-                            emptyList(),
+                            allChapters.map { it.chapter },
                             fetchDetails = false,
                             fetchChapters = false,
                         ).related
@@ -704,11 +724,12 @@ class MangaDetailsPresenter(
         presenterScope.launch(Dispatchers.IO) {
             try {
                 ensureSourceLoaded()
+                val existingChapters = db.getChapters(manga).executeAsBlocking()
                 val chapters =
                     source
                         .getMangaUpdate(
                             manga,
-                            emptyList(),
+                            existingChapters,
                             fetchDetails = false,
                             fetchChapters = true,
                         ).getChapters()
@@ -888,14 +909,12 @@ class MangaDetailsPresenter(
             !manga.usesLocalSort
 
     fun mangaFilterMatchesDefault(): Boolean =
-        (
-            manga.readFilter == preferences.filterChapterByRead().get() &&
-                manga.downloadedFilter == preferences.filterChapterByDownloaded().get() &&
-                manga.bookmarkedFilter == preferences.filterChapterByBookmarked().get() &&
-                manga.accessFilter == preferences.filterChapterByAccess().get() &&
-                manga.hideChapterTitles == preferences.hideChapterTitlesByDefault().get()
-        ) ||
-            !manga.usesLocalFilter
+        manga.readFilter(preferences) == preferences.filterChapterByRead().get() &&
+            manga.downloadedFilter(preferences) == preferences.filterChapterByDownloaded().get() &&
+            manga.bookmarkedFilter(preferences) == preferences.filterChapterByBookmarked().get() &&
+            manga.accessFilter(preferences) == preferences.filterChapterByAccess().get() &&
+            manga.hideChapterTitle(preferences) == preferences.hideChapterTitlesByDefault().get() &&
+            manga.showChapterThumbnails(preferences) == preferences.showChapterThumbnailsByDefault().get()
 
     fun resetSortingToDefault() {
         manga.setSortToGlobal()
@@ -949,20 +968,52 @@ class MangaDetailsPresenter(
     fun hideTitle(hide: Boolean) {
         manga.displayMode = if (hide) Manga.CHAPTER_DISPLAY_NUMBER else Manga.CHAPTER_DISPLAY_NAME
         manga.setFilterToLocal()
-        db.updateChapterFlags(manga).executeAsBlocking()
         if (mangaFilterMatchesDefault()) {
             manga.setFilterToGlobal()
         }
+        db.updateChapterFlags(manga).executeAsBlocking()
         view?.refreshAdapter()
     }
 
     fun setShowChapterThumbnails(show: Boolean) {
-        manga.setShowChapterThumbnails(show)
+        manga.setShowChapterThumbnails(show, preferences)
         db.updateChapterFlags(manga).executeAsBlocking()
         view?.refreshAdapter()
     }
 
+    fun toggleChapterLanguage(language: String) {
+        val normalized = language.trim().replace('_', '-').lowercase(Locale.ROOT)
+        if (normalized.isEmpty()) return
+        selectedChapterLanguages =
+            if (selectedChapterLanguages.any { it.replace('_', '-').lowercase(Locale.ROOT) == normalized }) {
+                selectedChapterLanguages.filterNotTo(mutableSetOf()) {
+                    it.replace('_', '-').lowercase(Locale.ROOT) == normalized
+                }
+            } else {
+                selectedChapterLanguages + language
+            }
+        applyChapterFiltersAndNotify()
+    }
+
+    fun clearChapterLanguageFilter() {
+        if (selectedChapterLanguages.isEmpty()) return
+        selectedChapterLanguages = emptySet()
+        applyChapterFiltersAndNotify()
+    }
+
+    private fun applyChapterFiltersAndNotify() {
+        this.chapters = applyChapterFilters(allChapters)
+        missingChapters =
+            if (preferences.showChapterMissingWarnings().get()) {
+                chapterGaps(this.chapters, allChapters.size, sortDescending())
+            } else {
+                emptyList()
+            }
+        view?.updateChapters(this.chapters)
+    }
+
     fun resetFilterToDefault() {
+        selectedChapterLanguages = emptySet()
         manga.setFilterToGlobal()
         asyncUpdateMangaAndChapters()
     }
@@ -998,12 +1049,14 @@ class MangaDetailsPresenter(
                 TriStateCheckBox.State.IGNORE -> Manga.CHAPTER_SHOW_ACCESSIBLE
                 else -> Manga.SHOW_ALL
             }
-        val hideTitles = manga.hideChapterTitles
+        val hideTitles = manga.hideChapterTitle(preferences)
+        val showThumbnails = manga.showChapterThumbnails(preferences)
         preferences.filterChapterByRead().set(readFlag)
         preferences.filterChapterByDownloaded().set(downloadedFlag)
         preferences.filterChapterByBookmarked().set(bookmarkedFlag)
         preferences.filterChapterByAccess().set(accessFlag)
         preferences.hideChapterTitlesByDefault().set(hideTitles)
+        preferences.showChapterThumbnailsByDefault().set(showThumbnails)
         if (applyToAll) {
             manga.chapter_flags =
                 Manga.mergeChapterFilterFlags(
@@ -1013,6 +1066,7 @@ class MangaDetailsPresenter(
                     bookmarkedFlag,
                     hideTitles,
                     accessFlag,
+                    showThumbnails,
                 )
             presenterScope.launch {
                 withContext(Dispatchers.IO) {
@@ -1027,6 +1081,7 @@ class MangaDetailsPresenter(
                                     bookmarkedFlag,
                                     hideTitles,
                                     accessFlag,
+                                    showThumbnails,
                                 )
                         }
                         if (favorites.isNotEmpty()) {
@@ -1055,19 +1110,26 @@ class MangaDetailsPresenter(
     }
 
     fun currentFilters(): String {
-        val filtersId = mutableListOf<Int?>()
-        filtersId.add(if (manga.readFilter(preferences) == Manga.CHAPTER_SHOW_READ) R.string.read else null)
-        filtersId.add(if (manga.readFilter(preferences) == Manga.CHAPTER_SHOW_UNREAD) R.string.unread else null)
-        filtersId.add(if (manga.downloadedFilter(preferences) == Manga.CHAPTER_SHOW_DOWNLOADED) R.string.downloaded else null)
-        filtersId.add(if (manga.downloadedFilter(preferences) == Manga.CHAPTER_SHOW_NOT_DOWNLOADED) R.string.not_downloaded else null)
-        filtersId.add(if (manga.bookmarkedFilter(preferences) == Manga.CHAPTER_SHOW_BOOKMARKED) R.string.bookmarked else null)
-        filtersId.add(if (manga.bookmarkedFilter(preferences) == Manga.CHAPTER_SHOW_NOT_BOOKMARKED) R.string.not_bookmarked else null)
-        filtersId.add(if (manga.accessFilter(preferences) == Manga.CHAPTER_SHOW_LOCKED) R.string.chapter_filter_locked else null)
-        filtersId.add(if (manga.accessFilter(preferences) == Manga.CHAPTER_SHOW_ACCESSIBLE) R.string.chapter_filter_unlocked else null)
-        filtersId.add(if (manga.filtered_scanlators != null) R.string.scanlators else null)
-        return filtersId
-            .filterNotNull()
-            .joinToString(", ") { view?.view?.context?.getString(it) ?: "" }
+        val context = view?.view?.context
+        val filters = mutableListOf<String>()
+        fun addRes(resId: Int?) {
+            if (resId != null) {
+                context?.getString(resId)?.takeIf(String::isNotEmpty)?.let(filters::add)
+            }
+        }
+        addRes(if (manga.readFilter(preferences) == Manga.CHAPTER_SHOW_READ) R.string.read else null)
+        addRes(if (manga.readFilter(preferences) == Manga.CHAPTER_SHOW_UNREAD) R.string.unread else null)
+        addRes(if (manga.downloadedFilter(preferences) == Manga.CHAPTER_SHOW_DOWNLOADED) R.string.downloaded else null)
+        addRes(if (manga.downloadedFilter(preferences) == Manga.CHAPTER_SHOW_NOT_DOWNLOADED) R.string.not_downloaded else null)
+        addRes(if (manga.bookmarkedFilter(preferences) == Manga.CHAPTER_SHOW_BOOKMARKED) R.string.bookmarked else null)
+        addRes(if (manga.bookmarkedFilter(preferences) == Manga.CHAPTER_SHOW_NOT_BOOKMARKED) R.string.not_bookmarked else null)
+        addRes(if (manga.accessFilter(preferences) == Manga.CHAPTER_SHOW_LOCKED) R.string.chapter_filter_locked else null)
+        addRes(if (manga.accessFilter(preferences) == Manga.CHAPTER_SHOW_ACCESSIBLE) R.string.chapter_filter_unlocked else null)
+        addRes(if (manga.filtered_scanlators != null) R.string.scanlators else null)
+        if (selectedChapterLanguages.isNotEmpty()) {
+            filters.add(selectedChapterLanguages.joinToString(", ") { formatLanguageDisplayName(it) })
+        }
+        return filters.joinToString(", ")
     }
 
     fun setScanlatorFilter(filteredScanlators: Set<String>) {

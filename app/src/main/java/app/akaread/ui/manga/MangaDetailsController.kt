@@ -255,6 +255,7 @@ class MangaDetailsController :
     private var backgroundArgb by mutableStateOf<Int?>(null)
     private var fullCoverVisible by mutableStateOf(false)
     private var scheduleDialogVisible by mutableStateOf(false)
+    private var lastShowChapterThumbnails: Boolean? = null
 
     override fun getTitle(): String? = manga?.title
 
@@ -743,7 +744,13 @@ class MangaDetailsController :
             popMissingManga()
             return
         }
-        if (uiState != null && uiState?.header?.renderDescriptionImages != presenter.preferences.renderDescriptionImages().get()) {
+        val currentShowThumbnails = presenter.manga.showChapterThumbnails(presenter.preferences)
+        if (uiState != null &&
+            (
+                uiState?.header?.renderDescriptionImages != presenter.preferences.renderDescriptionImages().get() ||
+                    lastShowChapterThumbnails != currentShowThumbnails
+            )
+        ) {
             rebuildUiState()
         }
         if (!returningFromReader) return
@@ -916,7 +923,7 @@ class MangaDetailsController :
         view ?: return
         refreshing = presenter.isLoading
         errorMessage = null
-        if (presenter.chapters.isEmpty() && fromCatalogue && !presenter.hasRequested) {
+        if (presenter.allChapters.isEmpty() && fromCatalogue && !presenter.hasRequested) {
             refreshing = true
             rebuildUiState()
             presenter.fetchChaptersFromSource()
@@ -936,6 +943,7 @@ class MangaDetailsController :
                 view?.context ?: return
             }
         val selectedIds = selectedChapterIds()
+        lastShowChapterThumbnails = presenter.manga.showChapterThumbnails(presenter.preferences)
         uiState =
             MangaDetailsUiMapper.build(
                 context = context,

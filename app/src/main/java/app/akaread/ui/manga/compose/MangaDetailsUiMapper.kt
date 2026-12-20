@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.compose.ui.graphics.Color
 import app.akaread.R
 import app.akaread.data.download.model.Download
+import app.akaread.data.image.coil.SourceImage
 import app.akaread.presentation.manga.ChapterAccessUiState
 import app.akaread.presentation.manga.ChapterDownloadUiState
 import app.akaread.presentation.manga.ChapterUiState
@@ -30,19 +31,11 @@ import app.akaread.util.chapter.formatScheduledUnlock
 import app.akaread.util.isLocal
 import app.akaread.util.manga.ReleaseScheduleFormatter
 import app.akaread.util.system.clipboardHasImage
-import java.text.DecimalFormat
-import java.text.DecimalFormatSymbols
 import java.util.Locale
 import kotlin.math.roundToLong
 import kotlin.time.Clock
 
 object MangaDetailsUiMapper {
-    private val decimalFormat =
-        DecimalFormat(
-            "#.###",
-            DecimalFormatSymbols().apply { decimalSeparator = '.' },
-        )
-
     fun visibleChapters(
         presenter: MangaDetailsPresenter,
         query: String,
@@ -88,7 +81,14 @@ object MangaDetailsUiMapper {
         val locked = presenter.headerItem.isLocked
         val visible = visibleChapters(presenter, query)
         val showMissingWarnings = presenter.preferences.showChapterMissingWarnings().get()
-        val showChapterThumbnails = manga.showChapterThumbnails
+        val showChapterThumbnails = manga.showChapterThumbnails(presenter.preferences)
+        val hasMultipleChapterLanguages = presenter.availableChapterLanguages.size > 1
+        val sourceLang =
+            normalizeLanguageTag(presenter.source.language)
+                ?.takeUnless { it == "mul" || it == "und" }
+                ?: normalizeLanguageTag(manga.language)
+        val viewsLabel = context.getString(R.string.manga_stats_views)
+        val likesLabel = context.getString(R.string.manga_stats_likes)
         val gapsByPosition =
             if (query.isEmpty() && showMissingWarnings) {
                 presenter.missingChapters.associateBy { it.position }
@@ -141,14 +141,64 @@ object MangaDetailsUiMapper {
                         pagesText,
                         chapter.scanlator?.takeIf { it.isNotBlank() },
                     ).joinToString(" • ").takeIf { it.isNotEmpty() }
+                val displayTitle =
+                    chapter.preferredChapterName(context, manga, presenter.preferences).ifBlank {
+                        ChapterUtil.preferredChapterNumberLabel(chapter)?.let {
+                            context.getString(R.string.chapter_, it)
+                        } ?: chapter.name
+                    }
+                val thumbnail = chapter.thumbnail
+                val thumbnailUrl =
+                    thumbnail?.url?.takeIf { it.isNotBlank() }
+                        ?: chapter.thumbnail_url?.takeIf { it.isNotBlank() }
+                val thumbnailModel =
+                    if (showChapterThumbnails && thumbnailUrl != null) {
+                        SourceImage(thumbnailUrl, manga.source)
+                    } else {
+                        null
+                    }
+                val thumbnailAspectRatio =
+                    thumbnail?.aspectRatio?.toFloat()?.takeIf { it.isFinite() && it > 0f } ?: 1f
+                val volumeLabel =
+                    if (itemLocked) {
+                        null
+                    } else {
+                        formatChapterVolumeLabel(chapter.volume, displayTitle)
+                    }
+                val languageTag =
+                    if (itemLocked) {
+                        null
+                    } else {
+                        formatChapterLanguageTag(
+                            chapterLanguage = chapter.language,
+                            sourceLanguage = sourceLang,
+                            hasMultipleChapterLanguages = hasMultipleChapterLanguages,
+                        )
+                    }
+                val note = if (itemLocked) null else chapter.note?.trim()?.takeIf { it.isNotEmpty() }
+                val statsText =
+                    if (itemLocked) {
+                        null
+                    } else {
+                        formatChapterStats(
+                            stats = chapter.stats,
+                            viewsLabel = viewsLabel,
+                            likesLabel = likesLabel,
+                        )
+                    }
 
                 ChapterUiState(
                     id = item.id ?: chapter.hashCode().toLong(),
-                    title = chapter.preferredChapterName(context, manga, presenter.preferences),
+                    title = displayTitle,
                     dateText = ChapterUtil.relativeDate(chapter, context, presenter.preferences),
                     subtitleText = subtitle,
-                    thumbnailUrl = chapter.thumbnail_url,
+                    thumbnailModel = thumbnailModel,
+                    thumbnailAspectRatio = thumbnailAspectRatio,
                     showThumbnail = showChapterThumbnails,
+                    volumeLabel = volumeLabel,
+                    languageTag = languageTag,
+                    note = note,
+                    statsText = statsText,
                     selected = isSelected,
                     bookmarked = chapter.bookmark && !itemLocked,
                     hasMusic = chapter.hasMusic,
@@ -180,13 +230,7 @@ object MangaDetailsUiMapper {
             }
 
         val accentColor = accentArgb?.let { Color(it) }
-        val bannerHeaders =
-            runCatching {
-                (presenter.source as? HttpSource)
-                    ?.headers
-                    ?.toMultimap()
-                    ?.mapValues { it.value.joinToString(", ") }
-            }.getOrNull().orEmpty()
+        val bannerModel = manga.banner?.takeIf { it.isNotBlank() }?.let { SourceImage(it, manga.source) }
         val (contentRatingLabel, contentRatingSeverity) =
             when (manga.contentRating) {
                 SManga.ContentRating.SUGGESTIVE ->
@@ -220,8 +264,7 @@ object MangaDetailsUiMapper {
                 MangaDetailsHeaderUiState(
                     coverModel = manga,
                     backdropModel = manga,
-                    bannerUrl = manga.banner?.takeIf { it.isNotBlank() },
-                    bannerHeaders = bannerHeaders,
+                    bannerModel = bannerModel,
                     title = manga.title,
                     author = manga.author?.trim(),
                     artist = if (manga.hasSameAuthorAndArtist) null else manga.artist?.trim(),
@@ -257,12 +300,18 @@ object MangaDetailsUiMapper {
                     ratingText = manga.rating?.let(::formatMangaRating),
                     contentRatingLabel = contentRatingLabel,
                     contentRatingSeverity = contentRatingSeverity,
+                    languageBadgeText =
+                        formatMangaLanguages(
+                            language = manga.language,
+                            originalLanguage = manga.originalLanguage,
+                            originalLabel = context.getString(R.string.original_language_label),
+                        ),
                     statsText =
                         formatMangaStats(
                             stats = manga.stats,
                             followersLabel = context.getString(R.string.manga_stats_followers),
-                            viewsLabel = context.getString(R.string.manga_stats_views),
-                            likesLabel = context.getString(R.string.manga_stats_likes),
+                            viewsLabel = viewsLabel,
+                            likesLabel = likesLabel,
                         ),
                     description = descriptionText(context, presenter, descriptionExpanded),
                     descriptionRaw =
@@ -384,8 +433,11 @@ object MangaDetailsUiMapper {
     ): String {
         val nextChapter = presenter.getNextUnreadChapter()
         if (nextChapter == null) return context.getString(R.string.all_chapters_read)
-        val number = decimalFormat.format(nextChapter.chapter_number.toDouble())
-        return if (nextChapter.chapter_number > 0) {
+        val number =
+            ChapterUtil.preferredChapterNumberLabel(nextChapter)?.takeUnless {
+                nextChapter.chapter_number == 0f && it == "0"
+            }
+        return if (number != null) {
             context.getString(
                 if (nextChapter.last_page_read > 0) {
                     R.string.continue_reading_chapter_
@@ -404,6 +456,93 @@ object MangaDetailsUiMapper {
             )
         }
     }
+}
+
+private fun normalizeLanguageTag(tag: String?): String? =
+    tag?.trim()?.takeIf(String::isNotEmpty)?.replace('_', '-')?.lowercase(Locale.ROOT)
+
+fun formatLanguageDisplayName(
+    tag: String,
+    displayLocale: Locale = Locale.getDefault(),
+): String {
+    val normalized = tag.trim().replace('_', '-')
+    if (normalized.isEmpty()) return ""
+    val locale = Locale.forLanguageTag(normalized)
+    val displayName = locale.getDisplayName(displayLocale).trim()
+    return if (
+        displayName.isNotEmpty() &&
+        !displayName.equals(normalized, ignoreCase = true) &&
+        !displayName.equals("und", ignoreCase = true)
+    ) {
+        displayName.replaceFirstChar { it.titlecase(displayLocale) }
+    } else {
+        normalized.uppercase(Locale.ROOT)
+    }
+}
+
+fun formatMangaLanguages(
+    language: String?,
+    originalLanguage: String?,
+    originalLabel: String = "Original",
+    displayLocale: Locale = Locale.getDefault(),
+): String? {
+    val normLang = normalizeLanguageTag(language)
+    val normOrig = normalizeLanguageTag(originalLanguage)
+    val langName = normLang?.let { formatLanguageDisplayName(it, displayLocale) }
+    val origName = normOrig?.let { formatLanguageDisplayName(it, displayLocale) }
+    return when {
+        langName != null && origName != null && normLang != normOrig -> "$langName • $originalLabel: $origName"
+        langName != null -> langName
+        origName != null -> "$originalLabel: $origName"
+        else -> null
+    }
+}
+
+fun formatChapterVolumeLabel(
+    volume: String?,
+    displayedTitle: String,
+): String? {
+    val raw = volume?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+    val alreadyInTitle =
+        if (raw.startsWith("vol", ignoreCase = true) || raw.startsWith("v.", ignoreCase = true)) {
+            displayedTitle.contains(raw, ignoreCase = true)
+        } else {
+            Regex("""\b(?:vol\.?|volume)\s*${Regex.escape(raw)}\b""", RegexOption.IGNORE_CASE)
+                .containsMatchIn(displayedTitle)
+        }
+    if (alreadyInTitle) return null
+    return if (raw.first().isDigit()) "Vol. $raw" else raw
+}
+
+fun formatChapterLanguageTag(
+    chapterLanguage: String?,
+    sourceLanguage: String?,
+    hasMultipleChapterLanguages: Boolean,
+): String? {
+    val raw = chapterLanguage?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+    val normChapter = normalizeLanguageTag(raw) ?: return null
+    val normSource = normalizeLanguageTag(sourceLanguage)
+    val differsFromSource =
+        normSource == null ||
+            (normChapter != normSource && !normChapter.startsWith("$normSource-"))
+    return if (hasMultipleChapterLanguages || differsFromSource) {
+        raw.replace('_', '-').uppercase(Locale.ROOT)
+    } else {
+        null
+    }
+}
+
+fun formatChapterStats(
+    stats: SChapter.Stats,
+    viewsLabel: String = "views",
+    likesLabel: String = "likes",
+): String? {
+    val parts =
+        buildList {
+            stats.views?.takeIf { it >= 0L }?.let { add("${formatCompactCount(it)} $viewsLabel") }
+            stats.likes?.takeIf { it >= 0L }?.let { add("${formatCompactCount(it)} $likesLabel") }
+        }
+    return parts.takeIf { it.isNotEmpty() }?.joinToString(" · ")
 }
 
 fun formatCompactCount(count: Long): String {

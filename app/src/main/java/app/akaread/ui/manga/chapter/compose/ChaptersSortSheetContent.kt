@@ -67,9 +67,11 @@ import app.akaread.data.database.models.Manga
 import app.akaread.presentation.core.components.HostWindowBlurEffect
 import app.akaread.ui.main.compose.rememberBlurBarsEnabled
 import app.akaread.ui.manga.MangaDetailsPresenter
+import app.akaread.ui.manga.compose.formatLanguageDisplayName
 import app.akaread.util.chapter.ChapterUtil
 import app.akaread.widget.SortTextView
 import app.akaread.widget.TriStateCheckBox
+import java.util.Locale
 
 private val SectionCardShape = RoundedCornerShape(16.dp)
 private val SortOptionShape = RoundedCornerShape(12.dp)
@@ -172,8 +174,10 @@ fun ChaptersSortSheetContent(
     }
     var showFilterDefaultButtons by remember { mutableStateOf(!presenter.mangaFilterMatchesDefault()) }
     var hideTitles by remember { mutableStateOf(manga.hideChapterTitle(preferences)) }
-    var showThumbnails by remember { mutableStateOf(manga.showChapterThumbnails) }
-    val canShowThumbnails = presenter.hasChapterThumbnails() || showThumbnails
+    var showThumbnails by remember { mutableStateOf(manga.showChapterThumbnails(preferences)) }
+    val canShowThumbnails = presenter.hasChapterThumbnails() || manga.usesLocalChapterThumbnails
+    val availableLanguages = presenter.availableChapterLanguages
+    var selectedLanguages by remember { mutableStateOf(presenter.selectedChapterLanguages) }
 
     fun refreshFilterDefaultButtons() {
         showFilterDefaultButtons = !presenter.mangaFilterMatchesDefault()
@@ -196,6 +200,8 @@ fun ChaptersSortSheetContent(
                 TriStateCheckBox.State.UNCHECKED
             }
         hideTitles = manga.hideChapterTitle(preferences)
+        showThumbnails = manga.showChapterThumbnails(preferences)
+        selectedLanguages = presenter.selectedChapterLanguages
     }
 
     fun onShowAllClicked() {
@@ -261,7 +267,7 @@ fun ChaptersSortSheetContent(
     val availableScanlators = presenter.allChapterScanlators
     val canFilterScanlators = availableScanlators.isNotEmpty() || excludedScanlators.isNotEmpty()
     val filteredScanlatorCount = excludedScanlators.size
-    val hasChangesFromDefault = showSortDefaultButtons || showFilterDefaultButtons
+    val hasChangesFromDefault = showSortDefaultButtons || showFilterDefaultButtons || selectedLanguages.isNotEmpty()
     val maxHeight = (LocalConfiguration.current.screenHeightDp - 100).dp
     val handleAlpha =
         if (pillAlpha.isNaN()) {
@@ -322,6 +328,9 @@ fun ChaptersSortSheetContent(
                             presenter.resetFilterToDefault()
                             syncFilterStatesFromPresenter()
                             showFilterDefaultButtons = false
+                        } else if (selectedLanguages.isNotEmpty()) {
+                            presenter.clearChapterLanguageFilter()
+                            selectedLanguages = emptySet()
                         }
                     },
                     contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp),
@@ -427,6 +436,46 @@ fun ChaptersSortSheetContent(
             )
         }
 
+        if (availableLanguages.size >= 2) {
+            Text(
+                text = stringResource(R.string.chapter_language_filter),
+                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 6.dp),
+            )
+
+            FlowRow(
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                val normalizedSelected =
+                    selectedLanguages.mapTo(mutableSetOf()) { it.replace('_', '-').lowercase(Locale.ROOT) }
+                ChapterLanguageFilterChip(
+                    label = stringResource(R.string.show_all),
+                    selected = selectedLanguages.isEmpty(),
+                    onClick = {
+                        presenter.clearChapterLanguageFilter()
+                        selectedLanguages = presenter.selectedChapterLanguages
+                    },
+                )
+                availableLanguages.forEach { lang ->
+                    val isSelected = lang.replace('_', '-').lowercase(Locale.ROOT) in normalizedSelected
+                    ChapterLanguageFilterChip(
+                        label = formatLanguageDisplayName(lang),
+                        selected = isSelected,
+                        onClick = {
+                            presenter.toggleChapterLanguage(lang)
+                            selectedLanguages = presenter.selectedChapterLanguages
+                        },
+                    )
+                }
+            }
+        }
+
         Text(
             text = stringResource(R.string.display_options),
             style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
@@ -481,6 +530,7 @@ fun ChaptersSortSheetContent(
                                 .clickable(role = Role.Switch) {
                                     showThumbnails = !showThumbnails
                                     presenter.setShowChapterThumbnails(showThumbnails)
+                                    refreshFilterDefaultButtons()
                                 }.padding(horizontal = 16.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
@@ -952,5 +1002,47 @@ private fun TriStateFilterChip(
                 isInclude -> null
                 else -> BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
             },
+    )
+}
+
+@Composable
+private fun ChapterLanguageFilterChip(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
+    FilterChip(
+        selected = selected,
+        onClick = onClick,
+        shape = ChipShape,
+        label = {
+            Text(
+                text = label,
+                style =
+                    MaterialTheme.typography.labelLarge.copy(
+                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                    ),
+            )
+        },
+        leadingIcon =
+            if (selected) {
+                {
+                    Icon(
+                        imageVector = Icons.Rounded.Check,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+            } else {
+                null
+            },
+        colors =
+            FilterChipDefaults.filterChipColors(
+                selectedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
+                selectedLabelColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                selectedLeadingIconColor = MaterialTheme.colorScheme.primary,
+                labelColor = MaterialTheme.colorScheme.onSurfaceVariant,
+            ),
+        border = if (selected) null else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
     )
 }

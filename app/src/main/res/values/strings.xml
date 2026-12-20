@@ -702,6 +702,12 @@
     <string name="show_unread_chapters">Show unread chapters</string>
     <string name="hide_chapter_titles">Hide chapter titles</string>
     <string name="show_chapter_thumbnails">Show chapter thumbnails</string>
+    <string name="show_chapter_thumbnails_summary">Display chapter thumbnails when provided by the source</string>
+    <string name="show_chapter_thumbnails_recents">Chapter thumbnails in Recents</string>
+    <string name="chapter_has_bgm">Chapter includes background music</string>
+    <string name="chapter_language_filter">Chapter language</string>
+    <string name="chapter_note">Note</string>
+    <string name="original_language_label">Original</string>
     <string name="sort_by_source_s_order">Sort by source\'s order</string>
     <string name="sort_by_chapter_number">Sort by chapter number</string>
     <string name="newest_first">Newest to oldest</string>

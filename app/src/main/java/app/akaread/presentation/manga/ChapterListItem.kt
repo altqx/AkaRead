@@ -42,9 +42,10 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.HourglassEmpty
-import androidx.compose.material.icons.outlined.MusicNote
+import androidx.compose.material.icons.outlined.EditNote
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.LockOpen
+import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material3.CircularWavyProgressIndicator
 import androidx.compose.material3.DropdownMenu
@@ -82,6 +83,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import coil3.compose.AsyncImagePainter
 import app.akaread.R
@@ -666,14 +668,15 @@ private fun ChapterRowSurface(
                     onLongClick = onLongClick,
                 ),
     ) {
-        var thumbnailFailed by remember(chapter.thumbnailUrl) { mutableStateOf(false) }
-        val showThumbnail = chapter.showThumbnail && !chapter.thumbnailUrl.isNullOrBlank() && !thumbnailFailed
+        var thumbnailFailed by remember(chapter.thumbnailModel) { mutableStateOf(false) }
+        val showThumbnail = chapter.showThumbnail && chapter.thumbnailModel != null && !thumbnailFailed
         val isAccessLocked = chapter.contentAccess is ChapterAccessUiState.Locked
         val scheduledAccess = chapter.contentAccess as? ChapterAccessUiState.Scheduled
         val isAccessUnlocked = chapter.contentAccess is ChapterAccessUiState.Unlocked
+        val isDimmed = chapter.read || isAccessLocked
         val thumbnailAlpha =
             when {
-                chapter.read || isAccessLocked -> 0.54f
+                isDimmed -> 0.54f
                 scheduledAccess != null -> 0.65f
                 else -> 1f
             }
@@ -704,8 +707,13 @@ private fun ChapterRowSurface(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (showThumbnail) {
+                val thumbnailShape = RoundedCornerShape(10.dp)
+                val thumbnailWidth =
+                    (48f * chapter.thumbnailAspectRatio.coerceIn(0.67f, 2.0f))
+                        .dp
+                        .coerceIn(36.dp, 88.dp)
                 AsyncImage(
-                    model = chapter.thumbnailUrl,
+                    model = chapter.thumbnailModel,
                     contentDescription = null,
                     contentScale = ContentScale.Crop,
                     onState = { state ->
@@ -715,10 +723,14 @@ private fun ChapterRowSurface(
                     },
                     modifier =
                         Modifier
-                            .size(width = 64.dp, height = 40.dp)
-                            .clip(RoundedCornerShape(8.dp))
+                            .size(width = thumbnailWidth, height = 48.dp)
+                            .clip(thumbnailShape)
                             .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                            .alpha(thumbnailAlpha),
+                            .border(
+                                width = 1.dp,
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.28f),
+                                shape = thumbnailShape,
+                            ).alpha(thumbnailAlpha),
                 )
                 Spacer(modifier = Modifier.width(12.dp))
             }
@@ -759,25 +771,95 @@ private fun ChapterRowSurface(
                         )
                     }
                     if (chapter.hasMusic) {
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Icon(
-                            imageVector = Icons.Outlined.MusicNote,
-                            contentDescription = stringResource(R.string.background_music),
-                            tint =
-                                if (chapter.read) {
-                                    MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Surface(
+                            shape = RoundedCornerShape(6.dp),
+                            color =
+                                if (isDimmed) {
+                                    MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.45f)
                                 } else {
-                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                    MaterialTheme.colorScheme.secondaryContainer
                                 },
-                            modifier = Modifier.size(14.dp),
-                        )
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.MusicNote,
+                                contentDescription = stringResource(R.string.chapter_has_bgm),
+                                tint =
+                                    if (isDimmed) {
+                                        MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.55f)
+                                    } else {
+                                        MaterialTheme.colorScheme.onSecondaryContainer
+                                    },
+                                modifier =
+                                    Modifier
+                                        .padding(horizontal = 4.dp, vertical = 2.dp)
+                                        .size(13.dp),
+                            )
+                        }
                     }
                 }
-                if (subtitle.isNotBlank() || scheduledAccess != null) {
+                val hasMetaRow =
+                    !chapter.volumeLabel.isNullOrBlank() ||
+                        !chapter.languageTag.isNullOrBlank() ||
+                        subtitle.isNotBlank() ||
+                        scheduledAccess != null
+                if (hasMetaRow) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.padding(top = 2.dp),
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        modifier = Modifier.padding(top = 3.dp),
                     ) {
+                        if (!chapter.volumeLabel.isNullOrBlank()) {
+                            Surface(
+                                shape = RoundedCornerShape(6.dp),
+                                color =
+                                    if (isDimmed) {
+                                        MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.55f)
+                                    } else {
+                                        MaterialTheme.colorScheme.surfaceContainerHighest
+                                    },
+                            ) {
+                                Text(
+                                    text = chapter.volumeLabel,
+                                    style =
+                                        MaterialTheme.typography.labelSmall.copy(
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.Medium,
+                                        ),
+                                    color = subtitleColor,
+                                    maxLines = 1,
+                                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
+                                )
+                            }
+                        }
+                        if (!chapter.languageTag.isNullOrBlank()) {
+                            Surface(
+                                shape = RoundedCornerShape(6.dp),
+                                color =
+                                    if (isDimmed) {
+                                        MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.45f)
+                                    } else {
+                                        MaterialTheme.colorScheme.secondaryContainer
+                                    },
+                            ) {
+                                Text(
+                                    text = chapter.languageTag,
+                                    style =
+                                        MaterialTheme.typography.labelSmall.copy(
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                        ),
+                                    color =
+                                        if (isDimmed) {
+                                            MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.55f)
+                                        } else {
+                                            MaterialTheme.colorScheme.onSecondaryContainer
+                                        },
+                                    maxLines = 1,
+                                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
+                                )
+                            }
+                        }
                         if (subtitle.isNotBlank()) {
                             Text(
                                 text = subtitle,
@@ -789,28 +871,80 @@ private fun ChapterRowSurface(
                             )
                         }
                         if (scheduledAccess != null) {
-                            if (subtitle.isNotBlank()) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                if (subtitle.isNotBlank()) {
+                                    Text(
+                                        text = "• ",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = subtitleColor,
+                                    )
+                                }
+                                Icon(
+                                    imageVector = Icons.Rounded.Schedule,
+                                    contentDescription = scheduledAccess.unlockLabel,
+                                    tint = subtitleColor,
+                                    modifier = Modifier.size(13.dp),
+                                )
+                                Spacer(modifier = Modifier.width(3.dp))
                                 Text(
-                                    text = " • ",
+                                    text = scheduledAccess.unlockLabel,
                                     style = MaterialTheme.typography.bodySmall,
                                     color = subtitleColor,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
                                 )
                             }
-                            Icon(
-                                imageVector = Icons.Rounded.Schedule,
-                                contentDescription = scheduledAccess.unlockLabel,
-                                tint = subtitleColor,
-                                modifier = Modifier.size(13.dp),
-                            )
-                            Spacer(modifier = Modifier.width(3.dp))
-                            Text(
-                                text = scheduledAccess.unlockLabel,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = subtitleColor,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
                         }
+                    }
+                }
+                if (!chapter.statsText.isNullOrBlank()) {
+                    Text(
+                        text = chapter.statsText,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = subtitleColor,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(top = 2.dp),
+                    )
+                }
+                if (!chapter.note.isNullOrBlank()) {
+                    var noteExpanded by remember(chapter.id, chapter.note) { mutableStateOf(false) }
+                    var noteOverflows by remember(chapter.id, chapter.note) { mutableStateOf(false) }
+                    val canToggleNote = noteOverflows || noteExpanded
+                    Row(
+                        verticalAlignment = Alignment.Top,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        modifier =
+                            Modifier
+                                .padding(top = 3.dp)
+                                .then(
+                                    if (canToggleNote) {
+                                        Modifier
+                                            .clip(RoundedCornerShape(6.dp))
+                                            .clickable { noteExpanded = !noteExpanded }
+                                    } else {
+                                        Modifier
+                                    },
+                                ),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.EditNote,
+                            contentDescription = stringResource(R.string.chapter_note),
+                            tint = subtitleColor,
+                            modifier = Modifier.padding(top = 1.dp).size(13.dp),
+                        )
+                        Text(
+                            text = chapter.note,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = subtitleColor,
+                            maxLines = if (noteExpanded) Int.MAX_VALUE else 1,
+                            overflow = TextOverflow.Ellipsis,
+                            onTextLayout = { result ->
+                                if (!noteExpanded) {
+                                    noteOverflows = result.hasVisualOverflow
+                                }
+                            },
+                        )
                     }
                 }
             }

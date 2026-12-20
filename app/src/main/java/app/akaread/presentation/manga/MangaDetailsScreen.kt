@@ -184,8 +184,7 @@ fun MangaDetailsScreen(
             height = topPadding + 280.dp,
             scrollOffsetProvider = scrollOffsetProvider,
             backgroundColor = screenBg,
-            bannerUrl = state.header.bannerUrl,
-            bannerHeaders = state.header.bannerHeaders,
+            bannerModel = state.header.bannerModel,
             accentColor = state.header.accentColor,
         )
 
