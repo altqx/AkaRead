@@ -10,6 +10,7 @@ import android.view.MenuInflater
 import android.view.MenuItem
 import android.view.View
 import android.view.inputmethod.InputMethodManager
+import android.widget.Button
 import androidx.activity.BackEventCompat
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.view.ActionMode
@@ -91,6 +92,7 @@ import app.akaread.util.compose.AppComposeTheme
 import app.akaread.util.isLocal
 import app.akaread.util.manga.FetchInterval
 import app.akaread.util.manga.ReleaseScheduleFormatter
+import app.akaread.util.moveCategories
 import eu.kanade.tachiyomi.source.model.SManga
 import eu.kanade.tachiyomi.source.model.UpdateStrategy
 import java.time.LocalDate
@@ -107,6 +109,7 @@ import app.akaread.util.system.toast
 import app.akaread.util.system.withUIContext
 import app.akaread.util.view.activityBinding
 import app.akaread.util.view.fullAppBarHeight
+import app.akaread.util.view.getText
 import app.akaread.util.view.isControllerVisible
 import app.akaread.util.view.requestApplyInsetsWhenAttached
 import app.akaread.util.view.requestFilePermissionsSafe
@@ -340,9 +343,12 @@ class RecentsController(
         }
 
         attachDownloadsSheetOverlay()
-        isRefreshingFromLibrary = LibraryUpdateJob.isRunning(view.context)
-        if (isBindingInitialized) {
-            uiState = uiState.copy(isRefreshing = isRefreshingFromLibrary)
+        val appContext = view.context.applicationContext
+        viewScope.launch {
+            val running = withContext(Dispatchers.IO) { LibraryUpdateJob.isRunning(appContext) }
+            if (isBindingInitialized && running != isRefreshingFromLibrary) {
+                setRefreshing(running)
+            }
         }
         requestFilePermissionsSafe(301, presenter.preferences)
     }
@@ -383,9 +389,7 @@ class RecentsController(
         val itemsSnapshot = items.toList()
         val viewTypeSnapshot = presenter.viewType
         val isLoadingSnapshot = presenter.isLoading || !hasLoadedOnce
-        val isRefreshingSnapshot =
-            isRefreshingFromLibrary ||
-                LibraryUpdateJob.isRunning(binding.composeView.context)
+        val isRefreshingSnapshot = isRefreshingFromLibrary
         val updatesFilterSnapshot = presenter.preferences.updatesFilterState()
         val emptyMessageSnapshot =
             if (itemsSnapshot.isEmpty() &&
@@ -472,11 +476,7 @@ class RecentsController(
     fun setRefreshing(refresh: Boolean) {
         isRefreshingFromLibrary = refresh
         if (isBindingInitialized) {
-            uiState =
-                uiState.copy(
-                    isRefreshing =
-                        refresh || LibraryUpdateJob.isRunning(binding.composeView.context),
-                )
+            uiState = uiState.copy(isRefreshing = refresh)
         }
     }
 
@@ -616,7 +616,6 @@ class RecentsController(
         }
         hasLoadedOnce = true
         attachDownloadsSheetOverlay()
-        isRefreshingFromLibrary = LibraryUpdateJob.isRunning(view.context)
         if (isControllerVisible) {
             activityBinding?.appBar?.lockYPos = false
         }
@@ -804,6 +803,77 @@ class RecentsController(
         downloadOrRemoveMenu(ui, status, located.item.mch.manga, located.chapter)
     }
 
+    private fun showShellSnackbar(
+        message: String,
+        actionLabel: String? = null,
+        duration: SnackbarDuration = SnackbarDuration.Short,
+        onAction: (() -> Unit)? = null,
+        onDismiss: (() -> Unit)? = null,
+        isUndo: Boolean = false,
+    ) {
+        snack?.dismiss()
+        val hostState = mainShellState?.snackbarHostState
+        if (hostState != null) {
+            hostState.currentSnackbarData?.dismiss()
+            viewScope.launchUI {
+                var actionPerformed = false
+                try {
+                    val result =
+                        hostState.showSnackbar(
+                            message = message,
+                            actionLabel = actionLabel,
+                            duration = duration,
+                        )
+                    if (result == SnackbarResult.ActionPerformed) {
+                        actionPerformed = true
+                        onAction?.invoke()
+                    }
+                } finally {
+                    if (!actionPerformed) {
+                        onDismiss?.invoke()
+                    }
+                }
+            }
+            return
+        }
+        val legacyLength =
+            when {
+                isUndo -> Snackbar.LENGTH_INDEFINITE
+                duration == SnackbarDuration.Long -> Snackbar.LENGTH_LONG
+                duration == SnackbarDuration.Indefinite -> Snackbar.LENGTH_INDEFINITE
+                else -> Snackbar.LENGTH_SHORT
+            }
+        snack =
+            view?.snack(message, legacyLength) {
+                activityBinding?.bottomNav?.takeIf { it.isVisible }?.let { anchorView = it }
+                var handledAction = false
+                if (actionLabel != null && onAction != null) {
+                    setAction(actionLabel) {
+                        handledAction = true
+                        onAction()
+                    }
+                }
+                if (onDismiss != null) {
+                    addCallback(
+                        object : BaseTransientBottomBar.BaseCallback<Snackbar>() {
+                            override fun onDismissed(
+                                transientBottomBar: Snackbar?,
+                                event: Int,
+                            ) {
+                                super.onDismissed(transientBottomBar, event)
+                                if (!handledAction) {
+                                    onDismiss()
+                                }
+                            }
+                        },
+                    )
+                }
+            }
+        if (isUndo) {
+            (activity as? MainActivity)?.setUndoSnackBar(snack)
+        }
+    }
+
     private fun onAddToLibraryClick(ui: RecentChapterUiState) {
         val located = locate(ui) ?: return
         val manga = located.item.mch.manga
@@ -811,7 +881,7 @@ class RecentsController(
         val activity = activity ?: return
         if (manga.favorite) return
         snack?.dismiss()
-        snack =
+        val returnedSnack =
             manga.addOrRemoveToFavorites(
                 db = presenter.db,
                 preferences = presenter.preferences,
@@ -825,11 +895,7 @@ class RecentsController(
                     } else {
                         rebuildUiState()
                     }
-                    snack?.dismiss()
-                    snack =
-                        view.snack(R.string.added_to_library) {
-                            anchorView = activityBinding?.bottomNav ?: binding.composeView
-                        }
+                    showShellSnackbar(view.context.getString(R.string.added_to_library))
                 },
                 onMangaMoved = {
                     rebuildUiState()
@@ -838,7 +904,27 @@ class RecentsController(
                     rebuildUiState()
                 },
             )
-        snack?.anchorView = activityBinding?.bottomNav ?: binding.composeView
+        if (returnedSnack != null && mainShellState?.snackbarHostState != null) {
+            val message = returnedSnack.getText().toString()
+            val actionButton =
+                returnedSnack.view.findViewById<Button>(com.google.android.material.R.id.snackbar_action)
+            val actionLabel = actionButton?.takeIf { it.isVisible }?.text?.toString()?.takeIf { it.isNotBlank() }
+            returnedSnack.dismiss()
+            showShellSnackbar(
+                message = message,
+                actionLabel = actionLabel,
+                duration = if (actionLabel != null) SnackbarDuration.Long else SnackbarDuration.Short,
+                onAction =
+                    if (actionLabel != null) {
+                        { manga.moveCategories(presenter.db, activity) { rebuildUiState() } }
+                    } else {
+                        null
+                    },
+            )
+        } else {
+            snack = returnedSnack
+            activityBinding?.bottomNav?.takeIf { it.isVisible }?.let { snack?.anchorView = it }
+        }
     }
 
     private fun downloadOrRemoveMenu(
@@ -851,6 +937,7 @@ class RecentsController(
         if (!isBindingInitialized) return
         if (status == Download.State.NOT_DOWNLOADED || status == Download.State.ERROR) {
             activeDownloadMenuKey = null
+            (activity as? MainActivity)?.showNotificationPermissionPrompt(true)
             if (status == Download.State.ERROR) {
                 DownloadJob.start(context)
             } else {
@@ -863,6 +950,7 @@ class RecentsController(
 
     private fun onStartDownloadNow(ui: RecentChapterUiState) {
         val located = locate(ui) ?: return
+        (activity as? MainActivity)?.showNotificationPermissionPrompt(true)
         presenter.startDownloadChapterNow(located.chapter)
     }
 
@@ -909,54 +997,35 @@ class RecentsController(
     private fun startLibraryUpdate() {
         val view = view ?: return
         val context = view.context
+        val appContext = context.applicationContext
         (activity as? MainActivity)?.showNotificationPermissionPrompt(true)
-        if (!LibraryUpdateJob.isRunning(context)) {
-            LibraryUpdateJob.startNow(context)
-            val hostState = mainShellState?.snackbarHostState
-            if (hostState != null) {
-                viewScope.launchUI {
-                    val result =
-                        hostState.showSnackbar(
-                            message = context.getString(R.string.updating_library),
-                            actionLabel = context.getString(R.string.cancel),
-                            duration = SnackbarDuration.Long,
-                        )
-                    if (result == SnackbarResult.ActionPerformed) {
-                        LibraryUpdateJob.stop(context)
+        viewScope.launch {
+            val wasRunning = withContext(Dispatchers.IO) { LibraryUpdateJob.isRunning(appContext) }
+            if (wasRunning) {
+                setRefreshing(true)
+                return@launch
+            }
+            val started = withContext(Dispatchers.IO) { LibraryUpdateJob.startNow(appContext) }
+            if (!started) {
+                setRefreshing(false)
+                return@launch
+            }
+            setRefreshing(true)
+            showShellSnackbar(
+                message = context.getString(R.string.updating_library),
+                actionLabel = context.getString(R.string.cancel),
+                duration = SnackbarDuration.Long,
+                onAction = {
+                    setRefreshing(false)
+                    viewScope.launchIO {
+                        LibraryUpdateJob.stop(appContext)
                         NotificationReceiver.dismissNotification(
-                            context,
+                            appContext,
                             Notifications.ID_LIBRARY_PROGRESS,
                         )
                     }
-                    setRefreshing(LibraryUpdateJob.isRunning(context))
-                }
-            } else {
-                snack?.dismiss()
-                snack =
-                    view.snack(R.string.updating_library) {
-                        anchorView = activityBinding?.bottomNav ?: binding.composeView
-                        setAction(R.string.cancel) {
-                            LibraryUpdateJob.stop(context)
-                            viewScope.launchUI {
-                                NotificationReceiver.dismissNotification(
-                                    context,
-                                    Notifications.ID_LIBRARY_PROGRESS,
-                                )
-                            }
-                        }
-                        addCallback(
-                            object : BaseTransientBottomBar.BaseCallback<Snackbar>() {
-                                override fun onDismissed(
-                                    transientBottomBar: Snackbar?,
-                                    event: Int,
-                                ) {
-                                    super.onDismissed(transientBottomBar, event)
-                                    setRefreshing(LibraryUpdateJob.isRunning(context))
-                                }
-                            },
-                        )
-                    }
-            }
+                },
+            )
         }
     }
 
@@ -1026,6 +1095,7 @@ class RecentsController(
     private fun onResumeDownloads() {
         if (!presenter.downloadManager.hasQueue()) return
         val context = activity ?: return
+        (activity as? MainActivity)?.showNotificationPermissionPrompt(true)
         DownloadJob.start(context)
         updateDownloadStatus(!presenter.downloadManager.isPaused())
     }
@@ -1041,6 +1111,7 @@ class RecentsController(
             presenter.downloadManager.queue.find { it.chapter.id == downloadUi.id } ?: return
         if (download.status == Download.State.ERROR) {
             val context = activity ?: return
+            (activity as? MainActivity)?.showNotificationPermissionPrompt(true)
             DownloadJob.start(context)
         } else {
             setDownloadsSheetVisible(false)
@@ -1056,49 +1127,34 @@ class RecentsController(
         val lastRead = chapter.last_page_read
         val pagesLeft = chapter.pages_left
         presenter.markChapterRead(chapter, !wasRead)
-        snack?.dismiss()
-        snack =
-            view?.snack(
-                if (wasRead) {
-                    R.string.marked_as_unread
-                } else {
-                    R.string.marked_as_read
-                },
-                Snackbar.LENGTH_INDEFINITE,
-            ) {
-                anchorView = activityBinding?.bottomNav ?: binding.composeView
-                var undoing = false
-                setAction(R.string.undo) {
-                    presenter.markChapterRead(chapter, wasRead, lastRead, pagesLeft)
-                    undoing = true
+        val context = view?.context ?: return
+        val messageRes = if (wasRead) R.string.marked_as_unread else R.string.marked_as_read
+        showShellSnackbar(
+            message = context.getString(messageRes),
+            actionLabel = context.getString(R.string.undo),
+            duration = SnackbarDuration.Long,
+            onAction = {
+                presenter.markChapterRead(chapter, wasRead, lastRead, pagesLeft)
+            },
+            onDismiss = {
+                if (!wasRead) {
+                    if (presenter.preferences.removeAfterMarkedAsRead()) {
+                        presenter.deleteChapter(chapter, manga)
+                    }
+                    updateTrackChapterMarkedAsRead(
+                        presenter.db,
+                        presenter.preferences,
+                        chapter,
+                        manga.id,
+                    ) {
+                        (router.backstack.lastOrNull()?.controller as? MangaDetailsController)
+                            ?.presenter
+                            ?.fetchTracks()
+                    }
                 }
-                addCallback(
-                    object : BaseTransientBottomBar.BaseCallback<Snackbar>() {
-                        override fun onDismissed(
-                            transientBottomBar: Snackbar?,
-                            event: Int,
-                        ) {
-                            super.onDismissed(transientBottomBar, event)
-                            if (!undoing && !wasRead) {
-                                if (presenter.preferences.removeAfterMarkedAsRead()) {
-                                    presenter.deleteChapter(chapter, manga)
-                                }
-                                updateTrackChapterMarkedAsRead(
-                                    presenter.db,
-                                    presenter.preferences,
-                                    chapter,
-                                    manga.id,
-                                ) {
-                                    (router.backstack.lastOrNull()?.controller as? MangaDetailsController)
-                                        ?.presenter
-                                        ?.fetchTracks()
-                                }
-                            }
-                        }
-                    },
-                )
-            }
-        (activity as? MainActivity)?.setUndoSnackBar(snack)
+            },
+            isUndo = true,
+        )
     }
 
     private fun onClearQueueClick() {
@@ -1520,6 +1576,9 @@ class RecentsController(
                     selected
                         .filter { it.status == Download.State.NOT_DOWNLOADED || it.status == Download.State.ERROR }
                         .map { it.manga to it.chapter }
+                if (toDownload.isNotEmpty()) {
+                    (activity as? MainActivity)?.showNotificationPermissionPrompt(true)
+                }
                 presenter.downloadChapters(toDownload)
                 destroyActionModeIfNeeded()
             }
