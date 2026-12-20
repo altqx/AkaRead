@@ -160,7 +160,11 @@ class RecentsController(
 
     private var mapper: RecentsUiStateMapper? = null
     private var rebuildJob: Job? = null
-    private var uiState by mutableStateOf(RecentsUiState(isLoading = true))
+    private var uiState by mutableStateOf(
+        RecentsViewTab.fromLegacy(launchWithType ?: presenter.viewType).let { initialTab ->
+            cachedUiStateFor(initialTab) ?: RecentsUiState(viewType = initialTab, isLoading = true)
+        },
+    )
     private var activeDownloadMenuKey by mutableStateOf<String?>(null)
     private var topPaddingPx by mutableIntStateOf(0)
     private var bottomPaddingPx by mutableIntStateOf(0)
@@ -271,7 +275,9 @@ class RecentsController(
                     uiState = uiState.copy(isIndexingDownloads = indexing)
                 }
             }.launchIn(viewScope)
-        rebuildUiState()
+        if (uiState.isLoading) {
+            rebuildUiState()
+        }
         updateContentPadding()
 
         binding.composeView.setContent {
@@ -392,13 +398,17 @@ class RecentsController(
     fun rebuildUiState(items: List<RecentMangaItem> = presenter.recentItems) {
         if (!isBindingInitialized) return
         val itemsSnapshot = items.toList()
+        if (!hasLoadedOnce && itemsSnapshot.isEmpty() && !uiState.isLoading && !isSearching()) {
+            return
+        }
         val viewTypeSnapshot = presenter.viewType
-        val isLoadingSnapshot = presenter.isLoading || !hasLoadedOnce
+        val isLoadingSnapshot = (presenter.isLoading || !hasLoadedOnce) && itemsSnapshot.isEmpty()
         val isRefreshingSnapshot = isRefreshingFromLibrary
         val updatesFilterSnapshot = presenter.preferences.updatesFilterState()
+        val searchingSnapshot = isSearching()
         val emptyMessageSnapshot =
             if (itemsSnapshot.isEmpty() &&
-                (isSearching() || (viewTypeSnapshot.isUpdates && updatesFilterSnapshot.isActive))
+                (searchingSnapshot || (viewTypeSnapshot.isUpdates && updatesFilterSnapshot.isActive))
             ) {
                 binding.composeView.context.getString(R.string.no_results_found)
             } else {
@@ -446,6 +456,12 @@ class RecentsController(
                         upcomingGroups = current.upcomingGroups,
                     )
                 uiState = applySelectionToState(mapped)
+                if (hasLoadedOnce && !searchingSnapshot) {
+                    updateCachedUiState(
+                        state = mappedBase,
+                        hasActiveFilter = viewTypeSnapshot.isUpdates && updatesFilterSnapshot.isActive,
+                    )
+                }
                 bulkActions = if (isUpdatesSelectionActive()) buildBulkActions() else emptyList()
             }
     }
@@ -1731,6 +1747,25 @@ class RecentsController(
         private const val ACTION_MARK_UNREAD = "mark_unread"
         private const val ACTION_DOWNLOAD = "download"
         private const val ACTION_DELETE = "delete"
+
+        private val cachedUiStates = mutableMapOf<RecentsViewTab, RecentsUiState>()
+
+        fun cachedUiStateFor(tab: RecentsViewTab): RecentsUiState? = cachedUiStates[tab]
+
+        fun clearCachedUiState() {
+            cachedUiStates.clear()
+        }
+
+        private fun updateCachedUiState(
+            state: RecentsUiState,
+            hasActiveFilter: Boolean,
+        ) {
+            if (state.sections.isNotEmpty() || state.items.isNotEmpty()) {
+                cachedUiStates[state.viewType] = sanitizeRecentsUiStateForCache(state)
+            } else if (!hasActiveFilter) {
+                cachedUiStates.remove(state.viewType)
+            }
+        }
     }
 
     override fun onChangeEnded(
@@ -1745,4 +1780,33 @@ class RecentsController(
             updateTitleAndMenu()
         }
     }
+}
+
+internal fun sanitizeRecentsUiStateForCache(state: RecentsUiState): RecentsUiState {
+    fun clearSelection(item: RecentChapterUiState): RecentChapterUiState =
+        if (!item.selected && item.extraChapters.none { it.selected || it.extraChapters.any { sub -> sub.selected } }) {
+            item
+        } else {
+            item.copy(
+                selected = false,
+                extraChapters = item.extraChapters.map(::clearSelection),
+            )
+        }
+
+    return state.copy(
+        sections =
+            state.sections.map { section ->
+                section.copy(items = section.items.map(::clearSelection))
+            },
+        items = state.items.map(::clearSelection),
+        isLoading = false,
+        isRefreshing = false,
+        emptyMessage = null,
+        errorMessage = null,
+        downloadsSheetVisible = false,
+        upcomingSheetVisible = false,
+        upcomingGroups = emptyList(),
+        updatesFilterSheetVisible = false,
+        selectionMode = false,
+    )
 }

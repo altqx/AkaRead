@@ -126,7 +126,7 @@ class BrowseController :
 
     val presenter = SourcePresenter(this)
 
-    private var sourceListState by mutableStateOf(SourceListState(isLoading = true))
+    private var sourceListState by mutableStateOf(cachedUiState ?: SourceListState(isLoading = true))
     private var cachedSources: List<SourceItem> = emptyList()
     private var cachedLastUsed: SourceItem? = null
     private var sourcesLoaded = false
@@ -174,6 +174,7 @@ class BrowseController :
 
     init {
         setHasOptionsMenu(true)
+        retainViewMode = RetainViewMode.RETAIN_DETACH
     }
 
     override fun getTitle(): String? = view?.context?.getString(R.string.browse)
@@ -197,6 +198,10 @@ class BrowseController :
         requestFilePermissionsSafe(301, preferences)
         if (showingExtensions) {
             attachExtensionsSheetOverlay()
+        }
+        presenter.onCreate()
+        if (presenter.sourceItems.isNotEmpty()) {
+            setSources(presenter.sourceItems, presenter.lastUsedItem)
         }
         binding.composeView.setContent {
             val density = LocalDensity.current
@@ -256,16 +261,11 @@ class BrowseController :
                 }
             }
         }
-        binding.composeView.post {
-            val sheet = extSheet
-            if (sheet != null) {
-                setBottomSheetTabs(if (sheet.sheetBehavior.isCollapsed()) 0f else 1f)
-            }
-            updateTitleAndMenu()
+        extSheet?.let { sheet ->
+            setBottomSheetTabs(if (sheet.sheetBehavior.isCollapsed()) 0f else 1f)
         }
-        presenter.onCreate()
-        if (presenter.sourceItems.isNotEmpty()) {
-            setSources(presenter.sourceItems, presenter.lastUsedItem)
+        if (activity != null) {
+            updateTitleAndMenu()
         }
         setBottomPadding()
     }
@@ -391,12 +391,6 @@ class BrowseController :
                         }
                     }
 
-                    retainViewMode =
-                        if (state == BottomSheetBehavior.STATE_EXPANDED) {
-                            RetainViewMode.RETAIN_DETACH
-                        } else {
-                            RetainViewMode.RELEASE_DETACH
-                        }
                     sheet.sheetLayoutView.isClickable = state == BottomSheetBehavior.STATE_COLLAPSED
                     sheet.sheetLayoutView.isFocusable = state == BottomSheetBehavior.STATE_COLLAPSED
                     if (state == BottomSheetBehavior.STATE_COLLAPSED || state == BottomSheetBehavior.STATE_EXPANDED) {
@@ -1026,7 +1020,7 @@ class BrowseController :
 
     private fun rebuildSourceState() {
         if (!isBindingInitialized) return
-        sourceListState =
+        val next =
             buildSourceListState(
                 context = binding.composeView.context,
                 sources = cachedSources,
@@ -1035,6 +1029,19 @@ class BrowseController :
                 extensionManager = extensionManager,
                 isLoading = !sourcesLoaded,
             )
+        sourceListState = next
+        if (sourcesLoaded) {
+            val hasContent =
+                next.lastUsed != null ||
+                    next.pinned.isNotEmpty() ||
+                    next.sections.any { it.sources.isNotEmpty() }
+            cachedUiState =
+                if (hasContent) {
+                    sanitizeSourceListStateForCache(next)
+                } else {
+                    null
+                }
+        }
     }
 
     @Parcelize
@@ -1045,5 +1052,19 @@ class BrowseController :
 
     companion object {
         const val HELP_URL = "https://mihon.app/docs/guides/source-migration"
+
+        @Volatile
+        private var cachedUiState: SourceListState? = null
+
+        fun clearCachedUiState() {
+            cachedUiState = null
+        }
     }
 }
+
+internal fun sanitizeSourceListStateForCache(state: SourceListState): SourceListState =
+    state.copy(
+        isLoading = false,
+        query = "",
+        emptyText = null,
+    )

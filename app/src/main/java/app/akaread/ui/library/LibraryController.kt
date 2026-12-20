@@ -67,6 +67,8 @@ import app.akaread.data.preference.PreferencesHelper
 import app.akaread.databinding.MarkReadStatusDialogBinding
 import app.akaread.presentation.library.LibraryScreen
 import app.akaread.presentation.library.LibrarySelectionAction
+import app.akaread.presentation.library.LibrarySelectionState
+import app.akaread.presentation.library.LibraryUiState
 import app.akaread.presentation.library.MangaItemUi
 import app.akaread.source.LocalSource
 import app.akaread.ui.base.BulkDownloadOption
@@ -168,7 +170,12 @@ open class LibraryController(
 
     private var libraryLayout: Int = preferences.libraryLayout().get()
 
-    var singleCategory: Boolean = false
+    var singleCategory: Boolean =
+        if (this is FilteredLibraryController) {
+            false
+        } else {
+            (cachedUiState?.categories?.size ?: 0) <= 1
+        }
         private set
     var hopperAnimation: ValueAnimator? = null
     var catGestureDetector: GestureDetector? = null
@@ -207,8 +214,21 @@ open class LibraryController(
     val hasActiveFilters: Boolean
         get() = presenter.hasActiveFilters
 
-    private val composeHolder = LibraryComposeStateHolder()
-    private var currentCategoryName: String = ""
+    private val composeHolder =
+        LibraryComposeStateHolder(
+            initialState =
+                if (this is FilteredLibraryController) {
+                    LibraryUiState(isLoading = true)
+                } else {
+                    cachedUiState ?: LibraryUiState(isLoading = true)
+                },
+        )
+    private var currentCategoryName: String =
+        if (this is FilteredLibraryController) {
+            ""
+        } else {
+            cachedUiState?.selectedCategory?.name.orEmpty()
+        }
     private var hasReceivedLibraryUpdate = false
     private var isRefreshingCompose = false
     private var scrollToTopToken = 0
@@ -346,6 +366,9 @@ open class LibraryController(
 
     private fun rebuildUiState() {
         if (!isBindingInitialized) return
+        if (!hasReceivedLibraryUpdate && presenter.categories.isEmpty() && !composeHolder.uiState.isLoading && query.isBlank()) {
+            return
+        }
         val context = (view?.context ?: binding.root.context).applicationContext
         val querySnapshot = query
         val selectedIdsSnapshot = selectedMangas.mapNotNull { it.id }.toSet()
@@ -410,6 +433,9 @@ open class LibraryController(
                 if (!isBindingInitialized) return@launch
                 composeHolder.uiState = mapped
                 mapped.selectedCategory?.let { currentCategoryName = it.name }
+                if (!isSubClass && hasReceivedLibraryUpdate && querySnapshot.isBlank()) {
+                    updateCachedUiState(mapped, hasActiveFiltersSnapshot)
+                }
             }
     }
 
@@ -815,7 +841,16 @@ open class LibraryController(
                 isPoppingIn = true
             }
             DownloadJob.callListeners()
-            singleCategory = presenter.categories.size <= 1
+            singleCategory =
+                if (presenter.categories.isNotEmpty()) {
+                    presenter.categories.size <= 1
+                } else {
+                    composeHolder.uiState.categories.size <= 1
+                }
+            if (currentCategoryName.isBlank()) {
+                currentCategoryName = composeHolder.uiState.selectedCategory?.name.orEmpty()
+            }
+            setSubtitle()
             if (isBindingInitialized) {
                 refreshTopPadding()
                 updateFilterSheetY()
@@ -1023,7 +1058,11 @@ open class LibraryController(
             preferences.lastUsedCategoryAtTop().set(lastUsedCategoryAtTop)
         }
         currentCategoryName = category.name
-        composeHolder.uiState = composeHolder.uiState.copy(selectedCategoryIndex = index)
+        val updated = composeHolder.uiState.copy(selectedCategoryIndex = index)
+        composeHolder.uiState = updated
+        if (!isSubClass && hasReceivedLibraryUpdate && query.isBlank()) {
+            updateCachedUiState(updated, presenter.hasActiveFilters)
+        }
         setSubtitle()
     }
 
@@ -2377,7 +2416,49 @@ open class LibraryController(
     fun updateDownloadStatus(isRunning: Boolean) {
         (activity as? MainActivity)?.downloadStatusChanged(isRunning)
     }
+
+    companion object {
+        @Volatile
+        private var cachedUiState: LibraryUiState? = null
+
+        fun clearCachedUiState() {
+            cachedUiState = null
+        }
+
+        private fun updateCachedUiState(
+            state: LibraryUiState,
+            hasActiveFilters: Boolean,
+        ) {
+            cachedUiState =
+                if (state.categories.isNotEmpty() || state.hasAnyItems) {
+                    sanitizeLibraryUiStateForCache(state)
+                } else if (!hasActiveFilters) {
+                    null
+                } else {
+                    cachedUiState
+                }
+        }
+    }
 }
+
+internal fun sanitizeLibraryUiStateForCache(state: LibraryUiState): LibraryUiState =
+    state.copy(
+        categories =
+            state.categories.map { category ->
+                if (category.isSelected || category.isRefreshing) {
+                    category.copy(isSelected = false, isRefreshing = false)
+                } else {
+                    category
+                }
+            },
+        selectionMode = LibrarySelectionState(),
+        hopperVisible = true,
+        isLoading = false,
+        isRefreshing = false,
+        errorMessage = null,
+        globalSearchQuery = null,
+        scrollToTopToken = 0,
+    )
 
 internal sealed interface LibraryRefreshTarget {
     data object FullLibrary : LibraryRefreshTarget

@@ -1,7 +1,7 @@
 package app.akaread.ui.navigation
 
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.togetherWith
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
@@ -59,8 +59,8 @@ fun AkaNavDisplay(
         entryProvider = provider,
         onBack = onPop,
         modifier = modifier,
-        transitionSpec = { fadeIn().togetherWith(fadeOut()) },
-        popTransitionSpec = { fadeIn().togetherWith(fadeOut()) },
-        predictivePopTransitionSpec = { fadeIn().togetherWith(fadeOut()) },
+        transitionSpec = { EnterTransition.None togetherWith ExitTransition.None },
+        popTransitionSpec = { EnterTransition.None togetherWith ExitTransition.None },
+        predictivePopTransitionSpec = { EnterTransition.None togetherWith ExitTransition.None },
     )
 }

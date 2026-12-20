@@ -6,7 +6,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import app.akaread.presentation.library.LibraryUiState
 
-class LibraryComposeStateHolder {
-    var uiState by mutableStateOf(LibraryUiState(isLoading = true))
+class LibraryComposeStateHolder(
+    initialState: LibraryUiState = LibraryUiState(isLoading = true),
+) {
+    var uiState by mutableStateOf(initialState)
     var filterSheetExtraBottomPx by mutableIntStateOf(0)
 }

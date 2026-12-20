@@ -26,9 +26,12 @@ import app.akaread.data.preference.asImmediateFlow
 import app.akaread.data.telemetry.TelemetryManager
 import app.akaread.di.AkaReadAppGraph
 import app.akaread.di.AppGraph
+import app.akaread.ui.library.LibraryController
 import app.akaread.ui.library.LibraryPresenter
+import app.akaread.ui.recents.RecentsController
 import app.akaread.ui.recents.RecentsPresenter
 import app.akaread.ui.security.SecureActivityDelegate
+import app.akaread.ui.source.BrowseController
 import app.akaread.ui.source.SourcePresenter
 import app.akaread.util.manga.MangaCoverMetadata
 import app.akaread.util.system.AuthenticatorUtil
@@ -202,6 +205,9 @@ open class App :
         LibraryPresenter.onLowMemory()
         RecentsPresenter.onLowMemory()
         SourcePresenter.onLowMemory()
+        LibraryController.clearCachedUiState()
+        RecentsController.clearCachedUiState()
+        BrowseController.clearCachedUiState()
     }
 
     protected open fun setupNotificationChannels() {

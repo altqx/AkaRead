@@ -91,7 +91,7 @@ import app.akaread.R
 import app.akaread.ui.main.MainActivity
 import app.akaread.ui.navigation.AkaNavDisplay
 import app.akaread.ui.navigation.AkaNavKey
-import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.conflate
 import kotlin.math.pow
 
 @OptIn(ExperimentalHazeApi::class)
@@ -107,7 +107,7 @@ fun MainShellHost(
     LaunchedEffect(lifecycleOwner, activity) {
         lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             activity.syncShellFromShim()
-            activity.observeShellSyncRequests().collectLatest {
+            activity.observeShellSyncRequests().conflate().collect {
                 withFrameNanos { }
                 activity.syncShellFromShim()
             }
