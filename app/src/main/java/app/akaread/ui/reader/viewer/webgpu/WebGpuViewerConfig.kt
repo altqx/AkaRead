@@ -1,6 +1,8 @@
 package app.akaread.ui.reader.viewer.webgpu
 
+import android.graphics.PointF
 import app.akaread.ui.reader.settings.ReadingModeType
+import app.akaread.ui.reader.viewer.ViewerNavigation
 
 data class WebGpuReadingModeSpec(
     val isContinuous: Boolean,
@@ -153,3 +155,23 @@ fun <C, P> findPageTimelineIndex(
     items.indexOfFirst { item ->
         item is WebGpuTimelineItem.Page && matchesChapter(item.chapter) && item.pageIndex == pageIndex
     }
+
+// webgpuviewer emits onTap coordinates already normalized to [0, 1].
+internal fun clampWebGpuTapCoordinate(
+    normalizedX: Float,
+    normalizedY: Float,
+): Pair<Float, Float>? {
+    if (!normalizedX.isFinite() || !normalizedY.isFinite()) {
+        return null
+    }
+    return normalizedX.coerceIn(0f, 1f) to normalizedY.coerceIn(0f, 1f)
+}
+
+internal fun resolveWebGpuTapAction(
+    normalizedX: Float,
+    normalizedY: Float,
+    navigator: ViewerNavigation,
+): ViewerNavigation.NavigationRegion {
+    val (x, y) = clampWebGpuTapCoordinate(normalizedX, normalizedY) ?: return ViewerNavigation.NavigationRegion.MENU
+    return navigator.getAction(PointF(x, y))
+}

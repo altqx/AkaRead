@@ -133,4 +133,14 @@ class WebGpuViewerConfigTest {
             boundaryOnly,
         )
     }
+
+    @Test
+    fun clampsNormalizedWebGpuTapCoordinatesWithoutReDividingByViewport() {
+        assertEquals(0.1f to 0.5f, clampWebGpuTapCoordinate(0.1f, 0.5f))
+        assertEquals(0.5f to 0.5f, clampWebGpuTapCoordinate(0.5f, 0.5f))
+        assertEquals(0.9f to 0.85f, clampWebGpuTapCoordinate(0.9f, 0.85f))
+        assertEquals(0f to 1f, clampWebGpuTapCoordinate(-0.2f, 1.4f))
+        assertNull(clampWebGpuTapCoordinate(Float.NaN, 0.5f))
+        assertNull(clampWebGpuTapCoordinate(0.5f, Float.POSITIVE_INFINITY))
+    }
 }

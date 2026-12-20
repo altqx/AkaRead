@@ -2,7 +2,6 @@ package app.akaread.ui.reader.viewer.webgpu
 
 import android.graphics.Color
 import android.graphics.ColorFilter
-import android.graphics.PointF
 import android.os.SystemClock
 import android.view.InputDevice
 import android.view.KeyEvent
@@ -94,6 +93,7 @@ open class WebGpuViewer(
     val activity: ReaderActivity,
     override val isReversed: Boolean,
     val isVertical: Boolean,
+    override val isContinuous: Boolean = false,
     val viewerState: ImageViewerState = ImageViewerState(isVertical = isVertical, isReversed = isReversed),
 ) : BaseViewer {
     protected val host: ReaderHost
@@ -104,7 +104,6 @@ open class WebGpuViewer(
         get() = !isContinuous
     override val supportsShiftDoublePage: Boolean
         get() = !isContinuous
-    override val isContinuous: Boolean = false
 
     @Volatile
     private var doublePageShifted: Boolean = false
@@ -394,23 +393,43 @@ open class WebGpuViewer(
         preferences
             .navigationModePager()
             .asFlow()
-            .onEach { if (!isContinuous) navigator = buildNavigator() }
-            .launchIn(scope)
+            .drop(1)
+            .onEach {
+                if (!isContinuous) {
+                    navigator = buildNavigator()
+                    activity.binding.navigationOverlay.setNavigation(navigator, true)
+                }
+            }.launchIn(scope)
         preferences
             .navigationModeWebtoon()
             .asFlow()
-            .onEach { if (isContinuous) navigator = buildNavigator() }
-            .launchIn(scope)
+            .drop(1)
+            .onEach {
+                if (isContinuous) {
+                    navigator = buildNavigator()
+                    activity.binding.navigationOverlay.setNavigation(navigator, true)
+                }
+            }.launchIn(scope)
         preferences
             .pagerNavInverted()
             .asFlow()
-            .onEach { if (!isContinuous) navigator = buildNavigator() }
-            .launchIn(scope)
+            .drop(1)
+            .onEach {
+                if (!isContinuous) {
+                    navigator = buildNavigator()
+                    activity.binding.navigationOverlay.showNavigationAgain()
+                }
+            }.launchIn(scope)
         preferences
             .webtoonNavInverted()
             .asFlow()
-            .onEach { if (isContinuous) navigator = buildNavigator() }
-            .launchIn(scope)
+            .drop(1)
+            .onEach {
+                if (isContinuous) {
+                    navigator = buildNavigator()
+                    activity.binding.navigationOverlay.showNavigationAgain()
+                }
+            }.launchIn(scope)
     }
 
     private fun buildNavigator(): ViewerNavigation {
@@ -445,12 +464,7 @@ open class WebGpuViewer(
         x: Float,
         y: Float,
     ) {
-        if (viewerState.width <= 0 || viewerState.height <= 0) {
-            host.toggleMenu()
-            return
-        }
-        val pos = PointF(x / viewerState.width, y / viewerState.height)
-        when (navigator.getAction(pos)) {
+        when (resolveWebGpuTapAction(x, y, navigator)) {
             ViewerNavigation.NavigationRegion.MENU -> host.toggleMenu()
             ViewerNavigation.NavigationRegion.NEXT -> moveToNext()
             ViewerNavigation.NavigationRegion.PREV -> moveToPrevious()

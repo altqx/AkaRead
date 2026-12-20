@@ -21,10 +21,9 @@ class WebGpuViewerContinuous(
         activity = activity,
         isReversed = false,
         isVertical = true,
+        isContinuous = true,
         viewerState = ImageViewerContinuousState(),
     ) {
-    override val isContinuous: Boolean = true
-
     override fun hasVisibleMargins(): Boolean = useGap
 
     override val supportsContinuousAutoScroll: Boolean = true
