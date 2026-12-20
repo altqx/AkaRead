@@ -216,6 +216,7 @@ class ExtensionDetailsController(
                 repoUrl = extension.repoUrl,
                 langDisplayName = LocaleHelper.getSourceDisplayName(extension.lang, context),
                 isNsfw = extension.isNsfw,
+                contentWarning = extension.contentWarning,
                 isObsolete = extension.isObsolete,
                 isShared = extension.isShared,
                 icon = extension.getApplicationIcon(context) ?: getFallbackIcon(context),
@@ -434,6 +435,7 @@ class ExtensionDetailsController(
                 appendLine(
                     "Extension version: ${extension.versionName} (lib: ${extension.libVersion}; version code: ${extension.versionCode})",
                 )
+                appendLine("Content warning: ${extension.contentWarning}")
                 appendLine("NSFW: ${extension.isNsfw}")
                 appendLine("Update available: ${extension.hasUpdate}")
                 appendLine("Orphaned: ${extension.isObsolete}")

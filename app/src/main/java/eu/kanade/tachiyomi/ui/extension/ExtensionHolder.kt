@@ -14,6 +14,7 @@ import coil3.load
 import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.data.image.coil.CoverViewTarget
 import eu.kanade.tachiyomi.databinding.ExtensionCardItemBinding
+import eu.kanade.tachiyomi.extension.model.ContentWarning
 import eu.kanade.tachiyomi.extension.model.Extension
 import eu.kanade.tachiyomi.extension.model.InstallStep
 import eu.kanade.tachiyomi.extension.model.InstalledExtensionsOrder
@@ -110,6 +111,8 @@ class ExtensionHolder(
             when {
                 (extension as? Extension.Installed)?.isObsolete == true ->
                     itemView.context.getString(R.string.orphaned)
+                extension.contentWarning == ContentWarning.MIXED ->
+                    itemView.context.getString(R.string.ext_content_warning_mixed)
                 extension.isNsfw -> itemView.context.getString(R.string.nsfw_short)
                 else -> ""
             }.uppercase(Locale.ROOT)

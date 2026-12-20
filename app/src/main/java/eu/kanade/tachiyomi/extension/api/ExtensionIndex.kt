@@ -1,5 +1,6 @@
 package eu.kanade.tachiyomi.extension.api
 
+import eu.kanade.tachiyomi.extension.model.ContentWarning
 import eu.kanade.tachiyomi.extension.model.Extension
 import eu.kanade.tachiyomi.extension.model.RepoMetadata
 import eu.kanade.tachiyomi.extension.util.ExtensionLoader
@@ -176,7 +177,7 @@ internal class ExtensionIndexReader(
                     versionCode = it.code,
                     libVersion = it.version.substringBeforeLast('.').toDouble(),
                     lang = it.lang,
-                    isNsfw = it.nsfw == 1,
+                    contentWarning = ContentWarning.fromLegacyNsfwFlag(it.nsfw),
                     sources = it.sources ?: emptyList(),
                     apkName = it.apk,
                     iconUrl = "$repoUrl/icon/${it.pkg}.png",
@@ -198,7 +199,7 @@ internal class ExtensionIndexReader(
                     versionCode = it.versionCode,
                     libVersion = it.extensionLib.toDouble(),
                     lang = if (langs.size == 1) langs.first() else "all",
-                    isNsfw = it.contentWarning >= ExtensionProtoObject.ContentWarning.MIXED,
+                    contentWarning = it.contentWarning.toDomain(),
                     sources =
                         it.sources.map { source ->
                             Extension.AvailableSource(
@@ -289,6 +290,14 @@ private data class ExtensionProtoObject(
         @ProtoNumber(3)
         @JsonNames("CONTENT_WARNING_NSFW")
         NSFW,
+        ;
+
+        fun toDomain(): eu.kanade.tachiyomi.extension.model.ContentWarning =
+            when (this) {
+                UNSPECIFIED, SAFE -> eu.kanade.tachiyomi.extension.model.ContentWarning.SAFE
+                MIXED -> eu.kanade.tachiyomi.extension.model.ContentWarning.MIXED
+                NSFW -> eu.kanade.tachiyomi.extension.model.ContentWarning.NSFW
+            }
     }
 }
 

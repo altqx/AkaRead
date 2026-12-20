@@ -20,10 +20,17 @@ import eu.kanade.tachiyomi.util.system.launchNow
 import eu.kanade.tachiyomi.util.system.toast
 import eu.kanade.tachiyomi.util.system.withUIContext
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.merge
+import kotlinx.coroutines.launch
 import kotlinx.parcelize.Parcelize
 import timber.log.Timber
 import uy.kohesive.injekt.Injekt
@@ -112,15 +119,42 @@ class ExtensionManager(
     private val _notLoadedExtensionsFlow = MutableStateFlow(emptyList<Extension.NotLoaded>())
     val notLoadedExtensionsFlow = _notLoadedExtensionsFlow.asStateFlow()
 
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
     init {
         initExtensions()
         ExtensionInstallReceiver(InstallationListener()).register(context)
+        scope.launch {
+            merge(
+                preferences
+                    .maxContentRating()
+                    .asFlow()
+                    .distinctUntilChanged()
+                    .drop(1)
+                    .map {},
+                preferences
+                    .enabledContentWarnings()
+                    .asFlow()
+                    .distinctUntilChanged()
+                    .drop(1)
+                    .map {},
+                preferences
+                    .applyContentWarningsToInstalled()
+                    .asFlow()
+                    .distinctUntilChanged()
+                    .drop(1)
+                    .map {},
+            ).collect {
+                reloadInstalledExtensions()
+            }
+        }
     }
 
     /**
      * Loads and registers the installed extensions.
      */
     private fun initExtensions() {
+        preferences.migrateContentRatingPreferences()
         val extensions = ExtensionLoader.loadExtensions(context)
 
         _installedExtensionsFlow.value =
@@ -137,6 +171,27 @@ class ExtensionManager(
             extensions
                 .filterIsInstance<LoadResult.NotLoaded>()
                 .map { it.extension }
+    }
+
+    private suspend fun reloadInstalledExtensions() {
+        val extensions = ExtensionLoader.loadExtensionAsync(context)
+
+        _installedExtensionsFlow.value =
+            extensions
+                .filterIsInstance<LoadResult.Success>()
+                .map { it.extension }
+
+        _untrustedExtensionsFlow.value =
+            extensions
+                .filterIsInstance<LoadResult.Untrusted>()
+                .map { it.extension }
+
+        _notLoadedExtensionsFlow.value =
+            extensions
+                .filterIsInstance<LoadResult.NotLoaded>()
+                .map { it.extension }
+
+        updatedInstalledExtensionsStatuses(_availableExtensionsFlow.value)
     }
 
     fun isInstalledByApp(extension: Extension.Available): Boolean = ExtensionLoader.isExtensionInstalledByApp(context, extension.pkgName)

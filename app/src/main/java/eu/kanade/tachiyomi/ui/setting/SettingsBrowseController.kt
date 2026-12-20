@@ -16,6 +16,8 @@ import eu.kanade.tachiyomi.data.preference.asImmediateFlowIn
 import eu.kanade.tachiyomi.data.updater.AppDownloadInstallJob
 import eu.kanade.tachiyomi.extension.ExtensionManager
 import eu.kanade.tachiyomi.extension.ExtensionUpdateJob
+import eu.kanade.tachiyomi.extension.model.ContentRating
+import eu.kanade.tachiyomi.extension.model.ContentWarning
 import eu.kanade.tachiyomi.extension.util.ExtensionInstaller
 import eu.kanade.tachiyomi.source.SourceManager
 import eu.kanade.tachiyomi.ui.main.MainActivity
@@ -327,15 +329,41 @@ class SettingsBrowseController : ComposeSettingsController() {
             }
 
             preferenceCategory {
-                titleRes = R.string.nsfw_sources
+                titleRes = R.string.pref_content_ratings
 
+                listPreference(activity) {
+                    key = PreferenceKeys.maxContentRating
+                    isPersistent = false
+                    titleRes = R.string.pref_max_content_rating
+                    entriesRes =
+                        arrayOf(
+                            R.string.content_rating_everyone,
+                            R.string.content_rating_teen,
+                            R.string.content_rating_mature,
+                            R.string.content_rating_adults,
+                        )
+                    entryValues = ContentRating.entries.map { it.name }
+                }
+                multiSelectListPreferenceMat(activity) {
+                    key = PreferenceKeys.enabledContentWarnings
+                    isPersistent = false
+                    titleRes = R.string.pref_allowed_content_warnings
+                    entriesRes =
+                        arrayOf(
+                            R.string.ext_content_warning_safe,
+                            R.string.ext_content_warning_mixed,
+                            R.string.ext_content_warning_nsfw,
+                        )
+                    entryValues = ContentWarning.entries.map { it.name }
+                    noSelectionRes = R.string.none
+                }
                 switchPreference {
-                    key = PreferenceKeys.showNsfwSource
-                    titleRes = R.string.show_in_sources_and_extensions
-                    summaryRes = R.string.requires_app_restart
+                    key = PreferenceKeys.applyContentWarningsToInstalled
+                    titleRes = R.string.pref_apply_content_warnings_to_installed
+                    summaryRes = R.string.pref_apply_content_warnings_to_installed_summary
                     defaultValue = true
                 }
-                infoPreference(R.string.does_not_prevent_unofficial_nsfw)
+                infoPreference(R.string.content_warnings_info)
             }
         }
 

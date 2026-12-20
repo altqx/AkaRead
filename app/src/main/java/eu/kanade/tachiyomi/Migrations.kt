@@ -45,6 +45,7 @@ object Migrations {
         prefs.edit {
             remove(AppDownloadInstallJob.NOTIFY_ON_INSTALL_KEY)
         }
+        preferences.migrateContentRatingPreferences()
         val oldVersion = preferences.lastVersionCode().get()
         if (oldVersion < BuildConfig.VERSION_CODE) {
             preferences.lastVersionCode().set(BuildConfig.VERSION_CODE)

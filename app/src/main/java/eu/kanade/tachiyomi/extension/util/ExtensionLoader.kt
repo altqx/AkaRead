@@ -6,11 +6,14 @@ import android.content.pm.ApplicationInfo
 import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
 import android.os.Build
+import android.os.Bundle
 import androidx.core.content.pm.PackageInfoCompat
 import eu.kanade.tachiyomi.BuildConfig
 import eu.kanade.tachiyomi.data.preference.PreferencesHelper
+import eu.kanade.tachiyomi.extension.model.ContentWarning
 import eu.kanade.tachiyomi.extension.model.Extension
 import eu.kanade.tachiyomi.extension.model.LoadResult
+import eu.kanade.tachiyomi.extension.model.isContentWarningAllowed
 import eu.kanade.tachiyomi.source.CatalogueSource
 import eu.kanade.tachiyomi.source.Source
 import eu.kanade.tachiyomi.source.SourceFactory
@@ -34,14 +37,12 @@ import java.nio.file.attribute.BasicFileAttributes
 internal object ExtensionLoader {
     private val preferences: PreferencesHelper by injectLazy()
     private val trustExtension: TrustExtension by injectLazy()
-    private val loadNsfwSource by lazy {
-        preferences.showNsfwSources().get()
-    }
 
     private const val EXTENSION_FEATURE = "tachiyomi.extension"
     private const val METADATA_SOURCE_CLASS = "tachiyomi.extension.class"
     private const val METADATA_SOURCE_FACTORY = "tachiyomi.extension.factory"
     private const val METADATA_NSFW = "tachiyomi.extension.nsfw"
+    private const val METADATA_CONTENT_WARNING = "tachiyomix.contentWarning"
     const val LIB_VERSION_MIN = 1.3
     const val LIB_VERSION_MAX = 1.6
 
@@ -379,6 +380,7 @@ internal object ExtensionLoader {
         fun notLoaded(
             reason: Extension.NotLoaded.Reason,
             libVersion: Double = 0.0,
+            contentWarning: ContentWarning = ContentWarning.SAFE,
         ): LoadResult.NotLoaded =
             LoadResult.NotLoaded(
                 Extension.NotLoaded(
@@ -390,6 +392,7 @@ internal object ExtensionLoader {
                     isShared = extensionInfo.isShared,
                     signatures = signatures,
                     reason = reason,
+                    contentWarning = contentWarning,
                 ),
             )
 
@@ -412,6 +415,8 @@ internal object ExtensionLoader {
             return notLoaded(Extension.NotLoaded.Reason.UnsupportedLibVersion, libVersion ?: 0.0)
         }
 
+        val contentWarning = parseContentWarning(metaData)
+
         if (signatures.isEmpty()) {
             Timber.w("Package $pkgName isn't signed")
             return notLoaded(Extension.NotLoaded.Reason.Unsigned, libVersion)
@@ -428,14 +433,24 @@ internal object ExtensionLoader {
                     versionCode,
                     libVersion,
                     signatures.last(),
+                    contentWarning = contentWarning,
                 )
             Timber.w("Extension $pkgName isn't trusted")
             return LoadResult.Untrusted(extension)
         }
 
-        val isNsfw = metaData.getInt(METADATA_NSFW) == 1
-        if (!loadNsfwSource && isNsfw) {
-            Timber.w("NSFW extension $pkgName not allowed")
+        preferences.migrateContentRatingPreferences()
+        val maxContentRating = preferences.maxContentRating().get()
+        val enabledContentWarnings = preferences.getEnabledContentWarnings()
+        val applyToInstalled = preferences.applyContentWarningsToInstalled().get()
+        if (applyToInstalled &&
+            !isContentWarningAllowed(
+                contentWarning = contentWarning,
+                maxContentRating = maxContentRating,
+                enabledContentWarnings = enabledContentWarnings,
+            )
+        ) {
+            Timber.w("Extension $pkgName with $contentWarning not allowed (max=$maxContentRating)")
             return notLoaded(Extension.NotLoaded.Reason.Filtered, libVersion)
         }
 
@@ -502,7 +517,7 @@ internal object ExtensionLoader {
                 versionCode = versionCode,
                 libVersion = libVersion,
                 lang = lang,
-                isNsfw = isNsfw,
+                contentWarning = contentWarning,
                 sources = sources,
                 pkgFactory = metaData.getString(METADATA_SOURCE_FACTORY),
                 icon = appInfo.loadIcon(pkgManager),
@@ -567,6 +582,15 @@ internal object ExtensionLoader {
             pkgInfo.signatures
         }?.map { Hash.sha256(it.toByteArray()) }
             ?.toList()
+
+    private fun parseContentWarning(metaData: Bundle?): ContentWarning =
+        ContentWarning.fromMetadata(
+            contentWarningCode =
+                metaData
+                    ?.takeIf { it.containsKey(METADATA_CONTENT_WARNING) }
+                    ?.getInt(METADATA_CONTENT_WARNING),
+            legacyNsfwFlag = metaData?.getInt(METADATA_NSFW),
+        )
 
     private fun isTrusted(
         pkgInfo: PackageInfo,

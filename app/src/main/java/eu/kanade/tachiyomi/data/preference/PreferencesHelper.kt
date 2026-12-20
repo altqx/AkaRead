@@ -14,8 +14,13 @@ import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.data.database.models.Manga
 import eu.kanade.tachiyomi.data.track.model.AutoTrackState
 import eu.kanade.tachiyomi.data.updater.AppDownloadInstallJob
+import eu.kanade.tachiyomi.extension.model.ContentFilterState
+import eu.kanade.tachiyomi.extension.model.ContentRating
+import eu.kanade.tachiyomi.extension.model.ContentWarning
 import eu.kanade.tachiyomi.extension.model.InstalledExtensionsOrder
 import eu.kanade.tachiyomi.extension.model.RepoMetadata
+import eu.kanade.tachiyomi.extension.model.allowsNsfw
+import eu.kanade.tachiyomi.extension.model.migrateLegacyShowNsfwSource
 import eu.kanade.tachiyomi.extension.util.ExtensionInstaller
 import eu.kanade.tachiyomi.ui.library.LibraryItem
 import eu.kanade.tachiyomi.ui.library.filter.FilterBottomSheet
@@ -654,6 +659,32 @@ class PreferencesHelper(
     fun sideNavExpanded() = flowPrefs.getBoolean(Keys.sideNavExpanded, true)
 
     fun showNsfwSources() = flowPrefs.getBoolean(Keys.showNsfwSource, true)
+
+    fun maxContentRating() = flowPrefs.getEnum(Keys.maxContentRating, ContentRating.Adults)
+
+    fun enabledContentWarnings() = flowPrefs.getStringSet(Keys.enabledContentWarnings, ContentWarning.ALL_NAMES)
+
+    fun applyContentWarningsToInstalled() = flowPrefs.getBoolean(Keys.applyContentWarningsToInstalled, true)
+
+    fun getEnabledContentWarnings(): Set<ContentWarning> = ContentWarning.fromNames(enabledContentWarnings().get())
+
+    fun migrateContentRatingPreferences() {
+        if (maxContentRating().isSet() || enabledContentWarnings().isSet()) return
+        val legacyPref = showNsfwSources()
+        if (!legacyPref.isSet()) return
+        val migrated = migrateLegacyShowNsfwSource(legacyPref.get())
+        maxContentRating().set(migrated.maxContentRating)
+        enabledContentWarnings().set(migrated.enabledContentWarnings.mapTo(linkedSetOf()) { it.name })
+    }
+
+    fun syncLegacyShowNsfwSource() {
+        val state =
+            ContentFilterState(
+                maxContentRating = maxContentRating().get(),
+                enabledContentWarnings = getEnabledContentWarnings(),
+            )
+        showNsfwSources().set(state.allowsNsfw())
+    }
 
     fun themeMangaDetails() = prefs.getBoolean(Keys.themeMangaDetails, true)
 

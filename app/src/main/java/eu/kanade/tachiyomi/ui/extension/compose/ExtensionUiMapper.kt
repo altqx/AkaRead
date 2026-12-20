@@ -65,6 +65,7 @@ fun ExtensionItem.toUi(
         hasUpdate = (ext as? Extension.Installed)?.hasUpdate ?: false,
         isObsolete = (ext as? Extension.Installed)?.isObsolete ?: false,
         isNsfw = ext.isNsfw,
+        contentWarning = ext.contentWarning,
         installStep = installStep?.toUi(),
         installProgress = sessionProgress?.let { it / 100f },
         showWebViewButton =

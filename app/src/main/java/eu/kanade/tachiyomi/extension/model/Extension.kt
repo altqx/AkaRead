@@ -11,7 +11,13 @@ sealed class Extension {
     abstract val versionCode: Long
     abstract val libVersion: Double
     abstract val lang: String?
-    abstract val isNsfw: Boolean
+    abstract val contentWarning: ContentWarning
+
+    val contentRating: ContentRating
+        get() = contentWarning.minContentRating
+
+    val isNsfw: Boolean
+        get() = contentWarning != ContentWarning.SAFE
 
     data class Installed(
         override val name: String,
@@ -20,7 +26,7 @@ sealed class Extension {
         override val versionCode: Long,
         override val libVersion: Double,
         override val lang: String,
-        override val isNsfw: Boolean,
+        override val contentWarning: ContentWarning = ContentWarning.SAFE,
         val pkgFactory: String?,
         val sources: List<Source>,
         val icon: Drawable?,
@@ -37,7 +43,7 @@ sealed class Extension {
         override val versionCode: Long,
         override val libVersion: Double,
         override val lang: String,
-        override val isNsfw: Boolean,
+        override val contentWarning: ContentWarning = ContentWarning.SAFE,
         val apkName: String,
         val iconUrl: String,
         val sources: List<AvailableSource>,
@@ -64,7 +70,7 @@ sealed class Extension {
         override val libVersion: Double,
         val signatureHash: String,
         override val lang: String? = null,
-        override val isNsfw: Boolean = false,
+        override val contentWarning: ContentWarning = ContentWarning.SAFE,
     ) : Extension()
 
     data class NotLoaded(
@@ -77,7 +83,7 @@ sealed class Extension {
         val signatures: List<String>,
         val reason: Reason,
         override val lang: String? = null,
-        override val isNsfw: Boolean = false,
+        override val contentWarning: ContentWarning = ContentWarning.SAFE,
     ) : Extension() {
         sealed interface Reason {
             data object Malformed : Reason

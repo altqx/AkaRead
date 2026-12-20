@@ -62,6 +62,7 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import eu.kanade.tachiyomi.R
+import eu.kanade.tachiyomi.extension.model.ContentWarning
 import eu.kanade.tachiyomi.util.compose.AppComposeTheme
 import java.util.Locale
 
@@ -97,6 +98,7 @@ data class ExtensionItemUi(
     val hasUpdate: Boolean = false,
     val isObsolete: Boolean = false,
     val isNsfw: Boolean = false,
+    val contentWarning: ContentWarning = if (isNsfw) ContentWarning.NSFW else ContentWarning.SAFE,
     val installStep: ExtensionInstallStepUi? = null,
     val installProgress: Float? = null,
     val showWebViewButton: Boolean = false,
@@ -555,6 +557,7 @@ fun ExtensionRow(
     val warningText =
         when {
             item.isObsolete -> stringResource(R.string.orphaned).uppercase(Locale.ROOT)
+            item.contentWarning == ContentWarning.MIXED -> stringResource(R.string.ext_content_warning_mixed).uppercase(Locale.ROOT)
             item.isNsfw -> stringResource(R.string.nsfw_short).uppercase(Locale.ROOT)
             else -> null
         }

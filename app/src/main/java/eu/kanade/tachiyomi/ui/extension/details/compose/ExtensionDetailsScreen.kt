@@ -42,6 +42,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.view.updatePadding
 import eu.kanade.tachiyomi.R
+import eu.kanade.tachiyomi.extension.model.ContentWarning
 import eu.kanade.tachiyomi.presentation.core.components.EmptyScreen
 import eu.kanade.tachiyomi.presentation.core.components.HostWindowBlurEffect
 
@@ -186,8 +187,13 @@ fun ExtensionDetailsHeader(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     if (state.isNsfw) {
+                        val warningRes =
+                            when (state.contentWarning) {
+                                ContentWarning.MIXED -> R.string.ext_content_warning_mixed_description
+                                else -> R.string.may_contain_nsfw
+                            }
                         Text(
-                            text = stringResource(R.string.may_contain_nsfw),
+                            text = stringResource(warningRes),
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.error,
                             modifier = Modifier.padding(top = 2.dp),

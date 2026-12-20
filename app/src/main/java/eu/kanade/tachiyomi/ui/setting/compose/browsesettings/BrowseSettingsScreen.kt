@@ -40,13 +40,17 @@ import eu.kanade.tachiyomi.data.preference.PreferencesHelper
 import eu.kanade.tachiyomi.data.updater.AppDownloadInstallJob
 import eu.kanade.tachiyomi.extension.ExtensionManager
 import eu.kanade.tachiyomi.extension.ExtensionUpdateJob
+import eu.kanade.tachiyomi.extension.model.ContentRating
+import eu.kanade.tachiyomi.extension.model.ContentWarning
 import eu.kanade.tachiyomi.extension.util.ExtensionInstaller
 import eu.kanade.tachiyomi.ui.setting.compose.CategoryHeader
 import eu.kanade.tachiyomi.ui.setting.compose.ClickPreferenceRow
 import eu.kanade.tachiyomi.ui.setting.compose.ListPreferenceRow
+import eu.kanade.tachiyomi.ui.setting.compose.SingleChoiceDialog
 import eu.kanade.tachiyomi.ui.setting.compose.SwitchPreferenceRow
 import eu.kanade.tachiyomi.ui.setting.compose.collectAsState
 import eu.kanade.tachiyomi.ui.setting.compose.downloads.IntListDialog
+import eu.kanade.tachiyomi.ui.setting.compose.downloads.MultiSelectDialog
 import eu.kanade.tachiyomi.ui.setting.compose.rememberScrollToKeyEffect
 
 @Composable
@@ -82,7 +86,12 @@ fun BrowseSettingsScreen(
             preferences.skipPreMigration().get() || preferences.migrationSources().isSet()
         }
     val skipPreMigration by preferences.skipPreMigration().collectAsState()
-    val showNsfwSources by preferences.showNsfwSources().collectAsState()
+    remember { preferences.migrateContentRatingPreferences() }
+    val maxContentRating by preferences.maxContentRating().collectAsState()
+    val enabledContentWarningNames by preferences.enabledContentWarnings().collectAsState()
+    val enabledContentWarnings =
+        remember(enabledContentWarningNames) { ContentWarning.fromNames(enabledContentWarningNames) }
+    val applyContentWarningsToInstalled by preferences.applyContentWarningsToInstalled().collectAsState()
 
     var notifyExtUpdatedChecked by remember {
         mutableStateOf(Notifications.isNotificationChannelEnabled(context, Notifications.CHANNEL_EXT_UPDATED))
@@ -100,6 +109,14 @@ fun BrowseSettingsScreen(
         )
 
     var showAutoUpdateDialog by remember { mutableStateOf(false) }
+    var showMaxContentRatingDialog by remember { mutableStateOf(false) }
+    var showContentWarningsDialog by remember { mutableStateOf(false) }
+    val contentWarningSummary =
+        ContentWarning.entries
+            .filter { it in enabledContentWarnings }
+            .map { stringResource(it.titleRes()) }
+            .joinToString()
+            .ifBlank { stringResource(R.string.none) }
 
     val listState = rememberLazyListState()
     val keyToIndex =
@@ -136,7 +153,9 @@ fun BrowseSettingsScreen(
                 put("match_enabled_sources", index++)
                 put("you_can_migrate_in_library", index++)
                 put("category_nsfw_sources", index++)
-                put(PreferenceKeys.showNsfwSource, index++)
+                put(PreferenceKeys.maxContentRating, index++)
+                put(PreferenceKeys.enabledContentWarnings, index++)
+                put(PreferenceKeys.applyContentWarningsToInstalled, index++)
                 put("does_not_prevent_unofficial_nsfw", index++)
             }
         }
@@ -384,16 +403,42 @@ fun BrowseSettingsScreen(
         item(key = "category_nsfw_sources") {
             CategoryHeader(
                 modifier = if (highlightedKey == "category_nsfw_sources") Modifier.background(highlightedBackground) else Modifier,
-                title = stringResource(R.string.nsfw_sources),
+                title = stringResource(R.string.pref_content_ratings),
             )
         }
-        item(key = PreferenceKeys.showNsfwSource) {
+        item(key = PreferenceKeys.maxContentRating) {
+            ListPreferenceRow(
+                modifier = if (highlightedKey == PreferenceKeys.maxContentRating) Modifier.background(highlightedBackground) else Modifier,
+                title = stringResource(R.string.pref_max_content_rating),
+                summary = stringResource(maxContentRating.titleRes()),
+                onClick = { showMaxContentRatingDialog = true },
+            )
+        }
+        item(key = PreferenceKeys.enabledContentWarnings) {
+            ListPreferenceRow(
+                modifier =
+                    if (highlightedKey == PreferenceKeys.enabledContentWarnings) {
+                        Modifier.background(highlightedBackground)
+                    } else {
+                        Modifier
+                    },
+                title = stringResource(R.string.pref_allowed_content_warnings),
+                summary = contentWarningSummary,
+                onClick = { showContentWarningsDialog = true },
+            )
+        }
+        item(key = PreferenceKeys.applyContentWarningsToInstalled) {
             SwitchPreferenceRow(
-                modifier = if (highlightedKey == PreferenceKeys.showNsfwSource) Modifier.background(highlightedBackground) else Modifier,
-                title = stringResource(R.string.show_in_sources_and_extensions),
-                summary = stringResource(R.string.requires_app_restart),
-                checked = showNsfwSources,
-                onCheckedChange = { preferences.showNsfwSources().set(it) },
+                modifier =
+                    if (highlightedKey == PreferenceKeys.applyContentWarningsToInstalled) {
+                        Modifier.background(highlightedBackground)
+                    } else {
+                        Modifier
+                    },
+                title = stringResource(R.string.pref_apply_content_warnings_to_installed),
+                summary = stringResource(R.string.pref_apply_content_warnings_to_installed_summary),
+                checked = applyContentWarningsToInstalled,
+                onCheckedChange = { preferences.applyContentWarningsToInstalled().set(it) },
             )
         }
         item(key = "does_not_prevent_unofficial_nsfw") {
@@ -406,7 +451,7 @@ fun BrowseSettingsScreen(
                     } else {
                         Modifier
                     },
-                text = stringResource(R.string.does_not_prevent_unofficial_nsfw),
+                text = stringResource(R.string.content_warnings_info),
             )
         }
     }
@@ -421,7 +466,48 @@ fun BrowseSettingsScreen(
             onDismiss = { showAutoUpdateDialog = false },
         )
     }
+    if (showMaxContentRatingDialog) {
+        SingleChoiceDialog(
+            title = stringResource(R.string.pref_max_content_rating),
+            options = ContentRating.entries.map { it to stringResource(it.titleRes()) },
+            selectedValue = maxContentRating,
+            onDismiss = { showMaxContentRatingDialog = false },
+            onSelect = { rating ->
+                preferences.maxContentRating().set(rating)
+                preferences.syncLegacyShowNsfwSource()
+                showMaxContentRatingDialog = false
+            },
+        )
+    }
+    if (showContentWarningsDialog) {
+        MultiSelectDialog(
+            title = stringResource(R.string.pref_allowed_content_warnings),
+            entries = ContentWarning.entries.map { stringResource(it.titleRes()) },
+            entryValues = ContentWarning.entries.map { it.name },
+            selectedValues = enabledContentWarningNames,
+            onConfirm = { selected ->
+                preferences.enabledContentWarnings().set(selected)
+                preferences.syncLegacyShowNsfwSource()
+            },
+            onDismiss = { showContentWarningsDialog = false },
+        )
+    }
 }
+
+private fun ContentRating.titleRes(): Int =
+    when (this) {
+        ContentRating.Everyone -> R.string.content_rating_everyone
+        ContentRating.Teen -> R.string.content_rating_teen
+        ContentRating.Mature -> R.string.content_rating_mature
+        ContentRating.Adults -> R.string.content_rating_adults
+    }
+
+private fun ContentWarning.titleRes(): Int =
+    when (this) {
+        ContentWarning.SAFE -> R.string.ext_content_warning_safe
+        ContentWarning.MIXED -> R.string.ext_content_warning_mixed
+        ContentWarning.NSFW -> R.string.ext_content_warning_nsfw
+    }
 
 @Composable
 private fun NotifyExtUpdatedRow(

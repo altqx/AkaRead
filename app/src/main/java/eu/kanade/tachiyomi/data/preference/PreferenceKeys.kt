@@ -284,6 +284,12 @@ object PreferenceKeys {
 
     const val showNsfwSource = "show_nsfw_source"
 
+    const val maxContentRating = "max_content_rating"
+
+    const val enabledContentWarnings = "enabled_content_warnings"
+
+    const val applyContentWarningsToInstalled = "apply_content_warnings_to_installed"
+
     const val themeMangaDetails = "theme_manga_details"
 
     const val renderDescriptionImages = "render_description_images"

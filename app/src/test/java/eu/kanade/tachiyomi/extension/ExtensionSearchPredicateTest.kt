@@ -1,5 +1,6 @@
 package eu.kanade.tachiyomi.extension
 
+import eu.kanade.tachiyomi.extension.model.ContentWarning
 import eu.kanade.tachiyomi.extension.model.Extension
 import eu.kanade.tachiyomi.source.online.HttpSource
 import org.junit.Assert.assertFalse
@@ -15,7 +16,7 @@ class ExtensionSearchPredicateTest {
             versionCode = 142L,
             libVersion = 1.6,
             lang = "en",
-            isNsfw = false,
+            contentWarning = ContentWarning.SAFE,
             pkgFactory = null,
             sources =
                 listOf(
@@ -46,7 +47,7 @@ class ExtensionSearchPredicateTest {
             versionCode = 100L,
             libVersion = 1.6,
             lang = "all",
-            isNsfw = false,
+            contentWarning = ContentWarning.SAFE,
             apkName = "cataloghub.apk",
             iconUrl = "https://repo.example/icon.png",
             sources =

@@ -10,6 +10,7 @@ import eu.kanade.tachiyomi.extension.ExtensionManager
 import eu.kanade.tachiyomi.extension.model.Extension
 import eu.kanade.tachiyomi.extension.model.InstallStep
 import eu.kanade.tachiyomi.extension.model.InstalledExtensionsOrder
+import eu.kanade.tachiyomi.extension.model.isExtensionAllowed
 import eu.kanade.tachiyomi.extension.util.ExtensionLoader
 import eu.kanade.tachiyomi.ui.migration.BaseMigrationPresenter
 import eu.kanade.tachiyomi.util.system.LocaleHelper
@@ -20,6 +21,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import uy.kohesive.injekt.Injekt
@@ -64,6 +69,31 @@ class ExtensionBottomPresenter :
                 }
             val migrationJob = async { firstTimeMigration() }
             listOf(migrationJob, extensionJob).awaitAll()
+        }
+        presenterScope.launch {
+            merge(
+                extensionManager.installedExtensionsFlow.drop(1).map {},
+                preferences
+                    .maxContentRating()
+                    .asFlow()
+                    .distinctUntilChanged()
+                    .drop(1)
+                    .map {},
+                preferences
+                    .enabledContentWarnings()
+                    .asFlow()
+                    .distinctUntilChanged()
+                    .drop(1)
+                    .map {},
+                preferences
+                    .applyContentWarningsToInstalled()
+                    .asFlow()
+                    .distinctUntilChanged()
+                    .drop(1)
+                    .map {},
+            ).collect {
+                refreshExtensions()
+            }
         }
         presenterScope.launch {
             extensionManager.downloadSharedFlow
@@ -116,7 +146,10 @@ class ExtensionBottomPresenter :
     private fun toItems(snapshot: ExtensionSnapshot): List<ExtensionItem> {
         val context = view?.context ?: return emptyList()
         val activeLangs = preferences.enabledLanguages().get()
-        val showNsfwSources = preferences.showNsfwSources().get()
+        preferences.migrateContentRatingPreferences()
+        val maxContentRating = preferences.maxContentRating().get()
+        val enabledContentWarnings = preferences.getEnabledContentWarnings()
+        val applyToInstalled = preferences.applyContentWarningsToInstalled().get()
 
         val (installed, untrusted, notLoaded, available) = snapshot
 
@@ -131,12 +164,19 @@ class ExtensionBottomPresenter :
             firstLoad = false
         }
 
-        val updatesSorted = installed.filter { it.hasUpdate && (showNsfwSources || !it.isNsfw) }.sortedBy { it.name }
+        val updatesSorted =
+            installed
+                .filter {
+                    it.hasUpdate &&
+                        (!applyToInstalled || isExtensionAllowed(it, maxContentRating, enabledContentWarnings))
+                }.sortedBy { it.name }
         val sortOrder = InstalledExtensionsOrder.fromPreference(preferences)
         val installedSorted =
             installed
-                .filter { !it.hasUpdate && (showNsfwSources || !it.isNsfw) }
-                .sortedWith(
+                .filter {
+                    !it.hasUpdate &&
+                        (!applyToInstalled || isExtensionAllowed(it, maxContentRating, enabledContentWarnings))
+                }.sortedWith(
                     compareBy(
                         { !it.isObsolete },
                         {
@@ -164,7 +204,7 @@ class ExtensionBottomPresenter :
                         untrusted.none { it.pkgName == avail.pkgName } &&
                         notLoaded.none { it.pkgName == avail.pkgName } &&
                         (avail.lang in activeLangs) &&
-                        (showNsfwSources || !avail.isNsfw)
+                        isExtensionAllowed(avail, maxContentRating, enabledContentWarnings)
                 }.sortedBy { it.name }
 
         if (updatesSorted.isNotEmpty()) {
