@@ -36,7 +36,7 @@ jobs:
           distribution: temurin
 
       - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v6
+        uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6
 
       - name: Copy CI gradle.properties
         run: |
@@ -52,7 +52,7 @@ jobs:
 
       - name: Get previous release
         id: last_release
-        uses: InsonusK/get-latest-release@v1.0.1
+        uses: InsonusK/get-latest-release@f8686e4d0b2be19a66677ad5fa2f22c38ef43b62 # v1.0.1
         with:
           myToken: ${{ github.token }}
           exclude_types: "draft|prerelease"
@@ -60,13 +60,17 @@ jobs:
 
       - name: Get tag name from inputs
         if: github.event.inputs.version != ''
+        env:
+          INPUT_VERSION: ${{ github.event.inputs.version }}
         run: |
-          echo "VERSION_TAG=v${{ github.event.inputs.version }}" >> "$GITHUB_ENV"
+          echo "VERSION_TAG=v${INPUT_VERSION}" >> "$GITHUB_ENV"
 
       - name: Get tag name from head commit message
         if: startsWith(github.event.head_commit.message, 'Version ')
+        env:
+          HEAD_COMMIT_MESSAGE: ${{ github.event.head_commit.message }}
         run: |
-          VERSION="${{ github.event.head_commit.message }}"
+          VERSION="${HEAD_COMMIT_MESSAGE}"
           echo "VERSION_TAG=v${VERSION:8}" >> "$GITHUB_ENV"
 
       - name: Prepare changelog
@@ -93,7 +97,7 @@ jobs:
 
       - name: Sign APK
         if: env.VERSION_TAG != ''
-        uses: r0adkll/sign-android-release@v1
+        uses: r0adkll/sign-android-release@349ebdef58775b1e0d8099458af0816dc79b6407 # v1
         with:
           releaseDirectory: app/build/outputs/apk/standard/release
           signingKeyBase64: ${{ secrets.SIGNINGKEYBASE64 }}
@@ -121,7 +125,7 @@ jobs:
 
       - name: Create Release
         if: env.VERSION_TAG != ''
-        uses: softprops/action-gh-release@v3
+        uses: softprops/action-gh-release@b8fc24e13ab96efed5a0dd7ec0e96411a26065e3 # v3
         with:
           tag_name: ${{ env.VERSION_TAG }}
           name: AkaRead ${{ env.VERSION_TAG }}
