@@ -6,11 +6,13 @@ import androidx.annotation.StringRes
 import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.data.database.models.Track
 import eu.kanade.tachiyomi.data.track.TrackService
+import eu.kanade.tachiyomi.data.track.extractTrackSearchId
 import eu.kanade.tachiyomi.data.track.mangaupdates.dto.ListItem
 import eu.kanade.tachiyomi.data.track.mangaupdates.dto.Rating
 import eu.kanade.tachiyomi.data.track.mangaupdates.dto.copyTo
 import eu.kanade.tachiyomi.data.track.mangaupdates.dto.toTrackSearch
 import eu.kanade.tachiyomi.data.track.model.TrackSearch
+import eu.kanade.tachiyomi.data.track.parseMangaUpdatesId
 import eu.kanade.tachiyomi.data.track.updateNewTrackInfo
 
 class MangaUpdates(
@@ -121,12 +123,18 @@ class MangaUpdates(
             add(track)
         }
 
-    override suspend fun search(query: String): List<TrackSearch> =
-        api
+    override suspend fun search(query: String): List<TrackSearch> {
+        query.extractTrackSearchId()?.let { rawId ->
+            val searchId = parseMangaUpdatesId(rawId) ?: return emptyList()
+            return api.getSeriesDetails(searchId)?.let { listOf(it.toTrackSearch(id)) } ?: emptyList()
+        }
+
+        return api
             .search(query)
             .map {
                 it.toTrackSearch(id)
             }
+    }
 
     override suspend fun refresh(track: Track): Track {
         val (series, rating) = api.getSeriesListItem(track)

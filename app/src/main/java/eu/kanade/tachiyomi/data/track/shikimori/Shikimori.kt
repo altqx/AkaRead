@@ -6,6 +6,9 @@ import androidx.annotation.StringRes
 import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.data.database.models.Track
 import eu.kanade.tachiyomi.data.track.TrackService
+import eu.kanade.tachiyomi.data.track.extractTrackSearchId
+import eu.kanade.tachiyomi.data.track.model.TrackSearch
+import eu.kanade.tachiyomi.data.track.parseTrackIntId
 import eu.kanade.tachiyomi.data.track.updateNewTrackInfo
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
@@ -102,7 +105,14 @@ class Shikimori(
 
     override suspend fun removeFromService(track: Track) = api.remove(track, getUsername())
 
-    override suspend fun search(query: String) = api.search(query)
+    override suspend fun search(query: String): List<TrackSearch> {
+        query.extractTrackSearchId()?.let { rawId ->
+            val id = parseTrackIntId(rawId) ?: return emptyList()
+            return api.getMangaDetails(id)?.let { listOf(it) } ?: emptyList()
+        }
+
+        return api.search(query)
+    }
 
     override suspend fun refresh(track: Track): Track {
         val remoteTrack = api.findLibManga(track, getUsername())

@@ -168,3 +168,27 @@ suspend fun TrackService.getLastChapterRead(track: Track): Float {
     val lastChapterRead = chapters.filter { it.read }.minByOrNull { it.source_order }
     return lastChapterRead?.takeIf { it.isRecognizedNumber }?.chapter_number ?: 0f
 }
+
+internal const val SEARCH_ID_PREFIX = "id:"
+
+internal fun String.extractTrackSearchId(): String? =
+    if (startsWith(SEARCH_ID_PREFIX)) {
+        substringAfter(SEARCH_ID_PREFIX).trim()
+    } else {
+        null
+    }
+
+internal fun parseTrackIntId(rawId: String): Int? = rawId.trim().toIntOrNull()?.takeIf { it > 0 }
+
+internal fun parseMangaUpdatesId(rawId: String): Long? {
+    val trimmed = rawId.trim()
+    if (trimmed.isEmpty()) return null
+    val decimal = trimmed.toLongOrNull()
+    if (decimal != null) return decimal.takeIf { it > 0L }
+    if (!trimmed.all { it in '0'..'9' || it in 'a'..'z' || it in 'A'..'Z' }) return null
+    return try {
+        trimmed.toLong(36).takeIf { it > 0L }
+    } catch (_: NumberFormatException) {
+        null
+    }
+}

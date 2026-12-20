@@ -3,6 +3,7 @@ package eu.kanade.tachiyomi.data.track.anilist
 import androidx.core.net.toUri
 import eu.kanade.tachiyomi.data.database.models.Track
 import eu.kanade.tachiyomi.data.track.model.TrackSearch
+import eu.kanade.tachiyomi.network.HttpException
 import eu.kanade.tachiyomi.network.POST
 import eu.kanade.tachiyomi.network.awaitSuccess
 import eu.kanade.tachiyomi.network.interceptor.rateLimit
@@ -11,6 +12,7 @@ import eu.kanade.tachiyomi.network.parseAs
 import eu.kanade.tachiyomi.util.system.withIOContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonObject
@@ -131,13 +133,29 @@ class AnilistApi(
                     .newCall(POST(apiUrl, body = payload.toString().toRequestBody(jsonMime)))
                     .awaitSuccess()
                     .parseAs<JsonObject>()
-                    .let { response ->
-                        val data = response["data"]!!.jsonObject
-                        val page = data["Page"]!!.jsonObject
-                        val media = page["media"]!!.jsonArray
-                        val entries = media.map { jsonToALManga(it.jsonObject) }
-                        entries.map { it.toTrack() }
+                    .let(::parseSearchResponse)
+            }
+        }
+
+    suspend fun getMangaDetails(id: Int): TrackSearch? =
+        withIOContext {
+            val payload =
+                buildJsonObject {
+                    put("query", mangaDetailsQuery())
+                    putJsonObject("variables") {
+                        put("id", id)
                     }
+                }
+            with(json) {
+                try {
+                    authClient
+                        .newCall(POST(apiUrl, body = payload.toString().toRequestBody(jsonMime)))
+                        .awaitSuccess()
+                        .parseAs<JsonObject>()
+                        .let { parseSearchResponse(it).firstOrNull() }
+                } catch (e: HttpException) {
+                    if (e.code == 404) null else throw e
+                }
             }
         }
 
@@ -220,18 +238,6 @@ class AnilistApi(
             }
         }
 
-    private fun jsonToALManga(struct: JsonObject): ALManga =
-        ALManga(
-            struct["id"]!!.jsonPrimitive.long,
-            struct["title"]!!.jsonObject["userPreferred"]!!.jsonPrimitive.content,
-            struct["coverImage"]!!.jsonObject["large"]!!.jsonPrimitive.content,
-            struct["description"]!!.jsonPrimitive.contentOrNull,
-            struct["format"]!!.jsonPrimitive.content.replace("_", "-"),
-            struct["status"]!!.jsonPrimitive.contentOrNull ?: "",
-            parseDate(struct, "startDate"),
-            struct["chapters"]!!.jsonPrimitive.intOrNull ?: 0,
-        )
-
     private fun jsonToALUserManga(struct: JsonObject): ALUserManga =
         ALUserManga(
             struct["id"]!!.jsonPrimitive.long,
@@ -243,21 +249,6 @@ class AnilistApi(
             struct["private"]?.jsonPrimitive?.booleanOrNull ?: false,
             jsonToALManga(struct["media"]!!.jsonObject),
         )
-
-    private fun parseDate(
-        struct: JsonObject,
-        dateKey: String,
-    ): Long =
-        try {
-            val date = Calendar.getInstance()
-            val year = struct[dateKey]!!.jsonObject["year"]!!.jsonPrimitive.int
-            val month = struct[dateKey]!!.jsonObject["month"]!!.jsonPrimitive.int - 1
-            val day = struct[dateKey]!!.jsonObject["day"]!!.jsonPrimitive.int
-            date.set(year, month, day)
-            date.timeInMillis
-        } catch (_: Exception) {
-            0L
-        }
 
     private fun createDate(dateValue: Long): AniListDate? {
         if (dateValue == -1L) return AniListDate()
@@ -283,6 +274,40 @@ class AnilistApi(
         private const val baseMangaUrl = "https://anilist.co/manga/"
 
         fun mangaUrl(mediaId: Long): String = baseMangaUrl + mediaId
+
+        internal fun parseSearchResponse(response: JsonObject): List<TrackSearch> {
+            val data = response["data"] as? JsonObject ?: return emptyList()
+            val page = data["Page"] as? JsonObject ?: return emptyList()
+            val media = page["media"] as? JsonArray ?: return emptyList()
+            return media.map { jsonToALManga(it.jsonObject).toTrack() }
+        }
+
+        private fun jsonToALManga(struct: JsonObject): ALManga =
+            ALManga(
+                struct["id"]!!.jsonPrimitive.long,
+                struct["title"]!!.jsonObject["userPreferred"]!!.jsonPrimitive.content,
+                struct["coverImage"]!!.jsonObject["large"]!!.jsonPrimitive.content,
+                struct["description"]?.jsonPrimitive?.contentOrNull,
+                struct["format"]!!.jsonPrimitive.content.replace("_", "-"),
+                struct["status"]?.jsonPrimitive?.contentOrNull ?: "",
+                parseDate(struct, "startDate"),
+                struct["chapters"]?.jsonPrimitive?.intOrNull ?: 0,
+            )
+
+        private fun parseDate(
+            struct: JsonObject,
+            dateKey: String,
+        ): Long =
+            try {
+                val date = Calendar.getInstance()
+                val year = struct[dateKey]!!.jsonObject["year"]!!.jsonPrimitive.int
+                val month = struct[dateKey]!!.jsonObject["month"]!!.jsonPrimitive.int - 1
+                val day = struct[dateKey]!!.jsonObject["day"]!!.jsonPrimitive.int
+                date.set(year, month, day)
+                date.timeInMillis
+            } catch (_: Exception) {
+                0L
+            }
 
         fun authUrl() =
             "${baseUrl.toUri()}oauth/authorize"
@@ -340,6 +365,33 @@ class AnilistApi(
             |query Search(${'$'}query: String) {
                 |Page (perPage: 50) {
                     |media(search: ${'$'}query, type: MANGA, format_not_in: [NOVEL]) {
+                        |id
+                        |title {
+                            |userPreferred
+                        |}
+                        |coverImage {
+                            |large
+                        |}
+                        |format
+                        |status
+                        |chapters
+                        |description
+                        |startDate {
+                            |year
+                            |month
+                            |day
+                        |}
+                    |}
+                |}
+            |}
+            |
+            """.trimMargin()
+
+        fun mangaDetailsQuery() =
+            """
+            |query (${'$'}id: Int!) {
+                |Page (perPage: 1) {
+                    |media(id: ${'$'}id, type: MANGA, format_not_in: [NOVEL]) {
                         |id
                         |title {
                             |userPreferred

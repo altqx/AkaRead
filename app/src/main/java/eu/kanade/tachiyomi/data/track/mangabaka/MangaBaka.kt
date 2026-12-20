@@ -6,8 +6,10 @@ import androidx.annotation.StringRes
 import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.data.database.models.Track
 import eu.kanade.tachiyomi.data.track.TrackService
+import eu.kanade.tachiyomi.data.track.extractTrackSearchId
 import eu.kanade.tachiyomi.data.track.mangabaka.dto.MangaBakaOAuth
 import eu.kanade.tachiyomi.data.track.model.TrackSearch
+import eu.kanade.tachiyomi.data.track.parseTrackIntId
 import eu.kanade.tachiyomi.data.track.updateNewTrackInfo
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
@@ -36,8 +38,6 @@ class MangaBaka(
         const val STEP_10 = "STEP_10"
         const val STEP_20 = "STEP_20"
         const val STEP_25 = "STEP_25"
-
-        private const val SEARCH_ID_PREFIX = "id:"
     }
 
     @StringRes
@@ -141,10 +141,9 @@ class MangaBaka(
         }
 
     override suspend fun search(query: String): List<TrackSearch> {
-        if (query.startsWith(SEARCH_ID_PREFIX)) {
-            query.substringAfter(SEARCH_ID_PREFIX).toIntOrNull()?.let { id ->
-                return api.getMangaDetails(id)?.let { listOf(it) } ?: emptyList()
-            }
+        query.extractTrackSearchId()?.let { rawId ->
+            val id = parseTrackIntId(rawId) ?: return emptyList()
+            return api.getMangaDetails(id)?.let { listOf(it) } ?: emptyList()
         }
 
         return api.search(query)

@@ -98,6 +98,23 @@ class BangumiApi(
             }
         }
 
+    suspend fun getMangaDetails(id: Int): TrackSearch? =
+        withIOContext {
+            val url = "$apiUrl/v0/subjects/$id"
+            with(json) {
+                try {
+                    authClient
+                        .newCall(GET(url, headers = headersOf("Content-Type", APP_JSON)))
+                        .awaitSuccess()
+                        .parseAs<Subject>()
+                        .takeIf { it.platform == null || it.platform == "漫画" }
+                        ?.toTrackSearch()
+                } catch (e: HttpException) {
+                    if (e.code == 404) null else throw e
+                }
+            }
+        }
+
     suspend fun statusLibManga(
         track: Track,
         username: String,

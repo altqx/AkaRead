@@ -6,8 +6,11 @@ import androidx.annotation.StringRes
 import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.data.database.models.Track
 import eu.kanade.tachiyomi.data.track.TrackService
+import eu.kanade.tachiyomi.data.track.extractTrackSearchId
 import eu.kanade.tachiyomi.data.track.model.TrackSearch
+import eu.kanade.tachiyomi.data.track.parseTrackIntId
 import eu.kanade.tachiyomi.data.track.updateNewTrackInfo
+import eu.kanade.tachiyomi.network.HttpException
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -101,9 +104,12 @@ class MyAnimeList(
     override suspend fun removeFromService(track: Track): Boolean = api.remove(track)
 
     override suspend fun search(query: String): List<TrackSearch> {
-        if (query.startsWith(SEARCH_ID_PREFIX)) {
-            query.substringAfter(SEARCH_ID_PREFIX).toIntOrNull()?.let { id ->
-                return listOf(api.getMangaDetails(id))
+        query.extractTrackSearchId()?.let { rawId ->
+            val id = parseTrackIntId(rawId) ?: return emptyList()
+            return try {
+                listOf(api.getMangaDetails(id))
+            } catch (e: HttpException) {
+                if (e.code == 404) emptyList() else throw e
             }
         }
 
@@ -163,7 +169,6 @@ class MyAnimeList(
         const val DEFAULT_STATUS = READING
         const val DEFAULT_SCORE = 0
 
-        private const val SEARCH_ID_PREFIX = "id:"
         private const val SEARCH_LIST_PREFIX = "my:"
 
         const val BASE_URL = "https://myanimelist.net"

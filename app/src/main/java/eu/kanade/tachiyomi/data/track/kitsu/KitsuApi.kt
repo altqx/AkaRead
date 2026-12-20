@@ -2,17 +2,21 @@ package eu.kanade.tachiyomi.data.track.kitsu
 
 import androidx.core.net.toUri
 import eu.kanade.tachiyomi.data.database.models.Track
+import eu.kanade.tachiyomi.data.track.TrackManager
 import eu.kanade.tachiyomi.data.track.model.TrackSearch
 import eu.kanade.tachiyomi.network.GET
+import eu.kanade.tachiyomi.network.HttpException
 import eu.kanade.tachiyomi.network.POST
 import eu.kanade.tachiyomi.network.awaitSuccess
 import eu.kanade.tachiyomi.network.jsonMime
 import eu.kanade.tachiyomi.network.parseAs
 import eu.kanade.tachiyomi.util.system.withIOContext
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -193,6 +197,59 @@ class KitsuApi(
             }
         }
 
+    suspend fun getMangaDetails(search: String): TrackSearch? {
+        if (search.isEmpty()) return null
+        return if (search.all { it in '0'..'9' }) {
+            val id = search.toLongOrNull()?.takeIf { it > 0L } ?: return null
+            getMangaDetailsById(id)
+        } else {
+            getMangaDetailsBySlug(search)
+        }
+    }
+
+    private suspend fun getMangaDetailsById(id: Long): TrackSearch? =
+        withIOContext {
+            with(json) {
+                try {
+                    authClient
+                        .newCall(GET("${baseUrl}manga/$id"))
+                        .awaitSuccess()
+                        .parseAs<JsonObject>()
+                        .let { response ->
+                            (response["data"] as? JsonObject)?.let(::parseMangaDetails)
+                        }
+                } catch (e: HttpException) {
+                    if (e.code == 404) null else throw e
+                }
+            }
+        }
+
+    private suspend fun getMangaDetailsBySlug(slug: String): TrackSearch? =
+        withIOContext {
+            val url =
+                "${baseUrl}manga"
+                    .toUri()
+                    .buildUpon()
+                    .appendQueryParameter("filter[slug]", slug)
+                    .build()
+            with(json) {
+                try {
+                    authClient
+                        .newCall(GET(url.toString()))
+                        .awaitSuccess()
+                        .parseAs<JsonObject>()
+                        .let { response ->
+                            (response["data"] as? JsonArray)
+                                ?.firstOrNull()
+                                ?.let { it as? JsonObject }
+                                ?.let(::parseMangaDetails)
+                        }
+                } catch (e: HttpException) {
+                    if (e.code == 404) null else throw e
+                }
+            }
+        }
+
     private suspend fun algoliaSearch(
         key: String,
         query: String,
@@ -345,6 +402,31 @@ class KitsuApi(
             "&facetFilters=%5B%22kind%3Amanga%22%5D&attributesToRetrieve=%5B%22synopsis%22%2C%22canonicalTitle%22%2C%22chapterCount%22%2C%22posterImage%22%2C%22startDate%22%2C%22subtype%22%2C%22endDate%22%2C%20%22id%22%5D"
 
         fun mangaUrl(remoteId: Long): String = baseMangaUrl + remoteId
+
+        internal fun parseMangaDetails(data: JsonObject): TrackSearch {
+            val attributes = data["attributes"]!!.jsonObject
+            val id = data["id"]!!.jsonPrimitive.long
+            val endDate = attributes["endDate"]?.jsonPrimitive?.contentOrNull
+            val posterOriginal =
+                (attributes["posterImage"] as? JsonObject)
+                    ?.get("original")
+                    ?.jsonPrimitive
+                    ?.contentOrNull
+            return TrackSearch.create(TrackManager.KITSU).apply {
+                media_id = id
+                title = attributes["canonicalTitle"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                total_chapters = attributes["chapterCount"]?.jsonPrimitive?.intOrNull ?: 0
+                cover_url = posterOriginal.orEmpty()
+                summary = attributes["synopsis"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                tracking_url = mangaUrl(id)
+                publishing_status = if (endDate == null) "Publishing" else "Finished"
+                publishing_type =
+                    attributes["subtype"]?.jsonPrimitive?.contentOrNull
+                        ?: attributes["mangaType"]?.jsonPrimitive?.contentOrNull
+                        ?: ""
+                start_date = attributes["startDate"]?.jsonPrimitive?.contentOrNull.orEmpty()
+            }
+        }
 
         fun refreshTokenRequest(token: String) =
             POST(

@@ -7,10 +7,12 @@ import eu.kanade.tachiyomi.data.track.mangaupdates.dto.Rating
 import eu.kanade.tachiyomi.data.track.mangaupdates.dto.Record
 import eu.kanade.tachiyomi.network.DELETE
 import eu.kanade.tachiyomi.network.GET
+import eu.kanade.tachiyomi.network.HttpException
 import eu.kanade.tachiyomi.network.POST
 import eu.kanade.tachiyomi.network.PUT
 import eu.kanade.tachiyomi.network.awaitSuccess
 import eu.kanade.tachiyomi.network.parseAs
+import eu.kanade.tachiyomi.util.system.withIOContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.add
@@ -178,6 +180,21 @@ class MangaUpdatesApi(
                 }.orEmpty()
         }
     }
+
+    suspend fun getSeriesDetails(id: Long): Record? =
+        withIOContext {
+            val url = "$baseUrl/v1/series/$id"
+            with(json) {
+                try {
+                    client
+                        .newCall(GET(url))
+                        .awaitSuccess()
+                        .parseAs<Record>()
+                } catch (e: HttpException) {
+                    if (e.code == 404) null else throw e
+                }
+            }
+        }
 
     suspend fun authenticate(
         username: String,

@@ -104,6 +104,27 @@ class HikkaApi(
             }
         }
 
+    suspend fun getMangaDetails(slug: String): TrackSearch? =
+        withIOContext {
+            val url =
+                "$BASE_API_URL/manga"
+                    .toUri()
+                    .buildUpon()
+                    .appendPath(slug)
+                    .build()
+            with(json) {
+                try {
+                    authClient
+                        .newCall(GET(url.toString()))
+                        .awaitSuccess()
+                        .parseAs<HKManga>()
+                        .toTrack(trackId)
+                } catch (e: HttpException) {
+                    if (e.code == 404) null else throw e
+                }
+            }
+        }
+
     suspend fun getRead(track: Track): HKRead? =
         withIOContext {
             val slug = track.tracking_url.split("/")[4]

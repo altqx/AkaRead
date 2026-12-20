@@ -6,6 +6,7 @@ import eu.kanade.tachiyomi.data.track.TrackManager
 import eu.kanade.tachiyomi.data.track.model.TrackSearch
 import eu.kanade.tachiyomi.network.DELETE
 import eu.kanade.tachiyomi.network.GET
+import eu.kanade.tachiyomi.network.HttpException
 import eu.kanade.tachiyomi.network.POST
 import eu.kanade.tachiyomi.network.awaitSuccess
 import eu.kanade.tachiyomi.network.jsonMime
@@ -18,6 +19,7 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.float
 import kotlinx.serialization.json.int
+import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.long
@@ -91,6 +93,30 @@ class ShikimoriApi(
             }
         }
 
+    suspend fun getMangaDetails(id: Int): TrackSearch? =
+        withIOContext {
+            val url =
+                "$apiUrl/mangas"
+                    .toUri()
+                    .buildUpon()
+                    .appendPath(id.toString())
+                    .build()
+            with(json) {
+                try {
+                    authClient
+                        .newCall(GET(url.toString()))
+                        .awaitSuccess()
+                        .parseAs<JsonObject>()
+                        .takeIf {
+                            val kind = it["kind"]?.jsonPrimitive?.contentOrNull
+                            kind != "light_novel" && kind != "novel"
+                        }?.let(::jsonToSearch)
+                } catch (e: HttpException) {
+                    if (e.code == 404) null else throw e
+                }
+            }
+        }
+
     suspend fun remove(
         track: Track,
         user_id: String,
@@ -110,19 +136,6 @@ class ShikimoriApi(
                 Timber.w(e)
                 false
             }
-        }
-
-    private fun jsonToSearch(obj: JsonObject): TrackSearch =
-        TrackSearch.create(TrackManager.SHIKIMORI).apply {
-            media_id = obj["id"]!!.jsonPrimitive.long
-            title = obj["name"]!!.jsonPrimitive.content
-            total_chapters = obj["chapters"]!!.jsonPrimitive.int
-            cover_url = baseUrl + obj["image"]!!.jsonObject["preview"]!!.jsonPrimitive.content
-            summary = ""
-            tracking_url = baseUrl + obj["url"]!!.jsonPrimitive.content
-            publishing_status = obj["status"]!!.jsonPrimitive.content
-            publishing_type = obj["kind"]!!.jsonPrimitive.content
-            start_date = obj["aired_on"]?.jsonPrimitive?.contentOrNull ?: ""
         }
 
     private fun jsonToTrack(
@@ -238,6 +251,19 @@ class ShikimoriApi(
         private const val baseMangaUrl = "$apiUrl/mangas"
 
         fun mangaUrl(remoteId: Int): String = "$baseMangaUrl/$remoteId"
+
+        internal fun jsonToSearch(obj: JsonObject): TrackSearch =
+            TrackSearch.create(TrackManager.SHIKIMORI).apply {
+                media_id = obj["id"]!!.jsonPrimitive.long
+                title = obj["name"]!!.jsonPrimitive.content
+                total_chapters = obj["chapters"]?.jsonPrimitive?.intOrNull ?: 0
+                cover_url = baseUrl + obj["image"]!!.jsonObject["preview"]!!.jsonPrimitive.content
+                summary = ""
+                tracking_url = baseUrl + obj["url"]!!.jsonPrimitive.content
+                publishing_status = obj["status"]!!.jsonPrimitive.content
+                publishing_type = obj["kind"]!!.jsonPrimitive.content
+                start_date = obj["aired_on"]?.jsonPrimitive?.contentOrNull ?: ""
+            }
 
         fun authUrl() =
             loginUrl
