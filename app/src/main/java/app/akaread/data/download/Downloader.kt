@@ -31,6 +31,7 @@ import app.akaread.util.storage.saveTo
 import app.akaread.util.system.ImageUtil
 import app.akaread.di.fromAppGraph
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -122,14 +123,44 @@ class Downloader(
     @Volatile
     var isPaused: Boolean = false
 
+    private val restoreDone = CompletableDeferred<Unit>()
+
     init {
         scope.launch {
-            val chapters = store.restore()
-            withContext(Dispatchers.Main.immediate) {
-                queue.addAll(chapters)
-                DownloadJob.callListeners()
+            try {
+                sourceManager.awaitLoaded()
+                val chapters = store.restore()
+                withContext(Dispatchers.Main.immediate) {
+                    val existing = mutableListOf<Download>()
+                    val toAdd = mutableListOf<Download>()
+                    for (download in chapters) {
+                        val queued = queue.findByChapterId(download.chapter.id)
+                        if (queued == null) {
+                            toAdd.add(download)
+                        } else {
+                            existing.add(queued)
+                        }
+                    }
+                    if (toAdd.isNotEmpty()) {
+                        queue.addAll(toAdd)
+                    }
+                    if (existing.isNotEmpty()) {
+                        store.addAll(existing)
+                    }
+                    DownloadJob.callListeners()
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Timber.e(e, "Failed to restore download queue")
+            } finally {
+                restoreDone.complete(Unit)
             }
         }
+    }
+
+    suspend fun awaitRestored() {
+        restoreDone.await()
     }
 
     /**
@@ -235,7 +266,6 @@ class Downloader(
         }
         queue.remove(manga)
         if (queue.isEmpty()) {
-            if (DownloadJob.isRunning(context)) DownloadJob.stop(context)
             stop()
         } else {
             eventSink.dismiss()
@@ -341,15 +371,16 @@ class Downloader(
             return@launch
         }
 
+        awaitRestored()
         val source = sourceManager.get(manga.source) as? HttpSource ?: return@launch
-        val wasEmpty = queue.isEmpty()
         val chaptersWithoutDir =
             chapters
                 .filter { provider.findChapterDir(it, manga, source) == null }
                 .sortedByDescending { it.source_order }
 
-        val chaptersToQueue =
+        val (wasEmpty, chaptersToQueue) =
             withContext(Dispatchers.Main.immediate) {
+                val emptyBeforeAdd = queue.isEmpty()
                 val pending =
                     chaptersWithoutDir
                         .filter { chapter -> queue.findByChapterId(chapter.id) == null }
@@ -357,7 +388,7 @@ class Downloader(
                 if (pending.isNotEmpty()) {
                     queue.addAll(pending)
                 }
-                pending
+                emptyBeforeAdd to pending
             }
 
         if (chaptersToQueue.isNotEmpty()) {

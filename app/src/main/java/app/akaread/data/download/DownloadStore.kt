@@ -3,7 +3,6 @@ package app.akaread.data.download
 import android.content.Context
 import androidx.core.content.edit
 import app.akaread.data.database.DatabaseHelper
-import app.akaread.data.database.models.Manga
 import app.akaread.data.download.model.Download
 import app.akaread.source.SourceManager
 import app.akaread.di.fromAppGraph
@@ -77,29 +76,23 @@ class DownloadStore(
      * Returns the list of downloads to restore. It should be called in a background thread.
      */
     fun restore(): List<Download> {
-        val objs =
-            preferences.all
-                .mapNotNull { it.value as? String }
-                .mapNotNull { deserialize(it) }
-                .sortedBy { it.order }
+        val plan =
+            planDownloadStoreRestore(
+                rawEntries = preferences.all,
+                deserialize = ::deserialize,
+                getManga = { mangaId -> db.getManga(mangaId).executeAsBlocking() },
+                getChapter = { chapterId -> db.getChapter(chapterId).executeAsBlocking() },
+                getSource = { manga -> sourceManager.get(manga.source) as? HttpSource },
+                createDownload = { source, manga, chapter -> Download(source, manga, chapter) },
+            )
 
-        val downloads = mutableListOf<Download>()
-        if (objs.isNotEmpty()) {
-            val cachedManga = mutableMapOf<Long, Manga?>()
-            for ((mangaId, chapterId) in objs) {
-                val manga =
-                    cachedManga.getOrPut(mangaId) {
-                        db.getManga(mangaId).executeAsBlocking()
-                    } ?: continue
-                val source = sourceManager.get(manga.source) as? HttpSource ?: continue
-                val chapter = db.getChapter(chapterId).executeAsBlocking() ?: continue
-                downloads.add(Download(source, manga, chapter))
+        if (plan.keysToRemove.isNotEmpty()) {
+            preferences.edit {
+                plan.keysToRemove.forEach { remove(it) }
             }
         }
-
-        // Clear the store, downloads will be added again immediately.
-        clear()
-        return downloads
+        counter = maxOf(counter, plan.nextCounter)
+        return plan.restored
     }
 
     /**
@@ -136,5 +129,71 @@ class DownloadStore(
         val mangaId: Long,
         val chapterId: Long,
         val order: Int,
+    )
+}
+
+internal data class DownloadStoreRestorePlan<D>(
+    val restored: List<D>,
+    val keysToRemove: List<String>,
+    val nextCounter: Int,
+)
+
+internal fun <M, C, S, D> planDownloadStoreRestore(
+    rawEntries: Map<String, Any?>,
+    deserialize: (String) -> DownloadStore.DownloadObject?,
+    getManga: (Long) -> M?,
+    getChapter: (Long) -> C?,
+    getSource: (M) -> S?,
+    createDownload: (S, M, C) -> D,
+): DownloadStoreRestorePlan<D> {
+    if (rawEntries.isEmpty()) {
+        return DownloadStoreRestorePlan(emptyList(), emptyList(), 0)
+    }
+
+    val keysToRemove = mutableListOf<String>()
+    val validEntries = mutableListOf<Pair<String, DownloadStore.DownloadObject>>()
+    for ((key, value) in rawEntries) {
+        val raw = value as? String
+        val obj = raw?.let(deserialize)
+        if (obj == null) {
+            keysToRemove.add(key)
+        } else {
+            validEntries.add(key to obj)
+        }
+    }
+    validEntries.sortBy { it.second.order }
+
+    val cachedManga = mutableMapOf<Long, M?>()
+    val restored = mutableListOf<D>()
+    var nextCounter = 0
+    for ((key, obj) in validEntries) {
+        val manga =
+            if (obj.mangaId in cachedManga) {
+                cachedManga[obj.mangaId]
+            } else {
+                getManga(obj.mangaId).also { cachedManga[obj.mangaId] = it }
+            }
+        if (manga == null) {
+            keysToRemove.add(key)
+            continue
+        }
+        val chapter = getChapter(obj.chapterId)
+        if (chapter == null) {
+            keysToRemove.add(key)
+            continue
+        }
+        val source = getSource(manga)
+        if (source == null) {
+            nextCounter = maxOf(nextCounter, obj.order + 1)
+            continue
+        }
+        restored.add(createDownload(source, manga, chapter))
+        keysToRemove.add(key)
+    }
+
+    return DownloadStoreRestorePlan(
+        restored = restored,
+        keysToRemove = keysToRemove,
+        nextCounter = nextCounter,
     )
 }

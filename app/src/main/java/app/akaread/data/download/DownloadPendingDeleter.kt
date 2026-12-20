@@ -41,6 +41,7 @@ class DownloadPendingDeleter(
         chapters: List<Chapter>,
         manga: Manga,
     ) {
+        if (chapters.isEmpty()) return
         val lastEntry = lastAddedEntry
 
         val newEntry =
@@ -88,28 +89,66 @@ class DownloadPendingDeleter(
      */
     @Synchronized
     fun getPendingChapters(): Map<Manga, List<Chapter>> {
-        val entries = decodeAll()
-        preferences.edit {
-            clear()
+        val entries = mutableListOf<Entry>()
+        val corruptKeys = mutableListOf<String>()
+        for ((key, rawEntry) in preferences.all) {
+            val decoded =
+                try {
+                    (rawEntry as? String)?.let { json.decodeFromString<Entry>(it) }
+                } catch (_: Exception) {
+                    null
+                }
+            if (decoded != null) {
+                entries.add(decoded)
+            } else {
+                corruptKeys.add(key)
+            }
         }
-        lastAddedEntry = null
+        if (corruptKeys.isNotEmpty()) {
+            preferences.edit {
+                corruptKeys.forEach { remove(it) }
+            }
+        }
 
         return entries.associate { (chapters, manga) ->
             manga.toModel() to chapters.map { it.toModel() }
         }
     }
 
-    /**
-     * Decodes all the chapters from preferences.
-     */
-    private fun decodeAll(): List<Entry> =
-        preferences.all.values.mapNotNull { rawEntry ->
+    @Synchronized
+    fun removeChapters(
+        manga: Manga,
+        chapters: List<Chapter>,
+    ) {
+        val mangaId = manga.id ?: return
+        val key = mangaId.toString()
+        val existingEntry = preferences.getString(key, null) ?: return
+        val savedEntry =
             try {
-                (rawEntry as? String)?.let { json.decodeFromString<Entry>(it) }
-            } catch (e: Exception) {
-                null
+                json.decodeFromString<Entry>(existingEntry)
+            } catch (_: Exception) {
+                preferences.edit { remove(key) }
+                if (lastAddedEntry?.manga?.id == mangaId) {
+                    lastAddedEntry = null
+                }
+                return
+            }
+
+        val removedIds = chapters.mapNotNull { it.id }.toSet()
+        val remaining = savedEntry.chapters.filterNot { it.id in removedIds }
+        if (remaining.isEmpty()) {
+            preferences.edit { remove(key) }
+            if (lastAddedEntry?.manga?.id == mangaId) {
+                lastAddedEntry = null
+            }
+        } else if (remaining.size != savedEntry.chapters.size) {
+            val updated = savedEntry.copy(chapters = remaining)
+            preferences.edit { putString(key, json.encodeToString(updated)) }
+            if (lastAddedEntry?.manga?.id == mangaId) {
+                lastAddedEntry = updated
             }
         }
+    }
 
     /**
      * Returns a copy of chapter entries ensuring no duplicates by chapter id.

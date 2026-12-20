@@ -25,6 +25,7 @@ import app.akaread.util.system.isConnectedToWifi
 import app.akaread.util.system.isOnline
 import app.akaread.util.system.tryToSetForeground
 import app.akaread.di.AppGraph
+import app.akaread.source.SourceManager
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.channels.Channel
@@ -32,6 +33,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.launch
+import java.util.concurrent.atomic.AtomicReference
 
 /**
  * This worker is used to manage the downloader. The system can decide to stop the worker, in
@@ -43,6 +45,7 @@ class DownloadJob(
 ) : CoroutineWorker(context, workerParams) {
     private val downloadManager: DownloadManager = AppGraph.get().downloadManager
     private val preferences: PreferencesHelper = AppGraph.get().preferencesHelper
+    private val sourceManager: SourceManager = AppGraph.get().sourceManager
 
     override suspend fun getForegroundInfo(): ForegroundInfo {
         val firstDL = downloadManager.queue.firstOrNull()
@@ -56,15 +59,22 @@ class DownloadJob(
     }
 
     override suspend fun doWork(): Result {
-        tryToSetForeground()
-
-        val active = checkConnectivity()
-        if (active) {
-            downloadManager.startDownloads()
-        }
+        activeJob.set(this)
         val runExtJobAfter = inputData.getBoolean(START_EXT_JOB_AFTER, false)
 
         return try {
+            tryToSetForeground()
+            sourceManager.awaitLoaded()
+            downloadManager.awaitRestored()
+
+            if (isStopped) {
+                return Result.success()
+            }
+
+            val active = checkConnectivity()
+            if (active) {
+                downloadManager.startDownloads()
+            }
             if (active && !isStopped && downloadManager.isRunning) {
                 awaitUntilFinishedOrOffline()
             }
@@ -72,7 +82,12 @@ class DownloadJob(
         } catch (_: CancellationException) {
             Result.success()
         } finally {
-            callListeners(false, downloadManager)
+            if (activeJob.compareAndSet(this, null)) {
+                if (downloadManager.isRunning) {
+                    downloadManager.pauseDownloader()
+                }
+                callListeners(false, downloadManager)
+            }
             if (runExtJobAfter) {
                 ExtensionUpdateJob.runJobAgain(applicationContext, NetworkType.CONNECTED)
             }
@@ -157,6 +172,10 @@ class DownloadJob(
         private const val TAG = "Downloader"
         private const val START_EXT_JOB_AFTER = "StartExtJobAfter"
 
+        private val activeJob = AtomicReference<DownloadJob?>(null)
+
+        fun isActivelyRunning(): Boolean = activeJob.get() != null
+
         private val downloadChannel =
             MutableSharedFlow<Boolean>(
                 extraBufferCapacity = 1,
@@ -199,6 +218,6 @@ class DownloadJob(
                 .getInstance(context)
                 .getWorkInfosForUniqueWork(TAG)
                 .get()
-                .let { list -> list.count { it.state == WorkInfo.State.RUNNING } == 1 }
+                .any { it.state == WorkInfo.State.RUNNING || it.state == WorkInfo.State.ENQUEUED }
     }
 }

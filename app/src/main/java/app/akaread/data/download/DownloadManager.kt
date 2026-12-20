@@ -64,6 +64,8 @@ class DownloadManager(
     /** Suspends until the download cache's first directory scan has completed. */
     suspend fun awaitDownloadCacheReady() = cache.awaitInitialScan()
 
+    suspend fun awaitRestored() = downloader.awaitRestored()
+
     /**
      * Queue to delay the deletion of a list of chapters until triggered.
      */
@@ -101,6 +103,10 @@ class DownloadManager(
         downloader.stop()
     }
 
+    internal fun pauseDownloader() {
+        downloader.pause()
+    }
+
     /**
      * Empties the download queue.
      *
@@ -119,7 +125,7 @@ class DownloadManager(
         queue.add(0, download)
         reorderQueue(queue)
         if (isPaused()) {
-            if (DownloadJob.isRunning(context)) {
+            if (DownloadJob.isActivelyRunning()) {
                 downloader.start()
                 DownloadJob.callListeners(true, this)
             } else {
@@ -327,11 +333,9 @@ class DownloadManager(
             if (!wasPaused && downloader.queue.isNotEmpty()) {
                 downloader.start()
                 DownloadJob.callListeners(true)
-            } else if (downloader.queue.isEmpty() && DownloadJob.isRunning(context)) {
-                DownloadJob.callListeners(false)
-                DownloadJob.stop(context)
             } else if (downloader.queue.isEmpty()) {
                 DownloadJob.callListeners(false)
+                DownloadJob.stop(context)
                 downloader.stop()
             }
             val chapterDirs =
@@ -438,10 +442,14 @@ class DownloadManager(
      * Triggers the execution of the deletion of pending chapters.
      */
     fun deletePendingChapters() {
-        val pendingChapters = pendingDeleter.getPendingChapters()
-        for ((manga, chapters) in pendingChapters) {
-            val source = sourceManager.get(manga.source) ?: continue
-            deleteChapters(chapters, manga, source)
+        scope.launch {
+            sourceManager.awaitLoaded()
+            val pendingChapters = pendingDeleter.getPendingChapters()
+            for ((manga, chapters) in pendingChapters) {
+                val source = sourceManager.get(manga.source) ?: continue
+                deleteChapters(chapters, manga, source)
+                pendingDeleter.removeChapters(manga, chapters)
+            }
         }
     }
 

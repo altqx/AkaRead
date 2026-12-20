@@ -365,6 +365,7 @@ class DownloadCache(
     }
 
     private suspend fun renew(): Boolean {
+        sourceManager.awaitLoaded()
         val mutations = ArrayList<CacheMutation>()
         val epoch =
             synchronized(renewLock) {
