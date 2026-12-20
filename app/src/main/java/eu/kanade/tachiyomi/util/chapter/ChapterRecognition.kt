@@ -2,158 +2,305 @@ package eu.kanade.tachiyomi.util.chapter
 
 import eu.kanade.tachiyomi.source.model.SChapter
 import eu.kanade.tachiyomi.source.model.SManga
+import java.math.BigDecimal
+import java.math.RoundingMode
+import kotlin.math.floor
+import kotlin.math.round
 
-/**
- * -R> = regex conversion.
- */
 object ChapterRecognition {
-    /**
-     * All cases with Ch.xx
-     * Mokushiroku Alice Vol.1 Ch. 4: Misrepresentation -R> 4
-     */
-    private val basic = Regex("""(?<=ch\.) *([0-9]+)(\.[0-9]+)?(\.?[a-z]+)?""")
+    private const val NUMBER_PATTERN = """([0-9]+)(\.[0-9]+)?(\.?[a-z]+)?"""
 
-    /**
-     * Regex used when only one number occurrence
-     * Example: Bleach 567: Down With Snowwhite -R> 567
-     */
-    private val occurrence = Regex("""([0-9]+)(\.[0-9]+)?(\.?[a-z]+)?""")
+    private val basic = Regex("""(?<=ch\.) *$NUMBER_PATTERN""")
+    private val number = Regex(NUMBER_PATTERN)
+    private val unwanted = Regex("""\b(?:ver|version)[^a-z]?[0-9]+""")
+    private val unwantedWhiteSpace = Regex("""\s(?=extra|special|omake)""")
+    private val volume =
+        Regex("""\b(?:(?:vol(?:ume)?|season)[^a-z0-9]? *|[vs]\.?)([0-9]+(?:\.[0-9]+)?)(?=\b|c(?:h(?:ap(?:ter)?)?)?\.?[0-9])""")
+    private val part = Regex("""\bpart\.? *([0-9]+|i{1,3}|iv|vi{0,3}|ix|x)\b""")
+    private val romanNumerals = listOf("i", "ii", "iii", "iv", "v", "vi", "vii", "viii", "ix", "x")
+    private val anyNumber = Regex("""[0-9]+(?:\.[0-9]+)?""")
+    private val chapterPrefix = Regex("""(?:\b(?:ch|chap|chapter|ep|episode)\.? *|#)$""")
+    private val bonus = Regex("""\b(?:extra|bonus|omake|special|side ?story|afterword|interlude)""")
+    private val prologue = Regex("""\b(?:prologue|one.?shot|pilot)\b""")
 
-    /**
-     * Regex used when manga title removed
-     * Example: Solanin 028 Vol. 2 -> 028 Vol.2 -> 028Vol.2 -R> 028
-     */
-    private val withoutManga = Regex("""^([0-9]+)(\.[0-9]+)?(\.?[a-z]+)?""")
+    /** Recognized volume and chapter strings (e.g. "10.5", "19a"), or `null` when unrecognized. */
+    data class ChapterNumbering(
+        val volume: String?,
+        val chapter: String?,
+    )
 
-    /**
-     * Regex used to remove unwanted tags
-     * Example Prison School 12 v.1 vol004 version1243 volume64 -R> Prison School 12
-     */
-    private val unwanted = Regex("""(?<![a-z])(v|ver|vol|version|volume|season|s).?[0-9]+""")
+    private data class RecognizedNumber(
+        val value: Double,
+        val letter: Char? = null,
+    ) {
+        override fun toString(): String = formatNumber(value) + (letter?.toString() ?: "")
+    }
 
-    /**
-     * Regex used to remove unwanted whitespace
-     * Example One Piece 12 special -R> One Piece 12special
-     */
-    private val unwantedWhiteSpace = Regex("""(\s)(extra|special|omake)""")
-
+    /** Recognizes and mutates [chapter]'s number in place when its source number is unknown. */
     fun parseChapterNumber(
         chapter: SChapter,
         manga: SManga,
     ) {
-        // If chapter number is known return.
-        if (chapter.chapter_number == -2f || chapter.chapter_number > -1f) {
-            return
-        }
+        parseChapterNumbers(manga, listOf(chapter))
+    }
 
-        // Get chapter title with lower case
-        var name = chapter.name.lowercase()
-
-        // Remove comma's or hyphens.
-        name = name.replace(',', '.').replace('-', '.')
-
-        // Remove unwanted white spaces.
-        unwantedWhiteSpace.findAll(name).let {
-            it.forEach { occurrence -> name = name.replace(occurrence.value, occurrence.value.trim()) }
-        }
-
-        // Remove unwanted tags.
-        unwanted.findAll(name).let {
-            it.forEach { occurrence -> name = name.replace(occurrence.value, "") }
-        }
-
-        // Check base case ch.xx
-        if (updateChapter(basic.find(name), chapter)) {
-            return
-        }
-
-        // Check one number occurrence.
-        val occurrences: MutableList<MatchResult> = arrayListOf()
-        occurrence.findAll(name).let {
-            it.forEach { occurrence -> occurrences.add(occurrence) }
-        }
-
-        if (occurrences.size == 1) {
-            if (updateChapter(occurrences[0], chapter)) {
-                return
+    /**
+     * Recognizes and assigns chapter numbers for [chapters] (ordered most to least recent),
+     * preserving numbers the source already provided.
+     */
+    fun parseChapterNumbers(
+        manga: SManga,
+        chapters: List<SChapter>,
+    ) {
+        if (chapters.isEmpty()) return
+        val results = parseChapterNumbers(manga.originalTitle, chapters)
+        chapters.forEachIndexed { index, chapter ->
+            if (!chapter.chapter_number.isKnown()) {
+                val parsed = results[index].chapter?.let(::toDouble)?.toFloat()
+                if (parsed != null) {
+                    chapter.chapter_number = parsed
+                }
             }
-        }
-
-        // Remove manga title from chapter title.
-        val nameWithoutManga = name.replace(manga.originalTitle.lowercase(), "").trim()
-
-        // Check if first value is number after title remove.
-        if (updateChapter(withoutManga.find(nameWithoutManga), chapter)) {
-            return
-        }
-
-        // Take the first number encountered.
-        if (updateChapter(occurrence.find(nameWithoutManga), chapter)) {
-            return
         }
     }
 
     /**
-     * Check if volume is found and update chapter
-     * @param match result of regex
-     * @param chapter chapter object
-     * @return true if volume is found
+     * Recognizes volume and chapter numbers for [chapters] (ordered most to least recent).
+     * Shared numbers across three or more structurally identical names are ignored, gaps and
+     * bonus/prologue entries are filled from neighbors within the same volume, and numbers the
+     * source already gave (`-2` or `> -1`) are kept.
      */
-    private fun updateChapter(
-        match: MatchResult?,
-        chapter: SChapter,
-    ): Boolean {
-        match?.let {
-            val initial = it.groups[1]?.value?.toFloat()!!
-            val subChapterDecimal = it.groups[2]?.value
-            val subChapterAlpha = it.groups[3]?.value
-            val addition = checkForDecimal(subChapterDecimal, subChapterAlpha)
-            chapter.chapter_number = initial.plus(addition)
-            return true
+    fun parseChapterNumbers(
+        mangaTitle: String,
+        chapters: List<SChapter>,
+    ): List<ChapterNumbering> {
+        if (chapters.isEmpty()) return emptyList()
+        val names = chapters.map { cleanName(mangaTitle, it.name) }
+        val sharedNumbers = findSharedNumbers(names, chapters)
+        val chapterNumbers =
+            Array(chapters.size) { index ->
+                chapters[index]
+                    .takeIf { it.chapter_number.isFinite() && it.chapter_number.isKnown() }
+                    ?.let { fromFloat(it.chapter_number)?.toRecognizedNumber() }
+                    ?: parseName(names[index].removeRanges(sharedNumbers[index]))
+            }
+        val volumes =
+            Array(chapters.size) { index ->
+                volume
+                    .find(names[index])
+                    ?.groupValues
+                    ?.get(1)
+                    ?.toDouble()
+            }
+
+        fillChapterNumbers(names, chapterNumbers, volumes)
+        return chapters.indices.map { index ->
+            ChapterNumbering(
+                volume = volumes[index]?.let(::formatNumber),
+                chapter = chapterNumbers[index]?.toString(),
+            )
         }
-        return false
     }
 
     /**
-     * Check for decimal in received strings
-     * @param decimal decimal value of regex
-     * @param alpha alpha value of regex
-     * @return decimal/alpha float value
+     * Converts a [ChapterNumbering.chapter] string to a double. A trailing letter maps to tenths
+     * (`.1` for `a` through `.9` for `i`) only when there is no decimal point, e.g. `19a` -> `19.1`
+     * and `1.5a` -> `1.5`.
      */
-    private fun checkForDecimal(
-        decimal: String?,
-        alpha: String?,
-    ): Float {
-        if (!decimal.isNullOrEmpty()) {
-            return decimal.toFloat()
-        }
-
-        if (!alpha.isNullOrEmpty()) {
-            if (alpha.contains("extra")) {
-                return .99f
-            }
-
-            if (alpha.contains("omake")) {
-                return .98f
-            }
-
-            if (alpha.contains("special")) {
-                return .97f
-            }
-
-            return if (alpha[0] == '.') {
-                // Take value after (.)
-                parseAlphaPostFix(alpha[1])
-            } else {
-                parseAlphaPostFix(alpha[0])
-            }
-        }
-
-        return .0f
+    fun toDouble(number: String): Double {
+        val letter = number.last().takeIf { it.isLetter() }
+        val value = number.removeSuffix(letter?.toString() ?: "").toDouble()
+        val tenths = letter?.let { it - 'a' + 1 }
+        return if (tenths != null && tenths < 10 && '.' !in number) value + tenths / 10.0 else value
     }
 
-    /**
-     * x.a -> x.1, x.b -> x.2, etc
-     */
-    private fun parseAlphaPostFix(alpha: Char): Float = ("0." + (alpha.code - 96).toString()).toFloat()
+    /** Reverse of [toDouble] without sub-chapter letters; `null` for unknown or non-finite values. */
+    fun fromDouble(chapterNumber: Double): String? {
+        if (!chapterNumber.isFinite() || !chapterNumber.isKnown()) return null
+        return formatNumber(chapterNumber)
+    }
+
+    private fun fromFloat(chapterNumber: Float): String? {
+        if (!chapterNumber.isFinite() || !chapterNumber.isKnown()) return null
+        return BigDecimal(chapterNumber.toString())
+            .setScale(3, RoundingMode.HALF_EVEN)
+            .stripTrailingZeros()
+            .toPlainString()
+    }
+
+    private fun formatNumber(value: Double): String {
+        if (!value.isFinite()) return value.toString()
+        return BigDecimal
+            .valueOf(value)
+            .setScale(3, RoundingMode.HALF_EVEN)
+            .stripTrailingZeros()
+            .toPlainString()
+    }
+
+    private fun String.toRecognizedNumber(): RecognizedNumber {
+        val letter = last().takeIf { it.isLetter() }
+        return RecognizedNumber(removeSuffix(letter?.toString() ?: "").toDouble(), letter)
+    }
+
+    private fun Float.isKnown(): Boolean = this == -2f || this > -1f
+
+    private fun Double.isKnown(): Boolean = this == -2.0 || this > -1.0
+
+    private fun cleanName(
+        mangaTitle: String,
+        chapterName: String,
+    ): String = chapterName.lowercase().replace(mangaTitle.lowercase(), "")
+
+    private fun String.removeRanges(ranges: List<IntRange>): String =
+        ranges.sortedByDescending { it.first }.fold(this) { name, range -> name.replaceRange(range, " ") }
+
+    private fun findSharedNumbers(
+        names: List<String>,
+        chapters: List<SChapter>,
+    ): List<List<IntRange>> {
+        val matches = names.map { anyNumber.findAll(it).toList() }
+        val sharedNumbers = MutableList(names.size) { emptyList<IntRange>() }
+        names.indices
+            .filterNot { chapters[it].chapter_number.isKnown() }
+            .groupBy { names[it].replace(anyNumber, "#") }
+            .values
+            .filter { it.size >= 3 }
+            .forEach { group ->
+                val first = matches[group.first()]
+                if (group.any { matches[it].size != first.size }) return@forEach
+                val (sharedSlots, otherSlots) =
+                    first.indices.partition { slot ->
+                        group.all { matches[it][slot].value == first[slot].value }
+                    }
+                if (otherSlots.isEmpty()) return@forEach
+                val removableSlots =
+                    sharedSlots.filterNot { slot ->
+                        chapterPrefix.containsMatchIn(names[group.first()].substring(0, first[slot].range.first))
+                    }
+                group.forEach { index ->
+                    sharedNumbers[index] = removableSlots.map { matches[index][it].range }
+                }
+            }
+        return sharedNumbers
+    }
+
+    private fun fillChapterNumbers(
+        names: List<String>,
+        chapterNumbers: Array<RecognizedNumber?>,
+        volumes: Array<Double?>,
+    ) {
+        chapterNumbers.nullRuns().forEach { run ->
+            val newer = chapterNumbers.getOrNull(run.first - 1)?.takeIf { it.value >= 0 }
+            val older = chapterNumbers.getOrNull(run.last + 1)?.takeIf { it.value >= 0 }
+            val olderVolume = volumes.getOrNull(run.last + 1)
+            val bonuses = run.count { bonus.containsMatchIn(names[it]) }
+            when {
+                newer != null && older != null -> {
+                    val isSameVolume = volumes[run.first - 1] == olderVolume && volumes.isWithinVolume(run, olderVolume)
+                    if (newer.value <= older.value || !isSameVolume) return@forEach
+                    val isWhole = listOf(newer, older).all { it.letter == null && it.value % 1.0 == 0.0 }
+                    if (bonuses == 0 && isWhole && newer.value - older.value - 1 == run.count().toDouble()) {
+                        run.forEach { chapterNumbers[it] = RecognizedNumber(older.value + (run.last + 1 - it)) }
+                    } else {
+                        chapterNumbers.fillBetween(run, older.value, minOf(newer.value, floor(older.value) + 1))
+                    }
+                }
+                older != null -> {
+                    if (bonuses < run.count() || !volumes.isWithinVolume(run, olderVolume)) return@forEach
+                    chapterNumbers.fillBetween(run, older.value, floor(older.value) + 1)
+                }
+                newer != null && newer.value > 0 -> {
+                    run.filter { prologue.containsMatchIn(names[it]) }.forEach {
+                        chapterNumbers[it] = RecognizedNumber(0.0)
+                        if (volumes[it] == null && volumes[run.first - 1] != null) {
+                            volumes[it] = 0.0
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private fun Array<RecognizedNumber?>.nullRuns(): List<IntRange> {
+        val runs = mutableListOf<IntRange>()
+        var start = 0
+        while (start < size) {
+            if (this[start] != null) {
+                start++
+                continue
+            }
+            val end = (start..<size).firstOrNull { this[it] != null } ?: size
+            runs.add(start..<end)
+            start = end
+        }
+        return runs
+    }
+
+    private fun Array<Double?>.isWithinVolume(
+        run: IntRange,
+        volume: Double?,
+    ): Boolean = run.all { this[it] == null || this[it] == volume }
+
+    private fun Array<RecognizedNumber?>.fillBetween(
+        run: IntRange,
+        lower: Double,
+        upper: Double,
+    ) {
+        val tenths = (5..9).map { floor(lower) + it / 10.0 }.filter { it > lower && it < upper }
+        if (tenths.size >= run.count()) {
+            run.reversed().forEachIndexed { index, chapter ->
+                this[chapter] = RecognizedNumber(round(tenths[index] * 10) / 10)
+            }
+            return
+        }
+        val step = (upper - lower) / (run.count() + 1)
+        run.forEach { this[it] = RecognizedNumber(round((lower + step * (run.last + 1 - it)) * 1000) / 1000) }
+    }
+
+    private fun parseName(name: String): RecognizedNumber? {
+        val withoutVolume = volume.replace(name, " ")
+        val partMatch = part.find(withoutVolume)
+        val partLetter =
+            partMatch
+                ?.groupValues
+                ?.get(1)
+                ?.let(::parsePart)
+                ?.takeIf { it in 1..26 }
+                ?.let { 'a' + it - 1 }
+        if (partMatch != null && partLetter != null) {
+            parseNumber(withoutVolume.removeRange(partMatch.range))?.let { parsed ->
+                return if (parsed.letter == null) parsed.copy(letter = partLetter) else parsed
+            }
+        }
+        return parseNumber(withoutVolume)
+    }
+
+    private fun parsePart(part: String): Int = part.toIntOrNull() ?: (romanNumerals.indexOf(part) + 1)
+
+    private fun parseNumber(name: String): RecognizedNumber? {
+        val cleanName =
+            name
+                .trim()
+                .replace(',', '.')
+                .replace('-', '.')
+                .replace(unwantedWhiteSpace, "")
+
+        val numbers = number.findAll(cleanName).toList()
+        if (numbers.size > 1) {
+            val withoutTags = unwanted.replace(cleanName, "")
+            (basic.find(withoutTags) ?: number.find(withoutTags))?.let { return it.toRecognizedNumber() }
+        }
+        return numbers.firstOrNull()?.toRecognizedNumber()
+    }
+
+    private fun MatchResult.toRecognizedNumber(): RecognizedNumber {
+        val (whole, decimal, alpha) = destructured
+        val value = whole.toDouble() + (decimal.toDoubleOrNull() ?: 0.0)
+        return when {
+            decimal.isEmpty() && "extra" in alpha -> RecognizedNumber(value + 0.99)
+            decimal.isEmpty() && "omake" in alpha -> RecognizedNumber(value + 0.98)
+            decimal.isEmpty() && "special" in alpha -> RecognizedNumber(value + 0.97)
+            else -> RecognizedNumber(value, alpha.trimStart('.').singleOrNull()?.takeIf { it in 'a'..'i' })
+        }
+    }
 }

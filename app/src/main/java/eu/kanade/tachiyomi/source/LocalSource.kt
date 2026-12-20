@@ -345,15 +345,17 @@ class LocalSource(
                                 .getOrNull()
                                 ?.let { copyFromComicInfo(it) }
                         }
-
-                        ChapterRecognition.parseChapterNumber(this, manga)
                     }
                 }.sortedWith { c1, c2 ->
-                    val c = c2.chapter_number.compareTo(c1.chapter_number)
-                    if (c == 0) c2.name.compareToCaseInsensitiveNaturalOrder(c1.name) else c
+                    c2.name.compareToCaseInsensitiveNaturalOrder(c1.name)
                 }.toList()
 
-        return chapters
+        ChapterRecognition.parseChapterNumbers(manga, chapters)
+
+        return chapters.sortedWith { c1, c2 ->
+            val c = c2.chapter_number.compareTo(c1.chapter_number)
+            if (c == 0) c2.name.compareToCaseInsensitiveNaturalOrder(c1.name) else c
+        }
     }
 
     override suspend fun getPageList(chapter: SChapter) = throw Exception("Unused")

@@ -61,6 +61,11 @@ fun syncChaptersWithSource(
                 }
             }
 
+    if (source is HttpSource) {
+        sourceChapters.forEach { source.prepareNewChapter(it, manga) }
+    }
+    ChapterRecognition.parseChapterNumbers(manga, sourceChapters)
+
     // Chapters from the source not in db.
     val toAdd = mutableListOf<Chapter>()
 
@@ -74,13 +79,6 @@ fun syncChaptersWithSource(
         if (dbChapter == null) {
             toAdd.add(sourceChapter)
         } else {
-            // this forces metadata update for the main viewable things in the chapter list
-            if (source is HttpSource) {
-                source.prepareNewChapter(sourceChapter, manga)
-            }
-
-            ChapterRecognition.parseChapterNumber(sourceChapter, manga)
-
             if (shouldUpdateDbChapter(dbChapter, sourceChapter)) {
                 if ((dbChapter.name != sourceChapter.name || dbChapter.scanlator != sourceChapter.scanlator) &&
                     downloadManager.isChapterDownloaded(dbChapter, manga)
@@ -98,14 +96,8 @@ fun syncChaptersWithSource(
         }
     }
 
-    // Recognize number for new chapters.
     val duplicateReadChapterUrls = mutableSetOf<String>()
     toAdd.forEach {
-        if (source is HttpSource) {
-            source.prepareNewChapter(it, manga)
-        }
-        ChapterRecognition.parseChapterNumber(it, manga)
-
         if (markDuplicateAsRead && it.isRecognizedNumber && it.chapter_number in readChapterNumbers) {
             it.read = true
             duplicateReadChapterUrls.add(it.url)
