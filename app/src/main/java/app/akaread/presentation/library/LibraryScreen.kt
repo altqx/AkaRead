@@ -104,6 +104,10 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.isSecondaryPressed
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
@@ -1281,7 +1285,7 @@ private fun LibraryContinuousContent(
                             outlineOnCovers = state.outlineOnCovers,
                             hideStartReadingButton = state.hideStartReadingButton,
                             selected = selectionActive && item.id in selectedIds,
-                            modifier = Modifier.animateItem(),
+                            modifier = Modifier.animateItem().onSecondaryClick(item.id) { onItemLongClick(item) },
                             shape = shape,
                             onClick = onItemClick,
                             onLongClick = onItemLongClick,
@@ -1423,7 +1427,7 @@ private fun LibraryContinuousContent(
                                 outlineOnCovers = state.outlineOnCovers,
                                 hideStartReadingButton = state.hideStartReadingButton,
                                 selected = selectionActive && item.id in selectedIds,
-                                modifier = Modifier.animateItem(),
+                                modifier = Modifier.animateItem().onSecondaryClick(item.id) { onItemLongClick(item) },
                                 staggered = true,
                                 onClick = onItemClick,
                                 onLongClick = onItemLongClick,
@@ -1543,7 +1547,7 @@ private fun LibraryContinuousContent(
                                 outlineOnCovers = state.outlineOnCovers,
                                 hideStartReadingButton = state.hideStartReadingButton,
                                 selected = selectionActive && item.id in selectedIds,
-                                modifier = Modifier.animateItem(),
+                                modifier = Modifier.animateItem().onSecondaryClick(item.id) { onItemLongClick(item) },
                                 onClick = onItemClick,
                                 onLongClick = onItemLongClick,
                                 onStartReadingClick = onStartReadingClick,
@@ -1828,6 +1832,7 @@ private fun LibraryCategoryPage(
                         outlineOnCovers = state.outlineOnCovers,
                         hideStartReadingButton = state.hideStartReadingButton,
                         selected = selectionActive && item.id in selectedIds,
+                        modifier = Modifier.onSecondaryClick(item.id) { onItemLongClick(item) },
                         shape = shape,
                         onClick = onItemClick,
                         onLongClick = onItemLongClick,
@@ -1911,6 +1916,7 @@ private fun LibraryCategoryPage(
                             outlineOnCovers = state.outlineOnCovers,
                             hideStartReadingButton = state.hideStartReadingButton,
                             selected = selectionActive && item.id in selectedIds,
+                            modifier = Modifier.onSecondaryClick(item.id) { onItemLongClick(item) },
                             staggered = true,
                             onClick = onItemClick,
                             onLongClick = onItemLongClick,
@@ -1972,6 +1978,7 @@ private fun LibraryCategoryPage(
                             outlineOnCovers = state.outlineOnCovers,
                             hideStartReadingButton = state.hideStartReadingButton,
                             selected = selectionActive && item.id in selectedIds,
+                            modifier = Modifier.onSecondaryClick(item.id) { onItemLongClick(item) },
                             onClick = onItemClick,
                             onLongClick = onItemLongClick,
                             onStartReadingClick = onStartReadingClick,
@@ -2227,3 +2234,19 @@ private fun LibraryScreenListPreview() {
         LibraryScreen(state = fakeLibraryState(displayMode = LibraryDisplayMode.LIST))
     }
 }
+
+internal fun Modifier.onSecondaryClick(
+    key: Any? = Unit,
+    onSecondaryClick: () -> Unit,
+): Modifier =
+    this.pointerInput(key, onSecondaryClick) {
+        awaitPointerEventScope {
+            while (true) {
+                val event = awaitPointerEvent(PointerEventPass.Initial)
+                if (event.type == PointerEventType.Press && event.buttons.isSecondaryPressed) {
+                    event.changes.forEach { it.consume() }
+                    onSecondaryClick()
+                }
+            }
+        }
+    }

@@ -3170,9 +3170,8 @@ class ReaderActivity :
     }
 }
 
-private fun isConfirmKeyCode(keyCode: Int): Boolean =
+internal fun isConfirmKeyCode(keyCode: Int): Boolean =
     keyCode == KeyEvent.KEYCODE_BUTTON_A ||
         keyCode == KeyEvent.KEYCODE_DPAD_CENTER ||
         keyCode == KeyEvent.KEYCODE_ENTER ||
-        keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER ||
-        keyCode == KeyEvent.KEYCODE_SPACE
+        keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER

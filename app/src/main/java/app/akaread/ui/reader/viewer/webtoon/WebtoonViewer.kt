@@ -491,6 +491,12 @@ class WebtoonViewer(
             }
             KeyEvent.KEYCODE_PAGE_UP -> if (isDown) moveToPrevious()
             KeyEvent.KEYCODE_PAGE_DOWN -> if (isDown) moveToNext()
+            KeyEvent.KEYCODE_SPACE -> {
+                if (activity.menuVisible) return false
+                if (isDown) {
+                    if (event.isShiftPressed) moveToPrevious() else moveToNext()
+                }
+            }
 
             // Gamepad shoulder buttons scroll up/down.
             KeyEvent.KEYCODE_BUTTON_L1 -> if (isInitialDown) moveToPrevious()

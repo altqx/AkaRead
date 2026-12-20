@@ -82,6 +82,7 @@ import app.akaread.presentation.core.components.MangaCover
 import app.akaread.presentation.library.FastGridScrollbar
 import app.akaread.presentation.library.FastListScrollbar
 import app.akaread.presentation.library.initialBubbleLabel
+import app.akaread.presentation.library.onSecondaryClick
 import app.akaread.ui.library.LibraryGridColumns
 import app.akaread.ui.library.LibraryItem
 import app.akaread.ui.main.compose.LocalBlurBarsEnabled
@@ -567,7 +568,8 @@ private fun BrowseGridItem(
                     val pos = coordinates.positionInRoot()
                     position.x = pos.x
                     position.y = pos.y
-                }.combinedClickable(role = Role.Button, onClick = onClick, onLongClick = { onLongClick(position.x, position.y) }),
+                }.onSecondaryClick(item.id) { onLongClick(position.x, position.y) }
+                .combinedClickable(role = Role.Button, onClick = onClick, onLongClick = { onLongClick(position.x, position.y) }),
     ) {
         when (libraryLayoutType) {
             LibraryItem.LAYOUT_COMPACT_GRID -> {
@@ -692,7 +694,8 @@ private fun BrowseListItem(
                     val pos = coordinates.positionInRoot()
                     position.x = pos.x
                     position.y = pos.y
-                }.combinedClickable(role = Role.Button, onClick = onClick, onLongClick = { onLongClick(position.x, position.y) })
+                }.onSecondaryClick(item.id) { onLongClick(position.x, position.y) }
+                .combinedClickable(role = Role.Button, onClick = onClick, onLongClick = { onLongClick(position.x, position.y) })
                 .padding(horizontal = 8.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

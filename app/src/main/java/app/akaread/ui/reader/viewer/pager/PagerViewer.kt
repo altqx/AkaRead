@@ -693,6 +693,12 @@ abstract class PagerViewer(
             }
             KeyEvent.KEYCODE_PAGE_DOWN -> if (isInitialDown) moveDown()
             KeyEvent.KEYCODE_PAGE_UP -> if (isInitialDown) moveUp()
+            KeyEvent.KEYCODE_SPACE -> {
+                if (activity.menuVisible) return false
+                if (isInitialDown) {
+                    if (event.isShiftPressed) moveToPrevious() else moveToNext()
+                }
+            }
 
             // Gamepad shoulder buttons seek pages left/right, matching the dpad's spatial mapping.
             KeyEvent.KEYCODE_BUTTON_L1 -> if (isInitialDown) pager.setCurrentItem(pager.currentItem - 1, config.usePageTransitions)

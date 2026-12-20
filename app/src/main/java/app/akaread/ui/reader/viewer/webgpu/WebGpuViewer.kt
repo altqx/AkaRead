@@ -1643,7 +1643,12 @@ open class WebGpuViewer(
                 if (volumeKeysInverted) moveToNext() else moveToPrevious()
             }
             KeyEvent.KEYCODE_MENU -> if (isInitialDown) host.toggleMenu()
-            KeyEvent.KEYCODE_SPACE -> if (isInitialDown) moveToNext()
+            KeyEvent.KEYCODE_SPACE -> {
+                if (activity.menuVisible) return false
+                if (isInitialDown || (isContinuous && isDown)) {
+                    if (event.isShiftPressed) moveToPrevious() else moveToNext()
+                }
+            }
             KeyEvent.KEYCODE_DPAD_RIGHT -> {
                 if (activity.menuVisible) return false
                 if (isZoomedIn() && isDown) {

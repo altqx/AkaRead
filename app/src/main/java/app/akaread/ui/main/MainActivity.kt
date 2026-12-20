@@ -14,14 +14,18 @@ import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.Rect
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
 import android.provider.Settings
 import android.text.Editable
 import android.text.TextWatcher
+import android.view.DragAndDropPermissions
+import android.view.DragEvent
 import android.view.GestureDetector
 import android.view.Gravity
+import android.view.KeyEvent
 import android.view.Menu
 import android.view.MenuItem
 import android.view.MotionEvent
@@ -111,6 +115,8 @@ import app.akaread.di.AppGraph
 import app.akaread.di.fromAppGraph
 import app.akaread.extension.ExtensionManager
 import app.akaread.extension.api.ExtensionApi
+import app.akaread.source.LocalArchiveImporter
+import app.akaread.source.LocalSource
 import app.akaread.source.isIncognitoModeForSource
 import eu.kanade.tachiyomi.source.online.HttpSource
 import app.akaread.ui.base.MaterialMenuSheet
@@ -603,6 +609,7 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
                 )
             }
         setContentView(coordinator)
+        coordinator.setOnDragListener(createArchiveDropListener())
         binding.appBar.addOnLayoutChangeListener(shellChromeLayoutListener)
         binding.searchToolbar.addOnLayoutChangeListener(shellChromeLayoutListener)
         binding.toolbarFilterButton.addOnLayoutChangeListener(shellChromeLayoutListener)
@@ -1624,11 +1631,17 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
                 }
             }
             Intent.ACTION_VIEW -> {
-                if (!intent.isAddExtensionRepoIntent()) return false
-                val repoUrl = intent.data?.getQueryParameter("url")?.takeIf { it.isNotBlank() } ?: return false
-                if (!router.hasRootController()) goToStartingTab()
-                router.popToRoot()
-                navigate(AkaNavKey.Repo(repoUrl))
+                if (intent.isAddExtensionRepoIntent()) {
+                    val repoUrl = intent.data?.getQueryParameter("url")?.takeIf { it.isNotBlank() } ?: return false
+                    if (!router.hasRootController()) goToStartingTab()
+                    router.popToRoot()
+                    navigate(AkaNavKey.Repo(repoUrl))
+                } else {
+                    val archiveUri = intent.data ?: return false
+                    if (!LocalArchiveImporter.canImportIntent(this, archiveUri, intent.type)) return false
+                    if (!router.hasRootController()) goToStartingTab()
+                    importLocalArchiveUris(listOf(archiveUri), navigateToLocalSource = true)
+                }
             }
             else -> return false
         }
@@ -1639,6 +1652,112 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
         (scheme == "akaread" && (data?.host == "add-repo" || data?.host == "extension-store")) ||
             (scheme == "tachiyomi" && data?.host == "add-repo") ||
             (scheme == "mihon" && data?.host == "extension-store")
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (isSearchShortcut(event.keyCode, event.isCtrlPressed, event.isAltPressed, event.isMetaPressed)) {
+            if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0 && triggerSearchShortcut()) {
+                return true
+            }
+            if (event.action == KeyEvent.ACTION_UP && canTriggerSearchShortcut()) {
+                return true
+            }
+        }
+        return super.dispatchKeyEvent(event)
+    }
+
+    private fun canTriggerSearchShortcut(): Boolean {
+        if (!isBindingInitialized || !::router.isInitialized) return false
+        if (actionMode != null) return false
+        val controller = router.backstack.lastOrNull()?.controller
+        return controller is RootSearchInterface || currentSearchItem() != null
+    }
+
+    private fun triggerSearchShortcut(): Boolean {
+        if (!canTriggerSearchShortcut()) return false
+        if (shellState.searchActive) {
+            activeSearchView()?.requestFocus()
+            return true
+        }
+        if (currentSearchItem() != null) {
+            expandSearchNow()
+            return true
+        }
+        val controller = router.backstack.lastOrNull()?.controller
+        if (controller is RootSearchInterface) {
+            controller.expandSearch()
+            return true
+        }
+        return false
+    }
+
+    private fun createArchiveDropListener(): View.OnDragListener =
+        View.OnDragListener { _, event ->
+            when (event.action) {
+                DragEvent.ACTION_DRAG_STARTED -> {
+                    val description = event.clipDescription
+                    description == null || LocalArchiveImporter.canAcceptDragDescription(description)
+                }
+                DragEvent.ACTION_DRAG_ENTERED,
+                DragEvent.ACTION_DRAG_LOCATION,
+                DragEvent.ACTION_DRAG_EXITED,
+                DragEvent.ACTION_DRAG_ENDED,
+                -> true
+                DragEvent.ACTION_DROP -> {
+                    val clipData = event.clipData ?: return@OnDragListener false
+                    val uris =
+                        buildList {
+                            for (i in 0 until clipData.itemCount) {
+                                clipData.getItemAt(i)?.uri?.let(::add)
+                            }
+                        }
+                    if (uris.isEmpty()) return@OnDragListener false
+                    val dragPermissions = requestDragAndDropPermissions(event)
+                    importLocalArchiveUris(
+                        uris = uris,
+                        navigateToLocalSource = false,
+                        dragPermissions = dragPermissions,
+                    )
+                    true
+                }
+                else -> false
+            }
+        }
+
+    private fun importLocalArchiveUris(
+        uris: List<Uri>,
+        navigateToLocalSource: Boolean,
+        dragPermissions: DragAndDropPermissions? = null,
+    ) {
+        lifecycleScope.launch(Dispatchers.IO) {
+            val results =
+                try {
+                    uris.map { uri -> LocalArchiveImporter.importArchive(applicationContext, uri) }
+                } finally {
+                    dragPermissions?.release()
+                }
+            val successes = results.filterIsInstance<LocalArchiveImporter.ImportResult.Success>()
+            val failures = results.filterIsInstance<LocalArchiveImporter.ImportResult.Failure>()
+            withContext(Dispatchers.Main) {
+                if (isFinishing || isDestroyed) return@withContext
+                when {
+                    successes.size == 1 -> toast("Imported ${successes.first().fileName} to Local source")
+                    successes.size > 1 -> toast("Imported ${successes.size} archives to Local source")
+                    failures.isNotEmpty() -> toast(failures.first().reason)
+                }
+                if (successes.isNotEmpty() && ::router.isInitialized) {
+                    val top = router.backstack.lastOrNull()?.controller
+                    if (top is BrowseSourceController &&
+                        top.presenter.sourceIsInitialized &&
+                        top.presenter.source.id == LocalSource.ID
+                    ) {
+                        top.presenter.restartPager("")
+                    } else if (navigateToLocalSource) {
+                        navigate(AkaNavKey.SourceBrowse(sourceId = LocalSource.ID))
+                    }
+                }
+            }
+        }
+    }
 
     override fun onProvideAssistContent(outContent: AssistContent) {
         super.onProvideAssistContent(outContent)
@@ -3101,6 +3220,13 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
 interface BottomNavBarInterface {
     fun canChangeTabs(block: () -> Unit): Boolean
 }
+
+internal fun isSearchShortcut(
+    keyCode: Int,
+    isCtrlPressed: Boolean,
+    isAltPressed: Boolean = false,
+    isMetaPressed: Boolean = false,
+): Boolean = keyCode == KeyEvent.KEYCODE_F && isCtrlPressed && !isAltPressed && !isMetaPressed
 
 interface RootSearchInterface {
     fun expandSearch() {

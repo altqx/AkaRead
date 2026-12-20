@@ -76,6 +76,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.akaread.R
 import app.akaread.presentation.library.FastListScrollbar
+import app.akaread.presentation.library.onSecondaryClick
 import app.akaread.data.preference.ChapterSwipeAction
 import app.akaread.presentation.core.components.ErrorScreen
 import app.akaread.presentation.core.components.LoadingScreen
@@ -479,6 +480,7 @@ private fun MangaDetailsPhoneList(
             val isLastInGroup = nextChapter == null || (nextChapter.missingGap && nextChapter.missingGapText != null)
             ChapterListItem(
                 chapter = chapter,
+                modifier = Modifier.onSecondaryClick(chapter.id) { onChapterLongClick(chapter) },
                 isFirstInGroup = isFirstInGroup,
                 isLastInGroup = isLastInGroup,
                 onClick = { onChapterClick(chapter) },
@@ -549,6 +551,7 @@ private fun ChaptersLazyList(
             val isLastInGroup = nextChapter == null || (nextChapter.missingGap && nextChapter.missingGapText != null)
             ChapterListItem(
                 chapter = chapter,
+                modifier = Modifier.onSecondaryClick(chapter.id) { onChapterLongClick(chapter) },
                 isFirstInGroup = isFirstInGroup,
                 isLastInGroup = isLastInGroup,
                 onClick = { onChapterClick(chapter) },
