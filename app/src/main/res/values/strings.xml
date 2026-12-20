@@ -1247,7 +1247,12 @@
 
     <!-- Webview -->
     <string name="failed_to_bypass_cloudflare">Cloudflare verification failed. Open the site in WebView to verify, then retry.</string>
+    <string name="information_cloudflare_help">Cloudflare check detected. Tap for help, or try opening in browser if it loops.</string>
     <string name="webview_crashed">WebView stopped unexpectedly. Try opening the page again.</string>
+    <string name="webview_close_tab">Close tab</string>
+    <string name="webview_refresh">Refresh</string>
+    <string name="webview_copy_url">Copy URL</string>
+    <string name="webview_url_label">URL</string>
     <string name="please_update_webview">Please update the WebView app for better compatibility</string>
     <!-- Do not translate "WebView" -->
     <string name="webview_is_required">WebView is required for AkaRead</string>

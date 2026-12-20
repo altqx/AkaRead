@@ -4,11 +4,13 @@ import android.annotation.SuppressLint
 import android.app.assist.AssistContent
 import android.content.res.Configuration
 import android.os.Bundle
+import android.os.Message
 import android.util.TypedValue
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.WebChromeClient
 import android.webkit.WebView
+import android.widget.FrameLayout
 import androidx.compose.material3.MaterialExpressiveTheme
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -43,17 +45,25 @@ import eu.kanade.tachiyomi.util.compose.toComposeColorScheme
 import eu.kanade.tachiyomi.util.system.getPrefTheme
 import eu.kanade.tachiyomi.util.system.getResourceColor
 import eu.kanade.tachiyomi.util.system.isInNightMode
+import eu.kanade.tachiyomi.util.system.openInBrowser
 import eu.kanade.tachiyomi.util.system.setDefaultSettings
 import eu.kanade.tachiyomi.util.view.setStyle
 
 open class BaseWebViewActivity : BaseActivity<WebViewComposeBinding>() {
     private var bundle: Bundle? = null
+    private lateinit var webViewContainer: FrameLayout
+    private var dismissedCloudflareUrl: String? = null
 
     protected val webView: WebView
         get() = binding.webView
 
+    protected val windowStack: MutableList<WebView> = mutableListOf()
+    protected var isRendererGone: Boolean = false
+
     protected var pageTitle by mutableStateOf<String?>(null)
     protected var pageUrl by mutableStateOf<String?>(null)
+    protected var tabCount by mutableIntStateOf(1)
+    protected var showCloudflareHelp by mutableStateOf(false)
     protected var progressVisible by mutableStateOf(false)
     protected var progressIndeterminate by mutableStateOf(false)
     protected var webProgress by mutableIntStateOf(0)
@@ -78,6 +88,18 @@ open class BaseWebViewActivity : BaseActivity<WebViewComposeBinding>() {
             WebView(this).apply {
                 isNestedScrollingEnabled = true
             }
+        webViewContainer =
+            FrameLayout(this).apply {
+                addView(
+                    webView,
+                    FrameLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                    ),
+                )
+            }
+        windowStack.add(webView)
+        tabCount = windowStack.size
         val swipeRefreshLayout =
             SwipeRefreshLayout(this).apply {
                 setStyle()
@@ -85,8 +107,11 @@ open class BaseWebViewActivity : BaseActivity<WebViewComposeBinding>() {
                 setOnRefreshListener {
                     refreshPage()
                 }
+                setOnChildScrollUpCallback { _, _ ->
+                    activeWebViewOrNull()?.canScrollVertically(-1) == true
+                }
                 addView(
-                    webView,
+                    webViewContainer,
                     ViewGroup.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT,
                         ViewGroup.LayoutParams.MATCH_PARENT,
@@ -140,36 +165,7 @@ open class BaseWebViewActivity : BaseActivity<WebViewComposeBinding>() {
 
         if (bundle == null) {
             webView.setDefaultSettings()
-            webView.webChromeClient =
-                object : WebChromeClient() {
-                    override fun onProgressChanged(
-                        view: WebView?,
-                        newProgress: Int,
-                    ) {
-                        progressVisible = true
-                        if (newProgress == 0) {
-                            progressIndeterminate = true
-                        } else {
-                            progressIndeterminate = false
-                            webProgress = newProgress
-                        }
-                        if (newProgress == 100) {
-                            progressVisible = false
-                            refreshWebViewChrome()
-                        }
-                        super.onProgressChanged(view, newProgress)
-                    }
-
-                    override fun onReceivedTitle(
-                        view: WebView?,
-                        title: String?,
-                    ) {
-                        super.onReceivedTitle(view, title)
-                        this@BaseWebViewActivity.title = title
-                        pageTitle = title
-                        pageUrl = webView.url
-                    }
-                }
+            webView.webChromeClient = createWebChromeClient()
         } else {
             bundle?.let {
                 webView.restoreState(it)
@@ -184,6 +180,8 @@ open class BaseWebViewActivity : BaseActivity<WebViewComposeBinding>() {
                 WebViewScreen(
                     title = pageTitle,
                     subtitle = pageUrl,
+                    tabCount = tabCount,
+                    showCloudflareHelp = showCloudflareHelp,
                     progressVisible = progressVisible,
                     progressIndeterminate = progressIndeterminate,
                     progress = webProgress / 100f,
@@ -198,13 +196,18 @@ open class BaseWebViewActivity : BaseActivity<WebViewComposeBinding>() {
                     contentEndPadding = with(density) { contentEndPaddingPx.toDp() },
                     contentBottomPadding = with(density) { contentBottomPaddingPx.toDp() },
                     onNavigationClick = ::onToolbarNavigationClick,
+                    onCloseTabClick = ::onCloseTabClick,
                     onBackClick = ::onWebBackClick,
                     onForwardClick = ::onWebForwardClick,
+                    onRefreshClick = ::refreshPage,
                     onReturnToSourceClick = ::onReturnToSourceClick,
                     onOpenInAppClick = ::onOpenInAppClick,
                     onShareClick = ::onShareWebpageClick,
+                    onCopyUrlClick = ::onCopyUrlClick,
                     onOpenInBrowserClick = ::onOpenInBrowserClick,
                     onClearCookiesClick = ::onClearCookiesClick,
+                    onCloudflareHelpClick = ::onCloudflareHelpClick,
+                    onDismissCloudflareHelpClick = ::onDismissCloudflareHelpClick,
                 )
             }
         }
@@ -216,16 +219,176 @@ open class BaseWebViewActivity : BaseActivity<WebViewComposeBinding>() {
             }
     }
 
+    private fun createWebChromeClient(): WebChromeClient =
+        object : WebChromeClient() {
+            override fun onProgressChanged(
+                view: WebView?,
+                newProgress: Int,
+            ) {
+                if (view === activeWebViewOrNull()) {
+                    progressVisible = true
+                    if (newProgress == 0) {
+                        progressIndeterminate = true
+                    } else {
+                        progressIndeterminate = false
+                        webProgress = newProgress
+                    }
+                    if (newProgress == 100) {
+                        progressVisible = false
+                        refreshWebViewChrome()
+                    }
+                }
+                super.onProgressChanged(view, newProgress)
+            }
+
+            override fun onReceivedTitle(
+                view: WebView?,
+                title: String?,
+            ) {
+                super.onReceivedTitle(view, title)
+                if (view === activeWebViewOrNull()) {
+                    this@BaseWebViewActivity.title = title
+                    pageTitle = title
+                    pageUrl = view?.url
+                }
+            }
+
+            override fun onCreateWindow(
+                view: WebView?,
+                isDialog: Boolean,
+                isUserGesture: Boolean,
+                resultMsg: Message?,
+            ): Boolean {
+                if (!isUserGesture || resultMsg == null) return false
+                val transport = resultMsg.obj as? WebView.WebViewTransport ?: return false
+                val popup = createPopupWebView() ?: return false
+                transport.webView = popup
+                resultMsg.sendToTarget()
+                return true
+            }
+
+            override fun onCloseWindow(window: WebView?) {
+                if (window == null) return
+                closePopupWindow(window)
+            }
+        }
+
+    private fun createPopupWebView(): WebView? {
+        if (isFinishing || isDestroyed || isRendererGone) return null
+        val previous = activeWebViewOrNull()
+        val popup =
+            WebView(this).apply {
+                isNestedScrollingEnabled = true
+                setDefaultSettings()
+                webChromeClient = createWebChromeClient()
+            }
+        configurePopupWebView(popup)
+        previous?.visibility = View.INVISIBLE
+        webViewContainer.addView(
+            popup,
+            FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT,
+            ),
+        )
+        windowStack.add(popup)
+        tabCount = windowStack.size
+        popup.requestFocus()
+        pageTitle = null
+        pageUrl = null
+        progressIndeterminate = true
+        progressVisible = true
+        swipeRefreshing = false
+        showCloudflareHelp = false
+        refreshWebViewChrome()
+        return popup
+    }
+
+    protected fun activeWebViewOrNull(): WebView? = windowStack.lastOrNull()
+
+    protected fun hasPopupTabs(): Boolean = windowStack.size > 1
+
+    protected fun closeTopPopup(): Boolean {
+        if (windowStack.size <= 1) return false
+        return closePopupWindow(windowStack.last())
+    }
+
+    protected fun closePopupWindow(window: WebView): Boolean {
+        val index = windowStack.indexOf(window)
+        if (index <= 0) return false
+        val wasTop = index == windowStack.lastIndex
+        removeAndDestroyWindow(window)
+        tabCount = windowStack.size
+        if (wasTop) {
+            val next = activeWebViewOrNull()
+            next?.visibility = View.VISIBLE
+            next?.requestFocus()
+            pageTitle = next?.title
+            pageUrl = next?.url
+            this.title = pageTitle
+            progressVisible = false
+            swipeRefreshing = false
+            refreshWebViewChrome()
+            if (next != null) {
+                checkCloudflareChallenge(next, next.url)
+            } else {
+                showCloudflareHelp = false
+            }
+        } else {
+            refreshWebViewChrome()
+        }
+        return true
+    }
+
+    protected fun removeAndDestroyWindow(window: WebView) {
+        windowStack.remove(window)
+        window.stopLoading()
+        (window.parent as? ViewGroup)?.removeView(window)
+        window.destroy()
+    }
+
+    protected fun onActivePageStarted(url: String?) {
+        if (url != dismissedCloudflareUrl) {
+            showCloudflareHelp = false
+        }
+    }
+
+    protected fun checkCloudflareChallenge(
+        view: WebView,
+        url: String?,
+    ) {
+        if (isFinishing || isDestroyed || isRendererGone || view !== activeWebViewOrNull()) return
+        view.evaluateJavascript(CLOUDFLARE_CHECK_SCRIPT) { result ->
+            if (isFinishing || isDestroyed || isRendererGone || view !== activeWebViewOrNull()) return@evaluateJavascript
+            val currentUrl = view.url
+            if (url != null && currentUrl != null && currentUrl != url) return@evaluateJavascript
+            if (result == "true") {
+                if (currentUrl == null || currentUrl != dismissedCloudflareUrl) {
+                    showCloudflareHelp = true
+                }
+            } else {
+                showCloudflareHelp = false
+                dismissedCloudflareUrl = null
+            }
+        }
+    }
+
+    protected open fun configurePopupWebView(webView: WebView) = Unit
+
     protected open fun onToolbarNavigationClick() {
         onBackPressedDispatcher.onBackPressed()
     }
 
+    protected open fun onCloseTabClick() {
+        closeTopPopup()
+    }
+
     protected open fun onWebBackClick() {
-        webView.goBack()
+        activeWebViewOrNull()?.goBack()
     }
 
     protected open fun onWebForwardClick() {
-        webView.goForward()
+        activeWebViewOrNull()?.goForward()
     }
 
     protected open fun onReturnToSourceClick() = Unit
@@ -234,25 +397,43 @@ open class BaseWebViewActivity : BaseActivity<WebViewComposeBinding>() {
 
     protected open fun onShareWebpageClick() = Unit
 
+    protected open fun onCopyUrlClick() = Unit
+
     protected open fun onOpenInBrowserClick() = Unit
 
     protected open fun onClearCookiesClick() = Unit
+
+    protected open fun onCloudflareHelpClick() {
+        openInBrowser(CLOUDFLARE_HELP_URL, forceBrowser = true, fullBrowser = true)
+    }
+
+    protected open fun onDismissCloudflareHelpClick() {
+        showCloudflareHelp = false
+        dismissedCloudflareUrl = activeWebViewOrNull()?.url
+    }
 
     protected open fun refreshWebViewChrome() = Unit
 
     override fun onProvideAssistContent(outContent: AssistContent?) {
         super.onProvideAssistContent(outContent)
-        webView.url?.let { outContent?.webUri = it.toUri() }
+        activeWebViewOrNull()?.url?.let { outContent?.webUri = it.toUri() }
     }
 
     private fun refreshPage() {
+        val current = activeWebViewOrNull() ?: return
         swipeRefreshing = true
-        webView.reload()
+        current.reload()
     }
 
     override fun onDestroy() {
-        (binding.webView.parent as? ViewGroup)?.removeView(binding.webView)
-        binding.webView.destroy()
+        val windows = windowStack.toList()
+        windowStack.clear()
+        tabCount = 0
+        windows.asReversed().forEach { window ->
+            window.stopLoading()
+            (window.parent as? ViewGroup)?.removeView(window)
+            window.destroy()
+        }
         super.onDestroy()
     }
 
@@ -274,5 +455,12 @@ open class BaseWebViewActivity : BaseActivity<WebViewComposeBinding>() {
 
         themeVersion++
         WindowCompat.setDecorFitsSystemWindows(window, false)
+    }
+
+    companion object {
+        private const val CLOUDFLARE_HELP_URL = "https://mihon.app/docs/guides/troubleshooting/#cloudflare"
+        private const val CLOUDFLARE_CHECK_SCRIPT =
+            "(function(){var html=document.documentElement?document.documentElement.outerHTML:'';" +
+                "return html.indexOf('window._cf_chl_opt')!==-1||html.indexOf('Ray ID is')!==-1;})()"
     }
 }

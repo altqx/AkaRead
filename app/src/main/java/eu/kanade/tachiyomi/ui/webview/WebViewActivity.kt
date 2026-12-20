@@ -1,11 +1,11 @@
 package eu.kanade.tachiyomi.ui.webview
 
+import android.content.ClipData
 import android.content.Context
 import android.content.Intent
 import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.os.Bundle
-import android.view.ViewGroup
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
@@ -18,6 +18,7 @@ import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.network.NetworkHelper
 import eu.kanade.tachiyomi.source.SourceManager
 import eu.kanade.tachiyomi.source.online.HttpSource
+import eu.kanade.tachiyomi.util.system.clipboardManager
 import eu.kanade.tachiyomi.util.system.extensionIntentForText
 import eu.kanade.tachiyomi.util.system.openInBrowser
 import eu.kanade.tachiyomi.util.system.setUserAgent
@@ -39,7 +40,11 @@ open class WebViewActivity : BaseWebViewActivity() {
 
     private var backPressedCallback: OnBackPressedCallback? = null
     private val backCallback = {
-        if (webView.canGoBack()) webView.goBack()
+        val current = activeWebViewOrNull()
+        when {
+            current?.canGoBack() == true -> current.goBack()
+            closeTopPopup() -> Unit
+        }
         reEnableBackPressedCallBack()
     }
 
@@ -85,105 +90,120 @@ open class WebViewActivity : BaseWebViewActivity() {
             }
 
             webView.setUserAgent(webViewHeaders["user-agent"] ?: network.defaultUserAgent)
-
-            webView.webViewClient =
-                object : WebViewClient() {
-                    override fun shouldOverrideUrlLoading(
-                        view: WebView,
-                        request: WebResourceRequest,
-                    ): Boolean {
-                        if (!request.isForMainFrame) return false
-                        if (request.url.scheme == "intent") return true
-                        val target = request.url.toString()
-                        if (target == view.url || !isSourceOrigin(target)) return false
-                        view.loadUrl(target, webViewHeaders)
-                        return true
-                    }
-
-                    override fun onRenderProcessGone(
-                        view: WebView,
-                        detail: RenderProcessGoneDetail,
-                    ): Boolean {
-                        (view.parent as? ViewGroup)?.removeView(view)
-                        view.destroy()
-                        toast(R.string.webview_crashed)
-                        finish()
-                        return true
-                    }
-
-                    override fun onPageFinished(
-                        view: WebView?,
-                        url: String?,
-                    ) {
-                        super.onPageFinished(view, url)
-                        pageUrl = url
-                        swipeRefreshEnabled = true
-                        swipeRefreshing = false
-                        refreshWebViewChrome()
-                    }
-
-                    override fun onReceivedError(
-                        view: WebView?,
-                        request: WebResourceRequest?,
-                        error: WebResourceError?,
-                    ) {
-                        super.onReceivedError(view, request, error)
-                        if (request?.isForMainFrame == true) {
-                            swipeRefreshing = false
-                            progressVisible = false
-                        }
-                    }
-
-                    override fun onReceivedHttpError(
-                        view: WebView?,
-                        request: WebResourceRequest?,
-                        errorResponse: WebResourceResponse?,
-                    ) {
-                        super.onReceivedHttpError(view, request, errorResponse)
-                        if (request?.isForMainFrame == true) {
-                            swipeRefreshing = false
-                            progressVisible = false
-                        }
-                    }
-
-                    override fun onPageStarted(
-                        view: WebView?,
-                        url: String?,
-                        favicon: Bitmap?,
-                    ) {
-                        super.onPageStarted(view, url, favicon)
-                        updateLastSourceUrl(url)
-                        pageUrl = url
-                        progressIndeterminate = true
-                        progressVisible = true
-                        refreshWebViewChrome()
-                    }
-
-                    override fun onPageCommitVisible(
-                        view: WebView?,
-                        url: String?,
-                    ) {
-                        super.onPageCommitVisible(view, url)
-                        view?.scrollTo(0, 0)
-                    }
-
-                    override fun doUpdateVisitedHistory(
-                        view: WebView?,
-                        url: String?,
-                        isReload: Boolean,
-                    ) {
-                        super.doUpdateVisitedHistory(view, url, isReload)
-                        updateLastSourceUrl(url)
-                        pageUrl = url
-                        if (!isReload) {
-                            refreshWebViewChrome()
-                        }
-                    }
-                }
-
+            webView.webViewClient = createWebViewClient()
             webView.loadUrl(url, webViewHeaders)
         }
     }
+
+    override fun configurePopupWebView(webView: WebView) {
+        webView.setUserAgent(webViewHeaders["user-agent"] ?: network.defaultUserAgent)
+        webView.webViewClient = createWebViewClient()
+    }
+
+    private fun createWebViewClient(): WebViewClient =
+        object : WebViewClient() {
+            override fun shouldOverrideUrlLoading(
+                view: WebView,
+                request: WebResourceRequest,
+            ): Boolean {
+                if (!request.isForMainFrame) return false
+                if (request.url.scheme.equals("intent", ignoreCase = true)) return true
+                val target = request.url.toString()
+                if (target == view.url || !isSourceOrigin(target)) return false
+                view.loadUrl(target, webViewHeaders)
+                return true
+            }
+
+            override fun onRenderProcessGone(
+                view: WebView,
+                detail: RenderProcessGoneDetail,
+            ): Boolean {
+                isRendererGone = true
+                removeAndDestroyWindow(view)
+                toast(R.string.webview_crashed)
+                finish()
+                return true
+            }
+
+            override fun onPageFinished(
+                view: WebView?,
+                url: String?,
+            ) {
+                super.onPageFinished(view, url)
+                if (view === activeWebViewOrNull()) {
+                    pageUrl = url
+                    swipeRefreshEnabled = true
+                    swipeRefreshing = false
+                    refreshWebViewChrome()
+                    if (view != null) {
+                        checkCloudflareChallenge(view, url)
+                    }
+                }
+            }
+
+            override fun onReceivedError(
+                view: WebView?,
+                request: WebResourceRequest?,
+                error: WebResourceError?,
+            ) {
+                super.onReceivedError(view, request, error)
+                if (request?.isForMainFrame == true && view === activeWebViewOrNull()) {
+                    swipeRefreshing = false
+                    progressVisible = false
+                }
+            }
+
+            override fun onReceivedHttpError(
+                view: WebView?,
+                request: WebResourceRequest?,
+                errorResponse: WebResourceResponse?,
+            ) {
+                super.onReceivedHttpError(view, request, errorResponse)
+                if (request?.isForMainFrame == true && view === activeWebViewOrNull()) {
+                    swipeRefreshing = false
+                    progressVisible = false
+                }
+            }
+
+            override fun onPageStarted(
+                view: WebView?,
+                url: String?,
+                favicon: Bitmap?,
+            ) {
+                super.onPageStarted(view, url, favicon)
+                updateLastSourceUrl(url)
+                if (view === activeWebViewOrNull()) {
+                    onActivePageStarted(url)
+                    pageUrl = url
+                    progressIndeterminate = true
+                    progressVisible = true
+                    refreshWebViewChrome()
+                }
+            }
+
+            override fun onPageCommitVisible(
+                view: WebView?,
+                url: String?,
+            ) {
+                super.onPageCommitVisible(view, url)
+                view?.scrollTo(0, 0)
+            }
+
+            override fun doUpdateVisitedHistory(
+                view: WebView?,
+                url: String?,
+                isReload: Boolean,
+            ) {
+                super.doUpdateVisitedHistory(view, url, isReload)
+                updateLastSourceUrl(url)
+                if (view === activeWebViewOrNull()) {
+                    pageUrl = url
+                    if (!isReload) {
+                        refreshWebViewChrome()
+                    }
+                }
+            }
+        }
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
@@ -207,6 +227,10 @@ open class WebViewActivity : BaseWebViewActivity() {
         shareWebpage()
     }
 
+    override fun onCopyUrlClick() {
+        copyUrl()
+    }
+
     override fun onOpenInBrowserClick() {
         openInBrowser()
     }
@@ -216,21 +240,23 @@ open class WebViewActivity : BaseWebViewActivity() {
     }
 
     override fun refreshWebViewChrome() {
-        canGoBack = webView.canGoBack()
-        canGoForward = webView.canGoForward()
+        val current = activeWebViewOrNull()
+        val currentUrl = current?.url
+        canGoBack = current?.canGoBack() == true
+        canGoForward = current?.canGoForward() == true
         showReturnToSource =
             lastSourceUrl != null &&
-            webView.url != null &&
-            !isSourceOrigin(webView.url)
+            currentUrl != null &&
+            !isSourceOrigin(currentUrl)
         showOpenInApp =
-            webView.canGoBack() &&
-            (webView.url?.let { extensionIntentForText(it) != null } ?: false)
-        webView.url?.let { pageUrl = it }
+            canGoBack &&
+            (currentUrl?.let { extensionIntentForText(it) != null } ?: false)
+        currentUrl?.let { pageUrl = it }
         reEnableBackPressedCallBack()
     }
 
     private fun reEnableBackPressedCallBack() {
-        backPressedCallback?.isEnabled = webView.canGoBack()
+        backPressedCallback?.isEnabled = (activeWebViewOrNull()?.canGoBack() == true) || hasPopupTabs()
     }
 
     private fun isSourceOrigin(url: String?): Boolean = originalOrigin != null && url?.toHttpUrlOrNull()?.webViewOrigin() == originalOrigin
@@ -242,11 +268,11 @@ open class WebViewActivity : BaseWebViewActivity() {
     }
 
     private fun returnToSource() {
-        lastSourceUrl?.let { webView.loadUrl(it, webViewHeaders) }
+        lastSourceUrl?.let { activeWebViewOrNull()?.loadUrl(it, webViewHeaders) }
     }
 
     private fun clearCookies() {
-        val url = webView.url ?: return
+        val url = activeWebViewOrNull()?.url ?: return
         try {
             val cleared = network.cookieJar.remove(url.toHttpUrl())
             toast("Cleared $cleared cookies for: $url")
@@ -257,16 +283,17 @@ open class WebViewActivity : BaseWebViewActivity() {
     }
 
     private fun openUrlInApp() {
-        val url = webView.url ?: return
+        val url = activeWebViewOrNull()?.url ?: return
         extensionIntentForText(url)?.let { startActivity(it) }
     }
 
     private fun shareWebpage() {
+        val url = activeWebViewOrNull()?.url ?: return
         try {
             val intent =
                 Intent(Intent.ACTION_SEND).apply {
                     type = "text/plain"
-                    putExtra(Intent.EXTRA_TEXT, webView.url)
+                    putExtra(Intent.EXTRA_TEXT, url)
                 }
             startActivity(Intent.createChooser(intent, getString(R.string.share)))
         } catch (e: Exception) {
@@ -274,7 +301,13 @@ open class WebViewActivity : BaseWebViewActivity() {
         }
     }
 
+    private fun copyUrl() {
+        val url = activeWebViewOrNull()?.url ?: return
+        clipboardManager.setPrimaryClip(ClipData.newPlainText(url, url))
+        toast(getString(R.string._copied_to_clipboard, getString(R.string.webview_url_label)))
+    }
+
     private fun openInBrowser() {
-        webView.url?.let { openInBrowser(it, forceBrowser = true, fullBrowser = true) }
+        activeWebViewOrNull()?.url?.let { openInBrowser(it, forceBrowser = true, fullBrowser = true) }
     }
 }

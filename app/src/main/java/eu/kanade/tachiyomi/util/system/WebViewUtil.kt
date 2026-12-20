@@ -78,6 +78,7 @@ fun WebView.setDefaultSettings() {
         domStorageEnabled = true
         useWideViewPort = true
         loadWithOverviewMode = true
+        setSupportMultipleWindows(true)
         setSupportZoom(true)
         builtInZoomControls = true
         displayZoomControls = false

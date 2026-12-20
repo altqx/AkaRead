@@ -1,8 +1,17 @@
 package eu.kanade.tachiyomi.ui.webview.compose
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.displayCutout
@@ -11,8 +20,11 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -20,6 +32,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
@@ -44,6 +57,8 @@ import eu.kanade.tachiyomi.R
 fun WebViewScreen(
     title: String?,
     subtitle: String?,
+    tabCount: Int,
+    showCloudflareHelp: Boolean,
     progressVisible: Boolean,
     progressIndeterminate: Boolean,
     progress: Float,
@@ -58,13 +73,18 @@ fun WebViewScreen(
     contentEndPadding: Dp,
     contentBottomPadding: Dp,
     onNavigationClick: () -> Unit,
+    onCloseTabClick: () -> Unit,
     onBackClick: () -> Unit,
     onForwardClick: () -> Unit,
+    onRefreshClick: () -> Unit,
     onReturnToSourceClick: () -> Unit,
     onOpenInAppClick: () -> Unit,
     onShareClick: () -> Unit,
+    onCopyUrlClick: () -> Unit,
     onOpenInBrowserClick: () -> Unit,
     onClearCookiesClick: () -> Unit,
+    onCloudflareHelpClick: () -> Unit,
+    onDismissCloudflareHelpClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
@@ -77,11 +97,30 @@ fun WebViewScreen(
         TopAppBar(
             title = {
                 Column {
-                    Text(
-                        text = title.orEmpty(),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(
+                            text = title.orEmpty(),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false),
+                        )
+                        if (tabCount > 1) {
+                            Surface(
+                                shape = CircleShape,
+                                color = MaterialTheme.colorScheme.secondaryContainer,
+                                contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                            ) {
+                                Text(
+                                    text = tabCount.toString(),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                )
+                            }
+                        }
+                    }
                     if (!subtitle.isNullOrEmpty()) {
                         Text(
                             text = subtitle,
@@ -102,6 +141,14 @@ fun WebViewScreen(
                 }
             },
             actions = {
+                if (tabCount > 1) {
+                    IconButton(onClick = onCloseTabClick) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_close_circle_24dp),
+                            contentDescription = stringResource(R.string.webview_close_tab),
+                        )
+                    }
+                }
                 if (canGoBack || canGoForward) {
                     IconButton(
                         onClick = onBackClick,
@@ -150,10 +197,24 @@ fun WebViewScreen(
                         onDismissRequest = { menuExpanded = false },
                     ) {
                         DropdownMenuItem(
+                            text = { Text(text = stringResource(R.string.webview_refresh)) },
+                            onClick = {
+                                menuExpanded = false
+                                onRefreshClick()
+                            },
+                        )
+                        DropdownMenuItem(
                             text = { Text(text = stringResource(R.string.share)) },
                             onClick = {
                                 menuExpanded = false
                                 onShareClick()
+                            },
+                        )
+                        DropdownMenuItem(
+                            text = { Text(text = stringResource(R.string.webview_copy_url)) },
+                            onClick = {
+                                menuExpanded = false
+                                onCopyUrlClick()
                             },
                         )
                         DropdownMenuItem(
@@ -183,6 +244,57 @@ fun WebViewScreen(
                     scrolledContainerColor = MaterialTheme.colorScheme.surface,
                 ),
         )
+        AnimatedVisibility(
+            visible = showCloudflareHelp,
+            enter = expandVertically() + fadeIn(),
+            exit = shrinkVertically() + fadeOut(),
+        ) {
+            Surface(
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(
+                            start = contentStartPadding + 12.dp,
+                            end = contentEndPadding + 12.dp,
+                            top = 4.dp,
+                            bottom = 6.dp,
+                        ),
+                shape = MaterialTheme.shapes.small,
+                color = MaterialTheme.colorScheme.errorContainer,
+                contentColor = MaterialTheme.colorScheme.onErrorContainer,
+            ) {
+                Row(
+                    modifier =
+                        Modifier
+                            .fillMaxWidth()
+                            .clickable(onClick = onCloudflareHelpClick)
+                            .padding(start = 12.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_info_outline_24dp),
+                        contentDescription = null,
+                        modifier = Modifier.size(20.dp),
+                    )
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Text(
+                        text = stringResource(R.string.information_cloudflare_help),
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.weight(1f),
+                    )
+                    IconButton(
+                        onClick = onDismissCloudflareHelpClick,
+                        modifier = Modifier.size(32.dp),
+                    ) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_close_24dp),
+                            contentDescription = stringResource(R.string.close),
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                }
+            }
+        }
         Box(
             modifier =
                 Modifier
