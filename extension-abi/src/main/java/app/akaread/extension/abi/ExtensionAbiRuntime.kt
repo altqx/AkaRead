@@ -1,14 +1,18 @@
 package app.akaread.extension.abi
 
 import android.app.Application
+import android.content.Context
 import eu.kanade.tachiyomi.network.AndroidCookieJar
 import eu.kanade.tachiyomi.network.JavaScriptEngine
 import eu.kanade.tachiyomi.network.NetworkHelper
+import kotlinx.serialization.BinaryFormat
+import kotlinx.serialization.StringFormat
 import kotlinx.serialization.json.Json
 import okhttp3.OkHttpClient
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.addSingleton
 import uy.kohesive.injekt.api.addSingletonFactory
+import uy.kohesive.injekt.api.get
 
 interface NetworkDelegate {
     val client: OkHttpClient
@@ -51,6 +55,7 @@ object ExtensionAbiRuntime {
                 explicitNulls = false
             }
         },
+        binaryFormatFactory: (() -> BinaryFormat)? = null,
     ) {
         this.versionCode = versionCode
         this.versionName = versionName
@@ -58,8 +63,13 @@ object ExtensionAbiRuntime {
         this.networkProvider = networkProvider
 
         Injekt.addSingleton(application)
+        Injekt.addSingleton<Context>(application)
         Injekt.addSingletonFactory { NetworkHelper(application, networkProvider()) }
         Injekt.addSingletonFactory { JavaScriptEngine(application) }
         Injekt.addSingletonFactory { jsonFactory() }
+        Injekt.addSingletonFactory<StringFormat> { Injekt.get<Json>() }
+        binaryFormatFactory?.let { factory ->
+            Injekt.addSingletonFactory<BinaryFormat> { factory() }
+        }
     }
 }
