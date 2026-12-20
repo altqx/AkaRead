@@ -204,6 +204,10 @@ fun ReaderSettingsScreen(
     val webtoonPageLayout by webtoonPageLayoutPref.collectAsState()
     val webtoonInvertDoublePagesPref = remember { preferences.webtoonInvertDoublePages() }
     val webtoonInvertDoublePages by webtoonInvertDoublePagesPref.collectAsState()
+    val dualPageRotateToFitWebtoonPref = remember { preferences.dualPageRotateToFitWebtoon() }
+    val dualPageRotateToFitWebtoon by dualPageRotateToFitWebtoonPref.collectAsState()
+    val dualPageRotateToFitInvertWebtoonPref = remember { preferences.dualPageRotateToFitInvertWebtoon() }
+    val dualPageRotateToFitInvertWebtoon by dualPageRotateToFitInvertWebtoonPref.collectAsState()
     val webtoonDoubleTapZoomEnabledPref = remember { preferences.webtoonDoubleTapZoomEnabled() }
     val webtoonDoubleTapZoomEnabled by webtoonDoubleTapZoomEnabledPref.collectAsState()
     val webtoonEnableZoomOutPref = remember { preferences.webtoonEnableZoomOut() }
@@ -363,6 +367,8 @@ fun ReaderSettingsScreen(
             imageScaleType,
             pageLayout,
             dualPageRotateToFit,
+            webtoonPageLayout,
+            dualPageRotateToFitWebtoon,
             readWithVolumeKeys,
             readerVerticalSeekbarModes,
         ) {
@@ -428,7 +434,13 @@ fun ReaderSettingsScreen(
                 put(Keys.cropBordersWebtoon, index++)
                 put(Keys.webtoonSidePadding, index++)
                 put(Keys.webtoonPageLayout, index++)
-                put(Keys.webtoonInvertDoublePages, index++)
+                if (webtoonPageLayout != PageLayout.SINGLE_PAGE.webtoonValue) {
+                    put(Keys.webtoonInvertDoublePages, index++)
+                }
+                put(Keys.dualPageRotateToFitWebtoon, index++)
+                if (dualPageRotateToFitWebtoon) {
+                    put(Keys.dualPageRotateToFitInvertWebtoon, index++)
+                }
                 put(Keys.webtoonDoubleTapZoomEnabled, index++)
                 put(Keys.webtoonEnableZoomOut, index++)
                 put("category_navigation", index++)
@@ -1018,13 +1030,45 @@ fun ReaderSettingsScreen(
                 },
             )
         }
-        item(key = Keys.webtoonInvertDoublePages) {
+        if (webtoonPageLayout != PageLayout.SINGLE_PAGE.webtoonValue) {
+            item(key = Keys.webtoonInvertDoublePages) {
+                SwitchPreferenceRow(
+                    modifier =
+                        if (highlightedKey ==
+                            Keys.webtoonInvertDoublePages
+                        ) {
+                            Modifier.background(highlightedBackground)
+                        } else {
+                            Modifier
+                        },
+                    title = stringResource(R.string.invert_double_pages),
+                    checked = webtoonInvertDoublePages,
+                    onCheckedChange = { webtoonInvertDoublePagesPref.set(it) },
+                )
+            }
+        }
+        item(key = Keys.dualPageRotateToFitWebtoon) {
             SwitchPreferenceRow(
-                modifier = if (highlightedKey == Keys.webtoonInvertDoublePages) Modifier.background(highlightedBackground) else Modifier,
-                title = stringResource(R.string.invert_double_pages),
-                checked = webtoonInvertDoublePages,
-                onCheckedChange = { webtoonInvertDoublePagesPref.set(it) },
+                modifier = if (highlightedKey == Keys.dualPageRotateToFitWebtoon) Modifier.background(highlightedBackground) else Modifier,
+                title = stringResource(R.string.pref_page_rotate),
+                checked = dualPageRotateToFitWebtoon,
+                onCheckedChange = { dualPageRotateToFitWebtoonPref.set(it) },
             )
+        }
+        if (dualPageRotateToFitWebtoon) {
+            item(key = Keys.dualPageRotateToFitInvertWebtoon) {
+                SwitchPreferenceRow(
+                    modifier =
+                        if (highlightedKey == Keys.dualPageRotateToFitInvertWebtoon) {
+                            Modifier.background(highlightedBackground)
+                        } else {
+                            Modifier
+                        },
+                    title = stringResource(R.string.pref_page_rotate_invert),
+                    checked = dualPageRotateToFitInvertWebtoon,
+                    onCheckedChange = { dualPageRotateToFitInvertWebtoonPref.set(it) },
+                )
+            }
         }
         item(key = Keys.webtoonDoubleTapZoomEnabled) {
             SwitchPreferenceRow(

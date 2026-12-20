@@ -458,6 +458,18 @@ class SettingsReaderController : ComposeSettingsController() {
                     key = Keys.webtoonInvertDoublePages
                     titleRes = R.string.invert_double_pages
                     defaultValue = false
+                    preferences.webtoonPageLayout().asImmediateFlowIn(viewScope) { isVisible = it != PageLayout.SINGLE_PAGE.webtoonValue }
+                }
+
+                switchPreference {
+                    bindTo(preferences.dualPageRotateToFitWebtoon())
+                    titleRes = R.string.pref_page_rotate
+                }
+
+                switchPreference {
+                    bindTo(preferences.dualPageRotateToFitInvertWebtoon())
+                    titleRes = R.string.pref_page_rotate_invert
+                    visibleIf(preferences.dualPageRotateToFitWebtoon()) { it }
                 }
 
                 switchPreference {

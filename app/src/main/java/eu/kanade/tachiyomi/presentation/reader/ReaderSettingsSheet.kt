@@ -126,6 +126,9 @@ data class ReaderSettingsState(
     val invertDoublePages: Boolean = false,
     val dualPageRotateToFit: Boolean = false,
     val dualPageRotateToFitInvert: Boolean = false,
+    val webtoonInvertDoublePages: Boolean = false,
+    val dualPageRotateToFitWebtoon: Boolean = false,
+    val dualPageRotateToFitInvertWebtoon: Boolean = false,
     val navigationModePager: Int = 0,
     val navigationModeWebtoon: Int = 0,
     val pagerNavInverted: ViewerNavigation.TappingInvertMode = ViewerNavigation.TappingInvertMode.NONE,
@@ -188,6 +191,9 @@ fun ReaderSettingsSheetContent(
     onInvertDoublePagesChange: (Boolean) -> Unit = {},
     onDualPageRotateToFitChange: (Boolean) -> Unit = {},
     onDualPageRotateToFitInvertChange: (Boolean) -> Unit = {},
+    onWebtoonInvertDoublePagesChange: (Boolean) -> Unit = {},
+    onDualPageRotateToFitWebtoonChange: (Boolean) -> Unit = {},
+    onDualPageRotateToFitInvertWebtoonChange: (Boolean) -> Unit = {},
     onNavigationModePagerChange: (Int) -> Unit = {},
     onNavigationModeWebtoonChange: (Int) -> Unit = {},
     onPagerNavInvertedChange: (ViewerNavigation.TappingInvertMode) -> Unit = {},
@@ -281,6 +287,9 @@ fun ReaderSettingsSheetContent(
                             onInvertDoublePagesChange = onInvertDoublePagesChange,
                             onDualPageRotateToFitChange = onDualPageRotateToFitChange,
                             onDualPageRotateToFitInvertChange = onDualPageRotateToFitInvertChange,
+                            onWebtoonInvertDoublePagesChange = onWebtoonInvertDoublePagesChange,
+                            onDualPageRotateToFitWebtoonChange = onDualPageRotateToFitWebtoonChange,
+                            onDualPageRotateToFitInvertWebtoonChange = onDualPageRotateToFitInvertWebtoonChange,
                             onNavigationModePagerChange = onNavigationModePagerChange,
                             onNavigationModeWebtoonChange = onNavigationModeWebtoonChange,
                             onPagerNavInvertedChange = onPagerNavInvertedChange,
@@ -427,6 +436,9 @@ private fun ViewerTab(
     onInvertDoublePagesChange: (Boolean) -> Unit,
     onDualPageRotateToFitChange: (Boolean) -> Unit,
     onDualPageRotateToFitInvertChange: (Boolean) -> Unit,
+    onWebtoonInvertDoublePagesChange: (Boolean) -> Unit,
+    onDualPageRotateToFitWebtoonChange: (Boolean) -> Unit,
+    onDualPageRotateToFitInvertWebtoonChange: (Boolean) -> Unit,
     onNavigationModePagerChange: (Int) -> Unit,
     onNavigationModeWebtoonChange: (Int) -> Unit,
     onPagerNavInvertedChange: (ViewerNavigation.TappingInvertMode) -> Unit,
@@ -515,18 +527,26 @@ private fun ViewerTab(
                 SheetSwitchRow(stringResource(R.string.enable_zoom_out), state.webtoonEnableZoomOut, onWebtoonEnableZoomOutChange)
                 SheetCardDivider()
                 SheetSwitchRow(stringResource(R.string.animate_page_transitions), state.pageTransitions, onPageTransitionsChange)
-                if (state.webtoonPageLayout != 0) {
+                if (state.webtoonPageLayout != PageLayout.SINGLE_PAGE.webtoonValue) {
                     SheetCardDivider()
-                    SheetSwitchRow(stringResource(R.string.invert_double_pages), state.invertDoublePages, onInvertDoublePagesChange)
+                    SheetSwitchRow(
+                        stringResource(R.string.invert_double_pages),
+                        state.webtoonInvertDoublePages,
+                        onWebtoonInvertDoublePagesChange,
+                    )
                 }
                 SheetCardDivider()
-                SheetSwitchRow(stringResource(R.string.pref_page_rotate), state.dualPageRotateToFit, onDualPageRotateToFitChange)
-                if (state.dualPageRotateToFit) {
+                SheetSwitchRow(
+                    stringResource(R.string.pref_page_rotate),
+                    state.dualPageRotateToFitWebtoon,
+                    onDualPageRotateToFitWebtoonChange,
+                )
+                if (state.dualPageRotateToFitWebtoon) {
                     SheetCardDivider()
                     SheetSwitchRow(
                         stringResource(R.string.pref_page_rotate_invert),
-                        state.dualPageRotateToFitInvert,
-                        onDualPageRotateToFitInvertChange,
+                        state.dualPageRotateToFitInvertWebtoon,
+                        onDualPageRotateToFitInvertWebtoonChange,
                     )
                 }
             }

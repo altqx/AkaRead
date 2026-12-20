@@ -1569,6 +1569,8 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
             preferences.webtoonInvertDoublePages().asFlow(),
             preferences.dualPageRotateToFit().asFlow(),
             preferences.dualPageRotateToFitInvert().asFlow(),
+            preferences.dualPageRotateToFitWebtoon().asFlow(),
+            preferences.dualPageRotateToFitInvertWebtoon().asFlow(),
             preferences.navigationModePager().asFlow(),
             preferences.navigationModeWebtoon().asFlow(),
             preferences.pagerNavInverted().asFlow(),
@@ -1758,11 +1760,7 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
                 syncComposeSettingsState()
             },
             onInvertDoublePagesChange = { enabled ->
-                if (composeChromeState.settingsState.isWebtoon) {
-                    preferences.webtoonInvertDoublePages().set(enabled)
-                } else {
-                    preferences.invertDoublePages().set(enabled)
-                }
+                preferences.invertDoublePages().set(enabled)
                 syncComposeSettingsState()
             },
             onDualPageRotateToFitChange = { enabled ->
@@ -1771,6 +1769,18 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
             },
             onDualPageRotateToFitInvertChange = { enabled ->
                 preferences.dualPageRotateToFitInvert().set(enabled)
+                syncComposeSettingsState()
+            },
+            onWebtoonInvertDoublePagesChange = { enabled ->
+                preferences.webtoonInvertDoublePages().set(enabled)
+                syncComposeSettingsState()
+            },
+            onDualPageRotateToFitWebtoonChange = { enabled ->
+                preferences.dualPageRotateToFitWebtoon().set(enabled)
+                syncComposeSettingsState()
+            },
+            onDualPageRotateToFitInvertWebtoonChange = { enabled ->
+                preferences.dualPageRotateToFitInvertWebtoon().set(enabled)
                 syncComposeSettingsState()
             },
             onNavigationModePagerChange = {
@@ -1926,14 +1936,12 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
                         preferences.cropBordersWebtoon().get()
                     },
                 pageTransitions = preferences.pageTransitions().get(),
-                invertDoublePages =
-                    if (isWebtoon) {
-                        preferences.webtoonInvertDoublePages().get()
-                    } else {
-                        preferences.invertDoublePages().get()
-                    },
+                invertDoublePages = preferences.invertDoublePages().get(),
                 dualPageRotateToFit = preferences.dualPageRotateToFit().get(),
                 dualPageRotateToFitInvert = preferences.dualPageRotateToFitInvert().get(),
+                webtoonInvertDoublePages = preferences.webtoonInvertDoublePages().get(),
+                dualPageRotateToFitWebtoon = preferences.dualPageRotateToFitWebtoon().get(),
+                dualPageRotateToFitInvertWebtoon = preferences.dualPageRotateToFitInvertWebtoon().get(),
                 navigationModePager = preferences.navigationModePager().get(),
                 navigationModeWebtoon = preferences.navigationModeWebtoon().get(),
                 pagerNavInverted = preferences.pagerNavInverted().get(),

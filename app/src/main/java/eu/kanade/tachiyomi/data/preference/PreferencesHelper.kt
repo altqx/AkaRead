@@ -232,6 +232,10 @@ class PreferencesHelper(
 
     fun webtoonInvertDoublePages() = flowPrefs.getBoolean(Keys.webtoonInvertDoublePages, false)
 
+    fun dualPageRotateToFitWebtoon() = flowPrefs.getBoolean(Keys.dualPageRotateToFitWebtoon, false)
+
+    fun dualPageRotateToFitInvertWebtoon() = flowPrefs.getBoolean(Keys.dualPageRotateToFitInvertWebtoon, false)
+
     fun readerBottomButtons() =
         flowPrefs.getStringSet(
             Keys.readerBottomButtons,

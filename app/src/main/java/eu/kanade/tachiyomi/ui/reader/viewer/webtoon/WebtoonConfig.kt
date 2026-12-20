@@ -47,12 +47,12 @@ class WebtoonConfig(
 
     var splitPages = preferences.webtoonPageLayout().get() == PageLayout.SPLIT_PAGES.webtoonValue
 
-    var invertDoublePages = false
+    var invertDoublePages = preferences.webtoonInvertDoublePages().get()
 
-    var rotateToFit = false
+    var rotateToFit = preferences.dualPageRotateToFitWebtoon().get()
         private set
 
-    var rotateToFitInvert = false
+    var rotateToFitInvert = preferences.dualPageRotateToFitInvertWebtoon().get()
         private set
 
     var menuThreshold = PreferenceValues.ReaderHideThreshold.LOW.threshold
@@ -113,11 +113,11 @@ class WebtoonConfig(
             .register({ invertDoublePages = it }, { imagePropertyChangedListener?.invoke() })
 
         preferences
-            .dualPageRotateToFit()
+            .dualPageRotateToFitWebtoon()
             .register({ rotateToFit = it }, { imagePropertyChangedListener?.invoke() })
 
         preferences
-            .dualPageRotateToFitInvert()
+            .dualPageRotateToFitInvertWebtoon()
             .register({ rotateToFitInvert = it }, { imagePropertyChangedListener?.invoke() })
 
         navigationOverlayForNewUser = preferences.showNavigationOverlayNewUserWebtoon().get()

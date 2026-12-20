@@ -89,6 +89,10 @@ object PreferenceKeys {
 
     const val webtoonInvertDoublePages = "webtoon_invert_double_pages"
 
+    const val dualPageRotateToFitWebtoon = "pref_dual_page_rotate_webtoon"
+
+    const val dualPageRotateToFitInvertWebtoon = "pref_dual_page_rotate_invert_webtoon"
+
     const val readerBottomButtons = "reader_bottom_buttons"
 
     const val showNavigationOverlayNewUser = "reader_navigation_overlay_new_user"
