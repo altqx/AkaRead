@@ -53,3 +53,19 @@ tasks.named<com.github.benmanes.gradle.versions.updates.DependencyUpdatesTask>("
 tasks.register<Delete>("clean") {
     delete(rootProject.layout.buildDirectory)
 }
+
+tasks.register("testAllUnitTests") {
+    group = "verification"
+    description = "Runs all JVM unit tests across every module."
+    dependsOn(
+        ":core:common:test",
+        ":core:model:test",
+        ":core:preferences:testDebugUnitTest",
+        ":core:network:testDebugUnitTest",
+        ":core:storage:testDebugUnitTest",
+        ":core:database:testDebugUnitTest",
+        ":core:navigation:testDebugUnitTest",
+        ":domain:chapter:testDebugUnitTest",
+        ":app:testDevDebugUnitTest",
+    )
+}

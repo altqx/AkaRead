@@ -39,7 +39,7 @@ jobs:
           cp .github/runner-files/ci-gradle.properties ~/.gradle/gradle.properties
 
       - name: Run unit tests across all modules
-        run: ./gradlew testDevDebugUnitTest -x formatKotlin
+        run: ./gradlew testAllUnitTests -x formatKotlin
 
       - name: Assemble Dev Debug APK
         run: ./gradlew :app:assembleDevDebug -x formatKotlin

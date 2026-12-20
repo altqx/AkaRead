@@ -17,6 +17,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
 import androidx.core.graphics.ColorUtils
 import app.akaread.R
+import app.akaread.ui.main.compose.LocalBlurBarsEnabled
+import app.akaread.ui.main.compose.rememberBlurBarsEnabled
 
 /**
  * Builds a Compose [ColorScheme] from [this] context's currently active XML Material3 theme
@@ -99,8 +101,12 @@ fun AppComposeTheme(content: @Composable () -> Unit) {
     val context = LocalContext.current
     val uiMode = LocalConfiguration.current.uiMode
     val colorScheme = remember(context, uiMode) { context.toComposeColorScheme() }
+    val blurBarsEnabled = rememberBlurBarsEnabled()
     MaterialExpressiveTheme(colorScheme = colorScheme) {
-        CompositionLocalProvider(LocalContentColor provides colorScheme.onSurface) {
+        CompositionLocalProvider(
+            LocalContentColor provides colorScheme.onSurface,
+            LocalBlurBarsEnabled provides blurBarsEnabled,
+        ) {
             content()
         }
     }

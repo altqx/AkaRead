@@ -22,7 +22,7 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
 import app.akaread.ui.base.controller.compose.applyDialogWindowBlur
 import app.akaread.ui.base.controller.compose.clearDialogWindowBlur
-import app.akaread.ui.main.compose.rememberBlurBarsEnabled
+import app.akaread.ui.main.compose.LocalBlurBarsEnabled
 
 fun Modifier.windowBlurBackground(radius: Float = 20f): Modifier {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return this
@@ -40,7 +40,7 @@ private tailrec fun Context.findHostActivity(): Activity? =
 
 @Composable
 fun HostWindowBlurEffect(enabled: Boolean = true) {
-    val blurEnabled = rememberBlurBarsEnabled() && enabled
+    val blurEnabled = LocalBlurBarsEnabled.current && enabled
     val context = LocalContext.current
     DisposableEffect(context, blurEnabled) {
         val activity = if (blurEnabled) context.findHostActivity() else null
@@ -60,7 +60,7 @@ fun BlurDialog(
     onDismissRequest: () -> Unit,
     content: @Composable () -> Unit,
 ) {
-    val blurEnabled = rememberBlurBarsEnabled()
+    val blurEnabled = LocalBlurBarsEnabled.current
     Dialog(
         onDismissRequest = onDismissRequest,
         properties =

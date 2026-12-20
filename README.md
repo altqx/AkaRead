@@ -84,12 +84,12 @@ Use Git, JDK 17 or later, Android SDK Platform 37.2 (`platforms;android-37.2`), 
 ```sh
 git clone https://github.com/altqx/AkaRead.git
 cd AkaRead
-./gradlew :app:testDevDebugUnitTest :app:assembleDevDebug -x formatKotlin
+./gradlew testAllUnitTests :app:assembleDevDebug -x formatKotlin
 ```
 
 The development build uses English resources and disables the in-app updater. Find its APKs under `app/build/outputs/apk/dev/debug/`. The `-x formatKotlin` flag keeps the build from reformatting your checkout.
 
-For all translations and the updater, run `./gradlew :app:assembleStandardDebug -x formatKotlin` separately. Building Standard and Dev together fails because Dev has no `google-services.json`.
+For all translations and the updater, run `./gradlew :app:assembleStandardDebug -x formatKotlin` separately. Firebase (`google-services.json`) is gitignored and enabled automatically when `app/google-services.json` is present (injected via `GOOGLE_SERVICES_JSON` in CI).
 
 See the [J2K tracking notes](docs/j2k-improvements.md) for the merge workflow, toolchain versions, and verification.
 

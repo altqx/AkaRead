@@ -153,7 +153,7 @@ class SettingsAdvancedController : ComposeSettingsController() {
             }
         val initialChapterCacheSize = remember { chapterCache.readableSize }
         val chapterCacheSize = chapterCacheSizeState ?: initialChapterCacheSize
-        val cleanCoversSize = remember { coverCache.getChapterCacheSize() }
+        val cleanCoversSize = remember { coverCache.getCoverCacheSize() }
         val nonLibraryCoversSize = remember { coverCache.getOnlineCoverCacheSize() }
 
         fun onUserAgentChange(input: String): Boolean {
@@ -439,7 +439,7 @@ class SettingsAdvancedController : ComposeSettingsController() {
                     summary =
                         context.getString(
                             R.string.delete_old_covers_in_library_used_,
-                            coverCache.getChapterCacheSize(),
+                            coverCache.getCoverCacheSize(),
                         )
 
                     onClick {

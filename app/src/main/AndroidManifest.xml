@@ -57,6 +57,17 @@
             android:label="@string/app_short_name"
             android:theme="@style/Theme.Splash"
             android:exported="true">
+            <!-- AkaRead deep link to add extension store -->
+            <intent-filter android:label="@string/action_add_repo">
+                <action android:name="android.intent.action.VIEW" />
+
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+
+                <data android:scheme="akaread" />
+                <data android:host="add-repo" />
+                <data android:host="extension-store" />
+            </intent-filter>
             <!-- Legacy deep link to add extension store -->
             <intent-filter android:label="@string/action_add_repo">
                 <action android:name="android.intent.action.VIEW" />

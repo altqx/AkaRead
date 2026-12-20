@@ -1505,7 +1505,8 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
     }
 
     private fun Intent.isAddExtensionRepoIntent(): Boolean =
-        (scheme == "tachiyomi" && data?.host == "add-repo") ||
+        (scheme == "akaread" && (data?.host == "add-repo" || data?.host == "extension-store")) ||
+            (scheme == "tachiyomi" && data?.host == "add-repo") ||
             (scheme == "mihon" && data?.host == "extension-store")
 
     override fun onProvideAssistContent(outContent: AssistContent) {

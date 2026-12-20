@@ -79,7 +79,7 @@ jobs:
           } >> "$GITHUB_ENV"
 
       - name: Run unit tests
-        run: ./gradlew testDevDebugUnitTest -x formatKotlin
+        run: ./gradlew testAllUnitTests -x formatKotlin
 
       - name: Build Standard Release APK
         run: ./gradlew :app:assembleStandardRelease -x formatKotlin
