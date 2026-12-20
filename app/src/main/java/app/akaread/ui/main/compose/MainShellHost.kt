@@ -40,34 +40,41 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
+import app.akaread.presentation.core.components.AkaDropdownMenu
+import app.akaread.presentation.core.components.AkaDropdownMenuDivider
+import app.akaread.presentation.core.components.AkaDropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.Surface
+import androidx.compose.material3.SwipeToDismissBox
+import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
@@ -92,6 +99,9 @@ import app.akaread.ui.main.MainActivity
 import app.akaread.ui.navigation.AkaNavDisplay
 import app.akaread.ui.navigation.AkaNavKey
 import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.math.abs
 import kotlin.math.pow
 
 @OptIn(ExperimentalHazeApi::class)
@@ -209,6 +219,50 @@ fun MainShellHost(
     val hazeState = rememberHazeState()
     val blurState = if (blurBarsEnabled) hazeState else null
 
+    LaunchedEffect(
+        blurState,
+        state.selectedMainTab,
+        state.stackSize,
+        state.appBarVisible,
+        state.actionModeActive,
+        state.bulkActionBarOverlay != null,
+        state.sheetOverlayContent != null,
+    ) {
+        if (blurState != null) {
+            withFrameNanos { }
+            state.requestBlurRefresh()
+        }
+    }
+
+    var isDraggingSnackbar by remember { mutableStateOf(false) }
+    val currentSnackbarData = state.snackbarHostState.currentSnackbarData
+    LaunchedEffect(currentSnackbarData) {
+        isDraggingSnackbar = false
+        val data = currentSnackbarData ?: return@LaunchedEffect
+        val durationMs =
+            when (data.visuals.duration) {
+                SnackbarDuration.Short -> 2_000L
+                SnackbarDuration.Long -> 3_500L
+                SnackbarDuration.Indefinite -> return@LaunchedEffect
+            }
+        var remainingMs = durationMs
+        while (true) {
+            if (isDraggingSnackbar) {
+                snapshotFlow { isDraggingSnackbar }.first { !it }
+                remainingMs = 1_500L
+            }
+            val cancelledByDrag =
+                withTimeoutOrNull(remainingMs) {
+                    snapshotFlow { isDraggingSnackbar }.first { it }
+                    true
+                } ?: false
+            if (!cancelledByDrag) {
+                data.dismiss()
+                return@LaunchedEffect
+            }
+        }
+    }
+
     val horizontalSystemInsets =
         WindowInsets.systemBars
             .union(WindowInsets.displayCutout)
@@ -281,7 +335,17 @@ fun MainShellHost(
                             (containerHost.parent as? ViewGroup)?.removeView(containerHost)
                             containerHost
                         },
-                        modifier = Modifier.fillMaxSize().blurBarSource(blurState),
+                        modifier =
+                            if (blurState != null) {
+                                Modifier
+                                    .fillMaxSize()
+                                    .blurBarSource(blurState)
+                                    .drawWithContent {
+                                        state.blurSourceRefreshTick.also { drawContent() }
+                                    }
+                            } else {
+                                Modifier.fillMaxSize()
+                            },
                     )
 
                     if (state.actionModeActive) {
@@ -301,6 +365,7 @@ fun MainShellHost(
                                     .blurBarBackground(
                                         blurState,
                                         MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.72f),
+                                        maxSourceZIndex = 0f,
                                     ),
                         ) {
                             Column(Modifier.fillMaxWidth()) {
@@ -384,6 +449,7 @@ fun MainShellHost(
                                                         Modifier.blurBarBackground(
                                                             blurState,
                                                             overrideColor.copy(alpha = 0.72f),
+                                                            maxSourceZIndex = 0f,
                                                         )
                                                     } else {
                                                         Modifier.background(overrideColor.copy(alpha = 1f))
@@ -402,7 +468,11 @@ fun MainShellHost(
                                                 modifier =
                                                     Modifier
                                                         .fillMaxSize()
-                                                        .blurBarBackground(blurState, surfaceColor.copy(alpha = 0.72f))
+                                                        .blurBarBackground(
+                                                            blurState,
+                                                            surfaceColor.copy(alpha = 0.72f),
+                                                            maxSourceZIndex = 0f,
+                                                        )
                                                         .drawBehind {
                                                             val m = morphProgressProvider()
                                                             if (m > 0.01f) {
@@ -520,6 +590,7 @@ fun MainShellHost(
                             modifier =
                                 Modifier
                                     .fillMaxSize()
+                                    .blurBarSource(blurState, zIndex = 2f)
                                     .background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.32f * headerBackdropAlpha))
                                     .clickable(
                                         interactionSource = remember { MutableInteractionSource() },
@@ -530,7 +601,19 @@ fun MainShellHost(
                     }
 
                     state.sheetOverlayContent?.let { overlay ->
-                        Box(modifier = Modifier.fillMaxSize()) {
+                        Box(
+                            modifier =
+                                if (blurState != null) {
+                                    Modifier
+                                        .fillMaxSize()
+                                        .blurBarSource(blurState, zIndex = 3f)
+                                        .drawWithContent {
+                                            state.blurSourceRefreshTick.also { drawContent() }
+                                        }
+                                } else {
+                                    Modifier.fillMaxSize()
+                                },
+                        ) {
                             overlay()
                         }
                     }
@@ -552,6 +635,12 @@ fun MainShellHost(
                                         translationY = size.height * state.bottomBarHiddenProgress
                                     },
                         )
+                    }
+
+                    state.bulkActionBarOverlay?.let { overlay ->
+                        Box(modifier = Modifier.fillMaxSize()) {
+                            overlay(blurState)
+                        }
                     }
 
                     val restingBottomBarVisiblePx =
@@ -584,75 +673,109 @@ fun MainShellHost(
                                         }
                                 },
                     ) { data ->
-                        val snackbarShape = RoundedCornerShape(20.dp)
-                        Surface(
-                            shape = snackbarShape,
-                            color =
-                                if (blurState != null) {
-                                    Color.Transparent
-                                } else {
-                                    MaterialTheme.colorScheme.surfaceContainerHighest
-                                },
-                            contentColor = MaterialTheme.colorScheme.onSurface,
-                            border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
-                            shadowElevation = if (blurState != null) 0.dp else 6.dp,
-                            modifier =
-                                Modifier
-                                    .fillMaxWidth()
-                                    .clip(snackbarShape)
-                                    .blurBarBackground(
-                                        blurState,
-                                        MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.84f),
-                                        blurRadius = 22.dp,
-                                    ),
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                modifier =
-                                    Modifier
-                                        .fillMaxWidth()
-                                        .padding(
-                                            start = 18.dp,
-                                            end = if (data.visuals.actionLabel != null || data.visuals.withDismissAction) 8.dp else 18.dp,
-                                            top = 10.dp,
-                                            bottom = 10.dp,
-                                        ),
+                        key(data) {
+                            val dismissState = rememberSwipeToDismissBoxState()
+                            LaunchedEffect(dismissState) {
+                                snapshotFlow {
+                                    dismissState.dismissDirection != SwipeToDismissBoxValue.Settled ||
+                                        dismissState.targetValue != SwipeToDismissBoxValue.Settled
+                                }.collect { dragging ->
+                                    isDraggingSnackbar = dragging
+                                }
+                            }
+                            LaunchedEffect(dismissState.currentValue) {
+                                if (dismissState.currentValue != SwipeToDismissBoxValue.Settled) {
+                                    data.dismiss()
+                                }
+                            }
+                            SwipeToDismissBox(
+                                state = dismissState,
+                                enableDismissFromStartToEnd = true,
+                                enableDismissFromEndToStart = true,
+                                backgroundContent = {},
                             ) {
-                                Text(
-                                    text = data.visuals.message,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    fontWeight = FontWeight.Medium,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(1f),
-                                )
-                                data.visuals.actionLabel?.let { label ->
-                                    TextButton(
-                                        onClick = { data.performAction() },
-                                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                                        shape = RoundedCornerShape(14.dp),
+                                val snackbarShape = RoundedCornerShape(20.dp)
+                                Surface(
+                                    shape = snackbarShape,
+                                    color =
+                                        if (blurState != null) {
+                                            Color.Transparent
+                                        } else {
+                                            MaterialTheme.colorScheme.surfaceContainerHighest
+                                        },
+                                    contentColor = MaterialTheme.colorScheme.onSurface,
+                                    border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
+                                    shadowElevation = if (blurState != null) 0.dp else 6.dp,
+                                    modifier =
+                                        Modifier
+                                            .fillMaxWidth()
+                                            .graphicsLayer {
+                                                val direction = dismissState.dismissDirection
+                                                if (direction != SwipeToDismissBoxValue.Settled && size.width > 0f) {
+                                                    val dragFraction =
+                                                        runCatching { abs(dismissState.requireOffset()) / size.width }
+                                                            .getOrElse { dismissState.progress.coerceIn(0f, 1f) }
+                                                            .coerceIn(0f, 1f)
+                                                    alpha = (1f - dragFraction * 0.85f).coerceIn(0f, 1f)
+                                                } else {
+                                                    alpha = 1f
+                                                }
+                                            }.clip(snackbarShape)
+                                            .blurBarBackground(
+                                                blurState,
+                                                MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.84f),
+                                                blurRadius = 22.dp,
+                                            ),
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        modifier =
+                                            Modifier
+                                                .fillMaxWidth()
+                                                .padding(
+                                                    start = 18.dp,
+                                                    end = if (data.visuals.actionLabel != null || data.visuals.withDismissAction) 8.dp else 18.dp,
+                                                    top = 10.dp,
+                                                    bottom = 10.dp,
+                                                ),
                                     ) {
                                         Text(
-                                            text = label,
-                                            style = MaterialTheme.typography.labelLarge,
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = MaterialTheme.colorScheme.primary,
+                                            text = data.visuals.message,
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            fontWeight = FontWeight.Medium,
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f),
                                         )
-                                    }
-                                }
-                                if (data.visuals.withDismissAction) {
-                                    IconButton(
-                                        onClick = { data.dismiss() },
-                                        modifier = Modifier.size(32.dp),
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Filled.Close,
-                                            contentDescription = stringResource(R.string.close),
-                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            modifier = Modifier.size(18.dp),
-                                        )
+                                        data.visuals.actionLabel?.let { label ->
+                                            TextButton(
+                                                onClick = { data.performAction() },
+                                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                                                shape = RoundedCornerShape(14.dp),
+                                            ) {
+                                                Text(
+                                                    text = label,
+                                                    style = MaterialTheme.typography.labelLarge,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    color = MaterialTheme.colorScheme.primary,
+                                                )
+                                            }
+                                        }
+                                        if (data.visuals.withDismissAction) {
+                                            IconButton(
+                                                onClick = { data.dismiss() },
+                                                modifier = Modifier.size(32.dp),
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Filled.Close,
+                                                    contentDescription = stringResource(R.string.close),
+                                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    modifier = Modifier.size(18.dp),
+                                                )
+                                            }
+                                        }
                                     }
                                 }
                             }
@@ -739,7 +862,7 @@ private fun RowScope.ShellMenuActions(
                     contentDescription = stringResource(R.string.more),
                 )
             }
-            DropdownMenu(
+            AkaDropdownMenu(
                 expanded = overflowExpanded,
                 onDismissRequest = {
                     overflowExpanded = false
@@ -748,26 +871,23 @@ private fun RowScope.ShellMenuActions(
             ) {
                 val sub = activeSubMenu
                 if (sub != null) {
-                    DropdownMenuItem(
-                        text = { Text(sub.title.orEmpty(), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    AkaDropdownMenuItem(
+                        text = sub.title.orEmpty(),
                         leadingIcon = {
                             Icon(
                                 Icons.AutoMirrored.Filled.ArrowBack,
                                 contentDescription = stringResource(R.string.back),
+                                modifier = Modifier.size(20.dp),
                             )
                         },
                         onClick = { activeSubMenu = null },
                     )
+                    AkaDropdownMenuDivider()
                     sub.subMenuItems.forEach { child ->
-                        DropdownMenuItem(
-                            text = { Text(child.title.orEmpty(), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                        AkaDropdownMenuItem(
+                            text = child.title.orEmpty(),
                             enabled = child.enabled,
-                            trailingIcon =
-                                if (child.isCheckable && child.isChecked) {
-                                    { Icon(Icons.Filled.Check, contentDescription = null) }
-                                } else {
-                                    null
-                                },
+                            selected = child.isCheckable && child.isChecked,
                             onClick = {
                                 overflowExpanded = false
                                 activeSubMenu = null
@@ -777,18 +897,21 @@ private fun RowScope.ShellMenuActions(
                     }
                 } else {
                     overflowItems.forEach { item ->
-                        DropdownMenuItem(
-                            text = { Text(item.title.orEmpty(), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                        AkaDropdownMenuItem(
+                            text = item.title.orEmpty(),
                             enabled = item.enabled,
+                            selected = item.isCheckable && item.isChecked,
                             trailingIcon =
-                                when {
-                                    item.hasSubMenu && item.subMenuItems.isNotEmpty() -> {
-                                        { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null) }
+                                if (item.hasSubMenu && item.subMenuItems.isNotEmpty()) {
+                                    {
+                                        Icon(
+                                            Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(20.dp),
+                                        )
                                     }
-                                    item.isCheckable && item.isChecked -> {
-                                        { Icon(Icons.Filled.Check, contentDescription = null) }
-                                    }
-                                    else -> null
+                                } else {
+                                    null
                                 },
                             onClick = {
                                 if (item.hasSubMenu && item.subMenuItems.isNotEmpty()) {
@@ -813,17 +936,12 @@ private fun ShellSubMenuDropdown(
     onDismiss: () -> Unit,
     onDispatch: (Int) -> Unit,
 ) {
-    DropdownMenu(expanded = expanded, onDismissRequest = onDismiss) {
+    AkaDropdownMenu(expanded = expanded, onDismissRequest = onDismiss) {
         items.forEach { child ->
-            DropdownMenuItem(
-                text = { Text(child.title.orEmpty(), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+            AkaDropdownMenuItem(
+                text = child.title.orEmpty(),
                 enabled = child.enabled,
-                trailingIcon =
-                    if (child.isCheckable && child.isChecked) {
-                        { Icon(Icons.Filled.Check, contentDescription = null) }
-                    } else {
-                        null
-                    },
+                selected = child.isCheckable && child.isChecked,
                 onClick = { onDispatch(child.id) },
             )
         }

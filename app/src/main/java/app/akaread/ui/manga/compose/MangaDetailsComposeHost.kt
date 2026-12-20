@@ -26,11 +26,13 @@ import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -61,6 +63,8 @@ import app.akaread.presentation.manga.TagMenuAction
 import app.akaread.presentation.manga.TextMenuAction
 import app.akaread.ui.main.compose.MainShellState
 import app.akaread.ui.main.compose.rememberShellContentPadding
+import dev.chrisbanes.haze.HazeState
+import kotlinx.coroutines.delay
 
 @Composable
 fun MangaDetailsComposeHost(
@@ -141,7 +145,57 @@ fun MangaDetailsComposeHost(
     }
 
     val background = backgroundArgb?.let { Color(it) } ?: MaterialTheme.colorScheme.background
-    val blurState: dev.chrisbanes.haze.HazeState? = null
+    var lastNonEmptyBulkActions by remember { mutableStateOf(bulkActions) }
+    if (bulkActions.isNotEmpty()) {
+        lastNonEmptyBulkActions = bulkActions
+    }
+    val overlayOwner = remember { Any() }
+    val showBulkBarState = rememberUpdatedState(showBulkBar)
+    val bulkActionsState = rememberUpdatedState(lastNonEmptyBulkActions)
+    val onBulkActionClickState = rememberUpdatedState(onBulkActionClick)
+    val accentColorState = rememberUpdatedState(state.header.accentColor)
+    val bottomPaddingState = rememberUpdatedState(bottomPadding)
+    var overlayRegistered by remember(shellState) { mutableStateOf(false) }
+
+    val overlayContent: @Composable (HazeState?) -> Unit =
+        remember(overlayOwner) {
+            { shellBlurState ->
+                var entered by remember(overlayOwner) { mutableStateOf(false) }
+                LaunchedEffect(overlayOwner) { entered = true }
+                Box(
+                    modifier = Modifier.fillMaxSize(),
+                    contentAlignment = Alignment.BottomCenter,
+                ) {
+                    BulkActionBar(
+                        visible = entered && showBulkBarState.value,
+                        actions = bulkActionsState.value,
+                        onActionClick = onBulkActionClickState.value,
+                        accentColor = accentColorState.value,
+                        blurState = shellBlurState,
+                        modifier = Modifier.padding(bottom = bottomPaddingState.value),
+                    )
+                }
+            }
+        }
+
+    LaunchedEffect(shellState, showBulkBar) {
+        val shell = shellState ?: return@LaunchedEffect
+        if (showBulkBar) {
+            overlayRegistered = true
+            shell.setBulkActionBarOverlay(overlayOwner, overlayContent)
+        } else if (overlayRegistered) {
+            delay(350L)
+            shell.clearBulkActionBarOverlay(overlayOwner)
+            overlayRegistered = false
+        }
+    }
+
+    DisposableEffect(shellState) {
+        onDispose {
+            shellState?.clearBulkActionBarOverlay(overlayOwner)
+        }
+    }
+
     Box(
         modifier =
             Modifier
@@ -199,17 +253,19 @@ fun MangaDetailsComposeHost(
             )
         }
 
-        BulkActionBar(
-            visible = showBulkBar,
-            actions = bulkActions,
-            onActionClick = onBulkActionClick,
-            accentColor = state.header.accentColor,
-            blurState = blurState,
-            modifier =
-                Modifier
-                    .align(Alignment.BottomCenter)
-                    .padding(bottom = bottomPadding),
-        )
+        if (shellState == null) {
+            BulkActionBar(
+                visible = showBulkBar,
+                actions = lastNonEmptyBulkActions,
+                onActionClick = onBulkActionClick,
+                accentColor = state.header.accentColor,
+                blurState = null,
+                modifier =
+                    Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(bottom = bottomPadding),
+            )
+        }
 
         if (fullCoverVisible) {
             FullCoverZoomDialog(

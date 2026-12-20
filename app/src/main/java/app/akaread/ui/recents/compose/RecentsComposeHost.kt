@@ -51,6 +51,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -97,14 +98,17 @@ import app.akaread.presentation.recents.RecentsScreen
 import app.akaread.presentation.recents.RecentsSectionUiState
 import app.akaread.presentation.recents.RecentsUiState
 import app.akaread.presentation.recents.RecentsViewTab
+import app.akaread.ui.main.compose.MainShellState
 import app.akaread.ui.main.compose.blurBarBackground
 import app.akaread.ui.recents.UpdatesFilterState
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 
 @Composable
 fun RecentsComposeHost(
     state: RecentsUiState,
+    shellState: MainShellState? = null,
     contentPadding: PaddingValues = PaddingValues(0.dp),
     bottomBarHiddenProgressProvider: () -> Float = { 0f },
     nestedScrollConnection: NestedScrollConnection? = null,
@@ -199,6 +203,63 @@ fun RecentsComposeHost(
     }
 
     val blurState: HazeState? = null
+    var lastNonEmptyBulkActions by remember { mutableStateOf(bulkActions) }
+    if (bulkActions.isNotEmpty()) {
+        lastNonEmptyBulkActions = bulkActions
+    }
+    val overlayOwner = remember { Any() }
+    val showBulkBarState = rememberUpdatedState(showBulkBar)
+    val bulkActionsState = rememberUpdatedState(lastNonEmptyBulkActions)
+    val onBulkActionClickState = rememberUpdatedState(onBulkActionClick)
+    val restingBottomDpState = rememberUpdatedState(restingBottomDp)
+    val navSlideRangePxState = rememberUpdatedState(navSlideRangePx)
+    val bottomBarHiddenProgressProviderState = rememberUpdatedState(bottomBarHiddenProgressProvider)
+    var overlayRegistered by remember(shellState) { mutableStateOf(false) }
+
+    val overlayContent: @Composable (HazeState?) -> Unit =
+        remember(overlayOwner) {
+            { shellBlurState ->
+                var entered by remember(overlayOwner) { mutableStateOf(false) }
+                LaunchedEffect(overlayOwner) { entered = true }
+                Box(
+                    modifier = Modifier.fillMaxSize(),
+                    contentAlignment = Alignment.BottomCenter,
+                ) {
+                    BulkActionBar(
+                        visible = entered && showBulkBarState.value,
+                        actions = bulkActionsState.value,
+                        onActionClick = onBulkActionClickState.value,
+                        blurState = shellBlurState,
+                        modifier =
+                            Modifier
+                                .padding(bottom = restingBottomDpState.value)
+                                .graphicsLayer {
+                                    translationY =
+                                        navSlideRangePxState.value *
+                                        bottomBarHiddenProgressProviderState.value().coerceIn(0f, 1f)
+                                },
+                    )
+                }
+            }
+        }
+
+    LaunchedEffect(shellState, showBulkBar) {
+        val shell = shellState ?: return@LaunchedEffect
+        if (showBulkBar) {
+            overlayRegistered = true
+            shell.setBulkActionBarOverlay(overlayOwner, overlayContent)
+        } else if (overlayRegistered) {
+            delay(350L)
+            shell.clearBulkActionBarOverlay(overlayOwner)
+            overlayRegistered = false
+        }
+    }
+
+    DisposableEffect(shellState) {
+        onDispose {
+            shellState?.clearBulkActionBarOverlay(overlayOwner)
+        }
+    }
 
     Box(modifier = Modifier.fillMaxSize()) {
         RecentsScreen(
@@ -264,16 +325,18 @@ fun RecentsComposeHost(
             blurState = blurState,
             modifier = Modifier.align(Alignment.BottomCenter),
         )
-        BulkActionBar(
-            visible = showBulkBar,
-            actions = bulkActions,
-            onActionClick = onBulkActionClick,
-            blurState = blurState,
-            modifier =
-                Modifier
-                    .align(Alignment.BottomCenter)
-                    .padding(bottom = contentPadding.calculateBottomPadding()),
-        )
+        if (shellState == null) {
+            BulkActionBar(
+                visible = showBulkBar,
+                actions = lastNonEmptyBulkActions,
+                onActionClick = onBulkActionClick,
+                blurState = blurState,
+                modifier =
+                    Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(bottom = contentPadding.calculateBottomPadding()),
+            )
+        }
     }
 }
 
@@ -315,7 +378,8 @@ private fun DownloadsPeekBar(
             modifier =
                 Modifier
                     .fillMaxWidth()
-                    .height(DOWNLOADS_PEEK_BAR_HEIGHT + bottomBackingHeight)
+                    .padding(bottom = bottomBackingHeight)
+                    .height(DOWNLOADS_PEEK_BAR_HEIGHT)
                     .clip(peekShape)
                     .blurBarBackground(
                         blurState = blurState,

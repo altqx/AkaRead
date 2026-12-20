@@ -122,7 +122,8 @@ private fun ExtensionsPeekBar(
         modifier =
             modifier
                 .fillMaxWidth()
-                .height(EXTENSIONS_PEEK_BAR_HEIGHT + bottomBackingHeight)
+                .padding(bottom = bottomBackingHeight)
+                .height(EXTENSIONS_PEEK_BAR_HEIGHT)
                 .graphicsLayer {
                     translationY = navSlideRangePx * bottomBarHiddenProgressProvider().coerceIn(0f, 1f)
                 }.clip(peekShape)
@@ -183,10 +184,7 @@ private fun ExtensionsPeekBar(
                 ),
     ) {
         Column(
-            modifier =
-                Modifier
-                    .fillMaxWidth()
-                    .padding(bottom = bottomBackingHeight),
+            modifier = Modifier.fillMaxWidth(),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             SheetDragHandle()

@@ -7,10 +7,12 @@ import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
 import app.akaread.ui.navigation.AkaNavKey
+import dev.chrisbanes.haze.HazeState
 
 data class ShellMenuItem(
     val id: Int,
@@ -99,6 +101,11 @@ class MainShellState {
     var onSheetBackdropClick by mutableStateOf<(() -> Unit)?>(null)
     var sheetOverlayContent by mutableStateOf<(@Composable () -> Unit)?>(null)
     private var sheetOverlayOwner: Any? = null
+    var bulkActionBarOverlay: (@Composable (HazeState?) -> Unit)? by mutableStateOf(null)
+        private set
+    private var bulkActionBarOwner: Any? = null
+    var blurSourceRefreshTick by mutableLongStateOf(0L)
+        internal set
 
     var statusBarHeightPx by mutableIntStateOf(0)
     var actualAppBarHeightPx by mutableIntStateOf(0)
@@ -134,6 +141,30 @@ class MainShellState {
         sheetBackdropAlpha = 0f
         sheetBackdropAnimate = true
         onSheetBackdropClick = null
+    }
+
+    fun setBulkActionBarOverlay(
+        owner: Any,
+        content: (@Composable (HazeState?) -> Unit)?,
+    ) {
+        if (content != null) {
+            bulkActionBarOwner = owner
+            bulkActionBarOverlay = content
+        } else if (bulkActionBarOwner === owner) {
+            bulkActionBarOwner = null
+            bulkActionBarOverlay = null
+        }
+    }
+
+    fun clearBulkActionBarOverlay(owner: Any) {
+        if (bulkActionBarOwner === owner) {
+            bulkActionBarOwner = null
+            bulkActionBarOverlay = null
+        }
+    }
+
+    fun requestBlurRefresh() {
+        blurSourceRefreshTick++
     }
 
     val snackbarHostState = SnackbarHostState()

@@ -564,6 +564,7 @@ class BrowseController :
                 shell.sheetBackdropAnimate = false
                 shell.sheetBackdropAlpha = clamped
                 shell.onSheetBackdropClick = if (clamped > 0.05f) ({ hideSheet() }) else null
+                shell.requestBlurRefresh()
             }
         }
         sheet.pagerView.alpha = (clamped * 10f).coerceIn(0f, 1f)

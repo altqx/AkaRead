@@ -146,7 +146,7 @@ fun ExpandedAppBar(
     val containerModifier =
         if (blurState != null && containerColorOverride == null) {
             Modifier
-                .blurBarBackground(blurState, blurTint)
+                .blurBarBackground(blurState, blurTint, maxSourceZIndex = 0f)
                 .drawBehind {
                     val progress = scrollProgressProvider().coerceIn(0f, 1f)
                     if (progress > 0.01f) {
@@ -183,7 +183,11 @@ fun ExpandedAppBar(
             val fillModifier =
                 if (blurState != null) {
                     Modifier
-                        .blurBarBackground(blurState, containerColorOverride.copy(alpha = 0.72f))
+                        .blurBarBackground(
+                            blurState,
+                            containerColorOverride.copy(alpha = 0.72f),
+                            maxSourceZIndex = 0f,
+                        )
                         .drawBehind {
                             val strokePx = 0.5.dp.toPx()
                             drawLine(

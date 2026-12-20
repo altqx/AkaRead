@@ -306,6 +306,7 @@ class RecentsController(
                 ) {
                     RecentsComposeHost(
                         state = uiState,
+                        shellState = shellState,
                         contentPadding = contentPadding,
                         bottomBarHiddenProgressProvider = { shellState?.bottomBarHiddenProgress ?: 0f },
                         nestedScrollConnection = scrollConnection,
