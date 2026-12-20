@@ -25,6 +25,7 @@ import eu.kanade.tachiyomi.data.database.tables.ChapterTable.COL_PAGES_LEFT
 import eu.kanade.tachiyomi.data.database.tables.ChapterTable.COL_READ
 import eu.kanade.tachiyomi.data.database.tables.ChapterTable.COL_SCANLATOR
 import eu.kanade.tachiyomi.data.database.tables.ChapterTable.COL_SOURCE_ORDER
+import eu.kanade.tachiyomi.data.database.tables.ChapterTable.COL_THUMBNAIL_URL
 import eu.kanade.tachiyomi.data.database.tables.ChapterTable.COL_URL
 import eu.kanade.tachiyomi.data.database.tables.ChapterTable.TABLE
 
@@ -51,7 +52,7 @@ class ChapterPutResolver : DefaultPutResolver<Chapter>() {
             .build()
 
     override fun mapToContentValues(obj: Chapter) =
-        ContentValues(11).apply {
+        ContentValues(15).apply {
             put(COL_ID, obj.id)
             put(COL_MANGA_ID, obj.manga_id)
             put(COL_URL, obj.url)
@@ -65,6 +66,7 @@ class ChapterPutResolver : DefaultPutResolver<Chapter>() {
             put(COL_PAGES_LEFT, obj.pages_left)
             put(COL_CHAPTER_NUMBER, obj.chapter_number)
             put(COL_SOURCE_ORDER, obj.source_order)
+            put(COL_THUMBNAIL_URL, obj.thumbnail_url)
             put(COL_MEMO, obj.memo.let(memoAdapter::encode))
         }
 }
@@ -85,6 +87,8 @@ class ChapterGetResolver : DefaultGetResolver<Chapter>() {
             pages_left = cursor.getInt(cursor.getColumnIndex(COL_PAGES_LEFT))
             chapter_number = cursor.getFloat(cursor.getColumnIndex(COL_CHAPTER_NUMBER))
             source_order = cursor.getInt(cursor.getColumnIndex(COL_SOURCE_ORDER))
+            val thumbnailUrlIndex = cursor.getColumnIndex(COL_THUMBNAIL_URL)
+            thumbnail_url = if (thumbnailUrlIndex >= 0) cursor.getString(thumbnailUrlIndex) else null
             memo = cursor.getString(cursor.getColumnIndex(COL_MEMO)).orEmpty().let(memoAdapter::decode)
         }
 }

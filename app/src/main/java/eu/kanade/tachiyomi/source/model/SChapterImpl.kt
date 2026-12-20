@@ -13,5 +13,7 @@ class SChapterImpl : SChapter {
 
     override var scanlator: String? = null
 
+    override var thumbnail_url: String? = null
+
     override var memo: JsonObject = JsonObject(emptyMap())
 }

@@ -77,6 +77,7 @@ object MangaDetailsUiMapper {
         val locked = presenter.headerItem.isLocked
         val visible = visibleChapters(presenter, query)
         val showMissingWarnings = presenter.preferences.showChapterMissingWarnings().get()
+        val showChapterThumbnails = manga.showChapterThumbnails
         val gapsByPosition =
             if (query.isEmpty() && showMissingWarnings) {
                 presenter.missingChapters.associateBy { it.position }
@@ -112,6 +113,8 @@ object MangaDetailsUiMapper {
                     title = chapter.preferredChapterName(context, manga, presenter.preferences),
                     dateText = ChapterUtil.relativeDate(chapter, context, presenter.preferences),
                     subtitleText = subtitle,
+                    thumbnailUrl = chapter.thumbnail_url,
+                    showThumbnail = showChapterThumbnails,
                     selected = item.id != null && item.id == selectedChapterId,
                     bookmarked = chapter.bookmark && !itemLocked,
                     read = chapter.read && !itemLocked,

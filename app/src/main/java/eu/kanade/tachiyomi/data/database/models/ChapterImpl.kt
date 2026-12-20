@@ -29,6 +29,8 @@ class ChapterImpl : Chapter {
 
     override var source_order: Int = 0
 
+    override var thumbnail_url: String? = null
+
     override var memo: JsonObject = JsonObject(emptyMap())
 
     override fun equals(other: Any?): Boolean {

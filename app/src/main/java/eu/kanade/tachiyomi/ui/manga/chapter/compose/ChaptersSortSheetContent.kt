@@ -153,6 +153,8 @@ fun ChaptersSortSheetContent(
     }
     var showFilterDefaultButtons by remember { mutableStateOf(!presenter.mangaFilterMatchesDefault()) }
     var hideTitles by remember { mutableStateOf(manga.hideChapterTitle(preferences)) }
+    var showThumbnails by remember { mutableStateOf(manga.showChapterThumbnails) }
+    val canShowThumbnails = presenter.hasChapterThumbnails() || showThumbnails
 
     fun refreshFilterDefaultButtons() {
         showFilterDefaultButtons = !presenter.mangaFilterMatchesDefault()
@@ -437,6 +439,36 @@ fun ChaptersSortSheetContent(
                         checked = hideTitles,
                         onCheckedChange = null,
                     )
+                }
+
+                if (canShowThumbnails) {
+                    HorizontalDivider(
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
+                    )
+                    Row(
+                        modifier =
+                            Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 56.dp)
+                                .clickable(role = Role.Switch) {
+                                    showThumbnails = !showThumbnails
+                                    presenter.setShowChapterThumbnails(showThumbnails)
+                                }.padding(horizontal = 16.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = stringResource(R.string.show_chapter_thumbnails),
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Switch(
+                            checked = showThumbnails,
+                            onCheckedChange = null,
+                        )
+                    }
                 }
 
                 if (canFilterScanlators) {

@@ -71,6 +71,16 @@ interface Manga : SManga {
     val hideChapterTitles: Boolean
         get() = displayMode == CHAPTER_DISPLAY_NUMBER
 
+    val showChapterThumbnails: Boolean
+        get() = chapter_flags and CHAPTER_THUMBNAIL_MASK != 0
+
+    fun setShowChapterThumbnails(show: Boolean) {
+        setChapterFlags(
+            if (show) CHAPTER_THUMBNAIL_SHOW else CHAPTER_THUMBNAIL_HIDE,
+            CHAPTER_THUMBNAIL_MASK,
+        )
+    }
+
     val usesLocalSort: Boolean
         get() = chapter_flags and CHAPTER_SORT_LOCAL_MASK == CHAPTER_SORT_LOCAL
 
@@ -331,6 +341,10 @@ interface Manga : SManga {
         const val CHAPTER_DISPLAY_NAME = 0x00000000
         const val CHAPTER_DISPLAY_NUMBER = 0x00100000
         const val CHAPTER_DISPLAY_MASK = 0x00100000
+
+        const val CHAPTER_THUMBNAIL_HIDE = 0x00000000
+        const val CHAPTER_THUMBNAIL_SHOW = 0x00200000
+        const val CHAPTER_THUMBNAIL_MASK = 0x00200000
 
         const val TYPE_MANGA = 1
         const val TYPE_MANHWA = 2

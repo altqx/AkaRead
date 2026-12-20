@@ -65,6 +65,8 @@ data class ChapterUiState(
     val title: String,
     val dateText: String? = null,
     val subtitleText: String? = null,
+    val thumbnailUrl: String? = null,
+    val showThumbnail: Boolean = false,
     val selected: Boolean = false,
     val bookmarked: Boolean = false,
     val read: Boolean = false,

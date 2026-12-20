@@ -16,6 +16,13 @@ interface SChapter : Serializable {
     var scanlator: String?
 
     /**
+     * Optional thumbnail URL for the chapter, or `null` if the source has none.
+     */
+    var thumbnail_url: String?
+        get() = null
+        set(_) {}
+
+    /**
      * Extra metadata associated with the chapter.
      *
      * The JSON object is not visible to users and intended for internal or source-specific
@@ -32,6 +39,7 @@ interface SChapter : Serializable {
         date_upload = other.date_upload
         chapter_number = other.chapter_number
         scanlator = other.scanlator
+        thumbnail_url = other.thumbnail_url
         memo = other.memo
     }
 
@@ -42,6 +50,7 @@ interface SChapter : Serializable {
             date_upload = this@SChapter.date_upload
             chapter_number = this@SChapter.chapter_number
             scanlator = this@SChapter.scanlator
+            thumbnail_url = this@SChapter.thumbnail_url
             memo = this@SChapter.memo
         }
 

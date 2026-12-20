@@ -31,6 +31,8 @@ object ChapterTable {
 
     const val COL_MEMO = "memo"
 
+    const val COL_THUMBNAIL_URL = "chapter_thumbnail_url"
+
     val createTableQuery: String
         get() =
             """CREATE TABLE $TABLE(
@@ -48,6 +50,7 @@ object ChapterTable {
             $COL_DATE_FETCH LONG NOT NULL,
             $COL_DATE_UPLOAD LONG NOT NULL,
             $COL_MEMO TEXT NOT NULL DEFAULT '{}',
+            $COL_THUMBNAIL_URL TEXT,
             FOREIGN KEY($COL_MANGA_ID) REFERENCES ${MangaTable.TABLE} (${MangaTable.COL_ID})
             ON DELETE CASCADE
             )"""
@@ -90,4 +93,7 @@ object ChapterTable {
 
     val addMemo: String
         get() = "ALTER TABLE $TABLE ADD COLUMN $COL_MEMO TEXT NOT NULL DEFAULT '{}'"
+
+    val addThumbnailUrl: String
+        get() = "ALTER TABLE $TABLE ADD COLUMN $COL_THUMBNAIL_URL TEXT DEFAULT NULL"
 }

@@ -313,6 +313,8 @@ class MangaDetailsPresenter(
 
     fun hasDownloads(): Boolean = allChapters.any { it.isDownloaded }
 
+    fun hasChapterThumbnails(): Boolean = allChapters.any { !it.chapter.thumbnail_url.isNullOrBlank() }
+
     fun getUnreadChaptersSorted() =
         chapters
             .filter { !it.read && it.status == Download.State.NOT_DOWNLOADED }
@@ -707,6 +709,12 @@ class MangaDetailsPresenter(
         if (mangaFilterMatchesDefault()) {
             manga.setFilterToGlobal()
         }
+        view?.refreshAdapter()
+    }
+
+    fun setShowChapterThumbnails(show: Boolean) {
+        manga.setShowChapterThumbnails(show)
+        db.updateChapterFlags(manga).executeAsBlocking()
         view?.refreshAdapter()
     }
 

@@ -45,9 +45,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.colorResource
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -55,6 +57,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import coil3.compose.AsyncImage
+import coil3.compose.AsyncImagePainter
 import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.util.compose.AppComposeTheme
 
@@ -478,10 +482,37 @@ private fun ChapterRowSurface(
                     onLongClick = onLongClick,
                 ),
     ) {
+        var thumbnailFailed by remember(chapter.thumbnailUrl) { mutableStateOf(false) }
+        val showThumbnail = chapter.showThumbnail && !chapter.thumbnailUrl.isNullOrBlank() && !thumbnailFailed
         Row(
-            modifier = Modifier.padding(start = 16.dp, top = 12.dp, bottom = 12.dp, end = 8.dp),
+            modifier =
+                Modifier.padding(
+                    start = if (showThumbnail) 10.dp else 16.dp,
+                    top = if (showThumbnail) 8.dp else 12.dp,
+                    bottom = if (showThumbnail) 8.dp else 12.dp,
+                    end = 8.dp,
+                ),
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            if (showThumbnail) {
+                AsyncImage(
+                    model = chapter.thumbnailUrl,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    onState = { state ->
+                        if (state is AsyncImagePainter.State.Error) {
+                            thumbnailFailed = true
+                        }
+                    },
+                    modifier =
+                        Modifier
+                            .size(width = 64.dp, height = 40.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                            .alpha(if (chapter.read) 0.54f else 1f),
+                )
+                Spacer(modifier = Modifier.width(12.dp))
+            }
             Column(modifier = Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     if (chapter.bookmarked) {

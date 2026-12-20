@@ -90,6 +90,7 @@ fun syncChaptersWithSource(
                 dbChapter.date_upload = sourceChapter.date_upload
                 dbChapter.chapter_number = sourceChapter.chapter_number
                 dbChapter.source_order = sourceChapter.source_order
+                dbChapter.thumbnail_url = sourceChapter.thumbnail_url
                 dbChapter.memo = sourceChapter.memo
                 toChange.add(dbChapter)
             }
@@ -210,4 +211,5 @@ private fun shouldUpdateDbChapter(
         dbChapter.date_upload != sourceChapter.date_upload ||
         dbChapter.chapter_number != sourceChapter.chapter_number ||
         dbChapter.source_order != sourceChapter.source_order ||
+        dbChapter.thumbnail_url != sourceChapter.thumbnail_url ||
         dbChapter.memo != sourceChapter.memo

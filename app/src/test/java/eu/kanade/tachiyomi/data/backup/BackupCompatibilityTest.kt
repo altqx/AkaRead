@@ -2,6 +2,7 @@ package eu.kanade.tachiyomi.data.backup
 
 import eu.kanade.tachiyomi.data.backup.models.Backup
 import eu.kanade.tachiyomi.data.backup.models.BackupCategory
+import eu.kanade.tachiyomi.data.backup.models.BackupChapter
 import eu.kanade.tachiyomi.data.backup.models.BackupManga
 import eu.kanade.tachiyomi.data.backup.models.BackupPreference
 import eu.kanade.tachiyomi.data.backup.models.BackupSourcePreferences
@@ -9,14 +10,19 @@ import eu.kanade.tachiyomi.data.backup.models.BackupTracking
 import eu.kanade.tachiyomi.data.backup.models.BooleanPreferenceValue
 import eu.kanade.tachiyomi.data.backup.models.StringSetPreferenceValue
 import eu.kanade.tachiyomi.data.database.models.CategoryImpl
+import eu.kanade.tachiyomi.data.database.models.ChapterImpl
 import eu.kanade.tachiyomi.data.database.models.TrackImpl
 import eu.kanade.tachiyomi.data.preference.Preference
 import eu.kanade.tachiyomi.data.preference.PreferenceKeys
 import eu.kanade.tachiyomi.data.track.TrackPreferences
+import eu.kanade.tachiyomi.source.model.SChapter
 import eu.kanade.tachiyomi.util.BackupUtil
+import kotlinx.serialization.Serializable
 import kotlinx.serialization.decodeFromByteArray
 import kotlinx.serialization.encodeToByteArray
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.protobuf.ProtoBuf
+import kotlinx.serialization.protobuf.ProtoNumber
 import okio.Buffer
 import okio.GzipSink
 import okio.buffer
@@ -210,4 +216,59 @@ class BackupCompatibilityTest {
         val decodedBytes = BackupUtil.readBackupBytes(gzipped) { "JSON backup not supported" }
         assertArrayEquals(payload, decodedBytes)
     }
+
+    @Test
+    fun backupChapterThumbnailUrlRoundtripsOnProtoTag21AndDefaultsForLegacyPayloads() {
+        val thumbUrl = "https://cdn.example.com/ch1.webp"
+        val chapter =
+            ChapterImpl().apply {
+                url = "/ch/1"
+                name = "Chapter 1"
+                chapter_number = 1f
+                thumbnail_url = thumbUrl
+            }
+        val original = BackupChapter.copyFrom(chapter)
+        val encoded = ProtoBuf.encodeToByteArray(original)
+        val decoded = ProtoBuf.decodeFromByteArray<BackupChapter>(encoded)
+
+        assertEquals(thumbUrl, decoded.thumbnailUrl)
+        assertEquals(thumbUrl, decoded.toChapterImpl().thumbnail_url)
+        assertEquals(thumbUrl, ProtoBuf.decodeFromByteArray<ThumbnailTagProbe>(encoded).thumbnailUrl)
+
+        val legacyBytes = ProtoBuf.encodeToByteArray(LegacyChapterProbe(url = "/ch/0", name = "Prologue"))
+        val decodedLegacy = ProtoBuf.decodeFromByteArray<BackupChapter>(legacyBytes)
+        assertNull(decodedLegacy.thumbnailUrl)
+        assertNull(decodedLegacy.toChapterImpl().thumbnail_url)
+
+        val legacySourceChapter =
+            object : SChapter {
+                override var url: String = "/legacy"
+                override var name: String = "Legacy"
+                override var date_upload: Long = 0L
+                override var chapter_number: Float = 2f
+                override var scanlator: String? = null
+                override var memo: JsonObject = JsonObject(emptyMap())
+            }
+        assertNull(legacySourceChapter.thumbnail_url)
+        val copied = ChapterImpl().apply { copyFrom(legacySourceChapter) }
+        assertNull(copied.thumbnail_url)
+        assertNull(legacySourceChapter.toChapter().thumbnail_url)
+
+        val roundtripped = ChapterImpl().apply { copyFrom(chapter) }
+        assertEquals(thumbUrl, roundtripped.thumbnail_url)
+        assertEquals(thumbUrl, chapter.toChapter().thumbnail_url)
+    }
+
+    @Serializable
+    private data class ThumbnailTagProbe(
+        @ProtoNumber(1) val url: String,
+        @ProtoNumber(2) val name: String,
+        @ProtoNumber(21) val thumbnailUrl: String? = null,
+    )
+
+    @Serializable
+    private data class LegacyChapterProbe(
+        @ProtoNumber(1) val url: String,
+        @ProtoNumber(2) val name: String,
+    )
 }
