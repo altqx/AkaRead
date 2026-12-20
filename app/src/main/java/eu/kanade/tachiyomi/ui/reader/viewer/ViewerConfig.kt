@@ -27,6 +27,7 @@ abstract class ViewerConfig(
     var alwaysShowChapterTransition = true
 
     var navigationOverlayForNewUser = false
+    var navigationOverlayOnStart = preferences.showNavigationOverlayOnStart().get()
     var navigationMode = 0
         protected set
 
@@ -53,6 +54,10 @@ abstract class ViewerConfig(
         preferences
             .alwaysShowChapterTransition()
             .register({ alwaysShowChapterTransition = it })
+
+        preferences
+            .showNavigationOverlayOnStart()
+            .register({ navigationOverlayOnStart = it })
     }
 
     fun <T> Preference<T>.register(

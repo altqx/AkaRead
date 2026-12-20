@@ -45,6 +45,7 @@ class ReaderNavigationOverlayView(
 
         if (isVisible || navigation is DisabledNavigation) return
 
+        alpha = 0f
         viewPropertyAnimator =
             animate()
                 .alpha(1f)

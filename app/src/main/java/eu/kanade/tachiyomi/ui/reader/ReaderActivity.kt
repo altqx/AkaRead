@@ -38,6 +38,7 @@ import android.view.animation.AnimationUtils
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
+import android.widget.Toast
 import androidx.activity.BackEventCompat
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.viewModels
@@ -232,6 +233,9 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
 
     private var snackbar: Snackbar? = null
 
+    private var readingModeToast: Toast? = null
+    private var lastShownReadingMode: Int? = null
+
     private var intentPageNumber: Int? = null
 
     var isLoading = false
@@ -272,6 +276,7 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
         const val SHIFT_DOUBLE_PAGES = "shiftingDoublePages"
         const val SHIFTED_PAGE_INDEX = "shiftedPageIndex"
         const val SHIFTED_CHAP_INDEX = "shiftedChapterIndex"
+        const val LAST_SHOWN_READING_MODE = "lastShownReadingMode"
 
         const val TRANSITION_NAME = "${BuildConfig.APPLICATION_ID}.TRANSITION_NAME"
         const val VISIBLE_CHAPTERS = "${BuildConfig.APPLICATION_ID}.VISIBLE_CHAPTERS"
@@ -428,6 +433,10 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
                 savedInstanceState
                     .getLong(SHIFTED_CHAP_INDEX, Long.MIN_VALUE)
                     .takeIf { it != Long.MIN_VALUE }
+            lastShownReadingMode =
+                savedInstanceState
+                    .getInt(LAST_SHOWN_READING_MODE, Int.MIN_VALUE)
+                    .takeIf { it != Int.MIN_VALUE }
             binding.readerNav.root.isInvisible = !menuVisible
         } else {
             binding.readerNav.root.isInvisible = true
@@ -542,6 +551,8 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
         bottomSheet = null
         snackbar?.dismiss()
         snackbar = null
+        readingModeToast?.cancel()
+        readingModeToast = null
     }
 
     /**
@@ -550,6 +561,7 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
      */
     override fun onSaveInstanceState(outState: Bundle) {
         outState.putBoolean(::menuVisible.name, menuVisible)
+        lastShownReadingMode?.let { outState.putInt(LAST_SHOWN_READING_MODE, it) }
         (viewer as? PagerViewer)?.let { pViewer ->
             val config = pViewer.config
             if (config.doublePages) {
@@ -2300,6 +2312,12 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
         val prevViewer = viewer
         val noDefault = manga.viewer_flags == -1
         val mangaViewer = viewModel.getMangaReadingMode()
+        if (lastShownReadingMode != mangaViewer) {
+            lastShownReadingMode = mangaViewer
+            if (preferences.showReadingMode().get()) {
+                showReadingModeToast(mangaViewer)
+            }
+        }
         val newViewer =
             when (mangaViewer) {
                 ReadingModeType.LEFT_TO_RIGHT.flagValue -> L2RPagerViewer(this)
@@ -2406,6 +2424,16 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
         binding.chaptersSheet.readingMode.setIconResource(viewerMode.iconRes)
         syncComposeSettingsState()
         startPostponedEnterTransition()
+    }
+
+    private fun showReadingModeToast(mode: Int) {
+        val readingMode =
+            ReadingModeType.entries.find { it.flagValue == mode && it != ReadingModeType.DEFAULT } ?: return
+        readingModeToast?.cancel()
+        readingModeToast =
+            Toast.makeText(this, readingMode.stringRes, Toast.LENGTH_SHORT).also {
+                it.show()
+            }
     }
 
     override fun onPause() {

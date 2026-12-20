@@ -97,6 +97,8 @@ object PreferenceKeys {
 
     const val showNavigationOverlayNewUser = "reader_navigation_overlay_new_user"
     const val showNavigationOverlayNewUserWebtoon = "reader_navigation_overlay_new_user_webtoon"
+    const val showNavigationOverlayOnStart = "reader_navigation_overlay_on_start"
+    const val showReadingMode = "pref_show_reading_mode"
 
     const val preloadSize = "preload_size"
 

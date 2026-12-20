@@ -467,6 +467,10 @@
     <string name="enable_zoom_out">Enable zoom out</string>
     <string name="pref_double_tap_zoom">Double tap to zoom</string>
     <string name="double_tap_anim_speed">Double tap animation speed</string>
+    <string name="pref_show_reading_mode">Show reading mode</string>
+    <string name="pref_show_reading_mode_summary">Briefly show current mode when reader is opened</string>
+    <string name="pref_show_navigation_mode">Show tap zones overlay</string>
+    <string name="pref_show_navigation_mode_summary">Briefly show when reader is opened</string>
     <string name="show_full_menu_on_tap">Show full controls on first tap</string>
     <string name="show_full_menu_on_tap_summary">One tap shows both the top bar and the bottom controls. When off, the first tap only shows the bottom controls and a second tap shows the top bar.</string>
     <string name="show_page_number">Show page number</string>

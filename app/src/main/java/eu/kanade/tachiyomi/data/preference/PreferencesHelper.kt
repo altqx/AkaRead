@@ -256,6 +256,10 @@ class PreferencesHelper(
 
     fun showNavigationOverlayNewUserWebtoon() = flowPrefs.getBoolean(Keys.showNavigationOverlayNewUserWebtoon, true)
 
+    fun showNavigationOverlayOnStart() = flowPrefs.getBoolean(Keys.showNavigationOverlayOnStart, false)
+
+    fun showReadingMode() = flowPrefs.getBoolean(Keys.showReadingMode, true)
+
     fun preloadSize() = flowPrefs.getInt(Keys.preloadSize, 6)
 
     fun autoUpdateTrack() = prefs.getBoolean(Keys.autoUpdateTrack, true)

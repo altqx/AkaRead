@@ -108,6 +108,10 @@ fun ReaderSettingsScreen(
     val defaultReadingMode by defaultReadingModePref.collectAsState()
     val doubleTapAnimSpeedPref = remember { preferences.doubleTapAnimSpeed() }
     val doubleTapAnimSpeed by doubleTapAnimSpeedPref.collectAsState()
+    val showReadingModePref = remember { preferences.showReadingMode() }
+    val showReadingMode by showReadingModePref.collectAsState()
+    val showNavigationOverlayOnStartPref = remember { preferences.showNavigationOverlayOnStart() }
+    val showNavigationOverlayOnStart by showNavigationOverlayOnStartPref.collectAsState()
     val pageTransitionsPref = remember { preferences.pageTransitions() }
     val pageTransitions by pageTransitionsPref.collectAsState()
     val readerShowFullMenuOnTapPref = remember { preferences.readerShowFullMenuOnTap() }
@@ -377,6 +381,8 @@ fun ReaderSettingsScreen(
                 put("category_general", index++)
                 put(Keys.defaultReadingMode, index++)
                 put(Keys.doubleTapAnimationSpeed, index++)
+                put(Keys.showReadingMode, index++)
+                put(Keys.showNavigationOverlayOnStart, index++)
                 put(Keys.enableTransitions, index++)
                 put(Keys.readerShowFullMenuOnTap, index++)
                 put(Keys.readerBottomButtons, index++)
@@ -506,6 +512,31 @@ fun ReaderSettingsScreen(
                         doubleTapAnimSpeed,
                     ) { doubleTapAnimSpeedPref.set(it) }
                 },
+            )
+        }
+        item(key = Keys.showReadingMode) {
+            SwitchPreferenceRow(
+                modifier = if (highlightedKey == Keys.showReadingMode) Modifier.background(highlightedBackground) else Modifier,
+                title = stringResource(R.string.pref_show_reading_mode),
+                summary = stringResource(R.string.pref_show_reading_mode_summary),
+                checked = showReadingMode,
+                onCheckedChange = { showReadingModePref.set(it) },
+            )
+        }
+        item(key = Keys.showNavigationOverlayOnStart) {
+            SwitchPreferenceRow(
+                modifier =
+                    if (highlightedKey ==
+                        Keys.showNavigationOverlayOnStart
+                    ) {
+                        Modifier.background(highlightedBackground)
+                    } else {
+                        Modifier
+                    },
+                title = stringResource(R.string.pref_show_navigation_mode),
+                summary = stringResource(R.string.pref_show_navigation_mode_summary),
+                checked = showNavigationOverlayOnStart,
+                onCheckedChange = { showNavigationOverlayOnStartPref.set(it) },
             )
         }
         item(key = Keys.enableTransitions) {

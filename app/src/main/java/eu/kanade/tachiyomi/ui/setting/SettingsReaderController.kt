@@ -81,6 +81,18 @@ class SettingsReaderController : ComposeSettingsController() {
                     defaultValue = 500
                 }
                 switchPreference {
+                    key = Keys.showReadingMode
+                    titleRes = R.string.pref_show_reading_mode
+                    summaryRes = R.string.pref_show_reading_mode_summary
+                    defaultValue = true
+                }
+                switchPreference {
+                    key = Keys.showNavigationOverlayOnStart
+                    titleRes = R.string.pref_show_navigation_mode
+                    summaryRes = R.string.pref_show_navigation_mode_summary
+                    defaultValue = false
+                }
+                switchPreference {
                     key = Keys.enableTransitions
                     titleRes = R.string.animate_page_transitions
                     defaultValue = true

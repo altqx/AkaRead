@@ -201,7 +201,7 @@ abstract class PagerViewer(
         }
 
         config.navigationModeChangedListener = {
-            val showOnStart = config.navigationOverlayForNewUser
+            val showOnStart = config.navigationOverlayForNewUser || config.navigationOverlayOnStart
             activity.binding.navigationOverlay.setNavigation(config.navigator, showOnStart)
         }
         config.navigationModeInvertedListener = { activity.binding.navigationOverlay.showNavigationAgain() }
