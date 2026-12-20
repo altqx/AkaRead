@@ -29,6 +29,7 @@ import eu.kanade.tachiyomi.data.backup.BackupConst.BACKUP_TRACK_MASK
 import eu.kanade.tachiyomi.data.backup.models.Backup
 import eu.kanade.tachiyomi.data.backup.models.BackupCategory
 import eu.kanade.tachiyomi.data.backup.models.BackupChapter
+import eu.kanade.tachiyomi.data.backup.models.BackupExtensionStore
 import eu.kanade.tachiyomi.data.backup.models.BackupHistory
 import eu.kanade.tachiyomi.data.backup.models.BackupManga
 import eu.kanade.tachiyomi.data.backup.models.BackupPreference
@@ -82,39 +83,6 @@ class BackupCreator(
         flags: Int,
         isAutoBackup: Boolean,
     ): String {
-        // Create root object
-        var backup: Backup? = null
-
-        db.inTransaction {
-            val databaseManga =
-                if (flags and BACKUP_LIBRARY_MASK == BACKUP_LIBRARY) {
-                    db.getFavoriteMangas().executeAsBlocking() +
-                        if (flags and BACKUP_READ_MANGA_MASK == BACKUP_READ_MANGA) {
-                            db.getReadNotInLibraryMangas().executeAsBlocking()
-                        } else {
-                            emptyList()
-                        }
-                } else {
-                    emptyList()
-                }
-            val categories =
-                if (flags and BACKUP_CATEGORY_MASK == BACKUP_CATEGORY) {
-                    backupCategories()
-                } else {
-                    emptyList()
-                }
-
-            backup =
-                Backup(
-                    backupMangas(databaseManga, flags),
-                    categories,
-                    emptyList(),
-                    backupExtensionInfo(databaseManga),
-                    backupAppPreferences(flags) + backupExtensionRepoPreferences(flags),
-                    backupSourcePreferences(flags),
-                )
-        }
-
         var file: UniFile? = null
         try {
             file = (
@@ -144,16 +112,6 @@ class BackupCreator(
                 throw IllegalStateException("Failed to get handle on file")
             }
 
-            val resolvedBackup = backup!!
-            if (!BackupFileValidator.hasRestorableContent(resolvedBackup)) {
-                throw IllegalStateException(context.getString(R.string.empty_backup_error))
-            }
-
-            val byteArray = parser.encodeToByteArray(Backup.serializer(), resolvedBackup)
-            if (byteArray.isEmpty()) {
-                throw IllegalStateException(context.getString(R.string.empty_backup_error))
-            }
-
             file
                 .openOutputStream()
                 .also {
@@ -162,7 +120,53 @@ class BackupCreator(
                 }.sink()
                 .gzip()
                 .buffer()
-                .use { it.write(byteArray) }
+                .use { sink ->
+                    val writer = BackupWriter(sink, parser)
+                    db.inTransaction {
+                        val databaseManga =
+                            if (flags and BACKUP_LIBRARY_MASK == BACKUP_LIBRARY) {
+                                db.getFavoriteMangas().executeAsBlocking() +
+                                    if (flags and BACKUP_READ_MANGA_MASK == BACKUP_READ_MANGA) {
+                                        db.getReadNotInLibraryMangas().executeAsBlocking()
+                                    } else {
+                                        emptyList()
+                                    }
+                            } else {
+                                emptyList()
+                            }
+                        val categories =
+                            if (flags and BACKUP_CATEGORY_MASK == BACKUP_CATEGORY) {
+                                backupCategories()
+                            } else {
+                                emptyList()
+                            }
+                        val metadataPreview =
+                            Backup(
+                                backupManga = emptyList(),
+                                backupCategories = categories,
+                                backupPreferences = backupAppPreferences(flags) + backupExtensionRepoPreferences(flags),
+                                backupSourcePreferences = backupSourcePreferences(flags),
+                                backupExtensionStores = backupExtensionStores(flags),
+                            )
+                        if (!BackupFileValidator.hasRestorableContent(metadataPreview, databaseManga.isNotEmpty())) {
+                            throw IllegalStateException(context.getString(R.string.empty_backup_error))
+                        }
+
+                        val sourceIds = linkedSetOf<Long>()
+                        databaseManga.forEach { manga ->
+                            sourceIds.add(manga.source)
+                            writer.writeEntry(backupManga(manga, flags))
+                        }
+                        writer.writeMetadata(
+                            metadataPreview.copy(
+                                backupSources = backupExtensionInfo(sourceIds),
+                            ),
+                        )
+                    }
+                    if (writer.isEmpty) {
+                        throw IllegalStateException(context.getString(R.string.empty_backup_error))
+                    }
+                }
             val fileUri = file.uri
 
             // Make sure it's a valid backup file
@@ -180,22 +184,10 @@ class BackupCreator(
         }
     }
 
-    private fun backupMangas(
-        mangas: List<Manga>,
-        flags: Int,
-    ): List<BackupManga> =
-        mangas.map {
-            backupManga(it, flags)
-        }
-
-    private fun backupExtensionInfo(mangas: List<Manga>): List<BackupSource> =
-        mangas
-            .asSequence()
-            .map { it.source }
-            .distinct()
+    private fun backupExtensionInfo(sourceIds: Collection<Long>): List<BackupSource> =
+        sourceIds
             .map { sourceManager.getOrStub(it) }
             .map { BackupSource.copyFrom(it) }
-            .toList()
 
     /**
      * Backup the categories of library
@@ -291,6 +283,14 @@ class BackupCreator(
             .getAll()
             .filterKeys { it in BackupConst.EXTENSION_REPO_PREFERENCE_KEYS }
             .toBackupPreferences(includePrivate = true)
+    }
+
+    private fun backupExtensionStores(flags: Int): List<BackupExtensionStore> {
+        if (flags and BACKUP_EXTENSION_REPOS_MASK != BACKUP_EXTENSION_REPOS) return emptyList()
+        val metadataByUrl = preferences.extensionRepoMetadata().get()
+        return preferences.extensionRepos().get().map { indexUrl ->
+            BackupExtensionStore.fromRepo(indexUrl, metadataByUrl[indexUrl])
+        }
     }
 
     private fun backupSourcePreferences(flags: Int): List<BackupSourcePreferences> {

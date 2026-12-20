@@ -1,0 +1,192 @@
+package eu.kanade.tachiyomi.data.backup
+
+import eu.kanade.tachiyomi.data.backup.models.Backup
+import eu.kanade.tachiyomi.data.backup.models.BackupCategory
+import eu.kanade.tachiyomi.data.backup.models.BackupChapter
+import eu.kanade.tachiyomi.data.backup.models.BackupExtensionStore
+import eu.kanade.tachiyomi.data.backup.models.BackupHistory
+import eu.kanade.tachiyomi.data.backup.models.BackupManga
+import eu.kanade.tachiyomi.data.backup.models.BackupPreference
+import eu.kanade.tachiyomi.data.backup.models.BackupSource
+import eu.kanade.tachiyomi.data.backup.models.BackupSourcePreferences
+import eu.kanade.tachiyomi.data.backup.models.BackupTracking
+import eu.kanade.tachiyomi.data.backup.models.BooleanPreferenceValue
+import kotlinx.serialization.encodeToByteArray
+import kotlinx.serialization.protobuf.ProtoBuf
+import okio.Buffer
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.io.IOException
+
+class BackupStreamTest {
+    private val parser = ProtoBuf
+
+    private fun sampleEntries() =
+        listOf(
+            BackupManga(
+                source = 101L,
+                url = "/manga/alpha",
+                title = "Alpha",
+                description = "A long description",
+                chapters = listOf(BackupChapter(url = "/ch/1", name = "Ch 1", chapterNumber = 1f)),
+                history = listOf(BackupHistory(url = "/ch/1", lastRead = 1234L, readDuration = 56L)),
+                tracking = listOf(BackupTracking(syncId = 2, libraryId = 0, mediaId = 42L, title = "Alpha")),
+                categories = listOf(0),
+            ),
+            BackupManga(
+                source = 202L,
+                url = "/manga/beta",
+                title = "Beta",
+                tracking = listOf(BackupTracking(syncId = 5, libraryId = 0, mediaId = 99L, title = "Beta")),
+            ),
+        )
+
+    private fun sampleMetadata() =
+        Backup(
+            backupManga = emptyList(),
+            backupCategories = listOf(BackupCategory(name = "Action", order = 0, id = 7L)),
+            backupSources =
+                listOf(
+                    BackupSource(name = "Source One", sourceId = 101L, language = "en"),
+                    BackupSource(name = "Source Two", sourceId = 202L, language = "ja"),
+                ),
+            backupPreferences = listOf(BackupPreference("pref_key", BooleanPreferenceValue(true))),
+            backupSourcePreferences =
+                listOf(
+                    BackupSourcePreferences(
+                        sourceKey = "source_101",
+                        prefs = listOf(BackupPreference("src_pref", BooleanPreferenceValue(false))),
+                    ),
+                ),
+            backupExtensionStores =
+                listOf(
+                    BackupExtensionStore(
+                        indexUrl = "https://example.com/repo.json",
+                        name = "Example Repo",
+                        badgeLabel = "Official",
+                        contactWebsite = "https://example.com",
+                        signingKey = "aabbcc",
+                        contactDiscord = "https://discord.gg/example",
+                        isLegacy = false,
+                        extensionListUrl = "https://example.com/ext.pb",
+                        iconUrl = "https://example.com/icon.png",
+                    ),
+                ),
+        )
+
+    @Test
+    fun writerAndReaderRoundtripMatchesFullProtoBufEncoding() {
+        val entries = sampleEntries()
+        val metadata = sampleMetadata()
+        val fullBackup = metadata.copy(backupManga = entries)
+
+        val emptyBuffer = Buffer()
+        val emptyWriter = BackupWriter(emptyBuffer, parser)
+        assertTrue(emptyWriter.isEmpty)
+        emptyWriter.writeMetadata(Backup(emptyList()))
+        assertTrue(emptyWriter.isEmpty)
+
+        val streamedBuffer = Buffer()
+        val writer = BackupWriter(streamedBuffer, parser)
+        entries.forEach { writer.writeEntry(it) }
+        writer.writeMetadata(metadata)
+        assertFalse(writer.isEmpty)
+        val streamedBytes = streamedBuffer.readByteArray()
+
+        assertEquals(fullBackup, parser.decodeFromByteArray(Backup.serializer(), streamedBytes))
+
+        val readerFromStream = BackupReader(Buffer().write(streamedBytes), parser)
+        val readEntries = mutableListOf<BackupManga>()
+        while (readerFromStream.nextEntry()) {
+            readEntries += readerFromStream.readEntry()
+        }
+        assertEquals(entries, readEntries)
+        assertEquals(metadata, readerFromStream.readMetadata())
+
+        val fullEncodedBytes = parser.encodeToByteArray(fullBackup)
+        val readerFromFull = BackupReader(Buffer().write(fullEncodedBytes), parser)
+        val fullReadEntries = mutableListOf<BackupManga>()
+        while (readerFromFull.nextEntry()) {
+            fullReadEntries += readerFromFull.readEntry()
+        }
+        assertEquals(entries, fullReadEntries)
+        assertEquals(metadata, readerFromFull.readMetadata())
+    }
+
+    @Test
+    fun partialEntryDecodingSkippingAndDirectMetadataReadWork() {
+        val entries = sampleEntries()
+        val metadata = sampleMetadata()
+        val buffer = Buffer()
+        val writer = BackupWriter(buffer, parser)
+        entries.forEach { writer.writeEntry(it) }
+        writer.writeMetadata(metadata)
+        val bytes = buffer.readByteArray()
+
+        val trackerIds = mutableSetOf<Int>()
+        val partialReader = BackupReader(Buffer().write(bytes), parser)
+        while (partialReader.nextEntry()) {
+            partialReader.readEntry(BackupFileValidator.TrackedManga.serializer()).tracking.mapTo(trackerIds) { it.syncId }
+        }
+        assertEquals(setOf(2, 5), trackerIds)
+        assertEquals(metadata, partialReader.readMetadata())
+
+        val skipReader = BackupReader(Buffer().write(bytes), parser)
+        assertTrue(skipReader.nextEntry())
+        skipReader.skipEntry()
+        assertEquals(metadata, skipReader.readMetadata())
+
+        val metadataOnlyReader = BackupReader(Buffer().write(bytes), parser)
+        assertEquals(metadata, metadataOnlyReader.readMetadata())
+    }
+
+    @Test
+    fun malformedAndTruncatedInputsThrowIOExceptionAndUnknownWireTypesArePreserved() {
+        val withUnknownFields =
+            Buffer().apply {
+                writeByte((12 shl 3) or 0) // varint
+                writeByte(1)
+                writeByte((13 shl 3) or 1) // fixed64
+                writeLongLe(0x0102030405060708L)
+                writeByte((14 shl 3) or 5) // fixed32
+                writeIntLe(0x01020304)
+                write(parser.encodeToByteArray(sampleMetadata()))
+            }
+        val unknownFieldReader = BackupReader(withUnknownFields, parser)
+        assertEquals(sampleMetadata(), unknownFieldReader.readMetadata())
+
+        val badInputs =
+            listOf(
+                byteArrayOf(0x00), // field number 0
+                byteArrayOf(0x0B), // unsupported wire type 3
+                byteArrayOf(0x80.toByte()), // truncated varint
+                byteArrayOf(0x0A, 0x05, 0x01, 0x02), // truncated entry payload
+                byteArrayOf(
+                    0x80.toByte(),
+                    0x80.toByte(),
+                    0x80.toByte(),
+                    0x80.toByte(),
+                    0x80.toByte(),
+                    0x80.toByte(),
+                    0x80.toByte(),
+                    0x80.toByte(),
+                    0x80.toByte(),
+                    0x80.toByte(),
+                    0x01,
+                ), // overlong varint
+                byteArrayOf(0x0A, 0x02, 0x0B, 0x00), // corrupt entry bytes
+            )
+        badInputs.forEach { payload ->
+            assertThrows(IOException::class.java) {
+                val reader = BackupReader(Buffer().write(payload), parser)
+                while (reader.nextEntry()) {
+                    reader.readEntry()
+                }
+                reader.readMetadata()
+            }
+        }
+    }
+}

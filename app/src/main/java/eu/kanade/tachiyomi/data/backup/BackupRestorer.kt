@@ -1,9 +1,11 @@
 package eu.kanade.tachiyomi.data.backup
 
+import android.annotation.SuppressLint
 import android.content.Context
 import android.net.Uri
 import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.data.backup.models.BackupCategory
+import eu.kanade.tachiyomi.data.backup.models.BackupExtensionStore
 import eu.kanade.tachiyomi.data.backup.models.BackupHistory
 import eu.kanade.tachiyomi.data.backup.models.BackupManga
 import eu.kanade.tachiyomi.data.backup.models.BackupPreference
@@ -20,6 +22,7 @@ import eu.kanade.tachiyomi.data.database.models.Chapter
 import eu.kanade.tachiyomi.data.database.models.History
 import eu.kanade.tachiyomi.data.database.models.Manga
 import eu.kanade.tachiyomi.data.database.models.MangaCategory
+import eu.kanade.tachiyomi.data.database.models.StubSource
 import eu.kanade.tachiyomi.data.database.models.Track
 import eu.kanade.tachiyomi.data.download.DownloadManager
 import eu.kanade.tachiyomi.data.library.CustomMangaManager
@@ -27,8 +30,11 @@ import eu.kanade.tachiyomi.data.library.LibraryUpdateJob
 import eu.kanade.tachiyomi.data.preference.AndroidPreferenceStore
 import eu.kanade.tachiyomi.data.preference.PreferenceKeys
 import eu.kanade.tachiyomi.data.preference.PreferenceStore
+import eu.kanade.tachiyomi.data.preference.PreferencesHelper
 import eu.kanade.tachiyomi.extension.ExtensionUpdateJob
+import eu.kanade.tachiyomi.extension.model.RepoMetadata
 import eu.kanade.tachiyomi.extension.util.ExtensionInstaller
+import eu.kanade.tachiyomi.source.SourceManager
 import eu.kanade.tachiyomi.source.model.SChapter
 import eu.kanade.tachiyomi.source.sourcePreferences
 import eu.kanade.tachiyomi.ui.library.LibrarySort
@@ -36,9 +42,11 @@ import eu.kanade.tachiyomi.util.BackupUtil
 import eu.kanade.tachiyomi.util.chapter.ChapterUtil
 import eu.kanade.tachiyomi.util.system.createFileInCacheDir
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.isActive
 import kotlinx.serialization.protobuf.ProtoBuf
+import okio.buffer
 import okio.source
 import timber.log.Timber
 import uy.kohesive.injekt.Injekt
@@ -58,6 +66,8 @@ class BackupRestorer(
     private val customMangaManager: CustomMangaManager by injectLazy()
     private val downloadManager: DownloadManager by injectLazy()
     private val preferenceStore: PreferenceStore = Injekt.get()
+    private val preferences: PreferencesHelper by injectLazy()
+    private val sourceManager: SourceManager by injectLazy()
     private val parser = ProtoBuf
 
     private var restoreAmount = 0
@@ -91,11 +101,37 @@ class BackupRestorer(
         return true
     }
 
+    @SuppressLint("Recycle")
+    private fun <T> withBackupReader(
+        uri: Uri,
+        block: (BackupReader) -> T,
+    ): T {
+        val rawSource =
+            context.contentResolver
+                .openInputStream(uri)!!
+                .source()
+                .buffer()
+        return BackupUtil
+            .openBackupSource(rawSource) {
+                context.getString(R.string.invalid_backup_file_json)
+            }.use { source ->
+                block(BackupReader(source, parser))
+            }
+    }
+
     private suspend fun performRestore(
         uri: Uri,
         flags: Int,
     ): Boolean {
-        val backup = BackupUtil.decodeBackup(context, uri)
+        var mangaCount = 0
+        val backup =
+            withBackupReader(uri) { reader ->
+                while (reader.nextEntry()) {
+                    mangaCount++
+                    reader.skipEntry()
+                }
+                reader.readMetadata()
+            }
 
         val restoreLibrary = flags and BackupConst.RESTORE_LIBRARY_MASK == BackupConst.RESTORE_LIBRARY
         val restoreCategories = flags and BackupConst.RESTORE_CATEGORY_MASK == BackupConst.RESTORE_CATEGORY
@@ -104,7 +140,7 @@ class BackupRestorer(
         val restoreSourcePrefs = flags and BackupConst.RESTORE_SOURCE_PREFS_MASK == BackupConst.RESTORE_SOURCE_PREFS
 
         restoreAmount =
-            (if (restoreLibrary) backup.backupManga.size else 0) +
+            (if (restoreLibrary) mangaCount else 0) +
             (if (restoreCategories) 1 else 0) +
             (if (restoreAppPrefs) 1 else 0) +
             (if (restoreExtensionRepos) 1 else 0) +
@@ -118,56 +154,44 @@ class BackupRestorer(
         // Store source mapping for error messages
         val backupMaps = backup.backupBrokenSources.map { BackupSource(it.name, it.sourceId) } + backup.backupSources
         sourceMapping = backupMaps.associate { it.sourceId to it.name }
+        sourceManager.registerStubSources(
+            backupMaps
+                .associateBy { it.sourceId }
+                .values
+                .map { StubSource(id = it.sourceId, lang = it.language, name = it.name) },
+        )
 
         return coroutineScope {
             if (restoreAppPrefs) restoreAppPreferences(backup.backupPreferences, backup.backupCategories)
-            if (restoreExtensionRepos) restoreExtensionRepoPreferences(backup.backupPreferences)
+            if (restoreExtensionRepos) {
+                restoreExtensionRepoPreferences(backup.backupPreferences, backup.backupExtensionStores)
+            }
             if (restoreSourcePrefs) restoreSourcePreferences(backup.backupSourcePreferences)
 
             if (restoreLibrary) {
                 val categoriesForManga = if (restoreCategories) backup.backupCategories else emptyList()
-
-                backup.backupManga.chunked(100).forEach { mangaChunk ->
-                    if (!isActive) {
-                        return@coroutineScope false
-                    }
-
-                    val chunkStartProgress = restoreProgress
-                    val chunkStartErrors = errors.size
-                    val restoredAsBatch =
-                        try {
-                            db.inTransaction {
-                                mangaChunk.forEach { restoreManga(it, categoriesForManga) }
-                            }
-                            true
-                        } catch (e: Exception) {
-                            if (e is CancellationException) throw e
-                            Timber.w(e, "Batch restore failed, retrying entry by entry")
-                            false
-                        }
-
-                    if (!restoredAsBatch) {
-                        restoreProgress = chunkStartProgress
-                        while (errors.size > chunkStartErrors) {
-                            errors.removeAt(errors.lastIndex)
-                        }
-                        mangaChunk.forEach { backupManga ->
+                val mangaChunk = ArrayList<BackupManga>(100)
+                val cancelled =
+                    withBackupReader(uri) { reader ->
+                        while (reader.nextEntry()) {
                             if (!isActive) {
-                                return@coroutineScope false
+                                return@withBackupReader true
                             }
-                            try {
-                                db.inTransaction {
-                                    restoreManga(backupManga, categoriesForManga)
+                            mangaChunk.add(reader.readEntry())
+                            if (mangaChunk.size >= 100) {
+                                if (!restoreMangaChunk(mangaChunk, categoriesForManga)) {
+                                    return@withBackupReader true
                                 }
-                            } catch (e: Exception) {
-                                if (e is CancellationException) throw e
-                                val sourceName = sourceMapping[backupManga.source] ?: backupManga.source.toString()
-                                errors.add(Date() to "${backupManga.title} [$sourceName]: ${e.message}")
-                                restoreProgress += 1
-                                showRestoreProgress(restoreProgress, restoreAmount, backupManga.title)
+                                mangaChunk.clear()
                             }
                         }
+                        if (mangaChunk.isNotEmpty() && !restoreMangaChunk(mangaChunk, categoriesForManga)) {
+                            return@withBackupReader true
+                        }
+                        false
                     }
+                if (cancelled) {
+                    return@coroutineScope false
                 }
 
                 try {
@@ -179,6 +203,53 @@ class BackupRestorer(
             true
         }
         // TODO: optionally trigger online library + tracker update
+    }
+
+    private fun CoroutineScope.restoreMangaChunk(
+        mangaChunk: List<BackupManga>,
+        categoriesForManga: List<BackupCategory>,
+    ): Boolean {
+        if (!isActive) {
+            return false
+        }
+
+        val chunkStartProgress = restoreProgress
+        val chunkStartErrors = errors.size
+        val restoredAsBatch =
+            try {
+                db.inTransaction {
+                    mangaChunk.forEach { restoreManga(it, categoriesForManga) }
+                }
+                true
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                Timber.w(e, "Batch restore failed, retrying entry by entry")
+                false
+            }
+
+        if (!restoredAsBatch) {
+            restoreProgress = chunkStartProgress
+            while (errors.size > chunkStartErrors) {
+                errors.removeAt(errors.lastIndex)
+            }
+            mangaChunk.forEach { backupManga ->
+                if (!isActive) {
+                    return false
+                }
+                try {
+                    db.inTransaction {
+                        restoreManga(backupManga, categoriesForManga)
+                    }
+                } catch (e: Exception) {
+                    if (e is CancellationException) throw e
+                    val sourceName = sourceMapping[backupManga.source] ?: backupManga.source.toString()
+                    errors.add(Date() to "${backupManga.title} [$sourceName]: ${e.message}")
+                    restoreProgress += 1
+                    showRestoreProgress(restoreProgress, restoreAmount, backupManga.title)
+                }
+            }
+        }
+        return true
     }
 
     private fun restoreCategories(backupCategories: List<BackupCategory>) {
@@ -516,9 +587,28 @@ class BackupRestorer(
         showRestoreProgress(restoreProgress, restoreAmount, context.getString(R.string.app_settings))
     }
 
-    private fun restoreExtensionRepoPreferences(preferences: List<BackupPreference>) {
-        val filtered = preferences.filter { it.key in BackupConst.EXTENSION_REPO_PREFERENCE_KEYS }
+    private fun restoreExtensionRepoPreferences(
+        backupPreferences: List<BackupPreference>,
+        backupExtensionStores: List<BackupExtensionStore>,
+    ) {
+        val existingRepos = preferences.extensionRepos().get()
+        val existingMetadata = preferences.extensionRepoMetadata().get()
+        val filtered = backupPreferences.filter { it.key in BackupConst.EXTENSION_REPO_PREFERENCE_KEYS }
         restorePreferences(filtered, preferenceStore)
+        val currentRepos = preferences.extensionRepos().get()
+        val currentMetadata = preferences.extensionRepoMetadata().get()
+        val (mergedRepos, mergedMetadata) =
+            mergeExtensionStores(
+                existingRepos = existingRepos + currentRepos,
+                existingMetadata = currentMetadata + existingMetadata,
+                stores = backupExtensionStores,
+            )
+        if (mergedRepos != currentRepos) {
+            preferences.extensionRepos().set(mergedRepos)
+        }
+        if (mergedMetadata != currentMetadata) {
+            preferences.extensionRepoMetadata().set(mergedMetadata)
+        }
 
         restoreProgress += 1
         showRestoreProgress(restoreProgress, restoreAmount, context.getString(R.string.extension_repos))
@@ -678,6 +768,24 @@ class BackupRestorer(
                 PreferenceKeys.defaultChapterSortBySourceOrNumber,
                 PreferenceKeys.defaultChapterSortByAscendingOrDescending,
             )
+
+        internal fun mergeExtensionStores(
+            existingRepos: Set<String>,
+            existingMetadata: Map<String, RepoMetadata>,
+            stores: List<BackupExtensionStore>,
+        ): Pair<Set<String>, Map<String, RepoMetadata>> {
+            val mergedRepos = existingRepos.toMutableSet()
+            val mergedMetadata = existingMetadata.toMutableMap()
+            stores.forEach { store ->
+                val url = store.indexUrl.trim()
+                if (url.isBlank()) return@forEach
+                mergedRepos.add(url)
+                if (url !in mergedMetadata) {
+                    store.toRepoMetadata()?.let { mergedMetadata[url] = it }
+                }
+            }
+            return mergedRepos to mergedMetadata
+        }
 
         internal fun remapDefaultCategoryId(
             backupId: Int,

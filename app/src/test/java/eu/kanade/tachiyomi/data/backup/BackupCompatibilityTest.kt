@@ -3,8 +3,10 @@ package eu.kanade.tachiyomi.data.backup
 import eu.kanade.tachiyomi.data.backup.models.Backup
 import eu.kanade.tachiyomi.data.backup.models.BackupCategory
 import eu.kanade.tachiyomi.data.backup.models.BackupChapter
+import eu.kanade.tachiyomi.data.backup.models.BackupExtensionStore
 import eu.kanade.tachiyomi.data.backup.models.BackupManga
 import eu.kanade.tachiyomi.data.backup.models.BackupPreference
+import eu.kanade.tachiyomi.data.backup.models.BackupSource
 import eu.kanade.tachiyomi.data.backup.models.BackupSourcePreferences
 import eu.kanade.tachiyomi.data.backup.models.BackupTracking
 import eu.kanade.tachiyomi.data.backup.models.BooleanPreferenceValue
@@ -15,6 +17,7 @@ import eu.kanade.tachiyomi.data.database.models.TrackImpl
 import eu.kanade.tachiyomi.data.preference.Preference
 import eu.kanade.tachiyomi.data.preference.PreferenceKeys
 import eu.kanade.tachiyomi.data.track.TrackPreferences
+import eu.kanade.tachiyomi.extension.model.RepoMetadata
 import eu.kanade.tachiyomi.source.model.SChapter
 import eu.kanade.tachiyomi.util.BackupUtil
 import kotlinx.serialization.Serializable
@@ -283,6 +286,75 @@ class BackupCompatibilityTest {
         assertEquals(thumbUrl, chapter.toChapter().thumbnail_url)
     }
 
+    @Test
+    fun backupExtensionStoreTag106AndBackupSourceLanguageTag3RoundtripAndMerge() {
+        val meta =
+            RepoMetadata(
+                name = "Store One",
+                website = "https://one.example.com",
+                discordUrl = "https://discord.gg/one",
+                iconUrl = "https://one.example.com/icon.png",
+                badgeLabel = "Main",
+                signingKey = "deadbeef",
+            )
+        val store = BackupExtensionStore.fromRepo("https://one.example.com/repo.json", meta)
+        assertEquals(meta, store.toRepoMetadata())
+
+        val source = BackupSource(name = "Sample Source", sourceId = 777L, language = "en")
+        val backup =
+            Backup(
+                backupManga = emptyList(),
+                backupSources = listOf(source),
+                backupExtensionStores = listOf(store),
+            )
+        assertTrue(BackupFileValidator.hasRestorableContent(Backup(emptyList(), backupExtensionStores = listOf(store))))
+
+        val encoded = ProtoBuf.encodeToByteArray(backup)
+        val decoded = ProtoBuf.decodeFromByteArray<Backup>(encoded)
+        assertEquals(listOf(store), decoded.backupExtensionStores)
+        assertEquals(listOf(source), decoded.backupSources)
+
+        val probed = ProtoBuf.decodeFromByteArray<ExtensionStoreAndSourceTagProbe>(encoded)
+        assertEquals("https://one.example.com/repo.json", probed.backupExtensionStores.single().indexUrl)
+        assertEquals("deadbeef", probed.backupExtensionStores.single().signingKey)
+        assertEquals("https://one.example.com", probed.backupExtensionStores.single().contactWebsite)
+        assertEquals("en", probed.backupSources.single().language)
+
+        val legacySourceBytes = ProtoBuf.encodeToByteArray(LegacySourceProbe(name = "Legacy", sourceId = 5L))
+        assertEquals("", ProtoBuf.decodeFromByteArray<BackupSource>(legacySourceBytes).language)
+
+        val existingMeta = RepoMetadata(name = "Keep Local", website = "https://local.example.com")
+        val (mergedRepos, mergedMeta) =
+            BackupRestorer.mergeExtensionStores(
+                existingRepos = setOf("https://local.example.com/repo.json", "https://nometa.example.com/repo.json"),
+                existingMetadata = mapOf("https://local.example.com/repo.json" to existingMeta),
+                stores =
+                    listOf(
+                        store,
+                        BackupExtensionStore.fromRepo(
+                            "https://local.example.com/repo.json",
+                            RepoMetadata(name = "Should Not Override", website = "https://override.example.com"),
+                        ),
+                        BackupExtensionStore.fromRepo(
+                            "https://nometa.example.com/repo.json",
+                            RepoMetadata(name = "Filled", website = "https://nometa.example.com"),
+                        ),
+                        BackupExtensionStore(indexUrl = "   "),
+                    ),
+            )
+        assertEquals(
+            setOf(
+                "https://local.example.com/repo.json",
+                "https://nometa.example.com/repo.json",
+                "https://one.example.com/repo.json",
+            ),
+            mergedRepos,
+        )
+        assertEquals(existingMeta, mergedMeta["https://local.example.com/repo.json"])
+        assertEquals("Filled", mergedMeta["https://nometa.example.com/repo.json"]?.name)
+        assertEquals(meta, mergedMeta["https://one.example.com/repo.json"])
+    }
+
     @Serializable
     private data class ThumbnailTagProbe(
         @ProtoNumber(1) val url: String,
@@ -294,5 +366,31 @@ class BackupCompatibilityTest {
     private data class LegacyChapterProbe(
         @ProtoNumber(1) val url: String,
         @ProtoNumber(2) val name: String,
+    )
+
+    @Serializable
+    private data class ExtensionStoreProbe(
+        @ProtoNumber(1) val indexUrl: String,
+        @ProtoNumber(4) val contactWebsite: String = "",
+        @ProtoNumber(5) val signingKey: String = "",
+    )
+
+    @Serializable
+    private data class SourceLanguageProbe(
+        @ProtoNumber(1) val name: String = "",
+        @ProtoNumber(2) val sourceId: Long,
+        @ProtoNumber(3) val language: String = "",
+    )
+
+    @Serializable
+    private data class ExtensionStoreAndSourceTagProbe(
+        @ProtoNumber(101) val backupSources: List<SourceLanguageProbe> = emptyList(),
+        @ProtoNumber(106) val backupExtensionStores: List<ExtensionStoreProbe> = emptyList(),
+    )
+
+    @Serializable
+    private data class LegacySourceProbe(
+        @ProtoNumber(1) val name: String = "",
+        @ProtoNumber(2) val sourceId: Long,
     )
 }

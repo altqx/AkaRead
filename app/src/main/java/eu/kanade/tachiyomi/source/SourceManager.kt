@@ -2,6 +2,7 @@ package eu.kanade.tachiyomi.source
 
 import android.content.Context
 import eu.kanade.tachiyomi.R
+import eu.kanade.tachiyomi.data.database.DatabaseHelper
 import eu.kanade.tachiyomi.extension.ExtensionManager
 import eu.kanade.tachiyomi.source.model.Page
 import eu.kanade.tachiyomi.source.model.SChapter
@@ -17,18 +18,27 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
+import timber.log.Timber
+import uy.kohesive.injekt.injectLazy
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicBoolean
+import eu.kanade.tachiyomi.data.database.models.StubSource as DbStubSource
 
 class SourceManager(
     private val context: Context,
     private val extensionManager: ExtensionManager,
 ) {
+    private val db: DatabaseHelper by injectLazy()
+
     private val scope = CoroutineScope(Job() + Dispatchers.IO)
 
     private val sourcesMapFlow = MutableStateFlow(ConcurrentHashMap<Long, Source>())
 
     private val stubSourcesMap = ConcurrentHashMap<Long, StubSource>()
+
+    private val storedStubSources = ConcurrentHashMap<Long, DbStubSource>()
+    private val storedStubSourcesLoaded = AtomicBoolean(false)
+    private val missingStubSourceIds = ConcurrentHashMap.newKeySet<Long>()
 
     val catalogueSources: Flow<List<CatalogueSource>> = sourcesMapFlow.map { it.values.filterIsInstance<CatalogueSource>() }
     val onlineSources: Flow<List<HttpSource>> = catalogueSources.map { it.filterIsInstance<HttpSource>() }
@@ -44,37 +54,61 @@ class SourceManager(
 
     init {
         scope.launch {
+            runCatching { db.getStubSources().executeAsBlocking() }
+                .onSuccess { sources ->
+                    sources.forEach { storedStubSources.putIfAbsent(it.id, it) }
+                    missingStubSourceIds.clear()
+                    storedStubSourcesLoaded.set(true)
+                }.onFailure { Timber.e(it, "Failed to load stub sources") }
+        }
+
+        scope.launch {
             extensionManager.installedExtensionsFlow
                 .collectLatest { extensions ->
                     val mutableMap = ConcurrentHashMap<Long, Source>(mapOf(LocalSource.ID to LocalSource(context)))
+                    val stubs = mutableListOf<DbStubSource>()
                     extensions.forEach { extension ->
                         extension.sources.forEach {
                             mutableMap[it.id] = it
                             delegatedSources[it.id]?.delegatedHttpSource?.delegate = it as? HttpSource
-//                            registerStubSource(it)
+                            stubs += DbStubSource(id = it.id, lang = it.lang, name = it.name)
                         }
                     }
                     sourcesMapFlow.value = mutableMap
+                    registerStubSources(stubs)
                 }
         }
-
-//        scope.launch {
-//            sourceRepository.subscribeAll()
-//                .collectLatest { sources ->
-//                    val mutableMap = stubSourcesMap.toMutableMap()
-//                    sources.forEach {
-//                        mutableMap[it.id] = StubSource(it)
-//                    }
-//                }
-//        }
     }
 
     fun get(sourceKey: Long): Source? = sourcesMapFlow.value[sourceKey]
 
     fun getOrStub(sourceKey: Long): Source =
         sourcesMapFlow.value[sourceKey] ?: stubSourcesMap.getOrPut(sourceKey) {
-            runBlocking { StubSource(sourceKey) }
+            StubSource(sourceKey)
         }
+
+    fun registerStubSources(sources: Collection<DbStubSource>) {
+        val toUpsert =
+            sources.mapNotNull { candidate ->
+                val name = candidate.name.trim()
+                if (name.isBlank() || name.toLongOrNull() != null) return@mapNotNull null
+                val existing = storedStubSources[candidate.id]
+                val lang = candidate.lang.ifBlank { existing?.lang.orEmpty() }
+                if (existing != null && existing.name == name && existing.lang == lang) {
+                    return@mapNotNull null
+                }
+                DbStubSource(id = candidate.id, lang = lang, name = name).also {
+                    storedStubSources[it.id] = it
+                    missingStubSourceIds.remove(it.id)
+                }
+            }
+        if (toUpsert.isNotEmpty()) {
+            scope.launch {
+                runCatching { db.upsertStubSources(toUpsert).executeAsBlocking() }
+                    .onFailure { Timber.e(it, "Failed to persist stub sources") }
+            }
+        }
+    }
 
     fun isDelegatedSource(source: Source): Boolean = delegatedSources.values.count { it.sourceId == source.id } > 0
 
@@ -90,7 +124,15 @@ class SourceManager(
         override val id: Long,
     ) : Source {
         override val name: String
-            get() = extensionManager.getStubSource(id)?.name ?: id.toString()
+            get() =
+                extensionManager.getStubSource(id)?.name
+                    ?: resolveStub()?.name?.takeIf { it.isNotBlank() }
+                    ?: id.toString()
+
+        override val lang: String
+            get() =
+                extensionManager.getStubSource(id)?.lang
+                    ?: resolveStub()?.lang.orEmpty()
 
         override suspend fun getMangaDetails(manga: SManga): SManga = throw getSourceNotInstalledException()
 
@@ -100,11 +142,24 @@ class SourceManager(
 
         override fun toString(): String = name
 
+        private fun resolveStub(): DbStubSource? {
+            storedStubSources[id]?.let { return it }
+            if (storedStubSourcesLoaded.get() || !missingStubSourceIds.add(id)) {
+                return null
+            }
+            return runCatching { db.getStubSource(id).executeAsBlocking() }
+                .getOrNull()
+                ?.also {
+                    storedStubSources[id] = it
+                    missingStubSourceIds.remove(id)
+                }
+        }
+
         private fun getSourceNotInstalledException(): Exception =
             SourceNotFoundException(
                 context.getString(
                     R.string.source_not_installed_,
-                    extensionManager.getStubSource(id)?.name ?: id.toString(),
+                    name,
                 ),
                 id,
             )

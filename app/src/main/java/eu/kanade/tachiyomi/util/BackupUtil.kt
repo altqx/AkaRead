@@ -42,23 +42,29 @@ object BackupUtil {
         return backupCreator.parser.decodeFromByteArray(Backup.serializer(), backupBytes)
     }
 
+    internal fun openBackupSource(
+        source: BufferedSource,
+        jsonErrorMessage: () -> String,
+    ): BufferedSource {
+        try {
+            val peeked = source.peek()
+            peeked.require(2)
+            val id1id2 = peeked.readShort().toInt()
+            return when (id1id2) {
+                MAGIC_GZIP_SIGNATURE -> source.gzip().buffer()
+                MAGIC_JSON_SIGNATURE1, MAGIC_JSON_SIGNATURE2, MAGIC_JSON_SIGNATURE3 -> {
+                    throw IOException(jsonErrorMessage())
+                }
+                else -> source
+            }
+        } catch (e: Throwable) {
+            source.close()
+            throw e
+        }
+    }
+
     internal fun readBackupBytes(
         source: BufferedSource,
         jsonErrorMessage: () -> String,
-    ): ByteArray =
-        source.use { buffered ->
-            val peeked = buffered.peek()
-            peeked.require(2)
-            val id1id2 = peeked.readShort().toInt()
-            val decodedSource =
-                when (id1id2) {
-                    MAGIC_GZIP_SIGNATURE -> buffered.gzip().buffer()
-                    MAGIC_JSON_SIGNATURE1, MAGIC_JSON_SIGNATURE2, MAGIC_JSON_SIGNATURE3 -> {
-                        throw IOException(jsonErrorMessage())
-                    }
-                    else -> buffered
-                }
-
-            decodedSource.use { it.readByteArray() }
-        }
+    ): ByteArray = openBackupSource(source, jsonErrorMessage).use { it.readByteArray() }
 }
