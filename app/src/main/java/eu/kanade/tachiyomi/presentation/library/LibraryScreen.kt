@@ -604,6 +604,7 @@ fun LibraryScreen(
             BulkActionBar(
                 visible = state.selectionMode.isActive,
                 actions = selectionActions,
+                blurState = libraryBlurState,
                 onActionClick = { actionId ->
                     LibrarySelectionAction.entries.firstOrNull { it.name == actionId }?.let(onSelectionAction)
                 },

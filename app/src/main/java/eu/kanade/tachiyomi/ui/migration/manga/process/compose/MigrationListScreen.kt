@@ -54,6 +54,7 @@ import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.data.database.models.Manga
 import eu.kanade.tachiyomi.presentation.core.components.HostWindowBlurEffect
 import eu.kanade.tachiyomi.presentation.core.components.MangaCover
+import eu.kanade.tachiyomi.ui.main.compose.rememberBlurBarsEnabled
 import eu.kanade.tachiyomi.ui.migration.manga.process.MigratingManga
 import eu.kanade.tachiyomi.ui.migration.manga.process.MigrationStatus
 
@@ -176,8 +177,16 @@ fun MigrationListScreen(
     val batch = state.batchMigration
     if (batch != null) {
         HostWindowBlurEffect()
+        val blurEnabled = rememberBlurBarsEnabled()
         AlertDialog(
             onDismissRequest = {},
+            shape = RoundedCornerShape(28.dp),
+            containerColor =
+                if (blurEnabled) {
+                    MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.9f)
+                } else {
+                    MaterialTheme.colorScheme.surfaceContainerHigh
+                },
             properties =
                 DialogProperties(
                     dismissOnBackPress = false,

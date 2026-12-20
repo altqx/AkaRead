@@ -46,6 +46,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import coil3.compose.AsyncImage
+import dev.chrisbanes.haze.rememberHazeState
 import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.data.preference.ChapterSwipeAction
 import eu.kanade.tachiyomi.presentation.core.components.BulkActionBar
@@ -59,6 +60,8 @@ import eu.kanade.tachiyomi.presentation.manga.ReleaseScheduleDialog
 import eu.kanade.tachiyomi.presentation.manga.TagMenuAction
 import eu.kanade.tachiyomi.presentation.manga.TextMenuAction
 import eu.kanade.tachiyomi.ui.main.compose.MainShellState
+import eu.kanade.tachiyomi.ui.main.compose.blurBarSource
+import eu.kanade.tachiyomi.ui.main.compose.rememberBlurBarsEnabled
 import eu.kanade.tachiyomi.ui.main.compose.rememberShellContentPadding
 
 @Composable
@@ -138,6 +141,9 @@ fun MangaDetailsComposeHost(
     }
 
     val background = backgroundArgb?.let { Color(it) } ?: MaterialTheme.colorScheme.background
+    val blurBarsEnabled = rememberBlurBarsEnabled()
+    val hazeState = rememberHazeState()
+    val blurState = if (blurBarsEnabled) hazeState else null
     Box(
         modifier =
             Modifier
@@ -146,7 +152,7 @@ fun MangaDetailsComposeHost(
     ) {
         MangaDetailsScreen(
             state = state,
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier.fillMaxSize().blurBarSource(blurState),
             topPadding = topPadding,
             bottomPadding = listBottomPadding,
             isTablet = isTablet,
@@ -198,6 +204,7 @@ fun MangaDetailsComposeHost(
             actions = bulkActions,
             onActionClick = onBulkActionClick,
             accentColor = state.header.accentColor,
+            blurState = blurState,
             modifier =
                 Modifier
                     .align(Alignment.BottomCenter)

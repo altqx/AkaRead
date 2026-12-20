@@ -83,6 +83,7 @@ import eu.kanade.tachiyomi.presentation.browse.TriStateCheckboxRow
 import eu.kanade.tachiyomi.presentation.browse.TriStateFilterState
 import eu.kanade.tachiyomi.presentation.core.components.EmptyScreen
 import eu.kanade.tachiyomi.presentation.core.components.ErrorScreen
+import eu.kanade.tachiyomi.presentation.core.components.HostWindowBlurEffect
 import eu.kanade.tachiyomi.presentation.core.components.LoadingScreen
 import eu.kanade.tachiyomi.presentation.core.components.MangaCover
 import eu.kanade.tachiyomi.presentation.core.components.SheetCardDivider
@@ -91,6 +92,7 @@ import eu.kanade.tachiyomi.presentation.core.components.SheetDragHandle
 import eu.kanade.tachiyomi.presentation.core.components.SheetHeader
 import eu.kanade.tachiyomi.presentation.manga.ChapterDownloadButton
 import eu.kanade.tachiyomi.presentation.manga.ChapterDownloadUiState
+import eu.kanade.tachiyomi.ui.main.compose.rememberBlurBarsEnabled
 import eu.kanade.tachiyomi.ui.recents.UpdatesFilterState
 import eu.kanade.tachiyomi.util.compose.AppComposeTheme
 
@@ -309,7 +311,17 @@ fun RecentsScreen(
     }
 
     if (state.downloadsSheetVisible) {
-        ModalBottomSheet(onDismissRequest = onDismissDownloadsSheet) {
+        HostWindowBlurEffect()
+        val blurEnabled = rememberBlurBarsEnabled()
+        ModalBottomSheet(
+            onDismissRequest = onDismissDownloadsSheet,
+            containerColor =
+                if (blurEnabled) {
+                    MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.9f)
+                } else {
+                    MaterialTheme.colorScheme.surfaceContainerLow
+                },
+        ) {
             DownloadsSheetContent(
                 downloads = state.downloads,
                 isPaused = state.downloadsPaused,
@@ -333,7 +345,17 @@ fun RecentsScreen(
     }
 
     if (state.upcomingSheetVisible) {
-        ModalBottomSheet(onDismissRequest = onDismissUpcomingSheet) {
+        HostWindowBlurEffect()
+        val blurEnabled = rememberBlurBarsEnabled()
+        ModalBottomSheet(
+            onDismissRequest = onDismissUpcomingSheet,
+            containerColor =
+                if (blurEnabled) {
+                    MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.9f)
+                } else {
+                    MaterialTheme.colorScheme.surfaceContainerLow
+                },
+        ) {
             UpcomingSheetContent(
                 groups = state.upcomingGroups,
                 onMangaClick = onUpcomingMangaClick,
@@ -342,9 +364,17 @@ fun RecentsScreen(
     }
 
     if (state.updatesFilterSheetVisible) {
+        HostWindowBlurEffect()
+        val blurEnabled = rememberBlurBarsEnabled()
         ModalBottomSheet(
             onDismissRequest = onDismissUpdatesFilterSheet,
             dragHandle = null,
+            containerColor =
+                if (blurEnabled) {
+                    MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.9f)
+                } else {
+                    MaterialTheme.colorScheme.surfaceContainerLow
+                },
         ) {
             UpdatesFilterSheetContent(
                 filter = state.updatesFilter,

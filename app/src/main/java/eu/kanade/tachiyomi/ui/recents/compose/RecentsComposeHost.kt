@@ -15,6 +15,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.dp
+import dev.chrisbanes.haze.rememberHazeState
 import eu.kanade.tachiyomi.data.download.DownloadQueueSort
 import eu.kanade.tachiyomi.presentation.core.components.BulkActionBar
 import eu.kanade.tachiyomi.presentation.core.components.BulkActionItem
@@ -24,6 +25,8 @@ import eu.kanade.tachiyomi.presentation.recents.RecentsScreen
 import eu.kanade.tachiyomi.presentation.recents.RecentsSectionUiState
 import eu.kanade.tachiyomi.presentation.recents.RecentsUiState
 import eu.kanade.tachiyomi.presentation.recents.RecentsViewTab
+import eu.kanade.tachiyomi.ui.main.compose.blurBarSource
+import eu.kanade.tachiyomi.ui.main.compose.rememberBlurBarsEnabled
 import eu.kanade.tachiyomi.ui.recents.UpdatesFilterState
 
 @Composable
@@ -106,10 +109,14 @@ fun RecentsComposeHost(
         }
     }
 
+    val blurBarsEnabled = rememberBlurBarsEnabled()
+    val hazeState = rememberHazeState()
+    val blurState = if (blurBarsEnabled) hazeState else null
+
     Box(modifier = Modifier.fillMaxSize()) {
         RecentsScreen(
             state = state,
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier.fillMaxSize().blurBarSource(blurState),
             contentPadding = listContentPadding,
             nestedScrollConnection = nestedScrollConnection,
             activeDownloadMenuKey = activeDownloadMenuKey,
@@ -157,6 +164,7 @@ fun RecentsComposeHost(
             visible = showBulkBar,
             actions = bulkActions,
             onActionClick = onBulkActionClick,
+            blurState = blurState,
             modifier =
                 Modifier
                     .align(Alignment.BottomCenter)

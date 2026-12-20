@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Event
 import androidx.compose.material3.AlertDialog
@@ -23,6 +24,8 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import eu.kanade.tachiyomi.R
+import eu.kanade.tachiyomi.presentation.core.components.HostWindowBlurEffect
+import eu.kanade.tachiyomi.ui.main.compose.rememberBlurBarsEnabled
 
 private val ManualIntervalOptions = listOf(0, 1, 2, 3, 4, 7, 10, 14, 21, 28)
 
@@ -38,8 +41,17 @@ fun ReleaseScheduleDialog(
 ) {
     val selectedManualDays = if (currentFetchInterval < 0) -currentFetchInterval else 0
 
+    HostWindowBlurEffect()
+    val blurEnabled = rememberBlurBarsEnabled()
     AlertDialog(
         onDismissRequest = onDismiss,
+        shape = RoundedCornerShape(28.dp),
+        containerColor =
+            if (blurEnabled) {
+                MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.9f)
+            } else {
+                MaterialTheme.colorScheme.surfaceContainerHigh
+            },
         icon = {
             Icon(
                 imageVector = Icons.Outlined.Event,

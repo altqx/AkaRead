@@ -8,6 +8,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -56,9 +57,13 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import dev.chrisbanes.haze.rememberHazeState
 import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.presentation.core.components.SheetCardDivider
 import eu.kanade.tachiyomi.presentation.core.components.SheetCardGroup
+import eu.kanade.tachiyomi.ui.main.compose.blurBarBackground
+import eu.kanade.tachiyomi.ui.main.compose.blurBarSource
+import eu.kanade.tachiyomi.ui.main.compose.rememberBlurBarsEnabled
 import eu.kanade.tachiyomi.ui.setting.compose.SwitchPreferenceRow
 import eu.kanade.tachiyomi.ui.setting.compose.appearance.ThemePickerSection
 import eu.kanade.tachiyomi.util.system.Themes
@@ -102,6 +107,9 @@ fun OnboardingScreen(
         targetValue = state.progress,
         label = "onboardingProgress",
     )
+    val blurBarsEnabled = rememberBlurBarsEnabled()
+    val hazeState = rememberHazeState()
+    val blurState = if (blurBarsEnabled) hazeState else null
 
     Surface(
         modifier = modifier.fillMaxSize(),
@@ -163,92 +171,129 @@ fun OnboardingScreen(
                     }
                 }
 
-                AnimatedContent(
-                    targetState = state.currentStep,
+                Box(
                     modifier =
                         Modifier
                             .weight(1f)
                             .fillMaxWidth(),
-                    transitionSpec = {
-                        val forward = targetState.ordinal >= initialState.ordinal
-                        val offset = if (forward) 1 else -1
-                        (slideInHorizontally { width -> width / 5 * offset } + fadeIn()) togetherWith
-                            (slideOutHorizontally { width -> -width / 5 * offset } + fadeOut())
-                    },
-                    label = "onboardingStepContent",
-                ) { step ->
-                    when (step) {
-                        OnboardingStepId.WELCOME -> WelcomeStep()
-                        OnboardingStepId.APPEARANCE ->
-                            AppearanceStep(
-                                lightThemes = lightThemes,
-                                darkThemes = darkThemes,
-                                lightTheme = lightTheme,
-                                darkTheme = darkTheme,
-                                nightMode = nightMode,
-                                systemInDarkTheme = systemInDarkTheme,
-                                amoledDark = amoledDark,
-                                onNightModeSelect = onNightModeSelect,
-                                onLightThemeClick = onLightThemeClick,
-                                onDarkThemeClick = onDarkThemeClick,
-                                onAmoledDarkChange = onAmoledDarkChange,
-                            )
-                        OnboardingStepId.PERMISSIONS ->
-                            PermissionsStep(
-                                permissionState = permissionState,
-                                onRequestNotifications = onRequestNotifications,
-                                onRequestBatteryOptimization = onRequestBatteryOptimization,
-                                onRequestInstallUnknownApps = onRequestInstallUnknownApps,
-                            )
-                        OnboardingStepId.READY ->
-                            ReadyStep(
-                                onOpenExtensionRepos = onOpenExtensionRepos,
-                                onOpenRestoreBackup = onOpenRestoreBackup,
-                            )
-                    }
-                }
-
-                Row(
-                    modifier =
-                        Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 20.dp, vertical = 16.dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    if (!state.isFirstStep) {
-                        OutlinedButton(
-                            onClick = onBack,
-                            shape = RoundedCornerShape(22.dp),
-                            modifier = Modifier.height(48.dp),
-                        ) {
-                            Text(
-                                text = stringResource(R.string.onboarding_action_back),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                    }
-                    Button(
-                        onClick = if (state.isLastStep) onComplete else onNext,
-                        shape = RoundedCornerShape(22.dp),
+                    AnimatedContent(
+                        targetState = state.currentStep,
                         modifier =
                             Modifier
-                                .weight(1f)
-                                .height(48.dp),
-                    ) {
-                        Text(
-                            text =
-                                stringResource(
-                                    if (state.isLastStep) {
-                                        R.string.onboarding_action_get_started
-                                    } else {
-                                        R.string.onboarding_action_next
-                                    },
+                                .fillMaxSize()
+                                .blurBarSource(blurState),
+                        transitionSpec = {
+                            val forward = targetState.ordinal >= initialState.ordinal
+                            val offset = if (forward) 1 else -1
+                            (slideInHorizontally { width -> width / 5 * offset } + fadeIn()) togetherWith
+                                (slideOutHorizontally { width -> -width / 5 * offset } + fadeOut())
+                        },
+                        label = "onboardingStepContent",
+                    ) { step ->
+                        Box(modifier = Modifier.fillMaxSize().padding(bottom = 84.dp)) {
+                            when (step) {
+                                OnboardingStepId.WELCOME -> WelcomeStep()
+                                OnboardingStepId.APPEARANCE ->
+                                    AppearanceStep(
+                                        lightThemes = lightThemes,
+                                        darkThemes = darkThemes,
+                                        lightTheme = lightTheme,
+                                        darkTheme = darkTheme,
+                                        nightMode = nightMode,
+                                        systemInDarkTheme = systemInDarkTheme,
+                                        amoledDark = amoledDark,
+                                        onNightModeSelect = onNightModeSelect,
+                                        onLightThemeClick = onLightThemeClick,
+                                        onDarkThemeClick = onDarkThemeClick,
+                                        onAmoledDarkChange = onAmoledDarkChange,
+                                    )
+                                OnboardingStepId.PERMISSIONS ->
+                                    PermissionsStep(
+                                        permissionState = permissionState,
+                                        onRequestNotifications = onRequestNotifications,
+                                        onRequestBatteryOptimization = onRequestBatteryOptimization,
+                                        onRequestInstallUnknownApps = onRequestInstallUnknownApps,
+                                    )
+                                OnboardingStepId.READY ->
+                                    ReadyStep(
+                                        onOpenExtensionRepos = onOpenExtensionRepos,
+                                        onOpenRestoreBackup = onOpenRestoreBackup,
+                                    )
+                            }
+                        }
+                    }
+
+                    val actionBarShape = RoundedCornerShape(28.dp)
+                    Surface(
+                        shape = actionBarShape,
+                        color =
+                            if (blurState != null) {
+                                Color.Transparent
+                            } else {
+                                MaterialTheme.colorScheme.surfaceContainer
+                            },
+                        border =
+                            if (blurState != null) {
+                                BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
+                            } else {
+                                null
+                            },
+                        modifier =
+                            Modifier
+                                .align(Alignment.BottomCenter)
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 12.dp)
+                                .clip(actionBarShape)
+                                .blurBarBackground(
+                                    blurState = blurState,
+                                    tint = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.72f),
+                                    blurRadius = 20.dp,
                                 ),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
+                    ) {
+                        Row(
+                            modifier =
+                                Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            if (!state.isFirstStep) {
+                                OutlinedButton(
+                                    onClick = onBack,
+                                    shape = RoundedCornerShape(22.dp),
+                                    modifier = Modifier.height(48.dp),
+                                ) {
+                                    Text(
+                                        text = stringResource(R.string.onboarding_action_back),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            }
+                            Button(
+                                onClick = if (state.isLastStep) onComplete else onNext,
+                                shape = RoundedCornerShape(22.dp),
+                                modifier =
+                                    Modifier
+                                        .weight(1f)
+                                        .height(48.dp),
+                            ) {
+                                Text(
+                                    text =
+                                        stringResource(
+                                            if (state.isLastStep) {
+                                                R.string.onboarding_action_get_started
+                                            } else {
+                                                R.string.onboarding_action_next
+                                            },
+                                        ),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
                     }
                 }
             }

@@ -7,6 +7,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -30,11 +31,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import dev.chrisbanes.haze.HazeState
+import eu.kanade.tachiyomi.ui.main.compose.blurBarBackground
 
 @Immutable
 data class BulkActionDropdownItem(
@@ -59,8 +63,10 @@ fun BulkActionBar(
     onActionClick: (String) -> Unit,
     modifier: Modifier = Modifier,
     accentColor: Color? = null,
+    blurState: HazeState? = null,
     onDropdownItemClick: (actionId: String, itemId: String) -> Unit = { _, _ -> },
 ) {
+    val barShape = RoundedCornerShape(24.dp)
     AnimatedVisibility(
         visible = visible && actions.isNotEmpty(),
         enter = fadeIn() + slideInVertically { it / 2 },
@@ -68,15 +74,27 @@ fun BulkActionBar(
         modifier = modifier,
     ) {
         Surface(
-            shape = RoundedCornerShape(24.dp),
-            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            shape = barShape,
+            color = if (blurState != null) Color.Transparent else MaterialTheme.colorScheme.surfaceContainerHigh,
             contentColor = MaterialTheme.colorScheme.onSurface,
-            tonalElevation = 6.dp,
-            shadowElevation = 6.dp,
+            border =
+                if (blurState != null) {
+                    BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
+                } else {
+                    null
+                },
+            tonalElevation = if (blurState != null) 0.dp else 6.dp,
+            shadowElevation = if (blurState != null) 0.dp else 6.dp,
             modifier =
                 Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                    .padding(horizontal = 16.dp, vertical = 12.dp)
+                    .clip(barShape)
+                    .blurBarBackground(
+                        blurState = blurState,
+                        tint = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.72f),
+                        blurRadius = 18.dp,
+                    ),
         ) {
             Row(
                 modifier =

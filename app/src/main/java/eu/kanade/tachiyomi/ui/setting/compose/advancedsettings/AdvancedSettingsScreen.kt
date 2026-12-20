@@ -51,6 +51,7 @@ import eu.kanade.tachiyomi.network.PREF_DOH_QUAD101
 import eu.kanade.tachiyomi.network.PREF_DOH_QUAD9
 import eu.kanade.tachiyomi.network.PREF_DOH_SHECAN
 import eu.kanade.tachiyomi.presentation.core.components.HostWindowBlurEffect
+import eu.kanade.tachiyomi.ui.main.compose.rememberBlurBarsEnabled
 import eu.kanade.tachiyomi.ui.setting.compose.CategoryHeader
 import eu.kanade.tachiyomi.ui.setting.compose.ClickPreferenceRow
 import eu.kanade.tachiyomi.ui.setting.compose.ListPreferenceRow
@@ -539,10 +540,16 @@ fun AdvancedSettingsScreen(
     }
     if (showResetViewerFlagsDialog) {
         HostWindowBlurEffect()
+        val blurEnabled = rememberBlurBarsEnabled()
         AlertDialog(
             onDismissRequest = { showResetViewerFlagsDialog = false },
             shape = RoundedCornerShape(28.dp),
-            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            containerColor =
+                if (blurEnabled) {
+                    MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.9f)
+                } else {
+                    MaterialTheme.colorScheme.surfaceContainerHigh
+                },
             title = {
                 Text(
                     text = stringResource(R.string.pref_reset_viewer_flags),

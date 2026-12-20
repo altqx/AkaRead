@@ -44,6 +44,7 @@ import eu.kanade.tachiyomi.presentation.core.components.HostWindowBlurEffect
 import eu.kanade.tachiyomi.source.LocalSource
 import eu.kanade.tachiyomi.source.SourceManager
 import eu.kanade.tachiyomi.source.icon
+import eu.kanade.tachiyomi.ui.main.compose.rememberBlurBarsEnabled
 import eu.kanade.tachiyomi.ui.setting.database.ClearDatabaseSourceItem
 
 @Composable
@@ -124,11 +125,17 @@ fun ClearDatabaseScreen(
     }
     if (showClearDialog) {
         HostWindowBlurEffect()
+        val blurEnabled = rememberBlurBarsEnabled()
         var excludeRead by remember { mutableStateOf(true) }
         AlertDialog(
             onDismissRequest = onClearDialogDismiss,
             shape = RoundedCornerShape(28.dp),
-            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            containerColor =
+                if (blurEnabled) {
+                    MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.9f)
+                } else {
+                    MaterialTheme.colorScheme.surfaceContainerHigh
+                },
             text = {
                 Column {
                     Text(text = stringResource(R.string.clear_database_confirmation))
