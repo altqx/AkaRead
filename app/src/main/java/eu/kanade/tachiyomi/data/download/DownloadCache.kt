@@ -1,6 +1,7 @@
 package eu.kanade.tachiyomi.data.download
 
 import android.content.Context
+import android.util.AtomicFile
 import androidx.core.net.toUri
 import com.hippo.unifile.UniFile
 import eu.kanade.tachiyomi.data.database.DatabaseHelper
@@ -10,10 +11,15 @@ import eu.kanade.tachiyomi.data.preference.PreferencesHelper
 import eu.kanade.tachiyomi.data.storage.StorageManager
 import eu.kanade.tachiyomi.source.SourceManager
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -26,7 +32,10 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.SerializationException
 import kotlinx.serialization.decodeFromByteArray
 import kotlinx.serialization.encodeToByteArray
 import kotlinx.serialization.protobuf.ProtoBuf
@@ -35,8 +44,11 @@ import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 import uy.kohesive.injekt.injectLazy
 import java.io.File
+import java.io.FileNotFoundException
+import java.nio.ByteBuffer
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
+import java.util.zip.CRC32
 
 /**
  * Cache where we dump the downloads directory from the filesystem. This class is needed because
@@ -84,6 +96,10 @@ class DownloadCache(
      */
     private val renewLock = Any()
 
+    private var cacheEpoch = 0L
+
+    private var activeScanMutations: MutableList<CacheMutation>? = null
+
     /**
      * File names are stored lowercased so lookups can use direct hash membership instead of
      * case-insensitive linear scans. Both the outer map and the per-manga sets are backed by
@@ -103,18 +119,21 @@ class DownloadCache(
      */
     val isInitialized: StateFlow<Boolean> = _isInitialized.asStateFlow()
 
+    private val _isInitializing = MutableStateFlow(false)
+
+    /**
+     * True while a downloads directory scan is actively running.
+     */
+    val isInitializing: StateFlow<Boolean> = _isInitializing.asStateFlow()
+
     // SupervisorJob so a failure in one child (a renewal that hits a revoked SAF grant, a
     // missing directory, a DB error) doesn't cancel this scope and silently kill every future
     // renewal, disk write and preference collector for the rest of the process' life.
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
-    /**
-     * Rebuilt from a full filesystem scan every time it goes stale, but that scan is expensive -
-     * this snapshot lets a cold app start skip it entirely and reuse whatever was last known,
-     * same as a normal renewal would until the next [renewInterval] elapses.
-     */
-    private val diskCacheFile: File
-        get() = File(context.cacheDir, "dl_index_cache")
+    private val diskCacheFile: AtomicFile by lazy {
+        AtomicFile(File(context.cacheDir, DownloadCacheSnapshot.CACHE_FILE_NAME))
+    }
 
     init {
         scope.launch {
@@ -130,12 +149,19 @@ class DownloadCache(
                 .drop(1)
                 .map { },
         ).onEach {
+            val jobToCancel =
+                synchronized(this@DownloadCache) {
+                    renewJob.also { renewJob = null }
+                }
             synchronized(renewLock) {
+                cacheEpoch++
+                activeScanMutations = null
                 lastRenew = 0L
                 mangaFiles.clear()
                 _isInitialized.value = false
                 diskCacheFile.delete()
             }
+            jobToCancel?.cancel()
             forceRenewCache()
         }.launchIn(scope)
     }
@@ -145,30 +171,30 @@ class DownloadCache(
             ?: preferences.downloadsDirectory().get()
 
     private fun loadDiskCache() {
-        if (!diskCacheFile.exists()) return
         try {
-            val snapshot =
-                diskCacheFile.inputStream().use {
-                    protoBuf.decodeFromByteArray<DiskCacheSnapshot>(it.readBytes())
-                }
-            // Relaunching the app must not extend the lifetime of an old scan.
-            if (snapshot.directory != currentDownloadsDirectoryKey()) return
-            if (System.currentTimeMillis() - snapshot.scannedAt !in 0L until renewInterval) return
+            val bytes = diskCacheFile.openRead().use { it.readBytes() }
+            val snapshot = DownloadCacheSnapshot.decodeOrNull(bytes, protoBuf)
+            if (snapshot == null) {
+                diskCacheFile.delete()
+                return
+            }
+            if (!snapshot.isFreshFor(currentDownloadsDirectoryKey(), System.currentTimeMillis(), renewInterval)) {
+                return
+            }
             snapshot.mangaFiles.forEach { (id, files) ->
                 mangaFiles[id] = files.toCollection(newFileSet())
             }
             lastRenew = snapshot.scannedAt
             _isInitialized.value = true
-        } catch (e: Exception) {
+        } catch (_: FileNotFoundException) {
+            return
+        } catch (_: Exception) {
             diskCacheFile.delete()
         }
     }
 
     private var persistJob: Job? = null
 
-    // Reached from the downloader, UI-triggered deletes and the renewal job, so the
-    // cancel-then-relaunch has to be atomic - otherwise two writers can both survive the cancel
-    // and interleave their writeBytes() into the same file.
     @Synchronized
     private fun persistToDiskDebounced() {
         persistJob?.cancel()
@@ -179,19 +205,26 @@ class DownloadCache(
                 try {
                     val snapshot =
                         synchronized(renewLock) {
-                            DiskCacheSnapshot(
+                            if (lastRenew == 0L) return@launch
+                            DownloadCacheSnapshot(
                                 directory = currentDownloadsDirectoryKey(),
                                 scannedAt = lastRenew,
                                 mangaFiles = mangaFiles.mapValues { it.value.toList() },
                             )
                         }
-                    val bytes = protoBuf.encodeToByteArray(snapshot)
+                    val bytes = snapshot.encode(protoBuf)
                     ensureActive()
-                    diskCacheFile.writeBytes(bytes)
+                    val outputStream = diskCacheFile.startWrite()
+                    try {
+                        outputStream.write(bytes)
+                        diskCacheFile.finishWrite(outputStream)
+                    } catch (e: Throwable) {
+                        diskCacheFile.failWrite(outputStream)
+                        throw e
+                    }
                 } catch (e: CancellationException) {
                     throw e
-                } catch (e: Exception) {
-                    // Best-effort: a stale or missing disk cache just means the next launch rescans.
+                } catch (_: Exception) {
                 }
             }
     }
@@ -280,96 +313,112 @@ class DownloadCache(
     private fun launchRenewIfNeeded(force: Boolean) {
         if (renewJob?.isActive == true) return
         if (!force && lastRenew + renewInterval >= System.currentTimeMillis()) return
-        renewJob =
-            scope.launch {
+        _isInitializing.value = true
+        val job =
+            scope.launch(start = CoroutineStart.LAZY) {
+                var renewed = false
                 try {
-                    synchronized(renewLock) {
-                        renew()
-                        lastRenew = System.currentTimeMillis()
+                    renewed = renew()
+                    if (renewed) {
+                        persistToDiskDebounced()
                     }
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
-                    // Flipping the flag below anyway: callers block on it, so swallowing the
-                    // failure silently would leave them waiting forever with the UI stuck
-                    // mid-scan. A failed scan just means an empty cache until the next renewal.
-                    lastRenew = 0L
+                    synchronized(renewLock) {
+                        lastRenew = 0L
+                    }
                     Timber.e(e, "Failed to renew the download cache")
+                } finally {
+                    synchronized(this@DownloadCache) {
+                        if (renewJob === coroutineContext[Job]) {
+                            _isInitializing.value = false
+                            _isInitialized.value = true
+                            renewJob = null
+                        }
+                    }
                 }
-                _isInitialized.value = true
-                persistToDiskDebounced()
             }
+        renewJob = job
+        job.start()
     }
 
-    /**
-     * Renews the downloads cache. Must be called holding [renewLock].
-     */
-    private fun renew() {
-        val onlineSources = sourceManager.getOnlineSources()
+    private suspend fun renew(): Boolean {
+        val mutations = ArrayList<CacheMutation>()
+        val epoch =
+            synchronized(renewLock) {
+                activeScanMutations = mutations
+                cacheEpoch
+            }
+        try {
+            val onlineSources = sourceManager.getOnlineSources()
+            val sourceDirGroups =
+                getDirectoryFromPreference()
+                    .listFiles()
+                    .orEmpty()
+                    .mapNotNull { dir ->
+                        val name = dir.name ?: return@mapNotNull null
+                        val sourceId =
+                            onlineSources
+                                .find { source ->
+                                    provider.getValidSourceDirNames(source).any { it.equals(name, ignoreCase = true) }
+                                }?.id ?: return@mapNotNull null
+                        sourceId to dir
+                    }.groupBy({ it.first }, { it.second })
 
-        val sourceDirGroups =
-            getDirectoryFromPreference()
-                .listFiles()
-                .orEmpty()
-                .mapNotNull { dir ->
-                    val name = dir.name ?: return@mapNotNull null
-                    val sourceId =
-                        onlineSources
-                            .find { source ->
-                                provider.getValidSourceDirNames(source).any { it.equals(name, ignoreCase = true) }
-                            }?.id ?: return@mapNotNull null
-                    sourceId to SourceDirectory(dir)
-                }.groupBy({ it.first }, { it.second })
+            val db: DatabaseHelper by injectLazy()
+            val knownMangaBySource =
+                db
+                    .getMangas()
+                    .executeAsBlocking()
+                    .groupBy { it.source }
+                    .mapValues { (_, mangas) ->
+                        mangas.mapNotNull { manga ->
+                            val id = manga.id ?: return@mapNotNull null
+                            Triple(id, manga.favorite, provider.getValidMangaDirNames(manga).toSet())
+                        }
+                    }
 
-        val db: DatabaseHelper by injectLazy()
-        val mangas = db.getMangas().executeAsBlocking().groupBy { it.source }
+            val scannedSources =
+                scanSourceDirectoriesParallel(
+                    sourceDirGroups = sourceDirGroups,
+                    knownMangaBySource = knownMangaBySource,
+                    listChildren = { dir -> dir.listFiles().orEmpty().asList() },
+                    dirName = { dir -> dir.name },
+                )
 
-        sourceDirGroups.forEach { (sourceId, sourceDirs) ->
-            val sourceMangaRaw = mangas[sourceId]?.toMutableSet() ?: return@forEach
-
-            // Favorites first so they win the lookup on a duplicate-title collision.
-            val mangaByDirName = LinkedHashMap<String, Manga>()
-            sourceMangaRaw
-                .sortedByDescending { it.favorite }
-                .forEach { manga ->
-                    provider.getValidMangaDirNames(manga).forEach { dirName ->
-                        mangaByDirName.putIfAbsent(dirName.lowercase(), manga)
+            synchronized(renewLock) {
+                if (activeScanMutations !== mutations || epoch != cacheEpoch) {
+                    return false
+                }
+                scannedSources.forEach { result ->
+                    result.knownMangaIds
+                        .filter { it !in result.filesByMangaId }
+                        .forEach { mangaFiles.remove(it) }
+                    result.filesByMangaId.forEach { (id, files) ->
+                        mangaFiles[id] = files.toCollection(newFileSet())
                     }
                 }
-
-            val mangaDirs =
-                sourceDirs
-                    .flatMap {
-                        it.dir
-                            .listFiles()
-                            .orEmpty()
-                            .asList()
-                    }.mapNotNull { mangaDir ->
-                        val name = mangaDir.name ?: return@mapNotNull null
-                        val chapterDirs =
-                            mangaDir
-                                .listFiles()
-                                .orEmpty()
-                                .mapNotNull { chapterFile ->
-                                    chapterFile.name?.substringBeforeLast(".cbz")?.lowercase()
-                                }.toCollection(newFileSet())
-                        name to MangaDirectory(mangaDir, chapterDirs)
+                mutations.forEach { mutation ->
+                    when (mutation) {
+                        is CacheMutation.AddChapter ->
+                            mangaFiles.getOrPut(mutation.mangaId) { newFileSet() }.add(mutation.name)
+                        is CacheMutation.RemoveNames ->
+                            mangaFiles[mutation.mangaId]?.removeAll(mutation.names)
+                        is CacheMutation.RemoveManga ->
+                            mangaFiles.remove(mutation.mangaId)
                     }
-
-            val trueMangaDirs = LinkedHashMap<Long, MutableSet<String>>()
-            mangaDirs.forEach { (name, mangaDir) ->
-                val manga = mangaByDirName[name.lowercase()] ?: return@forEach
-                val id = manga.id ?: return@forEach
-                trueMangaDirs.getOrPut(id) { newFileSet() }.addAll(mangaDir.files)
+                }
+                lastRenew = System.currentTimeMillis()
+                activeScanMutations = null
             }
-
-            // Evict manga we know belong to this source but no longer have an on-disk folder,
-            // so deletions made outside the app (or by a previous cleanup) don't linger forever.
-            val knownMangaIds = sourceMangaRaw.mapNotNull { it.id }
-            val staleMangaIds = knownMangaIds.filter { it !in trueMangaDirs }
-            staleMangaIds.forEach { mangaFiles.remove(it) }
-
-            mangaFiles.putAll(trueMangaDirs)
+            return true
+        } finally {
+            synchronized(renewLock) {
+                if (activeScanMutations === mutations) {
+                    activeScanMutations = null
+                }
+            }
         }
     }
 
@@ -385,10 +434,12 @@ class DownloadCache(
         manga: Manga,
     ) {
         val id = manga.id ?: return
+        val lowerName = chapterDirName.lowercase()
         synchronized(renewLock) {
             mangaFiles
                 .getOrPut(id) { newFileSet() }
-                .add(chapterDirName.lowercase())
+                .add(lowerName)
+            activeScanMutations?.add(CacheMutation.AddChapter(id, lowerName))
         }
         persistToDiskDebounced()
     }
@@ -404,13 +455,15 @@ class DownloadCache(
         manga: Manga,
     ) {
         val id = manga.id ?: return
+        val lowerNames =
+            chapters
+                .flatMap { provider.getValidChapterDirNames(it) }
+                .map { it.lowercase() }
+                .toSet()
+        if (lowerNames.isEmpty()) return
         synchronized(renewLock) {
-            val files = mangaFiles[id] ?: return
-            for (chapter in chapters) {
-                provider.getValidChapterDirNames(chapter).forEach { fileName ->
-                    files.remove(fileName.lowercase())
-                }
-            }
+            mangaFiles[id]?.removeAll(lowerNames)
+            activeScanMutations?.add(CacheMutation.RemoveNames(id, lowerNames))
         }
         persistToDiskDebounced()
     }
@@ -420,11 +473,11 @@ class DownloadCache(
         manga: Manga,
     ) {
         val id = manga.id ?: return
+        val lowerNames = folders.map { it.lowercase() }.toSet()
+        if (lowerNames.isEmpty()) return
         synchronized(renewLock) {
-            val files = mangaFiles[id] ?: return
-            for (folder in folders) {
-                files.remove(folder.lowercase())
-            }
+            mangaFiles[id]?.removeAll(lowerNames)
+            activeScanMutations?.add(CacheMutation.RemoveNames(id, lowerNames))
         }
         persistToDiskDebounced()
     }
@@ -449,44 +502,28 @@ class DownloadCache(
      */
     fun removeManga(manga: Manga) {
         val id = manga.id ?: return
-        synchronized(renewLock) { mangaFiles.remove(id) }
+        synchronized(renewLock) {
+            mangaFiles.remove(id)
+            activeScanMutations?.add(CacheMutation.RemoveManga(id))
+        }
         persistToDiskDebounced()
     }
 
-    /**
-     * On-disk snapshot of [mangaFiles], written debounced on every change and read back on init
-     * so a cold app start can skip the filesystem scan entirely if a recent one exists.
-     */
-    @Serializable
-    private data class DiskCacheSnapshot(
-        val directory: String,
-        val scannedAt: Long,
-        val mangaFiles: Map<Long, List<String>> = emptyMap(),
-    )
+    private sealed class CacheMutation {
+        data class AddChapter(
+            val mangaId: Long,
+            val name: String,
+        ) : CacheMutation()
 
-    /**
-     * Class to store the files under the root downloads directory.
-     */
-    private class RootDirectory(
-        val dir: UniFile,
-        var files: Map<Long, SourceDirectory> = hashMapOf(),
-    )
+        data class RemoveNames(
+            val mangaId: Long,
+            val names: Set<String>,
+        ) : CacheMutation()
 
-    /**
-     * Class to store the files under a source directory.
-     */
-    private class SourceDirectory(
-        val dir: UniFile,
-        var files: Map<Long, MutableSet<String>> = hashMapOf(),
-    )
-
-    /**
-     * Class to store the files under a manga directory.
-     */
-    private class MangaDirectory(
-        val dir: UniFile,
-        var files: MutableSet<String> = hashSetOf(),
-    )
+        data class RemoveManga(
+            val mangaId: Long,
+        ) : CacheMutation()
+    }
 
     /**
      * Returns a new map containing only the key entries of [transform] that are not null.
@@ -509,5 +546,159 @@ class DownloadCache(
             }
         }
         return destination
+    }
+}
+
+internal const val DEFAULT_SCAN_CONCURRENCY = 4
+
+@Serializable
+internal data class DownloadCacheSnapshot(
+    val directory: String,
+    val scannedAt: Long,
+    val mangaFiles: Map<Long, List<String>> = emptyMap(),
+) {
+    fun encode(protoBuf: ProtoBuf): ByteArray {
+        val payload = protoBuf.encodeToByteArray(this)
+        val crc = computeCrc32(payload, 0, payload.size)
+        return ByteBuffer
+            .allocate(HEADER_SIZE + payload.size)
+            .putInt(FORMAT_VERSION)
+            .putInt(crc)
+            .put(payload)
+            .array()
+    }
+
+    fun isFreshFor(
+        directoryKey: String,
+        nowMs: Long,
+        renewIntervalMs: Long,
+    ): Boolean = directory == directoryKey && (nowMs - scannedAt) in 0L until renewIntervalMs
+
+    companion object {
+        const val CACHE_FILE_NAME = "dl_index_cache_v3"
+        private const val FORMAT_VERSION = 3
+        private const val HEADER_SIZE = Int.SIZE_BYTES * 2
+
+        fun decodeOrNull(
+            bytes: ByteArray,
+            protoBuf: ProtoBuf,
+        ): DownloadCacheSnapshot? {
+            if (bytes.size <= HEADER_SIZE) return null
+            val buffer = ByteBuffer.wrap(bytes)
+            if (buffer.getInt() != FORMAT_VERSION) return null
+            val expectedCrc = buffer.getInt()
+            val payloadLength = bytes.size - HEADER_SIZE
+            if (computeCrc32(bytes, HEADER_SIZE, payloadLength) != expectedCrc) return null
+            return try {
+                val payload = bytes.copyOfRange(HEADER_SIZE, bytes.size)
+                protoBuf.decodeFromByteArray<DownloadCacheSnapshot>(payload)
+            } catch (_: SerializationException) {
+                null
+            } catch (_: IllegalArgumentException) {
+                null
+            } catch (_: IndexOutOfBoundsException) {
+                null
+            } catch (_: NegativeArraySizeException) {
+                null
+            }
+        }
+
+        private fun computeCrc32(
+            bytes: ByteArray,
+            offset: Int,
+            length: Int,
+        ): Int =
+            CRC32()
+                .apply { update(bytes, offset, length) }
+                .value
+                .toInt()
+    }
+}
+
+internal data class ScannedSourceResult(
+    val knownMangaIds: List<Long>,
+    val filesByMangaId: Map<Long, Set<String>>,
+)
+
+internal suspend fun <D> scanSourceDirectoriesParallel(
+    sourceDirGroups: Map<Long, List<D>>,
+    knownMangaBySource: Map<Long, List<Triple<Long, Boolean, Set<String>>>>,
+    listChildren: suspend (D) -> List<D>,
+    dirName: (D) -> String?,
+    maxConcurrency: Int = DEFAULT_SCAN_CONCURRENCY,
+    dispatcher: CoroutineDispatcher = Dispatchers.IO,
+): List<ScannedSourceResult> {
+    if (sourceDirGroups.isEmpty()) return emptyList()
+    val semaphore = Semaphore(maxConcurrency.coerceAtLeast(1))
+    val sourceLookups =
+        sourceDirGroups.entries.mapNotNull { (sourceId, sourceDirs) ->
+            val knownManga = knownMangaBySource[sourceId] ?: return@mapNotNull null
+            val mangaIdByDirName = LinkedHashMap<String, Long>()
+            knownManga
+                .sortedByDescending { it.second }
+                .forEach { (id, _, dirNames) ->
+                    dirNames.forEach { name ->
+                        mangaIdByDirName.putIfAbsent(name.lowercase(), id)
+                    }
+                }
+            Triple(knownManga.map { it.first }, sourceDirs, mangaIdByDirName)
+        }
+    if (sourceLookups.isEmpty()) return emptyList()
+
+    return coroutineScope {
+        val matchedBySource =
+            sourceLookups.map { (knownIds, sourceDirs, mangaIdByDirName) ->
+                val deferredDirs =
+                    sourceDirs.map { sourceDir ->
+                        async(dispatcher) {
+                            semaphore.withPermit { listChildren(sourceDir) }
+                        }
+                    }
+                Triple(knownIds, mangaIdByDirName, deferredDirs)
+            }
+
+        val resolvedSources =
+            matchedBySource.map { (knownIds, mangaIdByDirName, deferredDirs) ->
+                val matchedDirs =
+                    deferredDirs
+                        .awaitAll()
+                        .flatten()
+                        .mapNotNull { mangaDir ->
+                            val name = dirName(mangaDir) ?: return@mapNotNull null
+                            val mangaId = mangaIdByDirName[name.lowercase()] ?: return@mapNotNull null
+                            mangaId to mangaDir
+                        }
+                knownIds to matchedDirs
+            }
+
+        val chapterJobsBySource =
+            resolvedSources.map { (knownIds, matchedDirs) ->
+                val deferredChapters =
+                    matchedDirs.map { (mangaId, mangaDir) ->
+                        async(dispatcher) {
+                            val chapterNames =
+                                semaphore
+                                    .withPermit { listChildren(mangaDir) }
+                                    .mapNotNull { chapterFile ->
+                                        dirName(chapterFile)
+                                            ?.substringBeforeLast(".cbz")
+                                            ?.lowercase()
+                                    }
+                            mangaId to chapterNames
+                        }
+                    }
+                knownIds to deferredChapters
+            }
+
+        chapterJobsBySource.map { (knownIds, deferredChapters) ->
+            val filesByMangaId = LinkedHashMap<Long, MutableSet<String>>()
+            deferredChapters.awaitAll().forEach { (mangaId, chapterNames) ->
+                filesByMangaId.getOrPut(mangaId) { LinkedHashSet() }.addAll(chapterNames)
+            }
+            ScannedSourceResult(
+                knownMangaIds = knownIds,
+                filesByMangaId = filesByMangaId,
+            )
+        }
     }
 }

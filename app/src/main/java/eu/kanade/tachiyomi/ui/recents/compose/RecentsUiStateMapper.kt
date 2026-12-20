@@ -83,6 +83,7 @@ class RecentsUiStateMapper(
         downloadsQueue: List<Download>,
         downloadsPaused: Boolean,
         downloadsSheetVisible: Boolean,
+        isIndexingDownloads: Boolean = false,
         updatesFilter: UpdatesFilterState = UpdatesFilterState.DEFAULT,
         updatesFilterSheetVisible: Boolean = false,
     ): RecentsUiState {
@@ -176,6 +177,7 @@ class RecentsUiStateMapper(
             downloadsSheetVisible = downloadsSheetVisible,
             downloads = mapDownloads(downloadsQueue),
             downloadsPaused = downloadsPaused,
+            isIndexingDownloads = isIndexingDownloads,
             updatesFilter = updatesFilter,
             updatesFilterSheetVisible = updatesFilterSheetVisible,
         )

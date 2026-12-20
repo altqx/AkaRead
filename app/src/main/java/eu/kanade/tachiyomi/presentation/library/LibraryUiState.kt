@@ -132,6 +132,7 @@ data class LibraryUiState(
     val hopperVisible: Boolean = true,
     val isLoading: Boolean = false,
     val isRefreshing: Boolean = false,
+    val isIndexingDownloads: Boolean = false,
     val errorMessage: String? = null,
     val hasActiveFilters: Boolean = false,
     val refreshEnabled: Boolean = true,

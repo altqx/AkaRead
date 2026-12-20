@@ -313,6 +313,7 @@ fun RecentsScreen(
             DownloadsSheetContent(
                 downloads = state.downloads,
                 isPaused = state.downloadsPaused,
+                isIndexingDownloads = state.isIndexingDownloads,
                 onPauseClick = onPauseDownloads,
                 onResumeClick = onResumeDownloads,
                 onCancelDownload = onCancelDownload,

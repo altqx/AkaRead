@@ -37,6 +37,7 @@ fun buildLibraryUiState(
     showGlobalSearch: Boolean,
     sourceIconCache: LibrarySourceIconCache?,
     showCategoryRefresh: Boolean = true,
+    isIndexingDownloads: Boolean = false,
 ): LibraryUiState {
     val categories = presenter.categories
     val queryNode = query.takeIf { it.isNotBlank() }?.let { QueryNode.from(it) }
@@ -145,6 +146,7 @@ fun buildLibraryUiState(
         hopperVisible = hopperVisible,
         isLoading = isLoading,
         isRefreshing = isRefreshing,
+        isIndexingDownloads = isIndexingDownloads,
         errorMessage = null,
         hasActiveFilters = presenter.hasActiveFilters,
         refreshEnabled = refreshEnabled,

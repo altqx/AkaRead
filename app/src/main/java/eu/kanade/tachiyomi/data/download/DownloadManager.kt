@@ -13,6 +13,7 @@ import eu.kanade.tachiyomi.source.SourceManager
 import eu.kanade.tachiyomi.source.model.Page
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.GlobalScope
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import timber.log.Timber
 import uy.kohesive.injekt.injectLazy
@@ -53,6 +54,9 @@ class DownloadManager(
 
     /** True once the download cache's first directory scan has completed. */
     val isCacheInitialized: Boolean get() = cache.isInitialized.value
+
+    /** True while the download cache is scanning the downloads directory. */
+    val isInitializing: StateFlow<Boolean> get() = cache.isInitializing
 
     /** Suspends until the download cache's first directory scan has completed. */
     suspend fun awaitDownloadCacheReady() = cache.awaitInitialScan()

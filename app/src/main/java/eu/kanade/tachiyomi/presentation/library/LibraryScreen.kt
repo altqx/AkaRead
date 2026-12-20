@@ -119,6 +119,7 @@ import eu.kanade.tachiyomi.presentation.core.components.EmptyScreen
 import eu.kanade.tachiyomi.presentation.core.components.ErrorScreen
 import eu.kanade.tachiyomi.presentation.core.components.ExpressivePillTabRow
 import eu.kanade.tachiyomi.presentation.core.components.ExpressiveTabItem
+import eu.kanade.tachiyomi.presentation.core.components.IndexingDownloadsBanner
 import eu.kanade.tachiyomi.presentation.core.components.LoadingScreen
 import eu.kanade.tachiyomi.ui.base.BulkDownloadOption
 import eu.kanade.tachiyomi.ui.library.LibraryGridColumns
@@ -506,6 +507,14 @@ fun LibraryScreen(
                     )
                 }
             }
+
+            IndexingDownloadsBanner(
+                visible = state.isIndexingDownloads && state.badgeConfig.showDownloadBadge,
+                modifier =
+                    Modifier
+                        .align(Alignment.TopCenter)
+                        .padding(top = topPadding + tabRowHeight + 4.dp),
+            )
 
             val isLeftHopper = state.hopperGravity == LibraryHopperGravity.START
             val hopperAlignment = if (isLeftHopper) Alignment.BottomStart else Alignment.BottomEnd

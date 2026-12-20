@@ -101,6 +101,7 @@ data class RecentsUiState(
     val downloadsSheetVisible: Boolean = false,
     val downloads: List<DownloadUiState> = emptyList(),
     val downloadsPaused: Boolean = false,
+    val isIndexingDownloads: Boolean = false,
     val upcomingSheetVisible: Boolean = false,
     val upcomingGroups: List<UpcomingDateGroupUiState> = emptyList(),
     val updatesFilter: UpdatesFilterState = UpdatesFilterState.DEFAULT,

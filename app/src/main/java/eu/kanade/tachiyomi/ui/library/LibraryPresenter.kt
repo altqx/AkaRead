@@ -53,6 +53,7 @@ import eu.kanade.tachiyomi.util.system.withUIContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
@@ -103,6 +104,9 @@ class LibraryPresenter(
 
     val isLoggedIntoTracking
         get() = loggedServices.isNotEmpty()
+
+    val isDownloadCacheInitializing: StateFlow<Boolean>
+        get() = downloadManager.isInitializing
 
     /** Current categories of the library. */
     var categories: List<Category> = emptyList()

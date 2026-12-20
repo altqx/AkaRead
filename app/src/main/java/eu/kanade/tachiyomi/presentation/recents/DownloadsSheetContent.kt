@@ -89,6 +89,7 @@ import eu.kanade.tachiyomi.data.download.DownloadSourceGroup
 import eu.kanade.tachiyomi.data.download.groupDownloadsBySource
 import eu.kanade.tachiyomi.data.download.reorderItemWithinSource
 import eu.kanade.tachiyomi.data.download.reorderSourceSections
+import eu.kanade.tachiyomi.presentation.core.components.IndexingDownloadsBanner
 import eu.kanade.tachiyomi.presentation.manga.ChapterDownloadUiState
 import eu.kanade.tachiyomi.util.compose.AppComposeTheme
 import sh.calvin.reorderable.ReorderableCollectionItemScope
@@ -116,6 +117,7 @@ fun DownloadsSheetContent(
     onMoveSeriesToBottom: ((DownloadUiState) -> Unit)? = null,
     onReorder: ((List<Long>) -> Unit)? = null,
     onSort: ((DownloadQueueSort) -> Unit)? = null,
+    isIndexingDownloads: Boolean = false,
 ) {
     var sortMenuExpanded by remember { mutableStateOf(false) }
     var headerMenuExpanded by remember { mutableStateOf(false) }
@@ -317,6 +319,8 @@ fun DownloadsSheetContent(
                 }
             }
         }
+
+        IndexingDownloadsBanner(visible = isIndexingDownloads)
 
         if (downloads.isEmpty()) {
             Column(

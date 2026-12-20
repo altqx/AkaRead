@@ -239,6 +239,12 @@ class RecentsController(
         binding.composeView.doOnLayout { updateContentPadding() }
 
         collectDisplayPreferenceFlows()
+        presenter.downloadManager.isInitializing
+            .onEach { indexing ->
+                if (isBindingInitialized && uiState.isIndexingDownloads != indexing) {
+                    uiState = uiState.copy(isIndexingDownloads = indexing)
+                }
+            }.launchIn(viewScope)
         rebuildUiState()
         updateContentPadding()
 
@@ -437,6 +443,7 @@ class RecentsController(
                     downloadsQueue = presenter.downloadManager.queue,
                     downloadsPaused = presenter.downloadManager.isPaused(),
                     downloadsSheetVisible = current.downloadsSheetVisible,
+                    isIndexingDownloads = presenter.downloadManager.isInitializing.value,
                     updatesFilter = presenter.preferences.updatesFilterState(),
                     updatesFilterSheetVisible = current.updatesFilterSheetVisible,
                 ).copy(
@@ -1117,6 +1124,7 @@ class RecentsController(
                 downloadsSheetVisible = visible,
                 downloads = mapper().mapDownloads(presenter.downloadManager.queue),
                 downloadsPaused = presenter.downloadManager.isPaused(),
+                isIndexingDownloads = presenter.downloadManager.isInitializing.value,
                 upcomingSheetVisible = if (visible) false else uiState.upcomingSheetVisible,
             )
         if (isControllerVisible) {

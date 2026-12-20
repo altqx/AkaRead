@@ -293,6 +293,7 @@ open class LibraryController(
                 showGlobalSearch = !isSubClass && query.isNotBlank(),
                 sourceIconCache = if (preferences.sourceBadge().get()) sourceIconCache else null,
                 showCategoryRefresh = !isSubClass,
+                isIndexingDownloads = presenter.isDownloadCacheInitializing.value,
             )
         composeHolder.uiState.selectedCategory?.let { currentCategoryName = it.name }
     }
@@ -552,6 +553,12 @@ open class LibraryController(
             .debounce(200.milliseconds)
             .onEach(::onUpdateManga)
             .launchIn(viewScope)
+        presenter.isDownloadCacheInitializing
+            .onEach { indexing ->
+                if (isBindingInitialized && composeHolder.uiState.isIndexingDownloads != indexing) {
+                    composeHolder.uiState = composeHolder.uiState.copy(isIndexingDownloads = indexing)
+                }
+            }.launchIn(viewScope)
 
         activityBinding?.appBar?.lockYPos = false
         activityBinding?.appBar?.y = 0f
