@@ -15,6 +15,8 @@ import androidx.activity.BackEventCompat
 import androidx.appcompat.widget.SearchView
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -63,9 +65,9 @@ import app.akaread.ui.main.compose.mainShellState
 import app.akaread.ui.main.compose.recordAppBarScrollProgress
 import app.akaread.ui.main.compose.recordBottomBarHiddenProgress
 import app.akaread.ui.main.compose.rememberShellContentPadding
-import app.akaread.ui.base.controller.compose.ComposeViewBinding
-import app.akaread.ui.base.controller.compose.createComposeViewBinding
-import app.akaread.ui.base.controller.compose.setOwnersFrom
+import app.akaread.ui.source.browse.compose.ComposeViewBinding
+import app.akaread.ui.source.browse.compose.createComposeViewBinding
+import app.akaread.ui.source.browse.compose.setOwnersFrom
 import app.akaread.ui.setting.SettingsBrowseController
 import app.akaread.ui.setting.SettingsSourcesController
 import app.akaread.ui.source.browse.BrowseSourceController
@@ -80,6 +82,7 @@ import app.akaread.ui.source.searchhistory.addToSearchHistory
 import app.akaread.util.compose.AppComposeTheme
 import app.akaread.util.system.dpToPx
 import app.akaread.util.system.getBottomGestureInsets
+import app.akaread.util.system.launchUI
 import app.akaread.util.system.openInBrowser
 import app.akaread.util.system.rootWindowInsetsCompat
 import app.akaread.util.system.spToPx
@@ -137,7 +140,7 @@ class BrowseController :
     private val searchHistory =
         SearchHistoryDelegate(
             controller = this,
-            container = { sheetCoordinator ?: binding.composeView },
+            container = { binding.container },
             recycler = { null },
             extraShouldShow = { !showingExtensions },
             showFilterSnapshots = { true },
@@ -198,6 +201,7 @@ class BrowseController :
             AppComposeTheme {
                 val shellState = mainShellState
                 LaunchedEffect(
+                    shellState?.restingTopPaddingPx,
                     shellState?.restingBottomPaddingPx,
                     shellState?.bottomBarHiddenProgress,
                     shellState?.bottomNavVisible,
@@ -264,10 +268,16 @@ class BrowseController :
     private fun setupWindowInsets() {
         ViewCompat.setOnApplyWindowInsetsListener(binding.composeView) { _, insets ->
             val systemInsets = insets.getInsets(WindowInsetsCompat.Type.systemBars())
-            topPaddingPx = systemInsets.top + (fullAppBarHeight ?: activityBinding?.appBar?.height ?: 0)
+            topPaddingPx =
+                mainShellState?.restingTopPaddingPx?.takeIf { it > 0 }
+                    ?: (systemInsets.top + (fullAppBarHeight ?: activityBinding?.appBar?.height ?: 0))
             headerHeight = topPaddingPx
             bottomPaddingPx =
-                (activityBinding?.bottomNav?.height ?: systemInsets.bottom) + 58.spToPx
+                (
+                    mainShellState?.restingBottomPaddingPx?.takeIf { it > 0 }
+                        ?: activityBinding?.bottomNav?.height
+                        ?: systemInsets.bottom
+                ) + 58.spToPx
             deviceRadius =
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                     val wInsets = insets.toWindowInsets()
@@ -619,7 +629,12 @@ class BrowseController :
         sheet.migrationFrameLayout?.binding?.fastScroller?.updateLayoutParams<ViewGroup.MarginLayoutParams> {
             bottomMargin = padding
         }
+        shellState?.restingTopPaddingPx?.takeIf { it > 0 }?.let {
+            topPaddingPx = it
+            headerHeight = it
+        }
         bottomPaddingPx = padding + 68.dpToPx
+        searchHistory.view?.setContentPadding(top = topPaddingPx, bottom = bottomPaddingPx)
     }
 
     override fun showSheet() {
@@ -796,16 +811,37 @@ class BrowseController :
 
         presenter.updateSources()
 
-        snackbar =
-            view?.snack(R.string.source_hidden, Snackbar.LENGTH_INDEFINITE) {
-                anchorView = extSheet ?: binding.composeView
-                setAction(R.string.undo) {
-                    val newCurrent = preferences.hiddenSources().get()
-                    preferences.hiddenSources().set(newCurrent - source.id.toString())
-                    presenter.updateSources()
+        val undoAction = {
+            val newCurrent = preferences.hiddenSources().get()
+            preferences.hiddenSources().set(newCurrent - source.id.toString())
+            presenter.updateSources()
+        }
+        val context = view?.context
+        val hostState = mainShellState?.snackbarHostState
+        if (hostState != null && context != null) {
+            snackbar?.dismiss()
+            hostState.currentSnackbarData?.dismiss()
+            viewScope.launchUI {
+                val result =
+                    hostState.showSnackbar(
+                        message = context.getString(R.string.source_hidden),
+                        actionLabel = context.getString(R.string.undo),
+                        duration = SnackbarDuration.Long,
+                    )
+                if (result == SnackbarResult.ActionPerformed) {
+                    undoAction()
                 }
             }
-        (activity as? MainActivity)?.setUndoSnackBar(snackbar)
+        } else {
+            snackbar?.dismiss()
+            snackbar =
+                view?.snack(R.string.source_hidden, Snackbar.LENGTH_INDEFINITE) {
+                    setAction(R.string.undo) {
+                        undoAction()
+                    }
+                }
+            (activity as? MainActivity)?.setUndoSnackBar(snackbar)
+        }
     }
 
     private fun pinCatalogue(
