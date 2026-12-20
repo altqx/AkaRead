@@ -24,6 +24,7 @@ import app.akaread.util.system.localeContext
 import app.akaread.util.system.notificationManager
 import app.akaread.util.system.toast
 import app.akaread.util.system.tryToSetForeground
+import app.akaread.util.system.withUIContext
 import app.akaread.di.AppGraph
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -41,6 +42,7 @@ import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import timber.log.Timber
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.math.max
 
@@ -75,7 +77,9 @@ class ExtensionInstallerJob(
         val reRunUpdateCheck = showUpdated > 0
 
         if (!showUpdatedNotification && !preferences.hasPromptedBeforeUpdateAll().get()) {
-            context.toast(R.string.some_extensions_may_prompt)
+            withUIContext {
+                context.toast(R.string.some_extensions_may_prompt)
+            }
             preferences.hasPromptedBeforeUpdateAll().set(true)
         }
 
@@ -88,6 +92,7 @@ class ExtensionInstallerJob(
                 Timber.e(e, "Cannot decode string")
                 null
             } ?: return Result.failure()
+        extensionManager.awaitLoaded()
         val list =
             infos.filter {
                 val installedExt =
@@ -101,9 +106,9 @@ class ExtensionInstallerJob(
         activeInstallsList.addAllAbsent(runInstalls)
         try {
             emitScope.launch { list.forEach { extensionManager.setPending(it.pkgName) } }
-            var installed = 0
-            val installedExtensions = mutableListOf<ExtensionManager.ExtensionInfo>()
-            val failedExtensions = mutableListOf<ExtensionManager.ExtensionInfo>()
+            val installed = AtomicInteger(0)
+            val installedExtensions = CopyOnWriteArrayList<ExtensionManager.ExtensionInfo>()
+            val failedExtensions = CopyOnWriteArrayList<ExtensionManager.ExtensionInfo>()
             val requestSemaphore = Semaphore(3)
             var currentJob: Job? = null
             try {
@@ -121,11 +126,13 @@ class ExtensionInstallerJob(
                                                         activeInstallsList.remove(extension.pkgName)
                                                         if (it.first == InstallStep.Installed) {
                                                             installedExtensions.add(extension)
-                                                            installed++
-                                                            val prefCount = preferences.extensionUpdatesCount().get()
-                                                            preferences
-                                                                .extensionUpdatesCount()
-                                                                .set(max(prefCount - 1, 0))
+                                                            installed.incrementAndGet()
+                                                            synchronized(preferences) {
+                                                                val prefCount = preferences.extensionUpdatesCount().get()
+                                                                preferences
+                                                                    .extensionUpdatesCount()
+                                                                    .set(max(prefCount - 1, 0))
+                                                            }
                                                         } else {
                                                             // Keep this extension counted as a pending update so it
                                                             // isn't silently dropped - the re-check triggered below
@@ -133,7 +140,7 @@ class ExtensionInstallerJob(
                                                             failedExtensions.add(extension)
                                                         }
                                                     }
-                                                    notifier.showProgressNotification(installed, list.size)
+                                                    notifier.showProgressNotification(installed.get(), list.size)
                                                     if (runInstalls.none { pkg -> pkg in activeInstallsList } || isStopped) {
                                                         cancel()
                                                     }
@@ -151,8 +158,8 @@ class ExtensionInstallerJob(
                 }
             }
 
-            if (showUpdatedNotification && installedExtensions.size > 0) {
-                notifier.showUpdatedNotification(installedExtensions, preferences.hideNotificationContent())
+            if (showUpdatedNotification && installedExtensions.isNotEmpty()) {
+                notifier.showUpdatedNotification(installedExtensions.toList(), preferences.hideNotificationContent())
             }
             if (reRunUpdateCheck || failedExtensions.isNotEmpty()) {
                 ExtensionUpdateJob.runJobAgain(context, NetworkType.CONNECTED, false)
@@ -200,6 +207,7 @@ class ExtensionInstallerJob(
             info: List<ExtensionManager.ExtensionInfo>,
             showUpdatedExtension: Int = -1,
         ) {
+            if (info.isEmpty()) return
             // chunked to satisfy input limits
             val requests =
                 info.chunked(32).map {

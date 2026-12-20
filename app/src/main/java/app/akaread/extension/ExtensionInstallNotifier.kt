@@ -69,26 +69,26 @@ class ExtensionInstallNotifier(
         extensions: List<ExtensionManager.ExtensionInfo>,
         hideContent: Boolean,
     ) {
-        context.notificationManager.notify(
-            Notifications.ID_UPDATED_EXTS,
-            progressNotificationBuilder
-                .setChannelId(Notifications.CHANNEL_EXT_UPDATED)
-                .setContentTitle(
+        val notification =
+            context.notificationBuilder(Notifications.CHANNEL_EXT_UPDATED) {
+                setLargeIcon(notificationBitmap)
+                setContentTitle(
                     context.resources.getQuantityString(
                         R.plurals.extensions_updated_plural,
                         extensions.size,
                         extensions.size,
                     ),
-                ).setSmallIcon(R.drawable.ic_extension_updated_24dp)
-                .setOngoing(false)
-                .setContentIntent(NotificationReceiver.openExtensionsPendingActivity(context))
-                .clearActions()
-                .setProgress(0, 0, false)
-                .apply {
-                    if (!hideContent) {
-                        setContentText(extensions.joinToString(", ") { it.name })
-                    }
-                }.build(),
-        )
+                )
+                setSmallIcon(R.drawable.ic_extension_updated_24dp)
+                setOngoing(false)
+                setSilent(false)
+                setAutoCancel(true)
+                color = ContextCompat.getColor(context, R.color.primaryAkaRead)
+                setContentIntent(NotificationReceiver.openExtensionsPendingActivity(context))
+                if (!hideContent) {
+                    setContentText(extensions.joinToString(", ") { it.name })
+                }
+            }.build()
+        context.notificationManager.notify(Notifications.ID_UPDATED_EXTS, notification)
     }
 }
