@@ -66,6 +66,7 @@ fun DownloadsSettingsScreen(
     val removeExcludeCategories by preferences.removeExcludeCategories().collectAsState()
     val removeBookmarkedChapters by preferences.removeBookmarkedChapters().collectAsState()
     val downloadNewChapters by preferences.downloadNewChapters().collectAsState()
+    val downloadNewUnreadChaptersOnly by preferences.downloadNewUnreadChaptersOnly().collectAsState()
     val downloadNewChaptersInCategories by preferences.downloadNewChaptersInCategories().collectAsState()
     val excludeCategoriesInDownloadNew by preferences.excludeCategoriesInDownloadNew().collectAsState()
     val autoDownloadWhileReading by preferences.autoDownloadWhileReading().collectAsState()
@@ -141,6 +142,7 @@ fun DownloadsSettingsScreen(
                 put("category_download_new_chapters", index++)
                 put(Keys.downloadNew, index++)
                 if (downloadNewChapters) {
+                    put(Keys.downloadNewUnreadChaptersOnly, index++)
                     put("download_new_categories", index++)
                 }
                 put("category_download_ahead", index++)
@@ -288,6 +290,20 @@ fun DownloadsSettingsScreen(
             )
         }
         if (downloadNewChapters) {
+            item(key = Keys.downloadNewUnreadChaptersOnly) {
+                SwitchPreferenceRow(
+                    modifier =
+                        if (highlightedKey == Keys.downloadNewUnreadChaptersOnly) {
+                            Modifier.background(highlightedBackground)
+                        } else {
+                            Modifier
+                        },
+                    title = stringResource(R.string.download_new_unread_chapters_only),
+                    summary = stringResource(R.string.download_new_unread_chapters_only_summary),
+                    checked = downloadNewUnreadChaptersOnly,
+                    onCheckedChange = { preferences.downloadNewUnreadChaptersOnly().set(it) },
+                )
+            }
             item(key = "download_new_categories") {
                 ListPreferenceRow(
                     modifier = if (highlightedKey == "download_new_categories") Modifier.background(highlightedBackground) else Modifier,

@@ -44,6 +44,7 @@ import eu.kanade.tachiyomi.util.chapter.ChapterUtil
 import eu.kanade.tachiyomi.util.chapter.syncChaptersWithSource
 import eu.kanade.tachiyomi.util.chapter.syncChaptersWithTrackServiceTwoWay
 import eu.kanade.tachiyomi.util.chapter.updateTrackChapterMarkedAsRead
+import eu.kanade.tachiyomi.util.filterNewChaptersForDownload
 import eu.kanade.tachiyomi.util.isLocal
 import eu.kanade.tachiyomi.util.lang.trimOrNull
 import eu.kanade.tachiyomi.util.manga.MangaShortcutManager
@@ -431,11 +432,15 @@ class MangaDetailsPresenter(
                 val newChapters = syncChaptersWithSource(db, finChapters, manga, source)
                 if (newChapters.first.isNotEmpty()) {
                     if (manga.shouldDownloadNewChapters(db, preferences)) {
-                        downloadChapters(
-                            newChapters.first
-                                .sortedBy { it.chapter_number }
-                                .map { it.toModel() },
-                        )
+                        val chaptersToDownload =
+                            manga.filterNewChaptersForDownload(
+                                newChapters.first.sortedBy { it.chapter_number },
+                                db,
+                                preferences,
+                            )
+                        if (chaptersToDownload.isNotEmpty()) {
+                            downloadChapters(chaptersToDownload.map { it.toModel() })
+                        }
                     }
                     view?.view?.context?.let { mangaShortcutManager.updateShortcuts(it) }
                 }

@@ -148,6 +148,12 @@ class SettingsDownloadController : ComposeSettingsController() {
                     bindTo(preferences.downloadNewChapters())
                     titleRes = R.string.download_new_chapters
                 }
+                switchPreference {
+                    bindTo(preferences.downloadNewUnreadChaptersOnly())
+                    titleRes = R.string.download_new_unread_chapters_only
+                    summaryRes = R.string.download_new_unread_chapters_only_summary
+                    preferences.downloadNewChapters().asImmediateFlowIn(viewScope) { isVisible = it }
+                }
                 triStateListPreference(activity) {
                     preferences.apply {
                         bindTo(downloadNewChaptersInCategories(), excludeCategoriesInDownloadNew())

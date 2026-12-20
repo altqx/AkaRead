@@ -50,6 +50,7 @@ import eu.kanade.tachiyomi.source.model.UpdateStrategy
 import eu.kanade.tachiyomi.source.online.HttpSource
 import eu.kanade.tachiyomi.util.chapter.syncChaptersWithSource
 import eu.kanade.tachiyomi.util.chapter.syncChaptersWithTrackServiceTwoWay
+import eu.kanade.tachiyomi.util.filterNewChaptersForDownload
 import eu.kanade.tachiyomi.util.manga.MangaShortcutManager
 import eu.kanade.tachiyomi.util.shouldDownloadNewChapters
 import eu.kanade.tachiyomi.util.storage.getUriCompat
@@ -486,11 +487,16 @@ class LibraryUpdateJob(
                     val newChapters = syncChaptersWithSource(db, fetchedChapters, manga, source)
                     if (newChapters.first.isNotEmpty()) {
                         if (shouldDownload) {
-                            downloadChapters(
-                                manga,
-                                newChapters.first.sortedBy { it.chapter_number },
-                            )
-                            hasDownloads = true
+                            val chaptersToDownload =
+                                manga.filterNewChaptersForDownload(
+                                    newChapters.first.sortedBy { it.chapter_number },
+                                    db,
+                                    preferences,
+                                )
+                            if (chaptersToDownload.isNotEmpty()) {
+                                downloadChapters(manga, chaptersToDownload)
+                                hasDownloads = true
+                            }
                         }
                         newUpdates[manga] =
                             newChapters.first.sortedBy { it.chapter_number }.toTypedArray()

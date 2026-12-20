@@ -12,6 +12,7 @@ import com.google.android.material.snackbar.Snackbar
 import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.data.database.DatabaseHelper
 import eu.kanade.tachiyomi.data.database.models.Category
+import eu.kanade.tachiyomi.data.database.models.Chapter
 import eu.kanade.tachiyomi.data.database.models.Manga
 import eu.kanade.tachiyomi.data.database.models.MangaCategory
 import eu.kanade.tachiyomi.data.preference.PreferencesHelper
@@ -72,6 +73,40 @@ fun Manga.shouldDownloadNewChapters(
     if (includedCategories.isEmpty()) return true
 
     return categoriesForManga.any { it in includedCategories }
+}
+
+fun Manga.filterNewChaptersForDownload(
+    newChapters: List<Chapter>,
+    db: DatabaseHelper,
+    prefs: PreferencesHelper,
+): List<Chapter> {
+    if (newChapters.isEmpty() || !prefs.downloadNewUnreadChaptersOnly().get()) {
+        return newChapters
+    }
+    val readChapterNumbers =
+        db
+            .getChapters(this)
+            .executeAsBlocking()
+            .asSequence()
+            .filter { it.read && it.isRecognizedNumber }
+            .map { it.chapter_number }
+            .toSet()
+    return filterUnreadNewChapters(
+        newChapters = newChapters,
+        unreadOnly = true,
+        readChapterNumbers = readChapterNumbers,
+    )
+}
+
+internal fun filterUnreadNewChapters(
+    newChapters: List<Chapter>,
+    unreadOnly: Boolean,
+    readChapterNumbers: Set<Float> = emptySet(),
+): List<Chapter> {
+    if (!unreadOnly) return newChapters
+    return newChapters.filterNot { chapter ->
+        chapter.read || (chapter.isRecognizedNumber && chapter.chapter_number in readChapterNumbers)
+    }
 }
 
 fun Manga.moveCategories(

@@ -452,6 +452,8 @@ class PreferencesHelper(
 
     fun downloadNewChapters() = flowPrefs.getBoolean(Keys.downloadNew, false)
 
+    fun downloadNewUnreadChaptersOnly() = flowPrefs.getBoolean(Keys.downloadNewUnreadChaptersOnly, false)
+
     fun downloadNewChaptersInCategories() = flowPrefs.getStringSet("download_new_categories", emptySet())
 
     fun excludeCategoriesInDownloadNew() = flowPrefs.getStringSet("download_new_categories_exclude", emptySet())

@@ -180,6 +180,8 @@ object PreferenceKeys {
 
     const val downloadNew = "download_new"
 
+    const val downloadNewUnreadChaptersOnly = "download_new_unread_chapters_only"
+
     const val libraryLayout = "pref_display_library_layout"
 
     const val libraryCategoryTabs = "pref_library_category_tabs"

@@ -1112,6 +1112,8 @@
     <string name="auto_download_while_reading">Auto download while reading</string>
     <string name="download_ahead_info">Only works on entries in library and if the current chapter plus the next one are already downloaded</string>
     <string name="download_new_chapters">Download new chapters</string>
+    <string name="download_new_unread_chapters_only">Skip read chapters</string>
+    <string name="download_new_unread_chapters_only_summary">Skip downloading new chapters that are already read or match a read chapter number</string>
     <string name="delete_removed_chapters">Delete removed chapters</string>
     <string name="delete_downloaded_if_removed_online">Delete downloaded chapters if the source
         has removed the chapter online</string>
