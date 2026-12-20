@@ -18,6 +18,7 @@ import eu.kanade.tachiyomi.extension.model.RepoMetadata
 import eu.kanade.tachiyomi.extension.util.ExtensionInstaller
 import eu.kanade.tachiyomi.ui.library.LibraryItem
 import eu.kanade.tachiyomi.ui.library.filter.FilterBottomSheet
+import eu.kanade.tachiyomi.ui.migration.MigrationFlags
 import eu.kanade.tachiyomi.ui.reader.settings.FlashColor
 import eu.kanade.tachiyomi.ui.reader.settings.OrientationType
 import eu.kanade.tachiyomi.ui.reader.settings.PageLayout
@@ -471,7 +472,7 @@ class PreferencesHelper(
 
     fun removeArticles() = flowPrefs.getBoolean(Keys.removeArticles, false)
 
-    fun migrateFlags() = flowPrefs.getInt("migrate_flags", Int.MAX_VALUE)
+    fun migrateFlags() = flowPrefs.getInt("migrate_flags", MigrationFlags.DEFAULT)
 
     fun trustedExtensions() = flowPrefs.getStringSet("trusted_extensions", emptySet())
 

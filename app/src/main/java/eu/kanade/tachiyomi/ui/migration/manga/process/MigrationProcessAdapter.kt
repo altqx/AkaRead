@@ -7,6 +7,7 @@ import eu.kanade.tachiyomi.data.database.DatabaseHelper
 import eu.kanade.tachiyomi.data.database.models.History
 import eu.kanade.tachiyomi.data.database.models.Manga
 import eu.kanade.tachiyomi.data.database.models.MangaCategory
+import eu.kanade.tachiyomi.data.download.DownloadManager
 import eu.kanade.tachiyomi.data.library.CustomMangaManager
 import eu.kanade.tachiyomi.data.library.CustomMangaManager.Companion.toJson
 import eu.kanade.tachiyomi.data.preference.PreferencesHelper
@@ -15,6 +16,7 @@ import eu.kanade.tachiyomi.data.track.TrackManager
 import eu.kanade.tachiyomi.source.Source
 import eu.kanade.tachiyomi.source.SourceManager
 import eu.kanade.tachiyomi.ui.migration.MigrationFlags
+import eu.kanade.tachiyomi.util.system.launchIO
 import eu.kanade.tachiyomi.util.system.launchUI
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancel
@@ -33,6 +35,7 @@ class MigrationProcessAdapter(
     val sourceManager: SourceManager by injectLazy()
     val coverCache: CoverCache by injectLazy()
     val customMangaManager: CustomMangaManager by injectLazy()
+    val downloadManager: DownloadManager by injectLazy()
 
     var showOutline = preferences.outlineOnCovers().get()
     val menuItemListener: MigrationProcessInterface = controller
@@ -147,7 +150,19 @@ class MigrationProcessAdapter(
     ) {
         if (controller.config == null) return
         val flags = preferences.migrateFlags().get()
-        migrateMangaInternal(flags, db, enhancedServices, coverCache, customMangaManager, prevSource, source, prevManga, manga, replace)
+        migrateMangaInternal(
+            flags = flags,
+            db = db,
+            enhancedServices = enhancedServices,
+            coverCache = coverCache,
+            customMangaManager = customMangaManager,
+            downloadManager = downloadManager,
+            prevSource = prevSource,
+            source = source,
+            prevManga = prevManga,
+            manga = manga,
+            replace = replace,
+        )
     }
 
     companion object {
@@ -157,6 +172,7 @@ class MigrationProcessAdapter(
             enhancedServices: List<EnhancedTrackService>,
             coverCache: CoverCache,
             customMangaManager: CustomMangaManager,
+            downloadManager: DownloadManager,
             prevSource: Source?,
             source: Source,
             prevManga: Manga,
@@ -228,7 +244,14 @@ class MigrationProcessAdapter(
                 prevManga.favorite = false
                 db.updateMangaFavorite(prevManga).executeAsBlocking()
             }
+            if (replace && MigrationFlags.hasRemoveDownload(flags) && prevSource != null) {
+                launchIO {
+                    downloadManager.deleteManga(prevManga, prevSource)
+                }
+            }
             manga.favorite = true
+            manga.chapter_flags = prevManga.chapter_flags
+            manga.viewer_flags = prevManga.viewer_flags
             if (replace) {
                 manga.date_added = prevManga.date_added
             } else {
@@ -249,6 +272,8 @@ class MigrationProcessAdapter(
             db.updateMangaFavorite(manga).executeAsBlocking()
             db.updateMangaAdded(manga).executeAsBlocking()
             db.updateMangaTitle(manga).executeAsBlocking()
+            db.updateChapterFlags(manga).executeAsBlocking()
+            db.updateViewerFlags(manga).executeAsBlocking()
         }
     }
 }

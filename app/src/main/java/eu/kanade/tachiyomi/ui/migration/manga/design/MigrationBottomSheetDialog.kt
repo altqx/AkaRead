@@ -89,6 +89,15 @@ private fun MigrationSheetContent(
     onStartMigration: (skipStep: Boolean, extraParam: String?) -> Unit,
 ) {
     val flagTitles = remember { MigrationFlags.titles }
+    val allFlags = remember { MigrationFlags.flags }
+    val dataFlagIndices =
+        remember {
+            allFlags.indices.filter { allFlags[it] != MigrationFlags.REMOVE_DOWNLOAD }
+        }
+    val removeDownloadIndex =
+        remember {
+            allFlags.indexOf(MigrationFlags.REMOVE_DOWNLOAD)
+        }
     val enabledFlags =
         remember {
             mutableStateListOf<Boolean>().apply {
@@ -122,15 +131,15 @@ private fun MigrationSheetContent(
         ) {
             SheetSectionLabel(text = stringResource(R.string.data_to_include_in_migration))
             SheetCardGroup {
-                flagTitles.forEachIndexed { index, titleRes ->
-                    if (index > 0) {
+                dataFlagIndices.forEachIndexed { displayIndex, flagIndex ->
+                    if (displayIndex > 0) {
                         SheetCardDivider()
                     }
                     SheetSwitchRow(
-                        label = stringResource(titleRes),
-                        checked = enabledFlags.getOrElse(index) { false },
+                        label = stringResource(flagTitles[flagIndex]),
+                        checked = enabledFlags.getOrElse(flagIndex) { false },
                         onCheckedChange = { checked ->
-                            enabledFlags[index] = checked
+                            enabledFlags[flagIndex] = checked
                             val updatedFlags =
                                 MigrationFlags.getFlagsFromPositions(enabledFlags.toTypedArray())
                             preferences.migrateFlags().set(updatedFlags)
@@ -189,6 +198,19 @@ private fun MigrationSheetContent(
                         }
                     },
                 )
+                if (removeDownloadIndex >= 0) {
+                    SheetCardDivider()
+                    SheetSwitchRow(
+                        label = stringResource(flagTitles[removeDownloadIndex]),
+                        checked = enabledFlags.getOrElse(removeDownloadIndex) { false },
+                        onCheckedChange = { checked ->
+                            enabledFlags[removeDownloadIndex] = checked
+                            val updatedFlags =
+                                MigrationFlags.getFlagsFromPositions(enabledFlags.toTypedArray())
+                            preferences.migrateFlags().set(updatedFlags)
+                        },
+                    )
+                }
             }
         }
         if (scrollState.canScrollForward) {

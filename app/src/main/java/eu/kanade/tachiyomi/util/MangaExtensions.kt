@@ -333,7 +333,10 @@ private fun showAddDuplicateDialog(
 ) {
     val source = sourceManager.getOrStub(libraryManga.source)
 
-    val titles by lazy { MigrationFlags.titles(activity, libraryManga) }
+    val migrationFlags by lazy { MigrationFlags.flags(libraryManga) }
+    val titles by lazy {
+        migrationFlags.map { activity.getString(MigrationFlags.titleForFlag(it)) }.toTypedArray()
+    }
 
     fun migrateManga(
         mDialog: DialogInterface,
@@ -341,19 +344,23 @@ private fun showAddDuplicateDialog(
     ) {
         val listView = (mDialog as AlertDialog).listView
         val enabled = titles.indices.map { listView.isItemChecked(it) }.toTypedArray()
-        val flags = MigrationFlags.getFlagsFromPositions(enabled, libraryManga)
+        val flags =
+            enabled.foldIndexed(0) { index, accumulated, checked ->
+                accumulated or (if (checked) migrationFlags[index] else 0)
+            }
         val enhancedServices by lazy { Injekt.get<TrackManager>().services.filterIsInstance<EnhancedTrackService>() }
         MigrationProcessAdapter.migrateMangaInternal(
-            flags,
-            db,
-            enhancedServices,
-            Injekt.get(),
-            Injekt.get(),
-            source,
-            sourceManager.getOrStub(newManga.source),
-            libraryManga,
-            newManga,
-            replace,
+            flags = flags,
+            db = db,
+            enhancedServices = enhancedServices,
+            coverCache = Injekt.get(),
+            customMangaManager = Injekt.get(),
+            downloadManager = Injekt.get(),
+            prevSource = source,
+            source = sourceManager.getOrStub(newManga.source),
+            prevManga = libraryManga,
+            manga = newManga,
+            replace = replace,
         )
         migrateManga(libraryManga.source, !replace)
     }
@@ -387,7 +394,7 @@ private fun showAddDuplicateDialog(
                                 setTitle(R.string.migration)
                                 setMultiChoiceItems(
                                     titles,
-                                    titles.map { true }.toBooleanArray(),
+                                    migrationFlags.map { it != MigrationFlags.REMOVE_DOWNLOAD }.toBooleanArray(),
                                     null,
                                 )
                                 setPositiveButton(R.string.migrate) { mDialog, _ ->
