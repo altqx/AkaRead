@@ -1,169 +1,238 @@
 package eu.kanade.tachiyomi.ui.migration.manga.design
 
 import android.app.Activity
-import android.content.res.Configuration
-import android.os.Bundle
-import android.view.LayoutInflater
 import android.view.View
-import android.view.ViewGroup
-import android.widget.CheckBox
-import android.widget.CompoundButton
-import android.widget.LinearLayout
-import android.widget.RadioButton
-import android.widget.RadioGroup
 import android.widget.Toast
-import androidx.constraintlayout.widget.ConstraintLayout
-import androidx.core.content.ContextCompat
-import androidx.core.view.children
-import androidx.core.view.isVisible
-import androidx.core.view.updateLayoutParams
+import androidx.activity.ComponentActivity
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.unit.dp
 import com.bluelinelabs.conductor.Controller
-import com.fredporciuncula.flow.preferences.Preference
+import com.google.android.material.bottomsheet.BottomSheetBehavior
 import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.data.preference.PreferencesHelper
-import eu.kanade.tachiyomi.databinding.MigrationBottomSheetBinding
+import eu.kanade.tachiyomi.presentation.core.components.SheetActionFooter
+import eu.kanade.tachiyomi.presentation.core.components.SheetCardDivider
+import eu.kanade.tachiyomi.presentation.core.components.SheetCardGroup
+import eu.kanade.tachiyomi.presentation.core.components.SheetDragHandle
+import eu.kanade.tachiyomi.presentation.core.components.SheetHeader
+import eu.kanade.tachiyomi.presentation.core.components.SheetSectionLabel
+import eu.kanade.tachiyomi.presentation.core.components.SheetSwitchRow
 import eu.kanade.tachiyomi.ui.migration.MigrationFlags
-import eu.kanade.tachiyomi.util.system.dpToPx
-import eu.kanade.tachiyomi.util.system.toInt
 import eu.kanade.tachiyomi.util.system.toast
-import eu.kanade.tachiyomi.util.view.setBottomEdge
-import eu.kanade.tachiyomi.widget.E2EBottomSheetDialog
+import eu.kanade.tachiyomi.widget.ComposeBottomSheetDialog
 import uy.kohesive.injekt.injectLazy
 
 class MigrationBottomSheetDialog(
     activity: Activity,
     private val listener: StartMigrationListener,
-) : E2EBottomSheetDialog<MigrationBottomSheetBinding>(activity) {
-    /**
-     * Preferences helper.
-     */
+) : ComposeBottomSheetDialog(activity as ComponentActivity) {
     private val preferences by injectLazy<PreferencesHelper>()
 
-    override fun createBinding(inflater: LayoutInflater) = MigrationBottomSheetBinding.inflate(inflater)
-
     init {
-        if (activity.resources.configuration?.orientation == Configuration.ORIENTATION_LANDSCAPE) {
-            binding.sourceGroup.orientation = LinearLayout.HORIZONTAL
-            val params = binding.skipStep.layoutParams as ConstraintLayout.LayoutParams
-            params.apply {
-                topToBottom = -1
-                startToStart = -1
-                bottomToBottom = binding.extraSearchParam.id
-                startToEnd = binding.extraSearchParam.id
-                endToEnd = binding.sourceGroup.id
-                topToTop = binding.extraSearchParam.id
-                marginStart = 16.dpToPx
-            }
-            binding.skipStep.layoutParams = params
-
-            val params2 = binding.extraSearchParamText.layoutParams as ConstraintLayout.LayoutParams
-            params2.bottomToBottom = binding.optionsLayout.id
-            binding.extraSearchParamText.layoutParams = params2
-
-            val params3 = binding.extraSearchParam.layoutParams as ConstraintLayout.LayoutParams
-            params3.endToEnd = -1
-            binding.extraSearchParam.layoutParams = params3
-        }
-        setBottomEdge(
-            if (activity.resources.configuration?.orientation == Configuration.ORIENTATION_LANDSCAPE) {
-                binding.extraSearchParamText
-            } else {
-                binding.skipStep
-            },
-            activity,
-        )
-        val contentView = binding.root
-        (contentView.parent as View).background = ContextCompat.getDrawable(context, R.drawable.bg_sheet_gradient)
-        contentView.post {
-            (contentView.parent as View).background = ContextCompat.getDrawable(context, R.drawable.bg_sheet_gradient)
-        }
-    }
-
-    /**
-     * Called when the sheet is created. It initializes the listeners and values of the preferences.
-     */
-    override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
-
-        initPreferences()
-
-        // window?.addFlags(WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS)
-
-        binding.fab.setOnClickListener {
-            preferences.skipPreMigration().set(binding.skipStep.isChecked)
-            listener.startMigration(
-                binding.extraSearchParamText.text?.toString()?.takeIf {
-                    it.isNotBlank() && binding.extraSearchParam.isChecked
+        setContent {
+            MigrationSheetContent(
+                preferences = preferences,
+                onSkipStepChecked = {
+                    (listener as? Controller)?.activity?.toast(
+                        R.string.to_show_again_setting_sources,
+                        Toast.LENGTH_LONG,
+                    )
+                },
+                onStartMigration = { skipStep, extraParam ->
+                    preferences.skipPreMigration().set(skipStep)
+                    listener.startMigration(extraParam)
+                    dismiss()
                 },
             )
-            dismiss()
         }
     }
 
-    /**
-     * Init general reader preferences.
-     */
-    private fun initPreferences() {
-        val flags = preferences.migrateFlags().get()
+    override fun onStart() {
+        super.onStart()
+        val sheet = findViewById<View>(com.google.android.material.R.id.design_bottom_sheet) ?: return
+        val behavior = BottomSheetBehavior.from(sheet)
+        behavior.state = BottomSheetBehavior.STATE_EXPANDED
+        behavior.skipCollapsed = true
+    }
+}
 
-        val enabledFlags = MigrationFlags.getEnabledFlags(flags)
-        MigrationFlags.titles.forEachIndexed { index, title ->
-            val checkbox = CheckBox(context)
-            checkbox.id = title.hashCode()
-            checkbox.text = context.getString(title)
-            checkbox.isChecked = enabledFlags[index]
-            binding.gridFlagsLayout.addView(checkbox)
-            checkbox.updateLayoutParams<ViewGroup.MarginLayoutParams> {
-                marginStart = 8.dpToPx
-                topMargin = 8.dpToPx
+@Composable
+private fun MigrationSheetContent(
+    preferences: PreferencesHelper,
+    onSkipStepChecked: () -> Unit,
+    onStartMigration: (skipStep: Boolean, extraParam: String?) -> Unit,
+) {
+    val flagTitles = remember { MigrationFlags.titles }
+    val enabledFlags =
+        remember {
+            mutableStateListOf<Boolean>().apply {
+                addAll(MigrationFlags.getEnabledFlags(preferences.migrateFlags().get()))
             }
-            checkbox.setOnCheckedChangeListener { _, _ -> setFlags() }
         }
+    var useSourceWithMost by remember { mutableStateOf(preferences.useSourceWithMost().get()) }
+    var includeExtraSearch by remember { mutableStateOf(false) }
+    var extraSearchText by remember { mutableStateOf("") }
+    var skipStep by remember { mutableStateOf(preferences.skipPreMigration().get()) }
+    val scrollState = rememberScrollState()
 
-        binding.extraSearchParamText.isVisible = false
-        binding.extraSearchParam.setOnCheckedChangeListener { _, isChecked ->
-            binding.extraSearchParamText.isVisible = isChecked
+    Column(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .imePadding(),
+    ) {
+        SheetDragHandle()
+        SheetHeader(title = stringResource(R.string.migration))
+        if (scrollState.canScrollBackward) {
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
         }
-        binding.sourceGroup.bindToPreference(preferences.useSourceWithMost())
+        Column(
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .weight(1f, fill = false)
+                    .verticalScroll(scrollState)
+                    .padding(bottom = 8.dp),
+        ) {
+            SheetSectionLabel(text = stringResource(R.string.data_to_include_in_migration))
+            SheetCardGroup {
+                flagTitles.forEachIndexed { index, titleRes ->
+                    if (index > 0) {
+                        SheetCardDivider()
+                    }
+                    SheetSwitchRow(
+                        label = stringResource(titleRes),
+                        checked = enabledFlags.getOrElse(index) { false },
+                        onCheckedChange = { checked ->
+                            enabledFlags[index] = checked
+                            val updatedFlags =
+                                MigrationFlags.getFlagsFromPositions(enabledFlags.toTypedArray())
+                            preferences.migrateFlags().set(updatedFlags)
+                        },
+                    )
+                }
+            }
 
-        binding.skipStep.isChecked = preferences.skipPreMigration().get()
-        binding.skipStep.setOnCheckedChangeListener { _, isChecked ->
-            if (isChecked) {
-                (listener as? Controller)?.activity?.toast(
-                    R.string.to_show_again_setting_sources,
-                    Toast.LENGTH_LONG,
+            Spacer(modifier = Modifier.height(10.dp))
+            SheetSectionLabel(text = stringResource(R.string.options))
+            SheetCardGroup {
+                MigrationRadioRow(
+                    label = stringResource(R.string.use_first_source),
+                    selected = !useSourceWithMost,
+                    onClick = {
+                        useSourceWithMost = false
+                        preferences.useSourceWithMost().set(false)
+                    },
+                )
+                SheetCardDivider()
+                MigrationRadioRow(
+                    label = stringResource(R.string.use_most_chapters),
+                    selected = useSourceWithMost,
+                    onClick = {
+                        useSourceWithMost = true
+                        preferences.useSourceWithMost().set(true)
+                    },
+                )
+                SheetCardDivider()
+                SheetSwitchRow(
+                    label = stringResource(R.string.include_extra_search_parameter),
+                    checked = includeExtraSearch,
+                    onCheckedChange = { includeExtraSearch = it },
+                )
+                AnimatedVisibility(visible = includeExtraSearch) {
+                    OutlinedTextField(
+                        value = extraSearchText,
+                        onValueChange = { extraSearchText = it },
+                        placeholder = { Text(text = stringResource(R.string.search_parameter_eg)) },
+                        singleLine = true,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier =
+                            Modifier
+                                .fillMaxWidth()
+                                .padding(start = 16.dp, end = 16.dp, bottom = 12.dp),
+                    )
+                }
+                SheetCardDivider()
+                SheetSwitchRow(
+                    label = stringResource(R.string.skip_this_step_next_time),
+                    checked = skipStep,
+                    onCheckedChange = { checked ->
+                        skipStep = checked
+                        if (checked) {
+                            onSkipStepChecked()
+                        }
+                    },
                 )
             }
         }
-    }
-
-    private fun setFlags() {
-        val enabledBoxes =
-            binding.gridFlagsLayout.children
-                .toList()
-                .filterIsInstance<CheckBox>()
-                .map { it.isChecked }
-        val flags = MigrationFlags.getFlagsFromPositions(enabledBoxes.toTypedArray())
-        preferences.migrateFlags().set(flags)
-    }
-
-    /**
-     * Binds a checkbox or switch view with a boolean preference.
-     */
-    private fun CompoundButton.bindToPreference(pref: Preference<Boolean>) {
-        isChecked = pref.get()
-        setOnCheckedChangeListener { _, isChecked -> pref.set(isChecked) }
-    }
-
-    /**
-     * Binds a radio group with a boolean preference.
-     */
-    private fun RadioGroup.bindToPreference(pref: Preference<Boolean>) {
-        (getChildAt(pref.get().toInt()) as RadioButton).isChecked = true
-        setOnCheckedChangeListener { _, value ->
-            val index = indexOfChild(findViewById(value))
-            pref.set(index == 1)
+        if (scrollState.canScrollForward) {
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
         }
+        SheetActionFooter(
+            primaryLabel = stringResource(R.string.migrate),
+            onPrimaryClick = {
+                onStartMigration(
+                    skipStep,
+                    extraSearchText.takeIf { it.isNotBlank() && includeExtraSearch },
+                )
+            },
+        )
+    }
+}
+
+@Composable
+private fun MigrationRadioRow(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
+    Row(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .selectable(
+                    selected = selected,
+                    role = Role.RadioButton,
+                    onClick = onClick,
+                ).padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.weight(1f).padding(end = 12.dp),
+        )
+        RadioButton(
+            selected = selected,
+            onClick = null,
+        )
     }
 }
 

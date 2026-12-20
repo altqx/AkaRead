@@ -107,7 +107,23 @@ class FilterBottomSheet
         var onGroupClicked: (Int) -> Unit = { _ -> }
         var onExtraBottomPaddingChanged: ((Int) -> Unit)? = null
         var controller: LibraryController? = null
-        private var bottomBarHeight = 0
+
+        private fun resolveBottomBarHeight(): Int {
+            val shellBottom = (controller?.activity as? MainActivity)?.shellState?.restingBottomPaddingPx ?: 0
+            if (shellBottom > 0) return shellBottom
+            return controller
+                ?.activityBinding
+                ?.bottomNav
+                ?.height
+                ?.takeIf { it > 0 }
+                ?: controller
+                    ?.activityBinding
+                    ?.root
+                    ?.rootWindowInsetsCompat
+                    ?.getInsets(systemBars())
+                    ?.bottom
+                ?: 0
+        }
 
         override fun onFinishInflate() {
             super.onFinishInflate()
@@ -122,14 +138,6 @@ class FilterBottomSheet
             sheetBehavior?.isHideable = true
             this.controller = controller
             post {
-                bottomBarHeight =
-                    controller.activityBinding?.bottomNav?.height
-                        ?: controller.activityBinding
-                            ?.root
-                            ?.rootWindowInsetsCompat
-                            ?.getInsets(systemBars())
-                            ?.bottom
-                        ?: 0
                 updateRootPadding(
                     when (sheetBehavior?.state) {
                         BottomSheetBehavior.STATE_HIDDEN -> -1f
@@ -270,13 +278,14 @@ class FilterBottomSheet
 
         private fun stateChanged(state: Int) {
             controller?.updateHopperY()
-            val peekAboveBar = ((sheetBehavior?.peekHeight ?: 0) - bottomBarHeight).coerceAtLeast(0)
+            val barHeight = resolveBottomBarHeight()
+            val peekAboveBar = ((sheetBehavior?.peekHeight ?: 0) - barHeight).coerceAtLeast(0)
             if (state == BottomSheetBehavior.STATE_COLLAPSED) {
                 onExtraBottomPaddingChanged?.invoke(peekAboveBar + 10.dpToPx)
             }
             if (state == BottomSheetBehavior.STATE_EXPANDED) {
                 binding.pill.alpha = 0f
-                val expandedAboveBar = (height - bottomBarHeight).coerceAtLeast(0)
+                val expandedAboveBar = (height - barHeight).coerceAtLeast(0)
                 onExtraBottomPaddingChanged?.invoke(expandedAboveBar + 10.dpToPx)
             }
             if (state == BottomSheetBehavior.STATE_HIDDEN) {
@@ -302,13 +311,18 @@ class FilterBottomSheet
                         sheetBehavior.isExpanded() -> 1f
                         else -> 0f
                     }
+            if (trueProgress <= -0.99f) {
+                onExtraBottomPaddingChanged?.invoke(0)
+                return
+            }
+            val barHeight = resolveBottomBarHeight()
             val percent = (trueProgress * 100).roundToInt()
             val value = (percent * (maxHeight - minHeight) / 100) + minHeight
             val extraBottom =
                 if (trueProgress >= 0f) {
-                    (value - bottomBarHeight).coerceAtLeast(0) + 10.dpToPx
+                    (value - barHeight).coerceAtLeast(0) + 10.dpToPx
                 } else {
-                    val peekAboveBar = (minHeight - bottomBarHeight).coerceAtLeast(0)
+                    val peekAboveBar = (minHeight - barHeight).coerceAtLeast(0)
                     (peekAboveBar * (1f + trueProgress)).roundToInt().coerceAtLeast(0)
                 }
             onExtraBottomPaddingChanged?.invoke(extraBottom)

@@ -52,6 +52,10 @@ fun SettingsLibraryScreen(
 
     val removeArticles by preferences.removeArticles().collectAsState()
     val showSearchSuggestions by preferences.showLibrarySearchSuggestions().collectAsState()
+    val useCategoryTabs by preferences.libraryCategoryTabs().collectAsState()
+    val hideHopper by preferences.hideHopper().collectAsState()
+    val autohideHopper by preferences.autohideHopper().collectAsState()
+    val hopperGravity by preferences.hopperGravity().collectAsState()
     val markDuplicateReadChapterAsRead by preferences.markDuplicateReadChapterAsRead().collectAsState()
     val defaultCategory by preferences.getInt(Keys.defaultCategory, -2).collectAsState()
     val libraryUpdateInterval by preferences.libraryUpdateInterval().collectAsState()
@@ -125,6 +129,10 @@ fun SettingsLibraryScreen(
                 put("category_categories", index++)
                 put("edit_categories", index++)
                 put(Keys.defaultCategory, index++)
+                put(Keys.libraryCategoryTabs, index++)
+                put("hide_hopper", index++)
+                put(Keys.autoHideHopper, index++)
+                put("hopper_gravity", index++)
                 put("category_global_updates", index++)
                 put(Keys.libraryUpdateInterval, index++)
                 if (libraryUpdateInterval > 0) {
@@ -254,6 +262,77 @@ fun SettingsLibraryScreen(
                         selectedIndex = defaultCategoryEntryValues.indexOf(defaultCategory),
                     ) { pos ->
                         preferences.getInt(Keys.defaultCategory, -2).set(defaultCategoryEntryValues[pos])
+                    }
+                },
+            )
+        }
+        item(key = Keys.libraryCategoryTabs) {
+            SwitchPreferenceRow(
+                modifier =
+                    if (highlightedKey == Keys.libraryCategoryTabs) {
+                        Modifier.background(highlightedBackground)
+                    } else {
+                        Modifier
+                    },
+                title = stringResource(R.string.show_category_tabs),
+                summary = stringResource(R.string.show_category_tabs_summary),
+                checked = useCategoryTabs,
+                onCheckedChange = { preferences.libraryCategoryTabs().set(it) },
+            )
+        }
+        item(key = "hide_hopper") {
+            SwitchPreferenceRow(
+                modifier =
+                    if (highlightedKey == "hide_hopper") {
+                        Modifier.background(highlightedBackground)
+                    } else {
+                        Modifier
+                    },
+                title = stringResource(R.string.show_category_hopper),
+                checked = !hideHopper,
+                enabled = !useCategoryTabs,
+                onCheckedChange = { preferences.hideHopper().set(!it) },
+            )
+        }
+        item(key = Keys.autoHideHopper) {
+            SwitchPreferenceRow(
+                modifier =
+                    if (highlightedKey == Keys.autoHideHopper) {
+                        Modifier.background(highlightedBackground)
+                    } else {
+                        Modifier
+                    },
+                title = stringResource(R.string.hide_hopper_on_scroll),
+                checked = autohideHopper,
+                enabled = !useCategoryTabs && !hideHopper,
+                onCheckedChange = { preferences.autohideHopper().set(it) },
+            )
+        }
+        item(key = "hopper_gravity") {
+            val hopperPositionEntries =
+                listOf(
+                    stringResource(R.string.right),
+                    stringResource(R.string.left),
+                )
+            val hopperPositionIndex = if (hopperGravity == 2) 1 else 0
+            ListPreferenceRow(
+                modifier =
+                    if (highlightedKey == "hopper_gravity") {
+                        Modifier.background(highlightedBackground)
+                    } else {
+                        Modifier
+                    },
+                title = stringResource(R.string.category_hopper_position),
+                summary = hopperPositionEntries[hopperPositionIndex],
+                enabled = !useCategoryTabs && !hideHopper,
+                onClick = {
+                    showSingleChoiceDialog(
+                        context = context,
+                        title = context.getString(R.string.category_hopper_position),
+                        entries = hopperPositionEntries,
+                        selectedIndex = hopperPositionIndex,
+                    ) { pos ->
+                        preferences.hopperGravity().set(if (pos == 1) 2 else 0)
                     }
                 },
             )

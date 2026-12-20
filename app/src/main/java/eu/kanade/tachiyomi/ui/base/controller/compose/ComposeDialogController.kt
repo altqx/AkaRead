@@ -13,14 +13,17 @@ import android.view.ViewGroup
 import android.view.Window
 import android.widget.FrameLayout
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.LocalConfiguration
@@ -68,7 +71,7 @@ abstract class ComposeDialogController(
         root.addView(
             composeView,
             FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT,
             ),
         )
@@ -78,20 +81,36 @@ abstract class ComposeDialogController(
             root.setViewTreeSavedStateRegistryOwner(componentActivity)
         }
 
+        val metrics = hostActivity.resources.displayMetrics
+        val targetWidth = minOf(metrics.widthPixels, (552 * metrics.density).toInt())
+
         val createdDialog = Dialog(hostActivity)
         createdDialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
         createdDialog.setContentView(root)
-        createdDialog.window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+        createdDialog.window?.apply {
+            setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+            decorView.setPadding(0, 0, 0, 0)
+            setLayout(targetWidth, ViewGroup.LayoutParams.WRAP_CONTENT)
+        }
         composeView.setContent {
             AppComposeTheme {
                 val maxHeight = LocalConfiguration.current.screenHeightDp.dp * 0.85f
-                Box(modifier = Modifier.padding(24.dp)) {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier =
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 20.dp),
+                ) {
                     Surface(
                         shape = RoundedCornerShape(28.dp),
                         color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)),
+                        shadowElevation = 8.dp,
                         modifier =
                             Modifier
                                 .fillMaxWidth()
+                                .widthIn(max = 520.dp)
                                 .heightIn(max = maxHeight),
                     ) {
                         DialogContent()
@@ -99,7 +118,10 @@ abstract class ComposeDialogController(
                 }
             }
         }
-        createdDialog.setOnShowListener { acquireBlur(hostActivity) }
+        createdDialog.setOnShowListener {
+            createdDialog.window?.setLayout(targetWidth, ViewGroup.LayoutParams.WRAP_CONTENT)
+            acquireBlur(hostActivity)
+        }
         createdDialog.setOnCancelListener { releaseBlur(hostActivity) }
         createdDialog.setOnDismissListener {
             releaseBlur(hostActivity)

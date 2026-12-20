@@ -1,11 +1,15 @@
 package eu.kanade.tachiyomi.ui.manga.chapter.compose
 
 import androidx.annotation.StringRes
-import androidx.compose.foundation.Image
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -15,9 +19,23 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Checkbox
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.ArrowDownward
+import androidx.compose.material.icons.rounded.ArrowUpward
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Groups
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -27,19 +45,25 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.data.database.models.Manga
-import eu.kanade.tachiyomi.ui.base.controller.compose.TriStateDialogField
 import eu.kanade.tachiyomi.ui.manga.MangaDetailsPresenter
+import eu.kanade.tachiyomi.util.chapter.ChapterUtil
 import eu.kanade.tachiyomi.widget.SortTextView
 import eu.kanade.tachiyomi.widget.TriStateCheckBox
 
+private val SectionCardShape = RoundedCornerShape(16.dp)
+private val SortOptionShape = RoundedCornerShape(12.dp)
+private val ChipShape = RoundedCornerShape(12.dp)
+
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ChaptersSortSheetContent(
     presenter: MangaDetailsPresenter,
@@ -67,6 +91,27 @@ fun ChaptersSortSheetContent(
         }
     }
 
+    fun readFilterState(): TriStateCheckBox.State =
+        when (manga.readFilter(preferences)) {
+            Manga.CHAPTER_SHOW_UNREAD -> TriStateCheckBox.State.CHECKED
+            Manga.CHAPTER_SHOW_READ -> TriStateCheckBox.State.IGNORE
+            else -> TriStateCheckBox.State.UNCHECKED
+        }
+
+    fun downloadFilterState(): TriStateCheckBox.State =
+        when (manga.downloadedFilter(preferences)) {
+            Manga.CHAPTER_SHOW_DOWNLOADED -> TriStateCheckBox.State.CHECKED
+            Manga.CHAPTER_SHOW_NOT_DOWNLOADED -> TriStateCheckBox.State.IGNORE
+            else -> TriStateCheckBox.State.UNCHECKED
+        }
+
+    fun bookmarkFilterState(): TriStateCheckBox.State =
+        when (manga.bookmarkedFilter(preferences)) {
+            Manga.CHAPTER_SHOW_BOOKMARKED -> TriStateCheckBox.State.CHECKED
+            Manga.CHAPTER_SHOW_NOT_BOOKMARKED -> TriStateCheckBox.State.IGNORE
+            else -> TriStateCheckBox.State.UNCHECKED
+        }
+
     val initialSortStates = remember { computeSortStates() }
     var bySourceState by remember { mutableStateOf(initialSortStates.first) }
     var byNumberState by remember { mutableStateOf(initialSortStates.second) }
@@ -80,33 +125,9 @@ fun ChaptersSortSheetContent(
         byDateState = states.third
     }
 
-    var showUnreadState by remember {
-        mutableStateOf(
-            when (manga.readFilter(preferences)) {
-                Manga.CHAPTER_SHOW_UNREAD -> TriStateCheckBox.State.CHECKED
-                Manga.CHAPTER_SHOW_READ -> TriStateCheckBox.State.IGNORE
-                else -> TriStateCheckBox.State.UNCHECKED
-            },
-        )
-    }
-    var showDownloadState by remember {
-        mutableStateOf(
-            when (manga.downloadedFilter(preferences)) {
-                Manga.CHAPTER_SHOW_DOWNLOADED -> TriStateCheckBox.State.CHECKED
-                Manga.CHAPTER_SHOW_NOT_DOWNLOADED -> TriStateCheckBox.State.IGNORE
-                else -> TriStateCheckBox.State.UNCHECKED
-            },
-        )
-    }
-    var showBookmarkState by remember {
-        mutableStateOf(
-            when (manga.bookmarkedFilter(preferences)) {
-                Manga.CHAPTER_SHOW_BOOKMARKED -> TriStateCheckBox.State.CHECKED
-                Manga.CHAPTER_SHOW_NOT_BOOKMARKED -> TriStateCheckBox.State.IGNORE
-                else -> TriStateCheckBox.State.UNCHECKED
-            },
-        )
-    }
+    var showUnreadState by remember { mutableStateOf(readFilterState()) }
+    var showDownloadState by remember { mutableStateOf(downloadFilterState()) }
+    var showBookmarkState by remember { mutableStateOf(bookmarkFilterState()) }
     var showAllState by remember {
         mutableStateOf(
             if (
@@ -127,30 +148,28 @@ fun ChaptersSortSheetContent(
         showFilterDefaultButtons = !presenter.mangaFilterMatchesDefault()
     }
 
-    fun onShowAllClicked() {
-        val clicked = showAllState
-        val next =
-            when (clicked) {
-                TriStateCheckBox.State.CHECKED -> TriStateCheckBox.State.IGNORE
-                TriStateCheckBox.State.UNCHECKED -> TriStateCheckBox.State.CHECKED
-                TriStateCheckBox.State.IGNORE -> TriStateCheckBox.State.UNCHECKED
-            }
-        showAllState = next
-        if (next != TriStateCheckBox.State.UNCHECKED) {
-            if (next == TriStateCheckBox.State.CHECKED) {
-                showUnreadState = TriStateCheckBox.State.UNCHECKED
-                showDownloadState = TriStateCheckBox.State.UNCHECKED
-                showBookmarkState = TriStateCheckBox.State.UNCHECKED
+    fun syncFilterStatesFromPresenter() {
+        showUnreadState = readFilterState()
+        showDownloadState = downloadFilterState()
+        showBookmarkState = bookmarkFilterState()
+        showAllState =
+            if (
+                showUnreadState == TriStateCheckBox.State.UNCHECKED &&
+                showDownloadState == TriStateCheckBox.State.UNCHECKED &&
+                showBookmarkState == TriStateCheckBox.State.UNCHECKED
+            ) {
+                TriStateCheckBox.State.CHECKED
             } else {
-                showAllState = TriStateCheckBox.State.CHECKED
+                TriStateCheckBox.State.UNCHECKED
             }
-        } else if (
-            showUnreadState == TriStateCheckBox.State.UNCHECKED &&
-            showDownloadState == TriStateCheckBox.State.UNCHECKED &&
-            showBookmarkState == TriStateCheckBox.State.UNCHECKED
-        ) {
-            showAllState = TriStateCheckBox.State.CHECKED
-        }
+        hideTitles = manga.hideChapterTitle(preferences)
+    }
+
+    fun onShowAllClicked() {
+        showUnreadState = TriStateCheckBox.State.UNCHECKED
+        showDownloadState = TriStateCheckBox.State.UNCHECKED
+        showBookmarkState = TriStateCheckBox.State.UNCHECKED
+        showAllState = TriStateCheckBox.State.CHECKED
         presenter.setFilters(showUnreadState, showDownloadState, showBookmarkState)
         refreshFilterDefaultButtons()
     }
@@ -166,15 +185,16 @@ fun ChaptersSortSheetContent(
                 TriStateCheckBox.State.IGNORE -> TriStateCheckBox.State.UNCHECKED
             }
         applyNext(next)
-        if (next != TriStateCheckBox.State.UNCHECKED) {
-            showAllState = TriStateCheckBox.State.UNCHECKED
-        } else if (
-            showUnreadState == TriStateCheckBox.State.UNCHECKED &&
-            showDownloadState == TriStateCheckBox.State.UNCHECKED &&
-            showBookmarkState == TriStateCheckBox.State.UNCHECKED
-        ) {
-            showAllState = TriStateCheckBox.State.CHECKED
-        }
+        showAllState =
+            if (
+                showUnreadState == TriStateCheckBox.State.UNCHECKED &&
+                showDownloadState == TriStateCheckBox.State.UNCHECKED &&
+                showBookmarkState == TriStateCheckBox.State.UNCHECKED
+            ) {
+                TriStateCheckBox.State.CHECKED
+            } else {
+                TriStateCheckBox.State.UNCHECKED
+            }
         presenter.setFilters(showUnreadState, showDownloadState, showBookmarkState)
         refreshFilterDefaultButtons()
     }
@@ -197,250 +217,436 @@ fun ChaptersSortSheetContent(
         showSortDefaultButtons = !presenter.mangaSortMatchesDefault()
     }
 
+    val filteredScanlatorCount =
+        ChapterUtil
+            .getScanlators(manga.filtered_scanlators)
+            .count { it in presenter.allChapterScanlators }
+    val hasChangesFromDefault = showSortDefaultButtons || showFilterDefaultButtons
     val maxHeight = (LocalConfiguration.current.screenHeightDp - 100).dp
+    val handleAlpha =
+        if (pillAlpha.isNaN()) {
+            0.35f
+        } else {
+            (0.20f + pillAlpha * 0.6f).coerceIn(0.20f, 0.35f)
+        }
 
-    Box(modifier = modifier.fillMaxWidth()) {
-        Column(
+    Column(
+        modifier =
+            modifier
+                .fillMaxWidth()
+                .heightIn(max = maxHeight)
+                .verticalScroll(rememberScrollState())
+                .navigationBarsPadding()
+                .padding(bottom = 16.dp),
+    ) {
+        Box(
             modifier =
                 Modifier
                     .fillMaxWidth()
-                    .heightIn(max = maxHeight)
-                    .verticalScroll(rememberScrollState())
-                    .navigationBarsPadding()
-                    .padding(top = 12.dp),
+                    .padding(top = 12.dp, bottom = 8.dp),
+            contentAlignment = Alignment.Center,
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = stringResource(R.string.sort),
-                    style = MaterialTheme.typography.headlineSmall,
-                    modifier = Modifier.padding(start = 16.dp, end = 12.dp),
-                )
-                if (showSortDefaultButtons) {
-                    TextButton(
-                        onClick = {
-                            presenter.setGlobalChapterSort(manga.sorting, manga.sortDescending)
-                            showSortDefaultButtons = false
-                        },
-                        modifier = Modifier.padding(start = 6.dp),
-                    ) {
-                        Text(stringResource(R.string.set_as_default))
-                    }
-                    Spacer(modifier = Modifier.weight(1f))
-                    TextButton(
-                        onClick = {
+            Box(
+                modifier =
+                    Modifier
+                        .size(width = 36.dp, height = 4.dp)
+                        .background(
+                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = handleAlpha),
+                            shape = RoundedCornerShape(2.dp),
+                        ),
+            )
+        }
+
+        Row(
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = stringResource(R.string.sort_and_filter),
+                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold),
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.weight(1f),
+            )
+            if (hasChangesFromDefault) {
+                FilledTonalButton(
+                    onClick = {
+                        if (showSortDefaultButtons) {
                             presenter.resetSortingToDefault()
                             applySortStateFromPresenter()
                             showSortDefaultButtons = false
-                        },
-                        modifier = Modifier.padding(end = 6.dp),
-                    ) {
-                        Text(stringResource(R.string.reset))
-                    }
-                }
-            }
-
-            SortRow(
-                labelRes = R.string.by_source_order,
-                state = bySourceState,
-                onClick = {
-                    sortClicked(Manga.CHAPTER_SORTING_SOURCE, bySourceState) { bySourceState = it }
-                },
-            )
-            SortRow(
-                labelRes = R.string.by_chapter_number,
-                state = byNumberState,
-                onClick = {
-                    sortClicked(Manga.CHAPTER_SORTING_NUMBER, byNumberState) { byNumberState = it }
-                },
-            )
-            SortRow(
-                labelRes = R.string.by_update_date,
-                state = byDateState,
-                onClick = {
-                    sortClicked(Manga.CHAPTER_SORTING_UPLOAD_DATE, byDateState) { byDateState = it }
-                },
-            )
-
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = stringResource(R.string.filter),
-                    style = MaterialTheme.typography.headlineSmall,
-                    modifier = Modifier.padding(start = 16.dp, end = 12.dp),
-                )
-                if (showFilterDefaultButtons) {
-                    TextButton(
-                        onClick = {
-                            presenter.setGlobalChapterFilters(
-                                showUnreadState,
-                                showDownloadState,
-                                showBookmarkState,
-                            )
-                            showFilterDefaultButtons = false
-                        },
-                        modifier = Modifier.padding(start = 6.dp),
-                    ) {
-                        Text(stringResource(R.string.set_as_default))
-                    }
-                    Spacer(modifier = Modifier.weight(1f))
-                    TextButton(
-                        onClick = {
+                        }
+                        if (showFilterDefaultButtons) {
                             presenter.resetFilterToDefault()
-                            showUnreadState =
-                                when (manga.readFilter(preferences)) {
-                                    Manga.CHAPTER_SHOW_UNREAD -> TriStateCheckBox.State.CHECKED
-                                    Manga.CHAPTER_SHOW_READ -> TriStateCheckBox.State.IGNORE
-                                    else -> TriStateCheckBox.State.UNCHECKED
-                                }
-                            showDownloadState =
-                                when (manga.downloadedFilter(preferences)) {
-                                    Manga.CHAPTER_SHOW_DOWNLOADED -> TriStateCheckBox.State.CHECKED
-                                    Manga.CHAPTER_SHOW_NOT_DOWNLOADED -> TriStateCheckBox.State.IGNORE
-                                    else -> TriStateCheckBox.State.UNCHECKED
-                                }
-                            showBookmarkState =
-                                when (manga.bookmarkedFilter(preferences)) {
-                                    Manga.CHAPTER_SHOW_BOOKMARKED -> TriStateCheckBox.State.CHECKED
-                                    Manga.CHAPTER_SHOW_NOT_BOOKMARKED -> TriStateCheckBox.State.IGNORE
-                                    else -> TriStateCheckBox.State.UNCHECKED
-                                }
-                            showAllState =
-                                if (
-                                    showUnreadState == TriStateCheckBox.State.UNCHECKED &&
-                                    showDownloadState == TriStateCheckBox.State.UNCHECKED &&
-                                    showBookmarkState == TriStateCheckBox.State.UNCHECKED
-                                ) {
-                                    TriStateCheckBox.State.CHECKED
-                                } else {
-                                    TriStateCheckBox.State.UNCHECKED
-                                }
-                            hideTitles = manga.hideChapterTitle(preferences)
+                            syncFilterStatesFromPresenter()
                             showFilterDefaultButtons = false
-                        },
-                        modifier = Modifier.padding(end = 6.dp),
-                    ) {
-                        Text(stringResource(R.string.reset))
-                    }
-                }
-            }
-
-            TriStateRow(R.string.show_all, showAllState) { onShowAllClicked() }
-            TriStateRow(R.string.show_unread_chapters, showUnreadState) {
-                onChildTriStateClicked(showUnreadState) { showUnreadState = it }
-            }
-            TriStateRow(R.string.show_downloaded_chapters, showDownloadState) {
-                onChildTriStateClicked(showDownloadState) { showDownloadState = it }
-            }
-            TriStateRow(R.string.show_bookmarked_chapters, showBookmarkState) {
-                onChildTriStateClicked(showBookmarkState) { showBookmarkState = it }
-            }
-
-            if (presenter.allChapterScanlators.size > 1) {
-                TextButton(
-                    onClick = onFilterGroupsClick,
-                    modifier =
-                        Modifier
-                            .fillMaxWidth()
-                            .padding(start = 16.dp, end = 16.dp, top = 12.dp),
+                        }
+                    },
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp),
+                    modifier = Modifier.heightIn(min = 34.dp),
                 ) {
-                    Text(stringResource(R.string.filter_groups))
+                    Text(
+                        text = stringResource(R.string.reset),
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                    )
                 }
             }
+        }
 
-            Row(
-                modifier =
-                    Modifier
-                        .fillMaxWidth()
-                        .clickable {
-                            hideTitles = !hideTitles
-                            presenter.hideTitle(hideTitles)
-                            refreshFilterDefaultButtons()
-                        }.padding(start = 4.dp, end = 12.dp, top = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
+        SectionHeaderRow(
+            titleRes = R.string.sort,
+            showSetDefault = showSortDefaultButtons,
+            onSetDefaultClick = {
+                presenter.setGlobalChapterSort(manga.sorting, manga.sortDescending)
+                showSortDefaultButtons = false
+            },
+            modifier = Modifier.padding(top = 12.dp, bottom = 6.dp),
+        )
+
+        Surface(
+            shape = SectionCardShape,
+            color = MaterialTheme.colorScheme.surfaceContainer,
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp),
+        ) {
+            Column(
+                modifier = Modifier.padding(6.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
-                Checkbox(checked = hideTitles, onCheckedChange = null)
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(
-                    text = stringResource(R.string.hide_chapter_titles),
-                    style = MaterialTheme.typography.bodyLarge,
+                SortOptionRow(
+                    labelRes = R.string.by_source_order,
+                    state = bySourceState,
+                    onClick = {
+                        sortClicked(Manga.CHAPTER_SORTING_SOURCE, bySourceState) { bySourceState = it }
+                    },
+                )
+                SortOptionRow(
+                    labelRes = R.string.by_chapter_number,
+                    state = byNumberState,
+                    onClick = {
+                        sortClicked(Manga.CHAPTER_SORTING_NUMBER, byNumberState) { byNumberState = it }
+                    },
+                )
+                SortOptionRow(
+                    labelRes = R.string.by_update_date,
+                    state = byDateState,
+                    onClick = {
+                        sortClicked(Manga.CHAPTER_SORTING_UPLOAD_DATE, byDateState) { byDateState = it }
+                    },
                 )
             }
         }
 
-        Box(
+        SectionHeaderRow(
+            titleRes = R.string.filter,
+            showSetDefault = showFilterDefaultButtons,
+            onSetDefaultClick = {
+                presenter.setGlobalChapterFilters(
+                    showUnreadState,
+                    showDownloadState,
+                    showBookmarkState,
+                )
+                showFilterDefaultButtons = false
+            },
+            modifier = Modifier.padding(top = 16.dp, bottom = 6.dp),
+        )
+
+        FlowRow(
             modifier =
                 Modifier
-                    .align(Alignment.TopCenter)
-                    .padding(top = 5.dp)
-                    .size(width = 50.dp, height = 4.dp)
-                    .alpha(pillAlpha)
-                    .background(
-                        color = MaterialTheme.colorScheme.onBackground,
-                        shape =
-                            androidx.compose.foundation.shape
-                                .RoundedCornerShape(20.dp),
-                    ),
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            TriStateFilterChip(
+                label = stringResource(R.string.show_all),
+                state = showAllState,
+                onClick = ::onShowAllClicked,
+            )
+            TriStateFilterChip(
+                label = stringResource(R.string.unread),
+                state = showUnreadState,
+                onClick = { onChildTriStateClicked(showUnreadState) { showUnreadState = it } },
+            )
+            TriStateFilterChip(
+                label = stringResource(R.string.downloaded),
+                state = showDownloadState,
+                onClick = { onChildTriStateClicked(showDownloadState) { showDownloadState = it } },
+            )
+            TriStateFilterChip(
+                label = stringResource(R.string.bookmarked),
+                state = showBookmarkState,
+                onClick = { onChildTriStateClicked(showBookmarkState) { showBookmarkState = it } },
+            )
+        }
+
+        Text(
+            text = stringResource(R.string.display_options),
+            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+            color = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 6.dp),
         )
+
+        Surface(
+            shape = SectionCardShape,
+            color = MaterialTheme.colorScheme.surfaceContainer,
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp),
+        ) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Row(
+                    modifier =
+                        Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 56.dp)
+                            .clickable(role = Role.Switch) {
+                                hideTitles = !hideTitles
+                                presenter.hideTitle(hideTitles)
+                                refreshFilterDefaultButtons()
+                            }.padding(horizontal = 16.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = stringResource(R.string.hide_chapter_titles),
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Switch(
+                        checked = hideTitles,
+                        onCheckedChange = null,
+                    )
+                }
+
+                if (presenter.allChapterScanlators.size > 1) {
+                    HorizontalDivider(
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
+                    )
+                    Row(
+                        modifier =
+                            Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 56.dp)
+                                .clickable(role = Role.Button, onClick = onFilterGroupsClick)
+                                .padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Groups,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(20.dp),
+                        )
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Text(
+                            text = stringResource(R.string.filter_groups),
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.weight(1f),
+                        )
+                        if (filteredScanlatorCount > 0) {
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = MaterialTheme.colorScheme.secondaryContainer,
+                                modifier = Modifier.padding(end = 6.dp),
+                            ) {
+                                Text(
+                                    text = filteredScanlatorCount.toString(),
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                                )
+                            }
+                        }
+                        Icon(
+                            imageVector = Icons.Rounded.ChevronRight,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                }
+            }
+        }
     }
 }
 
 @Composable
-private fun SortRow(
+private fun SectionHeaderRow(
+    @StringRes titleRes: Int,
+    showSetDefault: Boolean,
+    onSetDefaultClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier =
+            modifier
+                .fillMaxWidth()
+                .heightIn(min = 32.dp)
+                .padding(start = 20.dp, end = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = stringResource(titleRes),
+            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+            color = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.weight(1f),
+        )
+        if (showSetDefault) {
+            TextButton(
+                onClick = onSetDefaultClick,
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                modifier = Modifier.heightIn(min = 32.dp),
+            ) {
+                Text(
+                    text = stringResource(R.string.set_as_default),
+                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SortOptionRow(
     @StringRes labelRes: Int,
     state: SortTextView.State,
     onClick: () -> Unit,
 ) {
+    val selected = state != SortTextView.State.NONE
     Row(
         modifier =
             Modifier
                 .fillMaxWidth()
-                .clickable(onClick = onClick)
-                .padding(horizontal = 16.dp, vertical = 12.dp),
+                .heightIn(min = 48.dp)
+                .clip(SortOptionShape)
+                .background(
+                    if (selected) {
+                        MaterialTheme.colorScheme.secondaryContainer
+                    } else {
+                        Color.Transparent
+                    },
+                ).clickable(role = Role.RadioButton, onClick = onClick)
+                .padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
             text = stringResource(labelRes),
-            style = MaterialTheme.typography.bodyLarge,
+            style =
+                MaterialTheme.typography.bodyLarge.copy(
+                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                ),
+            color =
+                if (selected) {
+                    MaterialTheme.colorScheme.onSecondaryContainer
+                } else {
+                    MaterialTheme.colorScheme.onSurface
+                },
             modifier = Modifier.weight(1f),
         )
-        val iconRes =
-            when (state) {
-                SortTextView.State.ASCENDING -> R.drawable.ic_arrow_upward_24dp
-                SortTextView.State.DESCENDING -> R.drawable.ic_arrow_downward_24dp
-                SortTextView.State.NONE -> R.drawable.ic_blank_24dp
+        when (state) {
+            SortTextView.State.ASCENDING -> {
+                Icon(
+                    imageVector = Icons.Rounded.ArrowUpward,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(20.dp),
+                )
             }
-        Image(
-            painter = painterResource(iconRes),
-            contentDescription = null,
-            colorFilter =
-                ColorFilter.tint(
-                    if (state == SortTextView.State.NONE) {
-                        MaterialTheme.colorScheme.onSurface
-                    } else {
-                        MaterialTheme.colorScheme.primary
-                    },
-                ),
-            modifier = Modifier.size(24.dp),
-        )
+            SortTextView.State.DESCENDING -> {
+                Icon(
+                    imageVector = Icons.Rounded.ArrowDownward,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(20.dp),
+                )
+            }
+            SortTextView.State.NONE -> Unit
+        }
     }
 }
 
 @Composable
-private fun TriStateRow(
-    @StringRes labelRes: Int,
+private fun TriStateFilterChip(
+    label: String,
     state: TriStateCheckBox.State,
     onClick: () -> Unit,
 ) {
-    Box(modifier = Modifier.padding(horizontal = 12.dp)) {
-        TriStateDialogField(
-            label = stringResource(labelRes),
-            state = state,
-            onStateChange = { onClick() },
-        )
-    }
+    val isInclude = state == TriStateCheckBox.State.CHECKED
+    val isExclude = state == TriStateCheckBox.State.IGNORE
+    val selected = isInclude || isExclude
+
+    FilterChip(
+        selected = selected,
+        onClick = onClick,
+        shape = ChipShape,
+        label = {
+            Text(
+                text = label,
+                style =
+                    MaterialTheme.typography.labelLarge.copy(
+                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                    ),
+            )
+        },
+        leadingIcon =
+            when {
+                isInclude -> {
+                    {
+                        Icon(
+                            imageVector = Icons.Rounded.Check,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                }
+                isExclude -> {
+                    {
+                        Icon(
+                            imageVector = Icons.Rounded.Close,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                }
+                else -> null
+            },
+        colors =
+            FilterChipDefaults.filterChipColors(
+                selectedContainerColor =
+                    if (isExclude) {
+                        MaterialTheme.colorScheme.errorContainer
+                    } else {
+                        MaterialTheme.colorScheme.secondaryContainer
+                    },
+                selectedLabelColor =
+                    if (isExclude) {
+                        MaterialTheme.colorScheme.onErrorContainer
+                    } else {
+                        MaterialTheme.colorScheme.onSecondaryContainer
+                    },
+                selectedLeadingIconColor =
+                    if (isExclude) {
+                        MaterialTheme.colorScheme.onErrorContainer
+                    } else {
+                        MaterialTheme.colorScheme.primary
+                    },
+                labelColor = MaterialTheme.colorScheme.onSurfaceVariant,
+            ),
+        border =
+            when {
+                isExclude -> BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.45f))
+                isInclude -> null
+                else -> BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+            },
+    )
 }

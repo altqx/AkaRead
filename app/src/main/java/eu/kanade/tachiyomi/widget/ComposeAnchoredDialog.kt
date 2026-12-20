@@ -5,6 +5,7 @@ import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
@@ -68,8 +69,8 @@ class ComposeAnchoredDialog(
                 activity.shellState.filterButtonAnchorBottomPx > 0 &&
                     anchor.id == R.id.toolbar_filter_button ->
                     activity.shellState.filterButtonAnchorBottomPx
-                activity.shellState.actualAppBarHeightPx > 0 ->
-                    activity.shellState.statusBarHeightPx + activity.shellState.actualAppBarHeightPx
+                activity.shellState.statusBarHeightPx > 0 ->
+                    activity.shellState.statusBarHeightPx + 64.dpToPx
                 else -> anchorLocation[1] + anchor.height
             }
 
@@ -118,16 +119,17 @@ class ComposeAnchoredDialog(
 
     fun setContent(content: @Composable () -> Unit) {
         composeView.setContent {
-            val halfScreenWidth = LocalWindowInfo.current.containerDpSize.width * 0.66f
-            val width = halfScreenWidth.coerceIn(220.dp, 480.dp)
+            val preferredWidth = LocalWindowInfo.current.containerDpSize.width * 0.74f
+            val width = preferredWidth.coerceIn(264.dp, 480.dp)
 
             AppComposeTheme {
                 Surface(
                     modifier = Modifier.width(width),
-                    shape = RoundedCornerShape(16.dp),
-                    tonalElevation = 3.dp,
-                    shadowElevation = 6.dp,
+                    shape = RoundedCornerShape(22.dp),
+                    tonalElevation = 4.dp,
+                    shadowElevation = 10.dp,
                     color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)),
                 ) {
                     content()
                 }

@@ -137,11 +137,11 @@ fun MainShellHost(
             !state.appBarVisible -> 0.dp
             state.searchActive || effectiveMode == AppBarMode.SEARCH_ONLY -> 68.dp
             effectiveMode == AppBarMode.COMPACT ->
-                64.dp + if (state.showTabs && state.tabs.isNotEmpty()) 48.dp else 0.dp
+                64.dp + if (state.showTabs && state.tabs.isNotEmpty()) 56.dp else 0.dp
             else ->
                 64.dp + 80.dp +
                     (if (showSearchBar) 68.dp else 0.dp) +
-                    (if (state.showTabs && state.tabs.isNotEmpty()) 48.dp else 0.dp)
+                    (if (state.showTabs && state.tabs.isNotEmpty()) 56.dp else 0.dp)
         }
     val restingBarPx = with(density) { restingBarDp.roundToPx() }
     SideEffect {

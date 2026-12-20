@@ -30,10 +30,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.PrimaryScrollableTabRow
-import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
@@ -65,6 +62,9 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import dev.chrisbanes.haze.HazeState
 import eu.kanade.tachiyomi.R
+import eu.kanade.tachiyomi.presentation.core.components.ExpressivePillTabRow
+import eu.kanade.tachiyomi.presentation.core.components.ExpressiveSegmentedTabRow
+import eu.kanade.tachiyomi.presentation.core.components.ExpressiveTabItem
 
 enum class AppBarMode { EXPANDED, COMPACT, SEARCH_ONLY }
 
@@ -314,33 +314,20 @@ fun ExpandedAppBar(
         }
         if (effectiveMode != AppBarMode.SEARCH_ONLY && !searchActive && showTabs && tabs.isNotEmpty()) {
             val safeIndex = selectedTabIndex.coerceIn(0, tabs.lastIndex)
+            val tabItems = remember(tabs) { tabs.map { ExpressiveTabItem(it) } }
             if (tabs.size <= 4) {
-                PrimaryTabRow(
-                    selectedTabIndex = safeIndex,
-                    containerColor = Color.Transparent,
-                ) {
-                    tabs.forEachIndexed { index, label ->
-                        Tab(
-                            selected = index == safeIndex,
-                            onClick = { onTabSelected(index) },
-                            text = { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                        )
-                    }
-                }
+                ExpressiveSegmentedTabRow(
+                    tabs = tabItems,
+                    selectedIndex = safeIndex,
+                    onTabSelected = onTabSelected,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+                )
             } else {
-                PrimaryScrollableTabRow(
-                    selectedTabIndex = safeIndex,
-                    containerColor = Color.Transparent,
-                    edgePadding = 16.dp,
-                ) {
-                    tabs.forEachIndexed { index, label ->
-                        Tab(
-                            selected = index == safeIndex,
-                            onClick = { onTabSelected(index) },
-                            text = { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                        )
-                    }
-                }
+                ExpressivePillTabRow(
+                    tabs = tabItems,
+                    selectedIndex = safeIndex,
+                    onTabSelected = onTabSelected,
+                )
             }
         }
     }

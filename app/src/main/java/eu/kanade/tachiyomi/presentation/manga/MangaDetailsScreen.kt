@@ -1,11 +1,15 @@
 package eu.kanade.tachiyomi.presentation.manga
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -18,9 +22,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -34,32 +39,30 @@ import androidx.compose.material.icons.filled.OpenInNew
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Sync
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -116,9 +119,6 @@ fun MangaDetailsScreen(
         return
     }
 
-    val fabVisible = state.startReadingText != null
-    val fabClearance = if (fabVisible) 88.dp else 16.dp
-    val fabExpanded = rememberScrollDirectionExpanded(listState)
     val pullState = rememberPullToRefreshState()
 
     Box(modifier = modifier.background(screenBg)) {
@@ -127,6 +127,7 @@ fun MangaDetailsScreen(
             height = topPadding + 280.dp,
             scrollOffsetPx = if (isTablet) 0f else state.scrollOffsetPx,
             backgroundColor = screenBg,
+            accentColor = state.header.accentColor,
         )
 
         val content: @Composable () -> Unit = {
@@ -157,16 +158,26 @@ fun MangaDetailsScreen(
                             onToggleDescription = onToggleDescription,
                             onTagClick = onTagClick,
                             onTagAction = onTagAction,
+                            actionsContent = {
+                                MangaDetailsActionGroup(
+                                    state = state,
+                                    onFavoriteClick = onFavoriteClick,
+                                    onFavoriteLongClick = onFavoriteLongClick,
+                                    onTrackClick = onTrackClick,
+                                    onShareClick = onShareClick,
+                                    onEditClick = onEditClick,
+                                    onWebViewClick = onWebViewClick,
+                                )
+                            },
                         )
-                        MangaDetailsActionRow(
-                            state = state,
-                            onFavoriteClick = onFavoriteClick,
-                            onFavoriteLongClick = onFavoriteLongClick,
-                            onTrackClick = onTrackClick,
-                            onShareClick = onShareClick,
-                            onEditClick = onEditClick,
-                            onWebViewClick = onWebViewClick,
-                        )
+                        if (state.startReadingText != null) {
+                            StartReadingButton(
+                                text = state.startReadingText,
+                                accentColor = state.header.accentColor,
+                                onClick = onStartReadingClick,
+                                modifier = Modifier.padding(top = 12.dp),
+                            )
+                        }
                     }
                     if (hingeGap > 0.dp) {
                         Spacer(modifier = Modifier.width(hingeGap))
@@ -174,7 +185,7 @@ fun MangaDetailsScreen(
                     ChaptersLazyList(
                         state = state,
                         listState = listState,
-                        contentPadding = PaddingValues(top = topPadding + 4.dp, bottom = bottomPadding + fabClearance),
+                        contentPadding = PaddingValues(top = topPadding + 4.dp, bottom = bottomPadding + 16.dp),
                         modifier = Modifier.weight(0.55f).fillMaxHeight(),
                         onChapterClick = onChapterClick,
                         onChapterDownloadClick = onChapterDownloadClick,
@@ -190,7 +201,7 @@ fun MangaDetailsScreen(
                     state = state,
                     listState = listState,
                     topPadding = topPadding,
-                    bottomPadding = bottomPadding + fabClearance,
+                    bottomPadding = bottomPadding + 16.dp,
                     screenBg = screenBg,
                     onChapterClick = onChapterClick,
                     onChapterDownloadClick = onChapterDownloadClick,
@@ -205,6 +216,7 @@ fun MangaDetailsScreen(
                     onShareClick = onShareClick,
                     onEditClick = onEditClick,
                     onWebViewClick = onWebViewClick,
+                    onStartReadingClick = onStartReadingClick,
                     onChapterFilterClick = onChapterFilterClick,
                     onToggleDescription = onToggleDescription,
                     onTagClick = onTagClick,
@@ -237,59 +249,7 @@ fun MangaDetailsScreen(
         } else {
             content()
         }
-
-        if (fabVisible) {
-            val fabContainer = state.header.accentColor ?: MaterialTheme.colorScheme.primary
-            val fabContent = fabContainer.contentColorForBackground()
-            ExtendedFloatingActionButton(
-                onClick = onStartReadingClick,
-                expanded = fabExpanded,
-                containerColor = fabContainer,
-                contentColor = fabContent,
-                icon = {
-                    Icon(
-                        imageVector = Icons.Filled.PlayArrow,
-                        contentDescription = null,
-                    )
-                },
-                text = {
-                    Text(
-                        text = state.startReadingText.orEmpty(),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                },
-                modifier =
-                    Modifier
-                        .align(Alignment.BottomEnd)
-                        .padding(end = 16.dp, bottom = bottomPadding + 16.dp),
-            )
-        }
     }
-}
-
-@Composable
-private fun rememberScrollDirectionExpanded(listState: LazyListState): Boolean {
-    var expanded by remember { mutableStateOf(true) }
-    var previousIndex by remember { mutableIntStateOf(listState.firstVisibleItemIndex) }
-    var previousOffset by remember { mutableIntStateOf(listState.firstVisibleItemScrollOffset) }
-
-    LaunchedEffect(listState) {
-        snapshotFlow {
-            listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset
-        }.collect { (index, offset) ->
-            if (index == 0 && offset <= 24) {
-                expanded = true
-            } else if (index != previousIndex) {
-                expanded = index < previousIndex
-            } else if (offset != previousOffset) {
-                expanded = offset < previousOffset
-            }
-            previousIndex = index
-            previousOffset = offset
-        }
-    }
-    return expanded
 }
 
 @Composable
@@ -312,6 +272,7 @@ private fun MangaDetailsPhoneList(
     onShareClick: () -> Unit,
     onEditClick: () -> Unit,
     onWebViewClick: () -> Unit,
+    onStartReadingClick: () -> Unit,
     onChapterFilterClick: () -> Unit,
     onToggleDescription: (() -> Unit)?,
     onTagClick: ((String) -> Unit)?,
@@ -342,18 +303,28 @@ private fun MangaDetailsPhoneList(
                 onToggleDescription = onToggleDescription,
                 onTagClick = onTagClick,
                 onTagAction = onTagAction,
+                actionsContent = {
+                    MangaDetailsActionGroup(
+                        state = state,
+                        onFavoriteClick = onFavoriteClick,
+                        onFavoriteLongClick = onFavoriteLongClick,
+                        onTrackClick = onTrackClick,
+                        onShareClick = onShareClick,
+                        onEditClick = onEditClick,
+                        onWebViewClick = onWebViewClick,
+                    )
+                },
             )
         }
-        item(key = "manga-actions") {
-            MangaDetailsActionRow(
-                state = state,
-                onFavoriteClick = onFavoriteClick,
-                onFavoriteLongClick = onFavoriteLongClick,
-                onTrackClick = onTrackClick,
-                onShareClick = onShareClick,
-                onEditClick = onEditClick,
-                onWebViewClick = onWebViewClick,
-            )
+        if (state.startReadingText != null) {
+            item(key = "start-reading") {
+                StartReadingButton(
+                    text = state.startReadingText,
+                    accentColor = state.header.accentColor,
+                    onClick = onStartReadingClick,
+                    modifier = Modifier.padding(top = 12.dp, bottom = 4.dp),
+                )
+            }
         }
         item(key = "chapters-header") {
             ChaptersSectionHeader(
@@ -366,9 +337,14 @@ private fun MangaDetailsPhoneList(
                 EmptyChaptersMessage(message = state.emptyMessage)
             }
         }
-        items(state.chapters, key = { it.id }) { chapter ->
+        itemsIndexed(state.chapters, key = { _, it -> it.id }) { index, chapter ->
+            val isFirstInGroup = index == 0 || (chapter.missingGap && chapter.missingGapText != null)
+            val nextChapter = state.chapters.getOrNull(index + 1)
+            val isLastInGroup = nextChapter == null || (nextChapter.missingGap && nextChapter.missingGapText != null)
             ChapterListItem(
                 chapter = chapter,
+                isFirstInGroup = isFirstInGroup,
+                isLastInGroup = isLastInGroup,
                 onClick = { onChapterClick(chapter) },
                 onDownloadClick = { onChapterDownloadClick(chapter) },
                 onDownloadMenuAction =
@@ -419,9 +395,14 @@ private fun ChaptersLazyList(
                 EmptyChaptersMessage(message = state.emptyMessage)
             }
         }
-        items(state.chapters, key = { it.id }) { chapter ->
+        itemsIndexed(state.chapters, key = { _, it -> it.id }) { index, chapter ->
+            val isFirstInGroup = index == 0 || (chapter.missingGap && chapter.missingGapText != null)
+            val nextChapter = state.chapters.getOrNull(index + 1)
+            val isLastInGroup = nextChapter == null || (nextChapter.missingGap && nextChapter.missingGapText != null)
             ChapterListItem(
                 chapter = chapter,
+                isFirstInGroup = isFirstInGroup,
+                isLastInGroup = isLastInGroup,
                 onClick = { onChapterClick(chapter) },
                 onDownloadClick = { onChapterDownloadClick(chapter) },
                 onDownloadMenuAction =
@@ -443,22 +424,63 @@ private fun ChaptersLazyList(
 }
 
 @Composable
+private fun StartReadingButton(
+    text: String,
+    accentColor: Color?,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val container = accentColor ?: MaterialTheme.colorScheme.primary
+    val content = container.contentColorForBackground()
+    Button(
+        onClick = onClick,
+        shape = RoundedCornerShape(24.dp),
+        colors =
+            ButtonDefaults.buttonColors(
+                containerColor = container,
+                contentColor = content,
+            ),
+        contentPadding = PaddingValues(horizontal = 20.dp),
+        modifier =
+            modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp)
+                .height(48.dp),
+    ) {
+        Icon(
+            imageVector = Icons.Filled.PlayArrow,
+            contentDescription = null,
+            modifier = Modifier.size(20.dp),
+        )
+        Spacer(modifier = Modifier.width(8.dp))
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+@Composable
 private fun ChaptersSectionHeader(
     state: MangaDetailsUiState,
     onChapterFilterClick: () -> Unit,
 ) {
+    val accent = state.header.accentColor ?: MaterialTheme.colorScheme.primary
     Row(
         modifier =
             Modifier
                 .fillMaxWidth()
-                .padding(start = 16.dp, top = 8.dp, bottom = 6.dp, end = 4.dp),
+                .clickable(onClick = onChapterFilterClick)
+                .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Text(
             text = state.chaptersTitleText ?: stringResource(R.string.chapters),
-            style = MaterialTheme.typography.titleSmall,
+            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
             color = MaterialTheme.colorScheme.onSurface.hueShiftedToAccent(state.header.accentColor),
-            modifier = Modifier.weight(1f, fill = false),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
@@ -467,23 +489,20 @@ private fun ChaptersSectionHeader(
                 text = state.filtersText,
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant.hueShiftedToAccent(state.header.accentColor),
-                modifier =
-                    Modifier
-                        .weight(1f)
-                        .padding(horizontal = 8.dp),
-                maxLines = 2,
+                modifier = Modifier.weight(1f),
+                textAlign = TextAlign.End,
+                maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
         } else {
             Spacer(modifier = Modifier.weight(1f))
         }
-        IconButton(onClick = onChapterFilterClick) {
-            Icon(
-                imageVector = Icons.Filled.FilterList,
-                contentDescription = stringResource(R.string.sort_and_filter),
-                tint = state.header.accentColor ?: MaterialTheme.colorScheme.primary,
-            )
-        }
+        Icon(
+            imageVector = Icons.Filled.FilterList,
+            contentDescription = stringResource(R.string.sort_and_filter),
+            tint = accent,
+            modifier = Modifier.size(22.dp),
+        )
     }
 }
 
@@ -518,8 +537,9 @@ private fun ChaptersLoadingFooter() {
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
 @Composable
-private fun MangaDetailsActionRow(
+private fun MangaDetailsActionGroup(
     state: MangaDetailsUiState,
     onFavoriteClick: () -> Unit,
     onFavoriteLongClick: (() -> Unit)?,
@@ -528,131 +548,186 @@ private fun MangaDetailsActionRow(
     onEditClick: () -> Unit,
     onWebViewClick: () -> Unit,
 ) {
-    val activeColor = state.header.accentColor ?: MaterialTheme.colorScheme.primary
-    val inactiveColor = MaterialTheme.colorScheme.onSurfaceVariant
-    Row(
+    val accent = state.header.accentColor ?: MaterialTheme.colorScheme.primary
+    val onAccent = accent.contentColorForBackground()
+    val tonalContentColor =
+        if (MaterialTheme.colorScheme.surface.luminance() > 0.5f) {
+            if (accent.luminance() > 0.65f) MaterialTheme.colorScheme.onSurface else accent
+        } else {
+            if (accent.luminance() < 0.2f) MaterialTheme.colorScheme.onSurface else accent
+        }
+    val haptic = LocalHapticFeedback.current
+    val pillShape = RoundedCornerShape(20.dp)
+
+    FlowRow(
         modifier =
             Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 8.dp, vertical = 6.dp),
-        horizontalArrangement = Arrangement.SpaceEvenly,
-        verticalAlignment = Alignment.Top,
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+        itemVerticalAlignment = Alignment.CenterVertically,
     ) {
-        MangaActionButton(
-            icon =
+        val favoriteFilled = state.isFavorite && !state.isLocked
+        Surface(
+            shape = pillShape,
+            color = if (favoriteFilled) accent else Color.Transparent,
+            contentColor =
                 when {
-                    state.isLocked -> Icons.Filled.Lock
-                    state.isFavorite -> Icons.Filled.Favorite
-                    else -> Icons.Filled.FavoriteBorder
+                    favoriteFilled -> onAccent
+                    state.isLocked -> MaterialTheme.colorScheme.onSurfaceVariant
+                    else -> tonalContentColor
                 },
-            label =
-                stringResource(
-                    when {
-                        state.isLocked -> R.string.unlock
-                        state.isFavorite -> R.string.in_library
-                        else -> R.string.add_to_library
-                    },
-                ),
-            active = state.isFavorite && !state.isLocked,
-            activeColor = activeColor,
-            inactiveColor = inactiveColor,
-            onClick = onFavoriteClick,
-            onLongClick = onFavoriteLongClick,
-            modifier = Modifier.weight(1f),
-        )
+            border =
+                when {
+                    favoriteFilled -> null
+                    state.isLocked -> BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                    else -> BorderStroke(1.dp, accent.copy(alpha = 0.65f))
+                },
+            modifier =
+                Modifier
+                    .height(40.dp)
+                    .clip(pillShape)
+                    .combinedClickable(
+                        role = Role.Button,
+                        onClick = onFavoriteClick,
+                        onLongClick =
+                            if (onFavoriteLongClick != null) {
+                                {
+                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    onFavoriteLongClick()
+                                }
+                            } else {
+                                null
+                            },
+                    ),
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Icon(
+                    imageVector =
+                        when {
+                            state.isLocked -> Icons.Filled.Lock
+                            state.isFavorite -> Icons.Filled.Favorite
+                            else -> Icons.Filled.FavoriteBorder
+                        },
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                )
+                Text(
+                    text =
+                        stringResource(
+                            when {
+                                state.isLocked -> R.string.unlock
+                                state.isFavorite -> R.string.in_library
+                                else -> R.string.add_to_library
+                            },
+                        ),
+                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Medium),
+                    maxLines = 1,
+                )
+            }
+        }
+
         if (state.showTrackButton) {
-            MangaActionButton(
-                icon = if (state.isTracked) Icons.Filled.Check else Icons.Filled.Sync,
-                label = stringResource(if (state.isTracked) R.string.tracked else R.string.tracking),
-                active = state.isTracked,
-                activeColor = activeColor,
-                inactiveColor = inactiveColor,
-                onClick = onTrackClick,
-                modifier = Modifier.weight(1f),
-            )
+            Surface(
+                shape = pillShape,
+                color = if (state.isTracked) accent.copy(alpha = 0.16f) else Color.Transparent,
+                contentColor = if (state.isTracked) tonalContentColor else MaterialTheme.colorScheme.onSurfaceVariant,
+                border =
+                    if (state.isTracked) {
+                        null
+                    } else {
+                        BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                    },
+                modifier =
+                    Modifier
+                        .height(40.dp)
+                        .clip(pillShape)
+                        .clickable(role = Role.Button, onClick = onTrackClick),
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Icon(
+                        imageVector = if (state.isTracked) Icons.Filled.Check else Icons.Filled.Sync,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Text(
+                        text = stringResource(if (state.isTracked) R.string.tracked else R.string.tracking),
+                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Medium),
+                        maxLines = 1,
+                    )
+                }
+            }
         }
-        if (state.showWebViewButton) {
-            MangaActionButton(
-                icon = Icons.Filled.OpenInNew,
-                label = stringResource(R.string.open_in_webview),
-                active = false,
-                activeColor = activeColor,
-                inactiveColor = inactiveColor,
-                onClick = onWebViewClick,
-                modifier = Modifier.weight(1f),
-            )
-        }
-        if (state.showShareButton) {
-            MangaActionButton(
-                icon = Icons.Filled.Share,
-                label = stringResource(R.string.share),
-                active = false,
-                activeColor = activeColor,
-                inactiveColor = inactiveColor,
-                onClick = onShareClick,
-                modifier = Modifier.weight(1f),
-            )
-        }
-        if (state.showEditButton) {
-            MangaActionButton(
-                icon = Icons.Filled.Edit,
-                label = stringResource(R.string.edit),
-                active = false,
-                activeColor = activeColor,
-                inactiveColor = inactiveColor,
-                onClick = onEditClick,
-                modifier = Modifier.weight(1f),
-            )
+
+        val secondaryActions =
+            buildList {
+                if (state.showWebViewButton) {
+                    add(Triple(Icons.Filled.OpenInNew, R.string.open_in_webview, onWebViewClick))
+                }
+                if (state.showShareButton) {
+                    add(Triple(Icons.Filled.Share, R.string.share, onShareClick))
+                }
+                if (state.showEditButton) {
+                    add(Triple(Icons.Filled.Edit, R.string.edit, onEditClick))
+                }
+            }
+        if (secondaryActions.isNotEmpty()) {
+            ConnectedIconButtonGroup(actions = secondaryActions)
         }
     }
 }
 
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun MangaActionButton(
-    icon: ImageVector,
-    label: String,
-    active: Boolean,
-    activeColor: Color,
-    inactiveColor: Color,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    onLongClick: (() -> Unit)? = null,
-) {
-    val haptic = LocalHapticFeedback.current
-    val tint = if (active) activeColor else inactiveColor
-    Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
-        modifier =
-            modifier
-                .clip(RoundedCornerShape(12.dp))
-                .combinedClickable(
-                    onClick = onClick,
-                    onLongClick =
-                        if (onLongClick != null) {
-                            {
-                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                onLongClick()
-                            }
-                        } else {
-                            null
-                        },
-                ).padding(horizontal = 4.dp, vertical = 8.dp),
-    ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = label,
-            tint = tint,
-            modifier = Modifier.size(22.dp),
-        )
-        Spacer(modifier = Modifier.height(4.dp))
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelSmall,
-            color = tint,
-            maxLines = 2,
-            textAlign = TextAlign.Center,
-            overflow = TextOverflow.Ellipsis,
-        )
+private fun ConnectedIconButtonGroup(actions: List<Triple<ImageVector, Int, () -> Unit>>) {
+    Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+        actions.forEachIndexed { index, (icon, labelRes, onClick) ->
+            val shape: Shape =
+                when {
+                    actions.size == 1 -> CircleShape
+                    index == 0 ->
+                        RoundedCornerShape(
+                            topStart = 20.dp,
+                            bottomStart = 20.dp,
+                            topEnd = 6.dp,
+                            bottomEnd = 6.dp,
+                        )
+                    index == actions.lastIndex ->
+                        RoundedCornerShape(
+                            topStart = 6.dp,
+                            bottomStart = 6.dp,
+                            topEnd = 20.dp,
+                            bottomEnd = 20.dp,
+                        )
+                    else -> RoundedCornerShape(6.dp)
+                }
+            Surface(
+                shape = shape,
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
+                modifier =
+                    Modifier
+                        .size(width = 42.dp, height = 40.dp)
+                        .clip(shape)
+                        .clickable(role = Role.Button, onClick = onClick),
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = stringResource(labelRes),
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+            }
+        }
     }
 }

@@ -24,6 +24,7 @@ import android.widget.ImageView
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.view.ActionMode
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.platform.LocalDensity
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsAnimationCompat
@@ -288,6 +289,7 @@ open class LibraryController(
                 scrollToTopToken = scrollToTopToken,
                 showGlobalSearch = !isSubClass && query.isNotBlank(),
                 sourceIconCache = if (preferences.sourceBadge().get()) sourceIconCache else null,
+                showCategoryRefresh = !isSubClass,
             )
         composeHolder.uiState.selectedCategory?.let { currentCategoryName = it.name }
     }
@@ -317,26 +319,28 @@ open class LibraryController(
 
     fun updateFilterSheetY() {
         if (!isBindingInitialized) return
-        val bottomBar = if (!isSubClass) activityBinding?.bottomNav else null
         val systemInsets = view?.rootWindowInsetsCompat?.getInsets(systemBars())
+        val systemBottom = systemInsets?.bottom ?: 0
+        val shellState = if (!isSubClass) mainShellState else null
         val bottomSheet = binding.filterBottomSheet.filterBottomSheet
-        if (bottomBar != null) {
-            bottomSheet.translationY =
-                if (bottomSheet.sheetBehavior.isHidden()) {
-                    bottomBar.translationY - bottomBar.height
+        val bottomBarPadding =
+            if (shellState != null && !shellState.isTablet && shellState.bottomNavVisible) {
+                val barPx = shellState.restingBottomPaddingPx
+                val visibleBarPx = (barPx * (1f - shellState.bottomBarHiddenProgress)).toInt()
+                maxOf(visibleBarPx, systemBottom)
+            } else {
+                val bottomBar = if (!isSubClass) activityBinding?.bottomNav else null
+                if (bottomBar != null && bottomBar.height > 0) {
+                    maxOf((bottomBar.height - bottomBar.translationY).toInt(), systemBottom)
                 } else {
-                    0f
+                    systemBottom
                 }
-            val pad = bottomBar.translationY - bottomBar.height
-            val padding = maxOf((-pad).toInt(), systemInsets?.bottom ?: 0)
-            bottomSheet.updatePaddingRelative(bottom = padding)
-            bottomSheet.sheetBehavior?.peekHeight = 60.dpToPx + padding
-            updateHopperY()
-        } else {
-            bottomSheet.updatePaddingRelative(bottom = systemInsets?.bottom ?: 0)
-            updateHopperY()
-            bottomSheet.sheetBehavior?.peekHeight = 60.dpToPx + (systemInsets?.bottom ?: 0)
-        }
+            }
+        bottomSheet.translationY = 0f
+        bottomSheet.updatePaddingRelative(bottom = bottomBarPadding)
+        bottomSheet.sheetBehavior?.peekHeight = 66.dpToPx + bottomBarPadding
+        updateHopperY()
+        syncComposeBottomPadding()
     }
 
     private fun syncComposeBottomPadding() {
@@ -496,16 +500,30 @@ open class LibraryController(
             AppComposeTheme {
                 val state = composeHolder.uiState
                 val density = LocalDensity.current
+                val shellState = mainShellState
+                LaunchedEffect(
+                    shellState?.restingBottomPaddingPx,
+                    shellState?.bottomBarHiddenProgress,
+                    shellState?.bottomNavVisible,
+                ) {
+                    updateFilterSheetY()
+                }
                 val contentPadding =
                     rememberShellContentPadding(
-                        shellState = mainShellState,
+                        shellState = shellState,
                         extraBottom = with(density) { composeHolder.filterSheetExtraBottomPx.toDp() },
                     )
                 LibraryScreen(
                     state = state,
                     contentPadding = contentPadding,
                     onCategorySelected = ::onComposeCategorySelected,
+                    onVisibleCategoryChanged = ::onComposeVisibleCategoryChanged,
                     onCategoryLongPress = ::onComposeCategoryLongPress,
+                    onCategoryToggleCollapse = ::onComposeCategoryToggleCollapse,
+                    onCategorySortClick = ::onComposeCategorySortClick,
+                    onCategoryRefreshClick = ::onComposeCategoryRefreshClick,
+                    onCategorySelectAllClick = ::onComposeCategorySelectAllClick,
+                    onCategoryManageClick = ::onComposeCategoryManageClick,
                     onRefresh = ::onComposeRefresh,
                     onRetry = { onRefresh() },
                     onItemClick = ::onComposeItemClick,
@@ -591,8 +609,10 @@ open class LibraryController(
             preferences.sourceBadge(),
             preferences.outlineOnCovers(),
             preferences.categoryNumberOfItems(),
+            preferences.libraryCategoryTabs(),
             preferences.hideHopper(),
             preferences.autohideHopper(),
+            preferences.hopperGravity(),
         ).forEach {
             it
                 .asFlow()
@@ -600,6 +620,7 @@ open class LibraryController(
                 .onEach {
                     LibraryItem.updateDisplayPrefs()
                     libraryLayout = preferences.libraryLayout().get()
+                    hopperGravity = preferences.hopperGravity().get()
                     rebuildUiState()
                 }.launchIn(viewScope)
         }
@@ -799,6 +820,103 @@ open class LibraryController(
         recordAppBarScrollProgress(0f)
         recordBottomBarHiddenProgress(0f)
         setSubtitle()
+    }
+
+    private fun onComposeVisibleCategoryChanged(index: Int) {
+        val category = presenter.categories.getOrNull(index) ?: return
+        if (activeCategory == category.order && currentCategoryName == category.name) return
+        activeCategory = category.order
+        lastUsedCategory = category.order
+        lastUsedCategoryAtTop = index == 0
+        if (!isSubClass) {
+            preferences.lastUsedCategory().set(category.order)
+            preferences.lastUsedCategoryAtTop().set(lastUsedCategoryAtTop)
+        }
+        currentCategoryName = category.name
+        composeHolder.uiState = composeHolder.uiState.copy(selectedCategoryIndex = index)
+        setSubtitle()
+    }
+
+    private fun onComposeCategoryToggleCollapse(categoryId: Int) {
+        presenter.toggleCategoryVisibility(categoryId)
+    }
+
+    private fun onComposeCategorySortClick(categoryId: Int) {
+        val category = presenter.categories.find { it.id == categoryId } ?: return
+        val activity = activity ?: return
+        val items = LibrarySort.entries.map { it.menuSheetItem(category.isDynamic) }
+        val sortingMode = category.sortingMode(true)
+        val sheet =
+            MaterialMenuSheet(
+                activity,
+                items,
+                activity.getString(R.string.sort_by),
+                sortingMode?.mainValue,
+            ) { menuSheet, item ->
+                val clickedSort = LibrarySort.valueOf(item) ?: LibrarySort.Title
+                val modType =
+                    if (clickedSort != LibrarySort.DragAndDrop && clickedSort == category.sortingMode()) {
+                        if (category.isAscending()) clickedSort.categoryValueDescending else clickedSort.categoryValue
+                    } else {
+                        clickedSort.categoryValue
+                    }
+                sortCategory(categoryId, modType)
+                val updated = presenter.categories.find { it.id == categoryId }
+                menuSheet.setDrawable(
+                    item,
+                    categorySortIndicatorRes(clickedSort, updated?.isAscending() ?: false),
+                )
+                false
+            }
+        sheet.setDrawable(
+            sortingMode?.mainValue ?: -1,
+            categorySortIndicatorRes(sortingMode, category.isAscending()),
+        )
+        sheet.show()
+    }
+
+    private fun categorySortIndicatorRes(
+        sortMode: LibrarySort?,
+        isAscending: Boolean,
+    ): Int {
+        sortMode ?: return R.drawable.ic_check_24dp
+        return when (sortMode) {
+            LibrarySort.DragAndDrop -> R.drawable.ic_check_24dp
+            else ->
+                if (if (sortMode.hasInvertedSort) !isAscending else isAscending) {
+                    R.drawable.ic_arrow_downward_24dp
+                } else {
+                    R.drawable.ic_arrow_upward_24dp
+                }
+        }
+    }
+
+    private fun onComposeCategoryRefreshClick(categoryId: Int) {
+        val category = presenter.categories.find { it.id == categoryId } ?: return
+        updateCategoryInternal(category)
+        rebuildUiState()
+    }
+
+    private fun onComposeCategorySelectAllClick(categoryId: Int) {
+        val index = presenter.categories.indexOfFirst { it.id == categoryId }
+        if (index < 0) return
+        val items = composeHolder.uiState.itemsFor(index)
+        if (items.isEmpty()) return
+        val selectedIds = selectedMangas.mapNotNull { it.id }.toSet()
+        val allSelectedNow = items.all { it.id in selectedIds }
+        items.forEach { item ->
+            mangaById(item.id)?.let { setSelection(it, !allSelectedNow) }
+        }
+        invalidateActionMode()
+    }
+
+    private fun onComposeCategoryManageClick(categoryId: Int) {
+        val category = presenter.categories.find { it.id == categoryId } ?: return
+        if (!category.isDynamic) {
+            ManageCategoryDialog(category) {
+                presenter.getLibrary()
+            }.showDialog(router)
+        }
     }
 
     private fun onComposeCategoryLongPress(index: Int) {

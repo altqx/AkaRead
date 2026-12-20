@@ -4,16 +4,29 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.InputChip
+import androidx.compose.material3.InputChipDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -22,23 +35,26 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.data.database.models.Manga
+import eu.kanade.tachiyomi.presentation.core.components.SheetSectionLabel
 import eu.kanade.tachiyomi.source.model.SManga
 import eu.kanade.tachiyomi.ui.base.controller.compose.AddTagChip
 import eu.kanade.tachiyomi.ui.base.controller.compose.DialogButtonsRow
 import eu.kanade.tachiyomi.ui.base.controller.compose.DialogSpinnerField
-import eu.kanade.tachiyomi.ui.base.controller.compose.TagChipItem
 import eu.kanade.tachiyomi.ui.base.controller.compose.TagTextField
 import eu.kanade.tachiyomi.ui.library.BulkEditState
 import eu.kanade.tachiyomi.ui.library.BulkSharedTag
@@ -180,7 +196,9 @@ fun BulkEditMangaDialogContent(
     Column(modifier = modifier.imePadding()) {
         Text(
             text = title,
-            style = MaterialTheme.typography.headlineSmall,
+            style = MaterialTheme.typography.titleLarge,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.onSurface,
             modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = 24.dp, bottom = 12.dp),
         )
         Column(
@@ -201,85 +219,150 @@ fun BulkEditMangaDialogContent(
                     Modifier
                         .fillMaxWidth()
                         .height(165.dp)
-                        .padding(bottom = 12.dp),
+                        .padding(bottom = 8.dp),
             )
-            DialogSpinnerField(
-                label = stringResource(R.string.status),
-                entries = statusEntries,
-                selectedIndex = selectedStatusPosition,
-                onSelect = { selectedStatusPosition = it },
-                modifier = Modifier.padding(start = 18.dp, end = 16.dp, bottom = 6.dp),
-            )
-            DialogSpinnerField(
-                label = stringResource(R.string.series_type),
-                entries = seriesTypeEntries,
-                selectedIndex = selectedSeriesTypePosition,
-                onSelect = {
-                    selectedSeriesTypePosition = it
-                    resetsReadingModeVisible = it != initialSeriesTypePosition
-                },
-                modifier = Modifier.padding(start = 18.dp, end = 16.dp),
-            )
+
+            SheetSectionLabel(text = stringResource(R.string.options))
+            Column(
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                DialogSpinnerField(
+                    label = stringResource(R.string.status),
+                    entries = statusEntries,
+                    selectedIndex = selectedStatusPosition,
+                    onSelect = { selectedStatusPosition = it },
+                )
+                DialogSpinnerField(
+                    label = stringResource(R.string.series_type),
+                    entries = seriesTypeEntries,
+                    selectedIndex = selectedSeriesTypePosition,
+                    onSelect = {
+                        selectedSeriesTypePosition = it
+                        resetsReadingModeVisible = it != initialSeriesTypePosition
+                    },
+                )
+            }
             if (resetsReadingModeVisible) {
                 Text(
                     text = stringResource(R.string.changing_will_reset_reading_mode_multiple),
+                    style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.Center,
                     modifier =
                         Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 24.dp, vertical = 6.dp),
+                            .padding(horizontal = 24.dp, vertical = 8.dp),
                 )
             }
-            Text(
-                text = stringResource(R.string.shared_tags),
-                style = MaterialTheme.typography.titleSmall,
-                modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 12.dp),
-            )
-            FlowRow(
+
+            Spacer(modifier = Modifier.height(12.dp))
+            Row(
                 modifier =
                     Modifier
                         .fillMaxWidth()
-                        .padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+                        .padding(end = 16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                displayedTags.forEach { tag ->
-                    TagChipItem(
-                        text = tag.name,
-                        isCustom = tag.isCustom,
-                        removable = tag.removable,
-                        colors = tagColors,
-                        onRemove = { removeTag(tag) },
+                SheetSectionLabel(text = stringResource(R.string.shared_tags))
+                FilledTonalButton(
+                    onClick = {
+                        resetTags = true
+                        tagsToAdd.clear()
+                        tagsToRemove.clear()
+                        displayedTags.clear()
+                        displayedTags.addAll(initialState.sourceSharedTags)
+                        tagInput = ""
+                        editingTag = false
+                    },
+                    shape = RoundedCornerShape(18.dp),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+                    modifier = Modifier.heightIn(min = 32.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Refresh,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp),
                     )
-                }
-                if (!editingTag) {
-                    AddTagChip(onClick = { editingTag = true })
-                } else {
-                    TagTextField(
-                        value = tagInput,
-                        onValueChange = { tagInput = it },
-                        onDone = { commitTagInput(true) },
-                        onFocusLost = { commitTagInput(false) },
-                        focusRequester = focusRequester,
-                        modifier = Modifier.width(180.dp),
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = stringResource(R.string.reset_tags),
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
                     )
                 }
             }
-            TextButton(
-                onClick = {
-                    resetTags = true
-                    tagsToAdd.clear()
-                    tagsToRemove.clear()
-                    displayedTags.clear()
-                    displayedTags.addAll(initialState.sourceSharedTags)
-                    tagInput = ""
-                    editingTag = false
-                },
-                modifier = Modifier.padding(start = 16.dp, end = 16.dp),
+
+            Spacer(modifier = Modifier.height(4.dp))
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = MaterialTheme.colorScheme.surfaceContainer,
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp),
             ) {
-                Text(text = stringResource(R.string.reset_tags))
+                FlowRow(
+                    modifier =
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    displayedTags.forEach { tag ->
+                        val bg = Color(if (tag.isCustom) tagColors.customBackground else tagColors.defaultBackground)
+                        val fg = Color(if (tag.isCustom) tagColors.customForeground else tagColors.defaultForeground)
+                        InputChip(
+                            selected = false,
+                            onClick = { if (tag.removable) removeTag(tag) },
+                            label = {
+                                Text(
+                                    text = tag.name,
+                                    style = MaterialTheme.typography.labelLarge,
+                                )
+                            },
+                            shape = RoundedCornerShape(10.dp),
+                            trailingIcon =
+                                if (tag.removable) {
+                                    {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Close,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(16.dp),
+                                        )
+                                    }
+                                } else {
+                                    null
+                                },
+                            colors =
+                                InputChipDefaults.inputChipColors(
+                                    containerColor = bg,
+                                    labelColor = fg,
+                                    trailingIconColor = fg,
+                                ),
+                            border = null,
+                        )
+                    }
+                    if (!editingTag) {
+                        AddTagChip(onClick = { editingTag = true })
+                    } else {
+                        TagTextField(
+                            value = tagInput,
+                            onValueChange = { tagInput = it },
+                            onDone = { commitTagInput(true) },
+                            onFocusLost = { commitTagInput(false) },
+                            focusRequester = focusRequester,
+                            modifier = Modifier.width(180.dp),
+                        )
+                    }
+                }
             }
+            Spacer(modifier = Modifier.height(6.dp))
         }
         DialogButtonsRow(
             onCancel = onDismiss,

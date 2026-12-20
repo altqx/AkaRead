@@ -167,7 +167,7 @@ class ReaderChapterSheet
                             }
                         },
                         currentItemFocusRequester = currentItemFocusRequester,
-                        contentPadding = PaddingValues(0.dp),
+                        contentPadding = PaddingValues(top = 8.dp, bottom = 12.dp),
                     )
                 }
             }

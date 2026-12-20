@@ -13,7 +13,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -31,6 +33,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.extension.util.ExtensionInstaller
@@ -464,7 +467,15 @@ private fun EditTextPreferenceDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(title) },
+        shape = RoundedCornerShape(28.dp),
+        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+        title = {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.headlineSmall,
+                fontWeight = FontWeight.SemiBold,
+            )
+        },
         text = {
             Column(modifier = Modifier.fillMaxWidth()) {
                 if (dialogSummary != null) {
@@ -479,6 +490,7 @@ private fun EditTextPreferenceDialog(
                     value = text,
                     onValueChange = { text = it },
                     singleLine = false,
+                    shape = RoundedCornerShape(14.dp),
                     modifier =
                         Modifier
                             .fillMaxWidth()
@@ -489,7 +501,7 @@ private fun EditTextPreferenceDialog(
         confirmButton = {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.End,
+                horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.End),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 TextButton(
@@ -498,19 +510,24 @@ private fun EditTextPreferenceDialog(
                             onDismiss()
                         }
                     },
+                    shape = RoundedCornerShape(20.dp),
                 ) {
                     Text(stringResource(R.string.reset))
                 }
                 Spacer(modifier = Modifier.weight(1f))
-                TextButton(onClick = onDismiss) {
+                TextButton(
+                    onClick = onDismiss,
+                    shape = RoundedCornerShape(20.dp),
+                ) {
                     Text(stringResource(android.R.string.cancel))
                 }
-                TextButton(
+                Button(
                     onClick = {
                         if (onConfirm(text)) {
                             onDismiss()
                         }
                     },
+                    shape = RoundedCornerShape(20.dp),
                 ) {
                     Text(stringResource(android.R.string.ok))
                 }

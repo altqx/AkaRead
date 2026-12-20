@@ -3,22 +3,28 @@ package eu.kanade.tachiyomi.presentation.manga
 import android.content.res.Configuration
 import android.os.Build
 import androidx.compose.animation.animateContentSize
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.ContentPaste
@@ -34,12 +40,12 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
@@ -57,11 +63,15 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.presentation.core.components.MangaCover
 import eu.kanade.tachiyomi.util.compose.AppComposeTheme
 import java.util.Locale
+
+private val CoverShape = RoundedCornerShape(12.dp)
+private val GenreChipShape = RoundedCornerShape(16.dp)
 
 @Composable
 fun MangaDetailsHeader(
@@ -82,6 +92,7 @@ fun MangaDetailsHeader(
     onToggleDescription: (() -> Unit)? = null,
     onTagClick: ((String) -> Unit)? = null,
     onTagAction: ((String, TagMenuAction) -> Unit)? = null,
+    actionsContent: (@Composable () -> Unit)? = null,
 ) {
     MangaDetailsHeader(
         coverModel = state.coverModel,
@@ -111,6 +122,7 @@ fun MangaDetailsHeader(
         onToggleDescription = onToggleDescription,
         onTagClick = onTagClick,
         onTagAction = onTagAction,
+        actionsContent = actionsContent,
     )
 }
 
@@ -144,8 +156,10 @@ fun MangaDetailsHeader(
     onToggleDescription: (() -> Unit)? = null,
     onTagClick: ((String) -> Unit)? = null,
     onTagAction: ((String, TagMenuAction) -> Unit)? = null,
+    actionsContent: (@Composable () -> Unit)? = null,
 ) {
     val background = backgroundColor ?: MaterialTheme.colorScheme.background
+    val accent = accentColor ?: MaterialTheme.colorScheme.primary
     val haptic = LocalHapticFeedback.current
     val trimmedAuthor = author?.trim()?.takeIf { it.isNotEmpty() }
     val trimmedArtist = artist?.trim()?.takeIf { it.isNotEmpty() && it != trimmedAuthor }
@@ -161,9 +175,10 @@ fun MangaDetailsHeader(
         if (showBackdrop) {
             MangaDetailsBackdrop(
                 model = backdropModel,
-                height = topPadding + 220.dp,
+                height = topPadding + 240.dp,
                 scrollOffsetPx = scrollOffsetPx,
                 backgroundColor = background,
+                accentColor = accentColor,
             )
         }
         Column(modifier = Modifier.fillMaxWidth()) {
@@ -177,19 +192,19 @@ fun MangaDetailsHeader(
                 var coverMenuExpanded by remember { mutableStateOf(false) }
                 Box {
                     Surface(
-                        shape = MaterialTheme.shapes.medium,
+                        shape = CoverShape,
                         tonalElevation = 2.dp,
                         shadowElevation = 4.dp,
                         modifier =
                             Modifier
-                                .width(114.dp)
-                                .aspectRatio(0.68f),
+                                .width(104.dp)
+                                .aspectRatio(0.67f),
                     ) {
                         MangaCover(
                             model = coverModel,
                             modifier =
                                 Modifier
-                                    .clip(MaterialTheme.shapes.medium)
+                                    .clip(CoverShape)
                                     .combinedClickable(
                                         onClick = onCoverClick,
                                         onLongClick =
@@ -250,7 +265,12 @@ fun MangaDetailsHeader(
                 ) {
                     MangaContextText(
                         text = title,
-                        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold),
+                        style =
+                            MaterialTheme.typography.titleLarge.copy(
+                                fontSize = 20.sp,
+                                lineHeight = 25.sp,
+                                fontWeight = FontWeight.SemiBold,
+                            ),
                         color = titleColor,
                         maxLines = 4,
                         textMenuConfig = textMenuConfig,
@@ -276,15 +296,19 @@ fun MangaDetailsHeader(
                             onTextMenuAction = onTextMenuAction,
                         )
                     }
-                    val metaLine =
-                        listOfNotNull(
-                            statusText?.takeIf { it.isNotBlank() },
-                            sourceText?.takeIf { it.isNotBlank() },
-                        ).joinToString(" • ")
-                    if (metaLine.isNotBlank()) {
+                    if (!statusText.isNullOrBlank()) {
                         Spacer(modifier = Modifier.height(2.dp))
                         Text(
-                            text = metaLine,
+                            text = statusText,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = secondaryColor,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    if (!sourceText.isNullOrBlank()) {
+                        Text(
+                            text = sourceText,
                             style = MaterialTheme.typography.bodySmall,
                             color = secondaryColor,
                             maxLines = 2,
@@ -293,160 +317,277 @@ fun MangaDetailsHeader(
                     }
                 }
             }
-            if (!description.isNullOrBlank()) {
-                Column(
-                    modifier =
-                        Modifier
-                            .fillMaxWidth()
-                            .animateContentSize()
-                            .padding(horizontal = 16.dp, vertical = 12.dp),
-                ) {
-                    Text(
-                        text = descriptionLabel ?: stringResource(R.string.description),
-                        style = MaterialTheme.typography.titleSmall,
-                        color =
-                            MaterialTheme.colorScheme.onSurface.hueShiftedToAccent(accentColor),
-                    )
-                    Text(
-                        text = description,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color =
-                            MaterialTheme.colorScheme.onSurface.hueShiftedToAccent(accentColor),
-                        maxLines = if (descriptionExpanded) Int.MAX_VALUE else 3,
-                        overflow = TextOverflow.Ellipsis,
-                        onTextLayout = { result ->
-                            if (!descriptionExpanded) {
-                                descriptionOverflows = result.hasVisualOverflow
-                            }
-                        },
-                        modifier = Modifier.padding(top = 6.dp),
-                    )
-                    if (onToggleDescription != null && (descriptionExpanded || descriptionOverflows)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.End,
-                        ) {
-                            TextButton(onClick = onToggleDescription) {
-                                Icon(
-                                    imageVector =
-                                        if (descriptionExpanded) {
-                                            Icons.Filled.KeyboardArrowUp
-                                        } else {
-                                            Icons.Filled.KeyboardArrowDown
-                                        },
-                                    contentDescription = null,
-                                )
-                                Text(
-                                    text =
-                                        stringResource(
-                                            if (descriptionExpanded) R.string.less else R.string.more,
-                                        ),
-                                )
-                            }
-                        }
-                    }
-                }
+
+            if (actionsContent != null) {
+                actionsContent()
             }
-            if (genres.isNotEmpty()) {
-                val libraryLower = stringResource(R.string.library).lowercase(Locale.getDefault())
-                FlowRow(
-                    modifier =
-                        Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp)
-                            .padding(bottom = 12.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    genres.forEach { genre ->
-                        var tagMenuExpanded by remember(genre) { mutableStateOf(false) }
-                        Box {
-                            Surface(
-                                shape = CircleShape,
-                                color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                modifier =
-                                    when {
-                                        onTagAction != null -> {
-                                            Modifier
-                                                .clip(CircleShape)
-                                                .combinedClickable(
-                                                    onClick = { tagMenuExpanded = true },
-                                                    onLongClick = {
-                                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                                        tagMenuExpanded = true
-                                                    },
-                                                )
-                                        }
-                                        onTagClick != null -> {
-                                            Modifier
-                                                .clip(CircleShape)
-                                                .combinedClickable(onClick = { onTagClick(genre) })
-                                        }
-                                        else -> Modifier
-                                    },
-                            ) {
-                                Text(
-                                    text = genre,
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                                )
-                            }
-                            if (onTagAction != null) {
-                                DropdownMenu(
-                                    expanded = tagMenuExpanded,
-                                    onDismissRequest = { tagMenuExpanded = false },
+
+            Column(
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .animateContentSize(),
+            ) {
+                val showDescription = !description.isNullOrBlank()
+                if (showDescription) {
+                    Column(
+                        modifier =
+                            Modifier
+                                .fillMaxWidth()
+                                .clickable(enabled = onToggleDescription != null) {
+                                    onToggleDescription?.invoke()
+                                }.padding(horizontal = 16.dp, vertical = 6.dp),
+                    ) {
+                        Text(
+                            text = descriptionLabel ?: stringResource(R.string.description),
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                            color = MaterialTheme.colorScheme.onSurface.hueShiftedToAccent(accentColor),
+                        )
+                        Box(
+                            modifier =
+                                Modifier
+                                    .fillMaxWidth()
+                                    .padding(top = 6.dp),
+                        ) {
+                            Text(
+                                text = description.orEmpty(),
+                                style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 20.sp),
+                                color = secondaryColor,
+                                maxLines = if (descriptionExpanded) Int.MAX_VALUE else 3,
+                                overflow = TextOverflow.Clip,
+                                onTextLayout = { result ->
+                                    if (!descriptionExpanded) {
+                                        descriptionOverflows = result.hasVisualOverflow
+                                    }
+                                },
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                            if (!descriptionExpanded && onToggleDescription != null && descriptionOverflows) {
+                                Row(
+                                    modifier = Modifier.align(Alignment.BottomEnd),
+                                    verticalAlignment = Alignment.CenterVertically,
                                 ) {
-                                    DropdownMenuItem(
-                                        text = { Text(stringResource(R.string.copy_value)) },
-                                        leadingIcon = { Icon(Icons.Filled.ContentCopy, contentDescription = null) },
-                                        onClick = {
-                                            tagMenuExpanded = false
-                                            onTagAction(genre, TagMenuAction.COPY)
-                                        },
+                                    Box(
+                                        modifier =
+                                            Modifier
+                                                .width(48.dp)
+                                                .height(20.dp)
+                                                .background(
+                                                    Brush.horizontalGradient(
+                                                        colors = listOf(Color.Transparent, background),
+                                                    ),
+                                                ),
                                     )
-                                    if (tagMenuConfig.canSearchLocal) {
-                                        DropdownMenuItem(
-                                            text = { Text(stringResource(R.string.search_, libraryLower)) },
-                                            leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
-                                            onClick = {
-                                                tagMenuExpanded = false
-                                                onTagAction(genre, TagMenuAction.SEARCH_LOCAL)
-                                            },
+                                    Row(
+                                        modifier =
+                                            Modifier
+                                                .background(background)
+                                                .padding(start = 2.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Text(
+                                            text = stringResource(R.string.more),
+                                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                                            color = accent,
                                         )
-                                    }
-                                    if (tagMenuConfig.canSearchSource && !tagMenuConfig.sourceName.isNullOrBlank()) {
-                                        DropdownMenuItem(
-                                            text = { Text(stringResource(R.string.search_, tagMenuConfig.sourceName)) },
-                                            leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
-                                            onClick = {
-                                                tagMenuExpanded = false
-                                                onTagAction(genre, TagMenuAction.SEARCH_SOURCE)
-                                            },
-                                        )
-                                    }
-                                    DropdownMenuItem(
-                                        text = { Text(stringResource(R.string.label_global_search)) },
-                                        leadingIcon = { Icon(Icons.Filled.OpenInNew, contentDescription = null) },
-                                        onClick = {
-                                            tagMenuExpanded = false
-                                            onTagAction(genre, TagMenuAction.SEARCH_GLOBAL)
-                                        },
-                                    )
-                                    if (genres.size > 1) {
-                                        DropdownMenuItem(
-                                            text = { Text(stringResource(R.string.select_all)) },
-                                            leadingIcon = { Icon(Icons.Filled.SelectAll, contentDescription = null) },
-                                            onClick = {
-                                                tagMenuExpanded = false
-                                                onTagAction(genre, TagMenuAction.SELECT_ALL)
-                                            },
+                                        Icon(
+                                            imageVector = Icons.Filled.KeyboardArrowDown,
+                                            contentDescription = null,
+                                            tint = accent,
+                                            modifier = Modifier.size(18.dp),
                                         )
                                     }
                                 }
                             }
                         }
                     }
+                }
+
+                if (genres.isNotEmpty()) {
+                    val libraryLower = stringResource(R.string.library).lowercase(Locale.getDefault())
+                    if (descriptionExpanded) {
+                        FlowRow(
+                            modifier =
+                                Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp)
+                                    .padding(top = 8.dp, bottom = 4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            genres.forEach { genre ->
+                                GenreChip(
+                                    genre = genre,
+                                    genresCount = genres.size,
+                                    libraryLower = libraryLower,
+                                    tagMenuConfig = tagMenuConfig,
+                                    onTagClick = onTagClick,
+                                    onTagAction = onTagAction,
+                                )
+                            }
+                        }
+                    } else {
+                        LazyRow(
+                            modifier =
+                                Modifier
+                                    .fillMaxWidth()
+                                    .padding(top = 8.dp, bottom = 4.dp),
+                            contentPadding = PaddingValues(horizontal = 16.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            items(genres) { genre ->
+                                GenreChip(
+                                    genre = genre,
+                                    genresCount = genres.size,
+                                    libraryLower = libraryLower,
+                                    tagMenuConfig = tagMenuConfig,
+                                    onTagClick = onTagClick,
+                                    onTagAction = onTagAction,
+                                )
+                            }
+                        }
+                    }
+                }
+
+                val showLessButton = descriptionExpanded && onToggleDescription != null
+                val showGenresMoreButton =
+                    !descriptionExpanded && !descriptionOverflows && genres.size > 4 && onToggleDescription != null
+                if (showLessButton || showGenresMoreButton) {
+                    Row(
+                        modifier =
+                            Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 2.dp),
+                        horizontalArrangement = Arrangement.End,
+                    ) {
+                        Row(
+                            modifier =
+                                Modifier
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .clickable { onToggleDescription?.invoke() }
+                                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = stringResource(if (descriptionExpanded) R.string.less else R.string.more),
+                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                                color = accent,
+                            )
+                            Icon(
+                                imageVector =
+                                    if (descriptionExpanded) {
+                                        Icons.Filled.KeyboardArrowUp
+                                    } else {
+                                        Icons.Filled.KeyboardArrowDown
+                                    },
+                                contentDescription = null,
+                                tint = accent,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun GenreChip(
+    genre: String,
+    genresCount: Int,
+    libraryLower: String,
+    tagMenuConfig: MangaTagMenuConfig,
+    onTagClick: ((String) -> Unit)?,
+    onTagAction: ((String, TagMenuAction) -> Unit)?,
+) {
+    val haptic = LocalHapticFeedback.current
+    var tagMenuExpanded by remember(genre) { mutableStateOf(false) }
+    Box {
+        Surface(
+            shape = GenreChipShape,
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
+            modifier =
+                when {
+                    onTagAction != null -> {
+                        Modifier
+                            .clip(GenreChipShape)
+                            .combinedClickable(
+                                onClick = { tagMenuExpanded = true },
+                                onLongClick = {
+                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    tagMenuExpanded = true
+                                },
+                            )
+                    }
+                    onTagClick != null -> {
+                        Modifier
+                            .clip(GenreChipShape)
+                            .combinedClickable(onClick = { onTagClick(genre) })
+                    }
+                    else -> Modifier
+                },
+        ) {
+            Text(
+                text = genre,
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+            )
+        }
+        if (onTagAction != null) {
+            DropdownMenu(
+                expanded = tagMenuExpanded,
+                onDismissRequest = { tagMenuExpanded = false },
+            ) {
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.copy_value)) },
+                    leadingIcon = { Icon(Icons.Filled.ContentCopy, contentDescription = null) },
+                    onClick = {
+                        tagMenuExpanded = false
+                        onTagAction(genre, TagMenuAction.COPY)
+                    },
+                )
+                if (tagMenuConfig.canSearchLocal) {
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.search_, libraryLower)) },
+                        leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
+                        onClick = {
+                            tagMenuExpanded = false
+                            onTagAction(genre, TagMenuAction.SEARCH_LOCAL)
+                        },
+                    )
+                }
+                if (tagMenuConfig.canSearchSource && !tagMenuConfig.sourceName.isNullOrBlank()) {
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.search_, tagMenuConfig.sourceName)) },
+                        leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
+                        onClick = {
+                            tagMenuExpanded = false
+                            onTagAction(genre, TagMenuAction.SEARCH_SOURCE)
+                        },
+                    )
+                }
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.label_global_search)) },
+                    leadingIcon = { Icon(Icons.Filled.OpenInNew, contentDescription = null) },
+                    onClick = {
+                        tagMenuExpanded = false
+                        onTagAction(genre, TagMenuAction.SEARCH_GLOBAL)
+                    },
+                )
+                if (genresCount > 1) {
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.select_all)) },
+                        leadingIcon = { Icon(Icons.Filled.SelectAll, contentDescription = null) },
+                        onClick = {
+                            tagMenuExpanded = false
+                            onTagAction(genre, TagMenuAction.SELECT_ALL)
+                        },
+                    )
                 }
             }
         }
@@ -460,8 +601,11 @@ internal fun MangaDetailsBackdrop(
     scrollOffsetPx: Float,
     backgroundColor: Color,
     modifier: Modifier = Modifier,
+    accentColor: Color? = null,
 ) {
-    val backdropAlpha = (0.32f * (1f - (scrollOffsetPx / 600f).coerceIn(0f, 1f))).coerceAtLeast(0f)
+    val scrollFactor = 1f - (scrollOffsetPx / 600f).coerceIn(0f, 1f)
+    val backdropAlpha = (0.30f * scrollFactor).coerceAtLeast(0f)
+    val tintAlpha = (0.14f * scrollFactor).coerceAtLeast(0f)
     Box(
         modifier =
             modifier
@@ -482,14 +626,32 @@ internal fun MangaDetailsBackdrop(
                             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                                 renderEffect =
                                     BlurEffect(
-                                        radiusX = 28f,
-                                        radiusY = 28f,
+                                        radiusX = 36f,
+                                        radiusY = 36f,
                                         edgeTreatment = TileMode.Clamp,
                                     )
                             }
                             alpha = backdropAlpha
                             translationY = -scrollOffsetPx * 0.25f
                         },
+            )
+        }
+        if (accentColor != null && tintAlpha > 0f) {
+            Box(
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .height(height)
+                        .background(
+                            Brush.verticalGradient(
+                                colorStops =
+                                    arrayOf(
+                                        0f to accentColor.copy(alpha = tintAlpha),
+                                        0.65f to accentColor.copy(alpha = tintAlpha * 0.35f),
+                                        1f to Color.Transparent,
+                                    ),
+                            ),
+                        ),
             )
         }
         Box(
@@ -501,8 +663,8 @@ internal fun MangaDetailsBackdrop(
                         Brush.verticalGradient(
                             colorStops =
                                 arrayOf(
-                                    0f to backgroundColor.copy(alpha = 0.25f),
-                                    0.55f to backgroundColor.copy(alpha = 0.55f),
+                                    0f to backgroundColor.copy(alpha = 0.20f),
+                                    0.5f to backgroundColor.copy(alpha = 0.55f),
                                     1f to backgroundColor,
                                 ),
                         ),
@@ -593,8 +755,8 @@ private fun MangaDetailsHeaderPreview() {
             artist = "Artist Name",
             sourceText = "Example Source (EN)",
             statusText = "Ongoing",
-            description = "A long series description used for preview purposes.",
-            genres = listOf("Action", "Drama", "Fantasy"),
+            description = "A long series description used for preview purposes that spans multiple lines to show the fade behavior.",
+            genres = listOf("Action", "Drama", "Fantasy", "Adventure", "Mystery"),
             accentColor = Color(0xFF8E24AA),
             onToggleDescription = {},
         )
@@ -613,8 +775,8 @@ private fun MangaDetailsHeaderNightPreview() {
             artist = "Artist Name",
             sourceText = "Example Source (EN)",
             statusText = "Ongoing",
-            description = "A long series description used for preview purposes.",
-            genres = listOf("Action", "Drama", "Fantasy"),
+            description = "A long series description used for preview purposes that spans multiple lines to show the fade behavior.",
+            genres = listOf("Action", "Drama", "Fantasy", "Adventure", "Mystery"),
             accentColor = Color(0xFF8E24AA),
             onToggleDescription = {},
         )

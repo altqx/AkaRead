@@ -2,6 +2,7 @@ package eu.kanade.tachiyomi.presentation.browse
 
 import android.content.res.Configuration
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -18,16 +19,18 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material3.Badge
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -35,9 +38,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -48,12 +49,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.rememberNestedScrollInteropConnection
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
@@ -138,37 +141,32 @@ fun ExtensionsSheetContent(
     val availableListState = rememberLazyListState()
 
     Column(modifier = modifier.fillMaxWidth()) {
-        PrimaryTabRow(selectedTabIndex = state.selectedTab.ordinal) {
-            Tab(
+        Row(
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            ExtensionsFilterPill(
+                label = state.installedTabTitle ?: stringResource(R.string.installed),
+                badgeCount = state.updateCount,
                 selected = state.selectedTab == ExtensionsSheetTab.INSTALLED,
                 onClick = { onTabSelected(ExtensionsSheetTab.INSTALLED) },
-            ) {
-                Row(
-                    modifier = Modifier.padding(vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    Text(state.installedTabTitle ?: stringResource(R.string.installed))
-                    if (state.updateCount > 0) {
-                        Badge { Text(state.updateCount.toString()) }
-                    }
-                }
-            }
-            Tab(
+            )
+            ExtensionsFilterPill(
+                label = state.availableTabTitle ?: "Available",
+                badgeCount = state.availableBadgeCount ?: 0,
                 selected = state.selectedTab == ExtensionsSheetTab.AVAILABLE,
                 onClick = { onTabSelected(ExtensionsSheetTab.AVAILABLE) },
-            ) {
-                Row(
-                    modifier = Modifier.padding(vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    Text(state.availableTabTitle ?: "Available")
-                    val availableCount = state.availableBadgeCount
-                    if (availableCount != null && availableCount > 0) {
-                        Badge { Text(availableCount.toString()) }
-                    }
-                }
+            )
+            Spacer(modifier = Modifier.weight(1f))
+            if (state.selectedTab == ExtensionsSheetTab.INSTALLED && onSortOrderChange != null) {
+                SortOrderMenuButton(
+                    sortOrderValue = state.sortOrderValue,
+                    onSortOrderChange = onSortOrderChange,
+                )
             }
         }
 
@@ -184,6 +182,8 @@ fun ExtensionsSheetContent(
 
         if (state.isLoading) {
             LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+        } else {
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
         }
 
         when (state.selectedTab) {
@@ -198,7 +198,6 @@ fun ExtensionsSheetContent(
                     onCancelClick = onCancelClick,
                     onWebViewClick = onWebViewClick,
                     onUpdateAllClick = onUpdateAllClick,
-                    onSortOrderChange = onSortOrderChange,
                     onLongPress = onLongPress,
                 )
             ExtensionsSheetTab.AVAILABLE ->
@@ -218,6 +217,78 @@ fun ExtensionsSheetContent(
 }
 
 @Composable
+private fun ExtensionsFilterPill(
+    label: String,
+    badgeCount: Int,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
+    FilterChip(
+        selected = selected,
+        onClick = onClick,
+        shape = RoundedCornerShape(20.dp),
+        colors =
+            FilterChipDefaults.filterChipColors(
+                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                labelColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                selectedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
+                selectedLabelColor = MaterialTheme.colorScheme.onSecondaryContainer,
+            ),
+        border =
+            FilterChipDefaults.filterChipBorder(
+                enabled = true,
+                selected = selected,
+                borderColor = Color.Transparent,
+                selectedBorderColor = Color.Transparent,
+            ),
+        label = {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (badgeCount > 0) {
+                    val bg =
+                        if (selected) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.surfaceContainerHighest
+                        }
+                    val fg =
+                        if (selected) {
+                            MaterialTheme.colorScheme.onPrimary
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        }
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier =
+                            Modifier
+                                .clip(CircleShape)
+                                .background(bg)
+                                .padding(horizontal = 6.dp, vertical = 1.dp),
+                    ) {
+                        Text(
+                            text = if (badgeCount > 99) "99+" else badgeCount.toString(),
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = fg,
+                            maxLines = 1,
+                        )
+                    }
+                }
+            }
+        },
+    )
+}
+
+@Composable
 private fun InstalledExtensionsList(
     state: ExtensionsSheetState,
     listState: LazyListState,
@@ -228,7 +299,6 @@ private fun InstalledExtensionsList(
     onCancelClick: (ExtensionItemUi) -> Unit,
     onWebViewClick: (ExtensionItemUi) -> Unit,
     onUpdateAllClick: () -> Unit,
-    onSortOrderChange: ((Int) -> Unit)?,
     onLongPress: (ExtensionItemUi) -> Unit,
 ) {
     val updates = state.installed.filter { it.kind == ExtensionKindUi.INSTALLED && it.hasUpdate }
@@ -266,12 +336,10 @@ private fun InstalledExtensionsList(
         }
 
         if (installed.isNotEmpty() || untrusted.isNotEmpty()) {
-            item(key = "installed_header", contentType = "header") {
-                InstalledSortHeader(
-                    title = stringResource(R.string.installed),
-                    sortOrderValue = state.sortOrderValue,
-                    onSortOrderChange = onSortOrderChange,
-                )
+            if (updates.isNotEmpty()) {
+                item(key = "installed_header", contentType = "header") {
+                    ExtensionSectionHeader(title = stringResource(R.string.installed))
+                }
             }
             items(installed, key = { it.pkgName }, contentType = { "extension" }) { item ->
                 ExtensionRow(
@@ -310,10 +378,9 @@ private fun InstalledExtensionsList(
 }
 
 @Composable
-private fun InstalledSortHeader(
-    title: String,
+private fun SortOrderMenuButton(
     sortOrderValue: Int,
-    onSortOrderChange: ((Int) -> Unit)?,
+    onSortOrderChange: (Int) -> Unit,
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
     val sortOptions =
@@ -323,64 +390,44 @@ private fun InstalledSortHeader(
             2 to R.string.recently_installed,
             3 to R.string.language,
         )
-    Column(modifier = Modifier.fillMaxWidth()) {
-        Row(
-            modifier =
-                Modifier
-                    .fillMaxWidth()
-                    .padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
+    Box {
+        IconButton(
+            onClick = { menuExpanded = true },
+            modifier = Modifier.size(36.dp),
         ) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.weight(1f),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
+            Icon(
+                imageVector = Icons.AutoMirrored.Filled.Sort,
+                contentDescription = stringResource(R.string.sort),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(20.dp),
             )
-            if (onSortOrderChange != null) {
-                Box {
-                    TextButton(onClick = { menuExpanded = true }) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.Sort,
-                            contentDescription = stringResource(R.string.sort),
-                            modifier = Modifier.size(18.dp),
-                        )
-                        Spacer(modifier = Modifier.width(4.dp))
-                        val labelRes = sortOptions.firstOrNull { it.first == sortOrderValue }?.second ?: R.string.alphabetically
-                        Text(text = stringResource(labelRes), maxLines = 1)
-                    }
-                    DropdownMenu(
-                        expanded = menuExpanded,
-                        onDismissRequest = { menuExpanded = false },
-                    ) {
-                        sortOptions.forEach { (value, labelRes) ->
-                            DropdownMenuItem(
-                                text = { Text(stringResource(labelRes)) },
-                                trailingIcon =
-                                    if (value == sortOrderValue) {
-                                        {
-                                            Icon(
-                                                imageVector = Icons.Filled.Check,
-                                                contentDescription = null,
-                                                modifier = Modifier.size(18.dp),
-                                            )
-                                        }
-                                    } else {
-                                        null
-                                    },
-                                onClick = {
-                                    menuExpanded = false
-                                    onSortOrderChange(value)
-                                },
-                            )
-                        }
-                    }
-                }
+        }
+        DropdownMenu(
+            expanded = menuExpanded,
+            onDismissRequest = { menuExpanded = false },
+        ) {
+            sortOptions.forEach { (value, labelRes) ->
+                DropdownMenuItem(
+                    text = { Text(stringResource(labelRes)) },
+                    trailingIcon =
+                        if (value == sortOrderValue) {
+                            {
+                                Icon(
+                                    imageVector = Icons.Filled.Check,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
+                        } else {
+                            null
+                        },
+                    onClick = {
+                        menuExpanded = false
+                        onSortOrderChange(value)
+                    },
+                )
             }
         }
-        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
     }
 }
 

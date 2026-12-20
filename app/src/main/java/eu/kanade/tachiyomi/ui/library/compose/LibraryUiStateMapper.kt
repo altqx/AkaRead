@@ -1,6 +1,7 @@
 package eu.kanade.tachiyomi.ui.library.compose
 
 import android.content.Context
+import eu.kanade.tachiyomi.data.library.LibraryUpdateJob
 import eu.kanade.tachiyomi.data.preference.PreferencesHelper
 import eu.kanade.tachiyomi.presentation.library.CategoryUi
 import eu.kanade.tachiyomi.presentation.library.LibraryBadgeConfig
@@ -34,6 +35,7 @@ fun buildLibraryUiState(
     scrollToTopToken: Int,
     showGlobalSearch: Boolean,
     sourceIconCache: LibrarySourceIconCache?,
+    showCategoryRefresh: Boolean = true,
 ): LibraryUiState {
     val categories = presenter.categories
     val queryNode = query.takeIf { it.isNotBlank() }?.let { QueryNode.from(it) }
@@ -66,12 +68,28 @@ fun buildLibraryUiState(
         categories.mapIndexed { index, category ->
             val catId = category.id ?: Int.MIN_VALUE
             val items = resolvedByCategory[index]
+            val visibleItems = itemsByCategory[index]
+            val sortMode = category.sortingMode()
+            val sortArrowDown =
+                when (sortMode) {
+                    null, LibrarySort.DragAndDrop -> null
+                    else -> if (sortMode.hasInvertedSort) !category.isAscending() else category.isAscending()
+                }
             CategoryUi(
                 id = category.id,
                 name = category.name,
                 total = maxOf(presenter.getItemCountInCategories(catId), items.size),
                 unread = items.sumOf { it.manga.unread },
                 isHidden = category.isHidden,
+                sortLabel = context.getString(category.sortRes()),
+                sortArrowDown = sortArrowDown,
+                isDynamic = category.isDynamic,
+                isAlone = category.isAlone,
+                isRefreshing = LibraryUpdateJob.categoryInQueue(category.id),
+                isSelected =
+                    selectionActive &&
+                        visibleItems.isNotEmpty() &&
+                        visibleItems.all { it.id in selectedIds },
             )
         }
 
@@ -103,6 +121,9 @@ fun buildLibraryUiState(
             preferences.useStaggeredGrid().get() && !uniformGrid && displayMode != LibraryDisplayMode.LIST,
         outlineOnCovers = preferences.outlineOnCovers().get(),
         showCategoryNumberOfItems = preferences.categoryNumberOfItems().get(),
+        useCategoryTabs = preferences.libraryCategoryTabs().get(),
+        showCategoryHeaders = categories.size > 1 || categories.any { !it.isAlone || it.isDynamic },
+        showCategoryRefresh = showCategoryRefresh,
         badgeConfig =
             LibraryBadgeConfig(
                 unreadBadgeType = preferences.unreadBadgeType().get(),

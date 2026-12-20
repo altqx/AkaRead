@@ -24,15 +24,13 @@ enum class LibraryDisplayMode(
 enum class LibraryHopperGravity {
     START,
     END,
-    CENTER_BOTTOM,
     ;
 
     companion object {
         fun fromPref(value: Int): LibraryHopperGravity =
             when (value) {
-                0 -> END
                 2 -> START
-                else -> CENTER_BOTTOM
+                else -> END
             }
     }
 }
@@ -69,6 +67,12 @@ data class CategoryUi(
     val total: Int = 0,
     val unread: Int = 0,
     val isHidden: Boolean = false,
+    val sortLabel: String? = null,
+    val sortArrowDown: Boolean? = null,
+    val isDynamic: Boolean = false,
+    val isAlone: Boolean = false,
+    val isRefreshing: Boolean = false,
+    val isSelected: Boolean = false,
 )
 
 @Immutable
@@ -113,11 +117,14 @@ data class LibraryUiState(
     val useStaggeredGrid: Boolean = false,
     val outlineOnCovers: Boolean = true,
     val showCategoryNumberOfItems: Boolean = false,
+    val useCategoryTabs: Boolean = false,
+    val showCategoryHeaders: Boolean = true,
+    val showCategoryRefresh: Boolean = true,
     val badgeConfig: LibraryBadgeConfig = LibraryBadgeConfig(),
     val hideStartReadingButton: Boolean = false,
     val hideHopper: Boolean = false,
     val autohideHopper: Boolean = true,
-    val hopperGravity: LibraryHopperGravity = LibraryHopperGravity.CENTER_BOTTOM,
+    val hopperGravity: LibraryHopperGravity = LibraryHopperGravity.END,
     val hopperVisible: Boolean = true,
     val isLoading: Boolean = false,
     val isRefreshing: Boolean = false,

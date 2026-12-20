@@ -1,48 +1,47 @@
 package eu.kanade.tachiyomi.ui.more.compose
 
-import android.content.res.ColorStateList
-import android.view.ViewGroup
-import android.widget.ImageView
+import androidx.annotation.DrawableRes
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.colorResource
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import androidx.compose.ui.viewinterop.AndroidView
-import androidx.core.graphics.ColorUtils
-import androidx.vectordrawable.graphics.drawable.AnimatedVectorDrawableCompat
 import eu.kanade.tachiyomi.BuildConfig
 import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.data.preference.PreferencesHelper
 import eu.kanade.tachiyomi.data.preference.toggle
-import eu.kanade.tachiyomi.util.system.getResourceColor
+import eu.kanade.tachiyomi.presentation.core.components.SheetCardDivider
 
 @Composable
 fun OverflowDialogContent(
@@ -53,83 +52,117 @@ fun OverflowDialogContent(
     onHelpClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val context = LocalContext.current
-    val tintColor =
-        remember(context) {
-            Color(
-                ColorUtils.blendARGB(
-                    context.getResourceColor(R.attr.background),
-                    context.getResourceColor(R.attr.colorPrimary),
-                    0.075f,
-                ),
-            )
-        }
     val incognito by remember(preferences) {
         preferences.incognitoMode().asFlow()
     }.collectAsState(initial = preferences.incognitoMode().get())
-    var iconToken by remember { mutableIntStateOf(0) }
-    var appliedIconToken by remember { mutableIntStateOf(0) }
     val version = if (BuildConfig.DEBUG) "r" + BuildConfig.COMMIT_COUNT else "v" + BuildConfig.VERSION_NAME
+
+    val incognitoCardColor by animateColorAsState(
+        targetValue =
+            if (incognito) {
+                MaterialTheme.colorScheme.primaryContainer
+            } else {
+                MaterialTheme.colorScheme.surfaceContainer
+            },
+        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        label = "incognitoCardBg",
+    )
+    val incognitoBadgeColor by animateColorAsState(
+        targetValue =
+            if (incognito) {
+                MaterialTheme.colorScheme.primary
+            } else {
+                MaterialTheme.colorScheme.surfaceContainerHighest
+            },
+        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        label = "incognitoBadgeBg",
+    )
+    val incognitoIconTint by animateColorAsState(
+        targetValue =
+            if (incognito) {
+                MaterialTheme.colorScheme.onPrimary
+            } else {
+                MaterialTheme.colorScheme.onSurfaceVariant
+            },
+        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        label = "incognitoIconTint",
+    )
 
     Column(
         modifier =
             modifier
-                .clip(RoundedCornerShape(12.dp))
-                .background(tintColor)
-                .defaultMinSize(minWidth = 250.dp)
-                .padding(vertical = 6.dp),
+                .fillMaxWidth()
+                .padding(8.dp),
     ) {
-        OverflowMenuItem(
-            title =
-                stringResource(
-                    if (incognito) R.string.turn_off_ else R.string.turn_on_,
-                    stringResource(R.string.incognito_mode),
-                ),
-            subtitle = stringResource(R.string.pauses_reading_history),
-            onClick = {
-                preferences.incognitoMode().toggle()
-                iconToken++
-            },
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(incognitoCardColor)
+                    .toggleable(
+                        value = incognito,
+                        role = Role.Switch,
+                        onValueChange = { preferences.incognitoMode().toggle() },
+                    ).padding(horizontal = 10.dp, vertical = 10.dp),
         ) {
-            AndroidView(
-                factory = { factoryContext ->
-                    ImageView(factoryContext).apply {
-                        imageTintList =
-                            ColorStateList.valueOf(factoryContext.getResourceColor(R.attr.colorOnBackground))
-                        setImageResource(
-                            if (preferences.incognitoMode().get()) {
-                                R.drawable.ic_incognito_24dp
-                            } else {
-                                R.drawable.ic_glasses_24dp
-                            },
-                        )
-                        layoutParams =
-                            ViewGroup.LayoutParams(
-                                ViewGroup.LayoutParams.WRAP_CONTENT,
-                                ViewGroup.LayoutParams.WRAP_CONTENT,
-                            )
-                    }
-                },
-                update = { imageView ->
-                    if (appliedIconToken != iconToken) {
-                        appliedIconToken = iconToken
-                        val drawable =
-                            AnimatedVectorDrawableCompat.create(
-                                imageView.context,
-                                if (incognito) {
-                                    R.drawable.anim_read_to_incog
-                                } else {
-                                    R.drawable.anim_incog_to_read
-                                },
-                            )
-                        imageView.setImageDrawable(drawable)
-                        (drawable as? AnimatedVectorDrawableCompat)?.start()
-                    }
-                },
-                modifier = Modifier.size(24.dp),
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier =
+                    Modifier
+                        .size(36.dp)
+                        .clip(CircleShape)
+                        .background(incognitoBadgeColor),
+            ) {
+                Icon(
+                    painter =
+                        painterResource(
+                            if (incognito) R.drawable.ic_incognito_24dp else R.drawable.ic_glasses_24dp,
+                        ),
+                    contentDescription = null,
+                    tint = incognitoIconTint,
+                    modifier = Modifier.size(20.dp),
+                )
+            }
+            Spacer(modifier = Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                Text(
+                    text = stringResource(R.string.incognito_mode),
+                    style = MaterialTheme.typography.bodyLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    color =
+                        if (incognito) {
+                            MaterialTheme.colorScheme.onPrimaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.onSurface
+                        },
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = stringResource(R.string.pauses_reading_history),
+                    style = MaterialTheme.typography.bodySmall,
+                    color =
+                        if (incognito) {
+                            MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f)
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Switch(
+                checked = incognito,
+                onCheckedChange = null,
             )
         }
-        HorizontalDivider(color = colorResource(R.color.divider))
+
+        Spacer(modifier = Modifier.height(6.dp))
+        SheetCardDivider()
+        Spacer(modifier = Modifier.height(4.dp))
+
         OverflowMenuItem(
             title = stringResource(R.string.settings),
             iconRes = R.drawable.ic_outline_settings_24dp,
@@ -142,8 +175,8 @@ fun OverflowDialogContent(
         )
         OverflowMenuItem(
             title = stringResource(R.string.about),
-            subtitle = version,
             iconRes = R.drawable.ic_info_outline_24dp,
+            badgeText = version,
             onClick = onAboutClick,
         )
         OverflowMenuItem(
@@ -157,43 +190,59 @@ fun OverflowDialogContent(
 @Composable
 private fun OverflowMenuItem(
     title: String,
-    subtitle: String? = null,
-    iconRes: Int? = null,
+    @DrawableRes iconRes: Int,
     onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    icon: @Composable (() -> Unit)? = null,
+    badgeText: String? = null,
 ) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier =
-            modifier
+            Modifier
                 .fillMaxWidth()
                 .heightIn(min = 48.dp)
-                .clickable { onClick() }
-                .padding(horizontal = 16.dp, vertical = 8.dp),
+                .padding(vertical = 2.dp)
+                .clip(RoundedCornerShape(14.dp))
+                .clickable(role = Role.Button, onClick = onClick)
+                .padding(horizontal = 8.dp, vertical = 6.dp),
     ) {
-        if (icon != null) {
-            icon()
-        } else if (iconRes != null) {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier =
+                Modifier
+                    .size(36.dp)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.surfaceContainerHighest),
+        ) {
             Icon(
                 painter = painterResource(iconRes),
                 contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.size(24.dp),
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(20.dp),
             )
         }
         Spacer(modifier = Modifier.width(12.dp))
-        Column {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp),
-                color = MaterialTheme.colorScheme.onSurface,
-            )
-            if (subtitle != null) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.bodyLarge,
+            fontWeight = FontWeight.Medium,
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+        if (badgeText != null) {
+            Spacer(modifier = Modifier.width(8.dp))
+            Surface(
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.surfaceContainerHighest,
+                contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+            ) {
                 Text(
-                    text = subtitle,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    text = badgeText,
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
                 )
             }
         }

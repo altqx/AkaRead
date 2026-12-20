@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.Bookmark
@@ -46,9 +47,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.res.colorResource
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
@@ -286,6 +289,8 @@ fun ChapterDownloadButton(
 fun ChapterListItem(
     chapter: ChapterUiState,
     modifier: Modifier = Modifier,
+    isFirstInGroup: Boolean = true,
+    isLastInGroup: Boolean = true,
     onClick: () -> Unit = {},
     onDownloadClick: () -> Unit = {},
     onDownloadMenuAction: ((ChapterDownloadMenuAction) -> Unit)? = null,
@@ -303,6 +308,16 @@ fun ChapterListItem(
             .filter { it.isNotBlank() }
             .joinToString(" • ")
 
+    val topRadius = if (isFirstInGroup) 16.dp else 4.dp
+    val bottomRadius = if (isLastInGroup) 16.dp else 4.dp
+    val cardShape =
+        RoundedCornerShape(
+            topStart = topRadius,
+            topEnd = topRadius,
+            bottomEnd = bottomRadius,
+            bottomStart = bottomRadius,
+        )
+
     Column(modifier = modifier) {
         if (missingGap && missingGapText != null) {
             MissingChaptersItem(
@@ -315,6 +330,7 @@ fun ChapterListItem(
                 chapter = chapter,
                 accent = accent,
                 subtitle = subtitle,
+                cardShape = cardShape,
                 onClick = onClick,
                 onDownloadClick = onDownloadClick,
                 onDownloadMenuAction = onDownloadMenuAction,
@@ -349,8 +365,8 @@ fun ChapterListItem(
                             modifier =
                                 Modifier
                                     .fillMaxSize()
-                                    .padding(horizontal = 8.dp, vertical = 2.dp)
-                                    .clip(MaterialTheme.shapes.medium)
+                                    .padding(horizontal = 10.dp, vertical = 1.5.dp)
+                                    .clip(cardShape)
                                     .background(accent),
                             contentAlignment = Alignment.CenterStart,
                         ) {
@@ -378,8 +394,8 @@ fun ChapterListItem(
                             modifier =
                                 Modifier
                                     .fillMaxSize()
-                                    .padding(horizontal = 8.dp, vertical = 2.dp)
-                                    .clip(MaterialTheme.shapes.medium)
+                                    .padding(horizontal = 10.dp, vertical = 1.5.dp)
+                                    .clip(cardShape)
                                     .background(readBg),
                             contentAlignment = Alignment.CenterEnd,
                         ) {
@@ -413,6 +429,7 @@ fun ChapterListItem(
                 chapter = chapter,
                 accent = accent,
                 subtitle = subtitle,
+                cardShape = cardShape,
                 onClick = onClick,
                 onDownloadClick = onDownloadClick,
                 onDownloadMenuAction = onDownloadMenuAction,
@@ -428,29 +445,33 @@ private fun ChapterRowSurface(
     chapter: ChapterUiState,
     accent: Color,
     subtitle: String,
+    cardShape: RoundedCornerShape,
     onClick: () -> Unit,
     onDownloadClick: () -> Unit,
     onDownloadMenuAction: ((ChapterDownloadMenuAction) -> Unit)?,
     onLongClick: () -> Unit,
 ) {
+    val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+    val containerColor =
+        when {
+            chapter.selected -> accent.copy(alpha = 0.16f)
+            isDark -> MaterialTheme.colorScheme.surfaceContainerLow
+            else -> MaterialTheme.colorScheme.surfaceContainerLowest
+        }
     Surface(
-        shape = MaterialTheme.shapes.medium,
-        color =
-            if (chapter.selected) {
-                MaterialTheme.colorScheme.primaryContainer
-            } else {
-                MaterialTheme.colorScheme.surfaceContainerLowest
-            },
+        shape = cardShape,
+        color = containerColor,
         border =
             if (chapter.selected) {
-                BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary)
+                BorderStroke(1.5.dp, accent)
             } else {
                 null
             },
         modifier =
             Modifier
-                .padding(horizontal = 8.dp, vertical = 2.dp)
+                .padding(horizontal = 10.dp, vertical = 1.5.dp)
                 .fillMaxWidth()
+                .clip(cardShape)
                 .combinedClickable(
                     enabled = chapter.enabled,
                     onClick = onClick,
@@ -458,7 +479,7 @@ private fun ChapterRowSurface(
                 ),
     ) {
         Row(
-            modifier = Modifier.padding(start = 16.dp, top = 10.dp, bottom = 10.dp, end = 8.dp),
+            modifier = Modifier.padding(start = 16.dp, top = 12.dp, bottom = 12.dp, end = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(modifier = Modifier.weight(1f)) {
@@ -467,18 +488,22 @@ private fun ChapterRowSurface(
                         Icon(
                             imageVector = Icons.Filled.Bookmark,
                             contentDescription = stringResource(R.string.bookmarked),
-                            tint = accent,
+                            tint = if (chapter.read) accent.copy(alpha = 0.6f) else accent,
                             modifier = Modifier.size(16.dp),
                         )
-                        Spacer(modifier = Modifier.width(4.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
                     }
                     Text(
                         text = chapter.title,
-                        style = MaterialTheme.typography.bodyMedium,
+                        style =
+                            MaterialTheme.typography.bodyMedium.copy(
+                                fontWeight = if (chapter.read) FontWeight.Normal else FontWeight.Medium,
+                            ),
                         color =
                             when {
-                                chapter.selected -> MaterialTheme.colorScheme.primary
-                                chapter.read -> MaterialTheme.colorScheme.onSurfaceVariant
+                                chapter.selected -> accent
+                                chapter.read -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.54f)
+                                chapter.bookmarked -> accent
                                 else -> MaterialTheme.colorScheme.onSurface
                             },
                         maxLines = 2,
@@ -489,9 +514,15 @@ private fun ChapterRowSurface(
                     Text(
                         text = subtitle,
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        color =
+                            if (chapter.read) {
+                                MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(top = 2.dp),
                     )
                 }
             }

@@ -16,12 +16,14 @@ import androidx.appcompat.widget.SearchView
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.dp
 import androidx.core.graphics.ColorUtils
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
@@ -192,7 +194,14 @@ class BrowseController :
             val density = LocalDensity.current
             AppComposeTheme {
                 val shellState = mainShellState
-                val peekExtraBottom = with(density) { 58.spToPx.toDp() }
+                LaunchedEffect(
+                    shellState?.restingBottomPaddingPx,
+                    shellState?.bottomBarHiddenProgress,
+                    shellState?.bottomNavVisible,
+                ) {
+                    setBottomPadding()
+                }
+                val peekExtraBottom = 68.dp
                 val contentPadding =
                     rememberShellContentPadding(
                         shellState = shellState,
@@ -537,19 +546,23 @@ class BrowseController :
 
     private fun setBottomPadding() {
         val sheet = extSheet ?: return
-        val bottomBar = activityBinding?.bottomNav
-        val pad = bottomBar?.translationY?.minus(bottomBar.height) ?: 0f
+        val systemBottom = view?.rootWindowInsetsCompat?.getBottomGestureInsets() ?: 0
+        val shellState = mainShellState
         val padding =
-            max(
-                (-pad).toInt(),
-                view?.rootWindowInsetsCompat?.getBottomGestureInsets() ?: 0,
-            )
-        sheet.sheetBehavior?.peekHeight = 56.spToPx + padding
+            if (shellState != null && !shellState.isTablet && shellState.bottomNavVisible) {
+                val barPx = shellState.restingBottomPaddingPx
+                val visibleBarPx = (barPx * (1f - shellState.bottomBarHiddenProgress)).toInt()
+                max(visibleBarPx, systemBottom)
+            } else {
+                val bottomBar = activityBinding?.bottomNav
+                val pad = bottomBar?.translationY?.minus(bottomBar.height) ?: 0f
+                max((-pad).toInt(), systemBottom)
+            }
+        sheet.sheetBehavior?.peekHeight = 68.dpToPx + padding
         sheet.migrationFrameLayout?.binding?.fastScroller?.updateLayoutParams<ViewGroup.MarginLayoutParams> {
-            bottomMargin = -pad.toInt()
+            bottomMargin = padding
         }
-        bottomPaddingPx =
-            (bottomBar?.height ?: view?.rootWindowInsetsCompat?.getBottomGestureInsets() ?: 0) + 58.spToPx
+        bottomPaddingPx = padding + 68.dpToPx
     }
 
     override fun showSheet() {

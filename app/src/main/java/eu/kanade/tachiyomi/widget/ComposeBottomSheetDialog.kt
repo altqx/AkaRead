@@ -1,6 +1,9 @@
 package eu.kanade.tachiyomi.widget
 
+import android.graphics.Color
+import android.view.View
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -30,6 +33,11 @@ open class ComposeBottomSheetDialog(
 
         setContentView(composeView)
 
+        setOnShowListener {
+            findViewById<View>(com.google.android.material.R.id.design_bottom_sheet)
+                ?.setBackgroundColor(Color.TRANSPARENT)
+        }
+
         val activityWic = WindowInsetsControllerCompat(activity.window, activity.window.decorView)
         window?.let { dialogWindow ->
             dialogWindow.decorView.setViewTreeLifecycleOwner(activity)
@@ -47,6 +55,7 @@ open class ComposeBottomSheetDialog(
                 Surface(
                     shape = sheetShape,
                     color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)),
                 ) {
                     content()
                 }

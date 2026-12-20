@@ -1,30 +1,51 @@
 package eu.kanade.tachiyomi.ui.library.display.compose
 
 import androidx.annotation.StringRes
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Checkbox
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ViewList
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.GridView
+import androidx.compose.material.icons.rounded.PhotoLibrary
+import androidx.compose.material.icons.rounded.ViewModule
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.PrimaryTabRow
-import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Slider
-import androidx.compose.material3.Tab
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -34,26 +55,29 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringArrayResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.fredporciuncula.flow.preferences.Preference
 import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.data.preference.PreferencesHelper
-import eu.kanade.tachiyomi.ui.base.controller.compose.DialogSpinnerField
+import eu.kanade.tachiyomi.presentation.core.components.ExpressiveSegmentedTabRow
+import eu.kanade.tachiyomi.presentation.core.components.ExpressiveTabItem
+import eu.kanade.tachiyomi.presentation.core.components.SheetCardDivider
+import eu.kanade.tachiyomi.presentation.core.components.SheetCardGroup
+import eu.kanade.tachiyomi.presentation.core.components.SheetDragHandle
+import eu.kanade.tachiyomi.presentation.core.components.SheetSectionLabel
+import eu.kanade.tachiyomi.presentation.core.components.SheetSwitchRow
 import eu.kanade.tachiyomi.ui.library.LibraryController
-import eu.kanade.tachiyomi.util.system.toInt
 import eu.kanade.tachiyomi.util.view.numberOfRowsForValue
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -65,6 +89,20 @@ private enum class LibraryDisplayTab(
     Badges(R.string.badges),
     Categories(R.string.categories),
 }
+
+private data class DisplayModeOption(
+    val index: Int,
+    @StringRes val labelRes: Int,
+    val icon: ImageVector,
+)
+
+private val DisplayModeOptions =
+    listOf(
+        DisplayModeOption(0, R.string.list, Icons.AutoMirrored.Rounded.ViewList),
+        DisplayModeOption(1, R.string.compact_grid, Icons.Rounded.GridView),
+        DisplayModeOption(2, R.string.comfortable_grid, Icons.Rounded.ViewModule),
+        DisplayModeOption(3, R.string.cover_only_grid, Icons.Rounded.PhotoLibrary),
+    )
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -84,30 +122,40 @@ fun LibraryDisplaySheetContent(
                 .fillMaxWidth()
                 .navigationBarsPadding(),
     ) {
-        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            PrimaryTabRow(
-                selectedTabIndex = selectedTab.ordinal,
+        SheetDragHandle()
+
+        Row(
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            ExpressiveSegmentedTabRow(
+                tabs =
+                    LibraryDisplayTab.entries.map { tab ->
+                        ExpressiveTabItem(label = stringResource(tab.titleRes))
+                    },
+                selectedIndex = selectedTab.ordinal,
+                onTabSelected = { index -> selectedTab = LibraryDisplayTab.entries[index] },
                 modifier = Modifier.weight(1f),
-            ) {
-                LibraryDisplayTab.entries.forEach { tab ->
-                    Tab(
-                        selected = tab == selectedTab,
-                        onClick = { selectedTab = tab },
-                        text = {
-                            Text(
-                                text = stringResource(tab.titleRes),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        },
-                    )
-                }
-            }
+            )
             if (showSettingsButton) {
-                IconButton(onClick = onSettingsClick) {
+                FilledTonalIconButton(
+                    onClick = onSettingsClick,
+                    shape = CircleShape,
+                    colors =
+                        IconButtonDefaults.filledTonalIconButtonColors(
+                            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                        ),
+                    modifier = Modifier.size(44.dp),
+                ) {
                     Icon(
                         painter = painterResource(R.drawable.ic_outline_settings_24dp),
                         contentDescription = stringResource(R.string.more_library_settings),
+                        modifier = Modifier.size(22.dp),
                     )
                 }
             }
@@ -119,7 +167,7 @@ fun LibraryDisplaySheetContent(
                     .fillMaxWidth()
                     .heightIn(max = maxHeight)
                     .verticalScroll(rememberScrollState())
-                    .padding(bottom = 12.dp),
+                    .padding(top = 4.dp, bottom = 16.dp),
         ) {
             when (selectedTab) {
                 LibraryDisplayTab.Display -> LibraryDisplayTabContent(preferences)
@@ -133,23 +181,36 @@ fun LibraryDisplaySheetContent(
 @Composable
 private fun LibraryDisplayTabContent(preferences: PreferencesHelper) {
     var displayMode by remember { mutableIntStateOf(preferences.libraryLayout().get()) }
-    val displayLabels =
-        listOf(
-            stringResource(R.string.list),
-            stringResource(R.string.compact_grid),
-            stringResource(R.string.comfortable_grid),
-            stringResource(R.string.cover_only_grid),
-        )
-    displayLabels.forEachIndexed { index, label ->
-        PrefRadioRow(
-            label = label,
-            selected = displayMode == index,
-            onSelect = {
-                displayMode = index
-                preferences.libraryLayout().set(index)
-            },
-        )
+
+    SheetSectionLabel(text = stringResource(R.string.display))
+    Column(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        DisplayModeOptions.chunked(2).forEach { rowOptions ->
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                rowOptions.forEach { option ->
+                    DisplayModeCard(
+                        option = option,
+                        selected = displayMode == option.index,
+                        onClick = {
+                            displayMode = option.index
+                            preferences.libraryLayout().set(option.index)
+                        },
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            }
+        }
     }
+
+    Spacer(modifier = Modifier.height(14.dp))
 
     val density = LocalDensity.current
     val widthPx =
@@ -160,97 +221,267 @@ private fun LibraryDisplayTabContent(preferences: PreferencesHelper) {
     var sliderValue by remember {
         mutableFloatStateOf(((preferences.gridSize().get() + .5f) * 2f).roundToInt().toFloat())
     }
-    Column(
-        modifier =
-            Modifier
-                .fillMaxWidth()
-                .padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 4.dp),
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(end = 8.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
+    SheetCardGroup {
+        Column(
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
         ) {
-            Text(
-                text = stringResource(R.string.grid_size),
-                style = MaterialTheme.typography.bodyMedium,
-                fontSize = 15.sp,
-            )
-            Text(
-                text = stringResource(R.string._per_row, widthPx.numberOfRowsForValue(sliderValue)),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Slider(
-                value = sliderValue,
-                onValueChange = { sliderValue = it },
-                onValueChangeFinished = {
-                    preferences.gridSize().set((sliderValue / 2f) - .5f)
-                },
-                valueRange = 0f..7f,
-                steps = 6,
-                modifier = Modifier.weight(1f),
-            )
-            Spacer(modifier = Modifier.width(8.dp))
-            TextButton(
-                onClick = {
-                    sliderValue = 3f
-                    preferences.gridSize().set((3f / 2f) - .5f)
-                },
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(stringResource(R.string.reset))
+                Text(
+                    text = stringResource(R.string.grid_size),
+                    style = MaterialTheme.typography.bodyLarge,
+                    fontWeight = FontWeight.Medium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = MaterialTheme.colorScheme.secondaryContainer,
+                ) {
+                    Text(
+                        text = stringResource(R.string._per_row, widthPx.numberOfRowsForValue(sliderValue)),
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                    )
+                }
+            }
+            Spacer(modifier = Modifier.height(8.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Slider(
+                    value = sliderValue,
+                    onValueChange = { sliderValue = it },
+                    onValueChangeFinished = {
+                        preferences.gridSize().set((sliderValue / 2f) - .5f)
+                    },
+                    valueRange = 0f..7f,
+                    steps = 6,
+                    modifier = Modifier.weight(1f),
+                )
+                FilledTonalButton(
+                    onClick = {
+                        sliderValue = 3f
+                        preferences.gridSize().set((3f / 2f) - .5f)
+                    },
+                    shape = RoundedCornerShape(18.dp),
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp),
+                    modifier = Modifier.heightIn(min = 34.dp),
+                ) {
+                    Text(
+                        text = stringResource(R.string.reset),
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
             }
         }
     }
 
+    Spacer(modifier = Modifier.height(14.dp))
+    SheetSectionLabel(text = stringResource(R.string.display_options))
+
     var uniformGrid by remember { mutableStateOf(preferences.uniformGrid().get()) }
-    PrefCheckboxRow(
-        label = AnnotatedString(stringResource(R.string.uniform_grid_covers)),
-        checked = uniformGrid,
-        onCheckedChange = {
-            uniformGrid = it
-            preferences.uniformGrid().set(it)
-        },
+    var staggeredGrid by remember { mutableStateOf(preferences.useStaggeredGrid().get()) }
+    var outlineOnCovers by remember { mutableStateOf(preferences.outlineOnCovers().get()) }
+
+    SheetCardGroup {
+        SheetSwitchRow(
+            label = stringResource(R.string.uniform_grid_covers),
+            checked = uniformGrid,
+            onCheckedChange = {
+                uniformGrid = it
+                preferences.uniformGrid().set(it)
+            },
+        )
+        SheetCardDivider()
+        BadgeSwitchRow(
+            label = stringResource(R.string.use_staggered_grid).trim(),
+            badge = stringResource(R.string.beta),
+            checked = staggeredGrid,
+            enabled = !uniformGrid,
+            onCheckedChange = {
+                staggeredGrid = it
+                preferences.useStaggeredGrid().set(it)
+            },
+        )
+        SheetCardDivider()
+        SheetSwitchRow(
+            label = stringResource(R.string.show_outline_around_covers),
+            checked = outlineOnCovers,
+            onCheckedChange = {
+                outlineOnCovers = it
+                preferences.outlineOnCovers().set(it)
+            },
+        )
+    }
+}
+
+@Composable
+private fun DisplayModeCard(
+    option: DisplayModeOption,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val containerColor by animateColorAsState(
+        targetValue =
+            if (selected) {
+                MaterialTheme.colorScheme.secondaryContainer
+            } else {
+                MaterialTheme.colorScheme.surfaceContainer
+            },
+        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        label = "displayModeCardBg",
+    )
+    val contentColor by animateColorAsState(
+        targetValue =
+            if (selected) {
+                MaterialTheme.colorScheme.onSecondaryContainer
+            } else {
+                MaterialTheme.colorScheme.onSurface
+            },
+        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        label = "displayModeCardFg",
+    )
+    val iconTint by animateColorAsState(
+        targetValue =
+            if (selected) {
+                MaterialTheme.colorScheme.primary
+            } else {
+                MaterialTheme.colorScheme.onSurfaceVariant
+            },
+        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        label = "displayModeCardIcon",
     )
 
-    var staggeredGrid by remember { mutableStateOf(preferences.useStaggeredGrid().get()) }
-    val staggeredLabel =
-        buildAnnotatedString {
-            append(stringResource(R.string.use_staggered_grid))
-            withStyle(
-                SpanStyle(
-                    color = MaterialTheme.colorScheme.primary,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 11.sp,
-                ),
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = containerColor,
+        border = if (selected) BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary) else null,
+        modifier =
+            modifier
+                .clip(RoundedCornerShape(16.dp))
+                .selectable(selected = selected, onClick = onClick, role = Role.RadioButton),
+    ) {
+        Box(modifier = Modifier.fillMaxWidth().padding(14.dp)) {
+            if (selected) {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier =
+                        Modifier
+                            .align(Alignment.TopEnd)
+                            .size(20.dp)
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.primary),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Check,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onPrimary,
+                        modifier = Modifier.size(13.dp),
+                    )
+                }
+            }
+            Column(
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.padding(end = if (selected) 24.dp else 0.dp),
             ) {
-                append(stringResource(R.string.beta))
+                Icon(
+                    imageVector = option.icon,
+                    contentDescription = null,
+                    tint = iconTint,
+                    modifier = Modifier.size(24.dp),
+                )
+                Text(
+                    text = stringResource(option.labelRes),
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                    color = contentColor,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
         }
-    PrefCheckboxRow(
-        label = staggeredLabel,
-        checked = staggeredGrid,
-        enabled = !uniformGrid,
-        onCheckedChange = {
-            staggeredGrid = it
-            preferences.useStaggeredGrid().set(it)
-        },
-    )
+    }
+}
 
-    var outlineOnCovers by remember { mutableStateOf(preferences.outlineOnCovers().get()) }
-    PrefCheckboxRow(
-        label = AnnotatedString(stringResource(R.string.show_outline_around_covers)),
-        checked = outlineOnCovers,
-        onCheckedChange = {
-            outlineOnCovers = it
-            preferences.outlineOnCovers().set(it)
-        },
-    )
+@Composable
+private fun BadgeSwitchRow(
+    label: String,
+    badge: String,
+    checked: Boolean,
+    enabled: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+) {
+    Row(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .toggleable(
+                    value = checked,
+                    enabled = enabled,
+                    role = Role.Switch,
+                    onValueChange = onCheckedChange,
+                ).padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Row(
+            modifier = Modifier.weight(1f).padding(end = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.bodyLarge,
+                color =
+                    if (enabled) {
+                        MaterialTheme.colorScheme.onSurface
+                    } else {
+                        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.45f)
+                    },
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false),
+            )
+            Surface(
+                shape = RoundedCornerShape(6.dp),
+                color =
+                    if (enabled) {
+                        MaterialTheme.colorScheme.primaryContainer
+                    } else {
+                        MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.6f)
+                    },
+            ) {
+                Text(
+                    text = badge,
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Bold,
+                    color =
+                        if (enabled) {
+                            MaterialTheme.colorScheme.onPrimaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f)
+                        },
+                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                )
+            }
+        }
+        Switch(
+            checked = checked,
+            onCheckedChange = null,
+            enabled = enabled,
+        )
+    }
 }
 
 @Composable
@@ -265,31 +496,120 @@ private fun LibraryBadgesTabContent(
             stringResource(R.string.show_unread_badges),
             stringResource(R.string.show_unread_count),
         )
-    unreadLabels.forEachIndexed { index, label ->
-        PrefRadioRow(
-            label = label,
-            selected = unreadBadgeType == index,
-            onSelect = {
-                unreadBadgeType = index
-                preferences.unreadBadgeType().set(index)
-                libraryController?.presenter?.requestUnreadBadgesUpdate()
-            },
-        )
+
+    SheetSectionLabel(text = stringResource(R.string.unread))
+    SheetCardGroup {
+        Column(
+            modifier = Modifier.padding(6.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            unreadLabels.forEachIndexed { index, label ->
+                TonalSelectOptionRow(
+                    label = label,
+                    selected = unreadBadgeType == index,
+                    onClick = {
+                        unreadBadgeType = index
+                        preferences.unreadBadgeType().set(index)
+                        libraryController?.presenter?.requestUnreadBadgesUpdate()
+                    },
+                )
+            }
+        }
     }
 
-    PrefBooleanCheckboxRow(preferences.hideStartReadingButton(), R.string.hide_start_reading_button, topMargin = 12)
-    PrefBooleanCheckboxRow(
-        pref = preferences.downloadBadge(),
-        labelRes = R.string.download_badge,
-        onCheckedChange = { libraryController?.presenter?.requestDownloadBadgesUpdate() },
+    Spacer(modifier = Modifier.height(14.dp))
+    SheetSectionLabel(text = stringResource(R.string.badges))
+
+    SheetCardGroup {
+        PrefSwitchRow(
+            pref = preferences.hideStartReadingButton(),
+            labelRes = R.string.hide_start_reading_button,
+        )
+        SheetCardDivider()
+        PrefSwitchRow(
+            pref = preferences.downloadBadge(),
+            labelRes = R.string.download_badge,
+            onCheckedChange = { libraryController?.presenter?.requestDownloadBadgesUpdate() },
+        )
+        SheetCardDivider()
+        PrefSwitchRow(
+            pref = preferences.languageBadge(),
+            labelRes = R.string.language_badge,
+            onCheckedChange = { libraryController?.presenter?.requestLanguageBadgesUpdate() },
+        )
+        SheetCardDivider()
+        PrefSwitchRow(
+            pref = preferences.sourceBadge(),
+            labelRes = R.string.source_badge,
+        )
+        SheetCardDivider()
+        PrefSwitchRow(
+            pref = preferences.categoryNumberOfItems(),
+            labelRes = R.string.show_number_of_items,
+        )
+    }
+}
+
+@Composable
+private fun TonalSelectOptionRow(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
+    val bgColor by animateColorAsState(
+        targetValue =
+            if (selected) {
+                MaterialTheme.colorScheme.secondaryContainer
+            } else {
+                Color.Transparent
+            },
+        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        label = "badgeOptionBg",
     )
-    PrefBooleanCheckboxRow(
-        pref = preferences.languageBadge(),
-        labelRes = R.string.language_badge,
-        onCheckedChange = { libraryController?.presenter?.requestLanguageBadgesUpdate() },
-    )
-    PrefBooleanCheckboxRow(preferences.sourceBadge(), R.string.source_badge)
-    PrefBooleanCheckboxRow(preferences.categoryNumberOfItems(), R.string.show_number_of_items)
+    Row(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .heightIn(min = 46.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .background(bgColor)
+                .selectable(selected = selected, onClick = onClick, role = Role.RadioButton)
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodyLarge,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+            color =
+                if (selected) {
+                    MaterialTheme.colorScheme.onSecondaryContainer
+                } else {
+                    MaterialTheme.colorScheme.onSurface
+                },
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+        if (selected) {
+            Spacer(modifier = Modifier.width(10.dp))
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier =
+                    Modifier
+                        .size(20.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.primary),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Check,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onPrimary,
+                    modifier = Modifier.size(13.dp),
+                )
+            }
+        }
+    }
 }
 
 @Composable
@@ -299,175 +619,245 @@ private fun LibraryCategoryTabContent(
 ) {
     var showAll by remember { mutableStateOf(preferences.showAllCategories().get()) }
     var categoryShow by remember { mutableStateOf(preferences.showCategoryInTitle().get()) }
-
-    PrefCheckboxRow(
-        label = AnnotatedString(stringResource(R.string.always_show_current_category)),
-        checked = categoryShow,
-        enabled = showAll,
-        onCheckedChange = {
-            categoryShow = it
-            preferences.showCategoryInTitle().set(it)
-            libraryController?.showMiniBar()
-        },
-    )
-
-    PrefCheckboxRow(
-        label = AnnotatedString(stringResource(R.string.show_all_categories)),
-        checked = showAll,
-        onCheckedChange = {
-            showAll = it
-            preferences.showAllCategories().set(it)
-            libraryController?.presenter?.getLibrary()
-        },
-    )
-
+    var useCategoryTabs by remember { mutableStateOf(preferences.libraryCategoryTabs().get()) }
     var dynamicToBottom by remember { mutableStateOf(preferences.collapsedDynamicAtBottom().get()) }
-    Row(
-        modifier =
-            Modifier
-                .fillMaxWidth()
-                .toggleable(
-                    value = dynamicToBottom,
-                    role = Role.Checkbox,
-                    onValueChange = {
-                        dynamicToBottom = it
-                        preferences.collapsedDynamicAtBottom().set(it)
-                        libraryController?.presenter?.getLibrary()
-                    },
-                ).padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Checkbox(
-            checked = dynamicToBottom,
-            onCheckedChange = null,
+
+    SheetSectionLabel(text = stringResource(R.string.categories))
+    SheetCardGroup {
+        SheetSwitchRow(
+            label = stringResource(R.string.show_category_tabs),
+            checked = useCategoryTabs,
+            onCheckedChange = {
+                useCategoryTabs = it
+                preferences.libraryCategoryTabs().set(it)
+            },
         )
-        Spacer(modifier = Modifier.width(12.dp))
-        Column {
-            Text(stringResource(R.string.move_dynamic_to_bottom), style = MaterialTheme.typography.bodyLarge)
-            Text(
-                stringResource(R.string.when_grouping_by_sources_tags),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+        SheetCardDivider()
+        SheetSwitchRow(
+            label = stringResource(R.string.always_show_current_category),
+            checked = categoryShow,
+            enabled = showAll,
+            onCheckedChange = {
+                categoryShow = it
+                preferences.showCategoryInTitle().set(it)
+                libraryController?.showMiniBar()
+            },
+        )
+        SheetCardDivider()
+        SheetSwitchRow(
+            label = stringResource(R.string.show_all_categories),
+            checked = showAll,
+            onCheckedChange = {
+                showAll = it
+                preferences.showAllCategories().set(it)
+                libraryController?.presenter?.getLibrary()
+            },
+        )
+        SheetCardDivider()
+        SheetSwitchRow(
+            label = stringResource(R.string.move_dynamic_to_bottom),
+            subtitle = stringResource(R.string.when_grouping_by_sources_tags),
+            checked = dynamicToBottom,
+            onCheckedChange = {
+                dynamicToBottom = it
+                preferences.collapsedDynamicAtBottom().set(it)
+                libraryController?.presenter?.getLibrary()
+            },
+        )
+        SheetCardDivider()
+        PrefSwitchRow(
+            pref = preferences.showEmptyCategoriesWhileFiltering(),
+            labelRes = R.string.show_categories_while_filtering,
+            onCheckedChange = { libraryController?.presenter?.requestFilterUpdate() },
+        )
+    }
+
+    Spacer(modifier = Modifier.height(14.dp))
+    SheetSectionLabel(text = stringResource(R.string.options))
+
+    var showHopper by remember { mutableStateOf(!preferences.hideHopper().get()) }
+    var autohideHopper by remember { mutableStateOf(preferences.autohideHopper().get()) }
+    var hopperPosition by remember {
+        mutableIntStateOf(if (preferences.hopperGravity().get() == 2) 1 else 0)
+    }
+    var hopperLongPress by remember { mutableIntStateOf(preferences.hopperLongPressAction().get()) }
+
+    SheetCardGroup {
+        SheetSwitchRow(
+            label = stringResource(R.string.show_category_hopper),
+            checked = showHopper,
+            onCheckedChange = { enabled ->
+                showHopper = enabled
+                preferences.hideHopper().set(!enabled)
+                libraryController?.hideHopper(!enabled)
+                libraryController?.resetHopperY()
+            },
+        )
+        if (showHopper) {
+            SheetCardDivider()
+            SheetSwitchRow(
+                label = stringResource(R.string.hide_hopper_on_scroll),
+                checked = autohideHopper,
+                onCheckedChange = {
+                    autohideHopper = it
+                    preferences.autohideHopper().set(it)
+                    libraryController?.resetHopperY()
+                },
+            )
+            SheetCardDivider()
+            DropdownPreferenceRow(
+                label = stringResource(R.string.category_hopper_position),
+                entries = stringArrayResource(R.array.hopper_position).toList(),
+                selectedIndex = hopperPosition,
+                onSelect = {
+                    hopperPosition = it
+                    val gravity = if (it == 1) 2 else 0
+                    preferences.hopperGravity().set(gravity)
+                    libraryController?.hopperGravity = gravity
+                },
+            )
+            SheetCardDivider()
+            DropdownPreferenceRow(
+                label = stringResource(R.string.category_hopper_long_press),
+                entries = stringArrayResource(R.array.hopper_long_press).toList(),
+                selectedIndex = hopperLongPress,
+                onSelect = {
+                    hopperLongPress = it
+                    preferences.hopperLongPressAction().set(it)
+                },
             )
         }
     }
 
-    PrefBooleanCheckboxRow(preferences.showEmptyCategoriesWhileFiltering(), R.string.show_categories_while_filtering) {
-        libraryController?.presenter?.requestFilterUpdate()
-    }
-
-    var hideHopper by remember {
-        mutableIntStateOf(
-            min(
-                2,
-                preferences.hideHopper().get().toInt() * 2 + preferences.autohideHopper().get().toInt(),
-            ),
-        )
-    }
-    DialogSpinnerField(
-        label = stringResource(R.string.hide_category_hopper),
-        entries = stringArrayResource(R.array.hide_hopper).toList(),
-        selectedIndex = hideHopper,
-        onSelect = {
-            hideHopper = it
-            preferences.hideHopper().set(it == 2)
-            preferences.autohideHopper().set(it == 1)
-            libraryController?.hideHopper(it == 2)
-            libraryController?.resetHopperY()
-        },
-        modifier = Modifier.padding(start = 18.dp, end = 12.dp),
-    )
-
-    var hopperLongPress by remember { mutableIntStateOf(preferences.hopperLongPressAction().get()) }
-    DialogSpinnerField(
-        label = stringResource(R.string.category_hopper_long_press),
-        entries = stringArrayResource(R.array.hopper_long_press).toList(),
-        selectedIndex = hopperLongPress,
-        onSelect = {
-            hopperLongPress = it
-            preferences.hopperLongPressAction().set(it)
-        },
-        modifier = Modifier.padding(start = 18.dp, end = 12.dp),
-    )
-
     if (libraryController != null) {
-        TextButton(
+        Spacer(modifier = Modifier.height(16.dp))
+        FilledTonalButton(
             onClick = { libraryController.showCategoriesController() },
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp),
+            shape = RoundedCornerShape(22.dp),
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp)
+                    .height(44.dp),
         ) {
-            Text(stringResource(R.string.add_edit_categories))
+            Icon(
+                imageVector = Icons.Rounded.Edit,
+                contentDescription = null,
+                modifier = Modifier.size(18.dp),
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(
+                text = stringResource(R.string.add_edit_categories),
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.SemiBold,
+            )
         }
     }
 }
 
 @Composable
-private fun PrefRadioRow(
+private fun DropdownPreferenceRow(
     label: String,
-    selected: Boolean,
-    onSelect: () -> Unit,
+    entries: List<String>,
+    selectedIndex: Int,
+    onSelect: (Int) -> Unit,
 ) {
-    Row(
-        modifier =
-            Modifier
-                .fillMaxWidth()
-                .selectable(selected = selected, onClick = onSelect, role = Role.RadioButton)
-                .padding(horizontal = 16.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        RadioButton(selected = selected, onClick = null)
-        Spacer(modifier = Modifier.width(12.dp))
-        Text(text = label, style = MaterialTheme.typography.bodyLarge, maxLines = 2)
+    var expanded by remember { mutableStateOf(false) }
+
+    Box(modifier = Modifier.fillMaxWidth()) {
+        Row(
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .clickable { expanded = true }
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.weight(1f),
+            )
+            Surface(
+                shape = RoundedCornerShape(10.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerHighest,
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.padding(start = 10.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
+                ) {
+                    Text(
+                        text = entries.getOrNull(selectedIndex).orEmpty(),
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Medium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Icon(
+                        imageVector = Icons.Rounded.ExpandMore,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(16.dp),
+                    )
+                }
+            }
+        }
+        DropdownMenu(
+            expanded = expanded,
+            onDismissRequest = { expanded = false },
+            shape = RoundedCornerShape(14.dp),
+        ) {
+            entries.forEachIndexed { index, entry ->
+                val isSelected = index == selectedIndex
+                DropdownMenuItem(
+                    text = {
+                        Text(
+                            text = entry,
+                            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                            color =
+                                if (isSelected) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.onSurface
+                                },
+                        )
+                    },
+                    leadingIcon =
+                        if (isSelected) {
+                            {
+                                Icon(
+                                    imageVector = Icons.Rounded.Check,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
+                        } else {
+                            { Spacer(modifier = Modifier.size(18.dp)) }
+                        },
+                    onClick = {
+                        expanded = false
+                        onSelect(index)
+                    },
+                )
+            }
+        }
     }
 }
 
 @Composable
-private fun PrefCheckboxRow(
-    label: AnnotatedString,
-    checked: Boolean,
-    enabled: Boolean = true,
-    topMargin: Int = 0,
-    onCheckedChange: (Boolean) -> Unit,
-) {
-    Row(
-        modifier =
-            Modifier
-                .fillMaxWidth()
-                .padding(top = topMargin.dp)
-                .toggleable(
-                    value = checked,
-                    enabled = enabled,
-                    role = Role.Checkbox,
-                    onValueChange = onCheckedChange,
-                ).padding(horizontal = 16.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Checkbox(checked = checked, onCheckedChange = null, enabled = enabled)
-        Spacer(modifier = Modifier.width(12.dp))
-        Text(
-            text = label,
-            style = MaterialTheme.typography.bodyLarge,
-            color =
-                if (enabled) {
-                    MaterialTheme.colorScheme.onSurface
-                } else {
-                    MaterialTheme.colorScheme.onSurfaceVariant
-                },
-        )
-    }
-}
-
-@Composable
-private fun PrefBooleanCheckboxRow(
+private fun PrefSwitchRow(
     pref: Preference<Boolean>,
     @StringRes labelRes: Int,
-    topMargin: Int = 0,
     onCheckedChange: ((Boolean) -> Unit)? = null,
 ) {
     var checked by remember(pref) { mutableStateOf(pref.get()) }
-    PrefCheckboxRow(
-        label = AnnotatedString(stringResource(labelRes)),
+    SheetSwitchRow(
+        label = stringResource(labelRes),
         checked = checked,
-        topMargin = topMargin,
         onCheckedChange = {
             checked = it
             pref.set(it)

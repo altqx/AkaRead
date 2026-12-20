@@ -2,45 +2,46 @@ package eu.kanade.tachiyomi.ui.library.search.compose
 
 import android.content.res.Configuration
 import android.view.ContextThemeWrapper
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.CallSplit
-import androidx.compose.material.icons.filled.ArrowDropDown
-import androidx.compose.material3.AssistChip
-import androidx.compose.material3.AssistChipDefaults
-import androidx.compose.material3.ButtonGroupDefaults
+import androidx.compose.material.icons.rounded.ArrowDropDown
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDefaults
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.DateRangePicker
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedIconToggleButton
 import androidx.compose.material3.PlainTooltip
 import androidx.compose.material3.SelectableDates
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.ToggleButton
-import androidx.compose.material3.ToggleButtonDefaults
 import androidx.compose.material3.TooltipAnchorPosition
 import androidx.compose.material3.TooltipBox
 import androidx.compose.material3.TooltipDefaults
@@ -56,20 +57,20 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.layout.SubcomposeLayout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
-import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
-import androidx.core.graphics.ColorUtils
 import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.util.compose.AppComposeTheme
 import java.time.Instant
@@ -77,32 +78,7 @@ import java.time.LocalDate
 import java.time.ZoneId
 import java.time.ZoneOffset
 
-/**
- * Content for the library search filter sheet: an include/exclude [SearchCombinator] plus a
- * separate "optional" toggle that together determine how the next picked field should be joined
- * to the existing search text, and a list of the fields that can be searched on. Comparison
- * fields ([LibrarySearchFieldOption.isComparison]) get an extra pair of shortcut buttons to
- * insert them with `>`/`<` instead of the default `=`.
- *
- * @param minDateAddedMillis earliest date (UTC epoch millis) selectable in the "date added" date
- * picker - typically the library's oldest [eu.kanade.tachiyomi.data.database.models.Manga.date_added].
- * Null leaves the lower bound unrestricted. The upper bound is always today.
- * @param seriesTypeOptions the distinct series-type labels actually present in the library - see
- * [rememberLibrarySearchFieldOptions]. Empty hides the series type field entirely.
- * @param showScore whether to show the Score field - see [rememberLibrarySearchFieldOptions].
- * @param onFieldSelected called with the currently selected [SearchCombinator] (include/exclude
- * polarity), whether the join is optional (an OR alternative rather than a required match), the
- * tapped [LibrarySearchFieldOption], the separator to join it to a value with (`:` for plain
- * fields, `=`/`>`/`<` for comparison fields), and a value to pair it with - non-null only when a
- * date was picked for a [LibrarySearchFieldOption.opensDatePicker] field, or a value was picked
- * from a [LibrarySearchFieldOption.valueOptions] dropdown; null otherwise, leaving the value for
- * the caller to fill in. Left as a no-op default for now - inserting the token into the search box
- * is wired up by the caller.
- * @param onDateRangeSelected called instead of [onFieldSelected] when a "Date range" bound is
- * picked, with the two dates the range should insert as one `field>=start, field<=end` group. The
- * caller is expected to wrap the pair in parentheses so it stays a single unit regardless of
- * surrounding optional/exclude logic - see [eu.kanade.tachiyomi.ui.library.LibraryController.insertSearchDateRangeToken].
- */
+@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
 fun LibrarySearchFilterSheetContent(
     minDateAddedMillis: Long? = null,
@@ -120,8 +96,6 @@ fun LibrarySearchFilterSheetContent(
     val haptic = LocalHapticFeedback.current
     val tooltipState = rememberTooltipState()
 
-    // Optional stops making sense once there's nothing to combine with - fall back to a required
-    // match rather than leaving a hidden option checked.
     LaunchedEffect(showOptional) {
         if (!showOptional && optionalChecked) {
             optionalChecked = false
@@ -151,15 +125,27 @@ fun LibrarySearchFilterSheetContent(
             Modifier
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 6.dp, vertical = 0.dp),
+                .padding(horizontal = 16.dp, vertical = 14.dp),
     ) {
         Text(
             text = stringResource(if (optionalChecked) R.string.library_optional_search_filters else R.string.library_search_filters),
-            style = MaterialTheme.typography.titleSmall,
-            modifier = Modifier.padding(horizontal = 4.dp).padding(top = 8.dp, bottom = 4.dp),
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.onSurface,
         )
+        Text(
+            text = stringResource(R.string.library_search_hint),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(top = 2.dp),
+        )
+
+        Spacer(modifier = Modifier.height(12.dp))
+
         Row(
+            modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             if (showOptional) {
                 TooltipBox(
@@ -170,53 +156,72 @@ fun LibrarySearchFilterSheetContent(
                     },
                     state = tooltipState,
                 ) {
-                    OutlinedIconToggleButton(
-                        checked = optionalChecked,
-                        onCheckedChange = { optionalChecked = it },
-                        shapes = IconButtonDefaults.toggleableShapes(),
-                        colors =
-                            IconButtonDefaults.outlinedIconToggleButtonColors(
-                                containerColor = Color.Transparent,
-                                contentColor = MaterialTheme.colorScheme.onBackground,
-                                checkedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
-                                checkedContentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                            ),
+                    val optBg by animateColorAsState(
+                        targetValue =
+                            if (optionalChecked) {
+                                MaterialTheme.colorScheme.tertiaryContainer
+                            } else {
+                                MaterialTheme.colorScheme.surfaceContainer
+                            },
+                        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+                        label = "optionalToggleBg",
+                    )
+                    val optFg by animateColorAsState(
+                        targetValue =
+                            if (optionalChecked) {
+                                MaterialTheme.colorScheme.onTertiaryContainer
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+                        label = "optionalToggleFg",
+                    )
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = optBg,
                         border =
                             if (optionalChecked) {
-                                null
+                                BorderStroke(1.5.dp, MaterialTheme.colorScheme.tertiary)
                             } else {
-                                BorderStroke(
-                                    1.dp,
-                                    MaterialTheme.colorScheme.outline,
-                                )
+                                BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
                             },
-                        // Set to properly align with other fields
-                        modifier = Modifier.offset(x = (-4).dp),
+                        modifier =
+                            Modifier
+                                .size(40.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .semantics {
+                                    role = Role.Checkbox
+                                    selected = optionalChecked
+                                }.clickable { optionalChecked = !optionalChecked },
                     ) {
-                        Icon(
-                            Icons.AutoMirrored.Outlined.CallSplit,
-                            contentDescription = stringResource(R.string.search_toggle_optional),
-                        )
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Outlined.CallSplit,
+                                contentDescription = stringResource(R.string.search_toggle_optional),
+                                tint = optFg,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
                     }
                 }
             }
+
             SearchCombinatorSelector(
                 combinator = combinator,
                 onCombinatorChange = { combinator = it },
-                modifier =
-                    Modifier
-                        .fillMaxWidth(),
+                modifier = Modifier.weight(1f),
             )
         }
 
-        val (containerColor, labelColor) = rememberLibraryChipColors()
+        HorizontalDivider(
+            modifier = Modifier.padding(vertical = 12.dp),
+            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
+        )
+
         FlowRow(
-            modifier =
-                Modifier
-                    .fillMaxWidth()
-                    .padding(bottom = 4.dp),
+            modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy((-4).dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             rememberLibrarySearchFieldOptions(seriesTypeOptions = seriesTypeOptions, showScore = showScore).forEach { field ->
                 val valueOptions = field.valueOptions
@@ -224,20 +229,13 @@ fun LibrarySearchFilterSheetContent(
                     field.isComparison ->
                         LibrarySearchComparisonChip(
                             field = field,
-                            containerColor = containerColor,
-                            labelColor = labelColor,
                             onSelect = { separator -> selectField(field, separator) },
                             onSelectDateRange = { pendingDateRangeField = field },
                         )
-                    // Non-null valueOptions means this field is dropdown-driven. "Manga" alone
-                    // (or manga + one other type) isn't a meaningful choice - only worth showing
-                    // once there are more than 1 distinct types to actually pick between.
                     valueOptions != null -> {
                         if (valueOptions.size > 1) {
                             LibrarySearchValueDropdownChip(
                                 field = field,
-                                containerColor = containerColor,
-                                labelColor = labelColor,
                                 options = valueOptions,
                                 onSelectValue = { value -> onFieldSelected(combinator, optionalChecked, field, ":", value) },
                             )
@@ -246,8 +244,6 @@ fun LibrarySearchFilterSheetContent(
                     else ->
                         LibrarySearchFieldChip(
                             field = field,
-                            containerColor = containerColor,
-                            labelColor = labelColor,
                             onClick = { selectField(field, ":") },
                         )
                 }
@@ -327,10 +323,6 @@ private class DateBounds(
     val selectableDates: SelectableDates,
 )
 
-/**
- * Bounds shared by the single-date and date-range pickers: selectable from [minDateAddedMillis]
- * (typically the library's oldest date_added) through today.
- */
 @Composable
 private fun rememberDateBounds(minDateAddedMillis: Long?): DateBounds {
     val today = remember { LocalDate.now(ZoneId.systemDefault()) }
@@ -354,134 +346,89 @@ private fun rememberDateBounds(minDateAddedMillis: Long?): DateBounds {
     }
 }
 
-/** How much of [SearchCombinatorSelector]'s label text fits without overflowing the available width. */
-private enum class CombinatorLabelMode { All, SelectedOnly, None }
-
-private enum class CombinatorSlot { MeasureAll, MeasureSelectedOnly, Content }
-
-/**
- * A connected [ToggleButton] group for picking [SearchCombinator] - Material3's pill-shaped
- * single-choice group style, per [androidx.compose.material3.samples.SingleSelectConnectedButtonGroupSample].
- *
- * Whether labels are shown depends on the *actual measured width* of the row's text.
- * [SubcomposeLayout] measures the widest candidate row against the incoming constraints first; if
- * it doesn't fit, it tries showing a label on just the selected button; if that doesn't fit either,
- * it falls back to icon-only. At each width, the checked button always shows at least the icon and
- * label; unchecked buttons show whichever single element (label at the widest, icon otherwise)
- * that width allows - see [CombinatorRow].
- */
 @Composable
 private fun SearchCombinatorSelector(
     combinator: SearchCombinator,
     onCombinatorChange: (SearchCombinator) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val entries = SearchCombinator.entries
-
-    SubcomposeLayout(modifier = modifier) { constraints ->
-        val looseConstraints = constraints.copy(minWidth = 0, maxWidth = Constraints.Infinity)
-
-        fun measuredWidth(
-            slot: CombinatorSlot,
-            labelMode: CombinatorLabelMode,
-        ): Int =
-            subcompose(slot) {
-                CombinatorRow(entries, combinator, onCombinatorChange, labelMode)
-            }.first().measure(looseConstraints).width
-
-        val labelMode =
-            when {
-                measuredWidth(CombinatorSlot.MeasureAll, CombinatorLabelMode.All) <= constraints.maxWidth -> CombinatorLabelMode.All
-                measuredWidth(CombinatorSlot.MeasureSelectedOnly, CombinatorLabelMode.SelectedOnly) <=
-                    constraints.maxWidth -> CombinatorLabelMode.SelectedOnly
-                else -> CombinatorLabelMode.None
-            }
-
-        val placeable =
-            subcompose(CombinatorSlot.Content) {
-                CombinatorRow(entries, combinator, onCombinatorChange, labelMode)
-            }.first().measure(constraints)
-
-        layout(placeable.width, placeable.height) {
-            placeable.placeRelative(0, 0)
-        }
-    }
-}
-
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
-@Composable
-private fun CombinatorRow(
-    entries: List<SearchCombinator>,
-    combinator: SearchCombinator,
-    onCombinatorChange: (SearchCombinator) -> Unit,
-    labelMode: CombinatorLabelMode,
-) {
     Row(
-        horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween),
+        modifier = modifier,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        entries.forEachIndexed { index, option ->
+        SearchCombinator.entries.forEach { option ->
             val checked = combinator == option
-            val containerColor = if (checked) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent
-            val contentColor = if (checked) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onBackground
-            val showLabel = labelMode == CombinatorLabelMode.All || (labelMode == CombinatorLabelMode.SelectedOnly && checked)
-            // At the widest, unchecked buttons drop the icon in favor of the label instead of
-            // showing both - the checked button keeps its icon so selection stays recognizable.
-            val showIcon = labelMode != CombinatorLabelMode.All || checked
-
-            ToggleButton(
-                checked = checked,
-                onCheckedChange = { onCombinatorChange(option) },
-                shapes =
-                    when (index) {
-                        0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
-                        entries.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
-                        else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
+            val isExclude = option == SearchCombinator.NOT
+            val containerColor by animateColorAsState(
+                targetValue =
+                    when {
+                        checked && isExclude -> MaterialTheme.colorScheme.errorContainer
+                        checked -> MaterialTheme.colorScheme.secondaryContainer
+                        else -> MaterialTheme.colorScheme.surfaceContainer
                     },
-                // Matches the app's XML connected-button-group style (ThemeOverlay.Tachiyomi.Button.Outlined):
-                // transparent + outlined when unchecked, filled with no outline when checked.
-                colors =
-                    ToggleButtonDefaults.colors(
-                        containerColor = containerColor,
-                        contentColor = contentColor,
-                        checkedContainerColor = containerColor,
-                        checkedContentColor = contentColor,
-                    ),
-                border = if (checked) null else BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+                label = "combinatorBg",
+            )
+            val contentColor by animateColorAsState(
+                targetValue =
+                    when {
+                        checked && isExclude -> MaterialTheme.colorScheme.onErrorContainer
+                        checked -> MaterialTheme.colorScheme.onSecondaryContainer
+                        else -> MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+                label = "combinatorFg",
+            )
+            val borderColor =
+                when {
+                    checked && isExclude -> MaterialTheme.colorScheme.error.copy(alpha = 0.65f)
+                    checked -> MaterialTheme.colorScheme.primary
+                    else -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
+                }
+
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = containerColor,
+                border = BorderStroke(if (checked) 1.5.dp else 1.dp, borderColor),
                 modifier =
                     Modifier
-                        .semantics { role = Role.RadioButton },
+                        .weight(1f)
+                        .height(40.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .semantics {
+                            role = Role.RadioButton
+                            selected = checked
+                        }.clickable { onCombinatorChange(option) },
             ) {
-                if (showIcon) {
+                Row(
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.padding(horizontal = 10.dp),
+                ) {
                     Icon(
-                        option.icon,
+                        imageVector = option.icon,
                         contentDescription = null,
-                        modifier = Modifier.size(18.dp),
-                        tint = if (checked) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.primary,
+                        tint = contentColor,
+                        modifier = Modifier.size(16.dp),
                     )
-                }
-                if (showIcon && showLabel) {
-                    Spacer(Modifier.width(2.dp))
-                }
-                if (showLabel) {
-                    Text(stringResource(option.labelRes))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = stringResource(option.labelRes),
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = if (checked) FontWeight.SemiBold else FontWeight.Medium,
+                        color = contentColor,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                 }
             }
         }
     }
 }
 
-/**
- * A comparison field (unread/read/total/date added), rendered as a [LibrarySearchFieldChip] with
- * a dropdown-indicator trailing icon. Tapping it opens a [DropdownMenu] with the field's
- * more/fewer labels (e.g. "After"/"Before") plus "Exactly", instead of inserting directly.
- * Date fields ([LibrarySearchFieldOption.opensDatePicker]) also get a "Date range" item, which
- * inserts both bounds (`added>start, added<end`) via [onSelectDateRange] instead of a single value.
- */
 @Composable
 private fun LibrarySearchComparisonChip(
     field: LibrarySearchFieldOption,
-    containerColor: Color,
-    labelColor: Color,
     onSelect: (separator: String) -> Unit,
     onSelectDateRange: () -> Unit,
 ) {
@@ -490,31 +437,44 @@ private fun LibrarySearchComparisonChip(
     Box {
         LibrarySearchFieldChip(
             field = field,
-            containerColor = containerColor,
-            labelColor = labelColor,
+            tokenSuffix = "=",
             onClick = { expanded = true },
-            trailingIcon = { Icon(Icons.Filled.ArrowDropDown, contentDescription = null, modifier = Modifier.size(18.dp)) },
+            trailingIcon = {
+                Icon(
+                    imageVector = Icons.Rounded.ArrowDropDown,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(18.dp),
+                )
+            },
         )
-        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+        DropdownMenu(
+            expanded = expanded,
+            onDismissRequest = { expanded = false },
+            shape = RoundedCornerShape(14.dp),
+        ) {
             field.moreLabelRes?.let { moreRes ->
-                DropdownMenuItem(
-                    text = { Text(stringResource(moreRes)) },
+                OperatorDropdownItem(
+                    operator = ">",
+                    label = stringResource(moreRes),
                     onClick = {
                         expanded = false
                         onSelect(">")
                     },
                 )
             }
-            DropdownMenuItem(
-                text = { Text(stringResource(R.string.search_exactly)) },
+            OperatorDropdownItem(
+                operator = "=",
+                label = stringResource(R.string.search_exactly),
                 onClick = {
                     expanded = false
                     onSelect("=")
                 },
             )
             field.lessLabelRes?.let { lessRes ->
-                DropdownMenuItem(
-                    text = { Text(stringResource(lessRes)) },
+                OperatorDropdownItem(
+                    operator = "<",
+                    label = stringResource(lessRes),
                     onClick = {
                         expanded = false
                         onSelect("<")
@@ -522,8 +482,9 @@ private fun LibrarySearchComparisonChip(
                 )
             }
             if (field.opensDatePicker) {
-                DropdownMenuItem(
-                    text = { Text(stringResource(R.string.search_between)) },
+                OperatorDropdownItem(
+                    operator = "..",
+                    label = stringResource(R.string.search_between),
                     onClick = {
                         expanded = false
                         onSelectDateRange()
@@ -534,16 +495,38 @@ private fun LibrarySearchComparisonChip(
     }
 }
 
-/**
- * A field with a fixed, known set of values, rendered as a [LibrarySearchFieldChip] with a
- * dropdown-indicator trailing icon. Tapping it opens a [DropdownMenu] listing [options].
- * Selecting one reports the complete value via [onSelectValue].
- */
+@Composable
+private fun OperatorDropdownItem(
+    operator: String,
+    label: String,
+    onClick: () -> Unit,
+) {
+    DropdownMenuItem(
+        text = { Text(text = label, style = MaterialTheme.typography.bodyMedium) },
+        leadingIcon = {
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier =
+                    Modifier
+                        .size(width = 28.dp, height = 22.dp)
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(MaterialTheme.colorScheme.secondaryContainer),
+            ) {
+                Text(
+                    text = operator,
+                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                )
+            }
+        },
+        onClick = onClick,
+    )
+}
+
 @Composable
 private fun LibrarySearchValueDropdownChip(
     field: LibrarySearchFieldOption,
-    containerColor: Color,
-    labelColor: Color,
     options: List<String>,
     onSelectValue: (String) -> Unit,
 ) {
@@ -552,12 +535,21 @@ private fun LibrarySearchValueDropdownChip(
     Box {
         LibrarySearchFieldChip(
             field = field,
-            containerColor = containerColor,
-            labelColor = labelColor,
             onClick = { expanded = true },
-            trailingIcon = { Icon(Icons.Filled.ArrowDropDown, contentDescription = null, modifier = Modifier.size(18.dp)) },
+            trailingIcon = {
+                Icon(
+                    imageVector = Icons.Rounded.ArrowDropDown,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(18.dp),
+                )
+            },
         )
-        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+        DropdownMenu(
+            expanded = expanded,
+            onDismissRequest = { expanded = false },
+            shape = RoundedCornerShape(14.dp),
+        ) {
             options.forEach { option ->
                 DropdownMenuItem(
                     text = { Text(option.replaceFirstChar { it.uppercase() }) },
@@ -574,72 +566,56 @@ private fun LibrarySearchValueDropdownChip(
 @Composable
 private fun LibrarySearchFieldChip(
     field: LibrarySearchFieldOption,
-    containerColor: Color,
-    labelColor: Color,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    tokenSuffix: String = ":",
     trailingIcon: @Composable (() -> Unit)? = null,
 ) {
-    AssistChip(
-        onClick = onClick,
-        label = { Text(stringResource(field.labelRes), style = MaterialTheme.typography.bodySmall) },
-        leadingIcon = { Icon(field.icon, contentDescription = null, modifier = Modifier.size(18.dp)) },
-        trailingIcon = trailingIcon,
-        colors =
-            AssistChipDefaults.assistChipColors(
-                containerColor = containerColor,
-                labelColor = labelColor,
-                leadingIconContentColor = labelColor,
-                trailingIconContentColor = labelColor,
-            ),
-        elevation = AssistChipDefaults.assistChipElevation(elevation = 2.dp),
-        border = null,
-        modifier = modifier,
-    )
-}
-
-/**
- * Blends [MaterialTheme.colorScheme.primary]'s hue against the theme background's saturation and
- * a light/dark-tuned lightness, the same HSL approach MangaHeaderHolder.setGenreTags uses for
- * genre chips - rather than a flat alpha overlay, this keeps hue-appropriate contrast in both
- * light and dark themes.
- *
- * @return container color to label/icon color.
- */
-@Composable
-private fun rememberLibraryChipColors(): Pair<Color, Color> {
-    val dark = isSystemInDarkTheme()
-    val background = MaterialTheme.colorScheme.background
-    val accent = MaterialTheme.colorScheme.primary
-
-    return remember(background, accent, dark) {
-        val bgHsl = FloatArray(3)
-        val accentHsl = FloatArray(3)
-        ColorUtils.colorToHSL(background.toArgb(), bgHsl)
-        ColorUtils.colorToHSL(accent.toArgb(), accentHsl)
-
-        val containerColor =
-            Color(
-                ColorUtils.HSLToColor(
-                    floatArrayOf(
-                        accentHsl[0],
-                        bgHsl[1],
-                        when {
-                            dark -> 0.225f
-                            else -> 0.85f
-                        },
-                    ),
-                ),
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
+        modifier =
+            modifier
+                .heightIn(min = 36.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .clickable(onClick = onClick),
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            modifier = Modifier.padding(start = 10.dp, end = if (trailingIcon != null) 4.dp else 10.dp, top = 6.dp, bottom = 6.dp),
+        ) {
+            Icon(
+                imageVector = field.icon,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(16.dp),
             )
-
-        val labelColor =
-            Color(
-                ColorUtils.HSLToColor(
-                    floatArrayOf(accentHsl[0], accentHsl[1], if (dark) 0.945f else 0.175f),
-                ),
+            Text(
+                text = stringResource(field.labelRes),
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.Medium,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
-
-        containerColor to labelColor
+            Box(
+                modifier =
+                    Modifier
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(MaterialTheme.colorScheme.surfaceContainerHighest)
+                        .padding(horizontal = 5.dp, vertical = 1.dp),
+            ) {
+                Text(
+                    text = "${field.token}$tokenSuffix",
+                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                )
+            }
+            trailingIcon?.invoke()
+        }
     }
 }
 
@@ -647,7 +623,7 @@ private fun rememberLibraryChipColors(): Pair<Color, Color> {
 @Composable
 private fun LibrarySearchFilterSheetContentPreview() {
     AppComposeTheme {
-        Surface(color = MaterialTheme.colorScheme.surface) {
+        Surface(color = MaterialTheme.colorScheme.surfaceContainerHigh) {
             LibrarySearchFilterSheetContent(seriesTypeOptions = listOf("Manga", "Manhua"))
         }
     }
@@ -657,7 +633,7 @@ private fun LibrarySearchFilterSheetContentPreview() {
 @Composable
 private fun LibrarySearchFilterSheetContentNightPreview() {
     AppComposeTheme {
-        Surface(color = MaterialTheme.colorScheme.surface) {
+        Surface(color = MaterialTheme.colorScheme.surfaceContainerHigh) {
             LibrarySearchFilterSheetContent(showOptional = false)
         }
     }
@@ -670,7 +646,7 @@ private fun LibrarySearchFilterSheetContentTokyoNightPreview() {
     val themedContext = remember(context) { ContextThemeWrapper(context, R.style.Theme_Tachiyomi_TokyoNight) }
     CompositionLocalProvider(LocalContext provides themedContext) {
         AppComposeTheme {
-            Surface(color = MaterialTheme.colorScheme.surface) {
+            Surface(color = MaterialTheme.colorScheme.surfaceContainerHigh) {
                 LibrarySearchFilterSheetContent()
             }
         }

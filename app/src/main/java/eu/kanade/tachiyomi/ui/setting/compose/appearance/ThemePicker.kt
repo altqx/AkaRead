@@ -158,10 +158,13 @@ private fun ThemePreviewCard(
                     .padding(6.dp)
                     .fillMaxWidth()
                     .height(140.dp)
-                    .alpha(if (selected && !matchesCurrentMode) 0.5f else 1f)
                     .then(
                         if (selected) {
-                            Modifier.border(4.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(20.dp))
+                            Modifier.border(
+                                4.dp,
+                                MaterialTheme.colorScheme.primary.copy(alpha = if (matchesCurrentMode) 1f else 0.45f),
+                                RoundedCornerShape(20.dp),
+                            )
                         } else {
                             Modifier
                         },

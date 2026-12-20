@@ -1,6 +1,10 @@
 package eu.kanade.tachiyomi.ui.main.compose
 
+import android.content.res.ColorStateList
+import android.widget.ImageView
+import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
+import androidx.appcompat.content.res.AppCompatResources
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -30,10 +34,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ChevronLeft
 import androidx.compose.material.icons.filled.ChevronRight
-import androidx.compose.material.icons.filled.Explore
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.History
-import androidx.compose.material.icons.filled.LibraryBooks
 import androidx.compose.material.icons.filled.List
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
@@ -42,6 +44,7 @@ import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarDefaults
@@ -55,6 +58,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -66,17 +70,58 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
 import dev.chrisbanes.haze.HazeState
 import eu.kanade.tachiyomi.R
 import kotlinx.coroutines.withTimeoutOrNull
 
 enum class MainTab(
     @StringRes val labelRes: Int,
-    val icon: ImageVector,
+    @DrawableRes val selectorDrawableRes: Int,
 ) {
-    Library(R.string.library, Icons.Filled.LibraryBooks),
-    Recents(R.string.recents, Icons.Filled.History),
-    Browse(R.string.browse, Icons.Filled.Explore),
+    Library(R.string.library, R.drawable.ic_library_selector_24dp),
+    Recents(R.string.recents, R.drawable.ic_recents_selector_24dp),
+    Browse(R.string.browse, R.drawable.ic_browse_selector_24dp),
+}
+
+@Composable
+private fun AnimatedNavTabIcon(
+    @DrawableRes drawableRes: Int,
+    selected: Boolean,
+    contentDescription: String,
+    modifier: Modifier = Modifier,
+    tint: Color = LocalContentColor.current,
+) {
+    val tintArgb = tint.toArgb()
+    AndroidView(
+        factory = { context ->
+            ImageView(context).apply {
+                scaleType = ImageView.ScaleType.FIT_CENTER
+                this.contentDescription = contentDescription
+                setImageDrawable(AppCompatResources.getDrawable(context, drawableRes)?.mutate())
+                imageTintList = ColorStateList.valueOf(tintArgb)
+                setImageState(
+                    intArrayOf(if (selected) android.R.attr.state_checked else -android.R.attr.state_checked),
+                    true,
+                )
+                drawable?.jumpToCurrentState()
+                tag = selected
+            }
+        },
+        update = { imageView ->
+            imageView.contentDescription = contentDescription
+            imageView.imageTintList = ColorStateList.valueOf(tintArgb)
+            val previous = imageView.tag as? Boolean
+            if (previous != selected) {
+                imageView.tag = selected
+                imageView.setImageState(
+                    intArrayOf(if (selected) android.R.attr.state_checked else -android.R.attr.state_checked),
+                    true,
+                )
+            }
+        },
+        modifier = modifier.size(24.dp),
+    )
 }
 
 enum class MainRecentsItem(
@@ -198,7 +243,11 @@ fun MainBottomBar(
                                 )
                             },
                         ) {
-                            Icon(tab.icon, contentDescription = stringResource(tab.labelRes))
+                            AnimatedNavTabIcon(
+                                drawableRes = tab.selectorDrawableRes,
+                                selected = selected == tab,
+                                contentDescription = stringResource(tab.labelRes),
+                            )
                         }
                     },
                     label = { Text(stringResource(tab.labelRes)) },
@@ -274,7 +323,11 @@ fun MainSideRail(
                                 )
                             },
                         ) {
-                            Icon(tab.icon, contentDescription = stringResource(tab.labelRes))
+                            AnimatedNavTabIcon(
+                                drawableRes = tab.selectorDrawableRes,
+                                selected = selected == tab,
+                                contentDescription = stringResource(tab.labelRes),
+                            )
                         }
                     },
                     label = { Text(stringResource(tab.labelRes)) },
@@ -340,12 +393,19 @@ fun MainSideRail(
                             .verticalScroll(rememberScrollState()),
                 ) {
                     SideRow(
-                        icon = MainTab.Library.icon,
                         label = stringResource(MainTab.Library.labelRes),
                         selected = selected == MainTab.Library,
                         badge = badges[MainTab.Library] ?: 0,
                         onClick = { onSelect(MainTab.Library) },
                         onLongClick = { longPress(MainTab.Library) },
+                        iconContent = { tint ->
+                            AnimatedNavTabIcon(
+                                drawableRes = MainTab.Library.selectorDrawableRes,
+                                selected = selected == MainTab.Library,
+                                contentDescription = stringResource(MainTab.Library.labelRes),
+                                tint = tint,
+                            )
+                        },
                     )
                     HorizontalDivider(
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
@@ -384,12 +444,19 @@ fun MainSideRail(
                         color = MaterialTheme.colorScheme.outlineVariant,
                     )
                     SideRow(
-                        icon = MainTab.Browse.icon,
                         label = stringResource(MainTab.Browse.labelRes),
                         selected = selected == MainTab.Browse,
                         badge = badges[MainTab.Browse] ?: 0,
                         onClick = { onSelect(MainTab.Browse) },
                         onLongClick = { longPress(MainTab.Browse) },
+                        iconContent = { tint ->
+                            AnimatedNavTabIcon(
+                                drawableRes = MainTab.Browse.selectorDrawableRes,
+                                selected = selected == MainTab.Browse,
+                                contentDescription = stringResource(MainTab.Browse.labelRes),
+                                tint = tint,
+                            )
+                        },
                     )
                 }
                 SideRow(
@@ -407,12 +474,13 @@ fun MainSideRail(
 
 @Composable
 private fun SideRow(
-    icon: ImageVector,
     label: String,
     selected: Boolean,
     badge: Int,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
+    icon: ImageVector? = null,
+    iconContent: (@Composable (Color) -> Unit)? = null,
 ) {
     val contentColor =
         if (selected) {
@@ -434,7 +502,11 @@ private fun SideRow(
             BadgedBox(
                 badge = { TabBadge(count = badge) },
             ) {
-                Icon(icon, contentDescription = label, tint = contentColor)
+                if (iconContent != null) {
+                    iconContent(contentColor)
+                } else if (icon != null) {
+                    Icon(icon, contentDescription = label, tint = contentColor)
+                }
             }
         }
         Text(

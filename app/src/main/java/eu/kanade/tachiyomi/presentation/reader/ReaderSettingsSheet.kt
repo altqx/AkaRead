@@ -3,29 +3,38 @@ package eu.kanade.tachiyomi.presentation.reader
 import android.content.res.Configuration
 import android.os.Build
 import androidx.annotation.StringRes
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
-import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -34,12 +43,22 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringArrayResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import eu.kanade.tachiyomi.R
+import eu.kanade.tachiyomi.presentation.core.components.ExpressiveSegmentedTabRow
+import eu.kanade.tachiyomi.presentation.core.components.ExpressiveTabItem
+import eu.kanade.tachiyomi.presentation.core.components.SheetCardDivider
+import eu.kanade.tachiyomi.presentation.core.components.SheetCardGroup
+import eu.kanade.tachiyomi.presentation.core.components.SheetSectionLabel
+import eu.kanade.tachiyomi.presentation.core.components.SheetSwitchRow
 import eu.kanade.tachiyomi.ui.reader.settings.FlashColor
 import eu.kanade.tachiyomi.ui.reader.settings.OrientationType
 import eu.kanade.tachiyomi.ui.reader.settings.PageLayout
@@ -140,7 +159,7 @@ fun ReaderSettingsSheetContent(
     @StringRes pagedTabLabelRes: Int = R.string.paged,
     isPreviewActive: Boolean = false,
     onPreviewToggle: () -> Unit = {},
-    onOpenGlobalSettings: () -> Unit = {},
+    onOpenGlobalSettings: (() -> Unit)? = {},
     onCustomBrightnessEnabledChange: (Boolean) -> Unit = {},
     onBrightnessChange: (Float) -> Unit = {},
     onColorFilterEnabledChange: (Boolean) -> Unit = {},
@@ -185,40 +204,49 @@ fun ReaderSettingsSheetContent(
     Column(modifier = modifier.fillMaxWidth()) {
         val tabs = ReaderSettingsTab.entries
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            PrimaryTabRow(
-                selectedTabIndex = tabs.indexOf(selectedTab),
+            ExpressiveSegmentedTabRow(
+                tabs =
+                    tabs.map { tab ->
+                        ExpressiveTabItem(
+                            label =
+                                stringResource(
+                                    if (tab == ReaderSettingsTab.Paged) pagedTabLabelRes else tab.labelRes,
+                                ),
+                        )
+                    },
+                selectedIndex = tabs.indexOf(selectedTab),
+                onTabSelected = { index -> onTabSelected(tabs[index]) },
                 modifier = Modifier.weight(1f),
-            ) {
-                tabs.forEach { tab ->
-                    Tab(
-                        selected = tab == selectedTab,
-                        onClick = { onTabSelected(tab) },
-                        text = {
-                            Text(
-                                stringResource(if (tab == ReaderSettingsTab.Paged) pagedTabLabelRes else tab.labelRes),
-                                maxLines = 1,
-                            )
-                        },
+            )
+            if (onOpenGlobalSettings != null) {
+                FilledTonalIconButton(
+                    onClick = onOpenGlobalSettings,
+                    modifier = Modifier.size(44.dp),
+                    shape = CircleShape,
+                    colors =
+                        IconButtonDefaults.filledTonalIconButtonColors(
+                            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                        ),
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Settings,
+                        contentDescription = stringResource(R.string.reader_settings),
                     )
                 }
-            }
-            IconButton(
-                onClick = onOpenGlobalSettings,
-                modifier = Modifier.padding(end = 4.dp),
-            ) {
-                Icon(
-                    imageVector = Icons.Outlined.Settings,
-                    contentDescription = stringResource(R.string.reader_settings),
-                )
             }
         }
         LazyColumn(
             modifier = Modifier.fillMaxWidth(),
-            contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
+            contentPadding = PaddingValues(top = 6.dp, bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             item {
                 when (selectedTab) {
@@ -298,68 +326,85 @@ private fun GeneralTab(
     onOrientationChange: (Int) -> Unit,
     onBackgroundColorChange: (Int) -> Unit,
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        ChipGroupRow(
-            label = stringResource(R.string.reading_mode),
-            options = ReadingModeType.entries.map { ChipOption(it.prefValue, stringResource(it.stringRes)) },
-            selectedValue = state.readingMode,
-            onSelect = onReadingModeChange,
-        )
-        ChipGroupRow(
-            label = stringResource(R.string.orientation),
-            options = OrientationType.entries.map { ChipOption(it.prefValue, stringResource(it.stringRes)) },
-            selectedValue = state.orientation,
-            onSelect = onOrientationChange,
-        )
-        ChipGroupRow(
-            label = stringResource(R.string.background_color),
-            options = ReaderBackgroundColor.entries.map { ChipOption(it.prefValue, stringResource(it.stringRes)) },
-            selectedValue = state.backgroundColor,
-            onSelect = onBackgroundColorChange,
-        )
-        SwitchRow(stringResource(R.string.show_page_number), state.showPageNumber, onShowPageNumberChange)
-        SwitchRow(stringResource(R.string.fullscreen), state.fullscreen, onFullscreenChange)
-        SwitchRow(stringResource(R.string.keep_screen_on), state.keepScreenOn, onKeepScreenOnChange)
-        SwitchRow(stringResource(R.string.show_full_menu_on_tap), state.showFullMenuOnTap, onShowFullMenuOnTapChange)
-        SwitchRow(
-            stringResource(R.string.always_show_chapter_transition),
-            state.alwaysShowChapterTransition,
-            onAlwaysShowChapterTransitionChange,
-        )
-        SwitchRow(stringResource(R.string.flash_page_on_change), state.flashEnabled, onFlashEnabledChange)
-        if (state.flashEnabled) {
-            SliderRow(
-                label = stringResource(R.string.flash_duration),
-                valueText = "${state.flashDurationMillis}ms",
-                value = state.flashDurationMillis.toFloat(),
-                valueRange = 100f..1500f,
-                steps = 13,
-                onValueChange = { onFlashDurationChange(it.roundToInt()) },
-            )
-            SliderRow(
-                label = stringResource(R.string.flash_page_interval),
-                valueText =
-                    pluralStringResource(
-                        R.plurals.pages_plural,
-                        state.flashInterval,
-                        state.flashInterval,
-                    ),
-                value = state.flashInterval.toFloat(),
-                valueRange = 1f..10f,
-                steps = 8,
-                onValueChange = { onFlashIntervalChange(it.roundToInt()) },
-            )
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        SheetSectionLabel(text = stringResource(R.string.display))
+        SheetCardGroup {
             ChipGroupRow(
-                label = stringResource(R.string.flash_with),
-                options =
-                    listOf(
-                        ChipOption(FlashColor.BLACK.ordinal, stringResource(R.string.flash_black)),
-                        ChipOption(FlashColor.WHITE.ordinal, stringResource(R.string.flash_white)),
-                        ChipOption(FlashColor.WHITE_BLACK.ordinal, stringResource(R.string.flash_white_then_black)),
-                    ),
-                selectedValue = state.flashColor.ordinal,
-                onSelect = { onFlashColorChange(FlashColor.entries[it]) },
+                label = stringResource(R.string.reading_mode),
+                options = ReadingModeType.entries.map { ChipOption(it.prefValue, stringResource(it.stringRes)) },
+                selectedValue = state.readingMode,
+                onSelect = onReadingModeChange,
             )
+            SheetCardDivider()
+            ChipGroupRow(
+                label = stringResource(R.string.orientation),
+                options = OrientationType.entries.map { ChipOption(it.prefValue, stringResource(it.stringRes)) },
+                selectedValue = state.orientation,
+                onSelect = onOrientationChange,
+            )
+            SheetCardDivider()
+            ChipGroupRow(
+                label = stringResource(R.string.background_color),
+                options = ReaderBackgroundColor.entries.map { ChipOption(it.prefValue, stringResource(it.stringRes)) },
+                selectedValue = state.backgroundColor,
+                onSelect = onBackgroundColorChange,
+            )
+        }
+        SheetCardGroup {
+            SheetSwitchRow(stringResource(R.string.show_page_number), state.showPageNumber, onShowPageNumberChange)
+            SheetCardDivider()
+            SheetSwitchRow(stringResource(R.string.fullscreen), state.fullscreen, onFullscreenChange)
+            SheetCardDivider()
+            SheetSwitchRow(stringResource(R.string.keep_screen_on), state.keepScreenOn, onKeepScreenOnChange)
+            SheetCardDivider()
+            SheetSwitchRow(stringResource(R.string.show_full_menu_on_tap), state.showFullMenuOnTap, onShowFullMenuOnTapChange)
+            SheetCardDivider()
+            SheetSwitchRow(
+                stringResource(R.string.always_show_chapter_transition),
+                state.alwaysShowChapterTransition,
+                onAlwaysShowChapterTransitionChange,
+            )
+        }
+        SheetSectionLabel(text = stringResource(R.string.e_ink))
+        SheetCardGroup {
+            SheetSwitchRow(stringResource(R.string.flash_page_on_change), state.flashEnabled, onFlashEnabledChange)
+            if (state.flashEnabled) {
+                SheetCardDivider()
+                SliderRow(
+                    label = stringResource(R.string.flash_duration),
+                    valueText = "${state.flashDurationMillis}ms",
+                    value = state.flashDurationMillis.toFloat(),
+                    valueRange = 100f..1500f,
+                    steps = 13,
+                    onValueChange = { onFlashDurationChange(it.roundToInt()) },
+                )
+                SheetCardDivider()
+                SliderRow(
+                    label = stringResource(R.string.flash_page_interval),
+                    valueText =
+                        pluralStringResource(
+                            R.plurals.pages_plural,
+                            state.flashInterval,
+                            state.flashInterval,
+                        ),
+                    value = state.flashInterval.toFloat(),
+                    valueRange = 1f..10f,
+                    steps = 8,
+                    onValueChange = { onFlashIntervalChange(it.roundToInt()) },
+                )
+                SheetCardDivider()
+                ChipGroupRow(
+                    label = stringResource(R.string.flash_with),
+                    options =
+                        listOf(
+                            ChipOption(FlashColor.BLACK.ordinal, stringResource(R.string.flash_black)),
+                            ChipOption(FlashColor.WHITE.ordinal, stringResource(R.string.flash_white)),
+                            ChipOption(FlashColor.WHITE_BLACK.ordinal, stringResource(R.string.flash_white_then_black)),
+                        ),
+                    selectedValue = state.flashColor.ordinal,
+                    onSelect = { onFlashColorChange(FlashColor.entries[it]) },
+                )
+            }
         }
     }
 }
@@ -402,111 +447,141 @@ private fun ViewerTab(
             ChipOption(2, stringResource(R.string.vertically)),
             ChipOption(3, stringResource(R.string.both_axes)),
         )
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         if (state.isWebtoon) {
-            ChipGroupRow(
-                label = stringResource(R.string.tap_zones),
-                options = navOptions,
-                selectedValue = state.navigationModeWebtoon,
-                onSelect = onNavigationModeWebtoonChange,
-            )
-            ChipGroupRow(
-                label = stringResource(R.string.invert_tapping),
-                options = invertOptions,
-                selectedValue = state.webtoonNavInverted.ordinal,
-                onSelect = { onWebtoonNavInvertedChange(ViewerNavigation.TappingInvertMode.entries[it]) },
-            )
-            SwitchRow(stringResource(R.string.crop_borders), state.cropBordersWebtoon, onCropBordersWebtoonChange)
-            SliderRow(
-                label = stringResource(R.string.pref_webtoon_side_padding),
-                valueText =
-                    if (state.webtoonSidePadding == 0) {
-                        stringResource(R.string.none)
-                    } else {
-                        "${state.webtoonSidePadding}%"
-                    },
-                value = state.webtoonSidePadding.toFloat(),
-                valueRange = 0f..30f,
-                steps = 5,
-                onValueChange = { onWebtoonSidePaddingChange(it.roundToInt()) },
-            )
-            SwitchRow(stringResource(R.string.enable_zoom_out), state.webtoonEnableZoomOut, onWebtoonEnableZoomOutChange)
-            ChipGroupRow(
-                label = stringResource(R.string.page_layout),
-                options =
-                    stringArrayResource(R.array.webtoon_page_layouts).mapIndexed { index, label ->
-                        ChipOption(index, label)
-                    },
-                selectedValue = state.webtoonPageLayout,
-                onSelect = onWebtoonPageLayoutChange,
-            )
-            SwitchRow(stringResource(R.string.animate_page_transitions), state.pageTransitions, onPageTransitionsChange)
-            if (state.webtoonPageLayout != 0) {
-                SwitchRow(stringResource(R.string.invert_double_pages), state.invertDoublePages, onInvertDoublePagesChange)
+            SheetSectionLabel(text = stringResource(R.string.navigation))
+            SheetCardGroup {
+                ChipGroupRow(
+                    label = stringResource(R.string.tap_zones),
+                    options = navOptions,
+                    selectedValue = state.navigationModeWebtoon,
+                    onSelect = onNavigationModeWebtoonChange,
+                )
+                SheetCardDivider()
+                ChipGroupRow(
+                    label = stringResource(R.string.invert_tapping),
+                    options = invertOptions,
+                    selectedValue = state.webtoonNavInverted.ordinal,
+                    onSelect = { onWebtoonNavInvertedChange(ViewerNavigation.TappingInvertMode.entries[it]) },
+                )
+            }
+            SheetSectionLabel(text = stringResource(R.string.page_layout))
+            SheetCardGroup {
+                ChipGroupRow(
+                    label = stringResource(R.string.page_layout),
+                    options =
+                        stringArrayResource(R.array.webtoon_page_layouts).mapIndexed { index, label ->
+                            ChipOption(index, label)
+                        },
+                    selectedValue = state.webtoonPageLayout,
+                    onSelect = onWebtoonPageLayoutChange,
+                )
+                SheetCardDivider()
+                SliderRow(
+                    label = stringResource(R.string.pref_webtoon_side_padding),
+                    valueText =
+                        if (state.webtoonSidePadding == 0) {
+                            stringResource(R.string.none)
+                        } else {
+                            "${state.webtoonSidePadding}%"
+                        },
+                    value = state.webtoonSidePadding.toFloat(),
+                    valueRange = 0f..30f,
+                    steps = 5,
+                    onValueChange = { onWebtoonSidePaddingChange(it.roundToInt()) },
+                )
+            }
+            SheetCardGroup {
+                SheetSwitchRow(stringResource(R.string.crop_borders), state.cropBordersWebtoon, onCropBordersWebtoonChange)
+                SheetCardDivider()
+                SheetSwitchRow(stringResource(R.string.enable_zoom_out), state.webtoonEnableZoomOut, onWebtoonEnableZoomOutChange)
+                SheetCardDivider()
+                SheetSwitchRow(stringResource(R.string.animate_page_transitions), state.pageTransitions, onPageTransitionsChange)
+                if (state.webtoonPageLayout != 0) {
+                    SheetCardDivider()
+                    SheetSwitchRow(stringResource(R.string.invert_double_pages), state.invertDoublePages, onInvertDoublePagesChange)
+                }
             }
         } else {
-            ChipGroupRow(
-                label = stringResource(R.string.tap_zones),
-                options = navOptions,
-                selectedValue = state.navigationModePager,
-                onSelect = onNavigationModePagerChange,
-            )
-            ChipGroupRow(
-                label = stringResource(R.string.invert_tapping),
-                options = invertOptions,
-                selectedValue = state.pagerNavInverted.ordinal,
-                onSelect = { onPagerNavInvertedChange(ViewerNavigation.TappingInvertMode.entries[it]) },
-            )
-            ChipGroupRow(
-                label = stringResource(R.string.scale_type),
-                options =
-                    stringArrayResource(R.array.image_scale_type).mapIndexed { index, label ->
-                        ChipOption(index + 1, label)
-                    },
-                selectedValue = state.imageScaleType,
-                onSelect = onImageScaleTypeChange,
-            )
-            if (state.imageScaleType == 1) {
-                SwitchRow(stringResource(R.string.zoom_double_page_spreads), state.landscapeZoom, onLandscapeZoomChange)
+            SheetSectionLabel(text = stringResource(R.string.navigation))
+            SheetCardGroup {
+                ChipGroupRow(
+                    label = stringResource(R.string.tap_zones),
+                    options = navOptions,
+                    selectedValue = state.navigationModePager,
+                    onSelect = onNavigationModePagerChange,
+                )
+                SheetCardDivider()
+                ChipGroupRow(
+                    label = stringResource(R.string.invert_tapping),
+                    options = invertOptions,
+                    selectedValue = state.pagerNavInverted.ordinal,
+                    onSelect = { onPagerNavInvertedChange(ViewerNavigation.TappingInvertMode.entries[it]) },
+                )
+                SheetCardDivider()
+                SheetSwitchRow(stringResource(R.string.navigate_pan), state.navigateToPan, onNavigateToPanChange)
             }
-            SwitchRow(stringResource(R.string.navigate_pan), state.navigateToPan, onNavigateToPanChange)
-            ChipGroupRow(
-                label = stringResource(R.string.page_layout),
-                options = PageLayout.entries.map { ChipOption(it.value, stringResource(it.stringRes)) },
-                selectedValue = state.pageLayout,
-                onSelect = onPageLayoutChange,
-            )
-            ChipGroupRow(
-                label = "${stringResource(R.string.cutout_area_behavior)} (${stringResource(R.string.portrait)})",
-                options =
-                    stringArrayResource(R.array.cutout_behavior).mapIndexed { index, label ->
-                        ChipOption(index, label)
-                    },
-                selectedValue = state.pagerCutoutBehavior,
-                onSelect = onPagerCutoutChange,
-            )
-            ChipGroupRow(
-                label = "${stringResource(R.string.cutout_area_behavior)} (${stringResource(R.string.landscape)})",
-                options =
-                    stringArrayResource(R.array.cutout_behavior_landscape).mapIndexed { index, label ->
-                        ChipOption(index, label)
-                    },
-                selectedValue = state.landscapeCutoutBehavior,
-                onSelect = onLandscapeCutoutChange,
-            )
-            ChipGroupRow(
-                label = stringResource(R.string.zoom_start_position),
-                options =
-                    stringArrayResource(R.array.zoom_start).mapIndexed { index, label ->
-                        ChipOption(index + 1, label)
-                    },
-                selectedValue = state.zoomStart,
-                onSelect = onZoomStartChange,
-            )
-            SwitchRow(stringResource(R.string.crop_borders), state.cropBorders, onCropBordersChange)
-            SwitchRow(stringResource(R.string.animate_page_transitions), state.pageTransitions, onPageTransitionsChange)
-            if (state.pageLayout != PageLayout.SINGLE_PAGE.value) {
-                SwitchRow(stringResource(R.string.invert_double_pages), state.invertDoublePages, onInvertDoublePagesChange)
+            SheetSectionLabel(text = stringResource(R.string.page_layout))
+            SheetCardGroup {
+                ChipGroupRow(
+                    label = stringResource(R.string.scale_type),
+                    options =
+                        stringArrayResource(R.array.image_scale_type).mapIndexed { index, label ->
+                            ChipOption(index + 1, label)
+                        },
+                    selectedValue = state.imageScaleType,
+                    onSelect = onImageScaleTypeChange,
+                )
+                SheetCardDivider()
+                ChipGroupRow(
+                    label = stringResource(R.string.zoom_start_position),
+                    options =
+                        stringArrayResource(R.array.zoom_start).mapIndexed { index, label ->
+                            ChipOption(index + 1, label)
+                        },
+                    selectedValue = state.zoomStart,
+                    onSelect = onZoomStartChange,
+                )
+                SheetCardDivider()
+                ChipGroupRow(
+                    label = stringResource(R.string.page_layout),
+                    options = PageLayout.entries.map { ChipOption(it.value, stringResource(it.stringRes)) },
+                    selectedValue = state.pageLayout,
+                    onSelect = onPageLayoutChange,
+                )
+                SheetCardDivider()
+                ChipGroupRow(
+                    label = "${stringResource(R.string.cutout_area_behavior)} (${stringResource(R.string.portrait)})",
+                    options =
+                        stringArrayResource(R.array.cutout_behavior).mapIndexed { index, label ->
+                            ChipOption(index, label)
+                        },
+                    selectedValue = state.pagerCutoutBehavior,
+                    onSelect = onPagerCutoutChange,
+                )
+                SheetCardDivider()
+                ChipGroupRow(
+                    label = "${stringResource(R.string.cutout_area_behavior)} (${stringResource(R.string.landscape)})",
+                    options =
+                        stringArrayResource(R.array.cutout_behavior_landscape).mapIndexed { index, label ->
+                            ChipOption(index, label)
+                        },
+                    selectedValue = state.landscapeCutoutBehavior,
+                    onSelect = onLandscapeCutoutChange,
+                )
+            }
+            SheetCardGroup {
+                if (state.imageScaleType == 1) {
+                    SheetSwitchRow(stringResource(R.string.zoom_double_page_spreads), state.landscapeZoom, onLandscapeZoomChange)
+                    SheetCardDivider()
+                }
+                SheetSwitchRow(stringResource(R.string.crop_borders), state.cropBorders, onCropBordersChange)
+                SheetCardDivider()
+                SheetSwitchRow(stringResource(R.string.animate_page_transitions), state.pageTransitions, onPageTransitionsChange)
+                if (state.pageLayout != PageLayout.SINGLE_PAGE.value) {
+                    SheetCardDivider()
+                    SheetSwitchRow(stringResource(R.string.invert_double_pages), state.invertDoublePages, onInvertDoublePagesChange)
+                }
             }
         }
     }
@@ -529,107 +604,174 @@ private fun FilterTab(
     onInvertedChange: (Boolean) -> Unit,
 ) {
     val rgbEnabled = state.colorFilterEnabled && state.alpha > 0f
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().padding(end = 16.dp),
         ) {
+            SheetSectionLabel(
+                text = stringResource(R.string.filter),
+                modifier = Modifier.weight(1f),
+            )
             FilterChip(
                 selected = isPreviewActive,
                 onClick = onPreviewToggle,
+                shape = RoundedCornerShape(12.dp),
+                colors =
+                    FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
+                        selectedLabelColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                        selectedLeadingIconColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                    ),
                 label = { Text(stringResource(R.string.preview), maxLines = 1) },
                 leadingIcon = {
                     Icon(
                         imageVector = Icons.Outlined.Visibility,
                         contentDescription = null,
+                        modifier = Modifier.size(18.dp),
                     )
                 },
             )
-            Text(
-                text = stringResource(R.string.use_custom_color_filter),
-                style = MaterialTheme.typography.bodyLarge,
-                modifier = Modifier.weight(1f),
-            )
-            Switch(checked = state.colorFilterEnabled, onCheckedChange = onColorFilterEnabledChange)
         }
-        SliderRow(
-            label = stringResource(R.string.red_initial),
-            valueText = (state.red * 255f).roundToInt().toString(),
-            value = state.red,
-            valueRange = 0f..1f,
-            enabled = rgbEnabled,
-            onValueChange = onRedChange,
-        )
-        SliderRow(
-            label = stringResource(R.string.green_initial),
-            valueText = (state.green * 255f).roundToInt().toString(),
-            value = state.green,
-            valueRange = 0f..1f,
-            enabled = rgbEnabled,
-            onValueChange = onGreenChange,
-        )
-        SliderRow(
-            label = stringResource(R.string.blue_initial),
-            valueText = (state.blue * 255f).roundToInt().toString(),
-            value = state.blue,
-            valueRange = 0f..1f,
-            enabled = rgbEnabled,
-            onValueChange = onBlueChange,
-        )
-        SliderRow(
-            label = stringResource(R.string.alpha_initial),
-            valueText = (state.alpha * 255f).roundToInt().toString(),
-            value = state.alpha,
-            valueRange = 0f..1f,
-            enabled = state.colorFilterEnabled,
-            onValueChange = onAlphaChange,
-        )
-        ChipGroupRow(
-            label = stringResource(R.string.color_filter_blend_mode),
-            options =
-                ReaderColorFilterMode.availableEntries().map {
-                    ChipOption(it.prefValue, stringResource(it.labelRes))
-                },
-            selectedValue = state.colorFilterMode,
-            onSelect = onColorFilterModeChange,
-            enabled = state.colorFilterEnabled,
-        )
-        SwitchRow(
-            stringResource(R.string.use_custom_brightness),
-            state.customBrightnessEnabled,
-            onCustomBrightnessEnabledChange,
-        )
-        SliderRow(
-            label = "Brightness",
-            valueText = state.brightness.roundToInt().toString(),
-            value = state.brightness.coerceIn(ReaderSettingsState.BRIGHTNESS_MIN, ReaderSettingsState.BRIGHTNESS_MAX),
-            valueRange = ReaderSettingsState.BRIGHTNESS_MIN..ReaderSettingsState.BRIGHTNESS_MAX,
-            steps = 174,
-            enabled = state.customBrightnessEnabled,
-            onValueChange = onBrightnessChange,
-        )
-        SwitchRow(stringResource(R.string.grayscale), state.grayscale, onGrayscaleChange)
-        SwitchRow(stringResource(R.string.pref_inverted_colors), state.inverted, onInvertedChange)
+        SheetCardGroup {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .toggleable(
+                            value = state.colorFilterEnabled,
+                            role = Role.Switch,
+                            onValueChange = onColorFilterEnabledChange,
+                        ).padding(horizontal = 16.dp, vertical = 12.dp),
+            ) {
+                Text(
+                    text = stringResource(R.string.use_custom_color_filter),
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.weight(1f).padding(end = 12.dp),
+                )
+                ColorFilterSwatch(
+                    red = state.red,
+                    green = state.green,
+                    blue = state.blue,
+                    alpha = state.alpha,
+                    enabled = state.colorFilterEnabled,
+                )
+                Spacer(modifier = Modifier.width(12.dp))
+                Switch(checked = state.colorFilterEnabled, onCheckedChange = null)
+            }
+            SheetCardDivider()
+            SliderRow(
+                label = stringResource(R.string.red_initial),
+                valueText = (state.red * 255f).roundToInt().toString(),
+                value = state.red,
+                valueRange = 0f..1f,
+                enabled = rgbEnabled,
+                onValueChange = onRedChange,
+            )
+            SliderRow(
+                label = stringResource(R.string.green_initial),
+                valueText = (state.green * 255f).roundToInt().toString(),
+                value = state.green,
+                valueRange = 0f..1f,
+                enabled = rgbEnabled,
+                onValueChange = onGreenChange,
+            )
+            SliderRow(
+                label = stringResource(R.string.blue_initial),
+                valueText = (state.blue * 255f).roundToInt().toString(),
+                value = state.blue,
+                valueRange = 0f..1f,
+                enabled = rgbEnabled,
+                onValueChange = onBlueChange,
+            )
+            SliderRow(
+                label = stringResource(R.string.alpha_initial),
+                valueText = (state.alpha * 255f).roundToInt().toString(),
+                value = state.alpha,
+                valueRange = 0f..1f,
+                enabled = state.colorFilterEnabled,
+                onValueChange = onAlphaChange,
+            )
+            SheetCardDivider()
+            ChipGroupRow(
+                label = stringResource(R.string.color_filter_blend_mode),
+                options =
+                    ReaderColorFilterMode.availableEntries().map {
+                        ChipOption(it.prefValue, stringResource(it.labelRes))
+                    },
+                selectedValue = state.colorFilterMode,
+                onSelect = onColorFilterModeChange,
+                enabled = state.colorFilterEnabled,
+            )
+        }
+        SheetSectionLabel(text = stringResource(R.string.display))
+        SheetCardGroup {
+            SheetSwitchRow(
+                stringResource(R.string.use_custom_brightness),
+                state.customBrightnessEnabled,
+                onCustomBrightnessEnabledChange,
+            )
+            SheetCardDivider()
+            SliderRow(
+                label = "Brightness",
+                valueText = state.brightness.roundToInt().toString(),
+                value = state.brightness.coerceIn(ReaderSettingsState.BRIGHTNESS_MIN, ReaderSettingsState.BRIGHTNESS_MAX),
+                valueRange = ReaderSettingsState.BRIGHTNESS_MIN..ReaderSettingsState.BRIGHTNESS_MAX,
+                steps = 174,
+                enabled = state.customBrightnessEnabled,
+                onValueChange = onBrightnessChange,
+            )
+        }
+        SheetCardGroup {
+            SheetSwitchRow(stringResource(R.string.grayscale), state.grayscale, onGrayscaleChange)
+            SheetCardDivider()
+            SheetSwitchRow(stringResource(R.string.pref_inverted_colors), state.inverted, onInvertedChange)
+        }
     }
 }
 
 @Composable
-private fun SwitchRow(
-    label: String,
-    checked: Boolean,
-    onCheckedChange: (Boolean) -> Unit,
+private fun ColorFilterSwatch(
+    red: Float,
+    green: Float,
+    blue: Float,
+    alpha: Float,
+    enabled: Boolean,
+    modifier: Modifier = Modifier,
 ) {
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.bodyLarge,
-            modifier = Modifier.weight(1f),
+    val swatchAlpha = if (enabled) alpha.coerceIn(0f, 1f) else alpha.coerceIn(0f, 1f) * 0.35f
+    val swatchColor =
+        Color(
+            red = red.coerceIn(0f, 1f),
+            green = green.coerceIn(0f, 1f),
+            blue = blue.coerceIn(0f, 1f),
+            alpha = swatchAlpha,
         )
-        Switch(checked = checked, onCheckedChange = onCheckedChange)
+    Box(
+        modifier =
+            modifier
+                .size(26.dp)
+                .clip(CircleShape)
+                .background(MaterialTheme.colorScheme.surfaceContainerHighest)
+                .border(
+                    width = 1.5.dp,
+                    color =
+                        if (enabled && alpha > 0f) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.outlineVariant
+                        },
+                    shape = CircleShape,
+                ),
+    ) {
+        Box(
+            modifier =
+                Modifier
+                    .fillMaxSize()
+                    .background(swatchColor),
+        )
     }
 }
 
@@ -644,20 +786,40 @@ private fun SliderRow(
     steps: Int = 0,
     enabled: Boolean = true,
 ) {
-    Column(modifier = modifier.fillMaxWidth()) {
+    val labelColor =
+        if (enabled) {
+            MaterialTheme.colorScheme.onSurface
+        } else {
+            MaterialTheme.colorScheme.onSurface.copy(alpha = 0.45f)
+        }
+    val valueColor =
+        if (enabled) {
+            MaterialTheme.colorScheme.primary
+        } else {
+            MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
+        }
+    Column(
+        modifier =
+            modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 6.dp),
+    ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier.fillMaxWidth(),
         ) {
             Text(
                 text = label,
-                style = MaterialTheme.typography.bodyLarge,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.Medium,
+                color = labelColor,
                 modifier = Modifier.weight(1f),
             )
             Text(
                 text = valueText,
-                style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.SemiBold,
+                color = valueColor,
             )
         }
         Slider(
@@ -685,21 +847,43 @@ private fun ChipGroupRow(
     onSelect: (Int) -> Unit,
     enabled: Boolean = true,
 ) {
-    Column(modifier = Modifier.fillMaxWidth()) {
+    Column(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .padding(vertical = 10.dp),
+    ) {
         Text(
             text = label,
-            style = MaterialTheme.typography.bodyLarge,
-            modifier = Modifier.padding(bottom = 4.dp),
+            style = MaterialTheme.typography.bodyMedium,
+            fontWeight = FontWeight.Medium,
+            color =
+                if (enabled) {
+                    MaterialTheme.colorScheme.onSurface
+                } else {
+                    MaterialTheme.colorScheme.onSurface.copy(alpha = 0.45f)
+                },
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp),
         )
         Row(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
-            modifier = Modifier.horizontalScroll(rememberScrollState()),
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
+                    .padding(horizontal = 16.dp, vertical = 4.dp),
         ) {
             options.forEach { option ->
                 FilterChip(
                     selected = option.value == selectedValue,
                     onClick = { onSelect(option.value) },
                     enabled = enabled,
+                    shape = RoundedCornerShape(12.dp),
+                    colors =
+                        FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
+                            selectedLabelColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                        ),
                     label = { Text(option.label, maxLines = 1) },
                 )
             }
@@ -726,92 +910,114 @@ fun ReaderFilterCompactPreviewBar(
             modifier
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp, vertical = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(2.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             FilterChip(
                 selected = true,
                 onClick = onExitCompactPreview,
+                shape = RoundedCornerShape(12.dp),
+                colors =
+                    FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
+                        selectedLabelColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                        selectedLeadingIconColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                    ),
                 label = { Text(stringResource(R.string.preview), maxLines = 1) },
                 leadingIcon = {
                     Icon(
                         imageVector = Icons.Outlined.Visibility,
                         contentDescription = null,
+                        modifier = Modifier.size(18.dp),
                     )
                 },
             )
             Text(
                 text = stringResource(R.string.filter),
                 style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.weight(1f),
+            )
+            ColorFilterSwatch(
+                red = state.red,
+                green = state.green,
+                blue = state.blue,
+                alpha = state.alpha,
+                enabled = state.colorFilterEnabled,
             )
             Switch(checked = state.colorFilterEnabled, onCheckedChange = onColorFilterEnabledChange)
         }
-        LazyColumn(
-            modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(2.dp),
+        Surface(
+            shape = RoundedCornerShape(18.dp),
+            color = MaterialTheme.colorScheme.surfaceContainer,
+            modifier = Modifier.fillMaxWidth(),
         ) {
-            item {
-                SliderRow(
-                    label = stringResource(R.string.alpha_initial),
-                    valueText = (state.alpha * 255f).roundToInt().toString(),
-                    value = state.alpha,
-                    valueRange = 0f..1f,
-                    enabled = state.colorFilterEnabled,
-                    onValueChange = onAlphaChange,
-                )
-            }
-            item {
-                SliderRow(
-                    label = stringResource(R.string.red_initial),
-                    valueText = (state.red * 255f).roundToInt().toString(),
-                    value = state.red,
-                    valueRange = 0f..1f,
-                    enabled = rgbEnabled,
-                    onValueChange = onRedChange,
-                )
-            }
-            item {
-                SliderRow(
-                    label = stringResource(R.string.green_initial),
-                    valueText = (state.green * 255f).roundToInt().toString(),
-                    value = state.green,
-                    valueRange = 0f..1f,
-                    enabled = rgbEnabled,
-                    onValueChange = onGreenChange,
-                )
-            }
-            item {
-                SliderRow(
-                    label = stringResource(R.string.blue_initial),
-                    valueText = (state.blue * 255f).roundToInt().toString(),
-                    value = state.blue,
-                    valueRange = 0f..1f,
-                    enabled = rgbEnabled,
-                    onValueChange = onBlueChange,
-                )
-            }
-            item {
-                SwitchRow(
-                    stringResource(R.string.use_custom_brightness),
-                    state.customBrightnessEnabled,
-                    onCustomBrightnessEnabledChange,
-                )
-            }
-            item {
-                SliderRow(
-                    label = "Brightness",
-                    valueText = state.brightness.roundToInt().toString(),
-                    value = state.brightness.coerceIn(ReaderSettingsState.BRIGHTNESS_MIN, ReaderSettingsState.BRIGHTNESS_MAX),
-                    valueRange = ReaderSettingsState.BRIGHTNESS_MIN..ReaderSettingsState.BRIGHTNESS_MAX,
-                    steps = 174,
-                    enabled = state.customBrightnessEnabled,
-                    onValueChange = onBrightnessChange,
-                )
+            LazyColumn(
+                modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+            ) {
+                item {
+                    SliderRow(
+                        label = stringResource(R.string.alpha_initial),
+                        valueText = (state.alpha * 255f).roundToInt().toString(),
+                        value = state.alpha,
+                        valueRange = 0f..1f,
+                        enabled = state.colorFilterEnabled,
+                        onValueChange = onAlphaChange,
+                    )
+                }
+                item {
+                    SliderRow(
+                        label = stringResource(R.string.red_initial),
+                        valueText = (state.red * 255f).roundToInt().toString(),
+                        value = state.red,
+                        valueRange = 0f..1f,
+                        enabled = rgbEnabled,
+                        onValueChange = onRedChange,
+                    )
+                }
+                item {
+                    SliderRow(
+                        label = stringResource(R.string.green_initial),
+                        valueText = (state.green * 255f).roundToInt().toString(),
+                        value = state.green,
+                        valueRange = 0f..1f,
+                        enabled = rgbEnabled,
+                        onValueChange = onGreenChange,
+                    )
+                }
+                item {
+                    SliderRow(
+                        label = stringResource(R.string.blue_initial),
+                        valueText = (state.blue * 255f).roundToInt().toString(),
+                        value = state.blue,
+                        valueRange = 0f..1f,
+                        enabled = rgbEnabled,
+                        onValueChange = onBlueChange,
+                    )
+                }
+                item { SheetCardDivider() }
+                item {
+                    SheetSwitchRow(
+                        stringResource(R.string.use_custom_brightness),
+                        state.customBrightnessEnabled,
+                        onCustomBrightnessEnabledChange,
+                    )
+                }
+                item {
+                    SliderRow(
+                        label = "Brightness",
+                        valueText = state.brightness.roundToInt().toString(),
+                        value = state.brightness.coerceIn(ReaderSettingsState.BRIGHTNESS_MIN, ReaderSettingsState.BRIGHTNESS_MAX),
+                        valueRange = ReaderSettingsState.BRIGHTNESS_MIN..ReaderSettingsState.BRIGHTNESS_MAX,
+                        steps = 174,
+                        enabled = state.customBrightnessEnabled,
+                        onValueChange = onBrightnessChange,
+                    )
+                }
             }
         }
     }

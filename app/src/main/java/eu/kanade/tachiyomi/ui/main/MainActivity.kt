@@ -308,7 +308,7 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
                 } else {
                     preferences.useLargeToolbar().get()
                 }
-        val tabsHeight = if (includeTabs) 48.dpToPx else 0
+        val tabsHeight = if (includeTabs) 56.dpToPx else 0
         return when {
             includeSearchToolbar && !useLarge -> 68.dpToPx
             !useLarge -> 64.dpToPx + tabsHeight

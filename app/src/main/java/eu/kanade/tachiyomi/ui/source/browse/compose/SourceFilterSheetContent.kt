@@ -1,26 +1,47 @@
 package eu.kanade.tachiyomi.ui.source.browse.compose
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.rounded.ArrowDownward
+import androidx.compose.material.icons.rounded.ArrowUpward
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -29,20 +50,26 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.rememberNestedScrollInteropConnection
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import eu.davidea.flexibleadapter.items.IFlexible
 import eu.kanade.tachiyomi.R
-import eu.kanade.tachiyomi.presentation.browse.FilterCheckboxRow
-import eu.kanade.tachiyomi.presentation.browse.FilterGroupHeader
-import eu.kanade.tachiyomi.presentation.browse.FilterSortRow
-import eu.kanade.tachiyomi.presentation.browse.FilterTextFieldRow
 import eu.kanade.tachiyomi.presentation.browse.SortFilterState
-import eu.kanade.tachiyomi.presentation.browse.TriStateCheckboxRow
 import eu.kanade.tachiyomi.presentation.browse.TriStateFilterState
+import eu.kanade.tachiyomi.presentation.core.components.SheetCardDivider
+import eu.kanade.tachiyomi.presentation.core.components.SheetCardGroup
+import eu.kanade.tachiyomi.presentation.core.components.SheetDragHandle
+import eu.kanade.tachiyomi.presentation.core.components.SheetSectionLabel
+import eu.kanade.tachiyomi.presentation.core.components.SheetSwitchRow
 import eu.kanade.tachiyomi.source.model.Filter
 import eu.kanade.tachiyomi.ui.source.filter.CheckboxItem
 import eu.kanade.tachiyomi.ui.source.filter.GroupItem
@@ -53,6 +80,26 @@ import eu.kanade.tachiyomi.ui.source.filter.SortGroup
 import eu.kanade.tachiyomi.ui.source.filter.SortItem
 import eu.kanade.tachiyomi.ui.source.filter.TextItem
 import eu.kanade.tachiyomi.ui.source.filter.TriStateItem
+
+private sealed interface FilterBlock {
+    data class Group(
+        val item: GroupItem,
+    ) : FilterBlock
+
+    data class Sort(
+        val item: SortGroup,
+    ) : FilterBlock
+
+    data class Header(
+        val item: HeaderItem,
+    ) : FilterBlock
+
+    data object Divider : FilterBlock
+
+    data class LeafRun(
+        val items: List<IFlexible<*>>,
+    ) : FilterBlock
+}
 
 @Composable
 fun SourceFilterSheetContent(
@@ -72,6 +119,7 @@ fun SourceFilterSheetContent(
     }
     val bump: () -> Unit = { tick++ }
     val nestedScrollInterop = rememberNestedScrollInteropConnection()
+    val blocks = remember(items) { buildFilterBlocks(items) }
 
     Column(
         modifier =
@@ -79,64 +127,219 @@ fun SourceFilterSheetContent(
                 .fillMaxWidth()
                 .nestedScroll(nestedScrollInterop)
                 .verticalScroll(rememberScrollState())
-                .padding(vertical = 12.dp),
+                .navigationBarsPadding()
+                .padding(bottom = 16.dp),
     ) {
+        SheetDragHandle()
+
         if (showSavedSearchesHeader) {
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 4.dp),
                 horizontalArrangement = Arrangement.End,
             ) {
-                TextButton(onClick = onSavedSearchesClicked) {
+                FilledTonalButton(
+                    onClick = onSavedSearchesClicked,
+                    shape = RoundedCornerShape(20.dp),
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                ) {
                     Icon(
                         painter = painterResource(R.drawable.ic_star_24dp),
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(24.dp),
+                        modifier = Modifier.size(18.dp),
                     )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(text = stringResource(R.string.saved_searches))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = stringResource(R.string.saved_searches),
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold,
+                    )
                 }
             }
         }
-        items.forEach { item ->
-            when (item) {
-                is GroupItem -> {
-                    val key = "group:${item.filter.name}"
-                    val expanded = key in expandedGroups
-                    FilterGroupHeader(
-                        title = item.filter.name,
-                        expanded = expanded,
-                        onExpandedChange = { isExpanded ->
-                            expandedGroups =
-                                if (isExpanded) expandedGroups + key else expandedGroups - key
-                        },
-                    )
-                    if (expanded) {
-                        item.subItems.forEach { subItem ->
-                            SourceFilterLeafItem(item = subItem, tick = tick, onMutated = bump)
+
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            blocks.forEach { block ->
+                when (block) {
+                    is FilterBlock.Group -> {
+                        val key = "group:${block.item.filter.name}"
+                        val expanded = key in expandedGroups
+                        ExpandableFilterCard(
+                            title = block.item.filter.name,
+                            expanded = expanded,
+                            onExpandedChange = { isExpanded ->
+                                expandedGroups =
+                                    if (isExpanded) expandedGroups + key else expandedGroups - key
+                            },
+                            subItems = block.item.subItems,
+                            isSortGroup = false,
+                            tick = tick,
+                            onMutated = bump,
+                        )
+                    }
+
+                    is FilterBlock.Sort -> {
+                        val key = "sort:${block.item.filter.name}"
+                        val expanded = key in expandedGroups
+                        ExpandableFilterCard(
+                            title = block.item.filter.name,
+                            expanded = expanded,
+                            onExpandedChange = { isExpanded ->
+                                expandedGroups =
+                                    if (isExpanded) expandedGroups + key else expandedGroups - key
+                            },
+                            subItems = block.item.subItems,
+                            isSortGroup = true,
+                            tick = tick,
+                            onMutated = bump,
+                        )
+                    }
+
+                    is FilterBlock.Header -> {
+                        SheetSectionLabel(
+                            text = block.item.filter.name,
+                            modifier = Modifier.padding(top = 4.dp),
+                        )
+                    }
+
+                    FilterBlock.Divider -> {
+                        HorizontalDivider(
+                            modifier = Modifier.padding(horizontal = 24.dp, vertical = 2.dp),
+                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),
+                        )
+                    }
+
+                    is FilterBlock.LeafRun -> {
+                        SheetCardGroup {
+                            block.items.forEachIndexed { index, leaf ->
+                                if (index > 0) {
+                                    SheetCardDivider()
+                                }
+                                SourceFilterLeafItem(
+                                    item = leaf,
+                                    tick = tick,
+                                    onMutated = bump,
+                                )
+                            }
                         }
                     }
                 }
+            }
+        }
+    }
+}
 
-                is SortGroup -> {
-                    val key = "sort:${item.filter.name}"
-                    val expanded = key in expandedGroups
-                    FilterGroupHeader(
-                        title = item.filter.name,
-                        expanded = expanded,
-                        onExpandedChange = { isExpanded ->
-                            expandedGroups =
-                                if (isExpanded) expandedGroups + key else expandedGroups - key
-                        },
-                    )
-                    if (expanded) {
-                        item.subItems.forEach { subItem ->
-                            SourceFilterLeafItem(item = subItem, tick = tick, onMutated = bump)
-                        }
-                    }
+private fun buildFilterBlocks(items: List<IFlexible<*>>): List<FilterBlock> {
+    val result = mutableListOf<FilterBlock>()
+    val pendingLeaves = mutableListOf<IFlexible<*>>()
+
+    fun flushLeaves() {
+        if (pendingLeaves.isNotEmpty()) {
+            result += FilterBlock.LeafRun(pendingLeaves.toList())
+            pendingLeaves.clear()
+        }
+    }
+
+    items.forEach { item ->
+        when (item) {
+            is GroupItem -> {
+                flushLeaves()
+                result += FilterBlock.Group(item)
+            }
+            is SortGroup -> {
+                flushLeaves()
+                result += FilterBlock.Sort(item)
+            }
+            is HeaderItem -> {
+                flushLeaves()
+                result += FilterBlock.Header(item)
+            }
+            is SeparatorItem -> {
+                flushLeaves()
+                result += FilterBlock.Divider
+            }
+            else -> pendingLeaves += item
+        }
+    }
+    flushLeaves()
+    return result
+}
+
+@Composable
+private fun ExpandableFilterCard(
+    title: String,
+    expanded: Boolean,
+    onExpandedChange: (Boolean) -> Unit,
+    subItems: List<IFlexible<*>>,
+    isSortGroup: Boolean,
+    tick: Int,
+    onMutated: () -> Unit,
+) {
+    val chevronRotation by animateFloatAsState(
+        targetValue = if (expanded) 180f else 0f,
+        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        label = "filterGroupChevron",
+    )
+
+    SheetCardGroup {
+        Row(
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .clickable(role = Role.Button) { onExpandedChange(!expanded) }
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            Icon(
+                imageVector = Icons.Rounded.ExpandMore,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(22.dp).rotate(chevronRotation),
+            )
+        }
+
+        AnimatedVisibility(
+            visible = expanded,
+            enter = expandVertically(spring(stiffness = Spring.StiffnessMediumLow)) + fadeIn(),
+            exit = shrinkVertically(spring(stiffness = Spring.StiffnessMediumLow)) + fadeOut(),
+        ) {
+            Column(
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = if (isSortGroup) 8.dp else 4.dp),
+            ) {
+                SheetCardDivider()
+                if (isSortGroup) {
+                    Spacer(modifier = Modifier.height(6.dp))
                 }
-
-                else -> SourceFilterLeafItem(item = item, tick = tick, onMutated = bump)
+                subItems.forEachIndexed { index, subItem ->
+                    val prevIsDivider = index > 0 && subItems[index - 1] is SeparatorItem
+                    if (!isSortGroup && index > 0 && !prevIsDivider && subItem !is SeparatorItem) {
+                        SheetCardDivider()
+                    }
+                    SourceFilterLeafItem(
+                        item = subItem,
+                        tick = tick,
+                        onMutated = onMutated,
+                    )
+                }
             }
         }
     }
@@ -148,65 +351,79 @@ private fun SourceFilterLeafItem(
     tick: Int,
     onMutated: () -> Unit,
 ) {
-    // tick only invalidates skipped children after a filter state changed in place;
-    // the leaf rows below read the (mutated) filter state directly.
+    // Reading tick prevents skipped children after in-place filter state mutation.
     when (item) {
-        is HeaderItem -> FilterGroupHeader(title = item.filter.name)
-
-        is SeparatorItem ->
-            HorizontalDivider(
-                modifier = Modifier.padding(vertical = 4.dp),
-                color = MaterialTheme.colorScheme.outlineVariant,
+        is HeaderItem ->
+            Text(
+                text = item.filter.name,
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
             )
 
-        is CheckboxItem ->
-            FilterCheckboxRow(
+        is SeparatorItem -> SheetCardDivider()
+
+        is CheckboxItem -> {
+            val checked = remember(tick, item) { item.filter.state }
+            SheetSwitchRow(
                 label = item.filter.name,
-                checked = item.filter.state,
-                onCheckedChange = { checked ->
-                    item.filter.state = checked
+                checked = checked,
+                onCheckedChange = { next ->
+                    item.filter.state = next
                     onMutated()
                 },
             )
+        }
 
-        is TriStateItem ->
-            TriStateCheckboxRow(
+        is TriStateItem -> {
+            val state = remember(tick, item) { TriStateFilterState.fromRawValue(item.filter.state) }
+            SourceFilterTriStateRow(
                 label = item.filter.name,
-                state = TriStateFilterState.fromRawValue(item.filter.state),
-                onStateChange = { state ->
-                    item.filter.state = state.rawValue
+                state = state,
+                onStateChange = { next ->
+                    item.filter.state = next.rawValue
                     onMutated()
                 },
             )
+        }
 
         is TextItem -> {
             var text by remember(item.filter) { mutableStateOf(item.filter.state) }
-            FilterTextFieldRow(
-                label = item.filter.name,
+            OutlinedTextField(
                 value = text,
                 onValueChange = { value ->
                     text = value
                     item.filter.state = value
                 },
+                label = { Text(item.filter.name) },
+                singleLine = true,
+                shape = RoundedCornerShape(14.dp),
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
             )
         }
 
-        is SelectItem -> SourceFilterSelectRow(filter = item.filter, onMutated = onMutated)
+        is SelectItem -> SourceFilterSelectRow(filter = item.filter, tick = tick, onMutated = onMutated)
 
         is SortItem -> {
             val sortFilter = item.group.filter
             val index = sortFilter.values.indexOf(item.name)
-            val sortState: SortFilterState =
-                when (sortFilter.state) {
-                    Filter.Sort.Selection(index, false) -> SortFilterState.DESCENDING
-                    Filter.Sort.Selection(index, true) -> SortFilterState.ASCENDING
-                    else -> SortFilterState.NONE
+            val sortState =
+                remember(tick, item) {
+                    when (sortFilter.state) {
+                        Filter.Sort.Selection(index, false) -> SortFilterState.DESCENDING
+                        Filter.Sort.Selection(index, true) -> SortFilterState.ASCENDING
+                        else -> SortFilterState.NONE
+                    }
                 }
-            FilterSortRow(
+            SourceFilterSortRow(
                 label = item.name,
                 state = sortState,
-                onStateChange = { state ->
-                    sortFilter.state = Filter.Sort.Selection(index, state == SortFilterState.ASCENDING)
+                onStateChange = { next ->
+                    sortFilter.state = Filter.Sort.Selection(index, next == SortFilterState.ASCENDING)
                     onMutated()
                 },
             )
@@ -217,47 +434,179 @@ private fun SourceFilterLeafItem(
 }
 
 @Composable
-private fun SourceFilterSelectRow(
-    filter: Filter.Select<*>,
-    onMutated: () -> Unit,
+private fun SourceFilterTriStateRow(
+    label: String,
+    state: TriStateFilterState,
+    onStateChange: (TriStateFilterState) -> Unit,
 ) {
-    var expanded by remember { mutableStateOf(false) }
-    val selected =
-        filter.values
-            .getOrNull(filter.state)
-            ?.toString()
-            .orEmpty()
+    val boxShape = RoundedCornerShape(8.dp)
+    val boxColor by animateColorAsState(
+        targetValue =
+            when (state) {
+                TriStateFilterState.INCLUDE -> MaterialTheme.colorScheme.primary
+                TriStateFilterState.EXCLUDE -> MaterialTheme.colorScheme.errorContainer
+                TriStateFilterState.IGNORE -> Color.Transparent
+            },
+        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        label = "triStateBg",
+    )
+    val borderColor by animateColorAsState(
+        targetValue =
+            when (state) {
+                TriStateFilterState.INCLUDE -> MaterialTheme.colorScheme.primary
+                TriStateFilterState.EXCLUDE -> MaterialTheme.colorScheme.error
+                TriStateFilterState.IGNORE -> MaterialTheme.colorScheme.outline
+            },
+        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        label = "triStateBorder",
+    )
+
     Row(
         modifier =
             Modifier
                 .fillMaxWidth()
-                .clickable { expanded = true }
+                .clickable(role = Role.Checkbox) { onStateChange(state.next()) }
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier =
+                Modifier
+                    .size(24.dp)
+                    .clip(boxShape)
+                    .background(boxColor)
+                    .border(width = 1.5.dp, color = borderColor, shape = boxShape),
+        ) {
+            when (state) {
+                TriStateFilterState.INCLUDE ->
+                    Icon(
+                        imageVector = Icons.Rounded.Check,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onPrimary,
+                        modifier = Modifier.size(16.dp),
+                    )
+                TriStateFilterState.EXCLUDE ->
+                    Icon(
+                        imageVector = Icons.Rounded.Close,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onErrorContainer,
+                        modifier = Modifier.size(16.dp),
+                    )
+                TriStateFilterState.IGNORE -> Unit
+            }
+        }
+        Spacer(modifier = Modifier.width(12.dp))
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodyLarge,
+            fontWeight = if (state == TriStateFilterState.IGNORE) FontWeight.Normal else FontWeight.Medium,
+            color =
+                if (state == TriStateFilterState.EXCLUDE) {
+                    MaterialTheme.colorScheme.error
+                } else {
+                    MaterialTheme.colorScheme.onSurface
+                },
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+    }
+}
+
+@Composable
+private fun SourceFilterSelectRow(
+    filter: Filter.Select<*>,
+    tick: Int,
+    onMutated: () -> Unit,
+) {
+    var expanded by remember { mutableStateOf(false) }
+    val selectedIndex = remember(tick, filter) { filter.state }
+    val selected =
+        filter.values
+            .getOrNull(selectedIndex)
+            ?.toString()
+            .orEmpty()
+
+    Row(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .clickable(role = Role.DropdownList) { expanded = true }
                 .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
-            text = "${filter.name}: ",
+            text = filter.name,
             style = MaterialTheme.typography.bodyLarge,
             color = MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier.weight(1f),
+            modifier = Modifier.weight(1f).padding(end = 12.dp),
         )
         Box {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    text = selected,
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Icon(
-                    imageVector = Icons.Filled.ArrowDropDown,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerHighest,
+                contentColor = MaterialTheme.colorScheme.onSurface,
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.padding(start = 12.dp, end = 8.dp, top = 7.dp, bottom = 7.dp),
+                ) {
+                    Text(
+                        text = selected,
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Icon(
+                        imageVector = Icons.Rounded.ExpandMore,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
             }
-            DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            DropdownMenu(
+                expanded = expanded,
+                onDismissRequest = { expanded = false },
+                shape = RoundedCornerShape(16.dp),
+            ) {
                 filter.values.forEachIndexed { index, value ->
+                    val isSelected = index == selectedIndex
                     DropdownMenuItem(
-                        text = { Text(text = value.toString()) },
+                        text = {
+                            Text(
+                                text = value.toString(),
+                                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                                color =
+                                    if (isSelected) {
+                                        MaterialTheme.colorScheme.onSecondaryContainer
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurface
+                                    },
+                            )
+                        },
+                        trailingIcon =
+                            if (isSelected) {
+                                {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Check,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                }
+                            } else {
+                                null
+                            },
+                        modifier =
+                            if (isSelected) {
+                                Modifier.background(MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f))
+                            } else {
+                                Modifier
+                            },
                         onClick = {
                             filter.state = index
                             expanded = false
@@ -266,6 +615,65 @@ private fun SourceFilterSelectRow(
                     )
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun SourceFilterSortRow(
+    label: String,
+    state: SortFilterState,
+    onStateChange: (SortFilterState) -> Unit,
+) {
+    val isActive = state != SortFilterState.NONE
+    val containerColor by animateColorAsState(
+        targetValue =
+            if (isActive) {
+                MaterialTheme.colorScheme.secondaryContainer
+            } else {
+                Color.Transparent
+            },
+        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        label = "sortRowBg",
+    )
+
+    Row(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 8.dp, vertical = 2.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .background(containerColor)
+                .clickable(role = Role.Button) { onStateChange(state.nextOnClick()) }
+                .padding(horizontal = 12.dp, vertical = 11.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodyLarge,
+            fontWeight = if (isActive) FontWeight.SemiBold else FontWeight.Normal,
+            color =
+                if (isActive) {
+                    MaterialTheme.colorScheme.onSecondaryContainer
+                } else {
+                    MaterialTheme.colorScheme.onSurface
+                },
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+        if (isActive) {
+            Icon(
+                imageVector =
+                    if (state == SortFilterState.ASCENDING) {
+                        Icons.Rounded.ArrowUpward
+                    } else {
+                        Icons.Rounded.ArrowDownward
+                    },
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                modifier = Modifier.size(18.dp),
+            )
         }
     }
 }

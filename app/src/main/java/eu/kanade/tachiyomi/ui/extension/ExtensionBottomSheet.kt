@@ -5,6 +5,7 @@ import android.util.AttributeSet
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
+import android.view.ViewTreeObserver
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -14,12 +15,14 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.ViewCompositionStrategy
+import androidx.compose.ui.unit.dp
 import androidx.constraintlayout.widget.ConstraintLayout
 import androidx.core.view.WindowInsetsCompat.Type.systemBars
 import androidx.core.view.updatePaddingRelative
@@ -46,6 +49,8 @@ import eu.kanade.tachiyomi.extension.util.ExtensionInstaller
 import eu.kanade.tachiyomi.presentation.browse.ExtensionsSheetContent
 import eu.kanade.tachiyomi.presentation.browse.ExtensionsSheetState
 import eu.kanade.tachiyomi.presentation.browse.ExtensionsSheetTab
+import eu.kanade.tachiyomi.presentation.core.components.ExpressiveSegmentedTabRow
+import eu.kanade.tachiyomi.presentation.core.components.ExpressiveTabItem
 import eu.kanade.tachiyomi.ui.base.CenteredToolbar
 import eu.kanade.tachiyomi.ui.extension.compose.toExtensionsSheetState
 import eu.kanade.tachiyomi.ui.extension.details.ExtensionDetailsController
@@ -124,13 +129,40 @@ class ExtensionBottomSheet
 
         private var extensionsState by mutableStateOf(ExtensionsSheetState())
         private var selectedExtTab by mutableStateOf(ExtensionsSheetTab.INSTALLED)
+        private var selectedOuterTab by mutableIntStateOf(0)
+        private var extensionUpdateBadgeCount by mutableIntStateOf(0)
         private var extBottomPaddingPx by mutableStateOf(0)
         private var installPrivately = false
         private var isLoadingExtensions = false
+        private val tabMarginSyncListener =
+            ViewTreeObserver.OnPreDrawListener {
+                val targetTopMargin = (binding.tabs.layoutParams as? ViewGroup.MarginLayoutParams)?.topMargin ?: 0
+                val currentParams = binding.composeTabs.layoutParams as? ViewGroup.MarginLayoutParams
+                if (currentParams != null && currentParams.topMargin != targetTopMargin) {
+                    currentParams.topMargin = targetTopMargin
+                    binding.composeTabs.layoutParams = currentParams
+                    return@OnPreDrawListener false
+                }
+                true
+            }
 
         override fun onFinishInflate() {
             super.onFinishInflate()
             binding = ExtensionsBottomSheetBinding.bind(this)
+        }
+
+        override fun onAttachedToWindow() {
+            super.onAttachedToWindow()
+            if (::binding.isInitialized) {
+                binding.sheetLayout.viewTreeObserver.addOnPreDrawListener(tabMarginSyncListener)
+            }
+        }
+
+        override fun onDetachedFromWindow() {
+            if (::binding.isInitialized && binding.sheetLayout.viewTreeObserver.isAlive) {
+                binding.sheetLayout.viewTreeObserver.removeOnPreDrawListener(tabMarginSyncListener)
+            }
+            super.onDetachedFromWindow()
         }
 
         fun onCreate(controller: BrowseController) {
@@ -150,6 +182,15 @@ class ExtensionBottomSheet
 
             binding.pager.adapter = TabbedSheetAdapter()
             binding.tabs.setupWithViewPager(binding.pager)
+            selectedOuterTab = binding.pager.currentItem
+            binding.pager.addOnPageChangeListener(
+                object : ViewPager.SimpleOnPageChangeListener() {
+                    override fun onPageSelected(position: Int) {
+                        selectedOuterTab = position
+                    }
+                },
+            )
+            setupComposeTabs()
             binding.pager.doOnApplyWindowInsetsCompat { _, insets, _ ->
                 val bottomBar = controller.activityBinding?.bottomNav
                 val bottomH = bottomBar?.height ?: insets.getInsets(systemBars()).bottom
@@ -226,6 +267,7 @@ class ExtensionBottomSheet
 
         fun updateExtTitle() {
             val extCount = presenter.getExtensionUpdateCount()
+            extensionUpdateBadgeCount = extCount
             extensionsState = extensionsState.copy(updateCount = extCount)
             if (extCount > 0) {
                 binding.tabs.getTabAt(0)?.orCreateBadge
@@ -556,6 +598,51 @@ class ExtensionBottomSheet
 
         private fun extensionItemFor(pkgName: String): ExtensionItem? = extensions.firstOrNull { it.extension.pkgName == pkgName }
 
+        private fun attachViewTreeOwners(
+            view: View,
+            fallbackContext: Context,
+        ) {
+            val ownerActivity = if (::controller.isInitialized) controller.activity else null
+            val lifecycleOwner = ownerActivity as? LifecycleOwner ?: fallbackContext as? LifecycleOwner
+            val viewModelOwner =
+                ownerActivity as? ViewModelStoreOwner ?: fallbackContext as? ViewModelStoreOwner
+            val savedStateOwner =
+                ownerActivity as? SavedStateRegistryOwner ?: fallbackContext as? SavedStateRegistryOwner
+            lifecycleOwner?.let { view.setViewTreeLifecycleOwner(it) }
+            viewModelOwner?.let { view.setViewTreeViewModelStoreOwner(it) }
+            savedStateOwner?.let { view.setViewTreeSavedStateRegistryOwner(it) }
+        }
+
+        private fun setupComposeTabs() {
+            binding.composeTabs.setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnDetachedFromWindow)
+            attachViewTreeOwners(binding.composeTabs, context)
+            binding.composeTabs.setContent {
+                AppComposeTheme {
+                    ExpressiveSegmentedTabRow(
+                        tabs =
+                            listOf(
+                                ExpressiveTabItem(
+                                    label = context.getString(R.string.extensions),
+                                    badgeCount = extensionUpdateBadgeCount,
+                                ),
+                                ExpressiveTabItem(
+                                    label = context.getString(R.string.migration),
+                                ),
+                            ),
+                        selectedIndex = selectedOuterTab,
+                        onTabSelected = { index ->
+                            if (binding.pager.currentItem != index) {
+                                binding.pager.currentItem = index
+                            } else {
+                                binding.tabs.getTabAt(index)?.select()
+                            }
+                        },
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+                    )
+                }
+            }
+        }
+
         private fun createExtensionsComposeView(container: ViewGroup): View {
             val composeView = ComposeView(container.context)
             composeView.layoutParams =
@@ -564,15 +651,7 @@ class ExtensionBottomSheet
                     ViewGroup.LayoutParams.MATCH_PARENT,
                 )
             composeView.setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnDetachedFromWindow)
-            val ownerActivity = if (::controller.isInitialized) controller.activity else null
-            val lifecycleOwner = ownerActivity as? LifecycleOwner ?: container.context as? LifecycleOwner
-            val viewModelOwner =
-                ownerActivity as? ViewModelStoreOwner ?: container.context as? ViewModelStoreOwner
-            val savedStateOwner =
-                ownerActivity as? SavedStateRegistryOwner ?: container.context as? SavedStateRegistryOwner
-            lifecycleOwner?.let { composeView.setViewTreeLifecycleOwner(it) }
-            viewModelOwner?.let { composeView.setViewTreeViewModelStoreOwner(it) }
-            savedStateOwner?.let { composeView.setViewTreeSavedStateRegistryOwner(it) }
+            attachViewTreeOwners(composeView, container.context)
             composeView.setContent {
                 val density = LocalDensity.current
                 AppComposeTheme {

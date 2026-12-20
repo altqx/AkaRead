@@ -111,6 +111,16 @@ abstract class ComposeSettingsController : SettingsController() {
 
     override fun onDetach(view: View) = Unit
 
+    override fun onSaveViewState(
+        view: View,
+        outState: Bundle,
+    ) = Unit
+
+    override fun onRestoreViewState(
+        view: View,
+        savedViewState: Bundle,
+    ) = Unit
+
     override fun setupPreferenceScreen(screen: PreferenceScreen): PreferenceScreen = screen.apply { titleRes = settingsTitleRes }
 
     override fun getTitle(): String? = applicationContext?.getString(settingsTitleRes)
