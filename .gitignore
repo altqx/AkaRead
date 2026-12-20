@@ -12,3 +12,4 @@
 google-services.json
 **/google-services.json
 .firebase/
+**/__pycache__/
