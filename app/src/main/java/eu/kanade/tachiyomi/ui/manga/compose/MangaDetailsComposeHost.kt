@@ -46,6 +46,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import coil3.compose.AsyncImage
 import eu.kanade.tachiyomi.R
+import eu.kanade.tachiyomi.data.preference.ChapterSwipeAction
 import eu.kanade.tachiyomi.presentation.manga.ChapterDownloadMenuAction
 import eu.kanade.tachiyomi.presentation.manga.ChapterUiState
 import eu.kanade.tachiyomi.presentation.manga.CoverMenuAction
@@ -100,8 +101,9 @@ fun MangaDetailsComposeHost(
     onSelectFetchIntervalDays: (Int) -> Unit = {},
     onRefresh: () -> Unit,
     onScroll: (scrollOffsetPx: Float, collapsedProgress: Float, isColored: Boolean) -> Unit,
-    onChapterSwipeMarkRead: ((ChapterUiState) -> Unit)? = null,
-    onChapterSwipeBookmark: ((ChapterUiState) -> Unit)? = null,
+    swipeToEndAction: ChapterSwipeAction = ChapterSwipeAction.DEFAULT_TO_END,
+    swipeToStartAction: ChapterSwipeAction = ChapterSwipeAction.DEFAULT_TO_START,
+    onChapterSwipeAction: ((ChapterUiState, ChapterSwipeAction) -> Unit)? = null,
 ) {
     val density = LocalDensity.current
     val twentyDpPx = with(density) { 20.dp.toPx() }
@@ -163,8 +165,9 @@ fun MangaDetailsComposeHost(
             onScheduleClick = onScheduleClick,
             onRefresh = onRefresh,
             listState = listState,
-            onChapterSwipeMarkRead = onChapterSwipeMarkRead,
-            onChapterSwipeBookmark = onChapterSwipeBookmark,
+            swipeToEndAction = swipeToEndAction,
+            swipeToStartAction = swipeToStartAction,
+            onChapterSwipeAction = onChapterSwipeAction,
         )
 
         if (scheduleDialogVisible) {

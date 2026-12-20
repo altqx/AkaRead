@@ -18,6 +18,26 @@ const val DEVICE_NETWORK_NOT_METERED = "network_not_metered"
 const val DEVICE_CHARGING = "ac"
 const val DEVICE_BATTERY_NOT_LOW = "battery_not_low"
 
+enum class ChapterSwipeAction(
+    @StringRes val titleResId: Int,
+) {
+    Disabled(R.string.disabled),
+    ToggleBookmark(R.string.action_bookmark),
+    ToggleRead(R.string.chapter_swipe_toggle_read),
+    Download(R.string.download),
+    ;
+
+    companion object {
+        val DEFAULT_TO_END = ToggleBookmark
+        val DEFAULT_TO_START = ToggleRead
+
+        fun fromPreferenceValue(
+            raw: String?,
+            default: ChapterSwipeAction = Disabled,
+        ): ChapterSwipeAction = entries.firstOrNull { it.name.equals(raw, ignoreCase = true) } ?: default
+    }
+}
+
 object PreferenceValues {
     enum class SecureScreenMode(
         val titleResId: Int,

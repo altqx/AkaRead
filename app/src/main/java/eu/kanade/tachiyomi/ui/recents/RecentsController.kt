@@ -283,6 +283,10 @@ class RecentsController(
                         onSortDownloads = ::onSortDownloads,
                         onDismissUpcomingSheet = { setUpcomingSheetVisible(false) },
                         onUpcomingMangaClick = ::onUpcomingMangaClick,
+                        onUpdatesFilterClick = { setUpdatesFilterSheetVisible(true) },
+                        onDismissUpdatesFilterSheet = { setUpdatesFilterSheetVisible(false) },
+                        onUpdatesFilterChange = ::onUpdatesFilterChange,
+                        onResetUpdatesFilters = { onUpdatesFilterChange(UpdatesFilterState.DEFAULT) },
                     )
                 }
             }
@@ -369,6 +373,18 @@ class RecentsController(
             .drop(1)
             .onEach { rebuildUiState() }
             .launchIn(viewScope)
+        listOf(
+            preferences.filterUpdatesDownloaded(),
+            preferences.filterUpdatesUnread(),
+            preferences.filterUpdatesStarted(),
+            preferences.filterUpdatesBookmarked(),
+        ).forEach { pref ->
+            pref
+                .asFlow()
+                .drop(1)
+                .onEach { rebuildUiState() }
+                .launchIn(viewScope)
+        }
     }
 
     private fun mapper(): RecentsUiStateMapper {
@@ -390,7 +406,9 @@ class RecentsController(
                     isRefreshingFromLibrary ||
                         LibraryUpdateJob.isRunning(binding.composeView.context),
                 emptyMessage =
-                    if (items.isEmpty() && isSearching()) {
+                    if (items.isEmpty() &&
+                        (isSearching() || (presenter.viewType.isUpdates && presenter.preferences.updatesFilterState().isActive))
+                    ) {
                         binding.composeView.context.getString(R.string.no_results_found)
                     } else {
                         null
@@ -402,6 +420,8 @@ class RecentsController(
                 downloadsQueue = presenter.downloadManager.queue,
                 downloadsPaused = presenter.downloadManager.isPaused(),
                 downloadsSheetVisible = current.downloadsSheetVisible,
+                updatesFilter = presenter.preferences.updatesFilterState(),
+                updatesFilterSheetVisible = current.updatesFilterSheetVisible,
             )
     }
 
@@ -446,24 +466,29 @@ class RecentsController(
 
     override fun canStillGoBack(): Boolean =
         showingDownloads ||
+            uiState.updatesFilterSheetVisible ||
             presenter.preferences.recentsViewType().get() != presenter.viewType.mainValue
 
     override fun handleOnBackStarted(backEvent: BackEventCompat) {
     }
 
     override fun handleOnBackProgressed(backEvent: BackEventCompat) {
-        if (!showingDownloads) {
+        if (!showingDownloads && !uiState.updatesFilterSheetVisible) {
             super.handleOnBackProgressed(backEvent)
         }
     }
 
     override fun handleOnBackCancelled() {
-        if (!showingDownloads) {
+        if (!showingDownloads && !uiState.updatesFilterSheetVisible) {
             super.handleOnBackCancelled()
         }
     }
 
     override fun handleBack(): Boolean {
+        if (uiState.updatesFilterSheetVisible) {
+            setUpdatesFilterSheetVisible(false)
+            return true
+        }
         if (showingDownloads) {
             setDownloadsSheetVisible(false)
             return true
@@ -1017,6 +1042,7 @@ class RecentsController(
                 uiState =
                     uiState.copy(
                         downloadsSheetVisible = false,
+                        updatesFilterSheetVisible = false,
                         upcomingSheetVisible = true,
                         upcomingGroups = groups,
                     )
@@ -1027,6 +1053,36 @@ class RecentsController(
     private fun onUpcomingMangaClick(mangaId: Long) {
         setUpcomingSheetVisible(false)
         router.pushController(MangaDetailsController(mangaId).withFadeTransaction())
+    }
+
+    private fun setUpdatesFilterSheetVisible(visible: Boolean) {
+        if (!isBindingInitialized) return
+        if (uiState.updatesFilterSheetVisible == visible) return
+        uiState =
+            uiState.copy(
+                updatesFilterSheetVisible = visible,
+                upcomingSheetVisible = if (visible) false else uiState.upcomingSheetVisible,
+            )
+        (activity as? MainActivity)?.reEnableBackPressedCallBack()
+    }
+
+    private fun onUpdatesFilterChange(next: UpdatesFilterState) {
+        val prefs = presenter.preferences
+        if (prefs.filterUpdatesDownloaded().get() != next.downloaded) {
+            prefs.filterUpdatesDownloaded().set(next.downloaded)
+        }
+        if (prefs.filterUpdatesUnread().get() != next.unread) {
+            prefs.filterUpdatesUnread().set(next.unread)
+        }
+        if (prefs.filterUpdatesStarted().get() != next.started) {
+            prefs.filterUpdatesStarted().set(next.started)
+        }
+        if (prefs.filterUpdatesBookmarked().get() != next.bookmarked) {
+            prefs.filterUpdatesBookmarked().set(next.bookmarked)
+        }
+        if (isBindingInitialized) {
+            uiState = uiState.copy(updatesFilter = next)
+        }
     }
 
     fun hasQueue() = presenter.downloadManager.hasQueue()

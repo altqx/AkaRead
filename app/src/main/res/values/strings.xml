@@ -1474,4 +1474,8 @@
     <string name="release_schedule_manual_hint">Overrides automatic schedule detection during library updates.</string>
     <string name="release_schedule_search_interval">Fetch interval</string>
     <string name="release_schedule_search_next_update">Next update</string>
+    <string name="chapter_swipe_actions">Chapter swipe actions</string>
+    <string name="pref_chapter_swipe_right">Swipe right action</string>
+    <string name="pref_chapter_swipe_left">Swipe left action</string>
+    <string name="chapter_swipe_toggle_read">Mark as read / unread</string>
 </resources>

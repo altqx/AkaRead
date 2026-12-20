@@ -69,6 +69,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import eu.kanade.tachiyomi.R
+import eu.kanade.tachiyomi.data.preference.ChapterSwipeAction
 import eu.kanade.tachiyomi.presentation.core.components.ErrorScreen
 import eu.kanade.tachiyomi.presentation.core.components.LoadingScreen
 
@@ -105,8 +106,9 @@ fun MangaDetailsScreen(
     onScheduleClick: (() -> Unit)? = null,
     onRefresh: (() -> Unit)? = null,
     listState: LazyListState = rememberLazyListState(),
-    onChapterSwipeMarkRead: ((ChapterUiState) -> Unit)? = null,
-    onChapterSwipeBookmark: ((ChapterUiState) -> Unit)? = null,
+    swipeToEndAction: ChapterSwipeAction = ChapterSwipeAction.DEFAULT_TO_END,
+    swipeToStartAction: ChapterSwipeAction = ChapterSwipeAction.DEFAULT_TO_START,
+    onChapterSwipeAction: ((ChapterUiState, ChapterSwipeAction) -> Unit)? = null,
 ) {
     val screenBg = backgroundColor ?: MaterialTheme.colorScheme.background
 
@@ -200,8 +202,9 @@ fun MangaDetailsScreen(
                         onChapterDownloadMenuAction = onChapterDownloadMenuAction,
                         onChapterLongClick = onChapterLongClick,
                         onChapterFilterClick = onChapterFilterClick,
-                        onChapterSwipeMarkRead = onChapterSwipeMarkRead,
-                        onChapterSwipeBookmark = onChapterSwipeBookmark,
+                        swipeToEndAction = swipeToEndAction,
+                        swipeToStartAction = swipeToStartAction,
+                        onChapterSwipeAction = onChapterSwipeAction,
                     )
                 }
             } else {
@@ -232,8 +235,9 @@ fun MangaDetailsScreen(
                     onTagClick = onTagClick,
                     onTagAction = onTagAction,
                     onScheduleClick = onScheduleClick,
-                    onChapterSwipeMarkRead = onChapterSwipeMarkRead,
-                    onChapterSwipeBookmark = onChapterSwipeBookmark,
+                    swipeToEndAction = swipeToEndAction,
+                    swipeToStartAction = swipeToStartAction,
+                    onChapterSwipeAction = onChapterSwipeAction,
                 )
             }
         }
@@ -291,8 +295,9 @@ private fun MangaDetailsPhoneList(
     onTagClick: ((String) -> Unit)?,
     onTagAction: ((String, TagMenuAction) -> Unit)?,
     onScheduleClick: (() -> Unit)?,
-    onChapterSwipeMarkRead: ((ChapterUiState) -> Unit)?,
-    onChapterSwipeBookmark: ((ChapterUiState) -> Unit)?,
+    swipeToEndAction: ChapterSwipeAction,
+    swipeToStartAction: ChapterSwipeAction,
+    onChapterSwipeAction: ((ChapterUiState, ChapterSwipeAction) -> Unit)?,
 ) {
     LazyColumn(
         state = listState,
@@ -371,8 +376,9 @@ private fun MangaDetailsPhoneList(
                     },
                 onLongClick = { onChapterLongClick(chapter) },
                 accentColor = state.header.accentColor,
-                onSwipeMarkRead = onChapterSwipeMarkRead?.let { handler -> { handler(chapter) } },
-                onSwipeBookmark = onChapterSwipeBookmark?.let { handler -> { handler(chapter) } },
+                swipeToEndAction = swipeToEndAction,
+                swipeToStartAction = swipeToStartAction,
+                onSwipeAction = onChapterSwipeAction?.let { handler -> { action -> handler(chapter, action) } },
             )
         }
         if (state.isLoading) {
@@ -394,8 +400,9 @@ private fun ChaptersLazyList(
     onChapterDownloadMenuAction: ((ChapterUiState, ChapterDownloadMenuAction) -> Unit)?,
     onChapterLongClick: (ChapterUiState) -> Unit,
     onChapterFilterClick: () -> Unit,
-    onChapterSwipeMarkRead: ((ChapterUiState) -> Unit)?,
-    onChapterSwipeBookmark: ((ChapterUiState) -> Unit)?,
+    swipeToEndAction: ChapterSwipeAction,
+    swipeToStartAction: ChapterSwipeAction,
+    onChapterSwipeAction: ((ChapterUiState, ChapterSwipeAction) -> Unit)?,
 ) {
     LazyColumn(
         state = listState,
@@ -429,8 +436,9 @@ private fun ChaptersLazyList(
                     },
                 onLongClick = { onChapterLongClick(chapter) },
                 accentColor = state.header.accentColor,
-                onSwipeMarkRead = onChapterSwipeMarkRead?.let { handler -> { handler(chapter) } },
-                onSwipeBookmark = onChapterSwipeBookmark?.let { handler -> { handler(chapter) } },
+                swipeToEndAction = swipeToEndAction,
+                swipeToStartAction = swipeToStartAction,
+                onSwipeAction = onChapterSwipeAction?.let { handler -> { action -> handler(chapter, action) } },
             )
         }
         if (state.isLoading) {

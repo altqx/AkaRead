@@ -7,6 +7,7 @@ import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.data.database.DatabaseHelper
 import eu.kanade.tachiyomi.data.database.models.Category
 import eu.kanade.tachiyomi.data.library.LibraryUpdateJob
+import eu.kanade.tachiyomi.data.preference.ChapterSwipeAction
 import eu.kanade.tachiyomi.data.preference.DEVICE_BATTERY_NOT_LOW
 import eu.kanade.tachiyomi.data.preference.DEVICE_CHARGING
 import eu.kanade.tachiyomi.data.preference.DEVICE_NETWORK_NOT_METERED
@@ -134,6 +135,27 @@ class SettingsLibraryController : ComposeSettingsController() {
                         )
                     entryValues = listOf(MARK_DUPLICATE_CHAPTER_READ_EXISTING, MARK_DUPLICATE_CHAPTER_READ_NEW)
                     noSelectionRes = R.string.never
+                }
+            }
+
+            preferenceCategory {
+                titleRes = R.string.chapter_swipe_actions
+                val swipeActions = ChapterSwipeAction.entries
+                val swipeEntriesRes = swipeActions.map { it.titleResId }.toTypedArray()
+                val swipeEntryValues = swipeActions.map { it.name }
+
+                listPreference(activity) {
+                    bindTo(preferences.swipeChapterToEndAction())
+                    titleRes = R.string.pref_chapter_swipe_right
+                    entriesRes = swipeEntriesRes
+                    entryValues = swipeEntryValues
+                }
+
+                listPreference(activity) {
+                    bindTo(preferences.swipeChapterToStartAction())
+                    titleRes = R.string.pref_chapter_swipe_left
+                    entriesRes = swipeEntriesRes
+                    entryValues = swipeEntryValues
                 }
             }
 

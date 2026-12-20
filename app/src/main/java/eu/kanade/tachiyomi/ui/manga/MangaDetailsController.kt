@@ -28,8 +28,10 @@ import androidx.appcompat.view.ActionMode
 import androidx.appcompat.widget.PopupMenu
 import androidx.appcompat.widget.SearchView
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.core.graphics.ColorUtils
 import androidx.core.net.toUri
@@ -53,6 +55,7 @@ import eu.kanade.tachiyomi.data.download.DownloadJob
 import eu.kanade.tachiyomi.data.download.model.Download
 import eu.kanade.tachiyomi.data.image.coil.getBestColor
 import eu.kanade.tachiyomi.data.notification.NotificationReceiver
+import eu.kanade.tachiyomi.data.preference.ChapterSwipeAction
 import eu.kanade.tachiyomi.data.track.model.TrackSearch
 import eu.kanade.tachiyomi.presentation.manga.ChapterDownloadMenuAction
 import eu.kanade.tachiyomi.presentation.manga.ChapterUiState
@@ -289,6 +292,10 @@ class MangaDetailsController :
                     }
                 val scheduleIsOnBreak =
                     currentSchedule?.isOnBreak(java.time.LocalDate.now()) ?: false
+                val swipeToEndPref = remember { presenter.preferences.swipeChapterToEndAction() }
+                val swipeToStartPref = remember { presenter.preferences.swipeChapterToStartAction() }
+                val swipeToEndAction by swipeToEndPref.asFlow().collectAsState(initial = swipeToEndPref.get())
+                val swipeToStartAction by swipeToStartPref.asFlow().collectAsState(initial = swipeToStartPref.get())
                 MangaDetailsComposeHost(
                     state =
                         uiState ?: MangaDetailsUiState(
@@ -374,12 +381,9 @@ class MangaDetailsController :
                         presenter.refreshAll()
                     },
                     onScroll = { offsetPx, progress, isColored -> onListScrolled(offsetPx, progress, isColored) },
-                    onChapterSwipeMarkRead = { chapter ->
-                        chapterItemById(chapter.id)?.let { toggleReadChapter(it) }
-                    },
-                    onChapterSwipeBookmark = { chapter ->
-                        chapterItemById(chapter.id)?.let { bookmarkChapter(it) }
-                    },
+                    swipeToEndAction = swipeToEndAction,
+                    swipeToStartAction = swipeToStartAction,
+                    onChapterSwipeAction = { chapter, action -> onChapterSwipeAction(chapter, action) },
                 )
             }
         }
@@ -925,6 +929,20 @@ class MangaDetailsController :
             return
         }
         openChapter(item.chapter)
+    }
+
+    private fun onChapterSwipeAction(
+        chapter: ChapterUiState,
+        action: ChapterSwipeAction,
+    ) {
+        val item = chapterItemById(chapter.id) ?: return
+        if (actionMode != null) return
+        when (action) {
+            ChapterSwipeAction.ToggleRead -> toggleReadChapter(item)
+            ChapterSwipeAction.ToggleBookmark -> bookmarkChapter(item)
+            ChapterSwipeAction.Download -> downloadChapter(item)
+            ChapterSwipeAction.Disabled -> Unit
+        }
     }
 
     private fun onChapterDownloadClick(chapter: ChapterUiState) {

@@ -16,6 +16,7 @@ import eu.kanade.tachiyomi.presentation.recents.RecentsScreen
 import eu.kanade.tachiyomi.presentation.recents.RecentsSectionUiState
 import eu.kanade.tachiyomi.presentation.recents.RecentsUiState
 import eu.kanade.tachiyomi.presentation.recents.RecentsViewTab
+import eu.kanade.tachiyomi.ui.recents.UpdatesFilterState
 
 @Composable
 fun RecentsComposeHost(
@@ -57,6 +58,10 @@ fun RecentsComposeHost(
     onSortDownloads: ((DownloadQueueSort) -> Unit)? = null,
     onDismissUpcomingSheet: () -> Unit = {},
     onUpcomingMangaClick: (Long) -> Unit = {},
+    onUpdatesFilterClick: () -> Unit = {},
+    onDismissUpdatesFilterSheet: () -> Unit = {},
+    onUpdatesFilterChange: (UpdatesFilterState) -> Unit = {},
+    onResetUpdatesFilters: () -> Unit = {},
 ) {
     val listState = rememberLazyListState()
 
@@ -117,5 +122,9 @@ fun RecentsComposeHost(
         onSortDownloads = onSortDownloads,
         onDismissUpcomingSheet = onDismissUpcomingSheet,
         onUpcomingMangaClick = onUpcomingMangaClick,
+        onUpdatesFilterClick = onUpdatesFilterClick,
+        onDismissUpdatesFilterSheet = onDismissUpdatesFilterSheet,
+        onUpdatesFilterChange = onUpdatesFilterChange,
+        onResetUpdatesFilters = onResetUpdatesFilters,
     )
 }

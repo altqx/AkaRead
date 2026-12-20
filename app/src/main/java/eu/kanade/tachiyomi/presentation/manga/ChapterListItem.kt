@@ -42,6 +42,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -60,6 +61,7 @@ import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import coil3.compose.AsyncImagePainter
 import eu.kanade.tachiyomi.R
+import eu.kanade.tachiyomi.data.preference.ChapterSwipeAction
 import eu.kanade.tachiyomi.util.compose.AppComposeTheme
 
 @Composable
@@ -302,8 +304,9 @@ fun ChapterListItem(
     accentColor: Color? = null,
     missingGap: Boolean = chapter.missingGap,
     missingGapText: String? = chapter.missingGapText,
-    onSwipeMarkRead: (() -> Unit)? = null,
-    onSwipeBookmark: (() -> Unit)? = null,
+    swipeToEndAction: ChapterSwipeAction = ChapterSwipeAction.DEFAULT_TO_END,
+    swipeToStartAction: ChapterSwipeAction = ChapterSwipeAction.DEFAULT_TO_START,
+    onSwipeAction: ((ChapterSwipeAction) -> Unit)? = null,
 ) {
     val accent = accentColor ?: MaterialTheme.colorScheme.primary
     val onAccent = accent.contentColorForBackground()
@@ -322,6 +325,19 @@ fun ChapterListItem(
             bottomStart = bottomRadius,
         )
 
+    val effectiveToEnd =
+        swipeToEndAction.takeIf {
+            onSwipeAction != null &&
+                it != ChapterSwipeAction.Disabled &&
+                (it != ChapterSwipeAction.Download || chapter.showDownloadButton)
+        }
+    val effectiveToStart =
+        swipeToStartAction.takeIf {
+            onSwipeAction != null &&
+                it != ChapterSwipeAction.Disabled &&
+                (it != ChapterSwipeAction.Download || chapter.showDownloadButton)
+        }
+
     Column(modifier = modifier) {
         if (missingGap && missingGapText != null) {
             MissingChaptersItem(
@@ -329,7 +345,7 @@ fun ChapterListItem(
                 modifier = Modifier.fillMaxWidth(),
             )
         }
-        if (onSwipeMarkRead == null && onSwipeBookmark == null) {
+        if (effectiveToEnd == null && effectiveToStart == null) {
             ChapterRowSurface(
                 chapter = chapter,
                 accent = accent,
@@ -342,16 +358,19 @@ fun ChapterListItem(
             )
             return@Column
         }
+        val currentToEnd by rememberUpdatedState(effectiveToEnd)
+        val currentToStart by rememberUpdatedState(effectiveToStart)
+        val currentOnSwipeAction by rememberUpdatedState(onSwipeAction)
         val dismissState =
             rememberSwipeToDismissBoxState(
                 confirmValueChange = { value ->
                     when (value) {
                         SwipeToDismissBoxValue.StartToEnd -> {
-                            onSwipeBookmark?.invoke()
+                            currentToEnd?.let { currentOnSwipeAction?.invoke(it) }
                             false
                         }
                         SwipeToDismissBoxValue.EndToStart -> {
-                            onSwipeMarkRead?.invoke()
+                            currentToStart?.let { currentOnSwipeAction?.invoke(it) }
                             false
                         }
                         SwipeToDismissBoxValue.Settled -> true
@@ -360,71 +379,34 @@ fun ChapterListItem(
             )
         SwipeToDismissBox(
             state = dismissState,
-            enableDismissFromStartToEnd = onSwipeBookmark != null,
-            enableDismissFromEndToStart = onSwipeMarkRead != null,
+            enableDismissFromStartToEnd = effectiveToEnd != null,
+            enableDismissFromEndToStart = effectiveToStart != null,
             backgroundContent = {
                 when (dismissState.dismissDirection) {
-                    SwipeToDismissBoxValue.StartToEnd -> {
-                        Box(
-                            modifier =
-                                Modifier
-                                    .fillMaxSize()
-                                    .padding(horizontal = 10.dp, vertical = 1.5.dp)
-                                    .clip(cardShape)
-                                    .background(accent),
-                            contentAlignment = Alignment.CenterStart,
-                        ) {
-                            if (chapter.bookmarked) {
-                                Icon(
-                                    painter = painterResource(R.drawable.ic_bookmark_off_24dp),
-                                    contentDescription = stringResource(R.string.removed_bookmark),
-                                    tint = onAccent,
-                                    modifier = Modifier.padding(start = 21.dp).size(24.dp),
-                                )
-                            } else {
-                                Icon(
-                                    imageVector = Icons.Filled.Bookmark,
-                                    contentDescription = stringResource(R.string.bookmarked),
-                                    tint = onAccent,
-                                    modifier = Modifier.padding(start = 21.dp).size(24.dp),
-                                )
-                            }
-                        }
-                    }
-                    SwipeToDismissBoxValue.EndToStart -> {
-                        val readBg = colorResource(R.color.download)
-                        val onReadBg = readBg.contentColorForBackground()
-                        Box(
-                            modifier =
-                                Modifier
-                                    .fillMaxSize()
-                                    .padding(horizontal = 10.dp, vertical = 1.5.dp)
-                                    .clip(cardShape)
-                                    .background(readBg),
-                            contentAlignment = Alignment.CenterEnd,
-                        ) {
-                            Icon(
-                                painter =
-                                    painterResource(
-                                        if (chapter.read) {
-                                            R.drawable.ic_eye_off_24dp
-                                        } else {
-                                            R.drawable.ic_read_24dp
-                                        },
-                                    ),
-                                contentDescription =
-                                    stringResource(
-                                        if (chapter.read) {
-                                            R.string.mark_as_unread
-                                        } else {
-                                            R.string.mark_as_read
-                                        },
-                                    ),
-                                tint = onReadBg,
-                                modifier = Modifier.padding(end = 21.dp).size(24.dp),
+                    SwipeToDismissBoxValue.StartToEnd ->
+                        effectiveToEnd?.let { action ->
+                            ChapterSwipeBackground(
+                                action = action,
+                                chapter = chapter,
+                                accent = accent,
+                                onAccent = onAccent,
+                                cardShape = cardShape,
+                                alignment = Alignment.CenterStart,
+                                iconModifier = Modifier.padding(start = 21.dp).size(24.dp),
                             )
                         }
-                    }
+                    SwipeToDismissBoxValue.EndToStart ->
+                        effectiveToStart?.let { action ->
+                            ChapterSwipeBackground(
+                                action = action,
+                                chapter = chapter,
+                                accent = accent,
+                                onAccent = onAccent,
+                                cardShape = cardShape,
+                                alignment = Alignment.CenterEnd,
+                                iconModifier = Modifier.padding(end = 21.dp).size(24.dp),
+                            )
+                        }
                     SwipeToDismissBoxValue.Settled -> Unit
                 }
             },
@@ -439,6 +421,117 @@ fun ChapterListItem(
                 onDownloadMenuAction = onDownloadMenuAction,
                 onLongClick = onLongClick,
             )
+        }
+    }
+}
+
+@Composable
+private fun ChapterSwipeBackground(
+    action: ChapterSwipeAction,
+    chapter: ChapterUiState,
+    accent: Color,
+    onAccent: Color,
+    cardShape: RoundedCornerShape,
+    alignment: Alignment,
+    iconModifier: Modifier,
+) {
+    if (action == ChapterSwipeAction.Disabled) return
+    val downloadBg = colorResource(R.color.download)
+    val bgColor =
+        when (action) {
+            ChapterSwipeAction.ToggleBookmark -> accent
+            ChapterSwipeAction.ToggleRead -> downloadBg
+            ChapterSwipeAction.Download ->
+                if (chapter.downloadState == ChapterDownloadUiState.Downloaded ||
+                    chapter.downloadState == ChapterDownloadUiState.Queued ||
+                    chapter.downloadState == ChapterDownloadUiState.Downloading ||
+                    chapter.downloadState == ChapterDownloadUiState.Pending
+                ) {
+                    MaterialTheme.colorScheme.error
+                } else {
+                    downloadBg
+                }
+            ChapterSwipeAction.Disabled -> return
+        }
+    val tint =
+        when (action) {
+            ChapterSwipeAction.ToggleBookmark -> onAccent
+            ChapterSwipeAction.ToggleRead -> bgColor.contentColorForBackground()
+            ChapterSwipeAction.Download ->
+                if (bgColor == MaterialTheme.colorScheme.error) {
+                    MaterialTheme.colorScheme.onError
+                } else {
+                    bgColor.contentColorForBackground()
+                }
+            ChapterSwipeAction.Disabled -> return
+        }
+    Box(
+        modifier =
+            Modifier
+                .fillMaxSize()
+                .padding(horizontal = 10.dp, vertical = 1.5.dp)
+                .clip(cardShape)
+                .background(bgColor),
+        contentAlignment = alignment,
+    ) {
+        when (action) {
+            ChapterSwipeAction.ToggleBookmark ->
+                if (chapter.bookmarked) {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_bookmark_off_24dp),
+                        contentDescription = stringResource(R.string.removed_bookmark),
+                        tint = tint,
+                        modifier = iconModifier,
+                    )
+                } else {
+                    Icon(
+                        imageVector = Icons.Filled.Bookmark,
+                        contentDescription = stringResource(R.string.bookmarked),
+                        tint = tint,
+                        modifier = iconModifier,
+                    )
+                }
+            ChapterSwipeAction.ToggleRead ->
+                Icon(
+                    painter =
+                        painterResource(
+                            if (chapter.read) R.drawable.ic_eye_off_24dp else R.drawable.ic_read_24dp,
+                        ),
+                    contentDescription =
+                        stringResource(
+                            if (chapter.read) R.string.mark_as_unread else R.string.mark_as_read,
+                        ),
+                    tint = tint,
+                    modifier = iconModifier,
+                )
+            ChapterSwipeAction.Download ->
+                when (chapter.downloadState) {
+                    ChapterDownloadUiState.Downloaded ->
+                        Icon(
+                            imageVector = Icons.Filled.Delete,
+                            contentDescription = stringResource(R.string.remove_download),
+                            tint = tint,
+                            modifier = iconModifier,
+                        )
+                    ChapterDownloadUiState.Queued,
+                    ChapterDownloadUiState.Downloading,
+                    ChapterDownloadUiState.Pending,
+                    ->
+                        Icon(
+                            imageVector = Icons.Filled.Close,
+                            contentDescription = stringResource(R.string.cancel),
+                            tint = tint,
+                            modifier = iconModifier,
+                        )
+                    else ->
+                        Icon(
+                            imageVector = Icons.Filled.Download,
+                            contentDescription = stringResource(R.string.download),
+                            tint = tint,
+                            modifier = iconModifier,
+                        )
+                }
+            ChapterSwipeAction.Disabled -> Unit
         }
     }
 }

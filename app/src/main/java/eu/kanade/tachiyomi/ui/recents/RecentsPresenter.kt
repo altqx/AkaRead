@@ -14,6 +14,7 @@ import eu.kanade.tachiyomi.data.download.model.Download
 import eu.kanade.tachiyomi.data.download.model.DownloadQueue
 import eu.kanade.tachiyomi.data.library.LibraryUpdateJob
 import eu.kanade.tachiyomi.data.preference.PreferencesHelper
+import eu.kanade.tachiyomi.presentation.browse.TriStateFilterState
 import eu.kanade.tachiyomi.source.SourceManager
 import eu.kanade.tachiyomi.ui.base.presenter.BaseCoroutinePresenter
 import eu.kanade.tachiyomi.util.chapter.ChapterFilter
@@ -100,8 +101,13 @@ class RecentsPresenter(
         if (!downloadManager.isCacheInitialized) {
             presenterScope.launch {
                 downloadManager.awaitDownloadCacheReady()
-                setDownloadedChapters(recentItems)
-                withContext(Dispatchers.Main) { view?.showLists(recentItems, false) }
+                if (viewType.isUpdates && preferences.filterUpdatesDownloaded().get() != TriStateFilterState.IGNORE) {
+                    resetOffsets()
+                    getRecents()
+                } else {
+                    setDownloadedChapters(recentItems)
+                    withContext(Dispatchers.Main) { view?.showLists(recentItems, false) }
+                }
             }
         }
         listOf(
@@ -115,6 +121,22 @@ class RecentsPresenter(
                 .onEach {
                     resetOffsets()
                     getRecents()
+                }.launchIn(presenterScope)
+        }
+        listOf(
+            preferences.filterUpdatesDownloaded(),
+            preferences.filterUpdatesUnread(),
+            preferences.filterUpdatesStarted(),
+            preferences.filterUpdatesBookmarked(),
+        ).forEach {
+            it
+                .asFlow()
+                .drop(1)
+                .onEach {
+                    if (viewType.isUpdates) {
+                        resetOffsets()
+                        getRecents()
+                    }
                 }.launchIn(presenterScope)
         }
     }
@@ -254,6 +276,7 @@ class RecentsPresenter(
                     dateFormat.applyPattern("yyyy-MM-dd")
                     dateFormat.calendar.firstDayOfWeek =
                         Calendar.getInstance().get(Calendar.DAY_OF_WEEK)
+                    val updatesFilter = preferences.updatesFilterState()
                     db
                         .getRecentChapters(
                             query,
@@ -269,6 +292,21 @@ class RecentsPresenter(
                                 mcs
                                     .map { ChapterHistory(it.chapter) }
                                     .filterChaptersByScanlators(manga)
+                                    .let { list ->
+                                        if (!updatesFilter.isActive) {
+                                            list
+                                        } else {
+                                            list.filter { chapter ->
+                                                matchesUpdatesFilter(
+                                                    filter = updatesFilter,
+                                                    isDownloaded = downloadManager.isChapterDownloaded(chapter, manga),
+                                                    read = chapter.read,
+                                                    lastPageRead = chapter.last_page_read,
+                                                    bookmarked = chapter.bookmark,
+                                                )
+                                            }
+                                        }
+                                    }
                             extraCount += mcs.size - chapters.size
                             if (chapters.isEmpty()) return@mapNotNull null
                             val existingItem =
@@ -649,6 +687,10 @@ class RecentsPresenter(
         val source = Injekt.get<SourceManager>().getOrStub(manga.source)
         launchIO {
             downloadManager.deleteChapters(listOf(chapter), manga, source, true)
+            if (viewType.isUpdates && preferences.filterUpdatesDownloaded().get() != TriStateFilterState.IGNORE) {
+                resetOffsets()
+                getRecents()
+            }
         }
         if (update) {
             val item =

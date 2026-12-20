@@ -15,6 +15,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.data.database.models.Category
+import eu.kanade.tachiyomi.data.preference.ChapterSwipeAction
 import eu.kanade.tachiyomi.data.preference.DEVICE_BATTERY_NOT_LOW
 import eu.kanade.tachiyomi.data.preference.DEVICE_CHARGING
 import eu.kanade.tachiyomi.data.preference.DEVICE_NETWORK_NOT_METERED
@@ -59,6 +60,8 @@ fun SettingsLibraryScreen(
     val autohideHopper by preferences.autohideHopper().collectAsState()
     val hopperGravity by preferences.hopperGravity().collectAsState()
     val markDuplicateReadChapterAsRead by preferences.markDuplicateReadChapterAsRead().collectAsState()
+    val swipeToEndAction by preferences.swipeChapterToEndAction().collectAsState()
+    val swipeToStartAction by preferences.swipeChapterToStartAction().collectAsState()
     val defaultCategory by preferences.getInt(Keys.defaultCategory, -2).collectAsState()
     val libraryUpdateInterval by preferences.libraryUpdateInterval().collectAsState()
     val libraryUpdateDeviceRestriction by preferences.libraryUpdateDeviceRestriction().collectAsState()
@@ -76,6 +79,8 @@ fun SettingsLibraryScreen(
         )
     val markDuplicateEntryValues =
         listOf(MARK_DUPLICATE_CHAPTER_READ_EXISTING, MARK_DUPLICATE_CHAPTER_READ_NEW)
+
+    val swipeActionEntries = ChapterSwipeAction.entries.map { stringResource(it.titleResId) }
 
     val categoryName: (Int) -> String = { catId ->
         when (catId) {
@@ -144,6 +149,9 @@ fun SettingsLibraryScreen(
                 put(Keys.showLibrarySearchSuggestions, index++)
                 put("library_display_options", index++)
                 put("mark_duplicate_read_chapter_read", index++)
+                put("category_chapter_swipes", index++)
+                put(Keys.swipeChapterToEndAction, index++)
+                put(Keys.swipeChapterToStartAction, index++)
                 put("category_categories", index++)
                 put("edit_categories", index++)
                 put(Keys.defaultCategory, index++)
@@ -240,6 +248,46 @@ fun SettingsLibraryScreen(
                         entryValues = markDuplicateEntryValues,
                         initial = markDuplicateReadChapterAsRead,
                     ) { preferences.markDuplicateReadChapterAsRead().set(it) }
+                },
+            )
+        }
+        item(key = "category_chapter_swipes") {
+            CategoryHeader(
+                modifier = if (highlightedKey == "category_chapter_swipes") Modifier.background(highlightedBackground) else Modifier,
+                title = stringResource(R.string.chapter_swipe_actions),
+            )
+        }
+        item(key = Keys.swipeChapterToEndAction) {
+            ListPreferenceRow(
+                modifier = if (highlightedKey == Keys.swipeChapterToEndAction) Modifier.background(highlightedBackground) else Modifier,
+                title = stringResource(R.string.pref_chapter_swipe_right),
+                summary = stringResource(swipeToEndAction.titleResId),
+                onClick = {
+                    showSingleChoiceDialog(
+                        context = context,
+                        title = context.getString(R.string.pref_chapter_swipe_right),
+                        entries = swipeActionEntries,
+                        selectedIndex = ChapterSwipeAction.entries.indexOf(swipeToEndAction),
+                    ) { pos ->
+                        preferences.swipeChapterToEndAction().set(ChapterSwipeAction.entries[pos])
+                    }
+                },
+            )
+        }
+        item(key = Keys.swipeChapterToStartAction) {
+            ListPreferenceRow(
+                modifier = if (highlightedKey == Keys.swipeChapterToStartAction) Modifier.background(highlightedBackground) else Modifier,
+                title = stringResource(R.string.pref_chapter_swipe_left),
+                summary = stringResource(swipeToStartAction.titleResId),
+                onClick = {
+                    showSingleChoiceDialog(
+                        context = context,
+                        title = context.getString(R.string.pref_chapter_swipe_left),
+                        entries = swipeActionEntries,
+                        selectedIndex = ChapterSwipeAction.entries.indexOf(swipeToStartAction),
+                    ) { pos ->
+                        preferences.swipeChapterToStartAction().set(ChapterSwipeAction.entries[pos])
+                    }
                 },
             )
         }

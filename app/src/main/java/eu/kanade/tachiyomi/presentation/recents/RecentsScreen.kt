@@ -5,6 +5,8 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -13,6 +15,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -25,6 +28,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
@@ -34,6 +40,8 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -45,6 +53,7 @@ import androidx.compose.material3.SwipeToDismissBox
 import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
@@ -65,12 +74,19 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.data.download.DownloadQueueSort
+import eu.kanade.tachiyomi.presentation.browse.TriStateCheckboxRow
+import eu.kanade.tachiyomi.presentation.browse.TriStateFilterState
 import eu.kanade.tachiyomi.presentation.core.components.EmptyScreen
 import eu.kanade.tachiyomi.presentation.core.components.ErrorScreen
 import eu.kanade.tachiyomi.presentation.core.components.LoadingScreen
 import eu.kanade.tachiyomi.presentation.core.components.MangaCover
+import eu.kanade.tachiyomi.presentation.core.components.SheetCardDivider
+import eu.kanade.tachiyomi.presentation.core.components.SheetCardGroup
+import eu.kanade.tachiyomi.presentation.core.components.SheetDragHandle
+import eu.kanade.tachiyomi.presentation.core.components.SheetHeader
 import eu.kanade.tachiyomi.presentation.manga.ChapterDownloadButton
 import eu.kanade.tachiyomi.presentation.manga.ChapterDownloadUiState
+import eu.kanade.tachiyomi.ui.recents.UpdatesFilterState
 import eu.kanade.tachiyomi.util.compose.AppComposeTheme
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
@@ -115,6 +131,10 @@ fun RecentsScreen(
     onSortDownloads: ((DownloadQueueSort) -> Unit)? = null,
     onDismissUpcomingSheet: () -> Unit = {},
     onUpcomingMangaClick: (Long) -> Unit = {},
+    onUpdatesFilterClick: () -> Unit = {},
+    onDismissUpdatesFilterSheet: () -> Unit = {},
+    onUpdatesFilterChange: (UpdatesFilterState) -> Unit = {},
+    onResetUpdatesFilters: () -> Unit = {},
 ) {
     val pullToRefreshState = rememberPullToRefreshState()
     val scrollModifier =
@@ -160,8 +180,15 @@ fun RecentsScreen(
                                     .fillMaxSize()
                                     .verticalScroll(rememberScrollState())
                                     .padding(contentPadding),
-                            contentAlignment = Alignment.Center,
                         ) {
+                            if (state.viewType.isUpdates) {
+                                UpdatesFilterBar(
+                                    filter = state.updatesFilter,
+                                    onFilterClick = onUpdatesFilterClick,
+                                    onFilterChange = onUpdatesFilterChange,
+                                    modifier = Modifier.align(Alignment.TopStart),
+                                )
+                            }
                             EmptyScreen(
                                 title =
                                     state.emptyMessage
@@ -178,7 +205,7 @@ fun RecentsScreen(
                                     } else {
                                         Icons.Filled.Search
                                     },
-                                modifier = Modifier.fillMaxWidth(),
+                                modifier = Modifier.fillMaxWidth().align(Alignment.Center),
                             )
                         }
                     }
@@ -240,6 +267,8 @@ fun RecentsScreen(
                             onSubChapterLongClick = onSubChapterLongClick,
                             onSectionFooterClick = onSectionFooterClick,
                             onSwipeMarkRead = onSwipeMarkRead,
+                            onUpdatesFilterClick = onUpdatesFilterClick,
+                            onUpdatesFilterChange = onUpdatesFilterChange,
                         )
                     }
                 }
@@ -263,6 +292,8 @@ fun RecentsScreen(
                         onSubChapterLongClick = onSubChapterLongClick,
                         onSectionFooterClick = onSectionFooterClick,
                         onSwipeMarkRead = onSwipeMarkRead,
+                        onUpdatesFilterClick = onUpdatesFilterClick,
+                        onUpdatesFilterChange = onUpdatesFilterChange,
                     )
                 }
             }
@@ -300,6 +331,159 @@ fun RecentsScreen(
             )
         }
     }
+
+    if (state.updatesFilterSheetVisible) {
+        ModalBottomSheet(
+            onDismissRequest = onDismissUpdatesFilterSheet,
+            dragHandle = null,
+        ) {
+            UpdatesFilterSheetContent(
+                filter = state.updatesFilter,
+                onFilterChange = onUpdatesFilterChange,
+                onReset = onResetUpdatesFilters,
+            )
+        }
+    }
+}
+
+@Composable
+private fun UpdatesFilterBar(
+    filter: UpdatesFilterState,
+    onFilterClick: () -> Unit,
+    onFilterChange: (UpdatesFilterState) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier =
+            modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState())
+                .padding(horizontal = 12.dp, vertical = 6.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        FilterChip(
+            selected = filter.isActive,
+            onClick = onFilterClick,
+            label = { Text(stringResource(R.string.filter)) },
+            leadingIcon = {
+                Icon(
+                    imageVector = Icons.Filled.FilterList,
+                    contentDescription = null,
+                    modifier = Modifier.size(FilterChipDefaults.IconSize),
+                )
+            },
+        )
+        ActiveUpdatesFilterChip(
+            label = stringResource(R.string.downloaded),
+            state = filter.downloaded,
+            onClick = { onFilterChange(filter.copy(downloaded = filter.downloaded.next())) },
+        )
+        ActiveUpdatesFilterChip(
+            label = stringResource(R.string.unread),
+            state = filter.unread,
+            onClick = { onFilterChange(filter.copy(unread = filter.unread.next())) },
+        )
+        ActiveUpdatesFilterChip(
+            label = stringResource(R.string.started),
+            state = filter.started,
+            onClick = { onFilterChange(filter.copy(started = filter.started.next())) },
+        )
+        ActiveUpdatesFilterChip(
+            label = stringResource(R.string.bookmarked),
+            state = filter.bookmarked,
+            onClick = { onFilterChange(filter.copy(bookmarked = filter.bookmarked.next())) },
+        )
+    }
+}
+
+@Composable
+private fun ActiveUpdatesFilterChip(
+    label: String,
+    state: TriStateFilterState,
+    onClick: () -> Unit,
+) {
+    if (state == TriStateFilterState.IGNORE) return
+    FilterChip(
+        selected = true,
+        onClick = onClick,
+        label = { Text(label) },
+        colors =
+            if (state == TriStateFilterState.EXCLUDE) {
+                FilterChipDefaults.filterChipColors(
+                    selectedContainerColor = MaterialTheme.colorScheme.errorContainer,
+                    selectedLabelColor = MaterialTheme.colorScheme.onErrorContainer,
+                    selectedLeadingIconColor = MaterialTheme.colorScheme.onErrorContainer,
+                )
+            } else {
+                FilterChipDefaults.filterChipColors()
+            },
+        leadingIcon = {
+            Icon(
+                imageVector =
+                    if (state == TriStateFilterState.INCLUDE) {
+                        Icons.Filled.Check
+                    } else {
+                        Icons.Filled.Close
+                    },
+                contentDescription = null,
+                modifier = Modifier.size(FilterChipDefaults.IconSize),
+            )
+        },
+    )
+}
+
+@Composable
+private fun UpdatesFilterSheetContent(
+    filter: UpdatesFilterState,
+    onFilterChange: (UpdatesFilterState) -> Unit,
+    onReset: () -> Unit,
+) {
+    Column(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(bottom = 16.dp),
+    ) {
+        SheetDragHandle()
+        SheetHeader(
+            title = stringResource(R.string.filter),
+            trailing = {
+                TextButton(
+                    onClick = onReset,
+                    enabled = filter.isActive,
+                ) {
+                    Text(stringResource(R.string.reset))
+                }
+            },
+        )
+        SheetCardGroup {
+            TriStateCheckboxRow(
+                label = stringResource(R.string.downloaded),
+                state = filter.downloaded,
+                onStateChange = { onFilterChange(filter.copy(downloaded = it)) },
+            )
+            SheetCardDivider()
+            TriStateCheckboxRow(
+                label = stringResource(R.string.unread),
+                state = filter.unread,
+                onStateChange = { onFilterChange(filter.copy(unread = it)) },
+            )
+            SheetCardDivider()
+            TriStateCheckboxRow(
+                label = stringResource(R.string.started),
+                state = filter.started,
+                onStateChange = { onFilterChange(filter.copy(started = it)) },
+            )
+            SheetCardDivider()
+            TriStateCheckboxRow(
+                label = stringResource(R.string.bookmarked),
+                state = filter.bookmarked,
+                onStateChange = { onFilterChange(filter.copy(bookmarked = it)) },
+            )
+        }
+    }
 }
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -322,6 +506,8 @@ private fun RecentsList(
     onSubChapterLongClick: (RecentChapterUiState) -> Unit,
     onSectionFooterClick: (RecentsSectionUiState) -> Unit,
     onSwipeMarkRead: ((RecentChapterUiState) -> Unit)?,
+    onUpdatesFilterClick: () -> Unit,
+    onUpdatesFilterChange: (UpdatesFilterState) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     LazyColumn(
@@ -329,6 +515,15 @@ private fun RecentsList(
         contentPadding = contentPadding,
         modifier = modifier.fillMaxSize(),
     ) {
+        if (state.viewType.isUpdates) {
+            item(key = "updates-filter-bar") {
+                UpdatesFilterBar(
+                    filter = state.updatesFilter,
+                    onFilterClick = onUpdatesFilterClick,
+                    onFilterChange = onUpdatesFilterChange,
+                )
+            }
+        }
         if (state.sections.isNotEmpty()) {
             state.sections.forEachIndexed { sectionIndex, section ->
                 val showHeader =

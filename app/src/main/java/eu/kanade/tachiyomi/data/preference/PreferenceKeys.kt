@@ -255,6 +255,14 @@ object PreferenceKeys {
     const val showReadInAllRecents = "show_read_in_all_recents"
     const val showTitleFirstInRecents = "show_title_first_in_recents"
 
+    const val filterUpdatesDownloaded = "pref_filter_updates_downloaded"
+    const val filterUpdatesUnread = "pref_filter_updates_unread"
+    const val filterUpdatesStarted = "pref_filter_updates_started"
+    const val filterUpdatesBookmarked = "pref_filter_updates_bookmarked"
+
+    const val swipeChapterToEndAction = "pref_chapter_swipe_start_action"
+    const val swipeChapterToStartAction = "pref_chapter_swipe_end_action"
+
     const val showUpdatedTime = "show_updated_time"
 
     const val categoryNumberOfItems = "display_number_of_items"

@@ -22,6 +22,7 @@ import eu.kanade.tachiyomi.extension.model.RepoMetadata
 import eu.kanade.tachiyomi.extension.model.allowsNsfw
 import eu.kanade.tachiyomi.extension.model.migrateLegacyShowNsfwSource
 import eu.kanade.tachiyomi.extension.util.ExtensionInstaller
+import eu.kanade.tachiyomi.presentation.browse.TriStateFilterState
 import eu.kanade.tachiyomi.ui.library.LibraryItem
 import eu.kanade.tachiyomi.ui.library.filter.FilterBottomSheet
 import eu.kanade.tachiyomi.ui.migration.MigrationFlags
@@ -34,6 +35,7 @@ import eu.kanade.tachiyomi.ui.reader.settings.ReadingModeType
 import eu.kanade.tachiyomi.ui.reader.viewer.ViewerNavigation
 import eu.kanade.tachiyomi.ui.recents.RecentMangaAdapter
 import eu.kanade.tachiyomi.ui.recents.RecentsPresenter
+import eu.kanade.tachiyomi.ui.recents.UpdatesFilterState
 import eu.kanade.tachiyomi.ui.source.searchhistory.SearchHistoryEntry
 import eu.kanade.tachiyomi.util.lang.resolveUse24Hour
 import eu.kanade.tachiyomi.util.lang.textDateFormatFor
@@ -596,6 +598,26 @@ class PreferencesHelper(
     fun collapseGroupedHistory() = flowPrefs.getBoolean("collapse_group_history", true)
 
     fun showTitleFirstInRecents() = flowPrefs.getBoolean(Keys.showTitleFirstInRecents, false)
+
+    fun filterUpdatesDownloaded() = flowPrefs.getEnum(Keys.filterUpdatesDownloaded, TriStateFilterState.IGNORE)
+
+    fun filterUpdatesUnread() = flowPrefs.getEnum(Keys.filterUpdatesUnread, TriStateFilterState.IGNORE)
+
+    fun filterUpdatesStarted() = flowPrefs.getEnum(Keys.filterUpdatesStarted, TriStateFilterState.IGNORE)
+
+    fun filterUpdatesBookmarked() = flowPrefs.getEnum(Keys.filterUpdatesBookmarked, TriStateFilterState.IGNORE)
+
+    fun updatesFilterState() =
+        UpdatesFilterState(
+            downloaded = filterUpdatesDownloaded().get(),
+            unread = filterUpdatesUnread().get(),
+            started = filterUpdatesStarted().get(),
+            bookmarked = filterUpdatesBookmarked().get(),
+        )
+
+    fun swipeChapterToEndAction() = flowPrefs.getEnum(Keys.swipeChapterToEndAction, ChapterSwipeAction.DEFAULT_TO_END)
+
+    fun swipeChapterToStartAction() = flowPrefs.getEnum(Keys.swipeChapterToStartAction, ChapterSwipeAction.DEFAULT_TO_START)
 
     fun lastExtCheck() = flowPrefs.getLong("last_ext_check", 0)
 

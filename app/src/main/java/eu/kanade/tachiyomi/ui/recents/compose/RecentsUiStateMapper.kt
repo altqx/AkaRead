@@ -16,6 +16,7 @@ import eu.kanade.tachiyomi.ui.recents.DateItem
 import eu.kanade.tachiyomi.ui.recents.RecentMangaHeaderItem
 import eu.kanade.tachiyomi.ui.recents.RecentMangaItem
 import eu.kanade.tachiyomi.ui.recents.RecentsViewType
+import eu.kanade.tachiyomi.ui.recents.UpdatesFilterState
 import eu.kanade.tachiyomi.util.chapter.ChapterUtil.Companion.preferredChapterName
 import eu.kanade.tachiyomi.util.isLocal
 import eu.kanade.tachiyomi.util.system.relativeDayFromNow
@@ -82,6 +83,8 @@ class RecentsUiStateMapper(
         downloadsQueue: List<Download>,
         downloadsPaused: Boolean,
         downloadsSheetVisible: Boolean,
+        updatesFilter: UpdatesFilterState = UpdatesFilterState.DEFAULT,
+        updatesFilterSheetVisible: Boolean = false,
     ): RecentsUiState {
         val showTitleFirst = preferences.showTitleFirstInRecents().get()
         val showRemoveHistoryPref = preferences.showRecentsRemHistory().get()
@@ -173,6 +176,8 @@ class RecentsUiStateMapper(
             downloadsSheetVisible = downloadsSheetVisible,
             downloads = mapDownloads(downloadsQueue),
             downloadsPaused = downloadsPaused,
+            updatesFilter = updatesFilter,
+            updatesFilterSheetVisible = updatesFilterSheetVisible,
         )
     }
 

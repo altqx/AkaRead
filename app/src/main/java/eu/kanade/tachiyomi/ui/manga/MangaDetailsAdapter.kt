@@ -6,6 +6,7 @@ import android.widget.TextView
 import androidx.recyclerview.widget.ItemTouchHelper
 import eu.davidea.flexibleadapter.items.IFlexible
 import eu.kanade.tachiyomi.R
+import eu.kanade.tachiyomi.data.preference.ChapterSwipeAction
 import eu.kanade.tachiyomi.data.preference.PreferencesHelper
 import eu.kanade.tachiyomi.ui.manga.chapter.BaseChapterAdapter
 import eu.kanade.tachiyomi.ui.manga.chapter.ChapterItem
@@ -86,19 +87,19 @@ class MangaDetailsAdapter(
         direction: Int,
     ) {
         super.onItemSwiped(position, direction)
-        when (direction) {
-            ItemTouchHelper.RIGHT ->
-                if (recyclerView.resources.isLTR) {
-                    controller.bookmarkChapter(position)
-                } else {
-                    controller.toggleReadChapter(position)
-                }
-            ItemTouchHelper.LEFT ->
-                if (recyclerView.resources.isLTR) {
-                    controller.toggleReadChapter(position)
-                } else {
-                    controller.bookmarkChapter(position)
-                }
+        val toEnd = preferences.swipeChapterToEndAction().get()
+        val toStart = preferences.swipeChapterToStartAction().get()
+        val action =
+            when (direction) {
+                ItemTouchHelper.RIGHT -> if (recyclerView.resources.isLTR) toEnd else toStart
+                ItemTouchHelper.LEFT -> if (recyclerView.resources.isLTR) toStart else toEnd
+                else -> ChapterSwipeAction.Disabled
+            }
+        when (action) {
+            ChapterSwipeAction.ToggleBookmark -> controller.bookmarkChapter(position)
+            ChapterSwipeAction.ToggleRead -> controller.toggleReadChapter(position)
+            ChapterSwipeAction.Download -> controller.downloadChapter(position)
+            ChapterSwipeAction.Disabled -> Unit
         }
     }
 

@@ -3,6 +3,7 @@ package eu.kanade.tachiyomi.presentation.recents
 import androidx.annotation.StringRes
 import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.presentation.manga.ChapterDownloadUiState
+import eu.kanade.tachiyomi.ui.recents.UpdatesFilterState
 
 enum class RecentsViewTab(
     @StringRes val labelRes: Int,
@@ -88,4 +89,6 @@ data class RecentsUiState(
     val downloadsPaused: Boolean = false,
     val upcomingSheetVisible: Boolean = false,
     val upcomingGroups: List<UpcomingDateGroupUiState> = emptyList(),
+    val updatesFilter: UpdatesFilterState = UpdatesFilterState.DEFAULT,
+    val updatesFilterSheetVisible: Boolean = false,
 )
