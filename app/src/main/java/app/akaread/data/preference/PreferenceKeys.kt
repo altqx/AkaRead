@@ -42,6 +42,10 @@ object PreferenceKeys {
 
     const val flashColor = "pref_reader_flash_color"
 
+    const val readerBackgroundMusicEnabled = "pref_reader_background_music_enabled"
+
+    const val readerBackgroundMusicVolume = "pref_reader_background_music_volume"
+
     const val customBrightness = "pref_custom_brightness_key"
 
     const val customBrightnessValue = "custom_brightness_value"

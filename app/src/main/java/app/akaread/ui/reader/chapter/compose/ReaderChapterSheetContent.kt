@@ -21,6 +21,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.MusicNote
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -195,16 +197,28 @@ private fun ReaderChapterListItem(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = title,
-                    style =
-                        MaterialTheme.typography.bodyMedium.copy(
-                            fontWeight = titleWeight,
-                        ),
-                    color = titleColor,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = title,
+                        style =
+                            MaterialTheme.typography.bodyMedium.copy(
+                                fontWeight = titleWeight,
+                            ),
+                        color = titleColor,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                    if (item.chapter.hasMusic) {
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Icon(
+                            imageVector = Icons.Outlined.MusicNote,
+                            contentDescription = stringResource(R.string.background_music),
+                            tint = subtitleColor,
+                            modifier = Modifier.size(14.dp),
+                        )
+                    }
+                }
                 if (subtitle.isNotEmpty() || isCurrent) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,

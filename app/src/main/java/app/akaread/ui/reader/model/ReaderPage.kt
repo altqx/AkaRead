@@ -11,7 +11,12 @@ open class ReaderPage(
     var stream: (() -> InputStream)? = null,
     var bg: Drawable? = null,
     var bgType: Int? = null,
+    musicKey: String? = null,
+    var pageFileName: String? = null,
 ) : Page(index, url, imageUrl, null) {
+    init {
+        this.musicKey = musicKey
+    }
     /** Value to check if this page is used to as if it was too wide */
     var shiftedPage: Boolean = false
 

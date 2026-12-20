@@ -70,6 +70,7 @@ data class ChapterUiState(
     val showThumbnail: Boolean = false,
     val selected: Boolean = false,
     val bookmarked: Boolean = false,
+    val hasMusic: Boolean = false,
     val read: Boolean = false,
     val downloadState: ChapterDownloadUiState = ChapterDownloadUiState.NotDownloaded,
     val downloadProgress: Float = 0f,

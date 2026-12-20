@@ -266,6 +266,23 @@ class SettingsReaderController : ComposeSettingsController() {
             }
 
             preferenceCategory {
+                titleRes = R.string.background_music
+
+                switchPreference {
+                    bindTo(preferences.readerBackgroundMusicEnabled())
+                    titleRes = R.string.background_music
+                    summaryRes = R.string.background_music_summary
+                }
+                sliderPreference {
+                    bindTo(preferences.readerBackgroundMusicVolume())
+                    titleRes = R.string.background_music_volume
+                    entryValues = (0..100 step 5).toList()
+                    valueFormatter = { "$it%" }
+                    visibleIf(preferences.readerBackgroundMusicEnabled()) { it }
+                }
+            }
+
+            preferenceCategory {
                 titleRes = R.string.reading
 
                 switchPreference {

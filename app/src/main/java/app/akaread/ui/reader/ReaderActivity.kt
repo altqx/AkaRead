@@ -92,6 +92,7 @@ import app.akaread.ui.main.SearchActivity
 import app.akaread.ui.reader.ReaderViewModel.SetAsCoverResult.AddToLibraryFirst
 import app.akaread.ui.reader.ReaderViewModel.SetAsCoverResult.Error
 import app.akaread.ui.reader.ReaderViewModel.SetAsCoverResult.Success
+import app.akaread.ui.reader.audio.ReaderAudioController
 import app.akaread.ui.reader.compose.ReaderChromeHandlers
 import app.akaread.ui.reader.compose.ReaderComposeChromeRoot
 import app.akaread.ui.reader.compose.ReaderComposeChromeState
@@ -258,6 +259,9 @@ class ReaderActivity :
     private val composeChromeState = ReaderComposeChromeState()
     private var composeChromeView: ComposeView? = null
     private var needsReaderRecreateOnSettingsDismiss = false
+    private var audioController: ReaderAudioController? = null
+    private var isBackgroundMusicMuted = false
+    private var lastAudioChapterId: Long? = null
 
     companion object {
         const val SHIFT_DOUBLE_PAGES = "shiftingDoublePages"
@@ -432,6 +436,7 @@ class ReaderActivity :
         }
 
         binding.chaptersSheet.chaptersBottomSheet.setup(this)
+        audioController = ReaderAudioController(this)
         config = ReaderConfig()
         initializeMenu()
 
@@ -531,6 +536,8 @@ class ReaderActivity :
      */
     override fun onDestroy() {
         pauseAutoScroll()
+        audioController?.release()
+        audioController = null
         super.onDestroy()
         viewer?.destroy()
         binding.chaptersSheet.chaptersBottomSheet.adapter = null
@@ -1340,6 +1347,7 @@ class ReaderActivity :
                 manuallyShiftedPages = true
             },
             onToggleBookmark = { toggleCurrentChapterBookmark() },
+            onToggleBackgroundMusicMute = { toggleBackgroundMusicMute() },
             onToggleAutoScroll = { toggleAutoScroll() },
             onAutoScrollSpeedChange = { speed ->
                 preferences.autoScrollSpeed().set(AutoScrollSpeed.clamp(speed))
@@ -1452,6 +1460,14 @@ class ReaderActivity :
             },
             onFlashColorChange = {
                 preferences.flashColor().set(it)
+                syncComposeSettingsState()
+            },
+            onBackgroundMusicEnabledChange = {
+                preferences.readerBackgroundMusicEnabled().set(it)
+                syncComposeSettingsState()
+            },
+            onBackgroundMusicVolumeChange = {
+                preferences.readerBackgroundMusicVolume().set(it.coerceIn(0, 100))
                 syncComposeSettingsState()
             },
             onCropBordersChange = {
@@ -1647,6 +1663,8 @@ class ReaderActivity :
                 flashDurationMillis = preferences.flashDurationMillis().get(),
                 flashInterval = preferences.flashPageInterval().get(),
                 flashColor = preferences.flashColor().get(),
+                backgroundMusicEnabled = preferences.readerBackgroundMusicEnabled().get(),
+                backgroundMusicVolume = preferences.readerBackgroundMusicVolume().get(),
                 cropBorders = preferences.cropBorders().get(),
                 cropBordersWebtoon =
                     if (hasMargins) {
@@ -2098,6 +2116,7 @@ class ReaderActivity :
 
     override fun onPause() {
         pauseAutoScroll()
+        audioController?.onPause()
         viewModel.saveCurrentChapterReadingProgress()
         super.onPause()
     }
@@ -2195,6 +2214,7 @@ class ReaderActivity :
 
     override fun onResume() {
         super.onResume()
+        audioController?.onResume()
         viewModel.onReaderResumed()
     }
 
@@ -2280,6 +2300,8 @@ class ReaderActivity :
         composeChromeState.title = viewModel.manga!!.title
         composeChromeState.subtitle = chapter.preferredChapterName(this, viewModel.manga!!, preferences)
         syncComposeTopBarChapterState(chapter)
+        syncChapterAudioState(viewerChapters.currChapter, force = true)
+        audioController?.onChapterChanged(viewerChapters.currChapter)
         composeChromeState.hasMultiplePages = currentChapterPageCount > 1
         composeChromeState.hasPreviousChapter = viewerChapters.prevChapter != null
         composeChromeState.hasNextChapter = viewerChapters.nextChapter != null
@@ -2412,6 +2434,8 @@ class ReaderActivity :
     ) {
         viewModel.onPageSelected(page, hasExtraPage)
         flashPage()
+        syncChapterAudioState(page.chapter)
+        audioController?.onPageSelected(page)
         val pages = page.chapter.pages ?: return
 
         val effectiveR2L = isR2LViewer()
@@ -2891,6 +2915,36 @@ class ReaderActivity :
         binding.chaptersSheet.chaptersBottomSheet.refreshList()
     }
 
+    private fun toggleBackgroundMusicMute() {
+        if (!preferences.readerBackgroundMusicEnabled().get()) {
+            preferences.readerBackgroundMusicEnabled().set(true)
+            isBackgroundMusicMuted = false
+            audioController?.setMuted(false)
+        } else {
+            isBackgroundMusicMuted = !isBackgroundMusicMuted
+            audioController?.setMuted(isBackgroundMusicMuted)
+        }
+        composeChromeState.isBackgroundMusicMuted =
+            isBackgroundMusicMuted || !preferences.readerBackgroundMusicEnabled().get()
+        syncComposeSettingsState()
+    }
+
+    private fun syncChapterAudioState(
+        readerChapter: ReaderChapter?,
+        force: Boolean = false,
+    ) {
+        val chapterId = readerChapter?.chapter?.id
+        if (!force && chapterId != null && chapterId == lastAudioChapterId) return
+        lastAudioChapterId = chapterId
+        val hasAudio =
+            readerChapter?.let { ch ->
+                ch.pageLoader?.hasAudio(ch.pages.orEmpty()) == true
+            } ?: false
+        composeChromeState.hasBackgroundMusic = hasAudio
+        composeChromeState.isBackgroundMusicMuted =
+            isBackgroundMusicMuted || !preferences.readerBackgroundMusicEnabled().get()
+    }
+
     private fun openChapterInBrowser() {
         val chapterUrl = viewModel.getChapterUrl() ?: return
         openInBrowser(chapterUrl, forceBrowser = true, fullBrowser = true)
@@ -2955,6 +3009,17 @@ class ReaderActivity :
             preferences.keepScreenOn().asImmediateFlowIn(scope) {
                 keepScreenOnPrefEnabled = it
                 applyKeepScreenOn()
+            }
+
+            preferences.readerBackgroundMusicEnabled().asImmediateFlowIn(scope) { enabled ->
+                audioController?.setEnabled(enabled)
+                composeChromeState.isBackgroundMusicMuted = isBackgroundMusicMuted || !enabled
+                syncComposeSettingsState()
+            }
+
+            preferences.readerBackgroundMusicVolume().asImmediateFlowIn(scope) { volume ->
+                audioController?.setVolume(volume / 100f)
+                syncComposeSettingsState()
             }
 
             preferences.customBrightness().asImmediateFlowIn(scope) { setCustomBrightness(it) }

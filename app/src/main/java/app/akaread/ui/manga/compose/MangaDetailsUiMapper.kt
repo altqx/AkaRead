@@ -120,6 +120,7 @@ object MangaDetailsUiMapper {
                     showThumbnail = showChapterThumbnails,
                     selected = isSelected,
                     bookmarked = chapter.bookmark && !itemLocked,
+                    hasMusic = chapter.hasMusic,
                     read = chapter.read && !itemLocked,
                     downloadState = downloadState,
                     downloadProgress = downloadProgress,

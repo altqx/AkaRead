@@ -1,7 +1,9 @@
 package app.akaread.ui.reader.loader
 
 import androidx.annotation.CallSuper
+import app.akaread.ui.reader.audio.ReaderAudioManifest
 import app.akaread.ui.reader.model.ReaderPage
+import java.io.File
 
 /**
  * A loader used to load pages into the reader. Any open resources must be cleaned up when the
@@ -42,4 +44,15 @@ abstract class PageLoader {
      * online source is used.
      */
     open fun retryPage(page: ReaderPage) {}
+
+    open val audioManifest: ReaderAudioManifest?
+        get() = null
+
+    open suspend fun resolveAudioFile(
+        page: ReaderPage,
+        key: String,
+    ): File? = null
+
+    fun hasAudio(pages: List<ReaderPage>): Boolean =
+        audioManifest?.hasEntries == true || pages.any { !it.musicKey.isNullOrBlank() }
 }

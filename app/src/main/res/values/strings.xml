@@ -544,6 +544,11 @@
     <string name="flash_black">Black</string>
     <string name="flash_white">White</string>
     <string name="flash_white_then_black">White and Black</string>
+    <string name="background_music">Background music</string>
+    <string name="background_music_summary">Play official webtoon soundtracks and local audio sidecars when available</string>
+    <string name="background_music_volume">Music volume</string>
+    <string name="mute_background_music">Mute background music</string>
+    <string name="unmute_background_music">Unmute background music</string>
     <string name="skip_read_chapters">Skip chapters marked read</string>
     <string name="skip_filtered_chapters">Skip filtered chapters</string>
     <string name="skip_dupe_chapters">Skip duplicate chapters</string>

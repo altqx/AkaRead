@@ -23,10 +23,15 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withLock
 import eu.kanade.tachiyomi.network.HttpException
+import timber.log.Timber
+import java.io.File
 import java.io.FileNotFoundException
 import java.io.IOException
+import java.security.MessageDigest
 import java.util.concurrent.ConcurrentHashMap
 
 /**
@@ -54,6 +59,8 @@ class HttpPageLoader(
 
     private val downloadJobs = ConcurrentHashMap<Int, Job>()
     private val downloadSemaphore = Semaphore(MAX_CONCURRENT_DOWNLOADS)
+    private val audioDownloadLocks = ConcurrentHashMap<String, Mutex>()
+    private val audioCacheDir: File by lazy { File(preferences.context.cacheDir, AUDIO_CACHE_DIR) }
 
     @Volatile
     private var selectedIndex = -1
@@ -73,7 +80,12 @@ class HttpPageLoader(
             launchIO {
                 try {
                     // Convert to pages without reader information
-                    val pagesToSave = pages.map { Page(it.index, it.url, it.imageUrl) }
+                    val pagesToSave =
+                        pages.map {
+                            Page(it.index, it.url, it.imageUrl).apply {
+                                musicKey = it.musicKey
+                            }
+                        }
                     chapterCache.putPageListToCache(chapter.chapter, pagesToSave)
                 } catch (e: Throwable) {
                     if (e is CancellationException) {
@@ -97,7 +109,7 @@ class HttpPageLoader(
         val pages = cached ?: fetchPageListWithRetry()
         return pages
             .mapIndexed { index, page ->
-                ReaderPage(index, page.url, page.imageUrl)
+                ReaderPage(index, page.url, page.imageUrl, musicKey = page.musicKey)
             }.also {
                 selectedIndex = if (it.isEmpty()) -1 else chapter.requestedPage.coerceIn(0, it.lastIndex)
             }
@@ -318,7 +330,102 @@ class HttpPageLoader(
         }
     }
 
+    override suspend fun resolveAudioFile(
+        page: ReaderPage,
+        key: String,
+    ): File? {
+        if (isRecycled || key.isBlank()) return null
+        val cacheKey = sha256Hex("${source.id}:$key")
+        val mutex = audioDownloadLocks.computeIfAbsent(cacheKey) { Mutex() }
+        return withIOContext {
+            mutex.withLock {
+                if (isRecycled) return@withLock null
+                val extension = safeAudioExtension(key)
+                val targetFile = File(audioCacheDir, "$cacheKey.$extension")
+                if (targetFile.isFile && targetFile.length() > 0L) {
+                    targetFile.setLastModified(System.currentTimeMillis())
+                    return@withLock targetFile
+                }
+
+                if (!audioCacheDir.exists()) {
+                    audioCacheDir.mkdirs()
+                }
+                val tmpFile = File(audioCacheDir, "$cacheKey.$extension.tmp")
+                try {
+                    val musicPage =
+                        Page(page.index, page.url, page.imageUrl).apply {
+                            musicKey = key
+                        }
+                    source.getMusic(musicPage).use { response ->
+                        response.body.byteStream().use { input ->
+                            tmpFile.outputStream().use { output ->
+                                input.copyTo(output)
+                            }
+                        }
+                    }
+                    if (!tmpFile.isFile || tmpFile.length() <= 0L) {
+                        tmpFile.delete()
+                        return@withLock null
+                    }
+                    if (!tmpFile.renameTo(targetFile)) {
+                        tmpFile.copyTo(targetFile, overwrite = true)
+                        tmpFile.delete()
+                    }
+                    pruneAudioCacheIfNeeded(audioCacheDir, keepFile = targetFile)
+                    targetFile
+                } catch (e: CancellationException) {
+                    tmpFile.delete()
+                    throw e
+                } catch (e: Throwable) {
+                    tmpFile.delete()
+                    Timber.w(e, "Failed to fetch reader audio for source %d", source.id)
+                    null
+                }
+            }
+        }
+    }
+
+    private fun safeAudioExtension(key: String): String {
+        val clean = key.substringBefore('?').substringBefore('#')
+        val ext = clean.substringAfterLast('.', "").lowercase()
+        return if (ext in SAFE_AUDIO_EXTENSIONS) ext else "audio"
+    }
+
+    private fun sha256Hex(input: String): String {
+        val digest = MessageDigest.getInstance("SHA-256").digest(input.toByteArray(Charsets.UTF_8))
+        return buildString(digest.size * 2) {
+            for (byte in digest) {
+                val unsigned = byte.toInt() and 0xFF
+                append(HEX_CHARS[unsigned ushr 4])
+                append(HEX_CHARS[unsigned and 0x0F])
+            }
+        }
+    }
+
+    private fun pruneAudioCacheIfNeeded(
+        dir: File,
+        keepFile: File,
+    ) {
+        val files = dir.listFiles()?.filter { it.isFile && !it.name.endsWith(".tmp") } ?: return
+        var totalBytes = files.sumOf { it.length() }
+        if (totalBytes <= MAX_AUDIO_CACHE_BYTES) return
+
+        val ordered = files.sortedBy { it.lastModified() }
+        for (candidate in ordered) {
+            if (totalBytes <= MAX_AUDIO_CACHE_BYTES) break
+            if (candidate.name == keepFile.name) continue
+            val size = candidate.length()
+            if (candidate.delete()) {
+                totalBytes -= size
+            }
+        }
+    }
+
     private companion object {
         const val MAX_CONCURRENT_DOWNLOADS = 4
+        const val AUDIO_CACHE_DIR = "reader_audio_cache"
+        const val MAX_AUDIO_CACHE_BYTES = 50L * 1024 * 1024
+        val SAFE_AUDIO_EXTENSIONS = setOf("mp3", "ogg", "m4a", "aac", "wav", "opus", "flac", "webm")
+        const val HEX_CHARS = "0123456789abcdef"
     }
 }

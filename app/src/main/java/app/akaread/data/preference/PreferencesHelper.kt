@@ -186,6 +186,10 @@ class PreferencesHelper(
 
     fun flashColor() = flowPrefs.getEnum(Keys.flashColor, FlashColor.BLACK)
 
+    fun readerBackgroundMusicEnabled() = flowPrefs.getBoolean(Keys.readerBackgroundMusicEnabled, true)
+
+    fun readerBackgroundMusicVolume() = flowPrefs.getInt(Keys.readerBackgroundMusicVolume, 80)
+
     fun customBrightness() = flowPrefs.getBoolean(Keys.customBrightness, false)
 
     fun customBrightnessValue() = flowPrefs.getInt(Keys.customBrightnessValue, 0)

@@ -133,6 +133,8 @@ data class ReaderSettingsState(
     val flashDurationMillis: Int = 100,
     val flashInterval: Int = 1,
     val flashColor: FlashColor = FlashColor.BLACK,
+    val backgroundMusicEnabled: Boolean = true,
+    val backgroundMusicVolume: Int = 80,
     val cropBorders: Boolean = false,
     val cropBordersWebtoon: Boolean = false,
     val pageTransitions: Boolean = true,
@@ -200,6 +202,8 @@ fun ReaderSettingsSheetContent(
     onFlashDurationChange: (Int) -> Unit = {},
     onFlashIntervalChange: (Int) -> Unit = {},
     onFlashColorChange: (FlashColor) -> Unit = {},
+    onBackgroundMusicEnabledChange: (Boolean) -> Unit = {},
+    onBackgroundMusicVolumeChange: (Int) -> Unit = {},
     onCropBordersChange: (Boolean) -> Unit = {},
     onCropBordersWebtoonChange: (Boolean) -> Unit = {},
     onPageTransitionsChange: (Boolean) -> Unit = {},
@@ -296,6 +300,8 @@ fun ReaderSettingsSheetContent(
                                 onFlashDurationChange = onFlashDurationChange,
                                 onFlashIntervalChange = onFlashIntervalChange,
                                 onFlashColorChange = onFlashColorChange,
+                                onBackgroundMusicEnabledChange = onBackgroundMusicEnabledChange,
+                                onBackgroundMusicVolumeChange = onBackgroundMusicVolumeChange,
                                 onReadingModeChange = onReadingModeChange,
                                 onOrientationChange = onOrientationChange,
                                 onBackgroundColorChange = onBackgroundColorChange,
@@ -365,6 +371,8 @@ private fun GeneralTab(
     onFlashDurationChange: (Int) -> Unit,
     onFlashIntervalChange: (Int) -> Unit,
     onFlashColorChange: (FlashColor) -> Unit,
+    onBackgroundMusicEnabledChange: (Boolean) -> Unit,
+    onBackgroundMusicVolumeChange: (Int) -> Unit,
     onReadingModeChange: (Int) -> Unit,
     onOrientationChange: (Int) -> Unit,
     onBackgroundColorChange: (Int) -> Unit,
@@ -476,6 +484,31 @@ private fun GeneralTab(
                             ),
                         selectedValue = state.flashColor.ordinal,
                         onSelect = { onFlashColorChange(FlashColor.entries[it]) },
+                    )
+                }
+            }
+        }
+        SheetSectionLabel(text = stringResource(R.string.background_music))
+        SheetCardGroup {
+            SheetSwitchRow(
+                stringResource(R.string.background_music),
+                state.backgroundMusicEnabled,
+                onBackgroundMusicEnabledChange,
+            )
+            AnimatedVisibility(
+                visible = state.backgroundMusicEnabled,
+                enter = expandVertically(spring(stiffness = Spring.StiffnessMediumLow)) + fadeIn(),
+                exit = shrinkVertically(spring(stiffness = Spring.StiffnessMediumLow)) + fadeOut(),
+            ) {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    SheetCardDivider()
+                    SliderRow(
+                        label = stringResource(R.string.background_music_volume),
+                        valueText = "${state.backgroundMusicVolume}%",
+                        value = state.backgroundMusicVolume.toFloat(),
+                        valueRange = 0f..100f,
+                        steps = 19,
+                        onValueChange = { onBackgroundMusicVolumeChange(((it / 5f).roundToInt() * 5).coerceIn(0, 100)) },
                     )
                 }
             }

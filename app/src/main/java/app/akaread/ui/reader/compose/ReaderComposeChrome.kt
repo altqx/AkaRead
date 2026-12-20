@@ -15,6 +15,8 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.MusicNote
+import androidx.compose.material.icons.outlined.MusicOff
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -66,6 +68,8 @@ class ReaderComposeChromeState {
     var shiftTopIconRes by mutableStateOf(R.drawable.ic_page_next_outline_24dp)
     var isChapterBookmarked by mutableStateOf(false)
     var canOpenChapterInBrowser by mutableStateOf(false)
+    var hasBackgroundMusic by mutableStateOf(false)
+    var isBackgroundMusicMuted by mutableStateOf(false)
     var isAutoScrolling by mutableStateOf(false)
     var autoScrollSpeed by mutableStateOf(AutoScrollSpeed.DEFAULT_SPEED)
     var showAutoScrollControls by mutableStateOf(true)
@@ -109,6 +113,7 @@ data class ReaderChromeHandlers(
     val onSelectPageLayoutValue: (Int) -> Unit = {},
     val onShiftDoublePageTop: () -> Unit = {},
     val onToggleBookmark: () -> Unit = {},
+    val onToggleBackgroundMusicMute: () -> Unit = {},
     val onToggleAutoScroll: () -> Unit = {},
     val onAutoScrollSpeedChange: (Float) -> Unit = {},
     val onShowAutoScrollControlsChange: (Boolean) -> Unit = {},
@@ -141,6 +146,8 @@ data class ReaderChromeHandlers(
     val onFlashDurationChange: (Int) -> Unit = {},
     val onFlashIntervalChange: (Int) -> Unit = {},
     val onFlashColorChange: (FlashColor) -> Unit = {},
+    val onBackgroundMusicEnabledChange: (Boolean) -> Unit = {},
+    val onBackgroundMusicVolumeChange: (Int) -> Unit = {},
     val onCropBordersChange: (Boolean) -> Unit = {},
     val onCropBordersWebtoonChange: (Boolean) -> Unit = {},
     val onPageTransitionsChange: (Boolean) -> Unit = {},
@@ -196,6 +203,32 @@ fun ReaderComposeChromeRoot(
                         Icon(
                             painter = painterResource(state.shiftTopIconRes),
                             contentDescription = stringResource(R.string.shift_double_pages),
+                        )
+                    }
+                }
+                if (state.hasBackgroundMusic) {
+                    IconButton(onClick = handlers.onToggleBackgroundMusicMute) {
+                        Icon(
+                            imageVector =
+                                if (state.isBackgroundMusicMuted) {
+                                    Icons.Outlined.MusicOff
+                                } else {
+                                    Icons.Outlined.MusicNote
+                                },
+                            contentDescription =
+                                stringResource(
+                                    if (state.isBackgroundMusicMuted) {
+                                        R.string.unmute_background_music
+                                    } else {
+                                        R.string.mute_background_music
+                                    },
+                                ),
+                            tint =
+                                if (!state.isBackgroundMusicMuted) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    LocalContentColor.current
+                                },
                         )
                     }
                 }
@@ -412,6 +445,8 @@ fun ReaderComposeChromeRoot(
                             onFlashDurationChange = handlers.onFlashDurationChange,
                             onFlashIntervalChange = handlers.onFlashIntervalChange,
                             onFlashColorChange = handlers.onFlashColorChange,
+                            onBackgroundMusicEnabledChange = handlers.onBackgroundMusicEnabledChange,
+                            onBackgroundMusicVolumeChange = handlers.onBackgroundMusicVolumeChange,
                             onCropBordersChange = handlers.onCropBordersChange,
                             onCropBordersWebtoonChange = handlers.onCropBordersWebtoonChange,
                             onPageTransitionsChange = handlers.onPageTransitionsChange,

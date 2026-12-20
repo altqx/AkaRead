@@ -88,7 +88,7 @@ class ChapterLoader(
                 source.getFormat(chapter.chapter).let { format ->
                     when (format) {
                         is LocalSource.Format.Directory -> DirectoryPageLoader(format.file)
-                        is LocalSource.Format.Archive -> ArchivePageLoader(format.file.archiveReader())
+                        is LocalSource.Format.Archive -> ArchivePageLoader(format.file.archiveReader(), context.cacheDir)
                         is LocalSource.Format.Epub -> EpubPageLoader(format.file)
                     }
                 }

@@ -164,6 +164,11 @@ fun ReaderSettingsScreen(
     val flashColorPref = remember { preferences.flashColor() }
     val flashColor by flashColorPref.collectAsState()
 
+    val readerBackgroundMusicEnabledPref = remember { preferences.readerBackgroundMusicEnabled() }
+    val readerBackgroundMusicEnabled by readerBackgroundMusicEnabledPref.collectAsState()
+    val readerBackgroundMusicVolumePref = remember { preferences.readerBackgroundMusicVolume() }
+    val readerBackgroundMusicVolume by readerBackgroundMusicVolumePref.collectAsState()
+
     val flowPrefs =
         remember(context) {
             FlowSharedPreferences(TypeSafeSharedPreferences(PreferenceManager.getDefaultSharedPreferences(context)))
@@ -444,6 +449,9 @@ fun ReaderSettingsScreen(
                 put(Keys.flashDurationMillis, index++)
                 put(Keys.flashPageInterval, index++)
                 put(Keys.flashColor, index++)
+                put("category_audio", index++)
+                put(Keys.readerBackgroundMusicEnabled, index++)
+                put(Keys.readerBackgroundMusicVolume, index++)
                 put("category_reading", index++)
                 put(Keys.skipRead, index++)
                 put(Keys.skipFiltered, index++)
@@ -824,6 +832,44 @@ fun ReaderSettingsScreen(
                             flashColor.name,
                         ) { flashColorPref.set(FlashColor.valueOf(it)) }
                     },
+                )
+            }
+        }
+
+        item(key = "category_audio") {
+            CategoryHeader(
+                modifier = if (highlightedKey == "category_audio") Modifier.background(highlightedBackground) else Modifier,
+                title = stringResource(R.string.background_music),
+            )
+        }
+        item(key = Keys.readerBackgroundMusicEnabled) {
+            SwitchPreferenceRow(
+                modifier =
+                    if (highlightedKey == Keys.readerBackgroundMusicEnabled) {
+                        Modifier.background(highlightedBackground)
+                    } else {
+                        Modifier
+                    },
+                title = stringResource(R.string.background_music),
+                summary = stringResource(R.string.background_music_summary),
+                checked = readerBackgroundMusicEnabled,
+                onCheckedChange = { readerBackgroundMusicEnabledPref.set(it) },
+            )
+        }
+        item(key = Keys.readerBackgroundMusicVolume) {
+            AnimatedPreferenceVisibility(visible = readerBackgroundMusicEnabled) {
+                ReaderSliderPreferenceRow(
+                    modifier =
+                        if (highlightedKey == Keys.readerBackgroundMusicVolume) {
+                            Modifier.background(highlightedBackground)
+                        } else {
+                            Modifier
+                        },
+                    title = stringResource(R.string.background_music_volume),
+                    value = readerBackgroundMusicVolume,
+                    entryValues = (0..100 step 5).toList(),
+                    valueFormatter = { "$it%" },
+                    onValueChange = { readerBackgroundMusicVolumePref.set(it) },
                 )
             }
         }
