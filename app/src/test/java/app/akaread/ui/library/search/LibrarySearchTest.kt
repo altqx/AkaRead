@@ -64,4 +64,47 @@ class LibrarySearchTest {
         assertTrue((QueryNode.from("hiatus") as GeneralQueryNode).matchesGeneralField(MangaField.NOTES, mangaWithNotes))
         assertFalse((QueryNode.from("hiatus") as GeneralQueryNode).matchesGeneralField(MangaField.NOTES, mangaWithoutNotes))
     }
+
+    @Test
+    fun matchesAltTitlesInGeneralTitleAndAltQueries() {
+        assertEquals(FieldQueryNode(MangaField.ALT_TITLE, "frieren", false), QueryNode.from("alt:frieren"))
+        assertEquals(FieldQueryNode(MangaField.ALT_TITLE, "sousou", false), QueryNode.from("alttitle:sousou"))
+        assertEquals(FieldQueryNode(MangaField.ALT_TITLE, "frieren", true), QueryNode.from("-alt:frieren"))
+        assertEquals(FieldQueryNode(MangaField.ALT_TITLE, "", false), QueryNode.from("alt:''"))
+        assertTrue(MangaField.ALT_TITLE.fieldOnly)
+
+        val mangaWithAlts =
+            MangaImpl().apply {
+                favorite = false
+                title = "Frieren: Beyond Journey's End"
+                altTitles = listOf("Sousou no Frieren", "Frieren’s Farewell", "葬送のフリーレン")
+            }
+        val mangaWithoutAlts =
+            MangaImpl().apply {
+                favorite = false
+                title = "Solo Title"
+                altTitles = emptyList()
+            }
+
+        assertTrue((QueryNode.from("sousou") as GeneralQueryNode).matchesGeneralField(MangaField.TITLE, mangaWithAlts))
+        assertTrue((QueryNode.from("\"Frieren's Farewell\"") as GeneralQueryNode).matchesGeneralField(MangaField.TITLE, mangaWithAlts))
+        assertTrue((QueryNode.from("フリーレン") as GeneralQueryNode).matchesGeneralField(MangaField.TITLE, mangaWithAlts))
+        assertFalse((QueryNode.from("sousou") as GeneralQueryNode).matchesGeneralField(MangaField.TITLE, mangaWithoutAlts))
+
+        assertTrue((QueryNode.from("title:sousou") as FieldQueryNode).matchesTitle(mangaWithAlts))
+        assertTrue((QueryNode.from("title:beyond") as FieldQueryNode).matchesTitle(mangaWithAlts))
+        assertFalse((QueryNode.from("-title:sousou") as FieldQueryNode).matchesTitle(mangaWithAlts))
+        assertTrue((QueryNode.from("-title:other") as FieldQueryNode).matchesTitle(mangaWithAlts))
+        assertFalse((QueryNode.from("title:''") as FieldQueryNode).matchesTitle(mangaWithAlts))
+
+        assertTrue((QueryNode.from("alt:sousou") as FieldQueryNode).matchesAltTitle(mangaWithAlts))
+        assertTrue((QueryNode.from("alttitle:Frieren's") as FieldQueryNode).matchesAltTitle(mangaWithAlts))
+        assertFalse((QueryNode.from("alt:beyond") as FieldQueryNode).matchesAltTitle(mangaWithAlts))
+        assertFalse((QueryNode.from("-alt:sousou") as FieldQueryNode).matchesAltTitle(mangaWithAlts))
+        assertTrue((QueryNode.from("-alt:missing") as FieldQueryNode).matchesAltTitle(mangaWithAlts))
+        assertTrue((QueryNode.from("alt:''") as FieldQueryNode).matchesAltTitle(mangaWithoutAlts))
+        assertFalse((QueryNode.from("alt:''") as FieldQueryNode).matchesAltTitle(mangaWithAlts))
+        assertTrue((QueryNode.from("-alt:''") as FieldQueryNode).matchesAltTitle(mangaWithAlts))
+        assertFalse((QueryNode.from("-alt:''") as FieldQueryNode).matchesAltTitle(mangaWithoutAlts))
+    }
 }

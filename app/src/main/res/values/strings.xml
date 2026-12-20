@@ -1608,4 +1608,12 @@
     <string name="webgpu_transition_fade_white">Fade to white</string>
     <string name="webgpu_transition_none">None</string>
     <string name="webgpu_renderer_fallback">WebGPU renderer failed to initialize; using standard renderer</string>
+    <string name="alternative_titles">Alternative titles</string>
+    <string name="related_manga">Related</string>
+    <string name="manga_stats_followers">followers</string>
+    <string name="manga_stats_views">views</string>
+    <string name="manga_stats_likes">likes</string>
+    <string name="content_rating_suggestive">Suggestive</string>
+    <string name="content_rating_erotica">Erotica</string>
+    <string name="content_rating_adult">Adult</string>
 </resources>

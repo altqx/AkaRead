@@ -189,6 +189,7 @@ interface Manga : SManga {
      * read types
      */
     fun defaultReaderType(): Int {
+        readingMode?.let { return it.toReadingModeFlag() }
         val sourceName = AppGraph.get().sourceManager.getOrStub(source).name
         val currentTags = genre?.split(",")?.map { it.trim().lowercase(Locale.US) } ?: emptyList()
         return if (currentTags.any
@@ -432,3 +433,12 @@ interface Manga : SManga {
             }
     }
 }
+
+fun SManga.ReadingMode.toReadingModeFlag(): Int =
+    when (this) {
+        SManga.ReadingMode.LEFT_TO_RIGHT -> ReadingModeType.LEFT_TO_RIGHT.flagValue
+        SManga.ReadingMode.RIGHT_TO_LEFT -> ReadingModeType.RIGHT_TO_LEFT.flagValue
+        SManga.ReadingMode.VERTICAL -> ReadingModeType.VERTICAL.flagValue
+        SManga.ReadingMode.WEBTOON -> ReadingModeType.WEBTOON.flagValue
+        SManga.ReadingMode.CONTINUOUS_VERTICAL -> ReadingModeType.CONTINUOUS_VERTICAL.flagValue
+    }

@@ -14,6 +14,7 @@ import app.akaread.data.database.DatabaseHelper
 import app.akaread.data.database.models.Chapter
 import app.akaread.data.database.models.History
 import app.akaread.data.database.models.Manga
+import app.akaread.data.database.models.toReadingModeFlag
 import app.akaread.data.download.DownloadManager
 import app.akaread.data.download.DownloadProvider
 import app.akaread.data.download.model.Download
@@ -818,22 +819,27 @@ class ReaderViewModel(
     fun getMangaReadingMode(): Int {
         val default = preferences.defaultReadingMode()
         val manga = manga ?: return default
-        val readerType = manga.defaultReaderType()
+        val sourceReadingMode = manga.readingMode
         if (manga.viewer_flags == -1) {
-            val cantSwitchToLTR =
-                (
-                    readerType == ReadingModeType.LEFT_TO_RIGHT.flagValue &&
-                        default != ReadingModeType.RIGHT_TO_LEFT.flagValue
-                )
-            if (manga.viewer_flags == -1) {
-                manga.viewer_flags = 0
+            manga.viewer_flags = 0
+            if (sourceReadingMode == null) {
+                val readerType = manga.defaultReaderType()
+                val cantSwitchToLTR =
+                    (
+                        readerType == ReadingModeType.LEFT_TO_RIGHT.flagValue &&
+                            default != ReadingModeType.RIGHT_TO_LEFT.flagValue
+                    )
+                manga.readingModeType = if (cantSwitchToLTR) 0 else readerType
             }
-            manga.readingModeType = if (cantSwitchToLTR) 0 else readerType
             viewModelScope.launch(Dispatchers.IO) {
                 db.updateViewerFlags(manga).executeAsBlocking()
             }
         }
-        return if (manga.readingModeType == 0) default else manga.readingModeType
+        return when {
+            manga.readingModeType != 0 -> manga.readingModeType
+            sourceReadingMode != null -> sourceReadingMode.toReadingModeFlag()
+            else -> default
+        }
     }
 
     /**

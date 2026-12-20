@@ -7,6 +7,7 @@ enum class MangaField(
     val fieldOnly: Boolean = false,
 ) {
     TITLE("title"),
+    ALT_TITLE("alt", "alttitle", fieldOnly = true),
     AUTHOR("author"),
     ARTIST("artist"),
     DESCRIPTION("description", "desc", fieldOnly = true),

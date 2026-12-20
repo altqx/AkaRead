@@ -38,7 +38,9 @@ internal fun GeneralQueryNode.matchesGeneralField(
     matchesSource: (String) -> Boolean = { false },
 ): Boolean =
     when (field) {
-        MangaField.TITLE -> manga.title.toNormalized().contains(value, ignoreCase = true)
+        MangaField.TITLE ->
+            manga.title.toNormalized().contains(value, ignoreCase = true) ||
+                manga.altTitles.any { it.toNormalized().contains(value, ignoreCase = true) }
         MangaField.AUTHOR -> manga.author?.toNormalized()?.contains(value, ignoreCase = true) ?: false
         MangaField.ARTIST -> manga.artist?.toNormalized()?.contains(value, ignoreCase = true) ?: false
         MangaField.NOTES -> manga.notes.toNormalized().contains(value, ignoreCase = true)
@@ -46,6 +48,7 @@ internal fun GeneralQueryNode.matchesGeneralField(
         MangaField.SOURCE -> matchesSource(value)
 
         // field-only queries; unreachable; added here to make `when` exhaustive
+        MangaField.ALT_TITLE,
         MangaField.DESCRIPTION,
         MangaField.LANGUAGE,
         MangaField.SOURCE_ID,
@@ -53,6 +56,29 @@ internal fun GeneralQueryNode.matchesGeneralField(
         MangaField.STATUS,
         -> error("How did we get here?")
     }
+
+private fun FieldQueryNode.containsNormalized(text: String?): Boolean =
+    text?.toNormalized()?.contains(value, ignoreCase = true) ?: false
+
+internal fun FieldQueryNode.matchesTitle(manga: Manga): Boolean {
+    val match =
+        if (value.isEmpty()) {
+            manga.title.isEmpty()
+        } else {
+            containsNormalized(manga.title) || manga.altTitles.any { containsNormalized(it) }
+        }
+    return if (negated) !match else match
+}
+
+internal fun FieldQueryNode.matchesAltTitle(manga: Manga): Boolean {
+    val match =
+        if (value.isEmpty()) {
+            manga.altTitles.isEmpty()
+        } else {
+            manga.altTitles.any { containsNormalized(it) }
+        }
+    return if (negated) !match else match
+}
 
 internal fun FieldQueryNode.matchesText(text: String?): Boolean {
     val match =
@@ -103,7 +129,8 @@ private fun FieldQueryNode.matches(item: LibraryItem): Boolean {
             if (negated) !match else match
         }
 
-        MangaField.TITLE -> matchesText(manga.title)
+        MangaField.TITLE -> matchesTitle(manga)
+        MangaField.ALT_TITLE -> matchesAltTitle(manga)
         MangaField.AUTHOR -> matchesText(manga.author)
         MangaField.ARTIST -> matchesText(manga.artist)
         MangaField.DESCRIPTION -> matchesText(manga.description)

@@ -64,6 +64,7 @@ import app.akaread.util.system.launchUI
 import app.akaread.util.system.withUIContext
 import app.akaread.widget.TriStateCheckBox
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.flow.filter
@@ -122,6 +123,27 @@ class MangaDetailsPresenter(
     var tabletChapterHeaderItem: MangaHeaderItem? = null
     var allChapterScanlators: Set<String> = emptySet()
 
+    sealed interface RelatedLoadState {
+        data object Hidden : RelatedLoadState
+
+        data object Loading : RelatedLoadState
+
+        data class Loaded(
+            val items: List<RelatedMangaEntry>,
+        ) : RelatedLoadState
+    }
+
+    data class RelatedMangaEntry(
+        val sourceManga: SManga,
+        val displayManga: Manga,
+        val inLibrary: Boolean,
+    )
+
+    private var relatedLoader: (suspend () -> List<SManga>)? = null
+    private var relatedJob: Job? = null
+    var relatedState: RelatedLoadState = RelatedLoadState.Hidden
+        private set
+
     fun onFirstLoad() {
         val controller = view ?: return
         headerItem.isTablet = controller.isTablet
@@ -153,6 +175,7 @@ class MangaDetailsPresenter(
                 getChapters()
                 withContext(Dispatchers.Main) { view?.updateChapters(this@MangaDetailsPresenter.chapters) }
                 getHistory()
+                probeRelatedMangaIfSupported()
             }
             refreshTracking(false)
         }
@@ -407,7 +430,7 @@ class MangaDetailsPresenter(
             isLoading = true
             var error: java.lang.Exception? = null
             val thumbnailUrl = manga.thumbnail_url
-            val (networkManga, finChapters) =
+            val (networkManga, finChapters, fetchedRelated) =
                 withContext(Dispatchers.IO) {
                     val update =
                         try {
@@ -424,7 +447,7 @@ class MangaDetailsPresenter(
                             null
                         }
                     if (update == null) {
-                        null to emptyList()
+                        Triple(null, emptyList(), null)
                     } else {
                         val fetchedManga =
                             try {
@@ -444,7 +467,7 @@ class MangaDetailsPresenter(
                                 if (error == null) error = e
                                 emptyList()
                             }
-                        fetchedManga to fetchedChapters
+                        Triple(fetchedManga, fetchedChapters, update.related)
                     }
                 }
 
@@ -536,9 +559,109 @@ class MangaDetailsPresenter(
                 }
                 return@launch
             }
+            if (fetchedRelated != null) {
+                loadRelatedManga(fetchedRelated)
+            }
             getHistory()
         }
     }
+
+    private fun probeRelatedMangaIfSupported() {
+        val httpSource = source as? HttpSource ?: return
+        if (!httpSource.overridesGetMangaUpdate || manga.isLocal()) return
+        if (view?.isNotOnline(showSnackbar = false) == true) return
+        presenterScope.launch(Dispatchers.IO) {
+            val related =
+                try {
+                    httpSource
+                        .getMangaUpdate(
+                            manga.copy(),
+                            emptyList(),
+                            fetchDetails = false,
+                            fetchChapters = false,
+                        ).related
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    null
+                }
+            if (related != null) {
+                loadRelatedManga(related)
+            }
+        }
+    }
+
+    private fun loadRelatedManga(loader: suspend () -> List<SManga>) {
+        relatedLoader = loader
+        relatedJob?.cancel()
+        relatedState = RelatedLoadState.Loading
+        presenterScope.launch(Dispatchers.Main) {
+            view?.updateRelatedManga()
+        }
+        relatedJob =
+            presenterScope.launch(Dispatchers.IO) {
+                val entries =
+                    try {
+                        loader()
+                            .distinctBy { it.url }
+                            .filter { it.url != manga.url }
+                            .map { sManga ->
+                                val dbManga = db.getManga(sManga.url, source.id).executeAsBlocking()
+                                val displayManga =
+                                    dbManga ?: Manga.create(sManga.url, sManga.title, source.id).apply {
+                                        copyFrom(sManga)
+                                    }
+                                RelatedMangaEntry(
+                                    sourceManga = sManga,
+                                    displayManga = displayManga,
+                                    inLibrary = dbManga?.favorite == true,
+                                )
+                            }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        emptyList()
+                    }
+                relatedState =
+                    if (entries.isNotEmpty()) {
+                        RelatedLoadState.Loaded(entries)
+                    } else {
+                        RelatedLoadState.Hidden
+                    }
+                withContext(Dispatchers.Main) {
+                    view?.updateRelatedManga()
+                }
+            }
+    }
+
+    fun findRelatedSourceManga(url: String): SManga? =
+        (relatedState as? RelatedLoadState.Loaded)
+            ?.items
+            ?.firstOrNull { it.sourceManga.url == url }
+            ?.sourceManga
+
+    suspend fun openRelatedManga(sManga: SManga): Manga =
+        withContext(Dispatchers.IO) {
+            var localManga = db.getManga(sManga.url, source.id).executeAsBlocking()
+            if (localManga == null) {
+                val newManga = Manga.create(sManga.url, sManga.title, source.id)
+                newManga.copyFrom(sManga)
+                val result = db.insertManga(newManga).executeAsBlocking()
+                newManga.id = result.insertedId()
+                localManga = newManga
+            } else if (localManga.title.isBlank()) {
+                localManga.title = sManga.title
+                db.insertManga(localManga).executeAsBlocking()
+            } else if (!localManga.favorite) {
+                localManga.title = sManga.title
+                val thumbnailUrl = sManga.thumbnail_url
+                if (!thumbnailUrl.isNullOrBlank() && thumbnailUrl != localManga.thumbnail_url) {
+                    localManga.thumbnail_url = thumbnailUrl
+                    db.updateMangaThumbnail(localManga).executeAsBlocking()
+                }
+            }
+            localManga
+        }
 
     /**
      * Requests an updated list of chapters from the source.

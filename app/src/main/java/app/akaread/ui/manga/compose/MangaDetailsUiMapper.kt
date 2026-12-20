@@ -7,12 +7,15 @@ import app.akaread.data.download.model.Download
 import app.akaread.presentation.manga.ChapterAccessUiState
 import app.akaread.presentation.manga.ChapterDownloadUiState
 import app.akaread.presentation.manga.ChapterUiState
+import app.akaread.presentation.manga.ContentRatingSeverity
 import app.akaread.presentation.manga.DescriptionMarkdownParser
 import app.akaread.presentation.manga.MangaCoverMenuConfig
 import app.akaread.presentation.manga.MangaDetailsHeaderUiState
 import app.akaread.presentation.manga.MangaDetailsUiState
 import app.akaread.presentation.manga.MangaTagMenuConfig
 import app.akaread.presentation.manga.MangaTextMenuConfig
+import app.akaread.presentation.manga.RelatedMangaCardUiState
+import app.akaread.presentation.manga.RelatedMangaSectionState
 import eu.kanade.tachiyomi.source.CatalogueSource
 import app.akaread.source.SourceManager
 import eu.kanade.tachiyomi.source.model.SChapter
@@ -29,6 +32,8 @@ import app.akaread.util.manga.ReleaseScheduleFormatter
 import app.akaread.util.system.clipboardHasImage
 import java.text.DecimalFormat
 import java.text.DecimalFormatSymbols
+import java.util.Locale
+import kotlin.math.roundToLong
 import kotlin.time.Clock
 
 object MangaDetailsUiMapper {
@@ -175,12 +180,48 @@ object MangaDetailsUiMapper {
             }
 
         val accentColor = accentArgb?.let { Color(it) }
+        val bannerHeaders =
+            runCatching {
+                (presenter.source as? HttpSource)
+                    ?.headers
+                    ?.toMultimap()
+                    ?.mapValues { it.value.joinToString(", ") }
+            }.getOrNull().orEmpty()
+        val (contentRatingLabel, contentRatingSeverity) =
+            when (manga.contentRating) {
+                SManga.ContentRating.SUGGESTIVE ->
+                    context.getString(R.string.content_rating_suggestive) to ContentRatingSeverity.Suggestive
+                SManga.ContentRating.EROTICA ->
+                    context.getString(R.string.content_rating_erotica) to ContentRatingSeverity.Mature
+                SManga.ContentRating.PORNOGRAPHIC ->
+                    context.getString(R.string.content_rating_adult) to ContentRatingSeverity.Explicit
+                SManga.ContentRating.SAFE, null -> null to ContentRatingSeverity.None
+            }
+        val relatedState =
+            when (val related = presenter.relatedState) {
+                MangaDetailsPresenter.RelatedLoadState.Hidden -> RelatedMangaSectionState.Hidden
+                MangaDetailsPresenter.RelatedLoadState.Loading -> RelatedMangaSectionState.Loading
+                is MangaDetailsPresenter.RelatedLoadState.Loaded ->
+                    RelatedMangaSectionState.Loaded(
+                        related.items.map { entry ->
+                            RelatedMangaCardUiState(
+                                url = entry.sourceManga.url,
+                                title = entry.displayManga.title,
+                                thumbnailUrl = entry.displayManga.thumbnail_url,
+                                mangaModel = entry.displayManga,
+                                inLibrary = entry.inLibrary,
+                            )
+                        },
+                    )
+            }
 
         return MangaDetailsUiState(
             header =
                 MangaDetailsHeaderUiState(
                     coverModel = manga,
                     backdropModel = manga,
+                    bannerUrl = manga.banner?.takeIf { it.isNotBlank() },
+                    bannerHeaders = bannerHeaders,
                     title = manga.title,
                     author = manga.author?.trim(),
                     artist = if (manga.hasSameAuthorAndArtist) null else manga.artist?.trim(),
@@ -213,6 +254,16 @@ object MangaDetailsUiMapper {
                         } else {
                             null
                         },
+                    ratingText = manga.rating?.let(::formatMangaRating),
+                    contentRatingLabel = contentRatingLabel,
+                    contentRatingSeverity = contentRatingSeverity,
+                    statsText =
+                        formatMangaStats(
+                            stats = manga.stats,
+                            followersLabel = context.getString(R.string.manga_stats_followers),
+                            viewsLabel = context.getString(R.string.manga_stats_views),
+                            likesLabel = context.getString(R.string.manga_stats_likes),
+                        ),
                     description = descriptionText(context, presenter, descriptionExpanded),
                     descriptionRaw =
                         presenter.manga.description
@@ -221,10 +272,28 @@ object MangaDetailsUiMapper {
                     renderDescriptionImages = presenter.preferences.renderDescriptionImages().get(),
                     descriptionLabel = context.getString(R.string.about_this_, manga.seriesType(context)),
                     notes = manga.notes,
+                    altTitles =
+                        manga.altTitles
+                            .map(String::trim)
+                            .filter(String::isNotEmpty)
+                            .distinct(),
+                    extraInfo =
+                        manga.extraInfo.mapNotNull { info ->
+                            val key = info.key.trim()
+                            val value = info.value.trim()
+                            if (key.isNotEmpty() && value.isNotEmpty()) key to value else null
+                        },
+                    externalLinks =
+                        manga.externalLinks.mapNotNull { link ->
+                            val name = link.name.trim()
+                            val url = link.url.trim()
+                            if (name.isNotEmpty() && url.isNotEmpty()) name to url else null
+                        },
                     genres = manga.genres,
                     accentColor = accentColor,
                 ),
             chapters = chapters,
+            relatedState = relatedState,
             chaptersTitleText = chaptersTitleText(context, presenter, showMissingWarnings),
             filtersText = filtersText,
             isLoading = presenter.isLoading,
@@ -335,4 +404,63 @@ object MangaDetailsUiMapper {
             )
         }
     }
+}
+
+fun formatCompactCount(count: Long): String {
+    val safe = count.coerceAtLeast(0L)
+    if (safe < 1_000L) return safe.toString()
+    val thousands = (safe / 100.0).roundToLong() / 10.0
+    if (thousands < 1_000.0) return formatScaledNumber(thousands, "K")
+    val millions = (safe / 100_000.0).roundToLong() / 10.0
+    if (millions < 1_000.0) return formatScaledNumber(millions, "M")
+    val billions = (safe / 100_000_000.0).roundToLong() / 10.0
+    return formatScaledNumber(billions, "B")
+}
+
+private fun formatScaledNumber(
+    value: Double,
+    suffix: String,
+): String =
+    if (value % 1.0 == 0.0) {
+        "${value.toLong()}$suffix"
+    } else {
+        String.format(Locale.US, "%.1f%s", value, suffix)
+    }
+
+fun formatMangaRating(rating: SManga.Rating): String? {
+    if (!rating.value.isFinite() || !rating.scale.isFinite() || rating.scale <= 0.0 || rating.value < 0.0) {
+        return null
+    }
+    val valueText = formatDecimalScore(rating.value)
+    val scaleText = formatDecimalScore(rating.scale)
+    val countSuffix =
+        rating.count
+            ?.takeIf { it > 0L }
+            ?.let { " (${formatCompactCount(it)})" }
+            .orEmpty()
+    return "$valueText/$scaleText$countSuffix"
+}
+
+private fun formatDecimalScore(value: Double): String {
+    val rounded = (value * 10.0).roundToLong() / 10.0
+    return if (rounded % 1.0 == 0.0) {
+        rounded.toLong().toString()
+    } else {
+        String.format(Locale.US, "%.1f", rounded)
+    }
+}
+
+fun formatMangaStats(
+    stats: SManga.Stats,
+    followersLabel: String = "followers",
+    viewsLabel: String = "views",
+    likesLabel: String = "likes",
+): String? {
+    val parts =
+        buildList {
+            stats.followers?.takeIf { it >= 0L }?.let { add("${formatCompactCount(it)} $followersLabel") }
+            stats.views?.takeIf { it >= 0L }?.let { add("${formatCompactCount(it)} $viewsLabel") }
+            stats.likes?.takeIf { it >= 0L }?.let { add("${formatCompactCount(it)} $likesLabel") }
+        }
+    return parts.takeIf { it.isNotEmpty() }?.joinToString(" · ")
 }

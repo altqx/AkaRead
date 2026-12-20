@@ -55,6 +55,7 @@ import app.akaread.presentation.manga.ChapterUiState
 import app.akaread.presentation.manga.CoverMenuAction
 import app.akaread.presentation.manga.MangaDetailsScreen
 import app.akaread.presentation.manga.MangaDetailsUiState
+import app.akaread.presentation.manga.RelatedMangaCardUiState
 import app.akaread.presentation.manga.ReleaseScheduleDialog
 import app.akaread.presentation.manga.TagMenuAction
 import app.akaread.presentation.manga.TextMenuAction
@@ -95,6 +96,8 @@ fun MangaDetailsComposeHost(
     onChapterFilterClick: () -> Unit,
     onToggleDescription: () -> Unit,
     onDescriptionLinkClick: ((String) -> Unit)? = null,
+    onExternalLinkClick: ((String) -> Unit)? = null,
+    onRelatedMangaClick: ((RelatedMangaCardUiState) -> Unit)? = null,
     onTagClick: (String) -> Unit,
     onTagAction: ((String, TagMenuAction) -> Unit)?,
     onScheduleClick: (() -> Unit)? = null,
@@ -173,6 +176,8 @@ fun MangaDetailsComposeHost(
             onChapterFilterClick = onChapterFilterClick,
             onToggleDescription = onToggleDescription,
             onDescriptionLinkClick = onDescriptionLinkClick,
+            onExternalLinkClick = onExternalLinkClick,
+            onRelatedMangaClick = onRelatedMangaClick,
             onTagClick = onTagClick,
             onTagAction = onTagAction,
             onScheduleClick = onScheduleClick,

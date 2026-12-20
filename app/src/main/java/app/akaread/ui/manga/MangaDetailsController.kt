@@ -372,6 +372,8 @@ class MangaDetailsController :
                         rebuildUiState()
                     },
                     onDescriptionLinkClick = { url -> openDescriptionLink(url) },
+                    onExternalLinkClick = ::openDescriptionLink,
+                    onRelatedMangaClick = { card -> openRelatedManga(card.url) },
                     onTagClick = { showTagPopup(it) },
                     onTagAction = { tag, action ->
                         when (action) {
@@ -875,6 +877,10 @@ class MangaDetailsController :
         updateMenuVisibility(activityBinding?.toolbar?.menu)
     }
 
+    fun updateRelatedManga() {
+        rebuildUiState()
+    }
+
     fun updateChapters(chapters: List<ChapterItem>) {
         view ?: return
         refreshing = presenter.isLoading
@@ -927,6 +933,16 @@ class MangaDetailsController :
             } catch (e: Exception) {
                 context.toast(e.message)
             }
+        }
+    }
+
+    private fun openRelatedManga(url: String) {
+        val sManga = presenter.findRelatedSourceManga(url) ?: return
+        viewScope.launchUI {
+            val localManga = presenter.openRelatedManga(sManga)
+            router.pushController(
+                MangaDetailsController(localManga, fromCatalogue = true).withFadeTransaction(),
+            )
         }
     }
 

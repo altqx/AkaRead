@@ -30,6 +30,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.ContentPaste
 import androidx.compose.material.icons.filled.Edit
@@ -39,6 +40,7 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SelectAll
 import androidx.compose.material.icons.outlined.EditNote
 import androidx.compose.material.icons.outlined.Event
+import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -66,13 +68,18 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
+import coil3.network.NetworkHeaders
+import coil3.network.httpHeaders
 import coil3.request.ImageRequest
 import coil3.request.crossfade
 import coil3.size.Precision
@@ -105,6 +112,7 @@ fun MangaDetailsHeader(
     onSourceClick: (() -> Unit)? = null,
     onToggleDescription: (() -> Unit)? = null,
     onDescriptionLinkClick: ((String) -> Unit)? = null,
+    onExternalLinkClick: ((String) -> Unit)? = null,
     onEditNotesClick: (() -> Unit)? = null,
     onTagClick: ((String) -> Unit)? = null,
     onTagAction: ((String, TagMenuAction) -> Unit)? = null,
@@ -114,17 +122,26 @@ fun MangaDetailsHeader(
     MangaDetailsHeader(
         coverModel = state.coverModel,
         backdropModel = state.backdropModel,
+        bannerUrl = state.bannerUrl,
+        bannerHeaders = state.bannerHeaders,
         title = state.title,
         author = state.author,
         artist = state.artist,
         sourceText = state.sourceText,
         statusText = state.statusText,
         nextUpdateText = state.nextUpdateText,
+        ratingText = state.ratingText,
+        contentRatingLabel = state.contentRatingLabel,
+        contentRatingSeverity = state.contentRatingSeverity,
+        statsText = state.statsText,
         description = state.description,
         descriptionRaw = state.descriptionRaw,
         renderDescriptionImages = state.renderDescriptionImages,
         descriptionLabel = state.descriptionLabel,
         notes = state.notes,
+        altTitles = state.altTitles,
+        extraInfo = state.extraInfo,
+        externalLinks = state.externalLinks,
         genres = state.genres,
         accentColor = state.accentColor,
         modifier = modifier,
@@ -145,6 +162,7 @@ fun MangaDetailsHeader(
         onSourceClick = onSourceClick,
         onToggleDescription = onToggleDescription,
         onDescriptionLinkClick = onDescriptionLinkClick,
+        onExternalLinkClick = onExternalLinkClick,
         onEditNotesClick = onEditNotesClick,
         onTagClick = onTagClick,
         onTagAction = onTagAction,
@@ -160,16 +178,25 @@ fun MangaDetailsHeader(
     title: String,
     modifier: Modifier = Modifier,
     backdropModel: Any? = coverModel,
+    bannerUrl: String? = null,
+    bannerHeaders: Map<String, String> = emptyMap(),
     author: String? = null,
     artist: String? = null,
     sourceText: String? = null,
     statusText: String? = null,
     nextUpdateText: String? = null,
+    ratingText: String? = null,
+    contentRatingLabel: String? = null,
+    contentRatingSeverity: ContentRatingSeverity = ContentRatingSeverity.None,
+    statsText: String? = null,
     description: String? = null,
     descriptionRaw: String? = null,
     renderDescriptionImages: Boolean = true,
     descriptionLabel: String? = null,
     notes: String = "",
+    altTitles: List<String> = emptyList(),
+    extraInfo: List<Pair<String, String>> = emptyList(),
+    externalLinks: List<Pair<String, String>> = emptyList(),
     genres: List<String> = emptyList(),
     accentColor: Color? = null,
     scrollOffsetPx: Float = 0f,
@@ -189,6 +216,7 @@ fun MangaDetailsHeader(
     onSourceClick: (() -> Unit)? = null,
     onToggleDescription: (() -> Unit)? = null,
     onDescriptionLinkClick: ((String) -> Unit)? = null,
+    onExternalLinkClick: ((String) -> Unit)? = null,
     onEditNotesClick: (() -> Unit)? = null,
     onTagClick: ((String) -> Unit)? = null,
     onTagAction: ((String, TagMenuAction) -> Unit)? = null,
@@ -258,6 +286,8 @@ fun MangaDetailsHeader(
                 height = topPadding + 240.dp,
                 scrollOffsetProvider = scrollOffsetProvider,
                 backgroundColor = background,
+                bannerUrl = bannerUrl,
+                bannerHeaders = bannerHeaders,
                 accentColor = accentColor,
             )
         }
@@ -478,6 +508,82 @@ fun MangaDetailsHeader(
                                 )
                             }
                         }
+                    }
+                    if (!ratingText.isNullOrBlank() || !contentRatingLabel.isNullOrBlank()) {
+                        Spacer(modifier = Modifier.height(2.dp))
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            if (!ratingText.isNullOrBlank()) {
+                                Surface(
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                    border =
+                                        BorderStroke(
+                                            1.dp,
+                                            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
+                                        ),
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Star,
+                                            contentDescription = null,
+                                            tint = accent,
+                                            modifier = Modifier.size(13.dp),
+                                        )
+                                        Text(
+                                            text = ratingText,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = sectionTitleColor,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                }
+                            }
+                            if (!contentRatingLabel.isNullOrBlank()) {
+                                val (pillContainer, pillContent) =
+                                    when (contentRatingSeverity) {
+                                        ContentRatingSeverity.Suggestive ->
+                                            MaterialTheme.colorScheme.tertiaryContainer to
+                                                MaterialTheme.colorScheme.onTertiaryContainer
+                                        ContentRatingSeverity.Mature,
+                                        ContentRatingSeverity.Explicit,
+                                        ->
+                                            MaterialTheme.colorScheme.errorContainer to
+                                                MaterialTheme.colorScheme.onErrorContainer
+                                        ContentRatingSeverity.None ->
+                                            MaterialTheme.colorScheme.surfaceContainerHigh to
+                                                MaterialTheme.colorScheme.onSurfaceVariant
+                                    }
+                                Surface(
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = pillContainer,
+                                ) {
+                                    Text(
+                                        text = contentRatingLabel,
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
+                                        color = pillContent,
+                                        maxLines = 1,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    if (!statsText.isNullOrBlank()) {
+                        Text(
+                            text = statsText,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = secondaryColor,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
                     }
                 }
             }
@@ -719,12 +825,129 @@ fun MangaDetailsHeader(
                     }
                 }
 
+                if (descriptionExpanded && altTitles.isNotEmpty()) {
+                    Column(
+                        modifier =
+                            Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp)
+                                .padding(top = 8.dp, bottom = 4.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Text(
+                            text = stringResource(R.string.alternative_titles),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = secondaryColor,
+                        )
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            altTitles.forEach { altTitle ->
+                                TextMenuChip(
+                                    displayText = altTitle,
+                                    menuText = altTitle,
+                                    libraryLower = libraryLower,
+                                    textMenuConfig = textMenuConfig,
+                                    onTextMenuAction = onTextMenuAction,
+                                )
+                            }
+                        }
+                    }
+                }
+
+                if (extraInfo.isNotEmpty()) {
+                    if (descriptionExpanded) {
+                        FlowRow(
+                            modifier =
+                                Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp)
+                                    .padding(top = 8.dp, bottom = 4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            extraInfo.forEach { (key, value) ->
+                                ExtraInfoChip(
+                                    infoKey = key,
+                                    infoValue = value,
+                                    titleColor = sectionTitleColor,
+                                    libraryLower = libraryLower,
+                                    textMenuConfig = textMenuConfig,
+                                    onTextMenuAction = onTextMenuAction,
+                                )
+                            }
+                        }
+                    } else {
+                        LazyRow(
+                            modifier =
+                                Modifier
+                                    .fillMaxWidth()
+                                    .padding(top = 8.dp, bottom = 4.dp),
+                            contentPadding = PaddingValues(horizontal = 16.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            items(extraInfo) { (key, value) ->
+                                ExtraInfoChip(
+                                    infoKey = key,
+                                    infoValue = value,
+                                    titleColor = sectionTitleColor,
+                                    libraryLower = libraryLower,
+                                    textMenuConfig = textMenuConfig,
+                                    onTextMenuAction = onTextMenuAction,
+                                )
+                            }
+                        }
+                    }
+                }
+
+                if (externalLinks.isNotEmpty()) {
+                    val openExternalUrl: (String) -> Unit = onExternalLinkClick ?: openDescriptionUrl
+                    if (descriptionExpanded) {
+                        FlowRow(
+                            modifier =
+                                Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp)
+                                    .padding(top = 8.dp, bottom = 4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            externalLinks.forEach { (name, url) ->
+                                ExternalLinkChip(
+                                    name = name,
+                                    accentColor = accent,
+                                    onClick = { openExternalUrl(url) },
+                                )
+                            }
+                        }
+                    } else {
+                        LazyRow(
+                            modifier =
+                                Modifier
+                                    .fillMaxWidth()
+                                    .padding(top = 8.dp, bottom = 4.dp),
+                            contentPadding = PaddingValues(horizontal = 16.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            items(externalLinks) { (name, url) ->
+                                ExternalLinkChip(
+                                    name = name,
+                                    accentColor = accent,
+                                    onClick = { openExternalUrl(url) },
+                                )
+                            }
+                        }
+                    }
+                }
+
                 val showLessButton = descriptionExpanded && onToggleDescription != null
+                val hasExpandableMetadata = altTitles.isNotEmpty() || extraInfo.size > 2 || externalLinks.size > 2
                 val showGenresMoreButton =
                     !descriptionExpanded &&
                         !descriptionOverflows &&
                         !descriptionHasRichContent &&
-                        genres.size > 4 &&
+                        (genres.size > 4 || hasExpandableMetadata) &&
                         onToggleDescription != null
                 if (showLessButton || showGenresMoreButton) {
                     Row(
@@ -949,6 +1172,206 @@ private fun GenreChip(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun TextMenuChip(
+    displayText: String,
+    menuText: String,
+    libraryLower: String,
+    textMenuConfig: MangaTextMenuConfig,
+    onTextMenuAction: ((String, TextMenuAction) -> Unit)?,
+) {
+    val haptic = LocalHapticFeedback.current
+    var menuExpanded by remember(menuText) { mutableStateOf(false) }
+    Box {
+        Surface(
+            shape = GenreChipShape,
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
+            modifier =
+                if (onTextMenuAction != null) {
+                    Modifier
+                        .clip(GenreChipShape)
+                        .combinedClickable(
+                            onClick = { menuExpanded = true },
+                            onLongClick = {
+                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                menuExpanded = true
+                            },
+                        )
+                } else {
+                    Modifier
+                },
+        ) {
+            Text(
+                text = displayText,
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+            )
+        }
+        if (onTextMenuAction != null) {
+            DropdownMenu(
+                expanded = menuExpanded,
+                onDismissRequest = { menuExpanded = false },
+            ) {
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.copy_value)) },
+                    leadingIcon = { Icon(Icons.Filled.ContentCopy, contentDescription = null) },
+                    onClick = {
+                        menuExpanded = false
+                        onTextMenuAction(menuText, TextMenuAction.COPY)
+                    },
+                )
+                if (textMenuConfig.canSearchLocal) {
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.search_, libraryLower)) },
+                        leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
+                        onClick = {
+                            menuExpanded = false
+                            onTextMenuAction(menuText, TextMenuAction.SEARCH_LOCAL)
+                        },
+                    )
+                }
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.label_global_search)) },
+                    leadingIcon = { Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = null) },
+                    onClick = {
+                        menuExpanded = false
+                        onTextMenuAction(menuText, TextMenuAction.SEARCH_GLOBAL)
+                    },
+                )
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun ExtraInfoChip(
+    infoKey: String,
+    infoValue: String,
+    titleColor: Color,
+    libraryLower: String,
+    textMenuConfig: MangaTextMenuConfig,
+    onTextMenuAction: ((String, TextMenuAction) -> Unit)?,
+) {
+    val haptic = LocalHapticFeedback.current
+    var menuExpanded by remember(infoKey, infoValue) { mutableStateOf(false) }
+    val label =
+        remember(infoKey, infoValue, titleColor) {
+            buildAnnotatedString {
+                withStyle(SpanStyle(fontWeight = FontWeight.SemiBold, color = titleColor)) {
+                    append(infoKey)
+                    append(": ")
+                }
+                append(infoValue)
+            }
+        }
+    Box {
+        Surface(
+            shape = GenreChipShape,
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
+            modifier =
+                if (onTextMenuAction != null) {
+                    Modifier
+                        .clip(GenreChipShape)
+                        .combinedClickable(
+                            onClick = { menuExpanded = true },
+                            onLongClick = {
+                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                menuExpanded = true
+                            },
+                        )
+                } else {
+                    Modifier
+                },
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+            )
+        }
+        if (onTextMenuAction != null) {
+            DropdownMenu(
+                expanded = menuExpanded,
+                onDismissRequest = { menuExpanded = false },
+            ) {
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.copy_value)) },
+                    leadingIcon = { Icon(Icons.Filled.ContentCopy, contentDescription = null) },
+                    onClick = {
+                        menuExpanded = false
+                        onTextMenuAction(infoValue, TextMenuAction.COPY)
+                    },
+                )
+                if (textMenuConfig.canSearchLocal) {
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.search_, libraryLower)) },
+                        leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
+                        onClick = {
+                            menuExpanded = false
+                            onTextMenuAction(infoValue, TextMenuAction.SEARCH_LOCAL)
+                        },
+                    )
+                }
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.label_global_search)) },
+                    leadingIcon = { Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = null) },
+                    onClick = {
+                        menuExpanded = false
+                        onTextMenuAction(infoValue, TextMenuAction.SEARCH_GLOBAL)
+                    },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ExternalLinkChip(
+    name: String,
+    accentColor: Color,
+    onClick: () -> Unit,
+) {
+    Surface(
+        shape = GenreChipShape,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
+        modifier =
+            Modifier
+                .clip(GenreChipShape)
+                .clickable(onClick = onClick),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+        ) {
+            Text(
+                text = name,
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Icon(
+                imageVector = Icons.AutoMirrored.Filled.OpenInNew,
+                contentDescription = null,
+                tint = accentColor,
+                modifier = Modifier.size(14.dp),
+            )
+        }
+    }
+}
+
 @Composable
 internal fun MangaDetailsBackdrop(
     model: Any?,
@@ -956,10 +1379,31 @@ internal fun MangaDetailsBackdrop(
     scrollOffsetPx: Float = 0f,
     backgroundColor: Color,
     modifier: Modifier = Modifier,
+    bannerUrl: String? = null,
+    bannerHeaders: Map<String, String> = emptyMap(),
     accentColor: Color? = null,
     scrollOffsetProvider: () -> Float = { scrollOffsetPx },
 ) {
     val context = LocalContext.current
+    var bannerFailed by remember(bannerUrl) { mutableStateOf(false) }
+    val useBanner = !bannerUrl.isNullOrBlank() && !bannerFailed
+    val bannerRequest =
+        remember(context, bannerUrl, bannerHeaders) {
+            bannerUrl?.takeIf { it.isNotBlank() }?.let { url ->
+                ImageRequest
+                    .Builder(context)
+                    .data(url)
+                    .apply {
+                        if (bannerHeaders.isNotEmpty()) {
+                            val headersBuilder = NetworkHeaders.Builder()
+                            bannerHeaders.forEach { (key, value) -> headersBuilder.set(key, value) }
+                            httpHeaders(headersBuilder.build())
+                        }
+                    }
+                    .crossfade(true)
+                    .build()
+            }
+        }
     val backdropRequest =
         remember(context, model) {
             model?.let {
@@ -1015,7 +1459,24 @@ internal fun MangaDetailsBackdrop(
                 .height(height)
                 .clipToBounds(),
     ) {
-        if (backdropRequest != null) {
+        if (useBanner && bannerRequest != null) {
+            AsyncImage(
+                model = bannerRequest,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                onError = { bannerFailed = true },
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .height(height)
+                        .graphicsLayer {
+                            val offset = scrollOffsetProvider()
+                            val scrollFactor = (1f - (offset / 600f).coerceIn(0f, 1f)).coerceAtLeast(0f)
+                            alpha = 0.62f * scrollFactor
+                            translationY = -offset * 0.25f
+                        },
+            )
+        } else if (backdropRequest != null) {
             AsyncImage(
                 model = backdropRequest,
                 contentDescription = null,

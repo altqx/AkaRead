@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -22,6 +23,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
@@ -71,14 +74,17 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import app.akaread.R
 import app.akaread.presentation.library.FastListScrollbar
 import app.akaread.data.preference.ChapterSwipeAction
 import app.akaread.presentation.core.components.ErrorScreen
 import app.akaread.presentation.core.components.LoadingScreen
+import app.akaread.presentation.core.components.MangaCover
 
 private const val CONTENT_TYPE_MANGA_HEADER = "manga-header"
 private const val CONTENT_TYPE_START_READING = "start-reading"
+private const val CONTENT_TYPE_RELATED_MANGA = "related-manga"
 private const val CONTENT_TYPE_CHAPTERS_HEADER = "chapters-header"
 private const val CONTENT_TYPE_CHAPTERS_EMPTY = "chapters-empty"
 private const val CONTENT_TYPE_CHAPTER_ITEM = "chapter-item"
@@ -114,6 +120,8 @@ fun MangaDetailsScreen(
     onChapterFilterClick: () -> Unit = {},
     onToggleDescription: (() -> Unit)? = null,
     onDescriptionLinkClick: ((String) -> Unit)? = null,
+    onExternalLinkClick: ((String) -> Unit)? = null,
+    onRelatedMangaClick: ((RelatedMangaCardUiState) -> Unit)? = null,
     onTagClick: ((String) -> Unit)? = null,
     onTagAction: ((String, TagMenuAction) -> Unit)? = null,
     onScheduleClick: (() -> Unit)? = null,
@@ -173,6 +181,8 @@ fun MangaDetailsScreen(
             height = topPadding + 280.dp,
             scrollOffsetProvider = scrollOffsetProvider,
             backgroundColor = screenBg,
+            bannerUrl = state.header.bannerUrl,
+            bannerHeaders = state.header.bannerHeaders,
             accentColor = state.header.accentColor,
         )
 
@@ -204,6 +214,7 @@ fun MangaDetailsScreen(
                             onSourceClick = onSourceClick,
                             onToggleDescription = onToggleDescription,
                             onDescriptionLinkClick = onDescriptionLinkClick,
+                            onExternalLinkClick = onExternalLinkClick,
                             onEditNotesClick = if (state.showNotesButton) onEditNotesClick else null,
                             onTagClick = onTagClick,
                             onTagAction = onTagAction,
@@ -228,6 +239,13 @@ fun MangaDetailsScreen(
                                 accentColor = state.header.accentColor,
                                 onClick = onStartReadingClick,
                                 modifier = Modifier.padding(top = 12.dp),
+                            )
+                        }
+                        if (state.relatedState !is RelatedMangaSectionState.Hidden) {
+                            RelatedMangaSection(
+                                state = state.relatedState,
+                                accentColor = state.header.accentColor,
+                                onRelatedMangaClick = onRelatedMangaClick,
                             )
                         }
                     }
@@ -276,6 +294,8 @@ fun MangaDetailsScreen(
                     onChapterFilterClick = onChapterFilterClick,
                     onToggleDescription = onToggleDescription,
                     onDescriptionLinkClick = onDescriptionLinkClick,
+                    onExternalLinkClick = onExternalLinkClick,
+                    onRelatedMangaClick = onRelatedMangaClick,
                     onTagClick = onTagClick,
                     onTagAction = onTagAction,
                     onScheduleClick = onScheduleClick,
@@ -312,7 +332,13 @@ fun MangaDetailsScreen(
         }
 
         if (state.chapters.size > 10) {
-            val headerItemOffset = if (isTablet) 1 else 2
+            val showRelated = state.relatedState !is RelatedMangaSectionState.Hidden
+            val headerItemOffset =
+                if (isTablet) {
+                    1
+                } else {
+                    2 + (if (state.startReadingText != null) 1 else 0) + (if (showRelated) 1 else 0)
+                }
             FastListScrollbar(
                 listState = listState,
                 topPadding = topPadding,
@@ -354,6 +380,8 @@ private fun MangaDetailsPhoneList(
     onChapterFilterClick: () -> Unit,
     onToggleDescription: (() -> Unit)?,
     onDescriptionLinkClick: ((String) -> Unit)?,
+    onExternalLinkClick: ((String) -> Unit)?,
+    onRelatedMangaClick: ((RelatedMangaCardUiState) -> Unit)?,
     onTagClick: ((String) -> Unit)?,
     onTagAction: ((String, TagMenuAction) -> Unit)?,
     onScheduleClick: (() -> Unit)?,
@@ -386,6 +414,7 @@ private fun MangaDetailsPhoneList(
                 onSourceClick = onSourceClick,
                 onToggleDescription = onToggleDescription,
                 onDescriptionLinkClick = onDescriptionLinkClick,
+                onExternalLinkClick = onExternalLinkClick,
                 onEditNotesClick = if (state.showNotesButton) onEditNotesClick else null,
                 onTagClick = onTagClick,
                 onTagAction = onTagAction,
@@ -412,6 +441,15 @@ private fun MangaDetailsPhoneList(
                     accentColor = state.header.accentColor,
                     onClick = onStartReadingClick,
                     modifier = Modifier.padding(top = 12.dp, bottom = 4.dp),
+                )
+            }
+        }
+        if (state.relatedState !is RelatedMangaSectionState.Hidden) {
+            item(key = "related-manga", contentType = CONTENT_TYPE_RELATED_MANGA) {
+                RelatedMangaSection(
+                    state = state.relatedState,
+                    accentColor = state.header.accentColor,
+                    onRelatedMangaClick = onRelatedMangaClick,
                 )
             }
         }
@@ -530,6 +568,134 @@ private fun ChaptersLazyList(
                 ChaptersLoadingFooter()
             }
         }
+    }
+}
+
+private val RelatedCoverShape = RoundedCornerShape(12.dp)
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun RelatedMangaSection(
+    state: RelatedMangaSectionState,
+    accentColor: Color?,
+    onRelatedMangaClick: ((RelatedMangaCardUiState) -> Unit)?,
+    modifier: Modifier = Modifier,
+) {
+    if (state is RelatedMangaSectionState.Hidden) return
+    val accent = accentColor ?: MaterialTheme.colorScheme.primary
+    val titleColor = MaterialTheme.colorScheme.onSurface.hueShiftedToAccent(accentColor)
+
+    Column(
+        modifier =
+            modifier
+                .fillMaxWidth()
+                .padding(top = 12.dp, bottom = 4.dp),
+    ) {
+        Text(
+            text = stringResource(R.string.related_manga),
+            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+            color = titleColor,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+        )
+        when (state) {
+            RelatedMangaSectionState.Hidden -> Unit
+            RelatedMangaSectionState.Loading -> {
+                Row(
+                    modifier =
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    LoadingIndicator(modifier = Modifier.size(28.dp))
+                }
+            }
+            is RelatedMangaSectionState.Loaded -> {
+                LazyRow(
+                    contentPadding = PaddingValues(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    items(items = state.items, key = { it.url }) { card ->
+                        RelatedMangaCard(
+                            card = card,
+                            titleColor = titleColor,
+                            badgeContainerColor = accent,
+                            onClick = onRelatedMangaClick?.let { handler -> { handler(card) } },
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun RelatedMangaCard(
+    card: RelatedMangaCardUiState,
+    titleColor: Color,
+    badgeContainerColor: Color,
+    onClick: (() -> Unit)?,
+) {
+    Column(
+        modifier =
+            Modifier
+                .width(104.dp)
+                .clip(RelatedCoverShape)
+                .then(
+                    if (onClick != null) {
+                        Modifier.clickable(onClick = onClick)
+                    } else {
+                        Modifier
+                    },
+                ),
+    ) {
+        Box(
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .aspectRatio(0.67f),
+        ) {
+            Surface(
+                shape = RelatedCoverShape,
+                tonalElevation = 2.dp,
+                modifier = Modifier.fillMaxSize(),
+            ) {
+                MangaCover(
+                    model = card.mangaModel ?: card.thumbnailUrl,
+                    contentDescription = card.title,
+                    modifier = Modifier.clip(RelatedCoverShape),
+                )
+            }
+            if (card.inLibrary) {
+                Surface(
+                    shape = RoundedCornerShape(6.dp),
+                    color = badgeContainerColor,
+                    contentColor = badgeContainerColor.contentColorForBackground(),
+                    modifier =
+                        Modifier
+                            .align(Alignment.TopStart)
+                            .padding(6.dp),
+                ) {
+                    Text(
+                        text = stringResource(R.string.in_library),
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                        maxLines = 1,
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                    )
+                }
+            }
+        }
+        Text(
+            text = card.title,
+            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+            color = titleColor,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(top = 6.dp),
+        )
     }
 }
 

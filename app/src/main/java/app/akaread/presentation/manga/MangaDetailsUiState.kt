@@ -95,21 +95,58 @@ data class ChapterUiState(
     val missingGapText: String? = null,
 )
 
+enum class ContentRatingSeverity {
+    None,
+    Suggestive,
+    Mature,
+    Explicit,
+}
+
+@Immutable
+data class RelatedMangaCardUiState(
+    val url: String,
+    val title: String,
+    val thumbnailUrl: String?,
+    val mangaModel: Any?,
+    val inLibrary: Boolean = false,
+)
+
+@Immutable
+sealed interface RelatedMangaSectionState {
+    data object Hidden : RelatedMangaSectionState
+
+    data object Loading : RelatedMangaSectionState
+
+    @Immutable
+    data class Loaded(
+        val items: List<RelatedMangaCardUiState>,
+    ) : RelatedMangaSectionState
+}
+
 @Immutable
 data class MangaDetailsHeaderUiState(
     val coverModel: Any?,
     val backdropModel: Any? = coverModel,
+    val bannerUrl: String? = null,
+    val bannerHeaders: Map<String, String> = emptyMap(),
     val title: String,
     val author: String? = null,
     val artist: String? = null,
     val sourceText: String? = null,
     val statusText: String? = null,
     val nextUpdateText: String? = null,
+    val ratingText: String? = null,
+    val contentRatingLabel: String? = null,
+    val contentRatingSeverity: ContentRatingSeverity = ContentRatingSeverity.None,
+    val statsText: String? = null,
     val description: String? = null,
     val descriptionRaw: String? = null,
     val renderDescriptionImages: Boolean = true,
     val descriptionLabel: String? = null,
     val notes: String = "",
+    val altTitles: List<String> = emptyList(),
+    val extraInfo: List<Pair<String, String>> = emptyList(),
+    val externalLinks: List<Pair<String, String>> = emptyList(),
     val genres: List<String> = emptyList(),
     val accentColor: Color? = null,
 )
@@ -118,6 +155,7 @@ data class MangaDetailsHeaderUiState(
 data class MangaDetailsUiState(
     val header: MangaDetailsHeaderUiState,
     val chapters: List<ChapterUiState> = emptyList(),
+    val relatedState: RelatedMangaSectionState = RelatedMangaSectionState.Hidden,
     val chaptersTitleText: String? = null,
     val filtersText: String? = null,
     val isLoading: Boolean = false,
