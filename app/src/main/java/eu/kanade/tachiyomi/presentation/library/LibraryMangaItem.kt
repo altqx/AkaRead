@@ -9,12 +9,16 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.Icon
@@ -23,18 +27,25 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import coil3.compose.AsyncImage
+import coil3.compose.AsyncImagePainter
 import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.presentation.core.components.MangaCover
 
@@ -51,6 +62,7 @@ fun LibraryMangaGridItem(
     hideStartReadingButton: Boolean,
     selected: Boolean,
     modifier: Modifier = Modifier,
+    staggered: Boolean = false,
     onClick: (MangaItemUi) -> Unit = {},
     onLongClick: (MangaItemUi) -> Unit = {},
     onStartReadingClick: ((MangaItemUi) -> Unit)? = null,
@@ -58,6 +70,8 @@ fun LibraryMangaGridItem(
     val compact = displayMode == LibraryDisplayMode.COMPACT_GRID
     val coverOnly = displayMode == LibraryDisplayMode.COVER_ONLY_GRID
     val showPlay = item.unreadCount > 0 && !hideStartReadingButton
+    val showSourceBadge = badgeConfig.showSourceBadge && item.sourceIconModel != null
+    val reserveTopEnd = selected || (showPlay && compact) || showSourceBadge
 
     Column(
         modifier =
@@ -70,24 +84,31 @@ fun LibraryMangaGridItem(
             modifier =
                 Modifier
                     .fillMaxWidth()
-                    .aspectRatio(CoverAspectRatio)
-                    .clip(CoverShape)
-                    .libraryCoverBorder(outlineOnCovers, selected)
+                    .then(
+                        if (staggered) {
+                            Modifier.heightIn(min = 120.dp)
+                        } else {
+                            Modifier.aspectRatio(CoverAspectRatio)
+                        },
+                    ).clip(CoverShape)
                     .semantics { contentDescription = item.title },
         ) {
             LibraryCover(
                 model = item.coverModel,
                 title = item.title,
                 showTitlePlaceholder = coverOnly,
-                modifier = Modifier.fillMaxSize(),
+                fillWidthForStaggered = staggered,
+                modifier = if (staggered) Modifier.fillMaxWidth() else Modifier.fillMaxSize(),
             )
             if (compact) {
                 Box(
                     Modifier
-                        .fillMaxSize()
+                        .fillMaxWidth()
+                        .fillMaxHeight(0.5f)
+                        .align(Alignment.BottomCenter)
                         .background(
                             Brush.verticalGradient(
-                                listOf(Color.Transparent, Color.Black.copy(alpha = 0.72f)),
+                                listOf(Color.Transparent, Color.Black.copy(alpha = 0.76f)),
                             ),
                         ),
                 )
@@ -100,7 +121,7 @@ fun LibraryMangaGridItem(
                     modifier =
                         Modifier
                             .align(Alignment.BottomStart)
-                            .padding(horizontal = 4.dp, vertical = 4.dp),
+                            .padding(horizontal = 6.dp, vertical = 6.dp),
                 )
             }
             MangaBadges(
@@ -109,31 +130,62 @@ fun LibraryMangaGridItem(
                 modifier =
                     Modifier
                         .align(Alignment.TopStart)
-                        .padding(3.dp),
+                        .padding(
+                            start = 4.dp,
+                            top = 4.dp,
+                            end = if (reserveTopEnd) 40.dp else 4.dp,
+                        ),
             )
-            Column(
-                horizontalAlignment = Alignment.End,
-                modifier =
+            if (selected) {
+                Box(
                     Modifier
-                        .align(Alignment.TopEnd)
-                        .padding(4.dp),
-            ) {
-                if (showPlay && compact) {
-                    StartReadingButton(onClick = { (onStartReadingClick ?: onClick)(item) })
+                        .matchParentSize()
+                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)),
+                )
+                Surface(
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary,
+                    shadowElevation = 2.dp,
+                    modifier =
+                        Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(6.dp)
+                            .size(22.dp),
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Filled.Check,
+                            contentDescription = null,
+                            modifier = Modifier.size(14.dp),
+                        )
+                    }
                 }
-                if (badgeConfig.showSourceBadge && item.sourceIconModel != null) {
-                    MangaCover(
-                        model = item.sourceIconModel,
-                        modifier =
-                            Modifier
-                                .size(20.dp)
-                                .clip(RoundedCornerShape(4.dp))
-                                .padding(top = if (showPlay && compact) 4.dp else 0.dp),
-                        contentDescription = null,
-                    )
+            } else if ((showPlay && compact) || showSourceBadge) {
+                Column(
+                    horizontalAlignment = Alignment.End,
+                    modifier =
+                        Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(4.dp),
+                ) {
+                    if (showPlay && compact) {
+                        StartReadingButton(onClick = { (onStartReadingClick ?: onClick)(item) })
+                    }
+                    if (showSourceBadge) {
+                        MangaCover(
+                            model = item.sourceIconModel,
+                            modifier =
+                                Modifier
+                                    .padding(top = if (showPlay && compact) 4.dp else 0.dp)
+                                    .size(20.dp)
+                                    .clip(RoundedCornerShape(4.dp)),
+                            contentDescription = null,
+                        )
+                    }
                 }
             }
-            if (showPlay && !compact) {
+            if (showPlay && !compact && !selected) {
                 StartReadingButton(
                     onClick = { (onStartReadingClick ?: onClick)(item) },
                     modifier =
@@ -142,11 +194,11 @@ fun LibraryMangaGridItem(
                             .padding(4.dp),
                 )
             }
-            if (selected) {
+            if (selected || outlineOnCovers) {
                 Box(
                     Modifier
-                        .fillMaxSize()
-                        .border(3.dp, MaterialTheme.colorScheme.primary, CoverShape),
+                        .matchParentSize()
+                        .libraryCoverBorder(outlineOnCovers, selected, CoverShape),
                 )
             }
         }
@@ -189,7 +241,12 @@ fun LibraryMangaListItem(
 ) {
     Surface(
         shape = shape,
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        color =
+            if (selected) {
+                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.25f)
+            } else {
+                MaterialTheme.colorScheme.surfaceContainerLow
+            },
         modifier =
             modifier.combinedClickable(
                 onClick = { onClick(item) },
@@ -207,8 +264,7 @@ fun LibraryMangaListItem(
                 modifier =
                     Modifier
                         .size(width = 40.dp, height = 52.dp)
-                        .clip(RoundedCornerShape(4.dp))
-                        .libraryCoverBorder(outlineOnCovers, selected, RoundedCornerShape(4.dp)),
+                        .clip(RoundedCornerShape(4.dp)),
             ) {
                 LibraryCover(
                     model = item.coverModel,
@@ -216,6 +272,20 @@ fun LibraryMangaListItem(
                     showTitlePlaceholder = false,
                     modifier = Modifier.fillMaxSize(),
                 )
+                if (selected) {
+                    Box(
+                        Modifier
+                            .matchParentSize()
+                            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)),
+                    )
+                }
+                if (selected || outlineOnCovers) {
+                    Box(
+                        Modifier
+                            .matchParentSize()
+                            .libraryCoverBorder(outlineOnCovers, selected, RoundedCornerShape(4.dp)),
+                    )
+                }
             }
             Column(
                 modifier =
@@ -241,7 +311,25 @@ fun LibraryMangaListItem(
                 }
             }
             MangaBadges(item = item, badgeConfig = badgeConfig)
-            if (item.unreadCount > 0 && !hideStartReadingButton) {
+            if (selected) {
+                Surface(
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary,
+                    modifier =
+                        Modifier
+                            .padding(start = 6.dp)
+                            .size(24.dp),
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Filled.Check,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp),
+                        )
+                    }
+                }
+            } else if (item.unreadCount > 0 && !hideStartReadingButton) {
                 StartReadingButton(onClick = { (onStartReadingClick ?: onClick)(item) })
             }
         }
@@ -258,20 +346,21 @@ private fun StartReadingButton(
         onClick = onClick,
         modifier =
             modifier
-                .size(38.dp)
+                .size(36.dp)
                 .semantics { contentDescription = description },
     ) {
         Surface(
-            shape = RoundedCornerShape(50),
-            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.85f),
-            modifier = Modifier.size(38.dp),
+            shape = CircleShape,
+            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.88f),
+            shadowElevation = 2.dp,
+            modifier = Modifier.size(34.dp),
         ) {
             Box(contentAlignment = Alignment.Center) {
                 Icon(
                     Icons.Filled.PlayArrow,
                     contentDescription = description,
                     tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(22.dp),
+                    modifier = Modifier.size(20.dp),
                 )
             }
         }
@@ -292,11 +381,12 @@ private fun MangaBadges(
         }
     val showUnreadDot =
         !item.showTotalBadge && badgeConfig.unreadBadgeType == 1 && item.unreadCount > 0
+    val isLocalBadge = badgeConfig.showDownloadBadge && item.downloadCount == -2
     val downloadText =
-        if (badgeConfig.showDownloadBadge) {
-            item.downloadCount?.takeIf { it > 0 }?.toString()
-        } else {
-            null
+        when {
+            isLocalBadge -> stringResource(R.string.local)
+            badgeConfig.showDownloadBadge -> item.downloadCount?.takeIf { it > 0 }?.toString()
+            else -> null
         }
 
     if (unreadText == null &&
@@ -323,18 +413,18 @@ private fun MangaBadges(
         if (downloadText != null) {
             BadgePill(
                 text = downloadText,
-                containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                containerColor = MaterialTheme.colorScheme.tertiary,
+                contentColor = MaterialTheme.colorScheme.onTertiary,
             )
         } else if (badgeConfig.showDownloadBadge && item.downloadState == MangaDownloadState.DOWNLOADING) {
             Surface(
                 shape = RoundedCornerShape(4.dp),
-                color = MaterialTheme.colorScheme.secondaryContainer,
+                color = MaterialTheme.colorScheme.tertiary,
             ) {
                 Icon(
                     Icons.Filled.Download,
                     contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                    tint = MaterialTheme.colorScheme.onTertiary,
                     modifier = Modifier.padding(horizontal = 5.dp, vertical = 3.dp).size(13.dp),
                 )
             }
@@ -342,14 +432,24 @@ private fun MangaBadges(
         if (unreadText != null) {
             BadgePill(
                 text = unreadText,
-                containerColor = MaterialTheme.colorScheme.primary,
-                contentColor = MaterialTheme.colorScheme.onPrimary,
+                containerColor =
+                    if (item.showTotalBadge) {
+                        MaterialTheme.colorScheme.secondary
+                    } else {
+                        MaterialTheme.colorScheme.primary
+                    },
+                contentColor =
+                    if (item.showTotalBadge) {
+                        MaterialTheme.colorScheme.onSecondary
+                    } else {
+                        MaterialTheme.colorScheme.onPrimary
+                    },
             )
         } else if (showUnreadDot) {
             Box(
                 Modifier
                     .size(8.dp)
-                    .clip(RoundedCornerShape(50))
+                    .clip(CircleShape)
                     .background(MaterialTheme.colorScheme.primary),
             )
         }
@@ -368,6 +468,7 @@ private fun BadgePill(
             style = MaterialTheme.typography.labelSmall,
             color = contentColor,
             maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
             modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp),
         )
     }
@@ -378,26 +479,40 @@ private fun LibraryCover(
     model: Any?,
     title: String,
     showTitlePlaceholder: Boolean,
+    fillWidthForStaggered: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
-    if (model != null) {
-        MangaCover(model = model, modifier = modifier, contentDescription = title)
-    } else {
-        Box(
-            modifier = modifier.background(MaterialTheme.colorScheme.surfaceVariant),
-            contentAlignment = Alignment.Center,
-        ) {
-            if (showTitlePlaceholder) {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    textAlign = TextAlign.Center,
-                    maxLines = 3,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(4.dp),
-                )
-            }
+    var loadFailed by remember(model) { mutableStateOf(model == null) }
+
+    Box(
+        modifier =
+            modifier
+                .then(if (fillWidthForStaggered) Modifier.heightIn(min = 120.dp) else Modifier)
+                .background(MaterialTheme.colorScheme.surfaceContainer),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (model != null && !loadFailed) {
+            AsyncImage(
+                model = model,
+                contentDescription = title,
+                contentScale = if (fillWidthForStaggered) ContentScale.FillWidth else ContentScale.Crop,
+                onState = { state ->
+                    if (state is AsyncImagePainter.State.Error) {
+                        loadFailed = true
+                    }
+                },
+                modifier = if (fillWidthForStaggered) Modifier.fillMaxWidth() else Modifier.fillMaxSize(),
+            )
+        } else if (showTitlePlaceholder || model != null) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+                maxLines = 3,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(6.dp),
+            )
         }
     }
 }
@@ -409,7 +524,7 @@ private fun Modifier.libraryCoverBorder(
     shape: Shape = CoverShape,
 ): Modifier =
     when {
-        selected -> border(3.dp, MaterialTheme.colorScheme.primary, shape)
+        selected -> border(2.5.dp, MaterialTheme.colorScheme.primary, shape)
         outlineOnCovers -> border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape)
         else -> this
     }

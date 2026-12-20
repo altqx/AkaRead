@@ -7,6 +7,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -17,17 +18,21 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowForward
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -41,15 +46,20 @@ import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
+import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.res.colorResource
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
@@ -82,8 +92,15 @@ fun RecentsScreen(
     onPauseDownloads: () -> Unit = {},
     onResumeDownloads: () -> Unit = {},
     onCancelDownload: (DownloadUiState) -> Unit = {},
+    onDownloadItemClick: (DownloadUiState) -> Unit = {},
     showTabs: Boolean = false,
+    contentPadding: PaddingValues = PaddingValues(0.dp),
+    nestedScrollConnection: NestedScrollConnection? = null,
     listState: LazyListState = rememberLazyListState(),
+    activeDownloadMenuKey: String? = null,
+    onDismissDownloadMenu: () -> Unit = {},
+    onStartDownloadNow: (RecentChapterUiState) -> Unit = {},
+    onDeleteDownload: (RecentChapterUiState) -> Unit = {},
     onSwipeMarkRead: ((RecentChapterUiState) -> Unit)? = null,
     onClearQueueClick: (() -> Unit)? = null,
     onForceBypassClick: (() -> Unit)? = null,
@@ -91,6 +108,13 @@ fun RecentsScreen(
     onMoveDownloadToTop: ((DownloadUiState) -> Unit)? = null,
     onMoveDownloadToBottom: ((DownloadUiState) -> Unit)? = null,
 ) {
+    val pullToRefreshState = rememberPullToRefreshState()
+    val scrollModifier =
+        if (nestedScrollConnection != null) {
+            Modifier.nestedScroll(nestedScrollConnection)
+        } else {
+            Modifier
+        }
     Column(modifier = modifier) {
         if (showTabs) {
             PrimaryTabRow(selectedTabIndex = state.viewType.ordinal) {
@@ -111,44 +135,93 @@ fun RecentsScreen(
         ) {
             when {
                 state.isLoading && state.sections.isEmpty() && state.items.isEmpty() && state.errorMessage == null -> {
-                    LoadingScreen()
+                    LoadingScreen(modifier = Modifier.padding(contentPadding))
                 }
                 state.errorMessage != null && state.sections.isEmpty() && state.items.isEmpty() -> {
                     ErrorScreen(
                         message = state.errorMessage,
                         onRetry = onRefresh,
-                        modifier = Modifier.fillMaxSize(),
+                        modifier = Modifier.fillMaxSize().padding(contentPadding),
                     )
                 }
                 state.sections.isEmpty() && state.items.isEmpty() -> {
-                    EmptyScreen(
-                        title =
-                            state.emptyMessage
-                                ?: stringResource(
-                                    when (state.viewType) {
-                                        RecentsViewTab.Updates -> R.string.no_recent_chapters
-                                        RecentsViewTab.History -> R.string.no_recently_read_manga
-                                        else -> R.string.no_recent_read_updated_manga
+                    val emptyContent: @Composable () -> Unit = {
+                        Box(
+                            modifier =
+                                Modifier
+                                    .fillMaxSize()
+                                    .verticalScroll(rememberScrollState())
+                                    .padding(contentPadding),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            EmptyScreen(
+                                title =
+                                    state.emptyMessage
+                                        ?: stringResource(
+                                            when (state.viewType) {
+                                                RecentsViewTab.Updates -> R.string.no_recent_chapters
+                                                RecentsViewTab.History -> R.string.no_recently_read_manga
+                                                else -> R.string.no_recent_read_updated_manga
+                                            },
+                                        ),
+                                icon =
+                                    if (state.viewType.isHistory) {
+                                        Icons.Filled.History
+                                    } else {
+                                        Icons.Filled.Search
                                     },
-                                ),
-                        icon =
-                            if (state.viewType.isHistory) {
-                                Icons.Filled.History
-                            } else {
-                                Icons.Filled.Search
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+                    }
+                    if (onRefresh != null) {
+                        PullToRefreshBox(
+                            isRefreshing = state.isRefreshing,
+                            onRefresh = onRefresh,
+                            state = pullToRefreshState,
+                            indicator = {
+                                PullToRefreshDefaults.Indicator(
+                                    state = pullToRefreshState,
+                                    isRefreshing = state.isRefreshing,
+                                    modifier =
+                                        Modifier
+                                            .align(Alignment.TopCenter)
+                                            .padding(top = contentPadding.calculateTopPadding()),
+                                )
                             },
-                        modifier = Modifier.fillMaxSize(),
-                    )
+                            modifier = Modifier.fillMaxSize(),
+                        ) {
+                            emptyContent()
+                        }
+                    } else {
+                        emptyContent()
+                    }
                 }
                 onRefresh != null -> {
                     PullToRefreshBox(
                         isRefreshing = state.isRefreshing,
                         onRefresh = onRefresh,
-                        modifier = Modifier.fillMaxSize(),
+                        state = pullToRefreshState,
+                        indicator = {
+                            PullToRefreshDefaults.Indicator(
+                                state = pullToRefreshState,
+                                isRefreshing = state.isRefreshing,
+                                modifier =
+                                    Modifier
+                                        .align(Alignment.TopCenter)
+                                        .padding(top = contentPadding.calculateTopPadding()),
+                            )
+                        },
+                        modifier = Modifier.fillMaxSize().then(scrollModifier),
                     ) {
                         RecentsList(
                             state = state,
                             listState = listState,
+                            contentPadding = contentPadding,
+                            activeDownloadMenuKey = activeDownloadMenuKey,
+                            onDismissDownloadMenu = onDismissDownloadMenu,
+                            onStartDownloadNow = onStartDownloadNow,
+                            onDeleteDownload = onDeleteDownload,
                             onItemClick = onItemClick,
                             onItemLongClick = onItemLongClick,
                             onCoverClick = onCoverClick,
@@ -166,6 +239,12 @@ fun RecentsScreen(
                     RecentsList(
                         state = state,
                         listState = listState,
+                        contentPadding = contentPadding,
+                        modifier = scrollModifier,
+                        activeDownloadMenuKey = activeDownloadMenuKey,
+                        onDismissDownloadMenu = onDismissDownloadMenu,
+                        onStartDownloadNow = onStartDownloadNow,
+                        onDeleteDownload = onDeleteDownload,
                         onItemClick = onItemClick,
                         onItemLongClick = onItemLongClick,
                         onCoverClick = onCoverClick,
@@ -190,6 +269,7 @@ fun RecentsScreen(
                 onPauseClick = onPauseDownloads,
                 onResumeClick = onResumeDownloads,
                 onCancelDownload = onCancelDownload,
+                onDownloadClick = onDownloadItemClick,
                 onClearQueueClick = onClearQueueClick,
                 onForceBypassClick = onForceBypassClick,
                 forceBypassEnabled = forceBypassEnabled,
@@ -205,6 +285,11 @@ fun RecentsScreen(
 private fun RecentsList(
     state: RecentsUiState,
     listState: LazyListState,
+    contentPadding: PaddingValues,
+    activeDownloadMenuKey: String?,
+    onDismissDownloadMenu: () -> Unit,
+    onStartDownloadNow: (RecentChapterUiState) -> Unit,
+    onDeleteDownload: (RecentChapterUiState) -> Unit,
     onItemClick: (RecentChapterUiState) -> Unit,
     onItemLongClick: (RecentChapterUiState) -> Unit,
     onCoverClick: ((RecentChapterUiState) -> Unit)?,
@@ -215,10 +300,12 @@ private fun RecentsList(
     onSubChapterLongClick: (RecentChapterUiState) -> Unit,
     onSectionFooterClick: (RecentsSectionUiState) -> Unit,
     onSwipeMarkRead: ((RecentChapterUiState) -> Unit)?,
+    modifier: Modifier = Modifier,
 ) {
     LazyColumn(
         state = listState,
-        modifier = Modifier.fillMaxSize(),
+        contentPadding = contentPadding,
+        modifier = modifier.fillMaxSize(),
     ) {
         if (state.sections.isNotEmpty()) {
             state.sections.forEachIndexed { sectionIndex, section ->
@@ -252,9 +339,16 @@ private fun RecentsList(
                         }
                     }
                 }
-                items(section.items, key = { "${section.id}-${it.key}" }) { item ->
+                itemsIndexed(
+                    items = section.items,
+                    key = { index, item -> "${section.id}-${item.key}-$index" },
+                ) { _, item ->
                     RecentChapterRow(
                         item = item,
+                        activeDownloadMenuKey = activeDownloadMenuKey,
+                        onDismissDownloadMenu = onDismissDownloadMenu,
+                        onStartDownloadNow = onStartDownloadNow,
+                        onDeleteDownload = onDeleteDownload,
                         onClick = { onItemClick(item) },
                         onLongClick = { onItemLongClick(item) },
                         onCoverClick = onCoverClick?.let { handler -> { handler(item) } },
@@ -277,9 +371,16 @@ private fun RecentsList(
                 }
             }
         } else {
-            items(state.items, key = { it.key }) { item ->
+            itemsIndexed(
+                items = state.items,
+                key = { index, item -> "flat-${item.key}-$index" },
+            ) { _, item ->
                 RecentChapterRow(
                     item = item,
+                    activeDownloadMenuKey = activeDownloadMenuKey,
+                    onDismissDownloadMenu = onDismissDownloadMenu,
+                    onStartDownloadNow = onStartDownloadNow,
+                    onDeleteDownload = onDeleteDownload,
                     onClick = { onItemClick(item) },
                     onLongClick = { onItemLongClick(item) },
                     onCoverClick = onCoverClick?.let { handler -> { handler(item) } },
@@ -326,7 +427,7 @@ private fun RecentsSectionFooter(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Icon(
-                imageVector = Icons.Filled.ArrowForward,
+                imageVector = Icons.AutoMirrored.Filled.ArrowForward,
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.primary,
             )
@@ -345,6 +446,10 @@ private fun RecentsSectionFooter(
 fun RecentChapterRow(
     item: RecentChapterUiState,
     modifier: Modifier = Modifier,
+    activeDownloadMenuKey: String? = null,
+    onDismissDownloadMenu: () -> Unit = {},
+    onStartDownloadNow: (RecentChapterUiState) -> Unit = {},
+    onDeleteDownload: (RecentChapterUiState) -> Unit = {},
     onClick: () -> Unit = {},
     onLongClick: () -> Unit = {},
     onCoverClick: (() -> Unit)? = null,
@@ -360,6 +465,10 @@ fun RecentChapterRow(
         RecentChapterRowSurface(
             item = item,
             modifier = modifier,
+            activeDownloadMenuKey = activeDownloadMenuKey,
+            onDismissDownloadMenu = onDismissDownloadMenu,
+            onStartDownloadNow = onStartDownloadNow,
+            onDeleteDownload = onDeleteDownload,
             onClick = onClick,
             onLongClick = onLongClick,
             onCoverClick = onCoverClick,
@@ -388,22 +497,34 @@ fun RecentChapterRow(
         enableDismissFromStartToEnd = false,
         enableDismissFromEndToStart = true,
         backgroundContent = {
-            Box(
-                modifier = Modifier.fillMaxSize().background(colorResource(R.color.download)),
-                contentAlignment = Alignment.CenterEnd,
-            ) {
-                Icon(
-                    painter = painterResource(R.drawable.ic_eye_24dp),
-                    contentDescription = stringResource(R.string.read),
-                    tint = Color.White,
-                    modifier = Modifier.padding(end = 21.dp).size(24.dp),
-                )
+            if (dismissState.dismissDirection != SwipeToDismissBoxValue.Settled) {
+                Box(
+                    modifier = Modifier.fillMaxSize().background(colorResource(R.color.download)),
+                    contentAlignment = Alignment.CenterEnd,
+                ) {
+                    Icon(
+                        painter =
+                            painterResource(
+                                if (item.read) R.drawable.ic_eye_off_24dp else R.drawable.ic_eye_24dp,
+                            ),
+                        contentDescription =
+                            stringResource(
+                                if (item.read) R.string.mark_as_unread else R.string.mark_as_read,
+                            ),
+                        tint = Color.White,
+                        modifier = Modifier.padding(end = 21.dp).size(24.dp),
+                    )
+                }
             }
         },
         modifier = modifier,
     ) {
         RecentChapterRowSurface(
             item = item,
+            activeDownloadMenuKey = activeDownloadMenuKey,
+            onDismissDownloadMenu = onDismissDownloadMenu,
+            onStartDownloadNow = onStartDownloadNow,
+            onDeleteDownload = onDeleteDownload,
             onClick = onClick,
             onLongClick = onLongClick,
             onCoverClick = onCoverClick,
@@ -422,6 +543,10 @@ fun RecentChapterRow(
 private fun RecentChapterRowSurface(
     item: RecentChapterUiState,
     modifier: Modifier = Modifier,
+    activeDownloadMenuKey: String? = null,
+    onDismissDownloadMenu: () -> Unit = {},
+    onStartDownloadNow: (RecentChapterUiState) -> Unit = {},
+    onDeleteDownload: (RecentChapterUiState) -> Unit = {},
     onClick: () -> Unit = {},
     onLongClick: () -> Unit = {},
     onCoverClick: (() -> Unit)? = null,
@@ -434,7 +559,7 @@ private fun RecentChapterRowSurface(
 ) {
     val coverClick = onCoverClick ?: onClick
     Surface(
-        color = Color.Transparent,
+        color = MaterialTheme.colorScheme.surface,
         modifier =
             modifier
                 .fillMaxWidth()
@@ -501,10 +626,14 @@ private fun RecentChapterRowSurface(
                     }
                 }
                 if (item.showDownloadButton && item.downloadState != null) {
-                    ChapterDownloadButton(
+                    AnchoredDownloadButton(
                         state = item.downloadState,
                         progress = item.downloadProgress,
+                        menuExpanded = activeDownloadMenuKey == item.key,
                         onClick = onDownloadClick,
+                        onDismissMenu = onDismissDownloadMenu,
+                        onStartNow = { onStartDownloadNow(item) },
+                        onDelete = { onDeleteDownload(item) },
                     )
                 }
                 if (item.showRemoveHistory) {
@@ -542,6 +671,10 @@ private fun RecentChapterRowSurface(
                     item.extraChapters.forEach { sub ->
                         RecentSubChapterRow(
                             item = sub,
+                            menuExpanded = activeDownloadMenuKey == sub.key,
+                            onDismissDownloadMenu = onDismissDownloadMenu,
+                            onStartDownloadNow = { onStartDownloadNow(sub) },
+                            onDeleteDownload = { onDeleteDownload(sub) },
                             onClick = { onSubChapterClick(sub) },
                             onLongClick = { onSubChapterLongClick(sub) },
                             onDownloadClick = { onSubDownloadClick(sub) },
@@ -558,10 +691,29 @@ private fun RecentChapterRowSurface(
 @Composable
 private fun RecentSubChapterRow(
     item: RecentChapterUiState,
+    menuExpanded: Boolean,
+    onDismissDownloadMenu: () -> Unit,
+    onStartDownloadNow: () -> Unit,
+    onDeleteDownload: () -> Unit,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
     onDownloadClick: () -> Unit,
 ) {
+    if (item.isPlaceholder) {
+        Text(
+            text = item.titleText,
+            style = MaterialTheme.typography.labelMedium,
+            fontStyle = FontStyle.Italic,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 8.dp),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        return
+    }
     Surface(
         color = Color.Transparent,
         modifier =
@@ -600,10 +752,72 @@ private fun RecentSubChapterRow(
                 }
             }
             if (item.showDownloadButton && item.downloadState != null) {
-                ChapterDownloadButton(
+                AnchoredDownloadButton(
                     state = item.downloadState,
                     progress = item.downloadProgress,
+                    menuExpanded = menuExpanded,
                     onClick = onDownloadClick,
+                    onDismissMenu = onDismissDownloadMenu,
+                    onStartNow = onStartDownloadNow,
+                    onDelete = onDeleteDownload,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun AnchoredDownloadButton(
+    state: ChapterDownloadUiState,
+    progress: Float,
+    menuExpanded: Boolean,
+    onClick: () -> Unit,
+    onDismissMenu: () -> Unit,
+    onStartNow: () -> Unit,
+    onDelete: () -> Unit,
+) {
+    Box {
+        ChapterDownloadButton(
+            state = state,
+            progress = progress,
+            onClick = onClick,
+        )
+        DropdownMenu(
+            expanded = menuExpanded,
+            onDismissRequest = onDismissMenu,
+        ) {
+            if (state == ChapterDownloadUiState.Pending) {
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.finding_downloads)) },
+                    onClick = {},
+                    enabled = false,
+                )
+            } else {
+                if (state == ChapterDownloadUiState.Queued) {
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.start_downloading_now)) },
+                        onClick = {
+                            onDismissMenu()
+                            onStartNow()
+                        },
+                    )
+                }
+                DropdownMenuItem(
+                    text = {
+                        Text(
+                            stringResource(
+                                if (state == ChapterDownloadUiState.Downloaded) {
+                                    R.string.remove_download
+                                } else {
+                                    R.string.cancel
+                                },
+                            ),
+                        )
+                    },
+                    onClick = {
+                        onDismissMenu()
+                        onDelete()
+                    },
                 )
             }
         }

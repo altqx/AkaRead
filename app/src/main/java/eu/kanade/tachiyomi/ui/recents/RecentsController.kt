@@ -9,7 +9,6 @@ import android.view.MenuInflater
 import android.view.MenuItem
 import android.view.View
 import androidx.activity.BackEventCompat
-import androidx.appcompat.widget.PopupMenu
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -41,6 +40,7 @@ import eu.kanade.tachiyomi.data.library.LibraryUpdateJob
 import eu.kanade.tachiyomi.data.notification.NotificationReceiver
 import eu.kanade.tachiyomi.data.notification.Notifications
 import eu.kanade.tachiyomi.data.preference.PreferenceKeys
+import eu.kanade.tachiyomi.presentation.browse.rememberShellScrollConnection
 import eu.kanade.tachiyomi.presentation.recents.DownloadUiState
 import eu.kanade.tachiyomi.presentation.recents.RecentChapterUiState
 import eu.kanade.tachiyomi.presentation.recents.RecentsSectionType
@@ -55,6 +55,10 @@ import eu.kanade.tachiyomi.ui.main.FloatingSearchInterface
 import eu.kanade.tachiyomi.ui.main.MainActivity
 import eu.kanade.tachiyomi.ui.main.RootSearchInterface
 import eu.kanade.tachiyomi.ui.main.TabbedInterface
+import eu.kanade.tachiyomi.ui.main.compose.mainShellState
+import eu.kanade.tachiyomi.ui.main.compose.recordAppBarScrollProgress
+import eu.kanade.tachiyomi.ui.main.compose.recordBottomBarHiddenProgress
+import eu.kanade.tachiyomi.ui.main.compose.rememberShellContentPadding
 import eu.kanade.tachiyomi.ui.manga.MangaDetailsController
 import eu.kanade.tachiyomi.ui.more.stats.compose.ComposeViewBinding
 import eu.kanade.tachiyomi.ui.more.stats.compose.createComposeViewBinding
@@ -117,6 +121,7 @@ class RecentsController(
 
     private var mapper: RecentsUiStateMapper? = null
     private var uiState by mutableStateOf(RecentsUiState(isLoading = true))
+    private var activeDownloadMenuKey by mutableStateOf<String?>(null)
     private var topPaddingPx by mutableIntStateOf(0)
     private var bottomPaddingPx by mutableIntStateOf(0)
     private var scrollToTopToken by mutableIntStateOf(0)
@@ -220,15 +225,28 @@ class RecentsController(
 
         binding.composeView.setContent {
             AppComposeTheme {
+                val shellState = mainShellState
+                val contentPadding = rememberShellContentPadding(shellState)
+                val scrollConnection =
+                    rememberShellScrollConnection(
+                        getAppBarProgress = { shellState?.appBarScrollProgress ?: 0f },
+                        setAppBarProgress = ::recordAppBarScrollProgress,
+                        getBottomBarProgress = { shellState?.bottomBarHiddenProgress ?: 0f },
+                        setBottomBarProgress = ::recordBottomBarHiddenProgress,
+                    )
                 Surface(
                     modifier = Modifier.fillMaxSize(),
                     color = MaterialTheme.colorScheme.background,
                 ) {
                     RecentsComposeHost(
                         state = uiState,
-                        topPaddingPx = topPaddingPx,
-                        bottomPaddingPx = bottomPaddingPx,
+                        contentPadding = contentPadding,
+                        nestedScrollConnection = scrollConnection,
                         scrollToTopToken = scrollToTopToken,
+                        activeDownloadMenuKey = activeDownloadMenuKey,
+                        onDismissDownloadMenu = { activeDownloadMenuKey = null },
+                        onStartDownloadNow = ::onStartDownloadNow,
+                        onDeleteDownload = ::onDeleteDownload,
                         onItemClick = ::onRecentItemClick,
                         onItemLongClick = ::onRecentLongClick,
                         onCoverClick = ::onRecentCoverClick,
@@ -244,6 +262,7 @@ class RecentsController(
                         onPauseDownloads = ::onPauseDownloads,
                         onResumeDownloads = ::onResumeDownloads,
                         onCancelDownload = ::onCancelDownload,
+                        onDownloadItemClick = ::onDownloadItemClick,
                         onLoadMore = ::onLoadMoreNearEnd,
                         onSwipeMarkRead = ::onRecentSwipeMarkRead,
                         onClearQueueClick = ::onClearQueueClick,
@@ -604,50 +623,37 @@ class RecentsController(
             } else {
                 located.item.status
             }
-        downloadOrRemoveMenu(status, located.item.mch.manga, located.chapter)
+        downloadOrRemoveMenu(ui, status, located.item.mch.manga, located.chapter)
     }
 
     private fun downloadOrRemoveMenu(
+        ui: RecentChapterUiState,
         status: Download.State,
         manga: Manga,
         chapter: Chapter,
     ) {
         val context = activity ?: return
         if (!isBindingInitialized) return
-        val anchor = binding.composeView
-        if (status == Download.State.PENDING) {
-            anchor.post {
-                val popup = PopupMenu(context, anchor)
-                popup.menu.add(context.getString(R.string.finding_downloads)).isEnabled = false
-                popup.show()
-            }
-            return
-        }
         if (status == Download.State.NOT_DOWNLOADED || status == Download.State.ERROR) {
+            activeDownloadMenuKey = null
             if (status == Download.State.ERROR) {
                 DownloadJob.start(context)
             } else {
                 presenter.downloadChapter(manga, chapter)
             }
         } else {
-            anchor.post {
-                val popup = PopupMenu(context, anchor)
-                popup.menuInflater.inflate(R.menu.chapter_download, popup.menu)
-                popup.menu.findItem(R.id.action_start).isVisible = status == Download.State.QUEUE
-                if (status != Download.State.DOWNLOADED) {
-                    popup.menu.findItem(R.id.action_delete).title =
-                        context.getString(R.string.cancel)
-                }
-                popup.setOnMenuItemClickListener { menuItem ->
-                    when (menuItem.itemId) {
-                        R.id.action_delete -> presenter.deleteChapter(chapter, manga)
-                        R.id.action_start -> presenter.startDownloadChapterNow(chapter)
-                    }
-                    true
-                }
-                popup.show()
-            }
+            activeDownloadMenuKey = ui.key
         }
+    }
+
+    private fun onStartDownloadNow(ui: RecentChapterUiState) {
+        val located = locate(ui) ?: return
+        presenter.startDownloadChapterNow(located.chapter)
+    }
+
+    private fun onDeleteDownload(ui: RecentChapterUiState) {
+        val located = locate(ui) ?: return
+        presenter.deleteChapter(located.chapter, located.item.mch.manga)
     }
 
     private fun onToggleExtraChapters(ui: RecentChapterUiState) {
@@ -682,6 +688,7 @@ class RecentsController(
             return
         }
         presenter.requestNext()
+        rebuildUiState()
     }
 
     private fun startLibraryUpdate() {
@@ -790,6 +797,18 @@ class RecentsController(
         val download =
             presenter.downloadManager.queue.find { it.chapter.id == downloadUi.id } ?: return
         presenter.downloadManager.deletePendingDownloads(download)
+    }
+
+    private fun onDownloadItemClick(downloadUi: DownloadUiState) {
+        val download =
+            presenter.downloadManager.queue.find { it.chapter.id == downloadUi.id } ?: return
+        if (download.status == Download.State.ERROR) {
+            val context = activity ?: return
+            DownloadJob.start(context)
+        } else {
+            setDownloadsSheetVisible(false)
+            router.pushController(MangaDetailsController(download.manga).withFadeTransaction())
+        }
     }
 
     private fun onRecentSwipeMarkRead(ui: RecentChapterUiState) {
@@ -992,7 +1011,7 @@ class RecentsController(
     ) {
         super.onChangeStarted(handler, type)
         if (type.isEnter) {
-            if (type == ControllerChangeType.POP_ENTER) presenter.onCreate()
+            if (type == ControllerChangeType.POP_ENTER) refresh()
             setDownloadsSheetVisible(false)
             if (isControllerVisible) {
                 setupTabs(true)

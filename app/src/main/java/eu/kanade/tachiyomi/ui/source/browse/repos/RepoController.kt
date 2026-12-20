@@ -3,11 +3,14 @@ package eu.kanade.tachiyomi.ui.source.browse.repos
 import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.View
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.Modifier
 import androidx.core.net.toUri
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
@@ -16,9 +19,14 @@ import com.google.android.material.snackbar.BaseTransientBottomBar
 import com.google.android.material.snackbar.Snackbar
 import eu.davidea.flexibleadapter.FlexibleAdapter
 import eu.kanade.tachiyomi.R
+import eu.kanade.tachiyomi.presentation.browse.rememberShellScrollConnection
 import eu.kanade.tachiyomi.ui.base.SmallToolbarInterface
 import eu.kanade.tachiyomi.ui.base.controller.BaseController
 import eu.kanade.tachiyomi.ui.main.MainActivity
+import eu.kanade.tachiyomi.ui.main.compose.mainShellState
+import eu.kanade.tachiyomi.ui.main.compose.recordAppBarScrollProgress
+import eu.kanade.tachiyomi.ui.main.compose.recordBottomBarHiddenProgress
+import eu.kanade.tachiyomi.ui.main.compose.rememberShellContentPadding
 import eu.kanade.tachiyomi.ui.source.browse.repos.compose.ComposeViewBinding
 import eu.kanade.tachiyomi.ui.source.browse.repos.compose.RepoItemUi
 import eu.kanade.tachiyomi.ui.source.browse.repos.compose.RepoScreen
@@ -69,24 +77,41 @@ class RepoController(
         activity?.let { binding.setOwnersFrom(it) }
         setupWindowInsets()
         binding.composeView.setContent {
-            val density = LocalDensity.current
             AppComposeTheme {
-                RepoScreen(
-                    repos = repoItems,
-                    editingRepo = editingRepo,
-                    loadingRepo = loadingRepo,
-                    createPrefill = createPrefill,
-                    pendingDeleteItem = pendingDeleteItem,
-                    topPadding = with(density) { topPaddingPx.toDp() },
-                    bottomPadding = with(density) { bottomPaddingPx.toDp() },
-                    onStartEditing = ::startEditing,
-                    onSubmitEditing = ::submitRepoEdit,
-                    onWebsiteClick = ::openWebsite,
-                    onDiscordClick = ::openDiscord,
-                    onDeleteRequest = ::onItemDelete,
-                    onDeleteConfirm = ::confirmPendingDeletion,
-                    onDeleteDismiss = { pendingDeleteItem = null },
-                )
+                val shellState = mainShellState
+                val contentPadding = rememberShellContentPadding(shellState)
+                val scrollConnection =
+                    rememberShellScrollConnection(
+                        getAppBarProgress = { shellState?.appBarScrollProgress ?: 0f },
+                        setAppBarProgress = ::recordAppBarScrollProgress,
+                        getBottomBarProgress = { shellState?.bottomBarHiddenProgress ?: 0f },
+                        setBottomBarProgress = ::recordBottomBarHiddenProgress,
+                    )
+                Surface(
+                    modifier = Modifier.fillMaxSize(),
+                    color = MaterialTheme.colorScheme.background,
+                ) {
+                    RepoScreen(
+                        repos = repoItems,
+                        editingRepo = editingRepo,
+                        loadingRepo = loadingRepo,
+                        createPrefill = createPrefill,
+                        pendingDeleteItem = pendingDeleteItem,
+                        contentPadding = contentPadding,
+                        nestedScrollConnection = scrollConnection,
+                        onStartEditing = ::startEditing,
+                        onCancelEditing = {
+                            editingRepo = null
+                            createPrefill = null
+                        },
+                        onSubmitEditing = ::submitRepoEdit,
+                        onWebsiteClick = ::openWebsite,
+                        onDiscordClick = ::openDiscord,
+                        onDeleteRequest = ::onItemDelete,
+                        onDeleteConfirm = ::confirmPendingDeletion,
+                        onDeleteDismiss = { pendingDeleteItem = null },
+                    )
+                }
             }
         }
         presenter.getRepos()

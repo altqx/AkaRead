@@ -2,26 +2,31 @@ package eu.kanade.tachiyomi.ui.category.compose
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -32,11 +37,17 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.changedToDown
 import androidx.compose.ui.input.pointer.pointerInput
@@ -50,8 +61,8 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.ui.category.CategoryItem
 import eu.kanade.tachiyomi.ui.category.CategoryPresenter.Companion.CREATE_CATEGORY_ORDER
@@ -65,109 +76,191 @@ fun CategoryScreen(
     items: List<CategoryItem>,
     editingCategoryId: Int?,
     pendingDeleteItem: CategoryItem?,
-    topPadding: Dp,
-    bottomPadding: Dp,
+    contentPadding: PaddingValues = PaddingValues(0.dp),
     onStartEditing: (CategoryItem) -> Unit,
+    onCancelEditing: () -> Unit = {},
     onSubmitEditing: (CategoryItem, String) -> Boolean,
     onDeleteRequest: (CategoryItem) -> Unit,
     onDeleteConfirm: () -> Unit,
     onDeleteDismiss: () -> Unit,
     onMove: (fromPosition: Int, toPosition: Int) -> Unit,
     onDragFinished: () -> Unit,
+    onScrollProgressChanged: (appBarProgress: Float, bottomBarProgress: Float) -> Unit = { _, _ -> },
     modifier: Modifier = Modifier,
 ) {
     var draggingId by remember { mutableStateOf<Int?>(null) }
     var dragOffsetY by remember { mutableFloatStateOf(0f) }
     var suppressNextClick by remember { mutableStateOf(false) }
-    val itemHeightPx = with(LocalDensity.current) { categoryRowHeight.toPx() }
+    val density = LocalDensity.current
+    val itemHeightPx = with(density) { categoryRowHeight.toPx() }
+    val dragElevationPx = with(density) { 8.dp.toPx() }
 
-    LazyColumn(
+    val listState = rememberLazyListState()
+    val appBarScrollDistancePx = with(density) { 80.dp.toPx() }
+    val bottomBarScrollDistancePx = with(density) { 72.dp.toPx() }
+    var appBarScrollOffsetPx by remember { mutableFloatStateOf(0f) }
+    var bottomBarScrollOffsetPx by remember { mutableFloatStateOf(0f) }
+    val currentOnScrollProgressChanged by rememberUpdatedState(onScrollProgressChanged)
+
+    val nestedScrollConnection =
+        remember(appBarScrollDistancePx, bottomBarScrollDistancePx) {
+            object : NestedScrollConnection {
+                override fun onPostScroll(
+                    consumed: Offset,
+                    available: Offset,
+                    source: NestedScrollSource,
+                ): Offset {
+                    val dy = -consumed.y
+                    if (dy != 0f) {
+                        appBarScrollOffsetPx = (appBarScrollOffsetPx + dy).coerceIn(0f, appBarScrollDistancePx)
+                        bottomBarScrollOffsetPx = (bottomBarScrollOffsetPx + dy).coerceIn(0f, bottomBarScrollDistancePx)
+                        currentOnScrollProgressChanged(
+                            appBarScrollOffsetPx / appBarScrollDistancePx,
+                            bottomBarScrollOffsetPx / bottomBarScrollDistancePx,
+                        )
+                    }
+                    return Offset.Zero
+                }
+            }
+        }
+
+    LaunchedEffect(listState) {
+        snapshotFlow { listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0 }
+            .collect { atTop ->
+                if (atTop && (appBarScrollOffsetPx != 0f || bottomBarScrollOffsetPx != 0f)) {
+                    appBarScrollOffsetPx = 0f
+                    bottomBarScrollOffsetPx = 0f
+                    currentOnScrollProgressChanged(0f, 0f)
+                }
+            }
+    }
+
+    val updatedItems by rememberUpdatedState(items)
+
+    Surface(
+        color = MaterialTheme.colorScheme.background,
         modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(top = topPadding, bottom = bottomPadding),
     ) {
-        items(items, key = { it.category.id ?: Int.MIN_VALUE }) { item ->
-            val updatedItems by rememberUpdatedState(items)
-            val isCreate = item.category.order == CREATE_CATEGORY_ORDER
-            val isEditing = editingCategoryId != null && item.category.id == editingCategoryId
-            val isDraggable = !isCreate && !isEditing
-            var rowModifier =
+        LazyColumn(
+            state = listState,
+            modifier =
                 Modifier
-                    .fillMaxWidth()
-                    .pointerInput(item.category.id) {
-                        awaitPointerEventScope {
-                            while (true) {
-                                val event = awaitPointerEvent(PointerEventPass.Initial)
-                                if (event.changes.any { it.changedToDown() }) {
-                                    suppressNextClick = false
-                                }
+                    .fillMaxSize()
+                    .nestedScroll(nestedScrollConnection),
+            contentPadding = contentPadding,
+        ) {
+            items(items, key = { it.category.id ?: Int.MIN_VALUE }) { item ->
+                val isCreate = item.category.order == CREATE_CATEGORY_ORDER
+                val isEditing = editingCategoryId != null && item.category.id == editingCategoryId
+                val isDraggable = !isCreate && !isEditing
+                val isDragged = isDraggable && draggingId == item.category.id && item.category.id != null
+                val dragY = if (isDragged) dragOffsetY else 0f
+
+                val startDrag: () -> Unit = {
+                    if (isDraggable) {
+                        draggingId = item.category.id
+                        dragOffsetY = 0f
+                    }
+                }
+                val endDrag: () -> Unit = {
+                    if (draggingId == item.category.id) {
+                        draggingId = null
+                        dragOffsetY = 0f
+                        suppressNextClick = true
+                        onDragFinished()
+                    }
+                }
+                val cancelDrag: () -> Unit = {
+                    if (draggingId == item.category.id) {
+                        draggingId = null
+                        dragOffsetY = 0f
+                        suppressNextClick = true
+                    }
+                }
+                val stepDrag: (Float) -> Unit = { deltaY ->
+                    if (draggingId == item.category.id) {
+                        dragOffsetY += deltaY
+                        val currentItems = updatedItems
+                        val currentIndex =
+                            currentItems.indexOfFirst { it.category.id == item.category.id }
+                        if (currentIndex >= 0 && itemHeightPx > 0f) {
+                            val targetIndex =
+                                (currentIndex + (dragOffsetY / itemHeightPx).roundToInt())
+                                    .coerceIn(1, currentItems.lastIndex)
+                            if (targetIndex != currentIndex) {
+                                onMove(currentIndex, targetIndex)
+                                dragOffsetY -= (targetIndex - currentIndex) * itemHeightPx
                             }
                         }
                     }
-            if (isDraggable) {
-                val dragY =
-                    if (draggingId == item.category.id && item.category.id != null) {
-                        dragOffsetY
-                    } else {
-                        0f
-                    }
-                rowModifier =
-                    rowModifier
-                        .offset(y = with(LocalDensity.current) { dragY.toDp() })
-                        .pointerInput(item.category.id) {
-                            detectDragGesturesAfterLongPress(
-                                onDragStart = {
-                                    draggingId = item.category.id
-                                    dragOffsetY = 0f
-                                },
-                                onDragEnd = {
-                                    if (draggingId == item.category.id) {
-                                        draggingId = null
-                                        dragOffsetY = 0f
-                                        suppressNextClick = true
-                                        onDragFinished()
+                }
+
+                var rowModifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .zIndex(if (isDragged) 1f else 0f)
+                        .graphicsLayer {
+                            translationY = dragY
+                            shadowElevation = if (isDragged) dragElevationPx else 0f
+                        }.pointerInput(item.category.id) {
+                            awaitPointerEventScope {
+                                while (true) {
+                                    val event = awaitPointerEvent(PointerEventPass.Initial)
+                                    if (event.changes.any { it.changedToDown() }) {
+                                        suppressNextClick = false
                                     }
-                                },
-                                onDragCancel = {
-                                    draggingId = null
-                                    dragOffsetY = 0f
-                                    suppressNextClick = true
-                                },
+                                }
+                            }
+                        }
+                if (isDraggable) {
+                    rowModifier =
+                        rowModifier.pointerInput(item.category.id) {
+                            detectDragGesturesAfterLongPress(
+                                onDragStart = { startDrag() },
+                                onDragEnd = endDrag,
+                                onDragCancel = cancelDrag,
                                 onDrag = { change, dragAmount ->
                                     change.consume()
-                                    if (draggingId == item.category.id) {
-                                        dragOffsetY += dragAmount.y
-                                        val currentItems = updatedItems
-                                        val currentIndex =
-                                            currentItems.indexOfFirst { it.category.id == item.category.id }
-                                        if (currentIndex >= 0 && itemHeightPx > 0f) {
-                                            val targetIndex =
-                                                (currentIndex + (dragOffsetY / itemHeightPx).roundToInt())
-                                                    .coerceIn(1, currentItems.lastIndex)
-                                            if (targetIndex != currentIndex) {
-                                                onMove(currentIndex, targetIndex)
-                                                dragOffsetY -= (targetIndex - currentIndex) * itemHeightPx
-                                            }
-                                        }
-                                    }
+                                    stepDrag(dragAmount.y)
                                 },
                             )
                         }
-            }
-            CategoryRow(
-                item = item,
-                isEditing = isEditing,
-                isDragged = draggingId == item.category.id && item.category.id != null,
-                modifier = rowModifier,
-                onClick = {
-                    if (suppressNextClick) {
-                        suppressNextClick = false
+                }
+                val dragHandleModifier =
+                    if (isDraggable) {
+                        Modifier.pointerInput(item.category.id) {
+                            detectDragGestures(
+                                onDragStart = { startDrag() },
+                                onDragEnd = endDrag,
+                                onDragCancel = cancelDrag,
+                                onDrag = { change, dragAmount ->
+                                    change.consume()
+                                    stepDrag(dragAmount.y)
+                                },
+                            )
+                        }
                     } else {
-                        onStartEditing(item)
+                        Modifier
                     }
-                },
-                onSubmit = { onSubmitEditing(item, it) },
-                onDeleteRequest = { onDeleteRequest(item) },
-            )
+
+                CategoryRow(
+                    item = item,
+                    isEditing = isEditing,
+                    isDragged = isDragged,
+                    modifier = rowModifier,
+                    dragHandleModifier = dragHandleModifier,
+                    onClick = {
+                        if (suppressNextClick) {
+                            suppressNextClick = false
+                        } else {
+                            onStartEditing(item)
+                        }
+                    },
+                    onCancelEditing = onCancelEditing,
+                    onSubmit = { onSubmitEditing(item, it) },
+                    onDeleteRequest = { onDeleteRequest(item) },
+                )
+            }
         }
     }
     if (pendingDeleteItem != null) {
@@ -195,7 +288,9 @@ private fun CategoryRow(
     isEditing: Boolean,
     isDragged: Boolean,
     modifier: Modifier = Modifier,
+    dragHandleModifier: Modifier = Modifier,
     onClick: () -> Unit,
+    onCancelEditing: () -> Unit,
     onSubmit: (String) -> Boolean,
     onDeleteRequest: () -> Unit,
 ) {
@@ -219,9 +314,10 @@ private fun CategoryRow(
             focusRequester.requestFocus()
         }
     }
-    val submit = {
-        onSubmit(editValue.text)
-        keyboardController?.hide()
+    val submit: () -> Unit = {
+        if (onSubmit(editValue.text)) {
+            keyboardController?.hide()
+        }
     }
     Row(
         modifier =
@@ -239,7 +335,11 @@ private fun CategoryRow(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(
-            modifier = Modifier.width(54.dp),
+            modifier =
+                Modifier
+                    .width(54.dp)
+                    .fillMaxHeight()
+                    .then(dragHandleModifier),
             contentAlignment = Alignment.Center,
         ) {
             when {
@@ -252,7 +352,7 @@ private fun CategoryRow(
                     ) {
                         Icon(
                             painter = painterResource(R.drawable.ic_delete_24dp),
-                            contentDescription = null,
+                            contentDescription = stringResource(R.string.delete),
                             modifier = Modifier.size(24.dp),
                         )
                     }
@@ -260,7 +360,7 @@ private fun CategoryRow(
                 isCreate -> {
                     Icon(
                         painter = painterResource(R.drawable.ic_add_24dp),
-                        contentDescription = null,
+                        contentDescription = stringResource(R.string.create_new_category),
                         modifier = Modifier.size(24.dp),
                         tint = MaterialTheme.colorScheme.onSurface,
                     )
@@ -268,7 +368,7 @@ private fun CategoryRow(
                 else -> {
                     Icon(
                         painter = painterResource(R.drawable.ic_drag_handle_24dp),
-                        contentDescription = null,
+                        contentDescription = stringResource(R.string.drag_handle),
                         modifier = Modifier.size(24.dp),
                         tint = MaterialTheme.colorScheme.onSurface,
                     )
@@ -337,10 +437,23 @@ private fun CategoryRow(
             )
         }
         if (isEditing) {
-            IconButton(onClick = { submit?.invoke() }) {
+            IconButton(
+                onClick = {
+                    keyboardController?.hide()
+                    onCancelEditing()
+                },
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.Close,
+                    contentDescription = stringResource(R.string.cancel),
+                    modifier = Modifier.size(22.dp),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            IconButton(onClick = submit) {
                 Icon(
                     painter = painterResource(R.drawable.ic_check_24dp),
-                    contentDescription = null,
+                    contentDescription = stringResource(R.string.save),
                     modifier = Modifier.size(24.dp),
                     tint = MaterialTheme.colorScheme.primary,
                 )
@@ -349,7 +462,7 @@ private fun CategoryRow(
             IconButton(onClick = onClick) {
                 Icon(
                     painter = painterResource(R.drawable.ic_edit_24dp),
-                    contentDescription = null,
+                    contentDescription = stringResource(R.string.edit),
                     modifier = Modifier.size(24.dp),
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

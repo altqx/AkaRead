@@ -10,7 +10,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -20,9 +20,9 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -64,9 +64,11 @@ fun OverflowDialogContent(
                 ),
             )
         }
-    var incognito by remember { mutableStateOf(preferences.incognitoMode().get()) }
+    val incognito by remember(preferences) {
+        preferences.incognitoMode().asFlow()
+    }.collectAsState(initial = preferences.incognitoMode().get())
     var iconToken by remember { mutableIntStateOf(0) }
-    var appliedIconToken by remember { mutableIntStateOf(-1) }
+    var appliedIconToken by remember { mutableIntStateOf(0) }
     val version = if (BuildConfig.DEBUG) "r" + BuildConfig.COMMIT_COUNT else "v" + BuildConfig.VERSION_NAME
 
     Column(
@@ -86,7 +88,6 @@ fun OverflowDialogContent(
             subtitle = stringResource(R.string.pauses_reading_history),
             onClick = {
                 preferences.incognitoMode().toggle()
-                incognito = preferences.incognitoMode().get()
                 iconToken++
             },
         ) {
@@ -167,9 +168,9 @@ private fun OverflowMenuItem(
         modifier =
             modifier
                 .fillMaxWidth()
-                .height(48.dp)
+                .heightIn(min = 48.dp)
                 .clickable { onClick() }
-                .padding(horizontal = 16.dp),
+                .padding(horizontal = 16.dp, vertical = 8.dp),
     ) {
         if (icon != null) {
             icon()
@@ -186,6 +187,7 @@ private fun OverflowMenuItem(
             Text(
                 text = title,
                 style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp),
+                color = MaterialTheme.colorScheme.onSurface,
             )
             if (subtitle != null) {
                 Text(

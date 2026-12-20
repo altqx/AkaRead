@@ -90,7 +90,7 @@ fun SettingsGeneralScreen(
 
     val dateFormatEntryValues =
         listOf("", "MM/dd/yy", "dd/MM/yy", "yyyy-MM-dd", "dd MMM yyyy", "MMM dd, yyyy")
-    val now = Date()
+    val now = remember { Date() }
     val dateFormatEntries =
         dateFormatEntryValues.map { value ->
             val displayName = value.ifEmpty { context.getString(R.string.system_default) }

@@ -24,10 +24,6 @@ import android.widget.ImageView
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.view.ActionMode
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsAnimationCompat
@@ -80,6 +76,10 @@ import eu.kanade.tachiyomi.ui.main.BottomSheetController
 import eu.kanade.tachiyomi.ui.main.FloatingSearchInterface
 import eu.kanade.tachiyomi.ui.main.MainActivity
 import eu.kanade.tachiyomi.ui.main.RootSearchInterface
+import eu.kanade.tachiyomi.ui.main.compose.mainShellState
+import eu.kanade.tachiyomi.ui.main.compose.recordAppBarScrollProgress
+import eu.kanade.tachiyomi.ui.main.compose.recordBottomBarHiddenProgress
+import eu.kanade.tachiyomi.ui.main.compose.rememberShellContentPadding
 import eu.kanade.tachiyomi.ui.manga.MangaDetailsController
 import eu.kanade.tachiyomi.ui.migration.manga.design.PreMigrationController
 import eu.kanade.tachiyomi.ui.reader.ReaderActivity
@@ -120,8 +120,6 @@ import kotlinx.coroutines.launch
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 import java.util.Locale
-import kotlin.random.Random
-import kotlin.random.nextInt
 import kotlin.time.Duration.Companion.milliseconds
 
 open class LibraryController(
@@ -193,7 +191,6 @@ open class LibraryController(
     private var currentPageAtTop = true
     private var currentPageScrolling = false
     private var imeVisible = false
-    private var categoryOverlayShown = false
     private var notificationPromptShown = false
 
     private val sourceIconCache by lazy {
@@ -287,9 +284,9 @@ open class LibraryController(
                 hopperVisible = computeHopperVisible(),
                 isLoading = !hasReceivedLibraryUpdate,
                 isRefreshing = isRefreshingCompose,
-                refreshEnabled = pullRefreshEnabled && !categoryOverlayShown,
+                refreshEnabled = pullRefreshEnabled,
                 scrollToTopToken = scrollToTopToken,
-                showGlobalSearch = !isSubClass && query.isNotBlank() && presenter.showAllCategories,
+                showGlobalSearch = !isSubClass && query.isNotBlank(),
                 sourceIconCache = if (preferences.sourceBadge().get()) sourceIconCache else null,
             )
         composeHolder.uiState.selectedCategory?.let { currentCategoryName = it.name }
@@ -344,10 +341,7 @@ open class LibraryController(
 
     private fun syncComposeBottomPadding() {
         if (!isBindingInitialized) return
-        val bottom = binding.libraryGridRecycler.recycler.paddingBottom
-        if (bottom != composeHolder.bottomPaddingPx) {
-            composeHolder.bottomPaddingPx = bottom
-        }
+        binding.filterBottomSheet.filterBottomSheet.updateRootPadding()
     }
 
     fun saveActiveCategory(category: Category) {
@@ -376,8 +370,7 @@ open class LibraryController(
             showCategoryInTitle &&
                 !singleCategory &&
                 currentCategoryName.isNotBlank() &&
-                query.isBlank() &&
-                !categoryOverlayShown
+                query.isBlank()
         activityBinding?.searchToolbar?.subtitle =
             when {
                 showCategory && isFindingDownloads ->
@@ -498,37 +491,36 @@ open class LibraryController(
 
     override fun onViewCreated(view: View) {
         super.onViewCreated(view)
-        if (!hasMovedHopper) {
-            hopperGravity = Random.nextInt(0..2)
-        }
         activity?.let { binding.setOwnersFrom(it) }
         binding.composeView.setContent {
             AppComposeTheme {
                 val state = composeHolder.uiState
                 val density = LocalDensity.current
-                Box(
-                    modifier =
-                        Modifier
-                            .fillMaxSize()
-                            .padding(
-                                top = with(density) { composeHolder.topPaddingPx.toDp() },
-                                bottom = with(density) { composeHolder.bottomPaddingPx.toDp() },
-                            ),
-                ) {
-                    LibraryScreen(
-                        state = state,
-                        onCategorySelected = ::onComposeCategorySelected,
-                        onCategoryLongPress = ::onComposeCategoryLongPress,
-                        onRefresh = ::onComposeRefresh,
-                        onRetry = { onRefresh() },
-                        onItemClick = ::onComposeItemClick,
-                        onItemLongClick = ::onComposeItemLongClick,
-                        onStartReadingClick = ::onComposeStartReading,
-                        onSelectionAction = ::onComposeSelectionAction,
-                        onGlobalSearchClick = { globalSearch(query) },
-                        onPageScrollStateChanged = ::onComposePageScrollStateChanged,
+                val contentPadding =
+                    rememberShellContentPadding(
+                        shellState = mainShellState,
+                        extraBottom = with(density) { composeHolder.filterSheetExtraBottomPx.toDp() },
                     )
-                }
+                LibraryScreen(
+                    state = state,
+                    contentPadding = contentPadding,
+                    onCategorySelected = ::onComposeCategorySelected,
+                    onCategoryLongPress = ::onComposeCategoryLongPress,
+                    onRefresh = ::onComposeRefresh,
+                    onRetry = { onRefresh() },
+                    onItemClick = ::onComposeItemClick,
+                    onItemLongClick = ::onComposeItemLongClick,
+                    onStartReadingClick = ::onComposeStartReading,
+                    onSelectionAction = ::onComposeSelectionAction,
+                    onGlobalSearchClick = { globalSearch(query) },
+                    onPageScrollStateChanged = ::onComposePageScrollStateChanged,
+                    onScrollProgressChanged = { appBarProgress, bottomBarProgress ->
+                        if (isControllerVisible && actionMode == null) {
+                            recordAppBarScrollProgress(appBarProgress)
+                            recordBottomBarHiddenProgress(bottomBarProgress)
+                        }
+                    },
+                )
             }
         }
         setupFilterSheet()
@@ -582,14 +574,6 @@ open class LibraryController(
     }
 
     private fun refreshTopPadding(insets: WindowInsetsCompat? = null) {
-        if (!isBindingInitialized) return
-        val systemTop =
-            insets?.getInsets(systemBars())?.top
-                ?: view?.rootWindowInsetsCompat?.getInsets(systemBars())?.top
-                ?: (activity as? MainActivity)?.cachedSystemInsets?.top
-                ?: 0
-        composeHolder.topPaddingPx =
-            systemTop + (fullAppBarHeight ?: activityBinding?.appBar?.height ?: 0)
     }
 
     private fun setPreferenceFlows() {
@@ -601,6 +585,9 @@ open class LibraryController(
             preferences.gridSize(),
             preferences.useStaggeredGrid(),
             preferences.hideStartReadingButton(),
+            preferences.unreadBadgeType(),
+            preferences.downloadBadge(),
+            preferences.languageBadge(),
             preferences.sourceBadge(),
             preferences.outlineOnCovers(),
             preferences.categoryNumberOfItems(),
@@ -632,7 +619,6 @@ open class LibraryController(
                 isPoppingIn = true
             }
             DownloadJob.callListeners()
-            categoryOverlayShown = false
             singleCategory = presenter.categories.size <= 1
             if (isBindingInitialized) {
                 refreshTopPadding()
@@ -710,8 +696,10 @@ open class LibraryController(
             return
         }
         view ?: return
-        destroyActionModeIfNeeded()
         hasReceivedLibraryUpdate = true
+        if (actionMode != null) {
+            invalidateActionMode()
+        }
         if (mangaMap.isNotEmpty() && !notificationPromptShown) {
             notificationPromptShown = true
             (activity as? MainActivity)?.showNotificationPermissionPrompt()
@@ -760,7 +748,6 @@ open class LibraryController(
         closeSearch: Boolean = false,
         category: Int = -1,
     ) {
-        categoryOverlayShown = show
         if (closeSearch) {
             activityBinding?.searchToolbar?.searchItem?.collapseActionView()
         }
@@ -809,7 +796,8 @@ open class LibraryController(
         }
         activityBinding?.appBar?.y = 0f
         activityBinding?.appBar?.updateAppBarAfterY(null)
-        refreshTopPadding()
+        recordAppBarScrollProgress(0f)
+        recordBottomBarHiddenProgress(0f)
         setSubtitle()
     }
 
@@ -844,7 +832,7 @@ open class LibraryController(
     }
 
     private fun onComposeRefresh() {
-        if (!pullRefreshEnabled || categoryOverlayShown) return
+        if (!pullRefreshEnabled) return
         val context = view?.context ?: return
         if (LibraryUpdateJob.isRunning(context)) return
         isRefreshingCompose = true
@@ -1339,19 +1327,12 @@ open class LibraryController(
 
     override fun canStillGoBack(): Boolean =
         isBindingInitialized &&
-            (
-                categoryOverlayShown ||
-                    binding.filterBottomSheet.filterBottomSheet.sheetBehavior
-                        .isExpanded()
-            )
+            binding.filterBottomSheet.filterBottomSheet.sheetBehavior
+                .isExpanded()
 
     @Deprecated("Deprecated in Java")
     override fun handleBack(): Boolean {
         if (!isBindingInitialized) return false
-        if (categoryOverlayShown) {
-            showCategories(false)
-            return true
-        }
         if (binding.filterBottomSheet.filterBottomSheet.sheetBehavior
                 .isExpanded()
         ) {
@@ -1364,6 +1345,9 @@ open class LibraryController(
 
     private fun setupFilterSheet() {
         val sheet = binding.filterBottomSheet.filterBottomSheet
+        sheet.onExtraBottomPaddingChanged = { extraPx ->
+            composeHolder.filterSheetExtraBottomPx = extraPx
+        }
         sheet.onCreate(this)
 
         sheet.onGroupClicked = {
@@ -1408,23 +1392,26 @@ open class LibraryController(
         activityBinding?.searchToolbar?.setQueryHint(resources?.getString(R.string.library_search_hint), query.isEmpty())
         attachTokenBackspaceWatcher()
 
-        showAllCategoriesView = showAllCategoriesView ?: (searchView as? MiniSearchView)?.addSearchModifierIcon { context ->
-            ImageView(context).apply {
-                isSelected = presenter.forceShowAllCategories
-                isGone = true
-                setOnClickListener {
-                    presenter.forceShowAllCategories = !presenter.forceShowAllCategories
-                    presenter.getLibrary()
-                    isSelected = presenter.forceShowAllCategories
+        if (showAllCategoriesView == null) {
+            showAllCategoriesView =
+                (searchView as? MiniSearchView)?.addSearchModifierIcon { context ->
+                    ImageView(context).apply {
+                        isSelected = presenter.forceShowAllCategories
+                        isGone = true
+                        setOnClickListener {
+                            presenter.forceShowAllCategories = !presenter.forceShowAllCategories
+                            presenter.getLibrary()
+                            isSelected = presenter.forceShowAllCategories
+                        }
+                        val pad = 12.dpToPx
+                        setPadding(pad, 0, pad, 0)
+                        setImageResource(R.drawable.ic_show_all_categories_24dp)
+                        background = context.getResourceDrawable(R.attr.selectableItemBackgroundBorderless)
+                        imageTintList = ColorStateList.valueOf(context.getResourceColor(R.attr.actionBarTintColor))
+                        tooltipText = resources?.getText(R.string.show_all_categories)
+                    }
                 }
-                val pad = 12.dpToPx
-                setPadding(pad, 0, pad, 0)
-                setImageResource(R.drawable.ic_show_all_categories_24dp)
-                background = context.getResourceDrawable(R.attr.selectableItemBackgroundBorderless)
-                imageTintList = ColorStateList.valueOf(context.getResourceColor(R.attr.actionBarTintColor))
-                tooltipText = resources?.getText(R.string.show_all_categories)
-            }
-        }!!
+        }
 
         activityBinding?.toolbarFilterButton?.setOnClickListener { openSearchFilterSheet() }
 
@@ -1443,9 +1430,6 @@ open class LibraryController(
         activityBinding?.toolbarFilterButton?.isGone = activityBinding?.searchToolbar?.isSearchExpanded != true
 
         setOnQueryTextChangeListener(activityBinding?.searchToolbar?.searchView) {
-            if (!it.isNullOrEmpty() && categoryOverlayShown) {
-                showCategories(false)
-            }
             search(it)
             true
         }
@@ -1453,14 +1437,6 @@ open class LibraryController(
 
     override fun onActionViewExpand(item: MenuItem?) {
         setToolbarFilterButtonVisible(true, animated = true)
-        refreshTopPadding()
-        if (!categoryOverlayShown &&
-            query.isBlank() &&
-            !singleCategory &&
-            presenter.showAllCategories
-        ) {
-            showCategories(true)
-        }
     }
 
     private fun openSearchFilterSheet() {
@@ -1604,10 +1580,6 @@ open class LibraryController(
 
     override fun onActionViewCollapse(item: MenuItem?) {
         setToolbarFilterButtonVisible(false, animated = true)
-        refreshTopPadding()
-        if (categoryOverlayShown) {
-            showCategories(false)
-        }
     }
 
     private fun setToolbarFilterButtonVisible(
@@ -1657,6 +1629,8 @@ open class LibraryController(
 
     private fun createActionModeIfNeeded() {
         if (actionMode == null) {
+            recordAppBarScrollProgress(0f)
+            recordBottomBarHiddenProgress(0f)
             actionMode = (activity as AppCompatActivity).startSupportActionMode(this)
             val view = activity?.window?.currentFocus ?: return
             val imm =

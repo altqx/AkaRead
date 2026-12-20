@@ -3,6 +3,7 @@ package eu.kanade.tachiyomi.ui.migration.manga.design.compose
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -11,7 +12,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExtendedFloatingActionButton
@@ -19,18 +22,21 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.presentation.core.components.MangaCover
@@ -39,46 +45,66 @@ import eu.kanade.tachiyomi.source.icon
 @Composable
 fun PreMigrationScreen(
     state: PreMigrationUiState,
-    topPadding: Dp,
-    bottomPadding: Dp,
+    contentPadding: PaddingValues,
     onToggle: (Int) -> Unit,
     onMoveUp: (Int) -> Unit,
     onMoveDown: (Int) -> Unit,
     onMigrateClick: () -> Unit,
+    listState: LazyListState = rememberLazyListState(),
+    onScrollProgress: (Float) -> Unit = {},
 ) {
-    Box(modifier = Modifier.fillMaxSize()) {
-        LazyColumn(
-            modifier =
-                Modifier
-                    .fillMaxSize()
-                    .padding(top = topPadding, bottom = bottomPadding + 88.dp),
-        ) {
-            itemsIndexed(state.sources, key = { _, item -> item.source.id }) { index, item ->
-                PreMigrationRow(
-                    item = item,
-                    canMoveUp = index > 0,
-                    canMoveDown = index < state.sources.lastIndex,
-                    onClick = { onToggle(index) },
-                    onMoveUp = { onMoveUp(index) },
-                    onMoveDown = { onMoveDown(index) },
-                )
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-            }
+    val collapseRangePx = with(LocalDensity.current) { 80.dp.toPx() }.coerceAtLeast(1f)
+    LaunchedEffect(listState) {
+        snapshotFlow {
+            listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset
+        }.collect { (index, offset) ->
+            val progress = if (index > 0) 1f else (offset / collapseRangePx).coerceIn(0f, 1f)
+            onScrollProgress(progress)
         }
-        ExtendedFloatingActionButton(
-            onClick = onMigrateClick,
-            modifier =
-                Modifier
-                    .align(Alignment.BottomEnd)
-                    .padding(end = 16.dp, bottom = bottomPadding + 16.dp),
-            icon = {
-                Icon(
-                    painter = painterResource(R.drawable.ic_swap_calls_24dp),
-                    contentDescription = null,
-                )
-            },
-            text = { Text(stringResource(R.string.migrate)) },
-        )
+    }
+
+    val bottomInset = contentPadding.calculateBottomPadding()
+    Surface(
+        modifier = Modifier.fillMaxSize(),
+        color = MaterialTheme.colorScheme.background,
+    ) {
+        Box(modifier = Modifier.fillMaxSize()) {
+            LazyColumn(
+                state = listState,
+                contentPadding =
+                    PaddingValues(
+                        top = contentPadding.calculateTopPadding(),
+                        bottom = bottomInset + 88.dp,
+                    ),
+                modifier = Modifier.fillMaxSize(),
+            ) {
+                itemsIndexed(state.sources, key = { _, item -> item.source.id }) { index, item ->
+                    PreMigrationRow(
+                        item = item,
+                        canMoveUp = index > 0,
+                        canMoveDown = index < state.sources.lastIndex,
+                        onClick = { onToggle(index) },
+                        onMoveUp = { onMoveUp(index) },
+                        onMoveDown = { onMoveDown(index) },
+                    )
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                }
+            }
+            ExtendedFloatingActionButton(
+                onClick = onMigrateClick,
+                modifier =
+                    Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(end = 16.dp, bottom = bottomInset + 16.dp),
+                icon = {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_swap_calls_24dp),
+                        contentDescription = null,
+                    )
+                },
+                text = { Text(stringResource(R.string.migrate)) },
+            )
+        }
     }
 }
 
@@ -99,7 +125,7 @@ private fun PreMigrationRow(
             Modifier
                 .fillMaxWidth()
                 .clickable(onClick = onClick)
-                .padding(horizontal = 8.dp, vertical = 8.dp),
+                .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         MangaCover(

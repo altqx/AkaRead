@@ -11,8 +11,8 @@ import eu.kanade.tachiyomi.ui.library.compose.BulkEditMangaDialogContent
 class BulkEditMangaDialog : ComposeDialogController {
     private val mangaIds: LongArray
 
-    private val libraryController
-        get() = targetController as LibraryController
+    private val libraryController: LibraryController?
+        get() = targetController as? LibraryController
 
     constructor(target: LibraryController, mangaIds: LongArray) : super(
         Bundle().apply { putLongArray(KEY_MANGA_IDS, mangaIds) },
@@ -28,19 +28,21 @@ class BulkEditMangaDialog : ComposeDialogController {
 
     @Composable
     override fun DialogContent() {
-        val initialState = remember { libraryController.presenter.getBulkEditState(mangaIds.toList()) }
-        val mangas = remember { libraryController.presenter.getBulkEditMangas(mangaIds.toList()) }
+        val controller = libraryController ?: return
+        val hostActivity = activity ?: return
+        val initialState = remember { controller.presenter.getBulkEditState(mangaIds.toList()) }
+        val mangas = remember { controller.presenter.getBulkEditMangas(mangaIds.toList()) }
         val statusEntries =
             remember {
-                listOf(activity!!.getString(R.string.default_value)) +
-                    activity!!.resources.getStringArray(R.array.manga_statuses).toList() +
-                    activity!!.getString(R.string.source_default)
+                listOf(hostActivity.getString(R.string.default_value)) +
+                    hostActivity.resources.getStringArray(R.array.manga_statuses).toList() +
+                    hostActivity.getString(R.string.source_default)
             }
         val seriesTypeEntries =
             remember {
-                listOf(activity!!.getString(R.string.default_value)) +
-                    activity!!.resources.getStringArray(R.array.series_type).toList() +
-                    activity!!.getString(R.string.source_default)
+                listOf(hostActivity.getString(R.string.default_value)) +
+                    hostActivity.resources.getStringArray(R.array.series_type).toList() +
+                    hostActivity.getString(R.string.source_default)
             }
         BulkEditMangaDialogContent(
             title = pluralStringResource(R.plurals.edit_x_series, mangaIds.size, mangaIds.size),
@@ -48,9 +50,9 @@ class BulkEditMangaDialog : ComposeDialogController {
             initialState = initialState,
             statusEntries = statusEntries,
             seriesTypeEntries = seriesTypeEntries,
-            amoled = libraryController.preferences.themeDarkAmoled().get(),
+            amoled = controller.preferences.themeDarkAmoled().get(),
             onApply = { status, resetStatus, seriesType, resetSeriesType, resetTags, tagsToAdd, tagsToRemove ->
-                libraryController.presenter.bulkEditManga(
+                controller.presenter.bulkEditManga(
                     mangaIds = mangaIds.toList(),
                     status = status,
                     resetStatus = resetStatus,

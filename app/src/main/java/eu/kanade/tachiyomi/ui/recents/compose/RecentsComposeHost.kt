@@ -1,13 +1,14 @@
 package eu.kanade.tachiyomi.ui.recents.compose
 
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.unit.dp
 import eu.kanade.tachiyomi.presentation.recents.DownloadUiState
 import eu.kanade.tachiyomi.presentation.recents.RecentChapterUiState
 import eu.kanade.tachiyomi.presentation.recents.RecentsScreen
@@ -18,9 +19,13 @@ import eu.kanade.tachiyomi.presentation.recents.RecentsViewTab
 @Composable
 fun RecentsComposeHost(
     state: RecentsUiState,
-    topPaddingPx: Int,
-    bottomPaddingPx: Int,
+    contentPadding: PaddingValues = PaddingValues(0.dp),
+    nestedScrollConnection: NestedScrollConnection? = null,
     scrollToTopToken: Int,
+    activeDownloadMenuKey: String? = null,
+    onDismissDownloadMenu: () -> Unit = {},
+    onStartDownloadNow: (RecentChapterUiState) -> Unit = {},
+    onDeleteDownload: (RecentChapterUiState) -> Unit = {},
     onItemClick: (RecentChapterUiState) -> Unit,
     onItemLongClick: (RecentChapterUiState) -> Unit,
     onCoverClick: (RecentChapterUiState) -> Unit,
@@ -36,6 +41,7 @@ fun RecentsComposeHost(
     onPauseDownloads: () -> Unit,
     onResumeDownloads: () -> Unit,
     onCancelDownload: (DownloadUiState) -> Unit,
+    onDownloadItemClick: (DownloadUiState) -> Unit = {},
     onLoadMore: () -> Unit,
     onSwipeMarkRead: ((RecentChapterUiState) -> Unit)? = null,
     onClearQueueClick: (() -> Unit)? = null,
@@ -63,16 +69,15 @@ fun RecentsComposeHost(
         }
     }
 
-    val density = LocalDensity.current
     RecentsScreen(
         state = state,
-        modifier =
-            Modifier
-                .fillMaxSize()
-                .padding(
-                    top = with(density) { topPaddingPx.toDp() },
-                    bottom = with(density) { bottomPaddingPx.toDp() },
-                ),
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = contentPadding,
+        nestedScrollConnection = nestedScrollConnection,
+        activeDownloadMenuKey = activeDownloadMenuKey,
+        onDismissDownloadMenu = onDismissDownloadMenu,
+        onStartDownloadNow = onStartDownloadNow,
+        onDeleteDownload = onDeleteDownload,
         onItemClick = onItemClick,
         onItemLongClick = onItemLongClick,
         onCoverClick = onCoverClick,
@@ -88,6 +93,7 @@ fun RecentsComposeHost(
         onPauseDownloads = onPauseDownloads,
         onResumeDownloads = onResumeDownloads,
         onCancelDownload = onCancelDownload,
+        onDownloadItemClick = onDownloadItemClick,
         showTabs = false,
         listState = listState,
         onSwipeMarkRead = onSwipeMarkRead,

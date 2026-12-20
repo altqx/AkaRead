@@ -226,7 +226,7 @@ private fun ThemePreviewContent(
                             Modifier
                                 .fillMaxWidth()
                                 .height(20.dp)
-                                .background(colors.surface),
+                                .background(if (amoledBlack) Color.Black else colors.surface),
                     ) {
                         Box(
                             modifier =
@@ -294,7 +294,7 @@ private fun ThemePreviewContent(
                             Modifier
                                 .fillMaxWidth()
                                 .height(26.dp)
-                                .background(colors.surfaceContainer),
+                                .background(if (amoledBlack) Color.Black else colors.surfaceContainer),
                         horizontalArrangement = Arrangement.SpaceEvenly,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {

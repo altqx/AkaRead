@@ -13,10 +13,14 @@ import android.view.View
 import android.view.ViewGroup
 import androidx.activity.BackEventCompat
 import androidx.appcompat.widget.SearchView
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.core.graphics.ColorUtils
 import androidx.core.view.ViewCompat
@@ -40,6 +44,7 @@ import eu.kanade.tachiyomi.extension.util.ExtensionInstaller
 import eu.kanade.tachiyomi.presentation.browse.BrowseSourceUi
 import eu.kanade.tachiyomi.presentation.browse.SourceLanguageSectionUi
 import eu.kanade.tachiyomi.presentation.browse.SourceListState
+import eu.kanade.tachiyomi.presentation.browse.rememberShellScrollConnection
 import eu.kanade.tachiyomi.source.CatalogueSource
 import eu.kanade.tachiyomi.source.LocalSource
 import eu.kanade.tachiyomi.source.Source
@@ -51,6 +56,10 @@ import eu.kanade.tachiyomi.ui.main.BottomSheetController
 import eu.kanade.tachiyomi.ui.main.FloatingSearchInterface
 import eu.kanade.tachiyomi.ui.main.MainActivity
 import eu.kanade.tachiyomi.ui.main.RootSearchInterface
+import eu.kanade.tachiyomi.ui.main.compose.mainShellState
+import eu.kanade.tachiyomi.ui.main.compose.recordAppBarScrollProgress
+import eu.kanade.tachiyomi.ui.main.compose.recordBottomBarHiddenProgress
+import eu.kanade.tachiyomi.ui.main.compose.rememberShellContentPadding
 import eu.kanade.tachiyomi.ui.more.stats.compose.ComposeViewBinding
 import eu.kanade.tachiyomi.ui.more.stats.compose.createComposeViewBinding
 import eu.kanade.tachiyomi.ui.more.stats.compose.setOwnersFrom
@@ -182,18 +191,37 @@ class BrowseController :
         binding.composeView.setContent {
             val density = LocalDensity.current
             AppComposeTheme {
-                BrowseComposeHost(
-                    state = sourceListState,
-                    topPadding = with(density) { topPaddingPx.toDp() },
-                    bottomPadding = with(density) { bottomPaddingPx.toDp() },
-                    sheetCoordinator = coordinator,
-                    onSourceClick = { onSourceClick(it) },
-                    onPinClick = { onSourcePinClick(it) },
-                    onLatestClick = { onSourceLatestClick(it) },
-                    onLanguageClick = { onLanguageClick(it) },
-                    onLongPress = ::onSourceLongPress,
-                    onSwipeHide = ::onSourceSwipeHide,
-                )
+                val shellState = mainShellState
+                val peekExtraBottom = with(density) { 58.spToPx.toDp() }
+                val contentPadding =
+                    rememberShellContentPadding(
+                        shellState = shellState,
+                        extraBottom = peekExtraBottom,
+                    )
+                val scrollConnection =
+                    rememberShellScrollConnection(
+                        getAppBarProgress = { shellState?.appBarScrollProgress ?: 0f },
+                        setAppBarProgress = ::recordAppBarScrollProgress,
+                        getBottomBarProgress = { shellState?.bottomBarHiddenProgress ?: 0f },
+                        setBottomBarProgress = ::recordBottomBarHiddenProgress,
+                    )
+                Surface(
+                    modifier = Modifier.fillMaxSize(),
+                    color = MaterialTheme.colorScheme.background,
+                ) {
+                    BrowseComposeHost(
+                        state = sourceListState,
+                        contentPadding = contentPadding,
+                        nestedScrollConnection = scrollConnection,
+                        sheetCoordinator = coordinator,
+                        onSourceClick = { onSourceClick(it) },
+                        onPinClick = { onSourcePinClick(it) },
+                        onLatestClick = { onSourceLatestClick(it) },
+                        onLanguageClick = { onLanguageClick(it) },
+                        onLongPress = ::onSourceLongPress,
+                        onSwipeHide = ::onSourceSwipeHide,
+                    )
+                }
             }
         }
         binding.composeView.post {
@@ -446,7 +474,8 @@ class BrowseController :
         if (isControllerVisible) {
             val activity = (activity as? MainActivity) ?: return
             activityBinding?.appBar?.isInvisible = showingExtensions
-            (activity as? MainActivity)?.setStatusBarColorTransparent(showingExtensions)
+            mainShellState?.appBarVisible = !showingExtensions
+            activity.setStatusBarColorTransparent(showingExtensions)
             updateSheetMenu()
         }
     }
@@ -622,6 +651,7 @@ class BrowseController :
             sheet?.canExpand = false
             activityBinding?.appBar?.alpha = 1f
             activityBinding?.appBar?.isInvisible = false
+            mainShellState?.appBarVisible = true
             sheet?.sheetToolbarView?.menu?.findItem(R.id.action_search)?.let { searchItem ->
                 val searchView = searchItem.actionView as SearchView
                 searchView.clearFocus()

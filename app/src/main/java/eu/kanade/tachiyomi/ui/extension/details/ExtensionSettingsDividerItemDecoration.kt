@@ -33,8 +33,12 @@ class ExtensionSettingsDividerItemDecoration(
         for (i in 0 until childCount - 1) {
             val child = parent.getChildAt(i)
             val index = parent.getChildAdapterPosition(child)
-            val adapter = (parent.adapter as? ConcatAdapter)?.adapters?.lastOrNull() as? PreferenceGroupAdapter
-            if (index > 0 && adapter?.getItem(index) is SwitchPreferenceCompat) {
+            val concat = parent.adapter as? ConcatAdapter
+            val adapters = concat?.adapters.orEmpty()
+            val adapter = adapters.lastOrNull() as? PreferenceGroupAdapter
+            val headerOffset = adapters.dropLast(1).sumOf { it.itemCount }
+            val prefIndex = index - headerOffset
+            if (prefIndex > 0 && adapter?.getItem(prefIndex) is SwitchPreferenceCompat) {
                 val params = child.layoutParams as androidx.recyclerview.widget.RecyclerView.LayoutParams
                 val top = child.bottom + params.bottomMargin
                 val bottom = top + divider.intrinsicHeight

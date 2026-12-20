@@ -1,5 +1,6 @@
 package eu.kanade.tachiyomi.ui.setting.compose.sourcessettings
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -94,7 +95,8 @@ fun SourcesScreen(
                 }
             }
         }
-    rememberScrollToKeyEffect(listState, keyToIndex)
+    val highlightedKey = rememberScrollToKeyEffect(listState, keyToIndex)
+    val highlightedBackground = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f)
 
     LazyColumn(
         state = listState,
@@ -102,28 +104,34 @@ fun SourcesScreen(
         contentPadding = contentPadding,
     ) {
         orderedLangs.forEach { lang ->
-            item(key = "source_lang_$lang") {
+            val langKey = "source_lang_$lang"
+            item(key = langKey) {
                 LanguageHeaderRow(
                     lang = lang,
                     checked = lang in enabledLangs,
+                    modifier = if (highlightedKey == langKey) Modifier.background(highlightedBackground) else Modifier,
                     onCheckedChange = { onLanguageCheckedChange(lang, it) },
                 )
             }
             if (lang in enabledLangs) {
                 val langSources = sortedSources(sourcesByLang[lang], hidden, sorting)
                 if (query.isEmpty()) {
-                    item(key = "all_$lang") {
+                    val allKey = "all_$lang"
+                    item(key = allKey) {
                         CheckPreferenceRow(
                             title = stringResource(R.string.all_sources),
                             checked = langSources.all { it.id.toString() !in hidden },
+                            modifier = if (highlightedKey == allKey) Modifier.background(highlightedBackground) else Modifier,
                             onCheckedChange = { onAllSourcesCheckedChange(langSources, it) },
                             titleStartPadding = 32.dp,
                         )
                     }
                     items(langSources, key = { "source_${it.id}" }) { source ->
+                        val sourceKey = "source_${source.id}"
                         SourceRow(
                             source = source,
                             checked = source.id.toString() !in hidden,
+                            modifier = if (highlightedKey == sourceKey) Modifier.background(highlightedBackground) else Modifier,
                             onCheckedChange = { onSourceCheckedChange(source, it) },
                         )
                     }
@@ -132,9 +140,11 @@ fun SourcesScreen(
                         langSources.filter { it.name.contains(query, ignoreCase = true) },
                         key = { "source_${it.id}" },
                     ) { source ->
+                        val sourceKey = "source_${source.id}"
                         SourceRow(
                             source = source,
                             checked = source.id.toString() !in hidden,
+                            modifier = if (highlightedKey == sourceKey) Modifier.background(highlightedBackground) else Modifier,
                             onCheckedChange = { onSourceCheckedChange(source, it) },
                         )
                     }
@@ -163,12 +173,13 @@ private fun LanguageHeaderRow(
     lang: String,
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
     val title = remember(lang, context) { LocaleHelper.getSourceDisplayName(lang, context) }
     Row(
         modifier =
-            Modifier
+            modifier
                 .fillMaxWidth()
                 .clickable { onCheckedChange(!checked) }
                 .defaultMinSize(minHeight = 56.dp)
@@ -194,6 +205,7 @@ private fun SourceRow(
     source: HttpSource,
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val iconPainter =
         remember(source.id) {
@@ -203,6 +215,7 @@ private fun SourceRow(
         title = source.name,
         checked = checked,
         onCheckedChange = onCheckedChange,
+        modifier = modifier,
         icon = iconPainter,
     )
 }

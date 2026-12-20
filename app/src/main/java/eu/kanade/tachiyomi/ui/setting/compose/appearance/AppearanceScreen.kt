@@ -2,9 +2,7 @@ package eu.kanade.tachiyomi.ui.setting.compose.appearance
 
 import androidx.appcompat.app.AppCompatDelegate
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -15,12 +13,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -34,6 +29,7 @@ import androidx.compose.ui.unit.dp
 import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.ui.setting.compose.CategoryHeader
 import eu.kanade.tachiyomi.ui.setting.compose.ListPreferenceRow
+import eu.kanade.tachiyomi.ui.setting.compose.SingleChoiceDialog
 import eu.kanade.tachiyomi.ui.setting.compose.SwitchPreferenceRow
 import eu.kanade.tachiyomi.ui.setting.compose.rememberScrollToKeyEffect
 import eu.kanade.tachiyomi.util.system.SideNavMode
@@ -106,7 +102,6 @@ fun AppearanceScreen(
                     put(Keys.showChapterMissingWarnings, index++)
                     put(Keys.themeMangaDetails, index++)
                     put(Keys.renderDescriptionImages, index++)
-                    index++
                     put("pref_category_navigation", index++)
                     put(Keys.hideBottomNavOnScroll, index++)
                     put("blur_bars", index++)
@@ -210,22 +205,6 @@ fun AppearanceScreen(
                     onCheckedChange = onRenderDescriptionImagesChange,
                 )
             }
-            item(key = "show_chapter_missing_warnings_duplicate") {
-                SwitchPreferenceRow(
-                    modifier =
-                        if (highlightedKey ==
-                            "show_chapter_missing_warnings_duplicate"
-                        ) {
-                            Modifier.background(highlightedBackground)
-                        } else {
-                            Modifier
-                        },
-                    title = stringResource(R.string.show_missing_chapters),
-                    summary = stringResource(R.string.show_missing_chapters_summary),
-                    checked = showChapterMissingWarnings,
-                    onCheckedChange = onShowChapterMissingWarningsChange,
-                )
-            }
             item(key = "pref_category_navigation") {
                 CategoryHeader(
                     modifier = if (highlightedKey == "pref_category_navigation") Modifier.background(highlightedBackground) else Modifier,
@@ -281,24 +260,24 @@ fun AppearanceScreen(
         }
 
         if (showAlignmentDialog) {
-            SingleChoicePreferenceDialog(
+            SingleChoiceDialog(
                 title = stringResource(R.string.side_nav_icon_alignment),
-                options = alignmentLabels,
-                selectedIndex = alignmentValues.indexOf(sideNavIconAlignment),
-                onSelect = { index ->
-                    onSideNavIconAlignmentChange(alignmentValues[index])
+                options = alignmentValues.zip(alignmentLabels),
+                selectedValue = sideNavIconAlignment,
+                onSelect = { value ->
+                    onSideNavIconAlignmentChange(value)
                     showAlignmentDialog = false
                 },
                 onDismiss = { showAlignmentDialog = false },
             )
         }
         if (showSideNavModeDialog) {
-            SingleChoicePreferenceDialog(
+            SingleChoiceDialog(
                 title = stringResource(R.string.use_side_navigation),
-                options = SideNavMode.entries.map { stringResource(it.stringRes) },
-                selectedIndex = SideNavMode.entries.indexOfFirst { it.prefValue == sideNavMode },
-                onSelect = { index ->
-                    onSideNavModeChange(SideNavMode.entries[index].prefValue)
+                options = SideNavMode.entries.map { it.prefValue to stringResource(it.stringRes) },
+                selectedValue = sideNavMode,
+                onSelect = { value ->
+                    onSideNavModeChange(value)
                     showSideNavModeDialog = false
                 },
                 onDismiss = { showSideNavModeDialog = false },
@@ -329,44 +308,4 @@ private fun InfoPreferenceRow(text: String) {
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
-}
-
-@Composable
-private fun SingleChoicePreferenceDialog(
-    title: String,
-    options: List<String>,
-    selectedIndex: Int,
-    onSelect: (Int) -> Unit,
-    onDismiss: () -> Unit,
-) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        confirmButton = {
-            TextButton(onClick = onDismiss) {
-                Text(text = stringResource(android.R.string.cancel))
-            }
-        },
-        title = { Text(text = title) },
-        text = {
-            Column {
-                options.forEachIndexed { index, option ->
-                    Row(
-                        modifier =
-                            Modifier
-                                .fillMaxWidth()
-                                .clickable { onSelect(index) }
-                                .padding(vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        RadioButton(
-                            selected = index == selectedIndex,
-                            onClick = { onSelect(index) },
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(text = option)
-                    }
-                }
-            }
-        },
-    )
 }

@@ -257,6 +257,17 @@ class LibraryPresenter(
         }
     }
 
+    fun getItemsForCategory(categoryId: Int): List<LibraryItem> {
+        val sectionItems = sectionedLibraryItems[categoryId].orEmpty()
+        val visibleItems = sectionItems.filter { !it.manga.isBlank() && !it.manga.isHidden() }
+        if (visibleItems.isNotEmpty()) return visibleItems
+        return hiddenLibraryItems.filter {
+            (it.header.catId == categoryId || it.manga.category == categoryId) &&
+                !it.manga.isBlank() &&
+                !it.manga.isHidden()
+        }
+    }
+
     /** Get favorited manga for library and sort and filter it */
     fun getLibrary() {
         if (categories.isEmpty()) {

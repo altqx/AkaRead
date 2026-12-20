@@ -356,6 +356,7 @@ class RecentsUiStateMapper(
                     downloadState = null,
                     showDownloadButton = false,
                     smallCover = isSmallUpdates,
+                    isPlaceholder = true,
                 )
             } else {
                 mapExtra(item, extra, viewType, isSmallUpdates, showDLs)

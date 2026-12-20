@@ -27,6 +27,8 @@ import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -48,6 +50,8 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInRoot
@@ -58,6 +62,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import eu.kanade.tachiyomi.R
+import eu.kanade.tachiyomi.presentation.core.components.EmptyScreen
 import eu.kanade.tachiyomi.presentation.core.components.MangaCover
 import eu.kanade.tachiyomi.ui.library.LibraryItem
 import kotlinx.coroutines.flow.collect
@@ -69,8 +74,8 @@ private const val LOAD_MORE_THRESHOLD = 4
 @Composable
 fun BrowseSourceScreen(
     state: BrowseSourceUiState,
-    topPadding: Dp = 0.dp,
-    bottomPadding: Dp = 0.dp,
+    contentPadding: PaddingValues = PaddingValues(0.dp),
+    nestedScrollConnection: NestedScrollConnection? = null,
     modifier: Modifier = Modifier,
     onMangaClick: (Int, BrowseMangaUi) -> Unit = { _, _ -> },
     onMangaLongClick: (Int, BrowseMangaUi, Float, Float) -> Unit = { _, _, _, _ -> },
@@ -87,6 +92,14 @@ fun BrowseSourceScreen(
     val listState = rememberLazyListState()
     val gridState = rememberLazyGridState()
     val currentOnFirstVisible by rememberUpdatedState(onFirstVisibleIndexChange)
+    val topPadding = contentPadding.calculateTopPadding()
+    val bottomPadding = contentPadding.calculateBottomPadding()
+    val scrollModifier =
+        if (nestedScrollConnection != null) {
+            Modifier.nestedScroll(nestedScrollConnection)
+        } else {
+            Modifier
+        }
 
     LaunchedEffect(state.scrollResetToken) {
         if (state.scrollResetToken > 0) {
@@ -114,6 +127,7 @@ fun BrowseSourceScreen(
                 BrowseErrorContent(
                     state = state,
                     topPadding = topPadding,
+                    bottomPadding = bottomPadding + if (state.showFloatingBar) 72.dp else 16.dp,
                     onRetryClick = onRetryClick,
                     onOpenInWebViewClick = onOpenInWebViewClick,
                     onLocalSourceHelpClick = onLocalSourceHelpClick,
@@ -121,11 +135,24 @@ fun BrowseSourceScreen(
             }
             state.items.isEmpty() && state.isLoading -> {
                 Box(
-                    modifier = Modifier.fillMaxSize().padding(top = topPadding),
+                    modifier = Modifier.fillMaxSize().padding(top = topPadding, bottom = bottomPadding),
                     contentAlignment = Alignment.Center,
                 ) {
                     CircularProgressIndicator()
                 }
+            }
+            state.items.isEmpty() -> {
+                EmptyScreen(
+                    title = stringResource(R.string.no_results_found),
+                    icon = Icons.Filled.Search,
+                    modifier =
+                        Modifier
+                            .fillMaxSize()
+                            .padding(
+                                top = topPadding,
+                                bottom = bottomPadding + if (state.showFloatingBar) 72.dp else 16.dp,
+                            ),
+                )
             }
             state.items.isNotEmpty() -> {
                 if (state.isListMode) {
@@ -138,7 +165,7 @@ fun BrowseSourceScreen(
                     )
                     LazyColumn(
                         state = listState,
-                        modifier = Modifier.fillMaxSize(),
+                        modifier = Modifier.fillMaxSize().then(scrollModifier),
                         contentPadding =
                             PaddingValues(
                                 top = topPadding,
@@ -174,7 +201,7 @@ fun BrowseSourceScreen(
                     LazyVerticalGrid(
                         columns = GridCells.Adaptive(minSize = browseGridMinCellSize(state.gridSize)),
                         state = gridState,
-                        modifier = Modifier.fillMaxSize(),
+                        modifier = Modifier.fillMaxSize().then(scrollModifier),
                         contentPadding =
                             PaddingValues(
                                 start = 6.dp,
@@ -285,6 +312,7 @@ private fun BrowseLoadingFooter() {
 private fun BrowseErrorContent(
     state: BrowseSourceUiState,
     topPadding: Dp,
+    bottomPadding: Dp,
     onRetryClick: () -> Unit,
     onOpenInWebViewClick: () -> Unit,
     onLocalSourceHelpClick: () -> Unit,
@@ -293,7 +321,7 @@ private fun BrowseErrorContent(
         modifier =
             Modifier
                 .fillMaxSize()
-                .padding(top = topPadding + 32.dp, start = 24.dp, end = 24.dp),
+                .padding(top = topPadding + 32.dp, bottom = bottomPadding, start = 24.dp, end = 24.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
@@ -458,12 +486,16 @@ private fun BrowseGridItem(
 
 @Composable
 private fun BrowseGridBadges(item: BrowseMangaUi) {
-    if (item.isFavorite) {
-        BrowseBadge(text = stringResource(R.string.in_library), modifier = Modifier.padding(4.dp))
-    }
-    if (item.isDuplicateInLibrary) {
-        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.TopEnd) {
-            BrowseBadge(text = stringResource(R.string.duplicate_in_library), modifier = Modifier.padding(4.dp))
+    if (!item.isFavorite && !item.isDuplicateInLibrary) return
+    Column(
+        modifier = Modifier.padding(4.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        if (item.isFavorite) {
+            BrowseBadge(text = stringResource(R.string.in_library))
+        }
+        if (item.isDuplicateInLibrary) {
+            BrowseBadge(text = stringResource(R.string.duplicate_in_library))
         }
     }
 }

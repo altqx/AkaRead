@@ -1,7 +1,7 @@
 package eu.kanade.tachiyomi.ui.setting.compose.advancedsettings
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -17,7 +17,6 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -50,6 +49,7 @@ import eu.kanade.tachiyomi.network.PREF_DOH_SHECAN
 import eu.kanade.tachiyomi.ui.setting.compose.CategoryHeader
 import eu.kanade.tachiyomi.ui.setting.compose.ClickPreferenceRow
 import eu.kanade.tachiyomi.ui.setting.compose.ListPreferenceRow
+import eu.kanade.tachiyomi.ui.setting.compose.SingleChoiceDialog
 import eu.kanade.tachiyomi.ui.setting.compose.SwitchPreferenceRow
 import eu.kanade.tachiyomi.ui.setting.compose.TextPreferenceRow
 import eu.kanade.tachiyomi.ui.setting.compose.rememberScrollToKeyEffect
@@ -447,49 +447,6 @@ private fun AdvancedInfoRow(summary: String) {
 }
 
 @Composable
-private fun SingleChoiceDialog(
-    title: String,
-    options: List<Pair<Int, String>>,
-    selectedValue: Int,
-    onDismiss: () -> Unit,
-    onSelect: (Int) -> Unit,
-) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(title) },
-        text = {
-            Column {
-                options.forEach { (value, label) ->
-                    Row(
-                        modifier =
-                            Modifier
-                                .fillMaxWidth()
-                                .clickable { onSelect(value) }
-                                .padding(vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        RadioButton(
-                            selected = value == selectedValue,
-                            onClick = { onSelect(value) },
-                        )
-                        Text(
-                            text = label,
-                            style = MaterialTheme.typography.bodyLarge,
-                            modifier = Modifier.padding(start = 8.dp),
-                        )
-                    }
-                }
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = onDismiss) {
-                Text(stringResource(android.R.string.cancel))
-            }
-        },
-    )
-}
-
-@Composable
 private fun EditTextPreferenceDialog(
     title: String,
     dialogSummary: String?,
@@ -509,7 +466,7 @@ private fun EditTextPreferenceDialog(
         onDismissRequest = onDismiss,
         title = { Text(title) },
         text = {
-            Column {
+            Column(modifier = Modifier.fillMaxWidth()) {
                 if (dialogSummary != null) {
                     Text(
                         text = dialogSummary,
@@ -522,23 +479,19 @@ private fun EditTextPreferenceDialog(
                     value = text,
                     onValueChange = { text = it },
                     singleLine = false,
-                    modifier = Modifier.focusRequester(focusRequester),
+                    modifier =
+                        Modifier
+                            .fillMaxWidth()
+                            .focusRequester(focusRequester),
                 )
             }
         },
         confirmButton = {
-            TextButton(
-                onClick = {
-                    if (onConfirm(text)) {
-                        onDismiss()
-                    }
-                },
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End,
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(stringResource(android.R.string.ok))
-            }
-        },
-        dismissButton = {
-            Row {
                 TextButton(
                     onClick = {
                         if (onReset()) {
@@ -548,8 +501,18 @@ private fun EditTextPreferenceDialog(
                 ) {
                     Text(stringResource(R.string.reset))
                 }
+                Spacer(modifier = Modifier.weight(1f))
                 TextButton(onClick = onDismiss) {
                     Text(stringResource(android.R.string.cancel))
+                }
+                TextButton(
+                    onClick = {
+                        if (onConfirm(text)) {
+                            onDismiss()
+                        }
+                    },
+                ) {
+                    Text(stringResource(android.R.string.ok))
                 }
             }
         },

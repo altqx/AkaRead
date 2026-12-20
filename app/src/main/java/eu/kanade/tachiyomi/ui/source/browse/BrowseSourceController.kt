@@ -10,11 +10,14 @@ import android.view.MenuItem
 import android.view.View
 import android.widget.FrameLayout
 import androidx.appcompat.widget.PopupMenu
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.Modifier
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.doOnLayout
@@ -26,6 +29,7 @@ import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.data.database.models.Manga
 import eu.kanade.tachiyomi.data.image.coil.useCustomCover
 import eu.kanade.tachiyomi.data.preference.PreferencesHelper
+import eu.kanade.tachiyomi.presentation.browse.rememberShellScrollConnection
 import eu.kanade.tachiyomi.source.CatalogueSource
 import eu.kanade.tachiyomi.source.ConfigurableSource
 import eu.kanade.tachiyomi.source.LocalSource
@@ -38,6 +42,10 @@ import eu.kanade.tachiyomi.ui.extension.details.ExtensionDetailsController
 import eu.kanade.tachiyomi.ui.main.FloatingSearchInterface
 import eu.kanade.tachiyomi.ui.main.MainActivity
 import eu.kanade.tachiyomi.ui.main.SearchActivity
+import eu.kanade.tachiyomi.ui.main.compose.mainShellState
+import eu.kanade.tachiyomi.ui.main.compose.recordAppBarScrollProgress
+import eu.kanade.tachiyomi.ui.main.compose.recordBottomBarHiddenProgress
+import eu.kanade.tachiyomi.ui.main.compose.rememberShellContentPadding
 import eu.kanade.tachiyomi.ui.manga.MangaDetailsController
 import eu.kanade.tachiyomi.ui.source.BrowseController
 import eu.kanade.tachiyomi.ui.source.browse.compose.BrowseMangaUi
@@ -199,27 +207,40 @@ open class BrowseSourceController(
         syncUiState()
 
         binding.composeView.setContent {
-            val density = LocalDensity.current
             AppComposeTheme {
-                BrowseSourceScreen(
-                    state = uiState,
-                    topPadding = with(density) { topPaddingPx.toDp() },
-                    bottomPadding = with(density) { bottomPaddingPx.toDp() },
-                    onMangaClick = { _, item -> findMangaItem(item)?.let { handleMangaClick(it) } },
-                    onMangaLongClick = { _, item, x, y -> findMangaItem(item)?.let { handleMangaLongClick(it, x, y) } },
-                    onPopularClick = ::onPopularClick,
-                    onLatestClick = ::onLatestClick,
-                    onFilterClick = ::onFilterClick,
-                    onRetryClick = ::retryLoadMore,
-                    onOpenInWebViewClick = ::openInWebView,
-                    onLocalSourceHelpClick = ::openLocalSourceHelpGuide,
-                    onLoadMore = ::onLoadMoreRequested,
-                    onFirstVisibleIndexChange = { lastReportedScrollIndex = it },
-                    onBarHeightChange = { height ->
-                        floatingBarHeightPx = height
-                        updateHistoryPadding()
-                    },
-                )
+                val shellState = mainShellState
+                val contentPadding = rememberShellContentPadding(shellState)
+                val scrollConnection =
+                    rememberShellScrollConnection(
+                        getAppBarProgress = { shellState?.appBarScrollProgress ?: 0f },
+                        setAppBarProgress = ::recordAppBarScrollProgress,
+                        getBottomBarProgress = { shellState?.bottomBarHiddenProgress ?: 0f },
+                        setBottomBarProgress = ::recordBottomBarHiddenProgress,
+                    )
+                Surface(
+                    modifier = Modifier.fillMaxSize(),
+                    color = MaterialTheme.colorScheme.background,
+                ) {
+                    BrowseSourceScreen(
+                        state = uiState,
+                        contentPadding = contentPadding,
+                        nestedScrollConnection = scrollConnection,
+                        onMangaClick = { index, item -> findMangaItem(index, item)?.let { handleMangaClick(it) } },
+                        onMangaLongClick = { index, item, x, y -> findMangaItem(index, item)?.let { handleMangaLongClick(it, x, y) } },
+                        onPopularClick = ::onPopularClick,
+                        onLatestClick = ::onLatestClick,
+                        onFilterClick = ::onFilterClick,
+                        onRetryClick = ::retryLoadMore,
+                        onOpenInWebViewClick = ::openInWebView,
+                        onLocalSourceHelpClick = ::openLocalSourceHelpGuide,
+                        onLoadMore = ::onLoadMoreRequested,
+                        onFirstVisibleIndexChange = { lastReportedScrollIndex = it },
+                        onBarHeightChange = { height ->
+                            floatingBarHeightPx = height
+                            updateHistoryPadding()
+                        },
+                    )
+                }
             }
         }
 
@@ -755,6 +776,7 @@ open class BrowseSourceController(
                         BrowseMangaUi(
                             id = item.manga.id ?: -1L,
                             title = item.manga.title,
+                            url = item.manga.url,
                             coverModel = coverRequest(item.manga),
                             isFavorite = item.manga.favorite,
                             isDuplicateInLibrary = item.isDuplicateInLibrary,
@@ -792,9 +814,23 @@ open class BrowseSourceController(
         return request
     }
 
-    private fun findMangaItem(item: BrowseMangaUi): BrowseSourceItem? =
-        displayItems.firstOrNull { it.manga.id == item.id }
-            ?: displayItems.firstOrNull { it.manga.title == item.title }
+    private fun findMangaItem(
+        index: Int,
+        item: BrowseMangaUi,
+    ): BrowseSourceItem? {
+        displayItems
+            .getOrNull(index)
+            ?.takeIf {
+                (item.url.isNotEmpty() && it.manga.url == item.url) || it.manga.title == item.title
+            }?.let { return it }
+        if (item.id != -1L) {
+            displayItems.firstOrNull { it.manga.id == item.id }?.let { return it }
+        }
+        if (item.url.isNotEmpty()) {
+            displayItems.firstOrNull { it.manga.url == item.url }?.let { return it }
+        }
+        return displayItems.firstOrNull { it.manga.title == item.title }
+    }
 
     private fun handleMangaClick(item: BrowseSourceItem) {
         router.pushController(MangaDetailsController(item.manga, true).withFadeTransaction())

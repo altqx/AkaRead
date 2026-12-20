@@ -90,12 +90,15 @@ fun List<ExtensionItem>.toExtensionsSheetState(
     selectedTab: ExtensionsSheetTab,
     updateCount: Int,
     installPrivately: Boolean,
+    isLoading: Boolean = false,
 ): ExtensionsSheetState {
     val installed = filter { it.extension !is Extension.Available }
     val availableByLang = LinkedHashMap<String, MutableList<ExtensionItemUi>>()
+    var availableCount = 0
     forEach { item ->
         val ext = item.extension
         if (ext is Extension.Available) {
+            availableCount++
             val title = item.header?.name ?: LocaleHelper.getSourceDisplayName(ext.lang, context)
             availableByLang.getOrPut(title) { mutableListOf() }.add(item.toUi(context, sortOrderValue))
         }
@@ -105,7 +108,10 @@ fun List<ExtensionItem>.toExtensionsSheetState(
         availableSections = availableByLang.map { (title, items) -> ExtensionSectionUi(title, items) },
         selectedTab = selectedTab,
         updateCount = updateCount,
+        availableBadgeCount = availableCount.takeIf { it > 0 },
         query = "",
+        isLoading = isLoading,
         installPrivately = installPrivately,
+        sortOrderValue = sortOrderValue,
     )
 }

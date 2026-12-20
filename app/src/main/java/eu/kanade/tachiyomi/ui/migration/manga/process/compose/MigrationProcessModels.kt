@@ -12,6 +12,7 @@ enum class MigrationProcessAction {
 
 data class MigrationProcessUiState(
     val items: List<MigratingManga> = emptyList(),
+    val rows: Map<Long, MigrationProcessRowUi> = emptyMap(),
     val reloadToken: Int = 0,
     val doneCount: Int = 0,
     val totalCount: Int = 0,

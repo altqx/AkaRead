@@ -48,16 +48,21 @@ class ExtensionBottomPresenter :
         presenterScope.launch {
             val extensionJob =
                 async {
-                    extensionManager.findAvailableExtensions()
-                    extensions =
-                        toItems(
-                            Triple(
-                                extensionManager.installedExtensionsFlow.value,
-                                extensionManager.untrustedExtensionsFlow.value,
-                                extensionManager.availableExtensionsFlow.value,
-                            ),
-                        )
-                    withContext(Dispatchers.Main) { view?.setExtensions(extensions, false) }
+                    withContext(Dispatchers.Main) { view?.setExtensionsLoading(true) }
+                    try {
+                        extensionManager.findAvailableExtensions()
+                        extensions =
+                            toItems(
+                                Triple(
+                                    extensionManager.installedExtensionsFlow.value,
+                                    extensionManager.untrustedExtensionsFlow.value,
+                                    extensionManager.availableExtensionsFlow.value,
+                                ),
+                            )
+                        withContext(Dispatchers.Main) { view?.setExtensions(extensions, false) }
+                    } finally {
+                        withContext(Dispatchers.Main) { view?.setExtensionsLoading(false) }
+                    }
                 }
             val migrationJob = async { firstTimeMigration() }
             listOf(migrationJob, extensionJob).awaitAll()
@@ -312,7 +317,13 @@ class ExtensionBottomPresenter :
 
     fun findAvailableExtensions() {
         presenterScope.launch {
-            extensionManager.findAvailableExtensions()
+            withContext(Dispatchers.Main) { view?.setExtensionsLoading(true) }
+            try {
+                extensionManager.findAvailableExtensions()
+                refreshExtensions()
+            } finally {
+                withContext(Dispatchers.Main) { view?.setExtensionsLoading(false) }
+            }
         }
     }
 

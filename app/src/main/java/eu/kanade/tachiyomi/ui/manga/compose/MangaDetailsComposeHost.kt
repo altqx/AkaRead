@@ -1,34 +1,81 @@
 package eu.kanade.tachiyomi.ui.manga.compose
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Save
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import coil3.compose.AsyncImage
+import eu.kanade.tachiyomi.R
+import eu.kanade.tachiyomi.presentation.manga.ChapterDownloadMenuAction
 import eu.kanade.tachiyomi.presentation.manga.ChapterUiState
+import eu.kanade.tachiyomi.presentation.manga.CoverMenuAction
 import eu.kanade.tachiyomi.presentation.manga.MangaDetailsScreen
 import eu.kanade.tachiyomi.presentation.manga.MangaDetailsUiState
+import eu.kanade.tachiyomi.presentation.manga.TagMenuAction
+import eu.kanade.tachiyomi.presentation.manga.TextMenuAction
+import eu.kanade.tachiyomi.ui.main.compose.MainShellState
+import eu.kanade.tachiyomi.ui.main.compose.rememberShellContentPadding
 
 @Composable
 fun MangaDetailsComposeHost(
     state: MangaDetailsUiState,
     listState: LazyListState,
-    topPaddingPx: Int,
-    bottomPaddingPx: Int,
-    hingeStartPaddingPx: Int,
+    shellState: MainShellState?,
+    isTablet: Boolean,
+    hingeGapPx: Int,
     backgroundArgb: Int?,
+    fullCoverVisible: Boolean,
+    onDismissFullCover: () -> Unit,
+    onSaveCover: () -> Unit,
+    onShareCover: () -> Unit,
+    onReplaceCover: () -> Unit,
     onChapterClick: (ChapterUiState) -> Unit,
     onChapterDownloadClick: (ChapterUiState) -> Unit,
+    onChapterDownloadMenuAction: ((ChapterUiState, ChapterDownloadMenuAction) -> Unit)?,
     onChapterLongClick: (ChapterUiState) -> Unit,
     onCoverClick: () -> Unit,
+    onCoverMenuAction: ((CoverMenuAction) -> Unit)?,
+    onTextMenuAction: ((String, TextMenuAction) -> Unit)?,
     onFavoriteClick: () -> Unit,
     onFavoriteLongClick: () -> Unit,
     onTrackClick: () -> Unit,
@@ -39,6 +86,7 @@ fun MangaDetailsComposeHost(
     onChapterFilterClick: () -> Unit,
     onToggleDescription: () -> Unit,
     onTagClick: (String) -> Unit,
+    onTagAction: ((String, TagMenuAction) -> Unit)?,
     onRefresh: () -> Unit,
     onScroll: (scrollOffsetPx: Float, collapsedProgress: Float, isColored: Boolean) -> Unit,
     onChapterSwipeMarkRead: ((ChapterUiState) -> Unit)? = null,
@@ -46,6 +94,11 @@ fun MangaDetailsComposeHost(
 ) {
     val density = LocalDensity.current
     val twentyDpPx = with(density) { 20.dp.toPx() }
+    val collapseRangePx = with(density) { 120.dp.toPx() }.coerceAtLeast(1f)
+    val contentPadding = rememberShellContentPadding(shellState = shellState)
+    val topPadding = contentPadding.calculateTopPadding()
+    val bottomPadding = contentPadding.calculateBottomPadding()
+    val hingeGapDp = with(density) { hingeGapPx.toDp() }
 
     LaunchedEffect(listState) {
         snapshotFlow {
@@ -55,7 +108,7 @@ fun MangaDetailsComposeHost(
                 if (index > 0) {
                     1f
                 } else {
-                    (offset - twentyDpPx).coerceIn(0f, 255f) / 255f
+                    ((offset - twentyDpPx) / collapseRangePx).coerceIn(0f, 1f)
                 }
             onScroll(offset.toFloat(), progress, index > 0 || offset > 0)
         }
@@ -66,20 +119,23 @@ fun MangaDetailsComposeHost(
         modifier =
             Modifier
                 .fillMaxSize()
-                .background(background)
-                .padding(
-                    start = with(density) { hingeStartPaddingPx.toDp() },
-                    top = with(density) { topPaddingPx.toDp() },
-                    bottom = with(density) { bottomPaddingPx.toDp() },
-                ),
+                .background(background),
     ) {
         MangaDetailsScreen(
             state = state,
             modifier = Modifier.fillMaxSize(),
+            topPadding = topPadding,
+            bottomPadding = bottomPadding,
+            isTablet = isTablet,
+            hingeGap = hingeGapDp,
+            backgroundColor = background,
             onChapterClick = onChapterClick,
             onChapterDownloadClick = onChapterDownloadClick,
+            onChapterDownloadMenuAction = onChapterDownloadMenuAction,
             onChapterLongClick = onChapterLongClick,
             onCoverClick = onCoverClick,
+            onCoverMenuAction = onCoverMenuAction,
+            onTextMenuAction = onTextMenuAction,
             onFavoriteClick = onFavoriteClick,
             onFavoriteLongClick = onFavoriteLongClick,
             onTrackClick = onTrackClick,
@@ -90,10 +146,168 @@ fun MangaDetailsComposeHost(
             onChapterFilterClick = onChapterFilterClick,
             onToggleDescription = onToggleDescription,
             onTagClick = onTagClick,
+            onTagAction = onTagAction,
             onRefresh = onRefresh,
             listState = listState,
             onChapterSwipeMarkRead = onChapterSwipeMarkRead,
             onChapterSwipeBookmark = onChapterSwipeBookmark,
         )
+
+        if (fullCoverVisible) {
+            FullCoverZoomDialog(
+                coverModel = state.header.coverModel,
+                canReplace = state.isFavorite && !state.isLocked,
+                onDismiss = onDismissFullCover,
+                onSave = onSaveCover,
+                onShare = onShareCover,
+                onReplace = {
+                    onDismissFullCover()
+                    onReplaceCover()
+                },
+            )
+        }
+    }
+}
+
+@Composable
+private fun FullCoverZoomDialog(
+    coverModel: Any?,
+    canReplace: Boolean,
+    onDismiss: () -> Unit,
+    onSave: () -> Unit,
+    onShare: () -> Unit,
+    onReplace: () -> Unit,
+) {
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties =
+            DialogProperties(
+                usePlatformDefaultWidth = false,
+                decorFitsSystemWindows = false,
+            ),
+    ) {
+        var scale by remember { mutableFloatStateOf(1f) }
+        var offset by remember { mutableStateOf(Offset.Zero) }
+
+        Box(
+            modifier =
+                Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = 0.92f))
+                    .pointerInput(Unit) {
+                        detectTapGestures(
+                            onTap = { onDismiss() },
+                            onDoubleTap = {
+                                if (scale > 1.05f) {
+                                    scale = 1f
+                                    offset = Offset.Zero
+                                } else {
+                                    scale = 2.5f
+                                }
+                            },
+                        )
+                    }.pointerInput(Unit) {
+                        detectTransformGestures { _, pan, zoom, _ ->
+                            val newScale = (scale * zoom).coerceIn(1f, 5f)
+                            scale = newScale
+                            offset =
+                                if (newScale > 1f) {
+                                    offset + pan
+                                } else {
+                                    Offset.Zero
+                                }
+                        }
+                    },
+        ) {
+            AsyncImage(
+                model = coverModel,
+                contentDescription = stringResource(R.string.cover_of_image),
+                contentScale = ContentScale.Fit,
+                modifier =
+                    Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = 12.dp, vertical = 72.dp)
+                        .graphicsLayer {
+                            scaleX = scale
+                            scaleY = scale
+                            translationX = offset.x
+                            translationY = offset.y
+                        },
+            )
+
+            Row(
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .align(Alignment.TopCenter)
+                        .statusBarsPadding()
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Spacer(Modifier.weight(1f))
+                FilledTonalIconButton(
+                    onClick = onDismiss,
+                    colors =
+                        IconButtonDefaults.filledTonalIconButtonColors(
+                            containerColor = Color.Black.copy(alpha = 0.5f),
+                            contentColor = Color.White,
+                        ),
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Close,
+                        contentDescription = stringResource(R.string.close),
+                    )
+                }
+            }
+
+            Surface(
+                shape = CircleShape,
+                color = Color.Black.copy(alpha = 0.65f),
+                modifier =
+                    Modifier
+                        .align(Alignment.BottomCenter)
+                        .navigationBarsPadding()
+                        .padding(bottom = 24.dp),
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    FilledTonalIconButton(
+                        onClick = onSave,
+                        colors =
+                            IconButtonDefaults.filledTonalIconButtonColors(
+                                containerColor = Color.Transparent,
+                                contentColor = Color.White,
+                            ),
+                    ) {
+                        Icon(Icons.Filled.Save, contentDescription = stringResource(R.string.save))
+                    }
+                    FilledTonalIconButton(
+                        onClick = onShare,
+                        colors =
+                            IconButtonDefaults.filledTonalIconButtonColors(
+                                containerColor = Color.Transparent,
+                                contentColor = Color.White,
+                            ),
+                    ) {
+                        Icon(Icons.Filled.Share, contentDescription = stringResource(R.string.share))
+                    }
+                    if (canReplace) {
+                        FilledTonalIconButton(
+                            onClick = onReplace,
+                            colors =
+                                IconButtonDefaults.filledTonalIconButtonColors(
+                                    containerColor = Color.Transparent,
+                                    contentColor = Color.White,
+                                ),
+                        ) {
+                            Icon(Icons.Filled.Edit, contentDescription = stringResource(R.string.edit))
+                        }
+                    }
+                }
+            }
+        }
     }
 }

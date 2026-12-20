@@ -8,16 +8,25 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ChevronLeft
 import androidx.compose.material.icons.filled.ChevronRight
@@ -30,6 +39,7 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -47,13 +57,18 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.onLongClick
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import dev.chrisbanes.haze.HazeState
 import eu.kanade.tachiyomi.R
+import kotlinx.coroutines.withTimeoutOrNull
 
 enum class MainTab(
     @StringRes val labelRes: Int,
@@ -80,10 +95,69 @@ enum class MainRecentsItem(
     }
 }
 
+private fun formatBadgeCount(count: Int): String = if (count > 99) "99+" else count.toString()
+
+/**
+ * Observes a long-press without interfering with Material3's built-in [NavigationBarItem] /
+ * [NavigationRailItem] tap handling or ripple. Only consumes the pointer up when a long-press
+ * actually triggers.
+ */
+private fun Modifier.onNavLongPress(
+    key: Any,
+    onLongPress: () -> Unit,
+): Modifier =
+    this
+        .semantics {
+            onLongClick {
+                onLongPress()
+                true
+            }
+        }.pointerInput(key) {
+            awaitEachGesture {
+                awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                val upBeforeTimeout =
+                    withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
+                        waitForUpOrCancellation(pass = PointerEventPass.Initial)
+                    }
+                if (upBeforeTimeout == null) {
+                    onLongPress()
+                    // Consume the trailing release so NavigationBarItem doesn't also fire onClick.
+                    val upAfterLongPress = waitForUpOrCancellation(pass = PointerEventPass.Initial)
+                    upAfterLongPress?.consume()
+                }
+            }
+        }
+
+@Composable
+private fun TabBadge(
+    count: Int,
+    muted: Boolean = false,
+) {
+    if (count > 0) {
+        Badge(
+            containerColor =
+                if (muted) {
+                    MaterialTheme.colorScheme.surfaceVariant
+                } else {
+                    MaterialTheme.colorScheme.error
+                },
+            contentColor =
+                if (muted) {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                } else {
+                    MaterialTheme.colorScheme.onError
+                },
+        ) {
+            Text(formatBadgeCount(count))
+        }
+    }
+}
+
 @Composable
 fun MainBottomBar(
     selected: MainTab,
     badges: Map<MainTab, Int> = emptyMap(),
+    recentsBadgeMuted: Boolean = false,
     onSelect: (MainTab) -> Unit,
     onLongPress: (MainTab) -> Unit = {},
     visible: Boolean = true,
@@ -104,10 +178,11 @@ fun MainBottomBar(
                 } else {
                     NavigationBarDefaults.containerColor
                 },
+            contentColor = MaterialTheme.colorScheme.onSurface,
             modifier =
                 Modifier.blurBarBackground(
                     blurState,
-                    MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.60f),
+                    MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.72f),
                 ),
         ) {
             MainTab.entries.forEach { tab ->
@@ -117,10 +192,10 @@ fun MainBottomBar(
                     icon = {
                         BadgedBox(
                             badge = {
-                                val count = badges[tab] ?: 0
-                                if (count > 0) {
-                                    Badge { Text(count.toString()) }
-                                }
+                                TabBadge(
+                                    count = badges[tab] ?: 0,
+                                    muted = tab == MainTab.Recents && recentsBadgeMuted,
+                                )
                             },
                         ) {
                             Icon(tab.icon, contentDescription = stringResource(tab.labelRes))
@@ -128,13 +203,10 @@ fun MainBottomBar(
                     },
                     label = { Text(stringResource(tab.labelRes)) },
                     modifier =
-                        Modifier.combinedClickable(
-                            onClick = {},
-                            onLongClick = {
-                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                onLongPress(tab)
-                            },
-                        ),
+                        Modifier.onNavLongPress(tab) {
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            onLongPress(tab)
+                        },
                 )
             }
         }
@@ -144,9 +216,11 @@ fun MainBottomBar(
 @Composable
 fun MainSideRail(
     expanded: Boolean,
+    showToggle: Boolean = true,
     selected: MainTab,
     recentsItem: MainRecentsItem?,
     badges: Map<MainTab, Int> = emptyMap(),
+    recentsBadgeMuted: Boolean = false,
     onSelect: (MainTab) -> Unit,
     onRecentsSubSelect: (MainRecentsItem) -> Unit = {},
     onSettingsClick: () -> Unit = {},
@@ -168,14 +242,22 @@ fun MainSideRail(
                 } else {
                     MaterialTheme.colorScheme.surfaceContainer
                 },
+            contentColor = MaterialTheme.colorScheme.onSurface,
             modifier =
-                modifier.blurBarBackground(
-                    blurState,
-                    MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.60f),
-                ),
+                modifier
+                    .fillMaxHeight()
+                    .blurBarBackground(
+                        blurState,
+                        MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.72f),
+                    ),
             header = {
-                IconButton(onClick = onToggleExpanded) {
-                    Icon(Icons.Filled.ChevronRight, contentDescription = null)
+                if (showToggle) {
+                    IconButton(onClick = onToggleExpanded) {
+                        Icon(
+                            Icons.Filled.ChevronRight,
+                            contentDescription = stringResource(R.string.navigation),
+                        )
+                    }
                 }
             },
         ) {
@@ -186,10 +268,10 @@ fun MainSideRail(
                     icon = {
                         BadgedBox(
                             badge = {
-                                val count = badges[tab] ?: 0
-                                if (count > 0) {
-                                    Badge { Text(count.toString()) }
-                                }
+                                TabBadge(
+                                    count = badges[tab] ?: 0,
+                                    muted = tab == MainTab.Recents && recentsBadgeMuted,
+                                )
                             },
                         ) {
                             Icon(tab.icon, contentDescription = stringResource(tab.labelRes))
@@ -197,81 +279,128 @@ fun MainSideRail(
                     },
                     label = { Text(stringResource(tab.labelRes)) },
                     alwaysShowLabel = false,
-                    modifier =
-                        Modifier.combinedClickable(
-                            onClick = {},
-                            onLongClick = { longPress(tab) },
-                        ),
+                    modifier = Modifier.onNavLongPress(tab) { longPress(tab) },
                 )
             }
+            Spacer(Modifier.weight(1f))
+            NavigationRailItem(
+                selected = false,
+                onClick = onSettingsClick,
+                icon = {
+                    Icon(Icons.Filled.Settings, contentDescription = stringResource(R.string.settings))
+                },
+                label = { Text(stringResource(R.string.settings)) },
+                alwaysShowLabel = false,
+            )
         }
     } else {
-        Column(
+        Surface(
+            color =
+                if (blurState != null) {
+                    Color.Transparent
+                } else {
+                    MaterialTheme.colorScheme.surfaceContainer
+                },
+            contentColor = MaterialTheme.colorScheme.onSurface,
             modifier =
                 modifier
                     .width(264.dp)
                     .fillMaxHeight()
-                    .background(
-                        if (blurState != null) {
-                            Color.Transparent
-                        } else {
-                            MaterialTheme.colorScheme.surfaceContainer
-                        },
-                    ).blurBarBackground(
+                    .blurBarBackground(
                         blurState,
-                        MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.60f),
-                    ).padding(horizontal = 12.dp, vertical = 8.dp),
+                        MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.72f),
+                    ),
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.fillMaxWidth(),
+            Column(
+                modifier =
+                    Modifier
+                        .fillMaxHeight()
+                        .windowInsetsPadding(WindowInsets.statusBars)
+                        .navigationBarsPadding()
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
             ) {
-                Spacer(Modifier.weight(1f))
-                IconButton(onClick = onToggleExpanded) {
-                    Icon(Icons.Filled.ChevronLeft, contentDescription = null)
+                if (showToggle) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Spacer(Modifier.weight(1f))
+                        IconButton(onClick = onToggleExpanded) {
+                            Icon(
+                                Icons.Filled.ChevronLeft,
+                                contentDescription = stringResource(R.string.navigation),
+                            )
+                        }
+                    }
                 }
-            }
-            SideRow(
-                icon = MainTab.Library.icon,
-                label = stringResource(MainTab.Library.labelRes),
-                selected = selected == MainTab.Library,
-                badge = badges[MainTab.Library] ?: 0,
-                onClick = { onSelect(MainTab.Library) },
-                onLongClick = { longPress(MainTab.Library) },
-            )
-            Text(
-                text = stringResource(R.string.recents),
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-            )
-            MainRecentsItem.entries.forEach { item ->
+                Column(
+                    modifier =
+                        Modifier
+                            .weight(1f)
+                            .verticalScroll(rememberScrollState()),
+                ) {
+                    SideRow(
+                        icon = MainTab.Library.icon,
+                        label = stringResource(MainTab.Library.labelRes),
+                        selected = selected == MainTab.Library,
+                        badge = badges[MainTab.Library] ?: 0,
+                        onClick = { onSelect(MainTab.Library) },
+                        onLongClick = { longPress(MainTab.Library) },
+                    )
+                    HorizontalDivider(
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                        color = MaterialTheme.colorScheme.outlineVariant,
+                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier =
+                            Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 6.dp),
+                    ) {
+                        Text(
+                            text = stringResource(R.string.recents),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.weight(1f),
+                        )
+                        TabBadge(
+                            count = badges[MainTab.Recents] ?: 0,
+                            muted = recentsBadgeMuted,
+                        )
+                    }
+                    MainRecentsItem.entries.forEach { item ->
+                        SideRow(
+                            icon = item.icon,
+                            label = stringResource(item.labelRes),
+                            selected = selected == MainTab.Recents && recentsItem == item,
+                            badge = 0,
+                            onClick = { onRecentsSubSelect(item) },
+                            onLongClick = { longPress(MainTab.Recents) },
+                        )
+                    }
+                    HorizontalDivider(
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                        color = MaterialTheme.colorScheme.outlineVariant,
+                    )
+                    SideRow(
+                        icon = MainTab.Browse.icon,
+                        label = stringResource(MainTab.Browse.labelRes),
+                        selected = selected == MainTab.Browse,
+                        badge = badges[MainTab.Browse] ?: 0,
+                        onClick = { onSelect(MainTab.Browse) },
+                        onLongClick = { longPress(MainTab.Browse) },
+                    )
+                }
                 SideRow(
-                    icon = item.icon,
-                    label = stringResource(item.labelRes),
-                    selected = selected == MainTab.Recents && recentsItem == item,
+                    icon = Icons.Filled.Settings,
+                    label = stringResource(R.string.settings),
+                    selected = false,
                     badge = 0,
-                    onClick = { onRecentsSubSelect(item) },
-                    onLongClick = { longPress(MainTab.Recents) },
+                    onClick = onSettingsClick,
+                    onLongClick = {},
                 )
             }
-            SideRow(
-                icon = MainTab.Browse.icon,
-                label = stringResource(MainTab.Browse.labelRes),
-                selected = selected == MainTab.Browse,
-                badge = badges[MainTab.Browse] ?: 0,
-                onClick = { onSelect(MainTab.Browse) },
-                onLongClick = { longPress(MainTab.Browse) },
-            )
-            Spacer(Modifier.weight(1f))
-            SideRow(
-                icon = Icons.Filled.Settings,
-                label = stringResource(R.string.settings),
-                selected = false,
-                badge = 0,
-                onClick = onSettingsClick,
-                onLongClick = {},
-            )
         }
     }
 }
@@ -303,11 +432,7 @@ private fun SideRow(
     ) {
         Box(modifier = Modifier.size(24.dp), contentAlignment = Alignment.Center) {
             BadgedBox(
-                badge = {
-                    if (badge > 0) {
-                        Badge { Text(badge.toString()) }
-                    }
-                },
+                badge = { TabBadge(count = badge) },
             ) {
                 Icon(icon, contentDescription = label, tint = contentColor)
             }
@@ -330,7 +455,7 @@ private fun MainBottomBarPreview() {
         Surface {
             MainBottomBar(
                 selected = MainTab.Library,
-                badges = mapOf(MainTab.Browse to 3, MainTab.Recents to 12),
+                badges = mapOf(MainTab.Browse to 3, MainTab.Recents to 120),
                 onSelect = {},
                 onLongPress = {},
             )
@@ -347,7 +472,7 @@ private fun MainSideRailPreview() {
                 expanded = true,
                 selected = MainTab.Recents,
                 recentsItem = MainRecentsItem.History,
-                badges = mapOf(MainTab.Browse to 2),
+                badges = mapOf(MainTab.Browse to 2, MainTab.Recents to 5),
                 onSelect = {},
                 onRecentsSubSelect = {},
                 onLongPress = {},

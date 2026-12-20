@@ -1,8 +1,6 @@
 package eu.kanade.tachiyomi.presentation.core.components
 
 import android.app.Activity
-import android.graphics.RenderEffect
-import android.graphics.Shader
 import android.os.Build
 import android.view.WindowManager
 import androidx.compose.foundation.background
@@ -19,6 +17,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.DialogWindowProvider
 import eu.kanade.tachiyomi.util.system.powerManager
 
 fun Modifier.windowBlurBackground(radius: Float = 20f): Modifier {
@@ -44,22 +43,26 @@ fun BlurDialog(
         val view = LocalView.current
         val context = LocalContext.current
         DisposableEffect(view, context) {
-            val decorView = view.rootView
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !context.powerManager.isPowerSaveMode) {
+            val dialogWindow = (view.parent as? DialogWindowProvider)?.window
+            if (dialogWindow != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !context.powerManager.isPowerSaveMode) {
                 try {
-                    val windowManager = (context as? Activity)?.windowManager ?: context.getSystemService(WindowManager::class.java)
+                    val windowManager =
+                        (context as? Activity)?.windowManager
+                            ?: context.getSystemService(WindowManager::class.java)
                     if (windowManager?.isCrossWindowBlurEnabled == true) {
-                        decorView.setRenderEffect(
-                            RenderEffect.createBlurEffect(20f, 20f, Shader.TileMode.CLAMP),
-                        )
+                        dialogWindow.addFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
+                        dialogWindow.attributes =
+                            dialogWindow.attributes.apply {
+                                blurBehindRadius = 20
+                            }
                     }
                 } catch (_: Exception) {
                 }
             }
             onDispose {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                if (dialogWindow != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                     try {
-                        decorView.setRenderEffect(null)
+                        dialogWindow.clearFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
                     } catch (_: Exception) {
                     }
                 }

@@ -19,6 +19,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 
@@ -57,13 +58,13 @@ fun StatsHorizontalBars(
                     fontWeight = if (bar.selected) FontWeight.Bold else FontWeight.Normal,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.width(112.dp),
+                    modifier = Modifier.weight(0.32f),
                 )
                 Spacer(Modifier.width(8.dp))
                 Box(
                     modifier =
                         Modifier
-                            .weight(1f)
+                            .weight(0.48f)
                             .height(18.dp)
                             .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(4.dp))
                             .then(
@@ -93,7 +94,9 @@ fun StatsHorizontalBars(
                     style = MaterialTheme.typography.bodyMedium,
                     fontWeight = if (bar.selected) FontWeight.Bold else FontWeight.Normal,
                     maxLines = 1,
-                    modifier = Modifier.width(72.dp),
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.End,
+                    modifier = Modifier.weight(0.20f),
                 )
             }
             if (index != bars.lastIndex) {

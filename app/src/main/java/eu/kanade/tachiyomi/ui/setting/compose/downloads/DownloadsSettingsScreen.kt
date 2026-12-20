@@ -337,7 +337,7 @@ fun DownloadsSettingsScreen(
             ListPreferenceRow(
                 modifier = if (highlightedKey == Keys.deleteRemovedChapters) Modifier.background(highlightedBackground) else Modifier,
                 title = stringResource(R.string.delete_removed_chapters),
-                summary = stringResource(R.string.delete_downloaded_if_removed_online),
+                summary = deleteRemovedEntries.getOrNull(deleteRemovedValues.indexOf(deleteRemovedChapters)) ?: "",
                 onClick = { showDeleteRemovedDialog = true },
             )
         }

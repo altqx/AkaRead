@@ -124,16 +124,19 @@ fun TrackingScreen(
             )
         }
         items(services, key = { "tracking_service_${it.id}" }) { service ->
+            val serviceKey = TrackPreferences.trackUsername(service.id)
             Column {
                 TrackerServiceRow(
                     service = service,
                     preferences = preferences,
+                    modifier = if (highlightedKey == serviceKey) Modifier.background(highlightedBackground) else Modifier,
                     onClick = { onServiceClick(service) },
                 )
                 if (service === aniList) {
                     AniListScoringRow(
                         aniList = aniList,
                         preferences = preferences,
+                        modifier = if (highlightedKey == "update_anilist_scoring") Modifier.background(highlightedBackground) else Modifier,
                         onClick = onAniListScoringClick,
                     )
                 }
@@ -149,9 +152,11 @@ fun TrackingScreen(
             )
         }
         items(enhancedServices, key = { "tracking_enhanced_${it.id}" }) { service ->
+            val serviceKey = TrackPreferences.trackUsername(service.id)
             TrackerServiceRow(
                 service = service,
                 preferences = preferences,
+                modifier = if (highlightedKey == serviceKey) Modifier.background(highlightedBackground) else Modifier,
                 onClick = { onServiceClick(service) },
             )
         }
@@ -166,6 +171,7 @@ private fun TrackerServiceRow(
     service: TrackService,
     preferences: PreferencesHelper,
     onClick: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val usernamePref = remember(service.id) { preferences.getStringPref(TrackPreferences.trackUsername(service.id)) }
     val username by usernamePref.collectAsState()
@@ -174,7 +180,7 @@ private fun TrackerServiceRow(
 
     Row(
         modifier =
-            Modifier
+            modifier
                 .fillMaxWidth()
                 .clickable(onClick = onClick)
                 .defaultMinSize(minHeight = 56.dp)
@@ -222,11 +228,13 @@ private fun AniListScoringRow(
     aniList: TrackService,
     preferences: PreferencesHelper,
     onClick: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val usernamePref = remember(aniList.id) { preferences.getStringPref(TrackPreferences.trackUsername(aniList.id)) }
     val username by usernamePref.collectAsState()
     if (username.isNotEmpty()) {
         ClickPreferenceRow(
+            modifier = modifier,
             title =
                 stringResource(
                     R.string.update_tracking_scoring_type,

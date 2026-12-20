@@ -1,13 +1,24 @@
 package eu.kanade.tachiyomi.ui.reader.compose
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -23,12 +34,16 @@ import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.presentation.reader.ReaderBottomBar
 import eu.kanade.tachiyomi.presentation.reader.ReaderBottomButtonId
 import eu.kanade.tachiyomi.presentation.reader.ReaderBottomButtonUi
+import eu.kanade.tachiyomi.presentation.reader.ReaderFilterCompactPreviewBar
 import eu.kanade.tachiyomi.presentation.reader.ReaderSeekBar
 import eu.kanade.tachiyomi.presentation.reader.ReaderSettingsSheetContent
 import eu.kanade.tachiyomi.presentation.reader.ReaderSettingsState
 import eu.kanade.tachiyomi.presentation.reader.ReaderSettingsTab
 import eu.kanade.tachiyomi.presentation.reader.ReaderTopBar
 import eu.kanade.tachiyomi.ui.reader.settings.FlashColor
+import eu.kanade.tachiyomi.ui.reader.settings.OrientationType
+import eu.kanade.tachiyomi.ui.reader.settings.PageLayout
+import eu.kanade.tachiyomi.ui.reader.settings.ReadingModeType
 import eu.kanade.tachiyomi.ui.reader.viewer.ViewerNavigation
 
 class ReaderComposeChromeState {
@@ -45,9 +60,17 @@ class ReaderComposeChromeState {
     var leftPageText by mutableStateOf<String?>(null)
     var rightPageText by mutableStateOf<String?>(null)
     var hasMultiplePages by mutableStateOf(true)
+    var hasPreviousChapter by mutableStateOf(true)
+    var hasNextChapter by mutableStateOf(true)
+    var isRtl by mutableStateOf(false)
     var isPreviousLoading by mutableStateOf(false)
     var isNextLoading by mutableStateOf(false)
     var isLoadingAdjacent by mutableStateOf(false)
+
+    var activeMenuButton by mutableStateOf<ReaderBottomButtonId?>(null)
+    var selectedReadingModeFlag by mutableStateOf(0)
+    var selectedOrientationFlag by mutableStateOf(0)
+    var selectedPageLayoutValue by mutableStateOf(PageLayout.SINGLE_PAGE.value)
 
     var settingsVisible by mutableStateOf(false)
     var settingsState by mutableStateOf(ReaderSettingsState())
@@ -64,6 +87,11 @@ data class ReaderChromeHandlers(
     val onBack: () -> Unit = {},
     val onTitleClick: () -> Unit = {},
     val onBottomButton: (ReaderBottomButtonId) -> Unit = {},
+    val onBottomButtonLongClick: (ReaderBottomButtonId) -> Unit = {},
+    val onMenuDismiss: () -> Unit = {},
+    val onSelectReadingModeFlag: (Int) -> Unit = {},
+    val onSelectOrientationFlag: (Int) -> Unit = {},
+    val onSelectPageLayoutValue: (Int) -> Unit = {},
     val onShiftDoublePageTop: () -> Unit = {},
     val onSeekProgressChange: (Float) -> Unit = {},
     val onSeekProgressFinished: () -> Unit = {},
@@ -72,6 +100,7 @@ data class ReaderChromeHandlers(
     val onSettingsDismiss: () -> Unit = {},
     val onSettingsTabSelected: (ReaderSettingsTab) -> Unit = {},
     val onPreviewToggle: () -> Unit = {},
+    val onOpenGlobalSettings: () -> Unit = {},
     val onCustomBrightnessEnabledChange: (Boolean) -> Unit = {},
     val onBrightnessChange: (Float) -> Unit = {},
     val onColorFilterEnabledChange: (Boolean) -> Unit = {},
@@ -123,13 +152,17 @@ fun ReaderComposeChromeRoot(
 ) {
     val previewEffective = state.previewEffective
     Box(modifier = modifier.fillMaxSize()) {
-        if (state.topBarVisible && !previewEffective) {
+        AnimatedVisibility(
+            visible = state.topBarVisible && !previewEffective,
+            enter = slideInVertically(initialOffsetY = { -it }) + fadeIn(),
+            exit = slideOutVertically(targetOffsetY = { -it }) + fadeOut(),
+            modifier = Modifier.align(Alignment.TopCenter),
+        ) {
             ReaderTopBar(
                 title = state.title,
                 subtitle = state.subtitle,
                 onBack = handlers.onBack,
                 onTitleClick = handlers.onTitleClick,
-                modifier = Modifier.align(Alignment.TopCenter),
             ) {
                 if (state.showShiftInTopBar) {
                     IconButton(onClick = handlers.onShiftDoublePageTop) {
@@ -142,11 +175,23 @@ fun ReaderComposeChromeRoot(
             }
         }
 
-        if (state.bottomBarVisible) {
+        AnimatedVisibility(
+            visible = state.bottomBarVisible && !previewEffective,
+            enter = slideInVertically(initialOffsetY = { it }) + fadeIn(),
+            exit = slideOutVertically(targetOffsetY = { it }) + fadeOut(),
+            modifier = Modifier.align(Alignment.BottomCenter),
+        ) {
             ReaderBottomBar(
                 buttons = state.bottomButtons,
                 onButtonClick = { handlers.onBottomButton(it.id) },
-                modifier = Modifier.align(Alignment.BottomCenter),
+                onButtonLongClick = { handlers.onBottomButtonLongClick(it.id) },
+                buttonMenu = { buttonId ->
+                    ReaderBottomButtonDropdown(
+                        buttonId = buttonId,
+                        state = state,
+                        handlers = handlers,
+                    )
+                },
                 seekBar = {
                     if (state.hasMultiplePages) {
                         ReaderSeekBar(
@@ -159,6 +204,9 @@ fun ReaderComposeChromeRoot(
                             onNextChapter = handlers.onNextChapter,
                             isPreviousLoading = state.isPreviousLoading,
                             isNextLoading = state.isNextLoading,
+                            hasPreviousChapter = state.hasPreviousChapter,
+                            hasNextChapter = state.hasNextChapter,
+                            isRtl = state.isRtl,
                             enabled = !state.isLoadingAdjacent,
                         )
                     }
@@ -175,66 +223,158 @@ fun ReaderComposeChromeRoot(
                     if (previewEffective) {
                         Color.Transparent
                     } else {
-                        androidx.compose.material3.MaterialTheme.colorScheme.scrim
-                            .copy(alpha = 0.32f)
+                        MaterialTheme.colorScheme.scrim.copy(alpha = 0.32f)
                     },
             ) {
-                Box(modifier = Modifier.fillMaxWidth().heightIn(max = 640.dp)) {
-                    ReaderSettingsSheetContent(
-                        state = state.settingsState,
-                        selectedTab = state.selectedSettingsTab,
-                        onTabSelected = handlers.onSettingsTabSelected,
-                        modifier = Modifier.fillMaxSize(),
-                        pagedTabLabelRes =
-                            if (state.settingsState.isWebtoon) {
-                                R.string.long_strip
+                if (previewEffective) {
+                    Box(modifier = Modifier.fillMaxWidth().heightIn(max = 200.dp)) {
+                        ReaderFilterCompactPreviewBar(
+                            state = state.settingsState,
+                            onExitCompactPreview = handlers.onPreviewToggle,
+                            onCustomBrightnessEnabledChange = handlers.onCustomBrightnessEnabledChange,
+                            onBrightnessChange = handlers.onBrightnessChange,
+                            onColorFilterEnabledChange = handlers.onColorFilterEnabledChange,
+                            onRedChange = handlers.onRedChange,
+                            onGreenChange = handlers.onGreenChange,
+                            onBlueChange = handlers.onBlueChange,
+                            onAlphaChange = handlers.onAlphaChange,
+                        )
+                    }
+                } else {
+                    Box(modifier = Modifier.fillMaxWidth().heightIn(max = 640.dp)) {
+                        ReaderSettingsSheetContent(
+                            state = state.settingsState,
+                            selectedTab = state.selectedSettingsTab,
+                            onTabSelected = handlers.onSettingsTabSelected,
+                            modifier = Modifier.fillMaxSize(),
+                            pagedTabLabelRes =
+                                if (state.settingsState.isWebtoon) {
+                                    R.string.long_strip
+                                } else {
+                                    R.string.paged
+                                },
+                            isPreviewActive = state.filterPreviewOn,
+                            onPreviewToggle = handlers.onPreviewToggle,
+                            onOpenGlobalSettings = handlers.onOpenGlobalSettings,
+                            onCustomBrightnessEnabledChange = handlers.onCustomBrightnessEnabledChange,
+                            onBrightnessChange = handlers.onBrightnessChange,
+                            onColorFilterEnabledChange = handlers.onColorFilterEnabledChange,
+                            onColorFilterModeChange = handlers.onColorFilterModeChange,
+                            onRedChange = handlers.onRedChange,
+                            onGreenChange = handlers.onGreenChange,
+                            onBlueChange = handlers.onBlueChange,
+                            onAlphaChange = handlers.onAlphaChange,
+                            onGrayscaleChange = handlers.onGrayscaleChange,
+                            onInvertedChange = handlers.onInvertedChange,
+                            onShowPageNumberChange = handlers.onShowPageNumberChange,
+                            onFullscreenChange = handlers.onFullscreenChange,
+                            onKeepScreenOnChange = handlers.onKeepScreenOnChange,
+                            onShowFullMenuOnTapChange = handlers.onShowFullMenuOnTapChange,
+                            onAlwaysShowChapterTransitionChange = handlers.onAlwaysShowChapterTransitionChange,
+                            onFlashEnabledChange = handlers.onFlashEnabledChange,
+                            onFlashDurationChange = handlers.onFlashDurationChange,
+                            onFlashIntervalChange = handlers.onFlashIntervalChange,
+                            onFlashColorChange = handlers.onFlashColorChange,
+                            onCropBordersChange = handlers.onCropBordersChange,
+                            onCropBordersWebtoonChange = handlers.onCropBordersWebtoonChange,
+                            onPageTransitionsChange = handlers.onPageTransitionsChange,
+                            onInvertDoublePagesChange = handlers.onInvertDoublePagesChange,
+                            onNavigationModePagerChange = handlers.onNavigationModePagerChange,
+                            onNavigationModeWebtoonChange = handlers.onNavigationModeWebtoonChange,
+                            onPagerNavInvertedChange = handlers.onPagerNavInvertedChange,
+                            onWebtoonNavInvertedChange = handlers.onWebtoonNavInvertedChange,
+                            onReadingModeChange = handlers.onReadingModeChange,
+                            onOrientationChange = handlers.onOrientationChange,
+                            onBackgroundColorChange = handlers.onBackgroundColorChange,
+                            onImageScaleTypeChange = handlers.onImageScaleTypeChange,
+                            onZoomStartChange = handlers.onZoomStartChange,
+                            onLandscapeZoomChange = handlers.onLandscapeZoomChange,
+                            onNavigateToPanChange = handlers.onNavigateToPanChange,
+                            onPageLayoutChange = handlers.onPageLayoutChange,
+                            onPagerCutoutChange = handlers.onPagerCutoutChange,
+                            onLandscapeCutoutChange = handlers.onLandscapeCutoutChange,
+                            onWebtoonSidePaddingChange = handlers.onWebtoonSidePaddingChange,
+                            onWebtoonEnableZoomOutChange = handlers.onWebtoonEnableZoomOutChange,
+                            onWebtoonPageLayoutChange = handlers.onWebtoonPageLayoutChange,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ReaderBottomButtonDropdown(
+    buttonId: ReaderBottomButtonId,
+    state: ReaderComposeChromeState,
+    handlers: ReaderChromeHandlers,
+) {
+    if (state.activeMenuButton != buttonId) return
+    DropdownMenu(
+        expanded = true,
+        onDismissRequest = handlers.onMenuDismiss,
+    ) {
+        when (buttonId) {
+            ReaderBottomButtonId.ReadingMode -> {
+                ReadingModeType.entries.forEach { mode ->
+                    val selected = mode.flagValue == state.selectedReadingModeFlag
+                    DropdownMenuItem(
+                        text = { Text(stringResource(mode.stringRes)) },
+                        trailingIcon =
+                            if (selected) {
+                                { Icon(Icons.Outlined.Check, contentDescription = null) }
                             } else {
-                                R.string.paged
+                                null
                             },
-                        onPreviewToggle = handlers.onPreviewToggle,
-                        onCustomBrightnessEnabledChange = handlers.onCustomBrightnessEnabledChange,
-                        onBrightnessChange = handlers.onBrightnessChange,
-                        onColorFilterEnabledChange = handlers.onColorFilterEnabledChange,
-                        onColorFilterModeChange = handlers.onColorFilterModeChange,
-                        onRedChange = handlers.onRedChange,
-                        onGreenChange = handlers.onGreenChange,
-                        onBlueChange = handlers.onBlueChange,
-                        onAlphaChange = handlers.onAlphaChange,
-                        onGrayscaleChange = handlers.onGrayscaleChange,
-                        onInvertedChange = handlers.onInvertedChange,
-                        onShowPageNumberChange = handlers.onShowPageNumberChange,
-                        onFullscreenChange = handlers.onFullscreenChange,
-                        onKeepScreenOnChange = handlers.onKeepScreenOnChange,
-                        onShowFullMenuOnTapChange = handlers.onShowFullMenuOnTapChange,
-                        onAlwaysShowChapterTransitionChange = handlers.onAlwaysShowChapterTransitionChange,
-                        onFlashEnabledChange = handlers.onFlashEnabledChange,
-                        onFlashDurationChange = handlers.onFlashDurationChange,
-                        onFlashIntervalChange = handlers.onFlashIntervalChange,
-                        onFlashColorChange = handlers.onFlashColorChange,
-                        onCropBordersChange = handlers.onCropBordersChange,
-                        onCropBordersWebtoonChange = handlers.onCropBordersWebtoonChange,
-                        onPageTransitionsChange = handlers.onPageTransitionsChange,
-                        onInvertDoublePagesChange = handlers.onInvertDoublePagesChange,
-                        onNavigationModePagerChange = handlers.onNavigationModePagerChange,
-                        onNavigationModeWebtoonChange = handlers.onNavigationModeWebtoonChange,
-                        onPagerNavInvertedChange = handlers.onPagerNavInvertedChange,
-                        onWebtoonNavInvertedChange = handlers.onWebtoonNavInvertedChange,
-                        onReadingModeChange = handlers.onReadingModeChange,
-                        onOrientationChange = handlers.onOrientationChange,
-                        onBackgroundColorChange = handlers.onBackgroundColorChange,
-                        onImageScaleTypeChange = handlers.onImageScaleTypeChange,
-                        onZoomStartChange = handlers.onZoomStartChange,
-                        onLandscapeZoomChange = handlers.onLandscapeZoomChange,
-                        onNavigateToPanChange = handlers.onNavigateToPanChange,
-                        onPageLayoutChange = handlers.onPageLayoutChange,
-                        onPagerCutoutChange = handlers.onPagerCutoutChange,
-                        onLandscapeCutoutChange = handlers.onLandscapeCutoutChange,
-                        onWebtoonSidePaddingChange = handlers.onWebtoonSidePaddingChange,
-                        onWebtoonEnableZoomOutChange = handlers.onWebtoonEnableZoomOutChange,
-                        onWebtoonPageLayoutChange = handlers.onWebtoonPageLayoutChange,
+                        onClick = {
+                            handlers.onMenuDismiss()
+                            handlers.onSelectReadingModeFlag(mode.flagValue)
+                        },
                     )
                 }
             }
+            ReaderBottomButtonId.Rotation -> {
+                OrientationType.entries.forEach { orientation ->
+                    val selected = orientation.flagValue == state.selectedOrientationFlag
+                    DropdownMenuItem(
+                        text = { Text(stringResource(orientation.stringRes)) },
+                        trailingIcon =
+                            if (selected) {
+                                { Icon(Icons.Outlined.Check, contentDescription = null) }
+                            } else {
+                                null
+                            },
+                        onClick = {
+                            handlers.onMenuDismiss()
+                            handlers.onSelectOrientationFlag(orientation.flagValue)
+                        },
+                    )
+                }
+            }
+            ReaderBottomButtonId.PageLayout -> {
+                listOf(
+                    PageLayout.SINGLE_PAGE,
+                    PageLayout.DOUBLE_PAGES,
+                    PageLayout.SPLIT_PAGES,
+                ).forEach { layout ->
+                    val selected = layout.value == state.selectedPageLayoutValue
+                    DropdownMenuItem(
+                        text = { Text(stringResource(layout.stringRes)) },
+                        trailingIcon =
+                            if (selected) {
+                                { Icon(Icons.Outlined.Check, contentDescription = null) }
+                            } else {
+                                null
+                            },
+                        onClick = {
+                            handlers.onMenuDismiss()
+                            handlers.onSelectPageLayoutValue(layout.value)
+                        },
+                    )
+                }
+            }
+            else -> Unit
         }
     }
 }

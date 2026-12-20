@@ -53,9 +53,13 @@ import eu.kanade.tachiyomi.data.download.model.Download
 import eu.kanade.tachiyomi.data.image.coil.getBestColor
 import eu.kanade.tachiyomi.data.notification.NotificationReceiver
 import eu.kanade.tachiyomi.data.track.model.TrackSearch
+import eu.kanade.tachiyomi.presentation.manga.ChapterDownloadMenuAction
 import eu.kanade.tachiyomi.presentation.manga.ChapterUiState
+import eu.kanade.tachiyomi.presentation.manga.CoverMenuAction
 import eu.kanade.tachiyomi.presentation.manga.MangaDetailsHeaderUiState
 import eu.kanade.tachiyomi.presentation.manga.MangaDetailsUiState
+import eu.kanade.tachiyomi.presentation.manga.TagMenuAction
+import eu.kanade.tachiyomi.presentation.manga.TextMenuAction
 import eu.kanade.tachiyomi.source.CatalogueSource
 import eu.kanade.tachiyomi.source.Source
 import eu.kanade.tachiyomi.source.SourceManager
@@ -71,6 +75,7 @@ import eu.kanade.tachiyomi.ui.main.FloatingSearchInterface
 import eu.kanade.tachiyomi.ui.main.HingeSupportedController
 import eu.kanade.tachiyomi.ui.main.MainActivity
 import eu.kanade.tachiyomi.ui.main.SearchActivity
+import eu.kanade.tachiyomi.ui.main.compose.mainShellState
 import eu.kanade.tachiyomi.ui.manga.chapter.ChapterItem
 import eu.kanade.tachiyomi.ui.manga.chapter.ChaptersSortBottomSheet
 import eu.kanade.tachiyomi.ui.manga.compose.MangaDetailsBinding
@@ -139,6 +144,8 @@ import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlin.time.Duration.Companion.seconds
+import androidx.compose.ui.graphics.Color as ComposeColor
+import androidx.compose.ui.graphics.lerp as lerpComposeColor
 
 class MangaDetailsController :
     BaseCoroutineController<MangaDetailsBinding, MangaDetailsPresenter>,
@@ -208,6 +215,7 @@ class MangaDetailsController :
 
     private var query = ""
     private var actionMode: ActionMode? = null
+    private var actionModeActive by mutableStateOf(false)
 
     private var headerHeight = 0
     private var fullCoverActive = false
@@ -225,6 +233,7 @@ class MangaDetailsController :
     private var bottomPaddingPx by mutableStateOf(0)
     private var hingeGapPx by mutableStateOf(0)
     private var backgroundArgb by mutableStateOf<Int?>(null)
+    private var fullCoverVisible by mutableStateOf(false)
 
     override fun getTitle(): String? = manga?.title
 
@@ -246,6 +255,7 @@ class MangaDetailsController :
         setPaletteColor()
 
         rebuildUiState()
+        applyShellImmersiveState(collapsedProgress)
         binding.composeView.setContent {
             AppComposeTheme {
                 MangaDetailsComposeHost(
@@ -255,14 +265,39 @@ class MangaDetailsController :
                             isLoading = true,
                         ),
                     listState = listState,
-                    topPaddingPx = topPaddingPx,
-                    bottomPaddingPx = bottomPaddingPx,
-                    hingeStartPaddingPx = if (isTablet) hingeGapPx else 0,
+                    shellState = mainShellState,
+                    isTablet = isTablet,
+                    hingeGapPx = hingeGapPx,
                     backgroundArgb = backgroundArgb,
+                    fullCoverVisible = fullCoverVisible,
+                    onDismissFullCover = { fullCoverVisible = false },
+                    onSaveCover = { saveCover() },
+                    onShareCover = { shareCover() },
+                    onReplaceCover = { openEditMangaDialogAndPickCover() },
                     onChapterClick = { onChapterClick(it) },
                     onChapterDownloadClick = { onChapterDownloadClick(it) },
+                    onChapterDownloadMenuAction =
+                        if (!actionModeActive) {
+                            { chapter, action -> onChapterDownloadMenuAction(chapter, action) }
+                        } else {
+                            null
+                        },
                     onChapterLongClick = { onChapterLongClick(it) },
-                    onCoverClick = { zoomImageFromThumb(binding.composeView) },
+                    onCoverClick = { fullCoverVisible = true },
+                    onCoverMenuAction = { action ->
+                        when (action) {
+                            CoverMenuAction.COPY -> copyCoverToClipboard()
+                            CoverMenuAction.PASTE -> pasteCoverFromClipboard()
+                            CoverMenuAction.EDIT -> openEditMangaDialogAndPickCover()
+                        }
+                    },
+                    onTextMenuAction = { text, action ->
+                        when (action) {
+                            TextMenuAction.COPY -> copyContentToClipboard(text, null)
+                            TextMenuAction.SEARCH_LOCAL -> localSearch(text, false)
+                            TextMenuAction.SEARCH_GLOBAL -> globalSearch(text)
+                        }
+                    },
                     onFavoriteClick = { favoriteManga(false) },
                     onFavoriteLongClick = { favoriteManga(true) },
                     onTrackClick = { showTrackingSheet() },
@@ -276,6 +311,15 @@ class MangaDetailsController :
                         rebuildUiState()
                     },
                     onTagClick = { showTagPopup(it) },
+                    onTagAction = { tag, action ->
+                        when (action) {
+                            TagMenuAction.COPY -> copyContentToClipboard(tag, null)
+                            TagMenuAction.SEARCH_LOCAL -> localSearch(tag, true)
+                            TagMenuAction.SEARCH_SOURCE -> sourceSearch(tag)
+                            TagMenuAction.SEARCH_GLOBAL -> globalSearch(tag)
+                            TagMenuAction.SELECT_ALL -> showFloatingActionModeForAllTags()
+                        }
+                    },
                     onRefresh = {
                         refreshing = true
                         rebuildUiState()
@@ -386,7 +430,6 @@ class MangaDetailsController :
         val newColor = newBackgroundColor ?: baseBackground
         if (isBindingInitialized) {
             binding.composeView.setBackgroundColor(newColor)
-            binding.swipeRefresh.setBackgroundColor(newColor)
         }
     }
 
@@ -426,6 +469,8 @@ class MangaDetailsController :
     }
 
     override fun onDestroyView(view: View) {
+        colorAnimator?.cancel()
+        colorAnimator = null
         snack?.dismiss()
         finishFloatingActionMode()
         trackingBottomSheet?.dismiss()
@@ -467,39 +512,10 @@ class MangaDetailsController :
         animate: Boolean = true,
     ) {
         if (isColor == toolbarIsColored || (isTablet && isColor)) return
-        val activity = activity ?: return
         toolbarIsColored = isColor
         if (isControllerVisible) setTitle()
-        if (actionMode != null) {
-            return
-        }
-        val scrollingColor = headerColor ?: activity.getResourceColor(R.attr.colorSurfaceContainer)
-        val topColor = ColorUtils.setAlphaComponent(scrollingColor, 0)
-        val statusColor = themeColors.background ?: activity.getResourceColor(R.attr.background)
-        colorAnimator?.cancel()
-        activityBinding?.statusBar?.gradientBackgroundColor =
-            if (toolbarIsColored) statusColor else Color.TRANSPARENT
-        if (animate) {
-            val cA =
-                ValueAnimator.ofFloat(
-                    if (toolbarIsColored) 0f else 1f,
-                    if (toolbarIsColored) 1f else 0f,
-                )
-            colorAnimator = cA
-            colorAnimator?.duration = 250
-            colorAnimator?.addUpdateListener { animator ->
-                activityBinding?.appBar?.setBackgroundColor(
-                    ColorUtils.blendARGB(
-                        topColor,
-                        scrollingColor,
-                        animator.animatedValue as Float,
-                    ),
-                )
-            }
-            cA.start()
-        } else {
-            activityBinding?.appBar?.setBackgroundColor(if (toolbarIsColored) scrollingColor else topColor)
-        }
+        if (actionMode != null) return
+        applyShellImmersiveState(if (toolbarIsColored) collapsedProgress else 0f)
     }
 
     fun setPaletteColor() {
@@ -510,7 +526,8 @@ class MangaDetailsController :
                 .Builder(view.context)
                 .data(presenter.manga)
                 .allowHardware(false)
-                .memoryCachePolicy(CachePolicy.READ_ONLY)
+                .memoryCachePolicy(CachePolicy.ENABLED)
+                .diskCachePolicy(CachePolicy.ENABLED)
                 .memoryCacheKey(presenter.manga.key())
                 .target(
                     onSuccess = { image ->
@@ -521,17 +538,22 @@ class MangaDetailsController :
                                 if (it == null) return@generate
                                 if (presenter.preferences.themeMangaDetails()) {
                                     launchUI {
-                                        view.context.getResourceColor(R.attr.colorPrimary)
                                         val vibrantColor = it.getBestColor() ?: return@launchUI
                                         manga?.vibrantCoverColor = vibrantColor
                                         setAccentColorValue(vibrantColor)
                                         setHeaderColorValue(vibrantColor)
                                         setBackgroundColorValue(vibrantColor)
+                                        if (isControllerVisible) {
+                                            applyShellImmersiveState(collapsedProgress)
+                                        }
                                         setItemColors()
                                     }
                                 } else {
                                     setCoverColorValue()
                                     setBackgroundColorValue()
+                                    if (isControllerVisible) {
+                                        applyShellImmersiveState(collapsedProgress)
+                                    }
                                     rebuildUiState()
                                 }
                             }
@@ -541,25 +563,47 @@ class MangaDetailsController :
                         }
                         rebuildUiState()
                     },
-                    onError = {
-                        val file = presenter.coverCache.getCoverFile(manga!!)
-                        if (file.exists()) {
-                            file.delete()
-                            setPaletteColor()
-                        }
-                    },
                 ).build()
         view.context.imageLoader.enqueue(request)
     }
 
+    private fun applyShellImmersiveState(progress: Float) {
+        val shell = mainShellState ?: return
+        val context = activity ?: view?.context ?: return
+        shell.statusBarTransparent = true
+        if (isTablet) {
+            shell.toolbarTitleAlpha = 0f
+            shell.appBarContainerColor = ComposeColor.Transparent
+            return
+        }
+        val clamped = progress.coerceIn(0f, 1f)
+        val scrollingColorInt = headerColor ?: context.getResourceColor(R.attr.colorSurfaceContainer)
+        val scrollingColor = ComposeColor(scrollingColorInt)
+        shell.toolbarTitleAlpha = clamped
+        shell.appBarContainerColor =
+            if (actionMode != null) {
+                scrollingColor
+            } else {
+                lerpComposeColor(ComposeColor.Transparent, scrollingColor, clamped)
+            }
+    }
+
+    private fun resetShellImmersiveState() {
+        val shell = mainShellState ?: return
+        shell.appBarContainerColor = null
+        shell.toolbarTitleAlpha = null
+        shell.statusBarTransparent = false
+    }
+
     private fun setStatusBarAndToolbar() {
-        val scrollingColor = headerColor ?: activity!!.getResourceColor(R.attr.colorSurfaceContainer)
-        val statusColor = themeColors.background ?: activity!!.getResourceColor(R.attr.background)
+        val scrollingColor = headerColor ?: activity?.getResourceColor(R.attr.colorSurfaceContainer) ?: return
+        val statusColor = themeColors.background ?: activity?.getResourceColor(R.attr.background) ?: return
         activityBinding?.statusBar?.gradientBackgroundColor =
             if (toolbarIsColored) statusColor else Color.TRANSPARENT
         activityBinding?.appBar?.setBackgroundColor(
             if (toolbarIsColored) scrollingColor else Color.TRANSPARENT,
         )
+        applyShellImmersiveState(collapsedProgress)
     }
 
     override fun onActivityResumed(activity: Activity) {
@@ -610,12 +654,11 @@ class MangaDetailsController :
         isPushing = true
         if (type.isEnter) {
             if (isControllerVisible) {
-                activityBinding?.appBar?.y = 0f
                 activityBinding?.appBar?.hideBigView(true, setTitleAlpha = false)
                 activityBinding?.appBar?.setToolbarModeBy(this)
                 activityBinding?.appBar?.useTabsInPreLayout = false
                 activityBinding?.appBar?.updateAppBarAfterY(null)
-                updateToolbarTitleAlpha(0f)
+                updateToolbarTitleAlpha(collapsedProgress)
                 setStatusBarAndToolbar()
             }
         } else {
@@ -625,6 +668,7 @@ class MangaDetailsController :
                 return
             }
             colorAnimator?.cancel()
+            colorAnimator = null
 
             val colorSurface =
                 activity?.getResourceColor(
@@ -633,6 +677,7 @@ class MangaDetailsController :
             if (router.backstackSize > 0 &&
                 router.backstack.last().controller !is MangaDetailsController
             ) {
+                resetShellImmersiveState()
                 if (router.backstack.last().controller !is FloatingSearchInterface) {
                     activityBinding?.appBar?.setBackgroundColor(colorSurface)
                 }
@@ -780,6 +825,7 @@ class MangaDetailsController :
                 errorMessage = errorMessage,
                 scrollOffsetPx = scrollOffsetPx,
                 collapsedProgress = collapsedProgress,
+                canSearchLocal = previousController !is FilteredLibraryController,
             )
     }
 
@@ -803,7 +849,7 @@ class MangaDetailsController :
         if (current != null && (current.scrollOffsetPx != offsetPx || current.collapsedProgress != progress)) {
             uiState = current.copy(scrollOffsetPx = offsetPx, collapsedProgress = progress)
         }
-        colorToolbar(isColored)
+        applyShellImmersiveState(progress)
         updateToolbarTitleAlpha(progress)
     }
 
@@ -823,9 +869,21 @@ class MangaDetailsController :
             return
         }
         when (item.status) {
-            Download.State.PENDING -> showPendingDownloadPopup(item)
             Download.State.NOT_DOWNLOADED, Download.State.ERROR -> downloadChapter(item)
-            else -> showDownloadPopup(item)
+            else -> Unit
+        }
+    }
+
+    private fun onChapterDownloadMenuAction(
+        chapter: ChapterUiState,
+        action: ChapterDownloadMenuAction,
+    ) {
+        val item = chapterItemById(chapter.id) ?: return
+        when (action) {
+            ChapterDownloadMenuAction.START_NOW -> presenter.startDownloadingNow(item.chapter)
+            ChapterDownloadMenuAction.DELETE,
+            ChapterDownloadMenuAction.CANCEL,
+            -> presenter.deleteChapter(item)
         }
     }
 
@@ -1406,8 +1464,7 @@ class MangaDetailsController :
         updateToolbarTitleAlpha()
         val atTop = listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0
         if (atTop) {
-            activityBinding?.appBar?.y = 0f
-            colorToolbar(isColor = false, animate = false)
+            applyShellImmersiveState(0f)
         }
     }
 
@@ -1860,7 +1917,10 @@ class MangaDetailsController :
     override fun onCreateActionMode(
         mode: ActionMode?,
         menu: Menu?,
-    ): Boolean = true
+    ): Boolean {
+        actionModeActive = true
+        return true
+    }
 
     override fun onPrepareActionMode(
         mode: ActionMode?,
@@ -1879,6 +1939,7 @@ class MangaDetailsController :
 
     override fun onDestroyActionMode(mode: ActionMode?) {
         actionMode = null
+        actionModeActive = false
         setStatusBarAndToolbar()
         rangeMode = null
         startingRangeChapterPos = null
@@ -2001,19 +2062,7 @@ class MangaDetailsController :
     }
 
     override fun zoomImageFromThumb(thumbView: View) {
-        if (fullCoverActive) return
-        if (!isBindingInitialized) return
-        val drawable = binding.mangaCoverFull.drawable ?: return
-        fullCoverActive = true
-        drawable.alpha = 255
-        val fullCoverDialog = FullCoverDialog(this, drawable, thumbView)
-        fullCoverDialog.setOnDismissListener {
-            fullCoverActive = false
-        }
-        fullCoverDialog.setOnCancelListener {
-            fullCoverActive = false
-        }
-        fullCoverDialog.show()
+        fullCoverVisible = true
     }
 
     companion object {

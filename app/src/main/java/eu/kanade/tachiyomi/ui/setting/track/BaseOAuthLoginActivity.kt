@@ -7,10 +7,18 @@ import android.view.ViewGroup
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.union
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
@@ -20,17 +28,24 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.ViewCompositionStrategy
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.setViewTreeLifecycleOwner
 import androidx.lifecycle.setViewTreeViewModelStoreOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
+import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.data.track.TrackManager
 import eu.kanade.tachiyomi.ui.base.activity.BaseThemedActivity
 import eu.kanade.tachiyomi.ui.main.MainActivity
 import eu.kanade.tachiyomi.util.compose.AppComposeTheme
+import eu.kanade.tachiyomi.util.system.isInNightMode
 import eu.kanade.tachiyomi.util.system.launchIO
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import timber.log.Timber
 import uy.kohesive.injekt.injectLazy
 
@@ -61,9 +76,17 @@ abstract class BaseOAuthLoginActivity : BaseThemedActivity() {
                     )
             }
         setContentView(composeView)
+        val lightBars = !isInNightMode()
+        WindowInsetsControllerCompat(window, composeView).apply {
+            isAppearanceLightStatusBars = lightBars
+            isAppearanceLightNavigationBars = lightBars
+        }
         composeView.setContent {
             AppComposeTheme {
-                OAuthLoginContent(serviceName = serviceName)
+                OAuthLoginContent(
+                    serviceName = serviceName,
+                    onCloseClick = { finish() },
+                )
             }
         }
 
@@ -77,7 +100,9 @@ abstract class BaseOAuthLoginActivity : BaseThemedActivity() {
             } catch (e: Exception) {
                 Timber.e(e)
             }
-            returnToSettings()
+            withContext(Dispatchers.Main) {
+                returnToSettings()
+            }
         }
     }
 
@@ -91,7 +116,10 @@ abstract class BaseOAuthLoginActivity : BaseThemedActivity() {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun OAuthLoginContent(serviceName: String) {
+private fun OAuthLoginContent(
+    serviceName: String,
+    onCloseClick: () -> Unit,
+) {
     Column(
         modifier =
             Modifier
@@ -106,6 +134,18 @@ private fun OAuthLoginContent(serviceName: String) {
                     overflow = TextOverflow.Ellipsis,
                 )
             },
+            navigationIcon = {
+                IconButton(onClick = onCloseClick) {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_close_24dp),
+                        contentDescription = stringResource(R.string.close),
+                    )
+                }
+            },
+            windowInsets =
+                WindowInsets.systemBars
+                    .union(WindowInsets.displayCutout)
+                    .only(WindowInsetsSides.Horizontal + WindowInsetsSides.Top),
             colors =
                 TopAppBarDefaults.topAppBarColors(
                     containerColor = MaterialTheme.colorScheme.surface,

@@ -18,6 +18,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
@@ -38,6 +40,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -48,7 +52,6 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import eu.kanade.tachiyomi.R
 
@@ -59,9 +62,10 @@ fun RepoScreen(
     loadingRepo: String?,
     createPrefill: String?,
     pendingDeleteItem: RepoItemUi?,
-    topPadding: Dp,
-    bottomPadding: Dp,
+    contentPadding: PaddingValues = PaddingValues(0.dp),
+    nestedScrollConnection: NestedScrollConnection? = null,
     onStartEditing: (RepoItemUi) -> Unit,
+    onCancelEditing: () -> Unit = {},
     onSubmitEditing: (RepoItemUi, String) -> Unit,
     onWebsiteClick: (RepoItemUi) -> Unit,
     onDiscordClick: (RepoItemUi) -> Unit,
@@ -70,9 +74,15 @@ fun RepoScreen(
     onDeleteDismiss: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val scrollModifier =
+        if (nestedScrollConnection != null) {
+            Modifier.nestedScroll(nestedScrollConnection)
+        } else {
+            Modifier
+        }
     LazyColumn(
-        modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(top = topPadding, bottom = bottomPadding),
+        modifier = modifier.fillMaxSize().then(scrollModifier),
+        contentPadding = contentPadding,
     ) {
         item(key = "repo_info", contentType = "info") {
             Card(
@@ -108,6 +118,7 @@ fun RepoScreen(
                 isLoading = loadingRepo != null && loadingRepo == item.repo,
                 createPrefill = createPrefill,
                 onStartEditing = { onStartEditing(item) },
+                onCancelEditing = onCancelEditing,
                 onSubmitEditing = { onSubmitEditing(item, it) },
                 onWebsiteClick = { onWebsiteClick(item) },
                 onDiscordClick = { onDiscordClick(item) },
@@ -150,6 +161,7 @@ private fun RepoRow(
     isLoading: Boolean,
     createPrefill: String?,
     onStartEditing: () -> Unit,
+    onCancelEditing: () -> Unit,
     onSubmitEditing: (String) -> Unit,
     onWebsiteClick: () -> Unit,
     onDiscordClick: () -> Unit,
@@ -212,7 +224,7 @@ private fun RepoRow(
                     isCreate -> {
                         Icon(
                             painter = painterResource(R.drawable.ic_add_24dp),
-                            contentDescription = null,
+                            contentDescription = stringResource(R.string.action_add_repo),
                             modifier = Modifier.size(24.dp),
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -263,6 +275,20 @@ private fun RepoRow(
                         ),
                     keyboardActions = KeyboardActions(onDone = { submit() }),
                     cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                    decorationBox = { innerTextField ->
+                        Box(contentAlignment = Alignment.CenterStart) {
+                            if (editValue.text.isEmpty()) {
+                                Text(
+                                    text = "https://.../index.min.json",
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            innerTextField()
+                        }
+                    },
                 )
             } else {
                 Text(
@@ -290,10 +316,23 @@ private fun RepoRow(
                     }
                 }
                 isEditing -> {
+                    IconButton(
+                        onClick = {
+                            keyboardController?.hide()
+                            onCancelEditing()
+                        },
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Close,
+                            contentDescription = stringResource(R.string.cancel),
+                            modifier = Modifier.size(22.dp),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                     IconButton(onClick = { submit() }) {
                         Icon(
                             painter = painterResource(R.drawable.ic_check_24dp),
-                            contentDescription = null,
+                            contentDescription = stringResource(R.string.save),
                             modifier = Modifier.size(24.dp),
                             tint = MaterialTheme.colorScheme.primary,
                         )
@@ -303,7 +342,7 @@ private fun RepoRow(
                     IconButton(onClick = onStartEditing) {
                         Icon(
                             painter = painterResource(R.drawable.ic_edit_24dp),
-                            contentDescription = null,
+                            contentDescription = stringResource(R.string.edit),
                             modifier = Modifier.size(24.dp),
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         )

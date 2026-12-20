@@ -50,10 +50,11 @@ class ManageCategoryDialog(
             initialDownloadNewState = downloadInitial.state,
             includeGlobalVisible = includeInitial.visible,
             initialIncludeGlobalState = includeInitial.state,
-            showEditCategories = category != null,
+            showEditCategories = category != null && router != null,
             onEditCategoriesClick = {
-                router.popCurrentController()
-                router.pushController(CategoryController().withFadeTransaction())
+                val navRouter = router ?: return@ManageCategoryDialogContent
+                navRouter.popCurrentController()
+                navRouter.pushController(CategoryController().withFadeTransaction())
             },
             onDismiss = { dismissShowingDialog() },
             onSave = { name, downloadState, includeState ->
@@ -80,7 +81,7 @@ class ManageCategoryDialog(
         if (editedCategory.id != 0) {
             if (nameText.isNotBlank() &&
                 !categoryExists &&
-                !nameText.equals(category?.name ?: "", true)
+                !nameText.equals(category?.name ?: "", ignoreCase = false)
             ) {
                 editedCategory.name = nameText
                 if (category == null) {

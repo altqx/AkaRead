@@ -10,6 +10,7 @@ import eu.kanade.tachiyomi.data.database.models.Manga
 import eu.kanade.tachiyomi.source.CatalogueSource
 import eu.kanade.tachiyomi.source.SourceManager
 import eu.kanade.tachiyomi.ui.main.BottomNavBarInterface
+import eu.kanade.tachiyomi.ui.main.compose.mainShellState
 import eu.kanade.tachiyomi.ui.migration.manga.process.MigrationListController
 import eu.kanade.tachiyomi.ui.source.globalsearch.GlobalSearchCardAdapter
 import eu.kanade.tachiyomi.ui.source.globalsearch.GlobalSearchController
@@ -91,10 +92,14 @@ class SearchController(
         // The Compose-hosted GlobalSearchController expands the search bar from its own
         // menu setup, which this override replaces; mirror that here.
         val searchToolbar = activityBinding?.searchToolbar
+        val hint = presenter.query.ifBlank { manga?.title.orEmpty() }
         if (presenter.query.isNotBlank() || !presenter.hasFilters) {
             searchToolbar?.searchItem?.expandActionView()
         }
+        searchToolbar?.searchView?.queryHint = hint
         searchToolbar?.searchView?.setQuery(presenter.query, false)
+        mainShellState?.searchHint = hint
+        mainShellState?.searchTitleText = hint
 
         setOnQueryTextChangeListener(activityBinding?.searchToolbar?.searchView, onlyOnSubmit = true, hideKbOnSubmit = true) {
             presenter.search(it ?: "")

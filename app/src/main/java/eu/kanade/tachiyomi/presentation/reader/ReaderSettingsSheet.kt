@@ -1,18 +1,25 @@
 package eu.kanade.tachiyomi.presentation.reader
 
 import android.content.res.Configuration
+import android.os.Build
 import androidx.annotation.StringRes
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Slider
@@ -20,7 +27,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -58,9 +64,19 @@ enum class ReaderColorFilterMode(
     Default(0, R.string.default_value),
     Multiply(1, R.string.multiply),
     Screen(2, R.string.screen),
+    Overlay(3, R.string.overlay),
+    Dodge(4, R.string.dodge_lighten),
+    Burn(5, R.string.burn_darken),
     ;
 
     companion object {
+        fun availableEntries(): List<ReaderColorFilterMode> =
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                entries
+            } else {
+                listOf(Default, Multiply, Screen)
+            }
+
         fun fromPrefValue(value: Int): ReaderColorFilterMode = entries.firstOrNull { it.prefValue == value } ?: Default
     }
 }
@@ -122,7 +138,9 @@ fun ReaderSettingsSheetContent(
     onTabSelected: (ReaderSettingsTab) -> Unit,
     modifier: Modifier = Modifier,
     @StringRes pagedTabLabelRes: Int = R.string.paged,
+    isPreviewActive: Boolean = false,
     onPreviewToggle: () -> Unit = {},
+    onOpenGlobalSettings: () -> Unit = {},
     onCustomBrightnessEnabledChange: (Boolean) -> Unit = {},
     onBrightnessChange: (Float) -> Unit = {},
     onColorFilterEnabledChange: (Boolean) -> Unit = {},
@@ -166,25 +184,40 @@ fun ReaderSettingsSheetContent(
 ) {
     Column(modifier = modifier.fillMaxWidth()) {
         val tabs = ReaderSettingsTab.entries
-        PrimaryTabRow(selectedTabIndex = tabs.indexOf(selectedTab)) {
-            tabs.forEach { tab ->
-                Tab(
-                    selected = tab == selectedTab,
-                    onClick = { onTabSelected(tab) },
-                    text = {
-                        Text(
-                            stringResource(if (tab == ReaderSettingsTab.Paged) pagedTabLabelRes else tab.labelRes),
-                            maxLines = 1,
-                        )
-                    },
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            PrimaryTabRow(
+                selectedTabIndex = tabs.indexOf(selectedTab),
+                modifier = Modifier.weight(1f),
+            ) {
+                tabs.forEach { tab ->
+                    Tab(
+                        selected = tab == selectedTab,
+                        onClick = { onTabSelected(tab) },
+                        text = {
+                            Text(
+                                stringResource(if (tab == ReaderSettingsTab.Paged) pagedTabLabelRes else tab.labelRes),
+                                maxLines = 1,
+                            )
+                        },
+                    )
+                }
+            }
+            IconButton(
+                onClick = onOpenGlobalSettings,
+                modifier = Modifier.padding(end = 4.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.Settings,
+                    contentDescription = stringResource(R.string.reader_settings),
                 )
             }
         }
         LazyColumn(
             modifier = Modifier.fillMaxWidth(),
-            contentPadding =
-                androidx.compose.foundation.layout
-                    .PaddingValues(16.dp),
+            contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             item {
@@ -230,6 +263,7 @@ fun ReaderSettingsSheetContent(
                     ReaderSettingsTab.Filter ->
                         FilterTab(
                             state = state,
+                            isPreviewActive = isPreviewActive,
                             onPreviewToggle = onPreviewToggle,
                             onCustomBrightnessEnabledChange = onCustomBrightnessEnabledChange,
                             onBrightnessChange = onBrightnessChange,
@@ -407,7 +441,9 @@ private fun ViewerTab(
                 onSelect = onWebtoonPageLayoutChange,
             )
             SwitchRow(stringResource(R.string.animate_page_transitions), state.pageTransitions, onPageTransitionsChange)
-            SwitchRow(stringResource(R.string.invert_double_pages), state.invertDoublePages, onInvertDoublePagesChange)
+            if (state.webtoonPageLayout != 0) {
+                SwitchRow(stringResource(R.string.invert_double_pages), state.invertDoublePages, onInvertDoublePagesChange)
+            }
         } else {
             ChipGroupRow(
                 label = stringResource(R.string.tap_zones),
@@ -441,7 +477,7 @@ private fun ViewerTab(
                 onSelect = onPageLayoutChange,
             )
             ChipGroupRow(
-                label = stringResource(R.string.cutout_area_behavior),
+                label = "${stringResource(R.string.cutout_area_behavior)} (${stringResource(R.string.portrait)})",
                 options =
                     stringArrayResource(R.array.cutout_behavior).mapIndexed { index, label ->
                         ChipOption(index, label)
@@ -450,7 +486,7 @@ private fun ViewerTab(
                 onSelect = onPagerCutoutChange,
             )
             ChipGroupRow(
-                label = stringResource(R.string.cutout_area_behavior),
+                label = "${stringResource(R.string.cutout_area_behavior)} (${stringResource(R.string.landscape)})",
                 options =
                     stringArrayResource(R.array.cutout_behavior_landscape).mapIndexed { index, label ->
                         ChipOption(index, label)
@@ -469,7 +505,9 @@ private fun ViewerTab(
             )
             SwitchRow(stringResource(R.string.crop_borders), state.cropBorders, onCropBordersChange)
             SwitchRow(stringResource(R.string.animate_page_transitions), state.pageTransitions, onPageTransitionsChange)
-            SwitchRow(stringResource(R.string.invert_double_pages), state.invertDoublePages, onInvertDoublePagesChange)
+            if (state.pageLayout != PageLayout.SINGLE_PAGE.value) {
+                SwitchRow(stringResource(R.string.invert_double_pages), state.invertDoublePages, onInvertDoublePagesChange)
+            }
         }
     }
 }
@@ -477,6 +515,7 @@ private fun ViewerTab(
 @Composable
 private fun FilterTab(
     state: ReaderSettingsState,
+    isPreviewActive: Boolean,
     onPreviewToggle: () -> Unit,
     onCustomBrightnessEnabledChange: (Boolean) -> Unit,
     onBrightnessChange: (Float) -> Unit,
@@ -491,10 +530,22 @@ private fun FilterTab(
 ) {
     val rgbEnabled = state.colorFilterEnabled && state.alpha > 0f
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            TextButton(onClick = onPreviewToggle) {
-                Text(stringResource(R.string.preview))
-            }
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            FilterChip(
+                selected = isPreviewActive,
+                onClick = onPreviewToggle,
+                label = { Text(stringResource(R.string.preview), maxLines = 1) },
+                leadingIcon = {
+                    Icon(
+                        imageVector = Icons.Outlined.Visibility,
+                        contentDescription = null,
+                    )
+                },
+            )
             Text(
                 text = stringResource(R.string.use_custom_color_filter),
                 style = MaterialTheme.typography.bodyLarge,
@@ -537,7 +588,7 @@ private fun FilterTab(
         ChipGroupRow(
             label = stringResource(R.string.color_filter_blend_mode),
             options =
-                ReaderColorFilterMode.entries.map {
+                ReaderColorFilterMode.availableEntries().map {
                     ChipOption(it.prefValue, stringResource(it.labelRes))
                 },
             selectedValue = state.colorFilterMode,
@@ -550,7 +601,7 @@ private fun FilterTab(
             onCustomBrightnessEnabledChange,
         )
         SliderRow(
-            label = stringResource(R.string.use_custom_brightness),
+            label = "Brightness",
             valueText = state.brightness.roundToInt().toString(),
             value = state.brightness.coerceIn(ReaderSettingsState.BRIGHTNESS_MIN, ReaderSettingsState.BRIGHTNESS_MAX),
             valueRange = ReaderSettingsState.BRIGHTNESS_MIN..ReaderSettingsState.BRIGHTNESS_MAX,
@@ -650,6 +701,116 @@ private fun ChipGroupRow(
                     onClick = { onSelect(option.value) },
                     enabled = enabled,
                     label = { Text(option.label, maxLines = 1) },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+fun ReaderFilterCompactPreviewBar(
+    state: ReaderSettingsState,
+    onExitCompactPreview: () -> Unit,
+    onCustomBrightnessEnabledChange: (Boolean) -> Unit,
+    onBrightnessChange: (Float) -> Unit,
+    onColorFilterEnabledChange: (Boolean) -> Unit,
+    onRedChange: (Float) -> Unit,
+    onGreenChange: (Float) -> Unit,
+    onBlueChange: (Float) -> Unit,
+    onAlphaChange: (Float) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val rgbEnabled = state.colorFilterEnabled && state.alpha > 0f
+    Column(
+        modifier =
+            modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            FilterChip(
+                selected = true,
+                onClick = onExitCompactPreview,
+                label = { Text(stringResource(R.string.preview), maxLines = 1) },
+                leadingIcon = {
+                    Icon(
+                        imageVector = Icons.Outlined.Visibility,
+                        contentDescription = null,
+                    )
+                },
+            )
+            Text(
+                text = stringResource(R.string.filter),
+                style = MaterialTheme.typography.titleSmall,
+                modifier = Modifier.weight(1f),
+            )
+            Switch(checked = state.colorFilterEnabled, onCheckedChange = onColorFilterEnabledChange)
+        }
+        LazyColumn(
+            modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            item {
+                SliderRow(
+                    label = stringResource(R.string.alpha_initial),
+                    valueText = (state.alpha * 255f).roundToInt().toString(),
+                    value = state.alpha,
+                    valueRange = 0f..1f,
+                    enabled = state.colorFilterEnabled,
+                    onValueChange = onAlphaChange,
+                )
+            }
+            item {
+                SliderRow(
+                    label = stringResource(R.string.red_initial),
+                    valueText = (state.red * 255f).roundToInt().toString(),
+                    value = state.red,
+                    valueRange = 0f..1f,
+                    enabled = rgbEnabled,
+                    onValueChange = onRedChange,
+                )
+            }
+            item {
+                SliderRow(
+                    label = stringResource(R.string.green_initial),
+                    valueText = (state.green * 255f).roundToInt().toString(),
+                    value = state.green,
+                    valueRange = 0f..1f,
+                    enabled = rgbEnabled,
+                    onValueChange = onGreenChange,
+                )
+            }
+            item {
+                SliderRow(
+                    label = stringResource(R.string.blue_initial),
+                    valueText = (state.blue * 255f).roundToInt().toString(),
+                    value = state.blue,
+                    valueRange = 0f..1f,
+                    enabled = rgbEnabled,
+                    onValueChange = onBlueChange,
+                )
+            }
+            item {
+                SwitchRow(
+                    stringResource(R.string.use_custom_brightness),
+                    state.customBrightnessEnabled,
+                    onCustomBrightnessEnabledChange,
+                )
+            }
+            item {
+                SliderRow(
+                    label = "Brightness",
+                    valueText = state.brightness.roundToInt().toString(),
+                    value = state.brightness.coerceIn(ReaderSettingsState.BRIGHTNESS_MIN, ReaderSettingsState.BRIGHTNESS_MAX),
+                    valueRange = ReaderSettingsState.BRIGHTNESS_MIN..ReaderSettingsState.BRIGHTNESS_MAX,
+                    steps = 174,
+                    enabled = state.customBrightnessEnabled,
+                    onValueChange = onBrightnessChange,
                 )
             }
         }

@@ -23,8 +23,12 @@ import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.HourglassEmpty
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -34,6 +38,10 @@ import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -53,18 +61,30 @@ fun ChapterDownloadButton(
     modifier: Modifier = Modifier,
     progress: Float = 0f,
     onClick: (() -> Unit)? = null,
+    onMenuAction: ((ChapterDownloadMenuAction) -> Unit)? = null,
     accentColor: Color? = null,
     contentDescription: String? = null,
 ) {
     val accent = accentColor ?: MaterialTheme.colorScheme.primary
+    val onAccent = accent.contentColorForBackground()
+    val hasMenu =
+        onMenuAction != null &&
+            state in
+            setOf(
+                ChapterDownloadUiState.Pending,
+                ChapterDownloadUiState.Queued,
+                ChapterDownloadUiState.Downloading,
+                ChapterDownloadUiState.Downloaded,
+            )
+    var menuExpanded by remember { mutableStateOf(false) }
+
     val description =
         contentDescription
             ?: stringResource(
                 when (state) {
                     ChapterDownloadUiState.Downloaded -> R.string.downloaded
-                    ChapterDownloadUiState.Error,
-                    ChapterDownloadUiState.Checked,
-                    -> R.string.cancel
+                    ChapterDownloadUiState.Checked -> R.string.selection
+                    ChapterDownloadUiState.Error -> R.string.cancel
                     else -> R.string.download
                 },
             )
@@ -73,7 +93,13 @@ fun ChapterDownloadButton(
             modifier
                 .size(40.dp)
                 .clip(CircleShape)
-                .clickable(enabled = onClick != null) { onClick?.invoke() },
+                .clickable(enabled = onClick != null || hasMenu) {
+                    if (hasMenu) {
+                        menuExpanded = true
+                    } else {
+                        onClick?.invoke()
+                    }
+                },
         contentAlignment = Alignment.Center,
     ) {
         when (state) {
@@ -82,33 +108,52 @@ fun ChapterDownloadButton(
                     modifier =
                         Modifier
                             .size(28.dp)
-                            .border(1.dp, accent, CircleShape),
+                            .border(1.5.dp, accent, CircleShape),
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
                         imageVector = Icons.Filled.ArrowDownward,
                         contentDescription = description,
                         tint = accent,
-                        modifier = Modifier.size(18.dp),
+                        modifier = Modifier.size(16.dp),
                     )
                 }
             }
-            ChapterDownloadUiState.Downloaded,
-            ChapterDownloadUiState.Checked,
-            -> {
+            ChapterDownloadUiState.Downloaded -> {
                 Box(
                     modifier =
                         Modifier
                             .size(28.dp)
                             .clip(CircleShape)
-                            .background(accent.copy(alpha = if (state == ChapterDownloadUiState.Downloaded) 0.75f else 1f)),
+                            .background(accent.copy(alpha = 0.85f)),
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
                         imageVector = Icons.Filled.Check,
                         contentDescription = description,
-                        tint = MaterialTheme.colorScheme.onPrimary,
-                        modifier = Modifier.size(18.dp),
+                        tint = onAccent,
+                        modifier = Modifier.size(17.dp),
+                    )
+                }
+            }
+            ChapterDownloadUiState.Checked -> {
+                val selectionColor = MaterialTheme.colorScheme.primary
+                val onSelectionColor = selectionColor.contentColorForBackground()
+                Box(
+                    modifier =
+                        Modifier
+                            .size(32.dp)
+                            .border(2.dp, selectionColor, CircleShape)
+                            .padding(3.dp)
+                            .clip(CircleShape)
+                            .background(selectionColor),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Check,
+                        contentDescription = description,
+                        tint = onSelectionColor,
+                        modifier = Modifier.size(16.dp),
                     )
                 }
             }
@@ -117,14 +162,14 @@ fun ChapterDownloadButton(
                     modifier =
                         Modifier
                             .size(28.dp)
-                            .border(1.dp, MaterialTheme.colorScheme.error, CircleShape),
+                            .border(1.5.dp, MaterialTheme.colorScheme.error, CircleShape),
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
                         imageVector = Icons.Filled.Close,
                         contentDescription = description,
                         tint = MaterialTheme.colorScheme.error,
-                        modifier = Modifier.size(18.dp),
+                        modifier = Modifier.size(17.dp),
                     )
                 }
             }
@@ -154,7 +199,7 @@ fun ChapterDownloadButton(
                     imageVector = Icons.Filled.ArrowDownward,
                     contentDescription = description,
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(16.dp),
+                    modifier = Modifier.size(15.dp),
                 )
             }
             ChapterDownloadUiState.Downloading -> {
@@ -168,9 +213,69 @@ fun ChapterDownloadButton(
                 Icon(
                     imageVector = Icons.Filled.ArrowDownward,
                     contentDescription = description,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(16.dp),
+                    tint = accent,
+                    modifier = Modifier.size(15.dp),
                 )
+            }
+        }
+        if (hasMenu) {
+            DropdownMenu(
+                expanded = menuExpanded,
+                onDismissRequest = { menuExpanded = false },
+            ) {
+                if (state == ChapterDownloadUiState.Pending) {
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.finding_downloads)) },
+                        enabled = false,
+                        onClick = {},
+                    )
+                } else {
+                    if (state == ChapterDownloadUiState.Queued) {
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.start_downloading_now)) },
+                            leadingIcon = {
+                                Icon(Icons.Filled.Download, contentDescription = null)
+                            },
+                            onClick = {
+                                menuExpanded = false
+                                onMenuAction?.invoke(ChapterDownloadMenuAction.START_NOW)
+                            },
+                        )
+                    }
+                    DropdownMenuItem(
+                        text = {
+                            Text(
+                                stringResource(
+                                    if (state == ChapterDownloadUiState.Downloaded) {
+                                        R.string.remove_download
+                                    } else {
+                                        R.string.cancel
+                                    },
+                                ),
+                            )
+                        },
+                        leadingIcon = {
+                            Icon(
+                                if (state == ChapterDownloadUiState.Downloaded) {
+                                    Icons.Filled.Delete
+                                } else {
+                                    Icons.Filled.Close
+                                },
+                                contentDescription = null,
+                            )
+                        },
+                        onClick = {
+                            menuExpanded = false
+                            onMenuAction?.invoke(
+                                if (state == ChapterDownloadUiState.Downloaded) {
+                                    ChapterDownloadMenuAction.DELETE
+                                } else {
+                                    ChapterDownloadMenuAction.CANCEL
+                                },
+                            )
+                        },
+                    )
+                }
             }
         }
     }
@@ -183,6 +288,7 @@ fun ChapterListItem(
     modifier: Modifier = Modifier,
     onClick: () -> Unit = {},
     onDownloadClick: () -> Unit = {},
+    onDownloadMenuAction: ((ChapterDownloadMenuAction) -> Unit)? = null,
     onLongClick: () -> Unit = {},
     accentColor: Color? = null,
     missingGap: Boolean = chapter.missingGap,
@@ -191,6 +297,7 @@ fun ChapterListItem(
     onSwipeBookmark: (() -> Unit)? = null,
 ) {
     val accent = accentColor ?: MaterialTheme.colorScheme.primary
+    val onAccent = accent.contentColorForBackground()
     val subtitle =
         listOfNotNull(chapter.dateText, chapter.subtitleText)
             .filter { it.isNotBlank() }
@@ -210,6 +317,7 @@ fun ChapterListItem(
                 subtitle = subtitle,
                 onClick = onClick,
                 onDownloadClick = onDownloadClick,
+                onDownloadMenuAction = onDownloadMenuAction,
                 onLongClick = onLongClick,
             )
             return@Column
@@ -238,40 +346,66 @@ fun ChapterListItem(
                 when (dismissState.dismissDirection) {
                     SwipeToDismissBoxValue.StartToEnd -> {
                         Box(
-                            modifier = Modifier.fillMaxSize().background(accent),
+                            modifier =
+                                Modifier
+                                    .fillMaxSize()
+                                    .padding(horizontal = 8.dp, vertical = 2.dp)
+                                    .clip(MaterialTheme.shapes.medium)
+                                    .background(accent),
                             contentAlignment = Alignment.CenterStart,
                         ) {
                             if (chapter.bookmarked) {
                                 Icon(
                                     painter = painterResource(R.drawable.ic_bookmark_off_24dp),
-                                    contentDescription = stringResource(R.string.bookmarked),
-                                    tint = MaterialTheme.colorScheme.onPrimary,
+                                    contentDescription = stringResource(R.string.removed_bookmark),
+                                    tint = onAccent,
                                     modifier = Modifier.padding(start = 21.dp).size(24.dp),
                                 )
                             } else {
                                 Icon(
                                     imageVector = Icons.Filled.Bookmark,
                                     contentDescription = stringResource(R.string.bookmarked),
-                                    tint = MaterialTheme.colorScheme.onPrimary,
+                                    tint = onAccent,
                                     modifier = Modifier.padding(start = 21.dp).size(24.dp),
                                 )
                             }
                         }
                     }
                     SwipeToDismissBoxValue.EndToStart -> {
+                        val readBg = colorResource(R.color.download)
+                        val onReadBg = readBg.contentColorForBackground()
                         Box(
-                            modifier = Modifier.fillMaxSize().background(colorResource(R.color.download)),
+                            modifier =
+                                Modifier
+                                    .fillMaxSize()
+                                    .padding(horizontal = 8.dp, vertical = 2.dp)
+                                    .clip(MaterialTheme.shapes.medium)
+                                    .background(readBg),
                             contentAlignment = Alignment.CenterEnd,
                         ) {
                             Icon(
-                                painter = painterResource(R.drawable.ic_read_24dp),
-                                contentDescription = stringResource(R.string.read),
-                                tint = Color.White,
+                                painter =
+                                    painterResource(
+                                        if (chapter.read) {
+                                            R.drawable.ic_eye_off_24dp
+                                        } else {
+                                            R.drawable.ic_read_24dp
+                                        },
+                                    ),
+                                contentDescription =
+                                    stringResource(
+                                        if (chapter.read) {
+                                            R.string.mark_as_unread
+                                        } else {
+                                            R.string.mark_as_read
+                                        },
+                                    ),
+                                tint = onReadBg,
                                 modifier = Modifier.padding(end = 21.dp).size(24.dp),
                             )
                         }
                     }
-                    else -> Unit
+                    SwipeToDismissBoxValue.Settled -> Unit
                 }
             },
         ) {
@@ -281,6 +415,7 @@ fun ChapterListItem(
                 subtitle = subtitle,
                 onClick = onClick,
                 onDownloadClick = onDownloadClick,
+                onDownloadMenuAction = onDownloadMenuAction,
                 onLongClick = onLongClick,
             )
         }
@@ -295,6 +430,7 @@ private fun ChapterRowSurface(
     subtitle: String,
     onClick: () -> Unit,
     onDownloadClick: () -> Unit,
+    onDownloadMenuAction: ((ChapterDownloadMenuAction) -> Unit)?,
     onLongClick: () -> Unit,
 ) {
     Surface(
@@ -364,6 +500,7 @@ private fun ChapterRowSurface(
                     state = chapter.downloadState,
                     progress = chapter.downloadProgress,
                     onClick = onDownloadClick,
+                    onMenuAction = onDownloadMenuAction,
                     accentColor = accent,
                 )
             }
@@ -406,6 +543,7 @@ private fun ChapterListItemPreview() {
                         id = 3,
                         title = "Chapter 3",
                         subtitleText = "On page 45 of 60",
+                        downloadState = ChapterDownloadUiState.Checked,
                     ),
             )
         }
@@ -447,6 +585,7 @@ private fun ChapterListItemNightPreview() {
                         id = 3,
                         title = "Chapter 3",
                         subtitleText = "On page 45 of 60",
+                        downloadState = ChapterDownloadUiState.Checked,
                     ),
             )
         }

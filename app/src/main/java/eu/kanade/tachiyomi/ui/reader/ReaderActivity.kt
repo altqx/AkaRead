@@ -812,6 +812,7 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
                     },
                 )
         }
+        syncComposeBottomButtons()
     }
 
     private fun updateBottomShortcuts() {
@@ -865,6 +866,13 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
     private fun syncComposeBottomButtons() {
         val enabledButtons = preferences.readerBottomButtons().get()
         val pagerViewer = viewer as? PagerViewer
+        val isPagerCrop = pagerViewer != null || (viewer as? WebtoonViewer)?.hasMargins == true
+        val cropEnabled =
+            if (isPagerCrop) {
+                preferences.cropBorders().get()
+            } else {
+                preferences.cropBordersWebtoon().get()
+            }
         composeChromeState.bottomButtons =
             ReaderBottomButtonUi
                 .fromPrefValues(enabledButtons)
@@ -880,6 +888,9 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
                 }.map { button ->
                     when (button.id) {
                         ReaderBottomButtonId.PageLayout -> button.copy(iconRes = composePageLayoutIconRes())
+                        ReaderBottomButtonId.CropBordersPaged,
+                        ReaderBottomButtonId.CropBordersWebtoon,
+                        -> button.copy(isActive = cropEnabled)
                         ReaderBottomButtonId.ReadingMode ->
                             button.copy(
                                 iconRes =
@@ -906,6 +917,17 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
             (pagerViewer?.config?.doublePages ?: false) &&
             !canShowSplitAtBottom()
         composeChromeState.shiftTopIconRes = composeShiftDoublePageIconRes()
+        composeChromeState.isRtl = viewer is R2LPagerViewer
+        composeChromeState.selectedReadingModeFlag = viewModel.manga?.readingModeType ?: 0
+        composeChromeState.selectedOrientationFlag =
+            viewModel.manga?.orientationType ?: preferences.defaultOrientationType().get()
+        val config = pagerViewer?.config
+        composeChromeState.selectedPageLayoutValue =
+            when {
+                config?.doublePages == true -> PageLayout.DOUBLE_PAGES.value
+                config?.splitPages == true -> PageLayout.SPLIT_PAGES.value
+                else -> PageLayout.SINGLE_PAGE.value
+            }
     }
 
     private fun composePageLayoutIconRes(): Int {
@@ -1458,6 +1480,10 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
         binding.appBar.isVisible = false
         binding.navLayout.isVisible = false
         binding.chaptersSheet.buttonGroup.isInvisible = true
+        binding.chaptersSheet.root.composeChromeActive = true
+        binding.chaptersSheet.root.isInvisible =
+            !binding.chaptersSheet.root.sheetBehavior
+                .isExpanded()
 
         val composeView =
             ComposeView(this).apply {
@@ -1487,6 +1513,9 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
                     bottomSheet: View,
                     slideOffset: Float,
                 ) {
+                    if (slideOffset > 0f) {
+                        composeChromeState.bottomBarVisible = false
+                    }
                 }
 
                 override fun onStateChanged(
@@ -1494,16 +1523,22 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
                     newState: Int,
                 ) {
                     when (newState) {
+                        BottomSheetBehavior.STATE_DRAGGING -> {
+                            composeChromeState.bottomBarVisible = false
+                        }
                         BottomSheetBehavior.STATE_EXPANDED -> {
                             composeChromeState.bottomBarVisible = false
+                            binding.chaptersSheet.root.isVisible = true
                             binding.chaptersSheet.buttonGroup.isVisible = true
                         }
                         BottomSheetBehavior.STATE_COLLAPSED -> {
                             binding.chaptersSheet.buttonGroup.isInvisible = true
+                            binding.chaptersSheet.root.isInvisible = true
                             composeChromeState.bottomBarVisible = menuVisible
                         }
                         BottomSheetBehavior.STATE_HIDDEN -> {
                             composeChromeState.bottomBarVisible = false
+                            binding.chaptersSheet.root.isInvisible = true
                         }
                     }
                 }
@@ -1564,14 +1599,46 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
                 }
             },
             onBottomButton = { onComposeBottomButton(it) },
+            onBottomButtonLongClick = { onComposeBottomButtonLongClick(it) },
+            onMenuDismiss = { composeChromeState.activeMenuButton = null },
+            onSelectReadingModeFlag = { flagValue ->
+                viewModel.setMangaReadingMode(flagValue)
+                syncComposeBottomButtons()
+                syncComposeSettingsState()
+            },
+            onSelectOrientationFlag = { flagValue ->
+                val newOrientation = OrientationType.fromPreference(flagValue)
+                viewModel.setMangaOrientationType(newOrientation.flagValue)
+                updateOrientationShortcut(newOrientation.flagValue)
+                syncComposeBottomButtons()
+                syncComposeSettingsState()
+            },
+            onSelectPageLayoutValue = { layoutValue ->
+                val newLayout = PageLayout.fromPreference(layoutValue)
+                if (preferences.pageLayout().get() == PageLayout.AUTOMATIC.value) {
+                    (viewer as? PagerViewer)?.config?.let { config ->
+                        config.doublePages = newLayout == PageLayout.DOUBLE_PAGES
+                        if (newLayout == PageLayout.SINGLE_PAGE) {
+                            preferences.automaticSplitsPage().set(false)
+                        } else if (newLayout == PageLayout.SPLIT_PAGES) {
+                            preferences.automaticSplitsPage().set(true)
+                        }
+                        reloadChapters(config.doublePages, true)
+                    }
+                } else {
+                    preferences.pageLayout().set(newLayout.value)
+                }
+                syncComposeBottomButtons()
+                syncComposeSettingsState()
+            },
             onShiftDoublePageTop = {
                 shiftDoublePages()
                 manuallyShiftedPages = true
             },
             onSeekProgressChange = { onComposeSeekProgressChange(it) },
             onSeekProgressFinished = { onComposeSeekFinished() },
-            onPreviousChapter = { loadAdjacentChapterCompose(false) },
-            onNextChapter = { loadAdjacentChapterCompose(true) },
+            onPreviousChapter = { loadAdjacentChapterByDirection(false) },
+            onNextChapter = { loadAdjacentChapterByDirection(true) },
             onSettingsDismiss = {
                 composeChromeState.settingsVisible = false
                 composeChromeState.filterPreviewOn = false
@@ -1583,14 +1650,17 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
             },
             onSettingsTabSelected = { tab ->
                 composeChromeState.selectedSettingsTab = tab
-                if (tab == ReaderSettingsTab.Filter) {
-                    composeChromeState.filterPreviewOn = true
+                if (tab != ReaderSettingsTab.Filter) {
+                    composeChromeState.filterPreviewOn = false
                 }
                 applyCustomBrightnessFromPrefs()
             },
             onPreviewToggle = {
                 composeChromeState.filterPreviewOn = !composeChromeState.filterPreviewOn
                 applyCustomBrightnessFromPrefs()
+            },
+            onOpenGlobalSettings = {
+                startActivity(SearchActivity.openReaderSettings(this))
             },
             onCustomBrightnessEnabledChange = {
                 preferences.customBrightness().set(it)
@@ -1852,8 +1922,8 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
                 pagerNavInverted = preferences.pagerNavInverted().get(),
                 webtoonNavInverted = preferences.webtoonNavInverted().get(),
                 isWebtoon = isWebtoon,
-                readingMode = ReadingModeType.fromPreference(mangaViewer).prefValue,
-                orientation = OrientationType.fromPreference(viewModel.getMangaOrientationType()).prefValue,
+                readingMode = ReadingModeType.fromPreference(viewModel.manga?.readingModeType ?: 0).prefValue,
+                orientation = OrientationType.fromPreference(viewModel.manga?.orientationType ?: 0).prefValue,
                 backgroundColor = preferences.readerTheme().get(),
                 imageScaleType = preferences.imageScaleType().get(),
                 zoomStart = preferences.zoomStart().get(),
@@ -1882,14 +1952,42 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
         when (id) {
             ReaderBottomButtonId.ViewChapters -> binding.chaptersSheet.chaptersButton.performClick()
             ReaderBottomButtonId.WebView -> binding.chaptersSheet.webviewButton.performClick()
-            ReaderBottomButtonId.ReadingMode -> showReadingModePopup()
-            ReaderBottomButtonId.Rotation -> showRotationPopup()
+            ReaderBottomButtonId.ReadingMode -> {
+                composeChromeState.selectedReadingModeFlag = viewModel.manga?.readingModeType ?: 0
+                composeChromeState.activeMenuButton = ReaderBottomButtonId.ReadingMode
+            }
+            ReaderBottomButtonId.Rotation -> {
+                composeChromeState.selectedOrientationFlag =
+                    viewModel.manga?.orientationType ?: preferences.defaultOrientationType().get()
+                composeChromeState.activeMenuButton = ReaderBottomButtonId.Rotation
+            }
             ReaderBottomButtonId.CropBordersPaged,
             ReaderBottomButtonId.CropBordersWebtoon,
             -> binding.chaptersSheet.cropBordersSheetButton.performClick()
-            ReaderBottomButtonId.PageLayout -> onPageLayoutButtonClick()
+            ReaderBottomButtonId.PageLayout -> {
+                if (preferences.pageLayout().get() == PageLayout.AUTOMATIC.value) {
+                    (viewer as? PagerViewer)?.config?.let { config ->
+                        config.doublePages = !config.doublePages
+                        reloadChapters(config.doublePages, true)
+                    }
+                } else {
+                    syncComposeBottomButtons()
+                    composeChromeState.activeMenuButton = ReaderBottomButtonId.PageLayout
+                }
+            }
             ReaderBottomButtonId.ShiftDoublePage -> binding.chaptersSheet.shiftPageButton.performClick()
             ReaderBottomButtonId.DisplayOptions -> openComposeSettings(ReaderSettingsTab.General)
+        }
+    }
+
+    private fun onComposeBottomButtonLongClick(id: ReaderBottomButtonId) {
+        when (id) {
+            ReaderBottomButtonId.PageLayout -> {
+                syncComposeBottomButtons()
+                composeChromeState.activeMenuButton = ReaderBottomButtonId.PageLayout
+            }
+            ReaderBottomButtonId.DisplayOptions -> openComposeSettings(ReaderSettingsTab.Filter)
+            else -> Unit
         }
     }
 
@@ -1945,8 +2043,29 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
         isScrollingThroughPagesOrChapters = false
     }
 
-    private fun loadAdjacentChapterCompose(next: Boolean) {
-        loadAdjacentChapter((viewer is R2LPagerViewer).xor(next))
+    private fun loadAdjacentChapterByDirection(next: Boolean) {
+        if (isLoading) {
+            return
+        }
+        isScrollingThroughPagesOrChapters = true
+        lifecycleScope.launch {
+            val adjChapter = viewModel.adjacentChapter(next)
+            if (adjChapter != null) {
+                composeChromeState.isPreviousLoading = !next
+                composeChromeState.isNextLoading = next
+                composeChromeState.isLoadingAdjacent = true
+                loadChapter(adjChapter)
+            } else {
+                isScrollingThroughPagesOrChapters = false
+                toast(
+                    if (next) {
+                        R.string.theres_no_next_chapter
+                    } else {
+                        R.string.theres_no_previous_chapter
+                    },
+                )
+            }
+        }
     }
 
     private fun loadAdjacentChapter(rightButton: Boolean) {
@@ -1970,6 +2089,7 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
                 composeChromeState.isLoadingAdjacent = true
                 loadChapter(adjChapter)
             } else {
+                isScrollingThroughPagesOrChapters = false
                 toast(
                     if (getNextChapter) {
                         R.string.theres_no_next_chapter
@@ -1986,7 +2106,19 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
     }
 
     private suspend fun loadChapter(chapter: ReaderChapter) {
-        val lastPage = viewModel.loadChapter(chapter) ?: return
+        val lastPage = viewModel.loadChapter(chapter)
+        if (lastPage == null || lastPage < 0) {
+            isScrollingThroughPagesOrChapters = false
+            composeChromeState.isPreviousLoading = false
+            composeChromeState.isNextLoading = false
+            composeChromeState.isLoadingAdjacent = false
+            binding.readerNav.leftChapter.isVisible = true
+            binding.readerNav.rightChapter.isVisible = true
+            binding.readerNav.leftProgress.isVisible = false
+            binding.readerNav.rightProgress.isVisible = false
+            binding.chaptersSheet.root.resetChapter()
+            return
+        }
         scope.launchUI {
             moveToPageIndex(lastPage, false, chapterChange = true)
         }
@@ -2110,6 +2242,7 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
             }
         } else {
             binding.touchView.isVisible = false
+            composeChromeState.activeMenuButton = null
             composeChromeState.topBarVisible = false
             composeChromeState.bottomBarVisible = false
             if (preferences.fullscreen().get() && !isInMultiWindowMode) {
@@ -2347,6 +2480,9 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
         composeChromeState.title = binding.toolbar.title?.toString() ?: viewModel.manga!!.title
         composeChromeState.subtitle = binding.toolbar.subtitle?.toString()
         composeChromeState.hasMultiplePages = currentChapterPageCount > 1
+        composeChromeState.hasPreviousChapter = viewerChapters.prevChapter != null
+        composeChromeState.hasNextChapter = viewerChapters.nextChapter != null
+        composeChromeState.isRtl = viewer is R2LPagerViewer
         composeChromeState.seekTotalPages = currentChapterPageCount
         composeChromeState.lastSeekIndex = -1
         if (currentChapterPageCount <= 1) {
@@ -2981,6 +3117,8 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
      */
     private inner class ReaderConfig {
         var showNewChapter = false
+        private var brightnessJob: Job? = null
+        private var colorFilterJob: Job? = null
 
         /**
          * Initializes the reader subscriptions.
@@ -3074,14 +3212,17 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
          * Sets the custom brightness overlay according to [enabled].
          */
         private fun setCustomBrightness(enabled: Boolean) {
+            brightnessJob?.cancel()
             if (enabled) {
-                preferences
-                    .customBrightnessValue()
-                    .asFlow()
-                    .sample(100.milliseconds)
-                    .onEach { setCustomBrightnessValue(it) }
-                    .launchIn(scope)
+                brightnessJob =
+                    preferences
+                        .customBrightnessValue()
+                        .asFlow()
+                        .sample(100.milliseconds)
+                        .onEach { setCustomBrightnessValue(it) }
+                        .launchIn(scope)
             } else {
+                brightnessJob = null
                 setCustomBrightnessValue(0)
             }
         }
@@ -3090,14 +3231,17 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
          * Sets the color filter overlay according to [enabled].
          */
         private fun setColorFilter(enabled: Boolean) {
+            colorFilterJob?.cancel()
             if (enabled) {
-                preferences
-                    .colorFilterValue()
-                    .asFlow()
-                    .sample(100.milliseconds)
-                    .onEach { setColorFilterValue(it) }
-                    .launchIn(scope)
+                colorFilterJob =
+                    preferences
+                        .colorFilterValue()
+                        .asFlow()
+                        .sample(100.milliseconds)
+                        .onEach { setColorFilterValue(it) }
+                        .launchIn(scope)
             } else {
+                colorFilterJob = null
                 binding.colorOverlay.isVisible = false
             }
         }

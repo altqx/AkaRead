@@ -784,7 +784,7 @@ fun ReaderSettingsScreen(
                 ListPreferenceRow(
                     modifier = if (highlightedKey == Keys.pagerCutoutBehavior) Modifier.background(highlightedBackground) else Modifier,
                     title = title,
-                    summary = stringResource(R.string.cutout_behavior_only_applies),
+                    summary = summaryFor(pagerCutoutValues, pagerCutoutEntries, pagerCutoutBehavior),
                     onClick = {
                         onIntListClick(
                             title,
@@ -1138,7 +1138,7 @@ fun ReaderSettingsScreen(
 private fun hasPagerCutout(view: View): Boolean {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return false
     val cutout = view.rootWindowInsets?.displayCutout ?: return false
-    return cutout.safeInsetTop != null || cutout.safeInsetBottom != null
+    return cutout.safeInsetTop > 0 || cutout.safeInsetBottom > 0
 }
 
 private fun <T> summaryFor(

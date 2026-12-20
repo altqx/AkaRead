@@ -15,14 +15,14 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -90,8 +90,8 @@ fun TrackingSheetListContent(
     modifier: Modifier = Modifier,
 ) {
     LazyColumn(
-        modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(top = 5.dp),
+        modifier = modifier.fillMaxSize().navigationBarsPadding(),
+        contentPadding = PaddingValues(top = 5.dp, bottom = 8.dp),
     ) {
         items(items = items, key = { item -> item.service.id }) { item ->
             TrackRow(
@@ -179,7 +179,7 @@ private fun TrackRow(
                             painter = painterResource(item.service.getLogo()),
                             contentDescription = stringResource(item.service.nameRes()),
                             tint = Color.Unspecified,
-                            modifier = Modifier.padding(4.dp),
+                            modifier = Modifier.size(24.dp),
                         )
                     }
                 }
@@ -599,7 +599,11 @@ private fun TrackDateCell(
             )
             if (suggestedLabel != null) {
                 DropdownMenuItem(
-                    text = { Text(suggestedLabel) },
+                    text = {
+                        Text(
+                            stringResource(R.string.use_suggested_date) + ": " + suggestedLabel,
+                        )
+                    },
                     onClick = {
                         menuExpanded = false
                         onUseSuggestedClick()
@@ -627,14 +631,17 @@ fun TrackingSearchResultsContent(
     onAddPrivatelyClick: (TrackSearch) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Column(
+    LazyColumn(
         modifier =
             modifier
                 .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .padding(vertical = 4.dp),
+                .navigationBarsPadding(),
+        contentPadding = PaddingValues(vertical = 4.dp),
     ) {
-        results.forEachIndexed { index, result ->
+        itemsIndexed(
+            items = results,
+            key = { index, result -> "${result.tracking_url}_$index" },
+        ) { index, result ->
             if (index > 0) {
                 HorizontalDivider(
                     modifier = Modifier.padding(horizontal = 16.dp),

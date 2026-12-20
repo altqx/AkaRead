@@ -1,6 +1,8 @@
 package eu.kanade.tachiyomi.crash
 
+import android.content.ClipData
 import android.content.Intent
+import android.os.Build
 import android.os.Bundle
 import android.view.ViewGroup
 import androidx.compose.runtime.getValue
@@ -13,6 +15,7 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat.Type.displayCutout
 import androidx.core.view.WindowInsetsCompat.Type.systemBars
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.setViewTreeLifecycleOwner
 import androidx.lifecycle.setViewTreeViewModelStoreOwner
@@ -24,7 +27,10 @@ import eu.kanade.tachiyomi.ui.base.activity.BaseActivity
 import eu.kanade.tachiyomi.ui.main.MainActivity
 import eu.kanade.tachiyomi.util.CrashLogUtil
 import eu.kanade.tachiyomi.util.compose.AppComposeTheme
+import eu.kanade.tachiyomi.util.system.clipboardManager
+import eu.kanade.tachiyomi.util.system.isInNightMode
 import eu.kanade.tachiyomi.util.system.launchIO
+import eu.kanade.tachiyomi.util.system.toast
 
 class CrashActivity : BaseActivity<CrashComposeBinding>() {
     private var startPaddingPx by mutableIntStateOf(0)
@@ -51,6 +57,11 @@ class CrashActivity : BaseActivity<CrashComposeBinding>() {
         setContentView(composeView)
 
         WindowCompat.setDecorFitsSystemWindows(window, false)
+        val lightBars = !isInNightMode()
+        WindowInsetsControllerCompat(window, composeView).apply {
+            isAppearanceLightStatusBars = lightBars
+            isAppearanceLightNavigationBars = lightBars
+        }
         ViewCompat.setOnApplyWindowInsetsListener(composeView) { _, insets ->
             val bars = insets.getInsets(systemBars() or displayCutout())
             startPaddingPx = bars.left
@@ -73,6 +84,16 @@ class CrashActivity : BaseActivity<CrashComposeBinding>() {
                     topPadding = with(density) { topPaddingPx.toDp() },
                     endPadding = with(density) { endPaddingPx.toDp() },
                     bottomPadding = with(density) { bottomPaddingPx.toDp() },
+                    onCopyClick = {
+                        val label = getString(R.string.crash_screen_title)
+                        val text = stackTrace.orEmpty()
+                        if (text.isNotBlank()) {
+                            clipboardManager.setPrimaryClip(ClipData.newPlainText(label, text))
+                            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+                                toast(getString(R.string._copied_to_clipboard, label))
+                            }
+                        }
+                    },
                     onShareClick = {
                         lifecycleScope.launchIO {
                             CrashLogUtil(this@CrashActivity).shareLogs(stackTrace)

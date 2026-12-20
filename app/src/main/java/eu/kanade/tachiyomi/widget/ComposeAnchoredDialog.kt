@@ -59,6 +59,20 @@ class ComposeAnchoredDialog(
         val anchorLocation = IntArray(2)
         anchor.getLocationInWindow(anchorLocation)
 
+        val captionTop =
+            activity.window.decorView.rootWindowInsetsCompat
+                ?.getInsets(captionBar())
+                ?.top ?: 0
+        val shellAnchorBottom =
+            when {
+                activity.shellState.filterButtonAnchorBottomPx > 0 &&
+                    anchor.id == R.id.toolbar_filter_button ->
+                    activity.shellState.filterButtonAnchorBottomPx
+                activity.shellState.actualAppBarHeightPx > 0 ->
+                    activity.shellState.statusBarHeightPx + activity.shellState.actualAppBarHeightPx
+                else -> anchorLocation[1] + anchor.height
+            }
+
         val insets = activity.cachedSystemInsets
         val root =
             FrameLayout(activity).apply {
@@ -70,12 +84,7 @@ class ComposeAnchoredDialog(
                     composeView,
                     FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
                         gravity = Gravity.TOP or Gravity.END
-                        topMargin = anchorLocation[1] + anchor.height + 2.dpToPx -
-                            (
-                                activity.window.decorView.rootWindowInsetsCompat
-                                    ?.getInsets(captionBar())
-                                    ?.top ?: 0
-                            )
+                        topMargin = (shellAnchorBottom + 4.dpToPx - captionTop).coerceAtLeast(insets.top + 8.dpToPx)
                         marginEnd = 14.dpToPx + insets.end(context.resources.isLTR)
                         marginStart = 14.dpToPx + insets.start(context.resources.isLTR)
                         bottomMargin = 4.dpToPx + insets.bottom
@@ -97,12 +106,13 @@ class ComposeAnchoredDialog(
         root.setViewTreeSavedStateRegistryOwner(activity)
 
         setContentView(root)
-        window?.let { window ->
-            window.decorView.fitsSystemWindows = false
-            val wic = WindowInsetsControllerCompat(window, window.decorView)
-            WindowCompat.setDecorFitsSystemWindows(window, false)
-            wic.isAppearanceLightStatusBars = false
-            wic.isAppearanceLightNavigationBars = false
+        window?.let { dialogWindow ->
+            dialogWindow.decorView.fitsSystemWindows = false
+            val activityWic = WindowInsetsControllerCompat(activity.window, activity.window.decorView)
+            val wic = WindowInsetsControllerCompat(dialogWindow, dialogWindow.decorView)
+            WindowCompat.setDecorFitsSystemWindows(dialogWindow, false)
+            wic.isAppearanceLightStatusBars = activityWic.isAppearanceLightStatusBars
+            wic.isAppearanceLightNavigationBars = activityWic.isAppearanceLightNavigationBars
         }
     }
 
@@ -114,8 +124,10 @@ class ComposeAnchoredDialog(
             AppComposeTheme {
                 Surface(
                     modifier = Modifier.width(width),
-                    shape = RoundedCornerShape(12.dp),
-                    color = MaterialTheme.colorScheme.surface,
+                    shape = RoundedCornerShape(16.dp),
+                    tonalElevation = 3.dp,
+                    shadowElevation = 6.dp,
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
                 ) {
                     content()
                 }

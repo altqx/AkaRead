@@ -1,6 +1,8 @@
 package eu.kanade.tachiyomi.presentation.manga
 
+import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
 import eu.kanade.tachiyomi.util.system.hueShiftedTo
 
@@ -13,6 +15,50 @@ enum class ChapterDownloadUiState {
     Pending,
     Checked,
 }
+
+enum class ChapterDownloadMenuAction {
+    START_NOW,
+    DELETE,
+    CANCEL,
+}
+
+enum class TagMenuAction {
+    COPY,
+    SEARCH_LOCAL,
+    SEARCH_SOURCE,
+    SEARCH_GLOBAL,
+    SELECT_ALL,
+}
+
+enum class CoverMenuAction {
+    COPY,
+    PASTE,
+    EDIT,
+}
+
+enum class TextMenuAction {
+    COPY,
+    SEARCH_LOCAL,
+    SEARCH_GLOBAL,
+}
+
+@Immutable
+data class MangaTagMenuConfig(
+    val sourceName: String? = null,
+    val canSearchSource: Boolean = false,
+    val canSearchLocal: Boolean = true,
+)
+
+@Immutable
+data class MangaCoverMenuConfig(
+    val canPaste: Boolean = false,
+    val canEdit: Boolean = false,
+)
+
+@Immutable
+data class MangaTextMenuConfig(
+    val canSearchLocal: Boolean = true,
+)
 
 data class ChapterUiState(
     val id: Long,
@@ -64,6 +110,9 @@ data class MangaDetailsUiState(
     val descriptionExpanded: Boolean = false,
     val scrollOffsetPx: Float = 0f,
     val collapsedProgress: Float = 0f,
+    val coverMenuConfig: MangaCoverMenuConfig = MangaCoverMenuConfig(),
+    val textMenuConfig: MangaTextMenuConfig = MangaTextMenuConfig(),
+    val tagMenuConfig: MangaTagMenuConfig = MangaTagMenuConfig(),
 )
 
 internal fun Color.hueShiftedToAccent(accent: Color?): Color =
@@ -72,3 +121,5 @@ internal fun Color.hueShiftedToAccent(accent: Color?): Color =
     } else {
         Color(toArgb().hueShiftedTo(accent.toArgb()))
     }
+
+internal fun Color.contentColorForBackground(): Color = if (luminance() > 0.45f) Color(0xFF1C1B1F) else Color.White

@@ -171,7 +171,7 @@ class MangaCoverFetcher(
         val response = client.newCall(newRequest()).await()
         if (!response.isSuccessful && response.code != HttpURLConnection.HTTP_NOT_MODIFIED) {
             response.body?.closeQuietly()
-            throw IOException(response.message)
+            throw IOException("HTTP ${response.code}: ${response.message}")
         }
         return response
     }
@@ -219,7 +219,7 @@ class MangaCoverFetcher(
                 fileSystem.source(snapshot.data).use { input ->
                     writeSourceToCoverCache(input, cacheFile)
                 }
-                remove(diskCacheKey!!)
+                diskCacheKey?.let { remove(it) }
             }
             cacheFile.takeIf { it.exists() }
         } catch (e: Exception) {
@@ -261,7 +261,11 @@ class MangaCoverFetcher(
     }
 
     private fun readFromDiskCache(): DiskCache.Snapshot? =
-        if (options.diskCachePolicy.readEnabled) diskCacheLazy.value.openSnapshot(diskCacheKey!!) else null
+        if (options.diskCachePolicy.readEnabled) {
+            diskCacheKey?.let { diskCacheLazy.value.openSnapshot(it) }
+        } else {
+            null
+        }
 
     private fun writeToDiskCache(
         snapshot: DiskCache.Snapshot?,
@@ -271,11 +275,16 @@ class MangaCoverFetcher(
             runCatching { snapshot?.close() }
             return null
         }
+        val cacheKey =
+            diskCacheKey ?: run {
+                runCatching { snapshot?.close() }
+                return null
+            }
         val editor =
             if (snapshot != null) {
                 snapshot.closeAndOpenEditor()
             } else {
-                diskCacheLazy.value.openEditor(diskCacheKey!!)
+                diskCacheLazy.value.openEditor(cacheKey)
             } ?: return null
         try {
             diskCacheLazy.value.fileSystem.write(editor.data) {
@@ -368,7 +377,7 @@ class MangaCoverFetcher(
 
     private fun getResourceType(cover: String?): Type? =
         when {
-            cover.isNullOrEmpty() -> null
+            cover.isNullOrBlank() -> null
             cover.startsWith("http") || cover.startsWith("Custom-", true) -> Type.URL
             cover.startsWith("/") || cover.startsWith("file://") -> Type.File
             else -> null

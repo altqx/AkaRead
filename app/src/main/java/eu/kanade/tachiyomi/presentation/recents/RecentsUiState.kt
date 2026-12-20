@@ -47,6 +47,7 @@ data class RecentChapterUiState(
     val extraChaptersExpanded: Boolean = false,
     val showRemoveHistory: Boolean = false,
     val smallCover: Boolean = false,
+    val isPlaceholder: Boolean = false,
 ) {
     val key: String get() = "${mangaId ?: 0L}-$id"
 

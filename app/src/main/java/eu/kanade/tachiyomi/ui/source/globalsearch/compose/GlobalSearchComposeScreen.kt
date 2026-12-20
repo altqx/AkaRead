@@ -1,10 +1,10 @@
 package eu.kanade.tachiyomi.ui.source.globalsearch.compose
 
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.unit.dp
 import eu.kanade.tachiyomi.presentation.browse.GlobalSearchMangaUi
 import eu.kanade.tachiyomi.presentation.browse.GlobalSearchScreen
@@ -14,8 +14,8 @@ import eu.kanade.tachiyomi.presentation.browse.GlobalSearchState
 @Composable
 fun GlobalSearchComposeScreen(
     state: GlobalSearchState,
-    topPadding: Dp = 0.dp,
-    bottomPadding: Dp = 0.dp,
+    contentPadding: PaddingValues = PaddingValues(0.dp),
+    nestedScrollConnection: NestedScrollConnection? = null,
     onMangaClick: (GlobalSearchMangaUi) -> Unit = {},
     onMangaLongClick: (GlobalSearchMangaUi) -> Unit = {},
     onSourceClick: (GlobalSearchSourceUi) -> Unit = {},
@@ -24,7 +24,9 @@ fun GlobalSearchComposeScreen(
 ) {
     GlobalSearchScreen(
         state = state,
-        modifier = Modifier.fillMaxSize().padding(top = topPadding, bottom = bottomPadding),
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = contentPadding,
+        nestedScrollConnection = nestedScrollConnection,
         onMangaClick = onMangaClick,
         onMangaLongClick = onMangaLongClick,
         onSourceClick = onSourceClick,

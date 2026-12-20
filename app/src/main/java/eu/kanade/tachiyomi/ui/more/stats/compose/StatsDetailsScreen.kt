@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -19,7 +20,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -33,6 +34,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -51,6 +53,8 @@ import android.graphics.Color as AndroidColor
 @Composable
 fun StatsDetailsScreen(
     state: StatsDetailsUiState,
+    modifier: Modifier = Modifier,
+    contentPadding: PaddingValues = PaddingValues(),
     onChipClick: (StatsFilterKind) -> Unit = {},
     onChipClear: (StatsFilterKind) -> Unit = {},
     onClearFiltersClick: () -> Unit = {},
@@ -68,13 +72,19 @@ fun StatsDetailsScreen(
         }
     }
 
-    Column(
-        modifier =
-            Modifier
-                .fillMaxSize()
-                .background(MaterialTheme.colorScheme.background),
+    val topPadding = contentPadding.calculateTopPadding()
+    val bottomPadding = contentPadding.calculateBottomPadding()
+
+    Surface(
+        modifier = modifier.fillMaxSize(),
+        color = MaterialTheme.colorScheme.background,
     ) {
-        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        BoxWithConstraints(
+            modifier =
+                Modifier
+                    .fillMaxSize()
+                    .padding(top = topPadding),
+        ) {
             val isLandscape = maxWidth > maxHeight
 
             Column(modifier = Modifier.fillMaxSize()) {
@@ -99,7 +109,7 @@ fun StatsDetailsScreen(
                                             .weight(0.4f)
                                             .fillMaxHeight()
                                             .verticalScroll(rememberScrollState())
-                                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                                            .padding(start = 12.dp, top = 8.dp, end = 12.dp, bottom = bottomPadding + 8.dp),
                                 ) {
                                     StatsChartSection(
                                         state = state,
@@ -113,15 +123,19 @@ fun StatsDetailsScreen(
                                 }
                                 LazyColumn(
                                     state = listState,
+                                    contentPadding = PaddingValues(bottom = bottomPadding),
                                     modifier =
                                         Modifier
                                             .weight(0.6f)
                                             .fillMaxHeight(),
                                 ) {
-                                    items(state.items, key = { item -> item.id ?: item.clickLabel ?: item.label }) {
+                                    itemsIndexed(
+                                        state.items,
+                                        key = { index, item -> "$index-${item.id ?: item.label}" },
+                                    ) { _, item ->
                                         StatsDetailsItemCard(
-                                            item = it,
-                                            onClick = { onItemClick(it.id, it.clickLabel) },
+                                            item = item,
+                                            onClick = { onItemClick(item.id, item.clickLabel) },
                                         )
                                     }
                                 }
@@ -130,6 +144,7 @@ fun StatsDetailsScreen(
                         else -> {
                             LazyColumn(
                                 state = listState,
+                                contentPadding = PaddingValues(bottom = bottomPadding),
                                 modifier = Modifier.fillMaxSize(),
                             ) {
                                 item {
@@ -143,10 +158,13 @@ fun StatsDetailsScreen(
                                         onDateTextClick = onDateTextClick,
                                     )
                                 }
-                                items(state.items, key = { item -> item.id ?: item.clickLabel ?: item.label }) {
+                                itemsIndexed(
+                                    state.items,
+                                    key = { index, item -> "$index-${item.id ?: item.label}" },
+                                ) { _, item ->
                                     StatsDetailsItemCard(
-                                        item = it,
-                                        onClick = { onItemClick(it.id, it.clickLabel) },
+                                        item = item,
+                                        onClick = { onItemClick(item.id, item.clickLabel) },
                                     )
                                 }
                             }

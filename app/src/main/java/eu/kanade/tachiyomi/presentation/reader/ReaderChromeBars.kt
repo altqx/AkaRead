@@ -3,34 +3,53 @@ package eu.kanade.tachiyomi.presentation.reader
 import android.content.res.Configuration
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.outlined.Crop
 import androidx.compose.material.icons.outlined.CropFree
-import androidx.compose.material3.BottomAppBar
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
@@ -39,7 +58,8 @@ import eu.kanade.tachiyomi.util.compose.AppComposeTheme
 
 @Composable
 internal fun readerChromeContainerColor(): Color {
-    val alpha = if (isSystemInDarkTheme()) 0.92f else 0.95f
+    val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+    val alpha = if (isDark) 0.92f else 0.95f
     return MaterialTheme.colorScheme.surface.copy(alpha = alpha)
 }
 
@@ -72,6 +92,7 @@ data class ReaderBottomButtonUi(
     @StringRes val labelRes: Int = id.labelRes,
     @DrawableRes val iconRes: Int? = id.iconRes,
     val icon: ImageVector? = id.defaultIcon,
+    val isActive: Boolean = false,
 ) {
     companion object {
         fun fromPrefValues(values: Collection<String>): List<ReaderBottomButtonUi> =
@@ -81,7 +102,7 @@ data class ReaderBottomButtonUi(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 fun ReaderTopBar(
     title: String,
@@ -97,21 +118,24 @@ fun ReaderTopBar(
             Column(
                 modifier =
                     Modifier
+                        .fillMaxWidth()
                         .clickable { onTitleClick() }
-                        .padding(horizontal = 4.dp),
+                        .padding(horizontal = 4.dp, vertical = 4.dp),
             ) {
                 Text(
                     text = title,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.basicMarquee(),
                 )
-                if (subtitle != null) {
+                if (!subtitle.isNullOrBlank()) {
                     Text(
                         text = subtitle,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.basicMarquee(),
                     )
                 }
             }
@@ -126,6 +150,10 @@ fun ReaderTopBar(
             }
         },
         actions = actions,
+        windowInsets =
+            WindowInsets.systemBars
+                .union(WindowInsets.displayCutout)
+                .only(WindowInsetsSides.Horizontal + WindowInsetsSides.Top),
         colors =
             TopAppBarDefaults.topAppBarColors(
                 containerColor = containerColor,
@@ -134,40 +162,97 @@ fun ReaderTopBar(
     )
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun ReaderBottomBar(
     buttons: List<ReaderBottomButtonUi>,
     onButtonClick: (ReaderBottomButtonUi) -> Unit,
     modifier: Modifier = Modifier,
+    onButtonLongClick: (ReaderBottomButtonUi) -> Unit = {},
+    buttonMenu: @Composable (ReaderBottomButtonId) -> Unit = {},
     seekBar: @Composable () -> Unit = {},
 ) {
     val containerColor = readerChromeContainerColor()
-    BottomAppBar(
-        modifier = modifier,
-        containerColor = containerColor,
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        color = containerColor,
         contentColor = MaterialTheme.colorScheme.onSurface,
+        tonalElevation = 2.dp,
     ) {
-        Column(modifier = Modifier.weight(1f)) {
-            seekBar()
-            Row(
-                modifier =
-                    Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState())
-                        .padding(horizontal = 8.dp),
-                horizontalArrangement = Arrangement.SpaceEvenly,
+        Column(
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .windowInsetsPadding(
+                        WindowInsets.systemBars
+                            .union(WindowInsets.displayCutout)
+                            .only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom),
+                    ),
+        ) {
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f))
+            Column(
+                modifier = Modifier.padding(top = 4.dp, bottom = 4.dp),
             ) {
-                buttons.forEach { button ->
-                    IconButton(onClick = { onButtonClick(button) }) {
+                seekBar()
+                Row(
+                    modifier =
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 8.dp),
+                    horizontalArrangement = Arrangement.SpaceEvenly,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    buttons.forEach { button ->
                         val description = stringResource(button.labelRes)
-                        when {
-                            button.icon != null -> Icon(button.icon, contentDescription = description)
-                            button.iconRes != null ->
-                                Icon(
-                                    painterResource(button.iconRes),
-                                    contentDescription = description,
+                        val iconTint =
+                            if (button.isActive) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                LocalContentColor.current
+                            }
+                        val resolvedIcon =
+                            if (
+                                button.isActive &&
+                                (
+                                    button.id == ReaderBottomButtonId.CropBordersPaged ||
+                                        button.id == ReaderBottomButtonId.CropBordersWebtoon
                                 )
+                            ) {
+                                Icons.Outlined.Crop
+                            } else {
+                                button.icon
+                            }
+                        Box(contentAlignment = Alignment.Center) {
+                            Box(
+                                modifier =
+                                    Modifier
+                                        .size(48.dp)
+                                        .clip(CircleShape)
+                                        .combinedClickable(
+                                            role = Role.Button,
+                                            interactionSource = remember { MutableInteractionSource() },
+                                            indication = ripple(bounded = false, radius = 20.dp),
+                                            onClick = { onButtonClick(button) },
+                                            onLongClick = { onButtonLongClick(button) },
+                                        ),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                when {
+                                    resolvedIcon != null ->
+                                        Icon(
+                                            imageVector = resolvedIcon,
+                                            contentDescription = description,
+                                            tint = iconTint,
+                                        )
+                                    button.iconRes != null ->
+                                        Icon(
+                                            painter = painterResource(button.iconRes),
+                                            contentDescription = description,
+                                            tint = iconTint,
+                                        )
+                                }
+                            }
+                            buttonMenu(button.id)
                         }
                     }
                 }

@@ -29,9 +29,13 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.setViewTreeLifecycleOwner
 import androidx.lifecycle.setViewTreeViewModelStoreOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
+import eu.kanade.tachiyomi.data.preference.PreferencesHelper
 import eu.kanade.tachiyomi.ui.base.controller.DialogController
 import eu.kanade.tachiyomi.util.compose.AppComposeTheme
 import eu.kanade.tachiyomi.util.system.powerManager
+import uy.kohesive.injekt.Injekt
+import uy.kohesive.injekt.api.get
+import java.util.WeakHashMap
 
 abstract class ComposeDialogController(
     bundle: Bundle? = null,
@@ -40,6 +44,19 @@ abstract class ComposeDialogController(
     abstract fun DialogContent()
 
     private var standaloneDialog: Dialog? = null
+    private var blurApplied = false
+
+    private fun acquireBlur(hostActivity: Activity?) {
+        if (blurApplied || hostActivity == null) return
+        blurApplied = true
+        applyDialogWindowBlur(hostActivity)
+    }
+
+    private fun releaseBlur(hostActivity: Activity?) {
+        if (!blurApplied) return
+        blurApplied = false
+        clearDialogWindowBlur(hostActivity)
+    }
 
     override fun onCreateDialog(savedViewState: Bundle?): Dialog = createComposeDialog(activity!!)
 
@@ -82,10 +99,10 @@ abstract class ComposeDialogController(
                 }
             }
         }
-        createdDialog.setOnShowListener { applyDialogWindowBlur(hostActivity) }
-        createdDialog.setOnCancelListener { clearDialogWindowBlur(hostActivity) }
+        createdDialog.setOnShowListener { acquireBlur(hostActivity) }
+        createdDialog.setOnCancelListener { releaseBlur(hostActivity) }
         createdDialog.setOnDismissListener {
-            clearDialogWindowBlur(hostActivity)
+            releaseBlur(hostActivity)
             if (standaloneDialog === createdDialog) {
                 standaloneDialog = null
             }
@@ -114,25 +131,33 @@ abstract class ComposeDialogController(
     }
 
     override fun onDetach(view: View) {
-        clearDialogWindowBlur(activity)
+        releaseBlur(activity)
         super.onDetach(view)
     }
 
     override fun onDestroyView(view: View) {
-        clearDialogWindowBlur(activity)
+        releaseBlur(activity)
         super.onDestroyView(view)
     }
 }
 
+private val activeDialogBlurCount = WeakHashMap<Activity, Int>()
+
 internal fun applyDialogWindowBlur(activity: Activity) {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
+    val blurEnabled = runCatching { Injekt.get<PreferencesHelper>().blurBarsEnabled().get() }.getOrDefault(false)
+    if (!blurEnabled) return
     try {
         if (activity.powerManager.isPowerSaveMode) return
         val window = activity.window ?: return
         if (window.windowManager?.isCrossWindowBlurEnabled == true) {
-            window.decorView.setRenderEffect(
-                RenderEffect.createBlurEffect(20f, 20f, Shader.TileMode.CLAMP),
-            )
+            val nextCount = (activeDialogBlurCount[activity] ?: 0) + 1
+            activeDialogBlurCount[activity] = nextCount
+            if (nextCount == 1) {
+                window.decorView.setRenderEffect(
+                    RenderEffect.createBlurEffect(20f, 20f, Shader.TileMode.CLAMP),
+                )
+            }
         }
     } catch (_: Exception) {
     }
@@ -140,8 +165,16 @@ internal fun applyDialogWindowBlur(activity: Activity) {
 
 internal fun clearDialogWindowBlur(activity: Activity?) {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S || activity == null) return
-    try {
-        activity.window?.decorView?.setRenderEffect(null)
-    } catch (_: Exception) {
+    val current = activeDialogBlurCount[activity] ?: 0
+    if (current <= 0) return
+    val next = current - 1
+    if (next == 0) {
+        activeDialogBlurCount.remove(activity)
+        try {
+            activity.window?.decorView?.setRenderEffect(null)
+        } catch (_: Exception) {
+        }
+    } else {
+        activeDialogBlurCount[activity] = next
     }
 }

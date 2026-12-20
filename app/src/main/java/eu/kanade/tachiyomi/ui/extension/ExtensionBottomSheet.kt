@@ -11,6 +11,8 @@ import android.widget.TextView
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -124,6 +126,7 @@ class ExtensionBottomSheet
         private var selectedExtTab by mutableStateOf(ExtensionsSheetTab.INSTALLED)
         private var extBottomPaddingPx by mutableStateOf(0)
         private var installPrivately = false
+        private var isLoadingExtensions = false
 
         override fun onFinishInflate() {
             super.onFinishInflate()
@@ -267,11 +270,12 @@ class ExtensionBottomSheet
         }
 
         private fun updateAllWithPrompt() {
-            (controller.activity as? MainActivity)?.showNotificationPermissionPrompt()
+            val activity = controller.activity ?: return
+            (activity as? MainActivity)?.showNotificationPermissionPrompt()
             if (presenter.preferences.extensionInstaller().get() != ExtensionInstaller.SHIZUKU &&
                 !presenter.preferences.hasPromptedBeforeUpdateAll().get()
             ) {
-                controller.activity!!
+                activity
                     .materialAlertDialog()
                     .setTitle(R.string.update_all)
                     .setMessage(R.string.some_extensions_may_prompt)
@@ -451,6 +455,11 @@ class ExtensionBottomSheet
             controller.updateTitleAndMenu()
         }
 
+        fun setExtensionsLoading(loading: Boolean) {
+            isLoadingExtensions = loading
+            extensionsState = extensionsState.copy(isLoading = loading)
+        }
+
         fun drawExtensions() {
             val query = if (::controller.isInitialized) controller.extQuery else ""
             val filtered =
@@ -466,6 +475,7 @@ class ExtensionBottomSheet
                     selectedTab = selectedExtTab,
                     updateCount = presenter.getExtensionUpdateCount(),
                     installPrivately = installPrivately,
+                    isLoading = isLoadingExtensions,
                 )
             updateExtTitle()
         }
@@ -523,7 +533,8 @@ class ExtensionBottomSheet
             if (context.isPackageInstalled(pkgName)) {
                 presenter.uninstallExtension(pkgName)
             } else {
-                controller.activity!!
+                val activity = controller.activity ?: return
+                activity
                     .materialAlertDialog()
                     .setTitle(extName)
                     .setPositiveButton(R.string.remove) { _, _ ->
@@ -565,54 +576,64 @@ class ExtensionBottomSheet
             composeView.setContent {
                 val density = LocalDensity.current
                 AppComposeTheme {
-                    Box(
-                        modifier =
-                            Modifier
-                                .fillMaxSize()
-                                .padding(bottom = with(density) { extBottomPaddingPx.toDp() }),
+                    Surface(
+                        modifier = Modifier.fillMaxSize(),
+                        color = MaterialTheme.colorScheme.surfaceContainerLow,
                     ) {
-                        ExtensionsSheetContent(
-                            state = extensionsState,
-                            modifier = Modifier.fillMaxSize(),
-                            onTabSelected = { tab ->
-                                selectedExtTab = tab
-                                extensionsState = extensionsState.copy(selectedTab = tab)
-                            },
-                            onExtensionClick = { ui ->
-                                val extension = extensionItemFor(ui.pkgName)?.extension
-                                if (extension is Extension.Installed) {
-                                    openDetails(extension)
-                                } else if (extension is Extension.Untrusted) {
-                                    openTrustDialog(extension)
-                                }
-                            },
-                            onActionButtonClick = { ui ->
-                                extensionItemFor(ui.pkgName)?.extension?.let { handleExtensionAction(it) }
-                            },
-                            onInstallClick = { ui ->
-                                (extensionItemFor(ui.pkgName)?.extension as? Extension.Available)
-                                    ?.let { presenter.installExtension(it) }
-                            },
-                            onUntrustedClick = { ui ->
-                                (extensionItemFor(ui.pkgName)?.extension as? Extension.Untrusted)
-                                    ?.let { openTrustDialog(it) }
-                            },
-                            onCancelClick = { ui ->
-                                extensionItemFor(ui.pkgName)?.let { presenter.cancelExtensionInstall(it) }
-                            },
-                            onWebViewClick = { ui ->
-                                (extensionItemFor(ui.pkgName)?.extension as? Extension.Available)
-                                    ?.let { openWebView(it) }
-                            },
-                            onUpdateAllClick = { updateAllWithPrompt() },
-                            onQueryChange = null,
-                            onLongPress = { ui ->
-                                val extension = extensionItemFor(ui.pkgName)?.extension
-                                if (extension is Extension.Installed || extension is Extension.Untrusted) {
-                                    uninstallExtension(extension.name, extension.pkgName)
-                                }
-                            },
-                        )
+                        Box(
+                            modifier =
+                                Modifier
+                                    .fillMaxSize()
+                                    .padding(bottom = with(density) { extBottomPaddingPx.toDp() }),
+                        ) {
+                            ExtensionsSheetContent(
+                                state = extensionsState,
+                                modifier = Modifier.fillMaxSize(),
+                                onTabSelected = { tab ->
+                                    selectedExtTab = tab
+                                    extensionsState = extensionsState.copy(selectedTab = tab)
+                                },
+                                onExtensionClick = { ui ->
+                                    val extension = extensionItemFor(ui.pkgName)?.extension
+                                    if (extension is Extension.Installed) {
+                                        openDetails(extension)
+                                    } else if (extension is Extension.Untrusted) {
+                                        openTrustDialog(extension)
+                                    }
+                                },
+                                onActionButtonClick = { ui ->
+                                    extensionItemFor(ui.pkgName)?.extension?.let { handleExtensionAction(it) }
+                                },
+                                onInstallClick = { ui ->
+                                    (extensionItemFor(ui.pkgName)?.extension as? Extension.Available)
+                                        ?.let { presenter.installExtension(it) }
+                                },
+                                onUntrustedClick = { ui ->
+                                    (extensionItemFor(ui.pkgName)?.extension as? Extension.Untrusted)
+                                        ?.let { openTrustDialog(it) }
+                                },
+                                onCancelClick = { ui ->
+                                    extensionItemFor(ui.pkgName)?.let { presenter.cancelExtensionInstall(it) }
+                                },
+                                onWebViewClick = { ui ->
+                                    (extensionItemFor(ui.pkgName)?.extension as? Extension.Available)
+                                        ?.let { openWebView(it) }
+                                },
+                                onUpdateAllClick = { updateAllWithPrompt() },
+                                onSortOrderChange = { order ->
+                                    presenter.preferences.installedExtensionsOrder().set(order)
+                                    extAdapter?.installedSortOrder = order
+                                    presenter.refreshExtensions()
+                                },
+                                onQueryChange = null,
+                                onLongPress = { ui ->
+                                    val extension = extensionItemFor(ui.pkgName)?.extension
+                                    if (extension is Extension.Installed || extension is Extension.Untrusted) {
+                                        uninstallExtension(extension.name, extension.pkgName)
+                                    }
+                                },
+                            )
+                        }
                     }
                 }
             }

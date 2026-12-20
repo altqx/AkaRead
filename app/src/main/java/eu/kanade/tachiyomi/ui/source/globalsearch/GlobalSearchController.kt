@@ -7,11 +7,14 @@ import android.view.Menu
 import android.view.MenuInflater
 import android.view.MenuItem
 import android.view.View
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.Modifier
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.doOnLayout
@@ -29,12 +32,17 @@ import eu.kanade.tachiyomi.data.preference.PreferencesHelper
 import eu.kanade.tachiyomi.presentation.browse.GlobalSearchMangaUi
 import eu.kanade.tachiyomi.presentation.browse.GlobalSearchSourceUi
 import eu.kanade.tachiyomi.presentation.browse.GlobalSearchState
+import eu.kanade.tachiyomi.presentation.browse.rememberShellScrollConnection
 import eu.kanade.tachiyomi.source.CatalogueSource
 import eu.kanade.tachiyomi.source.LocalSource
 import eu.kanade.tachiyomi.ui.base.controller.BaseCoroutineController
 import eu.kanade.tachiyomi.ui.main.MainActivity
 import eu.kanade.tachiyomi.ui.main.SearchActivity
 import eu.kanade.tachiyomi.ui.main.SearchControllerInterface
+import eu.kanade.tachiyomi.ui.main.compose.mainShellState
+import eu.kanade.tachiyomi.ui.main.compose.recordAppBarScrollProgress
+import eu.kanade.tachiyomi.ui.main.compose.recordBottomBarHiddenProgress
+import eu.kanade.tachiyomi.ui.main.compose.rememberShellContentPadding
 import eu.kanade.tachiyomi.ui.manga.MangaDetailsController
 import eu.kanade.tachiyomi.ui.migration.SearchController
 import eu.kanade.tachiyomi.ui.source.browse.BrowseSourceController
@@ -49,6 +57,8 @@ import eu.kanade.tachiyomi.util.addOrRemoveToFavorites
 import eu.kanade.tachiyomi.util.compose.AppComposeTheme
 import eu.kanade.tachiyomi.util.system.LocaleHelper
 import eu.kanade.tachiyomi.util.system.extensionIntentForText
+import eu.kanade.tachiyomi.util.system.launchIO
+import eu.kanade.tachiyomi.util.system.withUIContext
 import eu.kanade.tachiyomi.util.view.activityBinding
 import eu.kanade.tachiyomi.util.view.fullAppBarHeight
 import eu.kanade.tachiyomi.util.view.isControllerVisible
@@ -83,7 +93,8 @@ open class GlobalSearchController(
 
     protected open val supportsSearchHistory: Boolean = true
 
-    private var uiState by mutableStateOf(GlobalSearchState())
+    private var uiState by mutableStateOf(GlobalSearchState(isLoading = true))
+    private var hasReceivedResults = false
     private var topPaddingPx by mutableIntStateOf(0)
     private var bottomPaddingPx by mutableIntStateOf(0)
     private var coverContext: Context? = null
@@ -307,26 +318,39 @@ open class GlobalSearchController(
         }
 
         binding.composeView.setContent {
-            val density = LocalDensity.current
             AppComposeTheme {
-                GlobalSearchComposeScreen(
-                    state = uiState,
-                    topPadding = with(density) { topPaddingPx.toDp() },
-                    bottomPadding = with(density) { bottomPaddingPx.toDp() },
-                    onMangaClick = { ui -> findManga(ui)?.let { onMangaClick(it) } },
-                    onMangaLongClick = { ui ->
-                        findManga(ui)?.let { manga ->
-                            val shim =
-                                GlobalSearchCardAdapter(this@GlobalSearchController).apply {
-                                    updateDataSet(listOf(GlobalSearchMangaItem(manga, ui.isDuplicateInLibrary)))
-                                }
-                            onMangaLongClick(0, shim)
-                        }
-                    },
-                    onSourceClick = { ui -> handleComposeSourceClick(ui) },
-                    onShowOnlyResultsChange = if (extensionFilter.isNullOrEmpty()) ::setHasResultsFilter else null,
-                    onPinnedOnlyChange = if (presenter.sourceFilterEnabled) ::setPinnedOnlyFilter else null,
-                )
+                val shellState = mainShellState
+                val contentPadding = rememberShellContentPadding(shellState)
+                val scrollConnection =
+                    rememberShellScrollConnection(
+                        getAppBarProgress = { shellState?.appBarScrollProgress ?: 0f },
+                        setAppBarProgress = ::recordAppBarScrollProgress,
+                        getBottomBarProgress = { shellState?.bottomBarHiddenProgress ?: 0f },
+                        setBottomBarProgress = ::recordBottomBarHiddenProgress,
+                    )
+                Surface(
+                    modifier = Modifier.fillMaxSize(),
+                    color = MaterialTheme.colorScheme.background,
+                ) {
+                    GlobalSearchComposeScreen(
+                        state = uiState,
+                        contentPadding = contentPadding,
+                        nestedScrollConnection = scrollConnection,
+                        onMangaClick = { ui -> findManga(ui)?.let { onMangaClick(it) } },
+                        onMangaLongClick = { ui ->
+                            findManga(ui)?.let { manga ->
+                                val shim =
+                                    GlobalSearchCardAdapter(this@GlobalSearchController).apply {
+                                        updateDataSet(listOf(GlobalSearchMangaItem(manga, ui.isDuplicateInLibrary)))
+                                    }
+                                onMangaLongClick(0, shim)
+                            }
+                        },
+                        onSourceClick = { ui -> handleComposeSourceClick(ui) },
+                        onShowOnlyResultsChange = if (extensionFilter.isNullOrEmpty()) ::setHasResultsFilter else null,
+                        onPinnedOnlyChange = if (presenter.sourceFilterEnabled) ::setPinnedOnlyFilter else null,
+                    )
+                }
             }
         }
     }
@@ -367,17 +391,21 @@ open class GlobalSearchController(
     }
 
     private fun findManga(ui: GlobalSearchMangaUi): Manga? {
+        val scopedSources =
+            if (ui.sourceId != 0L) {
+                lastSearchResult.asSequence().filter { it.source.id == ui.sourceId }
+            } else {
+                lastSearchResult.asSequence()
+            }
         val byId =
             ui.id?.let { id ->
-                lastSearchResult
-                    .asSequence()
+                scopedSources
                     .flatMap { it.results.orEmpty() }
                     .firstOrNull { it.manga.id == id }
                     ?.manga
             }
         if (byId != null) return byId
-        return lastSearchResult
-            .asSequence()
+        return scopedSources
             .flatMap { it.results.orEmpty() }
             .firstOrNull { it.manga.title == ui.title }
             ?.manga
@@ -440,6 +468,7 @@ open class GlobalSearchController(
                 activityBinding?.appBar?.updateAppBarAfterY(null)
             }
         }
+        hasReceivedResults = true
         lastSearchResult = searchResult
         rebuildUiState()
     }
@@ -450,36 +479,43 @@ open class GlobalSearchController(
     ) {
         getHolder(source)?.setImage(manga)
         getHolder(source)?.setChaptersCount(manga)
-        manga.id?.let { id ->
-            if (preferences.fetchMangaChapters().get()) {
+        val id = manga.id
+        if (id != null && preferences.fetchMangaChapters().get()) {
+            viewScope.launchIO {
                 val chapters = presenter.db.getChapters(manga).executeAsBlocking()
-                if (chapters.isNotEmpty()) {
-                    val latestChapter = chapters.maxOfOrNull { it.chapter_number } ?: -1f
-                    val context = activity ?: view?.context ?: coverContext
-                    val subtitle =
-                        context?.getString(
-                            R.string.latest_,
-                            if (latestChapter >= 0f) {
-                                DecimalFormat("#.#").format(latestChapter)
-                            } else {
-                                context.getString(R.string.unknown)
-                            },
-                        )
-                    chapterInfoCache[id] = subtitle to if (!manga.favorite) chapters.size else 0
-                } else {
-                    chapterInfoCache.remove(id)
+                withUIContext {
+                    if (chapters.isNotEmpty()) {
+                        val latestChapter = chapters.maxOfOrNull { it.chapter_number } ?: -1f
+                        val context = activity ?: view?.context ?: coverContext
+                        val subtitle =
+                            context?.getString(
+                                R.string.latest_,
+                                if (latestChapter >= 0f) {
+                                    DecimalFormat("#.#").format(latestChapter)
+                                } else {
+                                    context.getString(R.string.unknown)
+                                },
+                            )
+                        chapterInfoCache[id] = subtitle to if (!manga.favorite) chapters.size else 0
+                    } else {
+                        chapterInfoCache.remove(id)
+                    }
+                    rebuildUiState()
                 }
             }
+        } else {
+            rebuildUiState()
         }
-        rebuildUiState()
     }
 
     private fun rebuildUiState() {
         val context = activity ?: view?.context ?: coverContext
         val filtered = applyResultsFilter(lastSearchResult)
         val loadingCount = lastSearchResult.count { it.results == null }
+        val isInitialLoading = !hasReceivedResults && presenter.query.isNotBlank() && lastSearchResult.isEmpty()
         val showEmpty =
-            showOnlyResults &&
+            !isInitialLoading &&
+                showOnlyResults &&
                 loadingCount == 0 &&
                 lastSearchResult.isNotEmpty() &&
                 filtered.isEmpty()
@@ -487,11 +523,12 @@ open class GlobalSearchController(
             GlobalSearchState(
                 query = presenter.query,
                 sources = filtered.map { item -> item.toUi(context) },
+                isLoading = isInitialLoading,
                 loadingFooterVisible = showOnlyResults && loadingCount > 0,
                 showOnlyResults = showOnlyResults,
                 pinnedOnly = preferences.onlySearchPinned().get(),
                 showSourceFilter = extensionFilter.isNullOrEmpty(),
-                emptyText = if (showEmpty) context?.getString(R.string.no_results_found) else "",
+                emptyText = if (showEmpty) context?.getString(R.string.no_results_found) else null,
             )
     }
 
@@ -520,6 +557,7 @@ open class GlobalSearchController(
         val chapterInfo = manga.id?.let { chapterInfoCache[it] }
         return GlobalSearchMangaUi(
             id = manga.id,
+            sourceId = manga.source,
             title = manga.title,
             coverModel = coverRequest(manga),
             subtitle = chapterInfo?.first,

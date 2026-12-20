@@ -83,6 +83,12 @@ class SetCategoriesSheet(
         }
     private val selectedCategories = preIndeterminateCategories + preCheckedCategories
 
+    private val preselectedById: Map<Int?, TriStateCheckBox.State> =
+        categories
+            .mapIndexed { index, category ->
+                category.id to preselected.getOrElse(index) { TriStateCheckBox.State.UNCHECKED }
+            }.toMap()
+
     private var selections by mutableStateOf(
         categories.mapIndexed { index, category ->
             CategorySelection(
@@ -265,11 +271,11 @@ class SetCategoriesSheet(
                 categories = db.getCategories().executeAsBlocking()
                 val map = selections.associate { it.category.id to it.state }
                 selections =
-                    categories.mapIndexed { index, category ->
+                    categories.map { category ->
                         CategorySelection(
                             category = category,
                             skipInversed =
-                                preselected.getOrElse(index) { TriStateCheckBox.State.UNCHECKED } != TriStateCheckBox.State.IGNORE,
+                                (preselectedById[category.id] ?: TriStateCheckBox.State.UNCHECKED) != TriStateCheckBox.State.IGNORE,
                             state = map[category.id] ?: TriStateCheckBox.State.CHECKED,
                         )
                     }

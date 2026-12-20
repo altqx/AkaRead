@@ -48,8 +48,8 @@ class EditMangaDialog : ComposeDialogController {
     private val originalGenres by lazy { manga.getOriginalGenres().orEmpty() }
     private val extensionManager: ExtensionManager by injectLazy()
 
-    private val infoController
-        get() = targetController as MangaDetailsController
+    private val infoController: MangaDetailsController?
+        get() = targetController as? MangaDetailsController
 
     constructor(target: MangaDetailsController, manga: Manga) : super(
         Bundle()
@@ -178,7 +178,7 @@ class EditMangaDialog : ComposeDialogController {
                 if (isLocal) {
                     null
                 } else {
-                    infoController.presenter.source.icon()?.let { icon ->
+                    infoController?.presenter?.source?.icon()?.let { icon ->
                         val resized = ImageUtil.resizeBitMapDrawable(icon, context.resources, 24.dpToPx)
                         (resized ?: icon).toBitmap(24.dpToPx, 24.dpToPx)
                     }
@@ -188,7 +188,7 @@ class EditMangaDialog : ComposeDialogController {
         EditMangaDialogContent(
             coverModel = coverModel,
             showResetCover = !isLocal,
-            onCoverClick = { infoController.changeCover() },
+            onCoverClick = { infoController?.changeCover() },
             onCoverLongClick = {
                 if (!view.context.clipboardHasImage()) {
                     false
@@ -235,14 +235,16 @@ class EditMangaDialog : ComposeDialogController {
                         R.string.reset_tags
                     },
                 ),
-            canResetToOriginalTags = !(manga.genre.isNullOrBlank() || isLocal),
+            canResetToOriginalTags = !(manga.originalGenre.isNullOrBlank() || isLocal),
             originalTags = manga.getOriginalGenres().orEmpty(),
             amoled =
-                infoController.presenter.preferences
-                    .themeDarkAmoled()
-                    .get(),
+                infoController
+                    ?.presenter
+                    ?.preferences
+                    ?.themeDarkAmoled()
+                    ?.get() ?: false,
             onSave = { title, author, artist, description, tags, statusPosition, seriesTypePosition, languagePosition ->
-                infoController.presenter.updateManga(
+                infoController?.presenter?.updateManga(
                     title,
                     author,
                     artist,
@@ -261,9 +263,12 @@ class EditMangaDialog : ComposeDialogController {
 
     private fun buildLanguages(context: Context): List<String> {
         val activeLangs =
-            infoController.presenter.preferences
-                .enabledLanguages()
-                .get()
+            infoController
+                ?.presenter
+                ?.preferences
+                ?.enabledLanguages()
+                ?.get()
+                .orEmpty()
         return listOf("") +
             extensionManager.availableExtensionsFlow.value
                 .groupBy { it.lang }

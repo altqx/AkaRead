@@ -3,14 +3,9 @@ package eu.kanade.tachiyomi.ui.manga.chapter
 import android.view.View
 import androidx.activity.ComponentActivity
 import androidx.appcompat.app.AlertDialog
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.unit.dp
 import com.google.android.material.bottomsheet.BottomSheetBehavior
 import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.ui.main.MainActivity
@@ -34,13 +29,11 @@ class ChaptersSortBottomSheet(
 
     init {
         setContent {
-            Box(modifier = Modifier.clip(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp))) {
-                ChaptersSortSheetContent(
-                    presenter = presenter,
-                    pillAlpha = pillAlpha,
-                    onFilterGroupsClick = ::showFilterGroupsDialog,
-                )
-            }
+            ChaptersSortSheetContent(
+                presenter = presenter,
+                pillAlpha = pillAlpha,
+                onFilterGroupsClick = ::showFilterGroupsDialog,
+            )
         }
     }
 

@@ -205,6 +205,8 @@ class ExpandedFilterSheet(
         val trackingFilter = filters.find { it.headerName == trackingName }
         if (trackingFilter?.activeFilter == 0) {
             trackersFilter?.activeFilter = 0
+            trackersFilter?.tagGroup?.reset()
+            trackersFilter?.tagGroup?.state = -1
         }
         displayedFilters().forEach { filter ->
             val state = filter.activeFilter - 1

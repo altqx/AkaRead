@@ -24,6 +24,7 @@ import androidx.core.net.toUri
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat.Type.displayCutout
+import androidx.core.view.WindowInsetsCompat.Type.ime
 import androidx.core.view.WindowInsetsCompat.Type.systemBars
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.core.view.updateLayoutParams
@@ -69,8 +70,8 @@ open class BaseWebViewActivity : BaseActivity<WebViewComposeBinding>() {
     private var contentBottomPaddingPx by mutableIntStateOf(0)
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
         delegate.localNightMode = preferences.nightMode().get()
+        super.onCreate(savedInstanceState)
         WindowCompat.setDecorFitsSystemWindows(window, false)
 
         val webView =
@@ -116,11 +117,19 @@ open class BaseWebViewActivity : BaseActivity<WebViewComposeBinding>() {
             }
             contentStartPaddingPx = barInsets.left
             contentEndPaddingPx = barInsets.right
-            contentBottomPaddingPx = insets.getInsets(systemBars()).bottom
-            if (!isInNightMode()) {
-                WindowInsetsControllerCompat(window, composeView).isAppearanceLightNavigationBars = true
+            contentBottomPaddingPx = insets.getInsets(systemBars() or ime()).bottom
+            val lightBars = !isInNightMode()
+            WindowInsetsControllerCompat(window, composeView).apply {
+                isAppearanceLightStatusBars = lightBars
+                isAppearanceLightNavigationBars = lightBars
             }
             insets
+        }
+
+        val initialLightBars = !isInNightMode()
+        WindowInsetsControllerCompat(window, composeView).apply {
+            isAppearanceLightStatusBars = initialLightBars
+            isAppearanceLightNavigationBars = initialLightBars
         }
 
         window.statusBarColor =
@@ -239,6 +248,12 @@ open class BaseWebViewActivity : BaseActivity<WebViewComposeBinding>() {
     private fun refreshPage() {
         swipeRefreshing = true
         webView.reload()
+    }
+
+    override fun onDestroy() {
+        (binding.webView.parent as? ViewGroup)?.removeView(binding.webView)
+        binding.webView.destroy()
+        super.onDestroy()
     }
 
     @SuppressLint("ResourceType")

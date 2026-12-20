@@ -8,13 +8,8 @@ import android.view.MenuItem
 import android.view.View
 import android.widget.FrameLayout
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.platform.LocalDensity
-import androidx.core.view.ViewCompat
-import androidx.core.view.WindowInsetsCompat
-import androidx.core.view.doOnLayout
 import com.bluelinelabs.conductor.Router
 import com.google.android.material.bottomsheet.BottomSheetBehavior
 import com.google.android.material.bottomsheet.BottomSheetDialog
@@ -25,6 +20,9 @@ import eu.kanade.tachiyomi.source.SourceManager
 import eu.kanade.tachiyomi.source.online.HttpSource
 import eu.kanade.tachiyomi.ui.base.SmallToolbarInterface
 import eu.kanade.tachiyomi.ui.base.controller.BaseController
+import eu.kanade.tachiyomi.ui.main.compose.mainShellState
+import eu.kanade.tachiyomi.ui.main.compose.recordAppBarScrollProgress
+import eu.kanade.tachiyomi.ui.main.compose.rememberShellContentPadding
 import eu.kanade.tachiyomi.ui.migration.compose.ComposeViewBinding
 import eu.kanade.tachiyomi.ui.migration.compose.createComposeViewBinding
 import eu.kanade.tachiyomi.ui.migration.compose.setOwnersFrom
@@ -34,10 +32,7 @@ import eu.kanade.tachiyomi.ui.migration.manga.design.compose.PreMigrationUiState
 import eu.kanade.tachiyomi.ui.migration.manga.process.MigrationListController
 import eu.kanade.tachiyomi.ui.migration.manga.process.MigrationProcedureConfig
 import eu.kanade.tachiyomi.util.compose.AppComposeTheme
-import eu.kanade.tachiyomi.util.view.activityBinding
 import eu.kanade.tachiyomi.util.view.expand
-import eu.kanade.tachiyomi.util.view.fullAppBarHeight
-import eu.kanade.tachiyomi.util.view.requestApplyInsetsWhenAttached
 import eu.kanade.tachiyomi.util.view.withFadeTransaction
 import uy.kohesive.injekt.api.get
 import uy.kohesive.injekt.injectLazy
@@ -59,8 +54,6 @@ class PreMigrationController(
     private var dialog: BottomSheetDialog? = null
 
     private var uiState by mutableStateOf(PreMigrationUiState())
-    private var topPaddingPx by mutableIntStateOf(0)
-    private var bottomPaddingPx by mutableIntStateOf(0)
 
     override fun getTitle() = view?.context?.getString(R.string.select_sources)
 
@@ -69,37 +62,21 @@ class PreMigrationController(
     override fun onViewCreated(view: View) {
         super.onViewCreated(view)
         binding.setOwnersFrom(activity ?: binding.composeView.context)
-        setupWindowInsets()
         dialog = null
         ensureItems()
         rebuildUiState()
         binding.composeView.setContent {
-            val density = LocalDensity.current
             AppComposeTheme {
                 PreMigrationScreen(
                     state = uiState,
-                    topPadding = with(density) { topPaddingPx.toDp() },
-                    bottomPadding = with(density) { bottomPaddingPx.toDp() },
+                    contentPadding = rememberShellContentPadding(mainShellState),
                     onToggle = { index -> toggleItem(index) },
                     onMoveUp = { index -> moveItem(index, -1) },
                     onMoveDown = { index -> moveItem(index, 1) },
                     onMigrateClick = { showOptionsDialog() },
+                    onScrollProgress = { recordAppBarScrollProgress(it) },
                 )
             }
-        }
-    }
-
-    private fun setupWindowInsets() {
-        val composeView = binding.composeView
-        ViewCompat.setOnApplyWindowInsetsListener(composeView) { _, insets ->
-            val systemInsets = insets.getInsets(WindowInsetsCompat.Type.systemBars())
-            topPaddingPx = systemInsets.top + (fullAppBarHeight ?: 0)
-            bottomPaddingPx = systemInsets.bottom
-            insets
-        }
-        composeView.requestApplyInsetsWhenAttached()
-        activityBinding?.appBar?.doOnLayout {
-            composeView.requestApplyInsets()
         }
     }
 

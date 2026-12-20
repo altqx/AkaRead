@@ -6,7 +6,7 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
@@ -24,8 +24,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalView
@@ -46,7 +45,6 @@ import eu.kanade.tachiyomi.ui.library.BulkSharedTag
 import eu.kanade.tachiyomi.ui.library.MangaStackRecyclerView
 import eu.kanade.tachiyomi.ui.library.setupMangaCoverStack
 import eu.kanade.tachiyomi.util.system.dpToPx
-import eu.kanade.tachiyomi.util.system.isInNightMode
 import eu.kanade.tachiyomi.util.view.tagChipColors
 
 private const val DEFAULT_POSITION = 0
@@ -95,7 +93,7 @@ fun BulkEditMangaDialogContent(
     val keyboardController = LocalSoftwareKeyboardController.current
     val focusManager = LocalFocusManager.current
     val view = LocalView.current
-    val dark = LocalContext.current.isInNightMode()
+    val dark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
     val tagColors = remember(view, dark, amoled) { view.tagChipColors(dark, amoled) }
 
     LaunchedEffect(editingTag) {
@@ -179,7 +177,7 @@ fun BulkEditMangaDialogContent(
         onDismiss()
     }
 
-    Column(modifier = modifier) {
+    Column(modifier = modifier.imePadding()) {
         Text(
             text = title,
             style = MaterialTheme.typography.headlineSmall,
@@ -188,8 +186,8 @@ fun BulkEditMangaDialogContent(
         Column(
             modifier =
                 Modifier
-                    .verticalScroll(rememberScrollState())
-                    .heightIn(max = LocalConfiguration.current.screenHeightDp.dp * 0.7f),
+                    .weight(1f, fill = false)
+                    .verticalScroll(rememberScrollState()),
         ) {
             AndroidView(
                 factory = { context ->

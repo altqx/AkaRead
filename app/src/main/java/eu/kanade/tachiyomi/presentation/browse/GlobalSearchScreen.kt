@@ -5,8 +5,7 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
@@ -17,6 +16,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
@@ -30,16 +30,20 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import eu.kanade.tachiyomi.R
+import eu.kanade.tachiyomi.presentation.core.components.LoadingScreen
 import eu.kanade.tachiyomi.presentation.core.components.MangaCover
 
 data class GlobalSearchMangaUi(
     val id: Long? = null,
+    val sourceId: Long = 0L,
     val title: String,
     val coverModel: Any? = null,
     val subtitle: String? = null,
@@ -61,6 +65,7 @@ data class GlobalSearchSourceUi(
 data class GlobalSearchState(
     val query: String = "",
     val sources: List<GlobalSearchSourceUi> = emptyList(),
+    val isLoading: Boolean = false,
     val loadingFooterVisible: Boolean = false,
     val showOnlyResults: Boolean = false,
     val pinnedOnly: Boolean = false,
@@ -68,18 +73,34 @@ data class GlobalSearchState(
     val emptyText: String? = null,
 )
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun GlobalSearchScreen(
     state: GlobalSearchState,
     modifier: Modifier = Modifier,
+    contentPadding: PaddingValues = PaddingValues(0.dp),
+    nestedScrollConnection: NestedScrollConnection? = null,
     onMangaClick: (GlobalSearchMangaUi) -> Unit = {},
     onMangaLongClick: (GlobalSearchMangaUi) -> Unit = {},
     onSourceClick: (GlobalSearchSourceUi) -> Unit = {},
     onShowOnlyResultsChange: ((Boolean) -> Unit)? = null,
     onPinnedOnlyChange: ((Boolean) -> Unit)? = null,
 ) {
-    LazyColumn(modifier = modifier.fillMaxSize()) {
+    if (state.isLoading && state.sources.isEmpty()) {
+        LoadingScreen(modifier = modifier.fillMaxSize().padding(contentPadding))
+        return
+    }
+
+    val scrollModifier =
+        if (nestedScrollConnection != null) {
+            Modifier.nestedScroll(nestedScrollConnection)
+        } else {
+            Modifier
+        }
+
+    LazyColumn(
+        modifier = modifier.fillMaxSize().then(scrollModifier),
+        contentPadding = contentPadding,
+    ) {
         if (state.showSourceFilter && (onShowOnlyResultsChange != null || onPinnedOnlyChange != null)) {
             item(key = "filter_header", contentType = "filter_header") {
                 Row(
@@ -104,7 +125,7 @@ fun GlobalSearchScreen(
             }
         }
 
-        if (state.sources.isEmpty() && !state.loadingFooterVisible) {
+        if (state.sources.isEmpty() && !state.loadingFooterVisible && !state.isLoading) {
             item(key = "empty", contentType = "empty") {
                 Box(
                     modifier = Modifier.fillMaxWidth().padding(32.dp),
@@ -170,7 +191,7 @@ private fun GlobalSearchSourceCard(
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = (if (source.highlighted) "▶ " else "") + source.sourceName,
-                    style = MaterialTheme.typography.bodyLarge,
+                    style = MaterialTheme.typography.titleSmall,
                     color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -196,7 +217,7 @@ private fun GlobalSearchSourceCard(
         when {
             source.results == null -> {
                 Box(
-                    modifier = Modifier.fillMaxWidth().height(208.dp),
+                    modifier = Modifier.fillMaxWidth().height(180.dp),
                     contentAlignment = Alignment.Center,
                 ) {
                     CircularProgressIndicator()
@@ -206,7 +227,7 @@ private fun GlobalSearchSourceCard(
                 Text(
                     text = stringResource(if (source.filtersOnlySkipped) R.string.no_filters_applied else R.string.no_results_found),
                     style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurface,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
                 )
             }
@@ -221,7 +242,6 @@ private fun GlobalSearchSourceCard(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
 @Composable
 fun MangaGridSection(
     mangas: List<GlobalSearchMangaUi>,
@@ -229,12 +249,12 @@ fun MangaGridSection(
     onItemLongClick: (GlobalSearchMangaUi) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
-    FlowRow(
-        modifier = modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+    LazyRow(
+        modifier = modifier.fillMaxWidth().padding(bottom = 12.dp),
+        contentPadding = PaddingValues(horizontal = 16.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        mangas.forEach { manga ->
+        items(mangas) { manga ->
             GlobalSearchMangaGridItem(
                 manga = manga,
                 onClick = { onItemClick(manga) },
@@ -254,40 +274,46 @@ private fun GlobalSearchMangaGridItem(
 ) {
     val dimmed = manga.isFavorite || manga.isDuplicateInLibrary
     Column(
-        modifier = modifier.width(120.dp).combinedClickable(role = Role.Button, onClick = onClick, onLongClick = onLongClick),
+        modifier = modifier.width(112.dp).combinedClickable(role = Role.Button, onClick = onClick, onLongClick = onLongClick),
     ) {
         Box(
-            modifier = Modifier.fillMaxWidth().aspectRatio(2f / 3f).clip(RoundedCornerShape(6.dp)),
+            modifier = Modifier.fillMaxWidth().aspectRatio(2f / 3f).clip(RoundedCornerShape(8.dp)),
         ) {
             MangaCover(
                 model = manga.coverModel,
-                modifier = Modifier.fillMaxSize().then(if (dimmed) Modifier.alpha(0.34f) else Modifier),
+                modifier = Modifier.fillMaxSize().then(if (dimmed) Modifier.alpha(0.38f) else Modifier),
                 contentDescription = manga.title,
             )
-            if (manga.isFavorite) {
-                GridBadge(text = stringResource(R.string.in_library), modifier = Modifier.align(Alignment.TopStart))
-            } else if (manga.unreadCount > 0) {
-                GridBadge(text = manga.unreadCount.toString(), modifier = Modifier.align(Alignment.TopStart))
-            }
-            if (manga.isDuplicateInLibrary) {
-                GridBadge(text = stringResource(R.string.duplicate_in_library), modifier = Modifier.align(Alignment.TopEnd))
+            Column(
+                modifier = Modifier.align(Alignment.TopStart).padding(4.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                if (manga.isFavorite) {
+                    GridBadge(text = stringResource(R.string.in_library))
+                } else if (manga.unreadCount > 0) {
+                    GridBadge(text = manga.unreadCount.toString())
+                }
+                if (manga.isDuplicateInLibrary) {
+                    GridBadge(text = stringResource(R.string.duplicate_in_library))
+                }
             }
         }
         Text(
             text = manga.title,
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurface,
-            maxLines = 1,
+            maxLines = 2,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(top = 4.dp),
+            modifier = Modifier.padding(top = 6.dp),
         )
         if (!manga.subtitle.isNullOrBlank()) {
             Text(
                 text = manga.subtitle,
-                style = MaterialTheme.typography.bodySmall,
+                style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(top = 2.dp),
             )
         }
     }
@@ -299,7 +325,7 @@ private fun GridBadge(
     modifier: Modifier = Modifier,
 ) {
     Surface(
-        modifier = modifier.padding(4.dp),
+        modifier = modifier,
         shape = RoundedCornerShape(4.dp),
         color = MaterialTheme.colorScheme.primary,
         contentColor = MaterialTheme.colorScheme.onPrimary,

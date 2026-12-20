@@ -6,32 +6,24 @@ import android.view.MenuInflater
 import android.view.MenuItem
 import android.view.View
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.platform.LocalDensity
-import androidx.core.view.ViewCompat
-import androidx.core.view.WindowInsetsCompat
-import androidx.core.view.doOnLayout
 import androidx.core.view.forEach
 import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.ui.base.controller.BaseCoroutineController
+import eu.kanade.tachiyomi.ui.main.compose.mainShellState
+import eu.kanade.tachiyomi.ui.main.compose.rememberShellContentPadding
 import eu.kanade.tachiyomi.ui.more.stats.compose.ComposeViewBinding
 import eu.kanade.tachiyomi.ui.more.stats.compose.createComposeViewBinding
 import eu.kanade.tachiyomi.ui.more.stats.compose.setOwnersFrom
 import eu.kanade.tachiyomi.ui.setting.database.compose.ClearDatabaseScreen
 import eu.kanade.tachiyomi.util.compose.AppComposeTheme
-import eu.kanade.tachiyomi.util.view.activityBinding
-import eu.kanade.tachiyomi.util.view.fullAppBarHeight
-import eu.kanade.tachiyomi.util.view.requestApplyInsetsWhenAttached
 import eu.kanade.tachiyomi.util.view.snack
 
 class ClearDatabaseController : BaseCoroutineController<ComposeViewBinding, ClearDatabasePresenter>() {
     private var sourceItems by mutableStateOf<List<ClearDatabaseSourceItem>>(emptyList())
     private var selectedSourceIds by mutableStateOf<Set<Long>>(emptySet())
     private var showClearDialog by mutableStateOf(false)
-    private var topPaddingPx by mutableIntStateOf(0)
-    private var bottomPaddingPx by mutableIntStateOf(0)
     private var menu: Menu? = null
 
     override fun createBinding(inflater: LayoutInflater): ComposeViewBinding = createComposeViewBinding(inflater.context)
@@ -43,16 +35,20 @@ class ClearDatabaseController : BaseCoroutineController<ComposeViewBinding, Clea
     override fun onViewCreated(view: View) {
         super.onViewCreated(view)
         activity?.let { binding.setOwnersFrom(it) }
-        setupWindowInsets()
         binding.composeView.setContent {
-            val density = LocalDensity.current
+            val contentPadding =
+                rememberShellContentPadding(
+                    shellState = mainShellState,
+                    includeTop = true,
+                    includeBottom = true,
+                )
             AppComposeTheme {
                 ClearDatabaseScreen(
                     items = sourceItems,
                     selectedSourceIds = selectedSourceIds,
                     showClearDialog = showClearDialog,
-                    topPadding = with(density) { topPaddingPx.toDp() },
-                    bottomPadding = with(density) { bottomPaddingPx.toDp() },
+                    topPadding = contentPadding.calculateTopPadding(),
+                    bottomPadding = contentPadding.calculateBottomPadding(),
                     onItemClick = ::onItemClick,
                     onClearClick = {
                         if (selectedSourceIds.isNotEmpty()) {
@@ -67,18 +63,6 @@ class ClearDatabaseController : BaseCoroutineController<ComposeViewBinding, Clea
                 )
             }
         }
-    }
-
-    private fun setupWindowInsets() {
-        val composeView = binding.composeView
-        ViewCompat.setOnApplyWindowInsetsListener(composeView) { _, insets ->
-            val systemInsets = insets.getInsets(WindowInsetsCompat.Type.systemBars())
-            topPaddingPx = systemInsets.top + (fullAppBarHeight ?: 0)
-            bottomPaddingPx = systemInsets.bottom
-            insets
-        }
-        composeView.requestApplyInsetsWhenAttached()
-        activityBinding?.appBar?.doOnLayout { composeView.requestApplyInsets() }
     }
 
     override fun onDestroyView(view: View) {

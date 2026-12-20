@@ -9,12 +9,17 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Restore
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -29,6 +34,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
@@ -127,7 +133,9 @@ fun EditMangaDialogContent(
     }
 
     fun applySeriesTypeForTags(currentTags: List<String>) {
-        seriesTypePosition = seriesTypeForTags(currentTags) - 1
+        val next = seriesTypeForTags(currentTags) - 1
+        seriesTypePosition = next
+        resetsReadingModeVisible = next != initialSeriesTypePosition
     }
 
     fun commitTagInput(closeKeyboard: Boolean) {
@@ -163,16 +171,22 @@ fun EditMangaDialogContent(
             description,
             tags.toList(),
             statusPosition,
-            if (resetsReadingModeVisible) seriesTypePosition + 1 else null,
+            if (seriesTypePosition != initialSeriesTypePosition) seriesTypePosition + 1 else null,
             languagePosition,
         )
         onDismiss()
     }
 
-    Column(modifier = modifier) {
-        Box(modifier = Modifier.fillMaxWidth()) {
+    Column(modifier = modifier.imePadding()) {
+        Box(
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .weight(1f, fill = false),
+        ) {
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(10.dp),
                 modifier =
                     Modifier
                         .verticalScroll(scrollState)
@@ -184,8 +198,8 @@ fun EditMangaDialogContent(
                     contentDescription = stringResource(R.string.cover_of_image),
                     modifier =
                         Modifier
-                            .padding(bottom = 10.dp)
-                            .size(width = 75.dp, height = 150.dp)
+                            .size(width = 88.dp, height = 132.dp)
+                            .clip(MaterialTheme.shapes.medium)
                             .combinedClickable(
                                 onClick = onCoverClick,
                                 onLongClick = { onCoverLongClick() },
@@ -367,24 +381,24 @@ private fun EditMangaTextField(
     modifier: Modifier = Modifier,
     singleLine: Boolean = true,
 ) {
-    val fieldModifier =
-        if (originalText != null) {
-            modifier.combinedClickable(
-                onClick = {},
-                onLongClick = {
-                    if (value.isBlank()) {
-                        onValueChange(value + originalText)
-                    }
-                },
-            )
-        } else {
-            modifier
-        }
     OutlinedTextField(
         value = value,
         onValueChange = onValueChange,
         placeholder = { Text(text = hint) },
         singleLine = singleLine,
-        modifier = fieldModifier,
+        trailingIcon =
+            if (originalText != null && value.isNotEmpty() && value != originalText) {
+                {
+                    IconButton(onClick = { onValueChange("") }) {
+                        Icon(
+                            imageVector = Icons.Filled.Restore,
+                            contentDescription = stringResource(R.string.restore),
+                        )
+                    }
+                }
+            } else {
+                null
+            },
+        modifier = modifier,
     )
 }

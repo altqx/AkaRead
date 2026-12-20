@@ -4,6 +4,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -28,10 +29,15 @@ fun ExpandedFilterSheetContent(
     modifier: Modifier = Modifier,
 ) {
     // tick invalidates this list after an activeFilter changed in place on the model.
-    LazyColumn(modifier = modifier.fillMaxSize()) {
+    LazyColumn(
+        modifier =
+            modifier
+                .fillMaxSize()
+                .navigationBarsPadding(),
+    ) {
         items(
             items = filters,
-            key = { filter -> filter.headerName },
+            key = { filter -> System.identityHashCode(filter.tagGroup) },
         ) { filter ->
             ExpandedFilterGroup(
                 filter = filter,
@@ -83,7 +89,7 @@ private fun ExpandedFilterGroup(
                             if (activated) {
                                 MaterialTheme.colorScheme.secondary
                             } else {
-                                MaterialTheme.colorScheme.onBackground
+                                MaterialTheme.colorScheme.onSurface
                             },
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
@@ -91,7 +97,7 @@ private fun ExpandedFilterGroup(
                             Modifier
                                 .fillMaxWidth()
                                 .clickable { onOptionSelected(index) }
-                                .padding(start = 12.dp, top = 12.dp, bottom = 12.dp),
+                                .padding(horizontal = 12.dp, vertical = 12.dp),
                     )
                 }
             }

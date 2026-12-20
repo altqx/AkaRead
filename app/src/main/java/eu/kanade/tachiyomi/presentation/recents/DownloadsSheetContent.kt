@@ -8,13 +8,12 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.DragHandle
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
@@ -35,6 +34,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
@@ -61,7 +61,12 @@ fun DownloadsSheetContent(
     onMoveToTop: ((DownloadUiState) -> Unit)? = null,
     onMoveToBottom: ((DownloadUiState) -> Unit)? = null,
 ) {
-    Column(modifier = modifier.fillMaxWidth()) {
+    Column(
+        modifier =
+            modifier
+                .fillMaxWidth()
+                .navigationBarsPadding(),
+    ) {
         Row(
             modifier =
                 Modifier
@@ -149,7 +154,7 @@ private fun DownloadRow(
     var menuExpanded by remember { mutableStateOf(false) }
     val showOverflow = onMoveToTop != null || onMoveToBottom != null
     Surface(
-        color = MaterialTheme.colorScheme.surface,
+        color = Color.Transparent,
         modifier =
             Modifier
                 .fillMaxWidth()
@@ -159,20 +164,14 @@ private fun DownloadRow(
                 ),
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp),
+            modifier = Modifier.padding(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Icon(
-                imageVector = Icons.Filled.DragHandle,
-                contentDescription = stringResource(R.string.reorder),
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(24.dp),
-            )
             Column(
                 modifier =
                     Modifier
                         .weight(1f)
-                        .padding(start = 8.dp, end = 8.dp),
+                        .padding(end = 8.dp),
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
@@ -200,13 +199,31 @@ private fun DownloadRow(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
+                val isError = download.status == ChapterDownloadUiState.Error
                 val progressColor =
-                    if (download.status == ChapterDownloadUiState.Error) {
+                    if (isError) {
                         MaterialTheme.colorScheme.error
                     } else {
                         MaterialTheme.colorScheme.primary
                     }
-                if (download.progress != null) {
+                if (isError) {
+                    Text(
+                        text = stringResource(R.string.download_error),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.error,
+                        maxLines = 1,
+                        modifier = Modifier.padding(top = 2.dp),
+                    )
+                    LinearProgressIndicator(
+                        progress = { 1f },
+                        modifier =
+                            Modifier
+                                .fillMaxWidth()
+                                .padding(top = 4.dp),
+                        color = progressColor,
+                        trackColor = MaterialTheme.colorScheme.errorContainer,
+                    )
+                } else if (download.progress != null) {
                     LinearProgressIndicator(
                         progress = { download.progress.coerceIn(0f, 1f) },
                         modifier =

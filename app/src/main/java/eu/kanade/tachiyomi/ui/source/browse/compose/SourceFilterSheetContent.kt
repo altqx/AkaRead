@@ -29,6 +29,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.rememberNestedScrollInteropConnection
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -60,13 +62,22 @@ fun SourceFilterSheetContent(
     modifier: Modifier = Modifier,
 ) {
     var tick by remember(items) { mutableIntStateOf(0) }
-    var expandedGroups by remember(items) { mutableStateOf<Set<Int>>(emptySet()) }
+    var expandedGroups by remember {
+        mutableStateOf(
+            items
+                .filterIsInstance<SortGroup>()
+                .map { "sort:${it.filter.name}" }
+                .toSet(),
+        )
+    }
     val bump: () -> Unit = { tick++ }
+    val nestedScrollInterop = rememberNestedScrollInteropConnection()
 
     Column(
         modifier =
             modifier
                 .fillMaxWidth()
+                .nestedScroll(nestedScrollInterop)
                 .verticalScroll(rememberScrollState())
                 .padding(vertical = 12.dp),
     ) {
@@ -90,7 +101,7 @@ fun SourceFilterSheetContent(
         items.forEach { item ->
             when (item) {
                 is GroupItem -> {
-                    val key = System.identityHashCode(item)
+                    val key = "group:${item.filter.name}"
                     val expanded = key in expandedGroups
                     FilterGroupHeader(
                         title = item.filter.name,
@@ -108,7 +119,7 @@ fun SourceFilterSheetContent(
                 }
 
                 is SortGroup -> {
-                    val key = System.identityHashCode(item)
+                    val key = "sort:${item.filter.name}"
                     val expanded = key in expandedGroups
                     FilterGroupHeader(
                         title = item.filter.name,
@@ -216,42 +227,44 @@ private fun SourceFilterSelectRow(
             .getOrNull(filter.state)
             ?.toString()
             .orEmpty()
-    Box(modifier = Modifier.fillMaxWidth()) {
-        Row(
-            modifier =
-                Modifier
-                    .fillMaxWidth()
-                    .clickable { expanded = true }
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                text = "${filter.name}: ",
-                style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.weight(1f),
-            )
-            Text(
-                text = selected,
-                style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Icon(
-                imageVector = Icons.Filled.ArrowDropDown,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-            filter.values.forEachIndexed { index, value ->
-                DropdownMenuItem(
-                    text = { Text(text = value.toString()) },
-                    onClick = {
-                        filter.state = index
-                        expanded = false
-                        onMutated()
-                    },
+    Row(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .clickable { expanded = true }
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = "${filter.name}: ",
+            style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.weight(1f),
+        )
+        Box {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = selected,
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                Icon(
+                    imageVector = Icons.Filled.ArrowDropDown,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+                filter.values.forEachIndexed { index, value ->
+                    DropdownMenuItem(
+                        text = { Text(text = value.toString()) },
+                        onClick = {
+                            filter.state = index
+                            expanded = false
+                            onMutated()
+                        },
+                    )
+                }
             }
         }
     }

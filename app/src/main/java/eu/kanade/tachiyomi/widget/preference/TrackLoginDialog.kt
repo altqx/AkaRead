@@ -27,10 +27,17 @@ import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 
 class TrackLoginDialog(
-    @StringRes private val usernameLabelRes: Int? = null,
     bundle: Bundle? = null,
 ) : ComposeDialogController(bundle) {
-    private val service = Injekt.get<TrackManager>().getService(args.getInt("key"))!!
+    private val service = Injekt.get<TrackManager>().getService(args.getInt(KEY_SERVICE_ID))!!
+
+    @StringRes
+    private val usernameLabelRes: Int? =
+        if (args.containsKey(KEY_USERNAME_LABEL_RES)) {
+            args.getInt(KEY_USERNAME_LABEL_RES)
+        } else {
+            null
+        }
 
     var canLogout = true
 
@@ -41,8 +48,19 @@ class TrackLoginDialog(
     constructor(
         service: TrackService,
         @StringRes usernameLabelRes: Int?,
-    ) :
-        this(usernameLabelRes, Bundle().apply { putInt("key", service.id) })
+    ) : this(
+        Bundle().apply {
+            putInt(KEY_SERVICE_ID, service.id)
+            if (usernameLabelRes != null) {
+                putInt(KEY_USERNAME_LABEL_RES, usernameLabelRes)
+            }
+        },
+    )
+
+    companion object {
+        private const val KEY_SERVICE_ID = "key"
+        private const val KEY_USERNAME_LABEL_RES = "username_label_res"
+    }
 
     @Composable
     override fun DialogContent() {

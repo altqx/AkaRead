@@ -86,7 +86,7 @@ private fun CategorySelectionRow(
                 .fillMaxWidth()
                 .height(48.dp)
                 .clickable(role = Role.Checkbox) { onStateChange(nextState) }
-                .padding(start = 12.dp),
+                .padding(horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         TriStateCheckbox(

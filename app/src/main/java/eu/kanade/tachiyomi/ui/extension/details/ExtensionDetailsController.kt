@@ -13,11 +13,13 @@ import android.view.Menu
 import android.view.MenuInflater
 import android.view.MenuItem
 import android.view.View
+import android.view.ViewGroup
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.doOnLayout
@@ -47,11 +49,14 @@ import eu.kanade.tachiyomi.source.preferenceKey
 import eu.kanade.tachiyomi.source.sourcePreferences
 import eu.kanade.tachiyomi.ui.base.controller.BaseCoroutineController
 import eu.kanade.tachiyomi.ui.extension.details.compose.ComposeViewBinding
+import eu.kanade.tachiyomi.ui.extension.details.compose.ExtensionDetailsHeader
 import eu.kanade.tachiyomi.ui.extension.details.compose.ExtensionDetailsHeaderUiState
 import eu.kanade.tachiyomi.ui.extension.details.compose.ExtensionDetailsScreen
 import eu.kanade.tachiyomi.ui.extension.details.compose.createComposeViewBinding
 import eu.kanade.tachiyomi.ui.extension.details.compose.setOwnersFrom
 import eu.kanade.tachiyomi.ui.extension.getApplicationIcon
+import eu.kanade.tachiyomi.ui.main.compose.mainShellState
+import eu.kanade.tachiyomi.ui.main.compose.rememberShellContentPadding
 import eu.kanade.tachiyomi.ui.setting.DSL
 import eu.kanade.tachiyomi.ui.setting.defaultValue
 import eu.kanade.tachiyomi.ui.setting.iconRes
@@ -93,6 +98,7 @@ class ExtensionDetailsController(
     private var prefsRecyclerView: RecyclerView? = null
 
     private var headerState by mutableStateOf<ExtensionDetailsHeaderUiState?>(null)
+    private var extensionMissing by mutableStateOf(false)
     private var showHeader by mutableStateOf(false)
     private var showUninstallDialog by mutableStateOf(false)
     private var topPaddingPx by mutableIntStateOf(0)
@@ -122,7 +128,7 @@ class ExtensionDetailsController(
 
     override fun createBinding(inflater: LayoutInflater) = createComposeViewBinding(inflater.context)
 
-    override val presenter = ExtensionDetailsPresenter(args.getString(PKGNAME_KEY)!!)
+    override val presenter = ExtensionDetailsPresenter(args.getString(PKGNAME_KEY).orEmpty())
 
     override fun getTitle(): String? {
         val enabledLanguages by lazy { preferences.enabledLanguages().get() }
@@ -144,15 +150,17 @@ class ExtensionDetailsController(
                     clipToPadding = false
                 }
             headerState = null
+            extensionMissing = true
             showHeader = false
             webViewSource = null
             setComposeContent()
             return
         }
+        extensionMissing = false
 
         val context = view.context
 
-        val themedContext by lazy { getPreferenceThemeContext() }
+        val themedContext = getPreferenceThemeContext() ?: context
         val manager = PreferenceManager(themedContext)
         val dataStore =
             SharedPreferencesDataStore(
@@ -192,26 +200,6 @@ class ExtensionDetailsController(
 
         manager.setPreferences(screen)
 
-        val concatAdapterConfig =
-            ConcatAdapter.Config
-                .Builder()
-                .setStableIdMode(ConcatAdapter.Config.StableIdMode.ISOLATED_STABLE_IDS)
-                .build()
-        screen.setShouldUseGeneratedIds(true)
-        val recycler =
-            RecyclerView(themedContext).apply {
-                clipToPadding = false
-                layoutManager = LinearLayoutManagerAccurateOffset(context)
-                adapter =
-                    ConcatAdapter(
-                        concatAdapterConfig,
-                        PreferenceGroupAdapter(screen),
-                    )
-                addItemDecoration(ExtensionSettingsDividerItemDecoration(context))
-            }
-        prefsRecyclerView = recycler
-        scrollViewWith(recycler, customPadding = true)
-
         webViewSource =
             extension.sources
                 .filterIsInstance<HttpSource>()
@@ -230,35 +218,111 @@ class ExtensionDetailsController(
                 showWebViewButton = webViewSource != null,
             )
 
-        setComposeContent()
-    }
-
-    private fun setComposeContent() {
-        if (prefsRecyclerView == null) {
-            prefsRecyclerView =
-                RecyclerView(binding.composeView.context).apply {
-                    clipToPadding = false
-                }
-        }
-        val recyclerView = prefsRecyclerView!!
-        binding.composeView.setContent {
-            val density = LocalDensity.current
-            AppComposeTheme {
-                ExtensionDetailsScreen(
-                    headerState = headerState,
-                    showHeader = showHeader,
-                    showUninstallDialog = showUninstallDialog,
-                    prefsView = recyclerView,
-                    topPadding = with(density) { topPaddingPx.toDp() },
-                    bottomPadding = with(density) { bottomPaddingPx.toDp() },
+        val concatAdapterConfig =
+            ConcatAdapter.Config
+                .Builder()
+                .setStableIdMode(ConcatAdapter.Config.StableIdMode.ISOLATED_STABLE_IDS)
+                .build()
+        screen.setShouldUseGeneratedIds(true)
+        val headerAdapter =
+            headerState?.takeIf { showHeader }?.let { state ->
+                ExtensionHeaderAdapter(
+                    state = state,
                     onUninstallClick = ::onUninstallClick,
-                    onUninstallConfirm = ::onUninstallConfirm,
-                    onUninstallDismiss = { showUninstallDialog = false },
                     onAppInfoClick = ::openAppInfo,
                     onWebViewClick = ::openWebView,
                 )
             }
+        val concatAdapter =
+            if (headerAdapter != null) {
+                ConcatAdapter(concatAdapterConfig, headerAdapter, PreferenceGroupAdapter(screen))
+            } else {
+                ConcatAdapter(concatAdapterConfig, PreferenceGroupAdapter(screen))
+            }
+        val recycler =
+            RecyclerView(themedContext).apply {
+                clipToPadding = false
+                layoutManager = LinearLayoutManagerAccurateOffset(context)
+                adapter = concatAdapter
+                addItemDecoration(ExtensionSettingsDividerItemDecoration(context))
+            }
+        prefsRecyclerView = recycler
+        scrollViewWith(recycler, customPadding = true)
+
+        setComposeContent()
+    }
+
+    private fun setComposeContent() {
+        val recyclerView =
+            prefsRecyclerView ?: RecyclerView(binding.composeView.context)
+                .apply {
+                    clipToPadding = false
+                }.also { prefsRecyclerView = it }
+        binding.composeView.setContent {
+            AppComposeTheme {
+                val contentPadding = rememberShellContentPadding(mainShellState)
+                ExtensionDetailsScreen(
+                    headerState = headerState,
+                    extensionMissing = extensionMissing,
+                    showUninstallDialog = showUninstallDialog,
+                    prefsView = recyclerView,
+                    contentPadding = contentPadding,
+                    onUninstallConfirm = ::onUninstallConfirm,
+                    onUninstallDismiss = { showUninstallDialog = false },
+                )
+            }
         }
+    }
+
+    private class ExtensionHeaderAdapter(
+        private val state: ExtensionDetailsHeaderUiState,
+        private val onUninstallClick: () -> Unit,
+        private val onAppInfoClick: () -> Unit,
+        private val onWebViewClick: () -> Unit,
+    ) : RecyclerView.Adapter<ExtensionHeaderAdapter.ViewHolder>() {
+        init {
+            setHasStableIds(true)
+        }
+
+        override fun getItemId(position: Int): Long = 1L
+
+        override fun getItemCount(): Int = 1
+
+        override fun onCreateViewHolder(
+            parent: ViewGroup,
+            viewType: Int,
+        ): ViewHolder {
+            val composeView =
+                ComposeView(parent.context).apply {
+                    layoutParams =
+                        RecyclerView.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            ViewGroup.LayoutParams.WRAP_CONTENT,
+                        )
+                    setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
+                }
+            return ViewHolder(composeView)
+        }
+
+        override fun onBindViewHolder(
+            holder: ViewHolder,
+            position: Int,
+        ) {
+            holder.composeView.setContent {
+                AppComposeTheme {
+                    ExtensionDetailsHeader(
+                        state = state,
+                        onUninstallClick = onUninstallClick,
+                        onAppInfoClick = onAppInfoClick,
+                        onWebViewClick = onWebViewClick,
+                    )
+                }
+            }
+        }
+
+        class ViewHolder(
+            val composeView: ComposeView,
+        ) : RecyclerView.ViewHolder(composeView)
     }
 
     private fun setupWindowInsets() {
@@ -544,16 +608,17 @@ class ExtensionDetailsController(
         }
     }
 
-    private fun getPreferenceThemeContext(): Context {
+    private fun getPreferenceThemeContext(): Context? {
+        val currentActivity = activity ?: return null
         val tv = TypedValue()
-        activity!!.theme.resolveAttribute(R.attr.preferenceTheme, tv, true)
-        return ContextThemeWrapper(activity, tv.resourceId)
+        currentActivity.theme.resolveAttribute(R.attr.preferenceTheme, tv, true)
+        return ContextThemeWrapper(currentActivity, tv.resourceId)
     }
 
     override fun onDisplayPreferenceDialog(preference: Preference) {
         if (!isAttached) return
 
-        val screen = preference.parent!!
+        val screen = preference.parent ?: return
 
         lastOpenPreferencePosition =
             (0 until screen.preferenceCount).indexOfFirst {
@@ -631,7 +696,10 @@ class ExtensionDetailsController(
     override fun <T : Preference> findPreference(key: CharSequence): T? {
         // We track [lastOpenPreferencePosition] when displaying the dialog
         // [key] isn't useful since there may be duplicates
-        return preferenceScreen!!.getPreference(lastOpenPreferencePosition!!) as T
+        val screen = preferenceScreen ?: return null
+        val position = lastOpenPreferencePosition ?: return null
+        if (position !in 0 until screen.preferenceCount) return null
+        return screen.getPreference(position) as? T
     }
 
     private companion object {

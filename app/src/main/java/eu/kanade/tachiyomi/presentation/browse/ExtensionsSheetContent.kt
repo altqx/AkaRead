@@ -15,13 +15,19 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Sort
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.Badge
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -35,17 +41,24 @@ import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.rememberNestedScrollInteropConnection
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import coil3.compose.AsyncImage
 import eu.kanade.tachiyomi.R
-import eu.kanade.tachiyomi.presentation.core.components.MangaCover
 import eu.kanade.tachiyomi.util.compose.AppComposeTheme
 import java.util.Locale
 
@@ -102,6 +115,7 @@ data class ExtensionsSheetState(
     val query: String = "",
     val isLoading: Boolean = false,
     val installPrivately: Boolean = false,
+    val sortOrderValue: Int = 0,
 )
 
 @Composable
@@ -116,9 +130,13 @@ fun ExtensionsSheetContent(
     onCancelClick: (ExtensionItemUi) -> Unit = {},
     onWebViewClick: (ExtensionItemUi) -> Unit = {},
     onUpdateAllClick: () -> Unit = {},
+    onSortOrderChange: ((Int) -> Unit)? = null,
     onQueryChange: ((String) -> Unit)? = null,
     onLongPress: (ExtensionItemUi) -> Unit = {},
 ) {
+    val installedListState = rememberLazyListState()
+    val availableListState = rememberLazyListState()
+
     Column(modifier = modifier.fillMaxWidth()) {
         PrimaryTabRow(selectedTabIndex = state.selectedTab.ordinal) {
             Tab(
@@ -145,7 +163,7 @@ fun ExtensionsSheetContent(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    Text(state.availableTabTitle ?: stringResource(R.string.extensions))
+                    Text(state.availableTabTitle ?: "Available")
                     val availableCount = state.availableBadgeCount
                     if (availableCount != null && availableCount > 0) {
                         Badge { Text(availableCount.toString()) }
@@ -172,6 +190,7 @@ fun ExtensionsSheetContent(
             ExtensionsSheetTab.INSTALLED ->
                 InstalledExtensionsList(
                     state = state,
+                    listState = installedListState,
                     onExtensionClick = onExtensionClick,
                     onActionButtonClick = onActionButtonClick,
                     onInstallClick = onInstallClick,
@@ -179,11 +198,13 @@ fun ExtensionsSheetContent(
                     onCancelClick = onCancelClick,
                     onWebViewClick = onWebViewClick,
                     onUpdateAllClick = onUpdateAllClick,
+                    onSortOrderChange = onSortOrderChange,
                     onLongPress = onLongPress,
                 )
             ExtensionsSheetTab.AVAILABLE ->
                 AvailableExtensionsList(
                     state = state,
+                    listState = availableListState,
                     onExtensionClick = onExtensionClick,
                     onActionButtonClick = onActionButtonClick,
                     onInstallClick = onInstallClick,
@@ -199,6 +220,7 @@ fun ExtensionsSheetContent(
 @Composable
 private fun InstalledExtensionsList(
     state: ExtensionsSheetState,
+    listState: LazyListState,
     onExtensionClick: (ExtensionItemUi) -> Unit,
     onActionButtonClick: (ExtensionItemUi) -> Unit,
     onInstallClick: (ExtensionItemUi) -> Unit,
@@ -206,14 +228,19 @@ private fun InstalledExtensionsList(
     onCancelClick: (ExtensionItemUi) -> Unit,
     onWebViewClick: (ExtensionItemUi) -> Unit,
     onUpdateAllClick: () -> Unit,
+    onSortOrderChange: ((Int) -> Unit)?,
     onLongPress: (ExtensionItemUi) -> Unit,
 ) {
     val updates = state.installed.filter { it.kind == ExtensionKindUi.INSTALLED && it.hasUpdate }
     val installed = state.installed.filter { it.kind == ExtensionKindUi.INSTALLED && !it.hasUpdate }
     val untrusted = state.installed.filter { it.kind == ExtensionKindUi.UNTRUSTED }
     val canUpdateAll = updates.any { it.installStep == null || it.installStep == ExtensionInstallStepUi.ERROR }
+    val nestedScrollInterop = rememberNestedScrollInteropConnection()
 
-    LazyColumn(modifier = Modifier.fillMaxSize()) {
+    LazyColumn(
+        state = listState,
+        modifier = Modifier.fillMaxSize().nestedScroll(nestedScrollInterop),
+    ) {
         if (updates.isNotEmpty()) {
             item(key = "updates_header", contentType = "header") {
                 ExtensionSectionHeader(
@@ -240,7 +267,11 @@ private fun InstalledExtensionsList(
 
         if (installed.isNotEmpty() || untrusted.isNotEmpty()) {
             item(key = "installed_header", contentType = "header") {
-                ExtensionSectionHeader(title = stringResource(R.string.installed))
+                InstalledSortHeader(
+                    title = stringResource(R.string.installed),
+                    sortOrderValue = state.sortOrderValue,
+                    onSortOrderChange = onSortOrderChange,
+                )
             }
             items(installed, key = { it.pkgName }, contentType = { "extension" }) { item ->
                 ExtensionRow(
@@ -279,8 +310,84 @@ private fun InstalledExtensionsList(
 }
 
 @Composable
+private fun InstalledSortHeader(
+    title: String,
+    sortOrderValue: Int,
+    onSortOrderChange: ((Int) -> Unit)?,
+) {
+    var menuExpanded by remember { mutableStateOf(false) }
+    val sortOptions =
+        listOf(
+            0 to R.string.alphabetically,
+            1 to R.string.recently_updated,
+            2 to R.string.recently_installed,
+            3 to R.string.language,
+        )
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Row(
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.weight(1f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (onSortOrderChange != null) {
+                Box {
+                    TextButton(onClick = { menuExpanded = true }) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.Sort,
+                            contentDescription = stringResource(R.string.sort),
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        val labelRes = sortOptions.firstOrNull { it.first == sortOrderValue }?.second ?: R.string.alphabetically
+                        Text(text = stringResource(labelRes), maxLines = 1)
+                    }
+                    DropdownMenu(
+                        expanded = menuExpanded,
+                        onDismissRequest = { menuExpanded = false },
+                    ) {
+                        sortOptions.forEach { (value, labelRes) ->
+                            DropdownMenuItem(
+                                text = { Text(stringResource(labelRes)) },
+                                trailingIcon =
+                                    if (value == sortOrderValue) {
+                                        {
+                                            Icon(
+                                                imageVector = Icons.Filled.Check,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(18.dp),
+                                            )
+                                        }
+                                    } else {
+                                        null
+                                    },
+                                onClick = {
+                                    menuExpanded = false
+                                    onSortOrderChange(value)
+                                },
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+    }
+}
+
+@Composable
 private fun AvailableExtensionsList(
     state: ExtensionsSheetState,
+    listState: LazyListState,
     onExtensionClick: (ExtensionItemUi) -> Unit,
     onActionButtonClick: (ExtensionItemUi) -> Unit,
     onInstallClick: (ExtensionItemUi) -> Unit,
@@ -289,7 +396,11 @@ private fun AvailableExtensionsList(
     onWebViewClick: (ExtensionItemUi) -> Unit,
     onLongPress: (ExtensionItemUi) -> Unit,
 ) {
-    LazyColumn(modifier = Modifier.fillMaxSize()) {
+    val nestedScrollInterop = rememberNestedScrollInteropConnection()
+    LazyColumn(
+        state = listState,
+        modifier = Modifier.fillMaxSize().nestedScroll(nestedScrollInterop),
+    ) {
         state.availableSections.filter { it.items.isNotEmpty() }.forEach { section ->
             item(key = "available_header_${section.title}", contentType = "header") {
                 ExtensionSectionHeader(title = section.title)
@@ -412,10 +523,11 @@ fun ExtensionRow(
                     modifier = Modifier.size(48.dp).padding(12.dp),
                 )
             } else {
-                MangaCover(
+                AsyncImage(
                     model = item.iconModel,
-                    modifier = Modifier.size(48.dp).clip(RoundedCornerShape(8.dp)),
                     contentDescription = null,
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier.size(44.dp).clip(RoundedCornerShape(8.dp)),
                 )
             }
             Spacer(modifier = Modifier.width(12.dp))

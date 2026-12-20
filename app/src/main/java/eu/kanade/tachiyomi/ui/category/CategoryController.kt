@@ -3,14 +3,16 @@ package eu.kanade.tachiyomi.ui.category
 import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.View
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
+import androidx.compose.foundation.layout.ime
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.platform.LocalDensity
-import androidx.core.view.ViewCompat
-import androidx.core.view.WindowInsetsCompat
-import androidx.core.view.doOnLayout
+import androidx.compose.ui.platform.LocalLayoutDirection
 import com.google.android.material.snackbar.BaseTransientBottomBar
 import com.google.android.material.snackbar.Snackbar
 import eu.kanade.tachiyomi.R
@@ -19,14 +21,16 @@ import eu.kanade.tachiyomi.ui.base.controller.BaseController
 import eu.kanade.tachiyomi.ui.category.CategoryPresenter.Companion.CREATE_CATEGORY_ORDER
 import eu.kanade.tachiyomi.ui.category.compose.CategoryScreen
 import eu.kanade.tachiyomi.ui.main.MainActivity
+import eu.kanade.tachiyomi.ui.main.compose.mainShellState
+import eu.kanade.tachiyomi.ui.main.compose.recordAppBarScrollProgress
+import eu.kanade.tachiyomi.ui.main.compose.recordBottomBarHiddenProgress
+import eu.kanade.tachiyomi.ui.main.compose.rememberShellContentPadding
 import eu.kanade.tachiyomi.ui.more.stats.compose.ComposeViewBinding
 import eu.kanade.tachiyomi.ui.more.stats.compose.createComposeViewBinding
 import eu.kanade.tachiyomi.ui.more.stats.compose.setOwnersFrom
 import eu.kanade.tachiyomi.util.compose.AppComposeTheme
 import eu.kanade.tachiyomi.util.system.toast
-import eu.kanade.tachiyomi.util.view.activityBinding
-import eu.kanade.tachiyomi.util.view.fullAppBarHeight
-import eu.kanade.tachiyomi.util.view.requestApplyInsetsWhenAttached
+import eu.kanade.tachiyomi.util.view.isControllerVisible
 import eu.kanade.tachiyomi.util.view.snack
 
 class CategoryController(
@@ -40,8 +44,6 @@ class CategoryController(
     private var deletedItem: CategoryItem? = null
     private var deletedIndex = -1
     private var snack: Snackbar? = null
-    private var topPaddingPx by mutableIntStateOf(0)
-    private var bottomPaddingPx by mutableIntStateOf(0)
 
     private val presenter = CategoryPresenter(this)
 
@@ -52,42 +54,41 @@ class CategoryController(
     override fun onViewCreated(view: View) {
         super.onViewCreated(view)
         activity?.let { binding.setOwnersFrom(it) }
-        setupWindowInsets()
         binding.composeView.setContent {
-            val density = LocalDensity.current
             AppComposeTheme {
+                val layoutDirection = LocalLayoutDirection.current
+                val shellPadding = rememberShellContentPadding(mainShellState)
+                val imeBottom = WindowInsets.ime.asPaddingValues().calculateBottomPadding()
+                val contentPadding =
+                    PaddingValues(
+                        start = shellPadding.calculateStartPadding(layoutDirection),
+                        top = shellPadding.calculateTopPadding(),
+                        end = shellPadding.calculateEndPadding(layoutDirection),
+                        bottom = maxOf(shellPadding.calculateBottomPadding(), imeBottom),
+                    )
                 CategoryScreen(
                     items = categoryItems,
                     editingCategoryId = editingCategoryId,
                     pendingDeleteItem = pendingDeleteItem,
-                    topPadding = with(density) { topPaddingPx.toDp() },
-                    bottomPadding = with(density) { bottomPaddingPx.toDp() },
+                    contentPadding = contentPadding,
                     onStartEditing = ::startEditing,
+                    onCancelEditing = { editingCategoryId = null },
                     onSubmitEditing = ::onCategoryRename,
                     onDeleteRequest = ::onItemDelete,
                     onDeleteConfirm = ::confirmCategoryDeletion,
                     onDeleteDismiss = { pendingDeleteItem = null },
                     onMove = ::moveCategory,
                     onDragFinished = ::onCategoriesDragFinished,
+                    onScrollProgressChanged = { appBarProgress, bottomBarProgress ->
+                        if (isControllerVisible) {
+                            recordAppBarScrollProgress(appBarProgress)
+                            recordBottomBarHiddenProgress(bottomBarProgress)
+                        }
+                    },
                 )
             }
         }
         presenter.getCategories()
-    }
-
-    private fun setupWindowInsets() {
-        val composeView = binding.composeView
-        ViewCompat.setOnApplyWindowInsetsListener(composeView) { _, insets ->
-            val systemInsets = insets.getInsets(WindowInsetsCompat.Type.systemBars())
-            topPaddingPx = systemInsets.top + (fullAppBarHeight ?: 0)
-            bottomPaddingPx =
-                insets
-                    .getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.ime())
-                    .bottom
-            insets
-        }
-        composeView.requestApplyInsetsWhenAttached()
-        activityBinding?.appBar?.doOnLayout { composeView.requestApplyInsets() }
     }
 
     override fun onDestroyView(view: View) {
@@ -98,7 +99,17 @@ class CategoryController(
         super.onDestroyView(view)
     }
 
+    override fun onDestroy() {
+        presenter.onDestroy()
+        super.onDestroy()
+    }
+
     override fun handleBack(): Boolean {
+        if (editingCategoryId != null) {
+            editingCategoryId = null
+            view?.clearFocus()
+            return true
+        }
         view?.clearFocus()
         confirmDelete()
         return super.handleBack()

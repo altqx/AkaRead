@@ -21,6 +21,8 @@ import eu.kanade.tachiyomi.ui.base.SmallToolbarInterface
 import eu.kanade.tachiyomi.ui.base.controller.BaseCoroutineController
 import eu.kanade.tachiyomi.ui.library.FilteredLibraryController
 import eu.kanade.tachiyomi.ui.library.filter.FilterBottomSheet
+import eu.kanade.tachiyomi.ui.main.compose.mainShellState
+import eu.kanade.tachiyomi.ui.main.compose.rememberShellContentPadding
 import eu.kanade.tachiyomi.ui.manga.MangaDetailsController
 import eu.kanade.tachiyomi.ui.more.stats.StatsHelper
 import eu.kanade.tachiyomi.ui.more.stats.StatsHelper.getReadDuration
@@ -83,9 +85,16 @@ class StatsDetailsController :
         resetAndSetup()
 
         binding.composeView.setContent {
+            val contentPadding =
+                rememberShellContentPadding(
+                    shellState = mainShellState,
+                    includeTop = true,
+                    includeBottom = true,
+                )
             AppComposeTheme {
                 StatsDetailsScreen(
                     state = uiState ?: StatsDetailsUiState(isLoading = true),
+                    contentPadding = contentPadding,
                     onChipClick = ::onChipClick,
                     onChipClear = ::onChipClear,
                     onClearFiltersClick = ::onClearFiltersClick,

@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
@@ -21,27 +22,32 @@ fun WorkerInfoScreen(
     modifier: Modifier = Modifier,
     contentPadding: PaddingValues = PaddingValues(),
 ) {
-    LazyColumn(
+    Surface(
         modifier = modifier.fillMaxSize(),
-        contentPadding = contentPadding,
+        color = MaterialTheme.colorScheme.background,
     ) {
-        item(key = "enqueued_header") {
-            DebugInfoHeader(text = "Enqueued")
-        }
-        item(key = "enqueued") {
-            DebugInfoBody(text = enqueued)
-        }
-        item(key = "finished_header") {
-            DebugInfoHeader(text = "Finished")
-        }
-        item(key = "finished") {
-            DebugInfoBody(text = finished)
-        }
-        item(key = "running_header") {
-            DebugInfoHeader(text = "Running")
-        }
-        item(key = "running") {
-            DebugInfoBody(text = running)
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = contentPadding,
+        ) {
+            item(key = "enqueued_header") {
+                DebugInfoHeader(text = "Enqueued")
+            }
+            item(key = "enqueued") {
+                DebugInfoBody(text = enqueued)
+            }
+            item(key = "finished_header") {
+                DebugInfoHeader(text = "Finished")
+            }
+            item(key = "finished") {
+                DebugInfoBody(text = finished)
+            }
+            item(key = "running_header") {
+                DebugInfoHeader(text = "Running")
+            }
+            item(key = "running") {
+                DebugInfoBody(text = running)
+            }
         }
     }
 }

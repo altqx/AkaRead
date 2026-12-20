@@ -1,7 +1,10 @@
 package eu.kanade.tachiyomi.crash.compose
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -35,6 +38,7 @@ fun CrashScreen(
     topPadding: Dp,
     endPadding: Dp,
     bottomPadding: Dp,
+    onCopyClick: () -> Unit,
     onShareClick: () -> Unit,
     onRestartClick: () -> Unit,
     modifier: Modifier = Modifier,
@@ -47,7 +51,7 @@ fun CrashScreen(
             modifier =
                 Modifier
                     .fillMaxSize()
-                    .padding(start = startPadding, end = endPadding),
+                    .padding(start = startPadding, top = topPadding, end = endPadding),
         ) {
             Column(
                 modifier =
@@ -56,7 +60,7 @@ fun CrashScreen(
                         .verticalScroll(rememberScrollState())
                         .padding(
                             start = 24.dp,
-                            top = topPadding + 48.dp,
+                            top = 32.dp,
                             end = 24.dp,
                             bottom = 16.dp,
                         ),
@@ -77,7 +81,7 @@ fun CrashScreen(
                 Text(
                     text = subtitle,
                     style = MaterialTheme.typography.titleSmall,
-                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.75f),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.fillMaxWidth(),
                 )
                 Spacer(modifier = Modifier.height(16.dp))
@@ -87,6 +91,7 @@ fun CrashScreen(
                         style = MaterialTheme.typography.bodySmall,
                         fontFamily = FontFamily.Monospace,
                         fontSize = 12.sp,
+                        softWrap = false,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier =
                             Modifier
@@ -94,7 +99,8 @@ fun CrashScreen(
                                 .background(
                                     color = MaterialTheme.colorScheme.surfaceVariant,
                                     shape = MaterialTheme.shapes.small,
-                                ).padding(12.dp),
+                                ).horizontalScroll(rememberScrollState())
+                                .padding(12.dp),
                     )
                 }
             }
@@ -109,11 +115,22 @@ fun CrashScreen(
                             bottom = bottomPadding + 24.dp,
                         ),
             ) {
-                Button(
-                    onClick = onShareClick,
+                Row(
                     modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Text(text = stringResource(R.string.share_crash_logs))
+                    OutlinedButton(
+                        onClick = onCopyClick,
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Text(text = stringResource(R.string.copy_value))
+                    }
+                    Button(
+                        onClick = onShareClick,
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Text(text = stringResource(R.string.share_crash_logs))
+                    }
                 }
                 OutlinedButton(
                     onClick = onRestartClick,

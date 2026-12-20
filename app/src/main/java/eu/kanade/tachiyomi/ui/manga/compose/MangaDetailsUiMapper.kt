@@ -6,8 +6,12 @@ import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.data.download.model.Download
 import eu.kanade.tachiyomi.presentation.manga.ChapterDownloadUiState
 import eu.kanade.tachiyomi.presentation.manga.ChapterUiState
+import eu.kanade.tachiyomi.presentation.manga.MangaCoverMenuConfig
 import eu.kanade.tachiyomi.presentation.manga.MangaDetailsHeaderUiState
 import eu.kanade.tachiyomi.presentation.manga.MangaDetailsUiState
+import eu.kanade.tachiyomi.presentation.manga.MangaTagMenuConfig
+import eu.kanade.tachiyomi.presentation.manga.MangaTextMenuConfig
+import eu.kanade.tachiyomi.source.CatalogueSource
 import eu.kanade.tachiyomi.source.SourceManager
 import eu.kanade.tachiyomi.source.model.SManga
 import eu.kanade.tachiyomi.source.online.HttpSource
@@ -16,6 +20,7 @@ import eu.kanade.tachiyomi.ui.manga.chapter.ChapterItem
 import eu.kanade.tachiyomi.util.chapter.ChapterUtil
 import eu.kanade.tachiyomi.util.chapter.ChapterUtil.Companion.preferredChapterName
 import eu.kanade.tachiyomi.util.isLocal
+import eu.kanade.tachiyomi.util.system.clipboardHasImage
 import java.text.DecimalFormat
 import java.text.DecimalFormatSymbols
 
@@ -65,12 +70,14 @@ object MangaDetailsUiMapper {
         errorMessage: String?,
         scrollOffsetPx: Float,
         collapsedProgress: Float,
+        canSearchLocal: Boolean = true,
     ): MangaDetailsUiState {
         val manga = presenter.manga
         val locked = presenter.headerItem.isLocked
         val visible = visibleChapters(presenter, query)
+        val showMissingWarnings = presenter.preferences.showChapterMissingWarnings().get()
         val gapsByPosition =
-            if (query.isEmpty()) {
+            if (query.isEmpty() && showMissingWarnings) {
                 presenter.missingChapters.associateBy { it.position }
             } else {
                 emptyMap()
@@ -80,7 +87,7 @@ object MangaDetailsUiMapper {
             visible.mapIndexed { visibleIndex, item ->
                 val chapter = item.chapter
                 val itemLocked = item.isLocked
-                val gap = if (query.isEmpty()) gapsByPosition[visibleIndex] else null
+                val gap = if (query.isEmpty() && showMissingWarnings) gapsByPosition[visibleIndex] else null
                 val (downloadState, downloadProgress) =
                     downloadStateFor(item, checked = item.id != null && item.id == selectedChapterId)
                 val pagesText =
@@ -119,14 +126,26 @@ object MangaDetailsUiMapper {
                 )
             }
 
+        val filtersText = presenter.currentFilters()
+        val emptyMessage =
+            if (chapters.isEmpty() && !presenter.isLoading) {
+                when {
+                    query.isNotBlank() -> context.getString(R.string.no_results_found)
+                    !filtersText.isNullOrBlank() || presenter.allChapters.isNotEmpty() ->
+                        context.getString(R.string.no_matches_for_filters_short)
+                    else -> context.getString(R.string.chapter_not_found)
+                }
+            } else {
+                null
+            }
+
         val accentColor = accentArgb?.let { Color(it) }
-        val coverModel = manga.takeIf { it.initialized }
 
         return MangaDetailsUiState(
             header =
                 MangaDetailsHeaderUiState(
-                    coverModel = coverModel,
-                    backdropModel = coverModel,
+                    coverModel = manga,
+                    backdropModel = manga,
                     title = manga.title,
                     author = manga.author?.trim(),
                     artist = if (manga.hasSameAuthorAndArtist) null else manga.artist?.trim(),
@@ -153,12 +172,12 @@ object MangaDetailsUiMapper {
                     accentColor = accentColor,
                 ),
             chapters = chapters,
-            chaptersTitleText = chaptersTitleText(context, presenter),
-            filtersText = presenter.currentFilters(),
+            chaptersTitleText = chaptersTitleText(context, presenter, showMissingWarnings),
+            filtersText = filtersText,
             isLoading = presenter.isLoading,
             isRefreshing = isRefreshing,
             errorMessage = errorMessage,
-            emptyMessage = null,
+            emptyMessage = emptyMessage,
             isFavorite = manga.favorite,
             isLocked = locked,
             isTracked = presenter.isTracked() && !locked,
@@ -175,6 +194,18 @@ object MangaDetailsUiMapper {
             descriptionExpanded = descriptionExpanded,
             scrollOffsetPx = scrollOffsetPx,
             collapsedProgress = collapsedProgress,
+            coverMenuConfig =
+                MangaCoverMenuConfig(
+                    canPaste = manga.favorite && context.clipboardHasImage(),
+                    canEdit = manga.favorite && !presenter.isLockedFromSearch,
+                ),
+            textMenuConfig = MangaTextMenuConfig(canSearchLocal = canSearchLocal),
+            tagMenuConfig =
+                MangaTagMenuConfig(
+                    sourceName = presenter.source.name,
+                    canSearchSource = presenter.source is CatalogueSource,
+                    canSearchLocal = canSearchLocal,
+                ),
         )
     }
 
@@ -210,6 +241,7 @@ object MangaDetailsUiMapper {
     private fun chaptersTitleText(
         context: Context,
         presenter: MangaDetailsPresenter,
+        showMissingWarnings: Boolean,
     ): String {
         val count = presenter.chapters.size
         val base = context.resources.getQuantityString(R.plurals.chapters_plural, count, count)
@@ -218,7 +250,7 @@ object MangaDetailsUiMapper {
                 .sumOf { it.count.toLong() }
                 .coerceAtMost(Int.MAX_VALUE.toLong())
                 .toInt()
-        if (missingCount <= 0 || !presenter.preferences.showChapterMissingWarnings().get()) return base
+        if (missingCount <= 0 || !showMissingWarnings) return base
         return "$base (${context.getString(R.string.missing_chapters_count, missingCount)})"
     }
 

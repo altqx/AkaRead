@@ -64,12 +64,7 @@ class SourceFilterSheet(
         }
 
         binding.cardView.doOnApplyWindowInsetsCompat { _, insets, _ ->
-            binding.cardView.updateLayoutParams<ConstraintLayout.LayoutParams> {
-                val fullHeight = activity.window.decorView.height
-                matchConstraintMaxHeight =
-                    fullHeight - insets.getInsets(systemBars()).top -
-                    binding.titleLayout.height - 75.dpToPx
-            }
+            setCardViewMax(insets.getInsets(systemBars()).top)
         }
 
         val attrsArray = intArrayOf(android.R.attr.actionBarSize)
@@ -120,9 +115,9 @@ class SourceFilterSheet(
 
     fun setCardViewMax(topInset: Int) {
         val fullHeight = activity.window.decorView.height
+        if (fullHeight <= 0) return
         val newHeight =
-            fullHeight - topInset -
-                binding.titleLayout.height - 75.dpToPx
+            (fullHeight - topInset - binding.titleLayout.height - 75.dpToPx).coerceAtLeast(0)
         if ((binding.cardView.layoutParams as ConstraintLayout.LayoutParams).matchConstraintMaxHeight != newHeight) {
             binding.cardView.updateLayoutParams<ConstraintLayout.LayoutParams> {
                 matchConstraintMaxHeight = newHeight

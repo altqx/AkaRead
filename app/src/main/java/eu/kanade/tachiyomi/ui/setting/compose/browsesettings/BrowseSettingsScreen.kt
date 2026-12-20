@@ -3,6 +3,7 @@ package eu.kanade.tachiyomi.ui.setting.compose.browsesettings
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -460,37 +461,50 @@ private fun TwoButtonPreferenceRow(
     onValueChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Row(
+    Column(
         modifier =
             modifier
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Text(
             text = title,
             style = MaterialTheme.typography.bodyLarge,
             color = MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier.weight(1f),
         )
-        Spacer(modifier = Modifier.width(16.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
             if (!value) {
-                Button(onClick = { onValueChange(false) }) {
-                    Text(startText)
+                Button(
+                    onClick = { onValueChange(false) },
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Text(startText, maxLines = 1)
                 }
             } else {
-                OutlinedButton(onClick = { onValueChange(false) }) {
-                    Text(startText)
+                OutlinedButton(
+                    onClick = { onValueChange(false) },
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Text(startText, maxLines = 1)
                 }
             }
             if (value) {
-                Button(onClick = { onValueChange(true) }) {
-                    Text(endText)
+                Button(
+                    onClick = { onValueChange(true) },
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Text(endText, maxLines = 1)
                 }
             } else {
-                OutlinedButton(onClick = { onValueChange(true) }) {
-                    Text(endText)
+                OutlinedButton(
+                    onClick = { onValueChange(true) },
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Text(endText, maxLines = 1)
                 }
             }
         }

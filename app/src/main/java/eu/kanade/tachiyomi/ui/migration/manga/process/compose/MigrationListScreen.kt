@@ -4,6 +4,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
@@ -14,7 +15,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -26,6 +29,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -33,14 +37,15 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.data.database.models.Manga
@@ -51,102 +56,114 @@ import eu.kanade.tachiyomi.ui.migration.manga.process.MigrationStatus
 @Composable
 fun MigrationListScreen(
     state: MigrationProcessUiState,
-    topPadding: Dp,
-    bottomPadding: Dp,
-    loadRow: suspend (MigratingManga) -> MigrationProcessRowUi,
-    onRowFinished: (Long) -> Unit,
+    contentPadding: PaddingValues,
     onFromMangaClick: (Manga) -> Unit,
     onToMangaClick: (Manga) -> Unit,
     onAction: (Int, MigrationProcessAction) -> Unit,
     onCopyClick: () -> Unit,
     onMigrateClick: () -> Unit,
+    listState: LazyListState = rememberLazyListState(),
+    onScrollProgress: (Float) -> Unit = {},
 ) {
-    Column(modifier = Modifier.fillMaxSize()) {
-        LazyColumn(
-            modifier =
-                Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
-                    .padding(top = topPadding),
-        ) {
-            item(key = "progress") {
-                Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
-                    Text(
-                        text =
-                            stringResource(R.string.migration) +
-                                " (${state.doneCount}/${state.totalCount})",
-                        style = MaterialTheme.typography.titleSmall,
-                        color = MaterialTheme.colorScheme.onSurface,
-                    )
-                    if (state.totalCount > 0) {
-                        Spacer(Modifier.height(8.dp))
-                        LinearProgressIndicator(
-                            progress = {
-                                if (state.totalCount == 0) {
-                                    0f
-                                } else {
-                                    state.doneCount.toFloat() / state.totalCount.toFloat()
-                                }
-                            },
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                    }
-                }
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-            }
-            itemsIndexed(
-                state.items,
-                key = { _, item -> item.mangaId },
-            ) { index, migrating ->
-                MigrationProcessRow(
-                    migrating = migrating,
-                    reloadToken = state.reloadToken,
-                    loadRow = loadRow,
-                    onRowFinished = onRowFinished,
-                    onFromMangaClick = onFromMangaClick,
-                    onToMangaClick = onToMangaClick,
-                    onAction = { action -> onAction(index, action) },
-                )
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-            }
+    val collapseRangePx = with(LocalDensity.current) { 80.dp.toPx() }.coerceAtLeast(1f)
+    LaunchedEffect(listState) {
+        snapshotFlow {
+            listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset
+        }.collect { (index, offset) ->
+            val progress = if (index > 0) 1f else (offset / collapseRangePx).coerceIn(0f, 1f)
+            onScrollProgress(progress)
         }
-        Row(
-            modifier =
-                Modifier
-                    .fillMaxWidth()
-                    .padding(
-                        start = 16.dp,
-                        end = 16.dp,
-                        top = 8.dp,
-                        bottom = bottomPadding + 16.dp,
-                    ),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            OutlinedButton(
-                onClick = onCopyClick,
-                enabled = state.allDone,
-                modifier = Modifier.weight(1f),
+    }
+
+    val topPadding = contentPadding.calculateTopPadding()
+    val bottomPadding = contentPadding.calculateBottomPadding()
+
+    Surface(
+        modifier = Modifier.fillMaxSize(),
+        color = MaterialTheme.colorScheme.background,
+    ) {
+        Column(modifier = Modifier.fillMaxSize()) {
+            LazyColumn(
+                state = listState,
+                contentPadding = PaddingValues(top = topPadding, bottom = 8.dp),
+                modifier =
+                    Modifier
+                        .weight(1f)
+                        .fillMaxWidth(),
             ) {
-                Icon(
-                    painter = painterResource(R.drawable.ic_content_copy_24dp),
-                    contentDescription = null,
-                    modifier = Modifier.size(18.dp),
-                )
-                Spacer(Modifier.width(8.dp))
-                Text(stringResource(R.string.copy_value))
+                item(key = "progress") {
+                    Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
+                        Text(
+                            text =
+                                stringResource(R.string.migration) +
+                                    " (${state.doneCount}/${state.totalCount})",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        if (state.totalCount > 0) {
+                            Spacer(Modifier.height(8.dp))
+                            LinearProgressIndicator(
+                                progress = {
+                                    state.doneCount.toFloat() / state.totalCount.toFloat()
+                                },
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+                    }
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                }
+                itemsIndexed(
+                    state.items,
+                    key = { _, item -> item.mangaId },
+                ) { index, migrating ->
+                    MigrationProcessRow(
+                        migrating = migrating,
+                        ui = state.rows[migrating.mangaId],
+                        onFromMangaClick = onFromMangaClick,
+                        onToMangaClick = onToMangaClick,
+                        onAction = { action -> onAction(index, action) },
+                    )
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                }
             }
-            Button(
-                onClick = onMigrateClick,
-                enabled = state.allDone,
-                modifier = Modifier.weight(1f),
+            Row(
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(
+                            start = 16.dp,
+                            end = 16.dp,
+                            top = 8.dp,
+                            bottom = bottomPadding + 16.dp,
+                        ),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Icon(
-                    painter = painterResource(R.drawable.ic_done_all_24dp),
-                    contentDescription = null,
-                    modifier = Modifier.size(18.dp),
-                )
-                Spacer(Modifier.width(8.dp))
-                Text(stringResource(R.string.migrate))
+                OutlinedButton(
+                    onClick = onCopyClick,
+                    enabled = state.allDone,
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_content_copy_24dp),
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(stringResource(R.string.copy_value))
+                }
+                Button(
+                    onClick = onMigrateClick,
+                    enabled = state.allDone,
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_done_all_24dp),
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(stringResource(R.string.migrate))
+                }
             }
         }
     }
@@ -155,24 +172,13 @@ fun MigrationListScreen(
 @Composable
 private fun MigrationProcessRow(
     migrating: MigratingManga,
-    reloadToken: Int,
-    loadRow: suspend (MigratingManga) -> MigrationProcessRowUi,
-    onRowFinished: (Long) -> Unit,
+    ui: MigrationProcessRowUi?,
     onFromMangaClick: (Manga) -> Unit,
     onToMangaClick: (Manga) -> Unit,
     onAction: (MigrationProcessAction) -> Unit,
 ) {
-    var rowUi by remember(migrating.mangaId) { mutableStateOf<MigrationProcessRowUi?>(null) }
     var menuExpanded by remember(migrating.mangaId) { mutableStateOf(false) }
     val status = migrating.migrationStatus
-    LaunchedEffect(migrating.mangaId, status, migrating.searchResult.content, reloadToken) {
-        val loaded = loadRow(migrating)
-        rowUi = loaded
-        if (status != MigrationStatus.RUNNUNG) {
-            onRowFinished(migrating.mangaId)
-        }
-    }
-    val ui = rowUi
     Row(
         modifier =
             Modifier
@@ -207,7 +213,7 @@ private fun MigrationProcessRow(
                     card = ui.to,
                     isLoading = false,
                     modifier = Modifier.weight(1f),
-                    onClick = { ui.to?.let { onToMangaClick(it.manga) } },
+                    onClick = { onToMangaClick(ui.to.manga) },
                 )
             }
             else -> {
@@ -246,6 +252,13 @@ private fun MigrationProcessRow(
                         onClick = {
                             menuExpanded = false
                             onAction(MigrationProcessAction.SEARCH_MANUALLY)
+                        },
+                    )
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.dont_migrate)) },
+                        onClick = {
+                            menuExpanded = false
+                            onAction(MigrationProcessAction.SKIP)
                         },
                     )
                     if (ui?.hasResult == true) {

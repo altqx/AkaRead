@@ -16,6 +16,7 @@ import eu.kanade.tachiyomi.ui.library.LibrarySort
 import eu.kanade.tachiyomi.ui.library.LibrarySourceIconCache
 import eu.kanade.tachiyomi.ui.library.search.QueryNode
 import eu.kanade.tachiyomi.ui.library.search.matches
+import eu.kanade.tachiyomi.util.isLocal
 
 fun buildLibraryUiState(
     presenter: LibraryPresenter,
@@ -35,39 +36,41 @@ fun buildLibraryUiState(
     sourceIconCache: LibrarySourceIconCache?,
 ): LibraryUiState {
     val categories = presenter.categories
-    val sections = presenter.sectionedItems
     val queryNode = query.takeIf { it.isNotBlank() }?.let { QueryNode.from(it) }
     val showSourceBadge = preferences.sourceBadge().get()
+    val showDownloadBadge = preferences.downloadBadge().get()
 
-    val itemsByCategory =
+    val resolvedByCategory =
         categories.map { category ->
             val catId = category.id ?: Int.MIN_VALUE
-            sections[catId]
-                .orEmpty()
-                .filter { !it.manga.isBlank() && !it.manga.isHidden() }
+            presenter
+                .getItemsForCategory(catId)
                 .distinctBy { it.manga.id }
+        }
+
+    val itemsByCategory =
+        resolvedByCategory.map { items ->
+            items
                 .filter { queryNode == null || queryNode.matches(it) }
                 .mapNotNull { item ->
                     item.toUi(
                         context = context,
                         showSourceBadge = showSourceBadge,
+                        showDownloadBadge = showDownloadBadge,
                         sourceIconCache = sourceIconCache,
                     )
                 }
         }
 
     val categoryUis =
-        categories.map { category ->
+        categories.mapIndexed { index, category ->
             val catId = category.id ?: Int.MIN_VALUE
+            val items = resolvedByCategory[index]
             CategoryUi(
                 id = category.id,
                 name = category.name,
-                total = presenter.getItemCountInCategories(catId),
-                unread =
-                    sections[catId]
-                        .orEmpty()
-                        .filter { !it.manga.isBlank() && !it.manga.isHidden() }
-                        .sumOf { it.manga.unread },
+                total = maxOf(presenter.getItemCountInCategories(catId), items.size),
+                unread = items.sumOf { it.manga.unread },
                 isHidden = category.isHidden,
             )
         }
@@ -103,7 +106,7 @@ fun buildLibraryUiState(
         badgeConfig =
             LibraryBadgeConfig(
                 unreadBadgeType = preferences.unreadBadgeType().get(),
-                showDownloadBadge = preferences.downloadBadge().get(),
+                showDownloadBadge = showDownloadBadge,
                 showLanguageBadge = preferences.languageBadge().get(),
                 showSourceBadge = showSourceBadge,
             ),
@@ -125,6 +128,7 @@ fun buildLibraryUiState(
 private fun LibraryItem.toUi(
     context: Context,
     showSourceBadge: Boolean,
+    showDownloadBadge: Boolean,
     sourceIconCache: LibrarySourceIconCache?,
 ): MangaItemUi? {
     val manga = this.manga
@@ -138,6 +142,14 @@ private fun LibraryItem.toUi(
             author == null -> artist
             artist == null || author == artist -> author
             else -> "$author, $artist"
+        }
+
+    val resolvedDownloadCount =
+        when {
+            !showDownloadBadge -> null
+            manga.isLocal() -> -2
+            downloadCount >= 0 -> downloadCount
+            else -> null
         }
 
     return MangaItemUi(
@@ -155,7 +167,7 @@ private fun LibraryItem.toUi(
         unreadCount = manga.unread,
         totalChapters = manga.totalChapters,
         showTotalBadge = header?.category?.sortingMode() == LibrarySort.TotalChapters,
-        downloadCount = downloadCount.takeIf { it >= 0 },
+        downloadCount = resolvedDownloadCount,
         downloadState =
             if (downloadCount > 0) {
                 MangaDownloadState.DOWNLOADED

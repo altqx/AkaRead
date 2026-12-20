@@ -4,6 +4,7 @@ import android.content.res.Configuration
 import android.view.ContextThemeWrapper
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialExpressiveTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -11,6 +12,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
@@ -21,14 +23,19 @@ import eu.kanade.tachiyomi.util.compose.toComposeColorScheme
 fun ThemedContent(
     lightStyleRes: Int,
     darkStyleRes: Int,
+    darkTheme: Boolean = isSystemInDarkTheme(),
     content: @Composable () -> Unit,
 ) {
-    val styleRes = if (isSystemInDarkTheme()) darkStyleRes else lightStyleRes
+    val styleRes = if (darkTheme) darkStyleRes else lightStyleRes
     val context = LocalContext.current
-    val themedContext = remember(context, styleRes) { ContextThemeWrapper(context, styleRes) }
-    val colorScheme = remember(themedContext) { themedContext.toComposeColorScheme() }
+    val uiMode = LocalConfiguration.current.uiMode
+    val themedContext = remember(context, styleRes, uiMode) { ContextThemeWrapper(context, styleRes) }
+    val colorScheme = remember(themedContext, uiMode) { themedContext.toComposeColorScheme() }
     MaterialExpressiveTheme(colorScheme = colorScheme) {
-        CompositionLocalProvider(LocalContext provides themedContext) {
+        CompositionLocalProvider(
+            LocalContext provides themedContext,
+            LocalContentColor provides colorScheme.onSurface,
+        ) {
             content()
         }
     }

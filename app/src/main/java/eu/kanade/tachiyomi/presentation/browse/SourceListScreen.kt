@@ -7,6 +7,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -35,14 +36,17 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import coil3.compose.AsyncImage
 import eu.kanade.tachiyomi.R
-import eu.kanade.tachiyomi.presentation.core.components.MangaCover
 import eu.kanade.tachiyomi.util.compose.AppComposeTheme
 
 data class BrowseSourceUi(
@@ -74,6 +78,8 @@ data class SourceListState(
 fun SourceListScreen(
     state: SourceListState,
     modifier: Modifier = Modifier,
+    contentPadding: PaddingValues = PaddingValues(0.dp),
+    nestedScrollConnection: NestedScrollConnection? = null,
     onSourceClick: (BrowseSourceUi) -> Unit = {},
     onPinClick: (BrowseSourceUi) -> Unit = {},
     onLatestClick: (BrowseSourceUi) -> Unit = {},
@@ -83,6 +89,12 @@ fun SourceListScreen(
     onSwipeHide: ((BrowseSourceUi) -> Unit)? = null,
 ) {
     val isEmpty = state.lastUsed == null && state.pinned.isEmpty() && state.sections.all { it.sources.isEmpty() }
+    val scrollModifier =
+        if (nestedScrollConnection != null) {
+            Modifier.nestedScroll(nestedScrollConnection)
+        } else {
+            Modifier
+        }
 
     Column(modifier = modifier.fillMaxSize()) {
         if (onQueryChange != null) {
@@ -99,14 +111,20 @@ fun SourceListScreen(
         }
 
         if (state.isLoading && isEmpty) {
-            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Box(
+                modifier = Modifier.fillMaxSize().padding(contentPadding),
+                contentAlignment = Alignment.Center,
+            ) {
                 CircularProgressIndicator()
             }
             return@Column
         }
 
         if (isEmpty) {
-            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Box(
+                modifier = Modifier.fillMaxSize().padding(contentPadding),
+                contentAlignment = Alignment.Center,
+            ) {
                 Text(
                     text = state.emptyText ?: stringResource(R.string.no_results_found),
                     style = MaterialTheme.typography.bodyLarge,
@@ -116,7 +134,10 @@ fun SourceListScreen(
             return@Column
         }
 
-        LazyColumn(modifier = Modifier.fillMaxSize()) {
+        LazyColumn(
+            modifier = Modifier.fillMaxSize().then(scrollModifier),
+            contentPadding = contentPadding,
+        ) {
             state.lastUsed?.let { lastUsed ->
                 item(key = "last_used_header", contentType = "header") {
                     SourceSectionHeader(title = stringResource(R.string.last_used))
@@ -237,16 +258,21 @@ fun BrowseSourceRow(
         enableDismissFromStartToEnd = false,
         enableDismissFromEndToStart = true,
         backgroundContent = {
-            Box(
-                modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.error),
-                contentAlignment = Alignment.CenterEnd,
-            ) {
-                Icon(
-                    painter = painterResource(R.drawable.ic_delete_24dp),
-                    contentDescription = stringResource(R.string.delete),
-                    tint = MaterialTheme.colorScheme.onError,
-                    modifier = Modifier.padding(end = 16.dp),
-                )
+            if (dismissState.dismissDirection != SwipeToDismissBoxValue.Settled) {
+                Box(
+                    modifier =
+                        Modifier
+                            .fillMaxSize()
+                            .background(MaterialTheme.colorScheme.secondaryContainer),
+                    contentAlignment = Alignment.CenterEnd,
+                ) {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_eye_off_24dp),
+                        contentDescription = stringResource(R.string.hide),
+                        tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                        modifier = Modifier.padding(end = 20.dp),
+                    )
+                }
             }
         },
         modifier = modifier,
@@ -271,50 +297,56 @@ private fun BrowseSourceRowContent(
     modifier: Modifier = Modifier,
     onLongPress: () -> Unit = {},
 ) {
-    Row(
-        modifier =
-            modifier
-                .fillMaxWidth()
-                .combinedClickable(onClick = onClick, onLongClick = onLongPress)
-                .padding(vertical = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
+    Surface(
+        color = MaterialTheme.colorScheme.surface,
+        modifier = modifier.fillMaxWidth(),
     ) {
-        Spacer(modifier = Modifier.width(8.dp))
-        MangaCover(
-            model = source.iconModel,
-            modifier = Modifier.size(48.dp).clip(RoundedCornerShape(8.dp)),
-            contentDescription = null,
-        )
-        Spacer(modifier = Modifier.width(12.dp))
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = source.name,
-                style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
+        Row(
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .combinedClickable(onClick = onClick, onLongClick = onLongPress)
+                    .padding(vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Spacer(modifier = Modifier.width(12.dp))
+            AsyncImage(
+                model = source.iconModel,
+                contentDescription = null,
+                contentScale = ContentScale.Fit,
+                modifier = Modifier.size(44.dp).clip(RoundedCornerShape(8.dp)),
             )
-            if (!source.langDisplayName.isNullOrBlank()) {
+            Spacer(modifier = Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = source.langDisplayName,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    text = source.name,
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
+                if (!source.langDisplayName.isNullOrBlank()) {
+                    Text(
+                        text = source.langDisplayName,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
-        }
-        if (source.supportsLatest) {
-            TextButton(onClick = onLatestClick) {
-                Text(stringResource(R.string.latest))
+            if (source.supportsLatest) {
+                TextButton(onClick = onLatestClick) {
+                    Text(stringResource(R.string.latest))
+                }
             }
-        }
-        IconButton(onClick = onPinClick) {
-            Icon(
-                painter = painterResource(if (source.isPinned) R.drawable.ic_pin_24dp else R.drawable.ic_pin_outline_24dp),
-                contentDescription = stringResource(if (source.isPinned) R.string.unpin else R.string.pin),
-                tint = if (source.isPinned) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            IconButton(onClick = onPinClick) {
+                Icon(
+                    painter = painterResource(if (source.isPinned) R.drawable.ic_pin_24dp else R.drawable.ic_pin_outline_24dp),
+                    contentDescription = stringResource(if (source.isPinned) R.string.unpin else R.string.pin),
+                    tint = if (source.isPinned) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
         }
     }
 }

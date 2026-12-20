@@ -2,12 +2,15 @@ package eu.kanade.tachiyomi.ui.more.stats
 
 import android.view.LayoutInflater
 import android.view.View
+import androidx.compose.ui.unit.dp
 import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.data.database.models.LibraryManga
 import eu.kanade.tachiyomi.data.database.models.Manga
 import eu.kanade.tachiyomi.data.database.models.Track
 import eu.kanade.tachiyomi.source.model.SManga
 import eu.kanade.tachiyomi.ui.base.controller.BaseController
+import eu.kanade.tachiyomi.ui.main.compose.mainShellState
+import eu.kanade.tachiyomi.ui.main.compose.rememberShellContentPadding
 import eu.kanade.tachiyomi.ui.more.stats.compose.ComposeViewBinding
 import eu.kanade.tachiyomi.ui.more.stats.compose.StatsBarUi
 import eu.kanade.tachiyomi.ui.more.stats.compose.StatsOverviewScreen
@@ -37,9 +40,17 @@ class StatsController : BaseController<ComposeViewBinding>() {
         activity?.let { binding.setOwnersFrom(it) }
         val state = buildUiState()
         binding.composeView.setContent {
+            val contentPadding =
+                rememberShellContentPadding(
+                    shellState = mainShellState,
+                    includeTop = true,
+                    includeBottom = true,
+                    extraHorizontal = 12.dp,
+                )
             AppComposeTheme {
                 StatsOverviewScreen(
                     state = state,
+                    contentPadding = contentPadding,
                     onViewDetailsClick = {
                         router.pushController(StatsDetailsController().withFadeTransaction())
                     },

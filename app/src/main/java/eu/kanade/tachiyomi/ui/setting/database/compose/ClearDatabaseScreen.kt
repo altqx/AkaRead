@@ -22,6 +22,7 @@ import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -56,62 +57,67 @@ fun ClearDatabaseScreen(
     onClearConfirm: (keepReadManga: Boolean) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Box(modifier = modifier.fillMaxSize()) {
-        if (items.isEmpty()) {
-            Column(
-                modifier =
-                    Modifier
-                        .fillMaxSize()
-                        .padding(top = topPadding, bottom = bottomPadding),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center,
-            ) {
-                Icon(
-                    painter = painterResource(R.drawable.ic_book_24dp),
-                    contentDescription = null,
-                    modifier = Modifier.size(64.dp),
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Spacer(modifier = Modifier.height(16.dp))
-                Text(
-                    text = stringResource(R.string.database_clean),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        } else {
-            LazyColumn(
-                modifier = Modifier.fillMaxSize(),
-                contentPadding =
-                    PaddingValues(
-                        top = topPadding,
-                        bottom = bottomPadding + if (selectedSourceIds.isNotEmpty()) 72.dp else 0.dp,
-                    ),
-            ) {
-                items(items, key = { it.source.id }) { item ->
-                    ClearDatabaseSourceRow(
-                        item = item,
-                        selected = item.source.id in selectedSourceIds,
-                        onClick = { onItemClick(item) },
+    Surface(
+        modifier = modifier.fillMaxSize(),
+        color = MaterialTheme.colorScheme.background,
+    ) {
+        Box(modifier = Modifier.fillMaxSize()) {
+            if (items.isEmpty()) {
+                Column(
+                    modifier =
+                        Modifier
+                            .fillMaxSize()
+                            .padding(top = topPadding, bottom = bottomPadding),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center,
+                ) {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_book_24dp),
+                        contentDescription = null,
+                        modifier = Modifier.size(64.dp),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(modifier = Modifier.height(16.dp))
+                    Text(
+                        text = stringResource(R.string.database_clean),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
+            } else {
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding =
+                        PaddingValues(
+                            top = topPadding,
+                            bottom = bottomPadding + if (selectedSourceIds.isNotEmpty()) 72.dp else 0.dp,
+                        ),
+                ) {
+                    items(items, key = { it.source.id }) { item ->
+                        ClearDatabaseSourceRow(
+                            item = item,
+                            selected = item.source.id in selectedSourceIds,
+                            onClick = { onItemClick(item) },
+                        )
+                    }
+                }
             }
-        }
-        if (selectedSourceIds.isNotEmpty()) {
-            ExtendedFloatingActionButton(
-                onClick = onClearClick,
-                modifier =
-                    Modifier
-                        .align(Alignment.BottomCenter)
-                        .padding(bottom = bottomPadding + 16.dp),
-                icon = {
-                    Icon(
-                        painter = painterResource(R.drawable.ic_delete_24dp),
-                        contentDescription = null,
-                    )
-                },
-                text = { Text(text = stringResource(R.string.delete)) },
-            )
+            if (selectedSourceIds.isNotEmpty()) {
+                ExtendedFloatingActionButton(
+                    onClick = onClearClick,
+                    modifier =
+                        Modifier
+                            .align(Alignment.BottomCenter)
+                            .padding(bottom = bottomPadding + 16.dp),
+                    icon = {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_delete_24dp),
+                            contentDescription = null,
+                        )
+                    },
+                    text = { Text(text = stringResource(R.string.delete)) },
+                )
+            }
         }
     }
     if (showClearDialog) {

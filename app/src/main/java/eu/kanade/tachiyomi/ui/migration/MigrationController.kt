@@ -6,18 +6,16 @@ import android.view.MenuInflater
 import android.view.MenuItem
 import android.view.View
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.platform.LocalDensity
-import androidx.core.view.ViewCompat
-import androidx.core.view.WindowInsetsCompat
-import androidx.core.view.doOnLayout
 import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.data.database.DatabaseHelper
 import eu.kanade.tachiyomi.data.preference.PreferenceValues
 import eu.kanade.tachiyomi.data.preference.PreferencesHelper
 import eu.kanade.tachiyomi.ui.base.controller.BaseCoroutineController
+import eu.kanade.tachiyomi.ui.main.compose.mainShellState
+import eu.kanade.tachiyomi.ui.main.compose.recordAppBarScrollProgress
+import eu.kanade.tachiyomi.ui.main.compose.rememberShellContentPadding
 import eu.kanade.tachiyomi.ui.migration.compose.ComposeViewBinding
 import eu.kanade.tachiyomi.ui.migration.compose.MigrationScreen
 import eu.kanade.tachiyomi.ui.migration.compose.MigrationUiState
@@ -28,9 +26,6 @@ import eu.kanade.tachiyomi.ui.source.BrowseController
 import eu.kanade.tachiyomi.util.compose.AppComposeTheme
 import eu.kanade.tachiyomi.util.system.launchUI
 import eu.kanade.tachiyomi.util.system.openInBrowser
-import eu.kanade.tachiyomi.util.view.activityBinding
-import eu.kanade.tachiyomi.util.view.fullAppBarHeight
-import eu.kanade.tachiyomi.util.view.requestApplyInsetsWhenAttached
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import uy.kohesive.injekt.Injekt
@@ -48,22 +43,17 @@ class MigrationController :
     override val presenter = MigrationPresenter()
 
     private var uiState by mutableStateOf(MigrationUiState())
-    private var topPaddingPx by mutableIntStateOf(0)
-    private var bottomPaddingPx by mutableIntStateOf(0)
 
     override fun createBinding(inflater: LayoutInflater) = createComposeViewBinding(inflater.context)
 
     override fun onViewCreated(view: View) {
         super.onViewCreated(view)
         binding.setOwnersFrom(activity ?: binding.composeView.context)
-        setupWindowInsets()
         binding.composeView.setContent {
-            val density = LocalDensity.current
             AppComposeTheme {
                 MigrationScreen(
                     state = uiState,
-                    topPadding = with(density) { topPaddingPx.toDp() },
-                    bottomPadding = with(density) { bottomPaddingPx.toDp() },
+                    contentPadding = rememberShellContentPadding(mainShellState),
                     onSourceClick = { item -> presenter.setSelectedSource(item.source) },
                     onSourceAllClick = { item -> onAllClick(item) },
                     onMangaClick = { item ->
@@ -73,21 +63,10 @@ class MigrationController :
                             listOf(item.manga.id!!),
                         )
                     },
+                    onScrollProgress = { recordAppBarScrollProgress(it) },
                 )
             }
         }
-    }
-
-    private fun setupWindowInsets() {
-        val composeView = binding.composeView
-        ViewCompat.setOnApplyWindowInsetsListener(composeView) { _, insets ->
-            val systemInsets = insets.getInsets(WindowInsetsCompat.Type.systemBars())
-            topPaddingPx = systemInsets.top + (fullAppBarHeight ?: 0)
-            bottomPaddingPx = systemInsets.bottom
-            insets
-        }
-        composeView.requestApplyInsetsWhenAttached()
-        activityBinding?.appBar?.doOnLayout { composeView.requestApplyInsets() }
     }
 
     override fun getTitle(): String? = title

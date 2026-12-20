@@ -7,6 +7,7 @@ import android.util.AttributeSet
 import android.view.View
 import android.view.ViewParent
 import android.widget.LinearLayout
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -15,6 +16,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.platform.ViewCompositionStrategy
+import androidx.compose.ui.unit.dp
 import androidx.core.graphics.ColorUtils
 import androidx.core.view.children
 import androidx.core.view.isInvisible
@@ -57,6 +59,7 @@ class ReaderChapterSheet
         var loadingPos = 0
         lateinit var binding: ReaderChaptersSheetBinding
         var lastScale = 1f
+        var composeChromeActive = false
 
         private val listState = LazyListState()
         private var chapterItems by mutableStateOf<List<ReaderChapterItem>>(emptyList())
@@ -164,6 +167,7 @@ class ReaderChapterSheet
                             }
                         },
                         currentItemFocusRequester = currentItemFocusRequester,
+                        contentPadding = PaddingValues(0.dp),
                     )
                 }
             }
@@ -175,7 +179,7 @@ class ReaderChapterSheet
                         progress: Float,
                     ) {
                         activity.binding.touchView.isVisible = progress > 0f
-                        binding.root.isVisible = true
+                        binding.root.isInvisible = composeChromeActive && progress <= 0f
                         binding.pill.alpha = (1 - max(0f, progress)) * 0.25f
                         val trueProgress = max(progress, 0f)
                         activity.binding.readerNav.root.alpha = (1 - abs(progress)).coerceIn(0f, 1f)
@@ -212,6 +216,9 @@ class ReaderChapterSheet
                             activity.binding.readerNav.root.alpha = 1f
                             binding.chapterRecycler.alpha = 0f
                             binding.chapterRecycler.isInvisible = true
+                            if (composeChromeActive) {
+                                binding.root.isInvisible = true
+                            }
                         }
                         if (state == BottomSheetBehavior.STATE_DRAGGING || state == BottomSheetBehavior.STATE_SETTLING) {
                             if (canShowNav) {
@@ -220,6 +227,7 @@ class ReaderChapterSheet
                         }
                         if (state == BottomSheetBehavior.STATE_EXPANDED) {
                             activity.binding.touchView.isVisible = true
+                            binding.root.isVisible = true
                             binding.chapterRecycler.isInvisible = false
                             binding.chapterRecycler.alpha = 1f
                             scrollToCurrentChapter()
@@ -241,7 +249,7 @@ class ReaderChapterSheet
                             binding.chapterRecycler.alpha = 0f
                             binding.chapterRecycler.isInvisible = true
                             binding.root.isInvisible = true
-                        } else if (binding.root.isVisible) {
+                        } else if (!composeChromeActive && binding.root.isVisible) {
                             binding.root.isVisible = true
                         }
                         binding.chapterRecycler.isClickable =
@@ -316,7 +324,12 @@ class ReaderChapterSheet
             if (chapters.isEmpty()) return
             val currentId = viewModel.getCurrentChapter()?.chapter?.id ?: 0L
             val position = chapters.indexOfFirst { it.chapter.id == currentId }.takeIf { it >= 0 } ?: 0
-            val offset = -(binding.chapterRecycler.height / 2 - 30.dpToPx)
+            val containerHeight = binding.chapterRecycler.height
+            if (containerHeight == 0) {
+                binding.chapterRecycler.post { scrollToCurrentChapter(chapters) }
+                return
+            }
+            val offset = -(containerHeight / 2 - 30.dpToPx)
             scrollScope?.launch {
                 listState.scrollToItem(position, offset)
             } ?: launchUI {

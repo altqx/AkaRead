@@ -260,10 +260,9 @@ class FullCoverDialog(
         }
 
         expandedImageView.post {
-            // Hide the thumbnail and show the zoomed-in view. When the animation
-            // begins, it will position the zoomed-in view in the place of the
-            // thumbnail.
-            thumbView.alpha = 0f
+            if (thumbView !== controller.view) {
+                thumbView.alpha = 0f
+            }
             val defMargin = 8.dpToPx
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 activity
@@ -343,7 +342,9 @@ class FullCoverDialog(
     override fun dismiss() {
         super.dismiss()
         (drawable as? Animatable)?.stop()
-        thumbView.alpha = 1f
+        if (thumbView !== controller.view) {
+            thumbView.alpha = 1f
+        }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             activity?.window?.decorView?.setRenderEffect(null)
         }
@@ -463,14 +464,18 @@ class FullCoverDialog(
                 addListener(
                     onEnd = {
                         TransitionManager.endTransitions(binding.root)
-                        thumbView.alpha = 1f
+                        if (thumbView !== controller.view) {
+                            thumbView.alpha = 1f
+                        }
                         expandedImageView.post {
                             dismiss()
                         }
                     },
                     onCancel = {
                         TransitionManager.endTransitions(binding.root)
-                        thumbView.alpha = 1f
+                        if (thumbView !== controller.view) {
+                            thumbView.alpha = 1f
+                        }
                         expandedImageView.post {
                             dismiss()
                         }

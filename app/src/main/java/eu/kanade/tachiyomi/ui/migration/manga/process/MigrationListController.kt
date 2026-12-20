@@ -13,15 +13,10 @@ import android.view.View
 import android.widget.Toast
 import androidx.activity.BackEventCompat
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.platform.LocalDensity
 import androidx.core.animation.doOnEnd
 import androidx.core.graphics.ColorUtils
-import androidx.core.view.ViewCompat
-import androidx.core.view.WindowInsetsCompat
-import androidx.core.view.doOnLayout
 import androidx.core.view.isVisible
 import androidx.vectordrawable.graphics.drawable.VectorDrawableCompat
 import eu.kanade.tachiyomi.R
@@ -37,6 +32,9 @@ import eu.kanade.tachiyomi.ui.base.SmallToolbarInterface
 import eu.kanade.tachiyomi.ui.base.controller.BaseController
 import eu.kanade.tachiyomi.ui.base.controller.FadeChangeHandler
 import eu.kanade.tachiyomi.ui.main.BottomNavBarInterface
+import eu.kanade.tachiyomi.ui.main.compose.mainShellState
+import eu.kanade.tachiyomi.ui.main.compose.recordAppBarScrollProgress
+import eu.kanade.tachiyomi.ui.main.compose.rememberShellContentPadding
 import eu.kanade.tachiyomi.ui.manga.MangaDetailsController
 import eu.kanade.tachiyomi.ui.migration.SearchController
 import eu.kanade.tachiyomi.ui.migration.compose.ComposeViewBinding
@@ -57,10 +55,8 @@ import eu.kanade.tachiyomi.util.system.launchUI
 import eu.kanade.tachiyomi.util.system.materialAlertDialog
 import eu.kanade.tachiyomi.util.system.toast
 import eu.kanade.tachiyomi.util.view.activityBinding
-import eu.kanade.tachiyomi.util.view.fullAppBarHeight
 import eu.kanade.tachiyomi.util.view.isControllerVisible
 import eu.kanade.tachiyomi.util.view.previousController
-import eu.kanade.tachiyomi.util.view.requestApplyInsetsWhenAttached
 import eu.kanade.tachiyomi.util.view.setTextColorAlpha
 import eu.kanade.tachiyomi.util.view.withFadeTransaction
 import kotlinx.coroutines.CancellationException
@@ -109,8 +105,8 @@ class MigrationListController(
     private var manaulMigrations = 0
 
     private var uiState by mutableStateOf(MigrationProcessUiState())
-    private var topPaddingPx by mutableIntStateOf(0)
-    private var bottomPaddingPx by mutableIntStateOf(0)
+    private var loadedRows by mutableStateOf<Map<Long, MigrationProcessRowUi>>(emptyMap())
+    private val loadedRowKeys = mutableMapOf<Long, String>()
     private var processSignature: String? = null
     private var processReloadToken = 0
 
@@ -124,7 +120,6 @@ class MigrationListController(
     override fun onViewCreated(view: View) {
         super.onViewCreated(view)
         binding.setOwnersFrom(activity ?: binding.composeView.context)
-        setupWindowInsets()
         val toolbarTextView = activityBinding?.toolbar?.toolbarTitle
         toolbarTextView?.setTextColorAlpha(255)
         val config = this.config
@@ -147,14 +142,10 @@ class MigrationListController(
         refreshProcessState(force = true)
 
         binding.composeView.setContent {
-            val density = LocalDensity.current
             AppComposeTheme {
                 MigrationListScreen(
                     state = uiState,
-                    topPadding = with(density) { topPaddingPx.toDp() },
-                    bottomPadding = with(density) { bottomPaddingPx.toDp() },
-                    loadRow = { migrating -> loadRow(migrating) },
-                    onRowFinished = { adapter?.sourceFinished() },
+                    contentPadding = rememberShellContentPadding(mainShellState),
                     onFromMangaClick = { manga ->
                         router.pushController(MangaDetailsController(manga, true).withFadeTransaction())
                     },
@@ -164,6 +155,7 @@ class MigrationListController(
                     onAction = { position, action -> onProcessAction(position, action) },
                     onCopyClick = { showCopyMigrateDialog(true, adapter?.itemCount ?: 0, adapter?.mangasSkipped() ?: 0) },
                     onMigrateClick = { showCopyMigrateDialog(false, adapter?.itemCount ?: 0, adapter?.mangasSkipped() ?: 0) },
+                    onScrollProgress = { recordAppBarScrollProgress(it) },
                 )
             }
         }
@@ -176,18 +168,6 @@ class MigrationListController(
         }
     }
 
-    private fun setupWindowInsets() {
-        val composeView = binding.composeView
-        ViewCompat.setOnApplyWindowInsetsListener(composeView) { _, insets ->
-            val systemInsets = insets.getInsets(WindowInsetsCompat.Type.systemBars())
-            topPaddingPx = systemInsets.top + (fullAppBarHeight ?: 0)
-            bottomPaddingPx = systemInsets.bottom
-            insets
-        }
-        composeView.requestApplyInsetsWhenAttached()
-        activityBinding?.appBar?.doOnLayout { composeView.requestApplyInsets() }
-    }
-
     private fun refreshProcessState(force: Boolean = false) {
         val items = adapter?.items?.map { it.manga } ?: migratingManga.orEmpty()
         val signature =
@@ -195,15 +175,34 @@ class MigrationListController(
         if (!force && signature == processSignature) return
         processSignature = signature
         processReloadToken++
+        val activeIds = items.map { it.mangaId }.toSet()
+        loadedRowKeys.keys.retainAll(activeIds)
+        val retainedRows = loadedRows.filterKeys { it in activeIds }
+        loadedRows = retainedRows
         uiState =
             MigrationProcessUiState(
                 items = items,
+                rows = retainedRows,
                 reloadToken = processReloadToken,
                 doneCount = items.count { it.migrationStatus != MigrationStatus.RUNNUNG },
                 totalCount = items.size,
                 allDone = adapter?.allMangasDone() == true,
                 skippedCount = adapter?.mangasSkipped() ?: 0,
             )
+        items.forEach { migrating ->
+            val key = "${migrating.mangaId}:${migrating.migrationStatus}:${migrating.searchResult.content}"
+            if (loadedRowKeys[migrating.mangaId] != key) {
+                loadedRowKeys[migrating.mangaId] = key
+                launchUI {
+                    val loaded = loadRow(migrating)
+                    if (loadedRowKeys[migrating.mangaId] == key) {
+                        val updatedRows = loadedRows + (migrating.mangaId to loaded)
+                        loadedRows = updatedRows
+                        uiState = uiState.copy(rows = updatedRows)
+                    }
+                }
+            }
+        }
     }
 
     private suspend fun loadRow(migrating: MigratingManga): MigrationProcessRowUi {
@@ -428,8 +427,8 @@ class MigrationListController(
 
                 manga.migrationStatus =
                     if (result == null) MigrationStatus.MANGA_NOT_FOUND else MigrationStatus.MANGA_FOUND
-                adapter?.sourceFinished()
                 manga.searchResult.initialize(result?.id)
+                adapter?.sourceFinished()
             }
         }
     }
@@ -754,6 +753,7 @@ class MigrationListController(
                     block()
                     migrationsJob?.cancel()
                 }?.setNegativeButton(android.R.string.cancel, null)
+                ?.show()
             return false
         }
         return true

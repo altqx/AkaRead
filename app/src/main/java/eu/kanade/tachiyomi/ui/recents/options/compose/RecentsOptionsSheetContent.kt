@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
@@ -19,8 +20,8 @@ import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -76,7 +77,8 @@ fun RecentsOptionsSheetContent(
                     .fillMaxWidth()
                     .heightIn(max = maxHeight)
                     .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 16.dp),
+                    .navigationBarsPadding()
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
         ) {
             when (selectedTab) {
                 RecentsOptionsTab.General -> RecentsGeneralTabContent(preferences)
@@ -90,46 +92,39 @@ fun RecentsOptionsSheetContent(
 
 @Composable
 private fun RecentsGeneralTabContent(preferences: PreferencesHelper) {
-    var showDownloads by remember {
-        mutableIntStateOf(preferences.showRecentsDownloads().get().ordinal)
-    }
+    val showDownloadsPref = preferences.showRecentsDownloads()
+    val showDownloads by showDownloadsPref.asFlow().collectAsState(initial = showDownloadsPref.get())
     DialogSpinnerField(
         label = stringResource(R.string.show_download_button),
         entries = stringArrayResource(R.array.show_recent_download).toList(),
-        selectedIndex = showDownloads,
+        selectedIndex = showDownloads.ordinal,
         onSelect = {
-            showDownloads = it
-            preferences.showRecentsDownloads().set(RecentMangaAdapter.ShowRecentsDLs.entries[it])
+            showDownloadsPref.set(RecentMangaAdapter.ShowRecentsDLs.entries[it])
         },
-        modifier = Modifier.padding(top = 12.dp),
+        modifier = Modifier.padding(vertical = 8.dp),
     )
 
     PrefSwitchRow(
         pref = preferences.showRecentsRemHistory(),
         labelRes = R.string.show_reset_history_button,
         subtitleRes = R.string.press_and_hold_to_also_reset,
-        topMargin = 12,
     )
     PrefSwitchRow(
         pref = preferences.showReadInAllRecents(),
         labelRes = R.string.show_read_chapters_all,
-        topMargin = 16,
     )
     PrefSwitchRow(
         pref = preferences.showTitleFirstInRecents(),
         labelRes = R.string.show_title_first,
-        topMargin = 16,
     )
     PrefSwitchRow(
         pref = preferences.uniformGrid(),
         labelRes = R.string.uniform_covers,
         subtitleRes = R.string.affects_library_grid,
-        topMargin = 16,
     )
     PrefSwitchRow(
         pref = preferences.outlineOnCovers(),
         labelRes = R.string.show_outline_around_covers,
-        topMargin = 16,
     )
 }
 
@@ -139,31 +134,31 @@ private fun RecentsHistoryTabContent(
     presenter: RecentsPresenter,
     onClearHistoryClick: () -> Unit,
 ) {
-    var groupType by remember {
-        mutableIntStateOf(preferences.groupChaptersHistory().get().ordinal)
-    }
+    val groupTypePref = preferences.groupChaptersHistory()
+    val groupType by groupTypePref.asFlow().collectAsState(initial = groupTypePref.get())
     DialogSpinnerField(
         label = stringResource(R.string.group_chapters_together),
         entries = stringArrayResource(R.array.group_chapters_together).toList(),
-        selectedIndex = groupType,
+        selectedIndex = groupType.ordinal,
         onSelect = {
-            groupType = it
-            preferences.groupChaptersHistory().set(RecentsPresenter.GroupType.entries[it])
+            groupTypePref.set(RecentsPresenter.GroupType.entries[it])
         },
-        modifier = Modifier.padding(top = 16.dp),
+        modifier = Modifier.padding(vertical = 8.dp),
     )
 
     PrefSwitchRow(
         pref = preferences.collapseGroupedHistory(),
         labelRes = R.string.collapse_grouped_chapters,
-        topMargin = 16,
     ) {
         presenter.expandedSectionsMap.clear()
     }
 
     TextButton(
         onClick = onClearHistoryClick,
-        modifier = Modifier.fillMaxWidth(),
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .padding(vertical = 4.dp),
     ) {
         Text(stringResource(R.string.clear_history))
     }
@@ -177,17 +172,14 @@ private fun RecentsUpdatesTabContent(
     PrefSwitchRow(
         pref = preferences.showUpdatedTime(),
         labelRes = R.string.show_updated_time,
-        topMargin = 16,
     )
     PrefSwitchRow(
         pref = preferences.sortFetchedTime(),
         labelRes = R.string.sort_fetched_time,
-        topMargin = 16,
     )
     PrefSwitchRow(
         pref = preferences.collapseGroupedUpdates(),
         labelRes = R.string.collapse_grouped_chapters,
-        topMargin = 16,
     ) {
         presenter.expandedSectionsMap.clear()
     }
@@ -198,19 +190,18 @@ private fun PrefSwitchRow(
     pref: Preference<Boolean>,
     @StringRes labelRes: Int,
     @StringRes subtitleRes: Int? = null,
-    topMargin: Int = 0,
     onCheckedChange: ((Boolean) -> Unit)? = null,
 ) {
-    var checked by remember(pref) { mutableStateOf(pref.get()) }
+    val checked by pref.asFlow().collectAsState(initial = pref.get())
     Row(
         modifier =
             Modifier
                 .fillMaxWidth()
                 .clickable {
-                    checked = !checked
-                    pref.set(checked)
-                    onCheckedChange?.invoke(checked)
-                }.padding(top = topMargin.dp),
+                    val next = !checked
+                    pref.set(next)
+                    onCheckedChange?.invoke(next)
+                }.padding(vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(modifier = Modifier.weight(1f)) {

@@ -82,8 +82,8 @@ class TrackingBottomSheet(
     private var searchResults by mutableStateOf<List<TrackSearch>>(emptyList())
     private var searchSupportsPrivate by mutableStateOf(false)
     private var searchPrivately = false
-    private var suggestedStartDate: Long? = null
-    private var suggestedFinishDate: Long? = null
+    private var suggestedStartDate by mutableStateOf<Long?>(null)
+    private var suggestedFinishDate by mutableStateOf<Long?>(null)
     private val dateFormat: DateFormat by lazy {
         presenter.preferences.dateFormat()
     }
@@ -115,7 +115,7 @@ class TrackingBottomSheet(
         binding.trackSearch.setOnEditorActionListener { _, actionId, keyEvent ->
             if (actionId == EditorInfo.IME_ACTION_DONE ||
                 actionId == EditorInfo.IME_ACTION_SEARCH ||
-                keyEvent.keyCode == KeyEvent.KEYCODE_ENTER
+                keyEvent?.keyCode == KeyEvent.KEYCODE_ENTER
             ) {
                 val text = binding.trackSearch.text?.toString() ?: ""
                 if (text.isNotBlank()) {

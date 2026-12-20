@@ -46,6 +46,10 @@ class SearchActivity : MainActivity() {
     }
 
     override fun onSearchNavIconClick() {
+        if (shellState.searchActive) {
+            collapseSearchFromShell()
+            return
+        }
         val rootSearchController = router.backstack.lastOrNull()?.controller
         if ((
                 rootSearchController is RootSearchInterface ||
@@ -120,6 +124,11 @@ class SearchActivity : MainActivity() {
         reEnableBackPressedCallBack()
         setFloatingToolbar(canShowFloatingToolbar(to))
         shellState.bottomNavVisible = false
+        shellState.isSearchActivity = true
+        shellState.stackSize = router.backstackSize
+        shellState.appBarContainerColor = null
+        shellState.toolbarTitleAlpha = null
+        syncShellFromShim()
         if (!isBindingInitialized) return
         nav.isVisible = false
         binding.bottomView?.isVisible = false

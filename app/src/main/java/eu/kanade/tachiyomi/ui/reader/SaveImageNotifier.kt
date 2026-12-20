@@ -49,12 +49,15 @@ class SaveImageNotifier(
                 .size(720, 1280)
                 .target(
                     onSuccess = {
-                        val bitmap = (it.asDrawable(context.resources) as BitmapDrawable).bitmap
+                        val bitmap = (it.asDrawable(context.resources) as? BitmapDrawable)?.bitmap
                         if (bitmap != null) {
                             showCompleteNotification(file, bitmap)
                         } else {
                             onError(null)
                         }
+                    },
+                    onError = {
+                        onError(null)
                     },
                 ).build()
         context.imageLoader.enqueue(request)

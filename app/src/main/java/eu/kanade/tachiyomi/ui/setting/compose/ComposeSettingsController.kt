@@ -11,16 +11,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.ComposeView
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.ViewCompositionStrategy
-import androidx.core.view.ViewCompat
-import androidx.core.view.WindowInsetsCompat
-import androidx.core.view.doOnLayout
 import androidx.lifecycle.setViewTreeLifecycleOwner
 import androidx.lifecycle.setViewTreeViewModelStoreOwner
 import androidx.preference.PreferenceScreen
@@ -31,22 +24,19 @@ import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.ui.base.SmallToolbarInterface
 import eu.kanade.tachiyomi.ui.main.FloatingSearchInterface
 import eu.kanade.tachiyomi.ui.main.TabbedInterface
+import eu.kanade.tachiyomi.ui.main.compose.mainShellState
+import eu.kanade.tachiyomi.ui.main.compose.rememberShellContentPadding
 import eu.kanade.tachiyomi.ui.setting.SettingsController
 import eu.kanade.tachiyomi.ui.setting.titleRes
 import eu.kanade.tachiyomi.util.compose.AppComposeTheme
 import eu.kanade.tachiyomi.util.system.getResourceColor
 import eu.kanade.tachiyomi.util.view.activityBinding
 import eu.kanade.tachiyomi.util.view.backgroundColor
-import eu.kanade.tachiyomi.util.view.fullAppBarHeight
 import eu.kanade.tachiyomi.util.view.isControllerVisible
-import eu.kanade.tachiyomi.util.view.requestApplyInsetsWhenAttached
 import java.util.Locale
 
 abstract class ComposeSettingsController : SettingsController() {
     abstract val settingsTitleRes: Int
-
-    private var topPaddingPx by mutableIntStateOf(0)
-    private var bottomPaddingPx by mutableIntStateOf(0)
 
     private val scrollToKeyState = ScrollToKeyState()
 
@@ -59,13 +49,12 @@ abstract class ComposeSettingsController : SettingsController() {
     abstract fun ComposeContent()
 
     @Composable
-    protected fun contentPaddingValues(): PaddingValues {
-        val density = LocalDensity.current
-        return PaddingValues(
-            top = with(density) { topPaddingPx.toDp() },
-            bottom = with(density) { bottomPaddingPx.toDp() },
+    protected fun contentPaddingValues(): PaddingValues =
+        rememberShellContentPadding(
+            shellState = mainShellState,
+            includeTop = true,
+            includeBottom = true,
         )
-    }
 
     override fun onCreateView(
         inflater: LayoutInflater,
@@ -83,15 +72,6 @@ abstract class ComposeSettingsController : SettingsController() {
         composeView.layoutParams =
             ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
         composeView.backgroundColor = composeView.context.getResourceColor(R.attr.background)
-
-        ViewCompat.setOnApplyWindowInsetsListener(composeView) { _, insets ->
-            val systemInsets = insets.getInsets(WindowInsetsCompat.Type.systemBars())
-            topPaddingPx = systemInsets.top + (fullAppBarHeight ?: 0)
-            bottomPaddingPx = systemInsets.bottom
-            insets
-        }
-        composeView.requestApplyInsetsWhenAttached()
-        activityBinding?.appBar?.doOnLayout { composeView.requestApplyInsets() }
 
         activityBinding?.appBar?.apply {
             lockYPos = false

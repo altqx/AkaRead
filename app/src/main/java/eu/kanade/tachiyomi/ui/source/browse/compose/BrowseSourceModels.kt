@@ -6,6 +6,7 @@ import androidx.compose.runtime.Immutable
 data class BrowseMangaUi(
     val id: Long,
     val title: String,
+    val url: String = "",
     val coverModel: Any? = null,
     val isFavorite: Boolean = false,
     val isDuplicateInLibrary: Boolean = false,

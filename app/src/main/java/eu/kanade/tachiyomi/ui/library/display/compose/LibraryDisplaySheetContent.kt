@@ -1,15 +1,18 @@
 package eu.kanade.tachiyomi.ui.library.display.compose
 
 import androidx.annotation.StringRes
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -37,9 +40,11 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringArrayResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -73,7 +78,12 @@ fun LibraryDisplaySheetContent(
     var selectedTab by remember { mutableStateOf(LibraryDisplayTab.Display) }
     val maxHeight = (LocalConfiguration.current.screenHeightDp - 125).dp
 
-    Column(modifier = modifier.fillMaxWidth()) {
+    Column(
+        modifier =
+            modifier
+                .fillMaxWidth()
+                .navigationBarsPadding(),
+    ) {
         Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             PrimaryTabRow(
                 selectedTabIndex = selectedTab.ordinal,
@@ -83,7 +93,13 @@ fun LibraryDisplaySheetContent(
                     Tab(
                         selected = tab == selectedTab,
                         onClick = { selectedTab = tab },
-                        text = { Text(stringResource(tab.titleRes), maxLines = 1) },
+                        text = {
+                            Text(
+                                text = stringResource(tab.titleRes),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        },
                     )
                 }
             }
@@ -102,7 +118,8 @@ fun LibraryDisplaySheetContent(
                 Modifier
                     .fillMaxWidth()
                     .heightIn(max = maxHeight)
-                    .verticalScroll(rememberScrollState()),
+                    .verticalScroll(rememberScrollState())
+                    .padding(bottom = 12.dp),
         ) {
             when (selectedTab) {
                 LibraryDisplayTab.Display -> LibraryDisplayTabContent(preferences)
@@ -143,14 +160,17 @@ private fun LibraryDisplayTabContent(preferences: PreferencesHelper) {
     var sliderValue by remember {
         mutableFloatStateOf(((preferences.gridSize().get() + .5f) * 2f).roundToInt().toFloat())
     }
-    Row(
+    Column(
         modifier =
             Modifier
                 .fillMaxWidth()
-                .padding(start = 16.dp, end = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
+                .padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 4.dp),
     ) {
-        Column(modifier = Modifier.weight(1f, fill = false)) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(end = 8.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             Text(
                 text = stringResource(R.string.grid_size),
                 style = MaterialTheme.typography.bodyMedium,
@@ -162,32 +182,35 @@ private fun LibraryDisplayTabContent(preferences: PreferencesHelper) {
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        Slider(
-            value = sliderValue,
-            onValueChange = { sliderValue = it },
-            onValueChangeFinished = {
-                preferences.gridSize().set((sliderValue / 2f) - .5f)
-            },
-            valueRange = 0f..7f,
-            steps = 6,
-            modifier =
-                Modifier
-                    .weight(1f)
-                    .padding(horizontal = 12.dp, vertical = 6.dp),
-        )
-        TextButton(
-            onClick = {
-                sliderValue = 3f
-                preferences.gridSize().set((3f / 2f) - .5f)
-            },
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(stringResource(R.string.reset))
+            Slider(
+                value = sliderValue,
+                onValueChange = { sliderValue = it },
+                onValueChangeFinished = {
+                    preferences.gridSize().set((sliderValue / 2f) - .5f)
+                },
+                valueRange = 0f..7f,
+                steps = 6,
+                modifier = Modifier.weight(1f),
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            TextButton(
+                onClick = {
+                    sliderValue = 3f
+                    preferences.gridSize().set((3f / 2f) - .5f)
+                },
+            ) {
+                Text(stringResource(R.string.reset))
+            }
         }
     }
 
     var uniformGrid by remember { mutableStateOf(preferences.uniformGrid().get()) }
     PrefCheckboxRow(
-        labelRes = R.string.uniform_grid_covers,
+        label = AnnotatedString(stringResource(R.string.uniform_grid_covers)),
         checked = uniformGrid,
         onCheckedChange = {
             uniformGrid = it
@@ -209,37 +232,19 @@ private fun LibraryDisplayTabContent(preferences: PreferencesHelper) {
                 append(stringResource(R.string.beta))
             }
         }
-    Row(
-        modifier =
-            Modifier
-                .fillMaxWidth()
-                .padding(start = 4.dp, end = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Checkbox(
-            checked = staggeredGrid,
-            onCheckedChange = {
-                staggeredGrid = it
-                preferences.useStaggeredGrid().set(it)
-            },
-            enabled = !uniformGrid,
-        )
-        Spacer(modifier = Modifier.width(8.dp))
-        Text(
-            text = staggeredLabel,
-            style = MaterialTheme.typography.bodyLarge,
-            color =
-                if (!uniformGrid) {
-                    MaterialTheme.colorScheme.onSurface
-                } else {
-                    MaterialTheme.colorScheme.onSurfaceVariant
-                },
-        )
-    }
+    PrefCheckboxRow(
+        label = staggeredLabel,
+        checked = staggeredGrid,
+        enabled = !uniformGrid,
+        onCheckedChange = {
+            staggeredGrid = it
+            preferences.useStaggeredGrid().set(it)
+        },
+    )
 
     var outlineOnCovers by remember { mutableStateOf(preferences.outlineOnCovers().get()) }
     PrefCheckboxRow(
-        labelRes = R.string.show_outline_around_covers,
+        label = AnnotatedString(stringResource(R.string.show_outline_around_covers)),
         checked = outlineOnCovers,
         onCheckedChange = {
             outlineOnCovers = it
@@ -295,37 +300,19 @@ private fun LibraryCategoryTabContent(
     var showAll by remember { mutableStateOf(preferences.showAllCategories().get()) }
     var categoryShow by remember { mutableStateOf(preferences.showCategoryInTitle().get()) }
 
-    Row(
-        modifier =
-            Modifier
-                .fillMaxWidth()
-                .padding(start = 4.dp, end = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Checkbox(
-            checked = categoryShow,
-            onCheckedChange = {
-                categoryShow = it
-                preferences.showCategoryInTitle().set(it)
-                libraryController?.showMiniBar()
-            },
-            enabled = showAll,
-        )
-        Spacer(modifier = Modifier.width(8.dp))
-        Text(
-            text = stringResource(R.string.always_show_current_category),
-            style = MaterialTheme.typography.bodyLarge,
-            color =
-                if (showAll) {
-                    MaterialTheme.colorScheme.onSurface
-                } else {
-                    MaterialTheme.colorScheme.onSurfaceVariant
-                },
-        )
-    }
+    PrefCheckboxRow(
+        label = AnnotatedString(stringResource(R.string.always_show_current_category)),
+        checked = categoryShow,
+        enabled = showAll,
+        onCheckedChange = {
+            categoryShow = it
+            preferences.showCategoryInTitle().set(it)
+            libraryController?.showMiniBar()
+        },
+    )
 
     PrefCheckboxRow(
-        labelRes = R.string.show_all_categories,
+        label = AnnotatedString(stringResource(R.string.show_all_categories)),
         checked = showAll,
         onCheckedChange = {
             showAll = it
@@ -339,18 +326,22 @@ private fun LibraryCategoryTabContent(
         modifier =
             Modifier
                 .fillMaxWidth()
-                .padding(start = 4.dp, end = 12.dp),
+                .toggleable(
+                    value = dynamicToBottom,
+                    role = Role.Checkbox,
+                    onValueChange = {
+                        dynamicToBottom = it
+                        preferences.collapsedDynamicAtBottom().set(it)
+                        libraryController?.presenter?.getLibrary()
+                    },
+                ).padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Checkbox(
             checked = dynamicToBottom,
-            onCheckedChange = {
-                dynamicToBottom = it
-                preferences.collapsedDynamicAtBottom().set(it)
-                libraryController?.presenter?.getLibrary()
-            },
+            onCheckedChange = null,
         )
-        Spacer(modifier = Modifier.width(8.dp))
+        Spacer(modifier = Modifier.width(12.dp))
         Column {
             Text(stringResource(R.string.move_dynamic_to_bottom), style = MaterialTheme.typography.bodyLarge)
             Text(
@@ -402,7 +393,7 @@ private fun LibraryCategoryTabContent(
     if (libraryController != null) {
         TextButton(
             onClick = { libraryController.showCategoriesController() },
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp),
         ) {
             Text(stringResource(R.string.add_edit_categories))
         }
@@ -420,31 +411,48 @@ private fun PrefRadioRow(
             Modifier
                 .fillMaxWidth()
                 .selectable(selected = selected, onClick = onSelect, role = Role.RadioButton)
-                .padding(horizontal = 12.dp, vertical = 2.dp),
+                .padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         RadioButton(selected = selected, onClick = null)
-        Spacer(modifier = Modifier.width(8.dp))
+        Spacer(modifier = Modifier.width(12.dp))
         Text(text = label, style = MaterialTheme.typography.bodyLarge, maxLines = 2)
     }
 }
 
 @Composable
 private fun PrefCheckboxRow(
-    @StringRes labelRes: Int,
+    label: AnnotatedString,
     checked: Boolean,
+    enabled: Boolean = true,
+    topMargin: Int = 0,
     onCheckedChange: (Boolean) -> Unit,
 ) {
     Row(
         modifier =
             Modifier
                 .fillMaxWidth()
-                .padding(start = 4.dp, end = 12.dp),
+                .padding(top = topMargin.dp)
+                .toggleable(
+                    value = checked,
+                    enabled = enabled,
+                    role = Role.Checkbox,
+                    onValueChange = onCheckedChange,
+                ).padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Checkbox(checked = checked, onCheckedChange = onCheckedChange)
-        Spacer(modifier = Modifier.width(8.dp))
-        Text(text = stringResource(labelRes), style = MaterialTheme.typography.bodyLarge)
+        Checkbox(checked = checked, onCheckedChange = null, enabled = enabled)
+        Spacer(modifier = Modifier.width(12.dp))
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodyLarge,
+            color =
+                if (enabled) {
+                    MaterialTheme.colorScheme.onSurface
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                },
+        )
     }
 }
 
@@ -456,22 +464,14 @@ private fun PrefBooleanCheckboxRow(
     onCheckedChange: ((Boolean) -> Unit)? = null,
 ) {
     var checked by remember(pref) { mutableStateOf(pref.get()) }
-    Row(
-        modifier =
-            Modifier
-                .fillMaxWidth()
-                .padding(start = 4.dp, end = 12.dp, top = topMargin.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Checkbox(
-            checked = checked,
-            onCheckedChange = {
-                checked = it
-                pref.set(it)
-                onCheckedChange?.invoke(it)
-            },
-        )
-        Spacer(modifier = Modifier.width(8.dp))
-        Text(text = stringResource(labelRes), style = MaterialTheme.typography.bodyLarge)
-    }
+    PrefCheckboxRow(
+        label = AnnotatedString(stringResource(labelRes)),
+        checked = checked,
+        topMargin = topMargin,
+        onCheckedChange = {
+            checked = it
+            pref.set(it)
+            onCheckedChange?.invoke(it)
+        },
+    )
 }
