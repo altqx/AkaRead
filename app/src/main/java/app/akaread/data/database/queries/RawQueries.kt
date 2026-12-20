@@ -18,8 +18,8 @@ val libraryQuery =
     SELECT M.*, COALESCE(MC.${MangaCategory.COL_CATEGORY_ID}, 0) AS ${Manga.COL_CATEGORY}
     FROM (
         SELECT ${Manga.TABLE}.*,
-            COALESCE(CS.unread_count, 0) AS ${Manga.COL_UNREAD_COUNT}, COALESCE(C.unread, '') AS ${Manga.COL_UNREAD},
-            COALESCE(CS.read_count, 0) AS ${Manga.COL_READ_COUNT}, COALESCE(R.hasread, '') AS ${Manga.COL_HAS_READ},
+            COALESCE(CS.unread_count, 0) AS ${Manga.COL_UNREAD_COUNT}, C.unread AS ${Manga.COL_UNREAD},
+            COALESCE(CS.read_count, 0) AS ${Manga.COL_READ_COUNT}, R.hasread AS ${Manga.COL_HAS_READ},
             COALESCE(CS.bookmark_count, 0) AS ${Manga.COL_BOOKMARK_COUNT},
             COALESCE(S.score, 0) AS ${Manga.COL_SCORE},
             COALESCE(CS.latest_upload, 0) AS ${Manga.COL_LATEST_UPLOAD}
@@ -89,7 +89,17 @@ fun getRecentsQuery(
 ): String {
     val searchClause = if (search.isBlank()) "" else "AND lower(${Manga.COL_TITLE}) LIKE '%$search%'"
     return """
-    SELECT ${Manga.TABLE}.${Manga.COL_URL} as mangaUrl, * FROM ${Manga.TABLE} JOIN ${Chapter.TABLE}
+    SELECT
+        ${Manga.TABLE}.${Manga.COL_ID} AS mangaId,
+        ${Manga.TABLE}.${Manga.COL_URL} AS mangaUrl,
+        ${Manga.TABLE}.${Manga.COL_MEMO} AS mangaMemo,
+        ${Chapter.TABLE}.${Chapter.COL_ID} AS chapterId,
+        ${Chapter.TABLE}.${Chapter.COL_URL} AS chapterUrl,
+        ${Chapter.TABLE}.${Chapter.COL_MEMO} AS chapterMemo,
+        ${Manga.TABLE}.*,
+        ${Chapter.TABLE}.*
+    FROM ${Manga.TABLE}
+    JOIN ${Chapter.TABLE}
     ON ${Manga.TABLE}.${Manga.COL_ID} = ${Chapter.TABLE}.${Chapter.COL_MANGA_ID}
     WHERE ${Manga.COL_FAVORITE} = 1
     AND ${Chapter.COL_DATE_FETCH} > ${Manga.COL_DATE_ADDED}
@@ -125,7 +135,16 @@ fun getRecentHistoryUngrouped(
 ): String {
     val searchClause = if (search.isBlank()) "" else "AND lower(${Manga.TABLE}.${Manga.COL_TITLE}) LIKE '%$search%'"
     return """
-    SELECT ${Manga.TABLE}.${Manga.COL_URL} as mangaUrl, ${Manga.TABLE}.*, ${Chapter.TABLE}.*, ${History.TABLE}.*
+    SELECT
+        ${Manga.TABLE}.${Manga.COL_ID} AS mangaId,
+        ${Manga.TABLE}.${Manga.COL_URL} AS mangaUrl,
+        ${Manga.TABLE}.${Manga.COL_MEMO} AS mangaMemo,
+        ${Chapter.TABLE}.${Chapter.COL_ID} AS chapterId,
+        ${Chapter.TABLE}.${Chapter.COL_URL} AS chapterUrl,
+        ${Chapter.TABLE}.${Chapter.COL_MEMO} AS chapterMemo,
+        ${Manga.TABLE}.*,
+        ${Chapter.TABLE}.*,
+        ${History.TABLE}.*
     FROM ${Manga.TABLE}
     JOIN ${Chapter.TABLE}
     ON ${Manga.TABLE}.${Manga.COL_ID} = ${Chapter.TABLE}.${Chapter.COL_MANGA_ID}
@@ -151,7 +170,16 @@ fun getRecentMangasLimitQuery(
 ): String {
     val searchClause = if (search.isBlank()) "" else "AND lower(${Manga.TABLE}.${Manga.COL_TITLE}) LIKE '%$search%'"
     return """
-    SELECT ${Manga.TABLE}.${Manga.COL_URL} as mangaUrl, ${Manga.TABLE}.*, ${Chapter.TABLE}.*, ${History.TABLE}.*
+    SELECT
+        ${Manga.TABLE}.${Manga.COL_ID} AS mangaId,
+        ${Manga.TABLE}.${Manga.COL_URL} AS mangaUrl,
+        ${Manga.TABLE}.${Manga.COL_MEMO} AS mangaMemo,
+        ${Chapter.TABLE}.${Chapter.COL_ID} AS chapterId,
+        ${Chapter.TABLE}.${Chapter.COL_URL} AS chapterUrl,
+        ${Chapter.TABLE}.${Chapter.COL_MEMO} AS chapterMemo,
+        ${Manga.TABLE}.*,
+        ${Chapter.TABLE}.*,
+        ${History.TABLE}.*
     FROM ${Manga.TABLE}
     JOIN ${Chapter.TABLE}
     ON ${Manga.TABLE}.${Manga.COL_ID} = ${Chapter.TABLE}.${Chapter.COL_MANGA_ID}
@@ -181,7 +209,16 @@ fun getHistoryPerPeriodQuery(
     startDate: Long,
     endDate: Long,
 ) = """
-    SELECT ${Manga.TABLE}.${Manga.COL_URL} as mangaUrl, ${Manga.TABLE}.*, ${Chapter.TABLE}.*, ${History.TABLE}.*
+    SELECT
+        ${Manga.TABLE}.${Manga.COL_ID} AS mangaId,
+        ${Manga.TABLE}.${Manga.COL_URL} AS mangaUrl,
+        ${Manga.TABLE}.${Manga.COL_MEMO} AS mangaMemo,
+        ${Chapter.TABLE}.${Chapter.COL_ID} AS chapterId,
+        ${Chapter.TABLE}.${Chapter.COL_URL} AS chapterUrl,
+        ${Chapter.TABLE}.${Chapter.COL_MEMO} AS chapterMemo,
+        ${Manga.TABLE}.*,
+        ${Chapter.TABLE}.*,
+        ${History.TABLE}.*
     FROM ${Manga.TABLE}
     JOIN ${Chapter.TABLE}
     ON ${Manga.TABLE}.${Manga.COL_ID} = ${Chapter.TABLE}.${Chapter.COL_MANGA_ID}
@@ -218,7 +255,16 @@ fun getAllRecentsType(
         }
     return """
 	SELECT * FROM
-	(SELECT mangas.url as mangaUrl, chapters.url as chapterUrl, mangas.*, chapters.*, history.*
+	(SELECT
+        ${Manga.TABLE}.${Manga.COL_ID} AS mangaId,
+        ${Manga.TABLE}.${Manga.COL_URL} AS mangaUrl,
+        ${Manga.TABLE}.${Manga.COL_MEMO} AS mangaMemo,
+        ${Chapter.TABLE}.${Chapter.COL_ID} AS chapterId,
+        ${Chapter.TABLE}.${Chapter.COL_URL} AS chapterUrl,
+        ${Chapter.TABLE}.${Chapter.COL_MEMO} AS chapterMemo,
+        ${Manga.TABLE}.*,
+        ${Chapter.TABLE}.*,
+        ${History.TABLE}.*
     FROM mangas
     JOIN chapters
     ON mangas._id = chapters.manga_id
@@ -236,7 +282,15 @@ fun getAllRecentsType(
     $searchClause)
 	UNION
 	SELECT * FROM
-	(SELECT ${Manga.TABLE}.${Manga.COL_URL} as mangaUrl, chapters.url as chapterUrl, ${Manga.TABLE}.*, ${Chapter.TABLE}.*, 
+	(SELECT
+        ${Manga.TABLE}.${Manga.COL_ID} AS mangaId,
+        ${Manga.TABLE}.${Manga.COL_URL} AS mangaUrl,
+        ${Manga.TABLE}.${Manga.COL_MEMO} AS mangaMemo,
+        ${Chapter.TABLE}.${Chapter.COL_ID} AS chapterId,
+        ${Chapter.TABLE}.${Chapter.COL_URL} AS chapterUrl,
+        ${Chapter.TABLE}.${Chapter.COL_MEMO} AS chapterMemo,
+        ${Manga.TABLE}.*,
+        ${Chapter.TABLE}.*,
         Null as history_id, 
         Null as history_chapter_id,
         chapters.date_fetch as history_last_read, 
@@ -258,9 +312,14 @@ fun getAllRecentsType(
     $searchClause)
     UNION
     SELECT * FROM
-    (SELECT mangas.url as mangaUrl, 
+    (SELECT
+        ${Manga.TABLE}.${Manga.COL_ID} AS mangaId,
+        ${Manga.TABLE}.${Manga.COL_URL} AS mangaUrl,
+        ${Manga.TABLE}.${Manga.COL_MEMO} AS mangaMemo,
+        Null as chapterId,
         Null as chapterUrl,
-        mangas.*,
+        Null as chapterMemo,
+        ${Manga.TABLE}.*,
 		Null as _id,
 		Null as manga_id,
 		Null as url,

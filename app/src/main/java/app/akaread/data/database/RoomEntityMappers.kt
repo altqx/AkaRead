@@ -243,12 +243,20 @@ private class CursorIndexCache(
 
 private val activeCursorCache = ThreadLocal<CursorIndexCache?>()
 
+private fun Cursor.columnIndexOrFallback(
+    preferred: String,
+    fallback: String,
+): Int {
+    val index = getColumnIndex(preferred)
+    return if (index >= 0) index else getColumnIndex(fallback)
+}
+
 private class BaseMangaColumns(
     cursor: Cursor,
 ) {
-    val id = cursor.getColumnIndex(MangaTable.COL_ID)
+    val id = cursor.columnIndexOrFallback("mangaId", MangaTable.COL_ID)
     val source = cursor.getColumnIndex(MangaTable.COL_SOURCE)
-    val url = cursor.getColumnIndex(MangaTable.COL_URL)
+    val url = cursor.columnIndexOrFallback("mangaUrl", MangaTable.COL_URL)
     val artist = cursor.getColumnIndex(MangaTable.COL_ARTIST)
     val author = cursor.getColumnIndex(MangaTable.COL_AUTHOR)
     val description = cursor.getColumnIndex(MangaTable.COL_DESCRIPTION)
@@ -265,7 +273,7 @@ private class BaseMangaColumns(
     val dateAdded = cursor.getColumnIndex(MangaTable.COL_DATE_ADDED)
     val filteredScanlators = cursor.getColumnIndex(MangaTable.COL_FILTERED_SCANLATORS)
     val updateStrategy = cursor.getColumnIndex(MangaTable.COL_UPDATE_STRATEGY)
-    val memo = cursor.getColumnIndex(MangaTable.COL_MEMO)
+    val memo = cursor.columnIndexOrFallback("mangaMemo", MangaTable.COL_MEMO)
     val notes = cursor.getColumnIndex(MangaTable.COL_NOTES)
     val fetchInterval = cursor.getColumnIndex(MangaTable.COL_FETCH_INTERVAL)
     val nextUpdate = cursor.getColumnIndex(MangaTable.COL_NEXT_UPDATE)
@@ -274,9 +282,9 @@ private class BaseMangaColumns(
 private class ChapterColumns(
     cursor: Cursor,
 ) {
-    val id = cursor.getColumnIndex(ChapterTable.COL_ID)
+    val id = cursor.columnIndexOrFallback("chapterId", ChapterTable.COL_ID)
     val mangaId = cursor.getColumnIndex(ChapterTable.COL_MANGA_ID)
-    val url = cursor.getColumnIndex(ChapterTable.COL_URL)
+    val url = cursor.columnIndexOrFallback("chapterUrl", ChapterTable.COL_URL)
     val name = cursor.getColumnIndex(ChapterTable.COL_NAME)
     val scanlator = cursor.getColumnIndex(ChapterTable.COL_SCANLATOR)
     val read = cursor.getColumnIndex(ChapterTable.COL_READ)
@@ -288,7 +296,7 @@ private class ChapterColumns(
     val chapterNumber = cursor.getColumnIndex(ChapterTable.COL_CHAPTER_NUMBER)
     val sourceOrder = cursor.getColumnIndex(ChapterTable.COL_SOURCE_ORDER)
     val thumbnailUrl = cursor.getColumnIndex(ChapterTable.COL_THUMBNAIL_URL)
-    val memo = cursor.getColumnIndex(ChapterTable.COL_MEMO)
+    val memo = cursor.columnIndexOrFallback("chapterMemo", ChapterTable.COL_MEMO)
 }
 
 private class HistoryColumns(
@@ -319,7 +327,6 @@ private class MangaChapterColumns(
 ) {
     val manga = BaseMangaColumns(cursor)
     val chapter = ChapterColumns(cursor)
-    val mangaUrl = cursor.getColumnIndex("mangaUrl")
 }
 
 private class MangaChapterHistoryColumns(
@@ -328,8 +335,6 @@ private class MangaChapterHistoryColumns(
     val manga = BaseMangaColumns(cursor)
     val chapter = ChapterColumns(cursor)
     val history = HistoryColumns(cursor)
-    val mangaUrl = cursor.getColumnIndex("mangaUrl")
-    val chapterUrl = cursor.getColumnIndex("chapterUrl")
 }
 
 internal fun <T> AkaReadDatabase.queryRaw(
@@ -385,8 +390,9 @@ internal fun Cursor.toMangaChapter(): MangaChapter {
     val cols = mangaChapterColumns()
     val manga = mapBaseMangaFromCursor(MangaImpl(), this, cols.manga)
     val chapter = mapChapterFromCursor(this, cols.chapter)
-    manga.id = chapter.manga_id
-    manga.url = getString(cols.mangaUrl)
+    if (cols.manga.id == cols.chapter.id) {
+        manga.id = chapter.manga_id
+    }
     return MangaChapter(manga, chapter)
 }
 
@@ -407,12 +413,8 @@ internal fun Cursor.toMangaChapterHistory(): MangaChapterHistory {
                 last_read = if (cols.history.lastRead >= 0) getLong(cols.history.lastRead) else 0L
             }
         }
-    if (chapter.id != null) {
+    if (chapter.id != null && cols.manga.id == cols.chapter.id) {
         manga.id = chapter.manga_id
-        manga.url = getString(cols.mangaUrl)
-        if (cols.chapterUrl >= 0) {
-            chapter.url = getString(cols.chapterUrl)
-        }
     }
     if (history.id != null) {
         chapter.id = history.chapter_id
@@ -489,9 +491,11 @@ private fun Cursor.resolveChapterCount(
     countIndex: Int,
     scanlatorListIndex: Int,
 ): Int {
+    val totalCount = getInt(countIndex)
+    if (totalCount == 0) return 0
     val excludedScanlators = ChapterUtil.getExcludedScanlators(manga.filtered_scanlators)
     if (excludedScanlators.isEmpty()) {
-        return getInt(countIndex)
+        return totalCount
     }
     if (isNull(scanlatorListIndex)) return 0
     return getString(scanlatorListIndex).split(" [.] ").count { !ChapterUtil.isChapterExcluded(it, excludedScanlators) }
