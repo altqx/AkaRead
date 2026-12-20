@@ -20,6 +20,7 @@ import eu.kanade.tachiyomi.data.library.LibraryUpdateJob
 import eu.kanade.tachiyomi.data.metadata.COMIC_INFO_FILE
 import eu.kanade.tachiyomi.data.metadata.getComicInfo
 import eu.kanade.tachiyomi.data.preference.PreferencesHelper
+import eu.kanade.tachiyomi.network.HttpException
 import eu.kanade.tachiyomi.source.SourceManager
 import eu.kanade.tachiyomi.source.model.Page
 import eu.kanade.tachiyomi.source.online.HttpSource
@@ -61,6 +62,8 @@ import timber.log.Timber
 import uy.kohesive.injekt.injectLazy
 import java.io.BufferedOutputStream
 import java.io.File
+import java.io.IOException
+import java.io.OutputStream
 import java.util.zip.CRC32
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
@@ -456,12 +459,6 @@ class Downloader(
                     reIndexedPages
                 }
 
-            // Delete all temporary (unfinished) files
-            tmpDir
-                .listFiles()
-                ?.filter { it.name!!.endsWith(".tmp") }
-                ?.forEach { it.delete() }
-
             download.status = Download.State.DOWNLOADING
 
             // Get all the URLs to the source images, fetch pages if necessary
@@ -523,11 +520,15 @@ class Downloader(
         val filename = String.format("%0${digitCount}d", page.number)
         val tmpFile = tmpDir.findFile("$filename.tmp")
 
-        // Delete temp file if it exists
-        tmpFile?.delete()
-
         // Try to find the image file
-        val imageFile = tmpDir.listFiles()?.find { it.name!!.startsWith("$filename.") || it.name!!.startsWith("${filename}__001") }
+        val imageFile =
+            tmpDir.listFiles()?.find {
+                val name = it.name.orEmpty()
+                !name.endsWith(".tmp") && (name.startsWith("$filename.") || name.startsWith("${filename}__001"))
+            }
+        if (imageFile != null) {
+            tmpFile?.delete()
+        }
 
         val chapName = download.chapter.preferredChapterName(context, download.manga, preferences)
         try {
@@ -584,18 +585,35 @@ class Downloader(
         page.status = Page.State.DOWNLOAD_IMAGE
         page.progress = 0
         return flow {
-            val response = source.getImage(page)
-            val file = tmpDir.createFile("$filename.tmp")
-            try {
-                response.body.source().saveTo(file.openOutputStream())
-                val extension = getImageExtension(response, file)
-                file.renameTo("$filename.$extension")
-            } catch (e: Exception) {
-                response.close()
-                file.delete()
-                throw e
-            }
-            emit(file)
+            var file: UniFile? = tmpDir.findFile("$filename.tmp")
+
+            fun requireFile(): UniFile =
+                file ?: tmpDir.createFile("$filename.tmp")?.also { file = it }
+                    ?: throw IOException("Failed to create temp file")
+
+            val extension =
+                fetchAndWriteResumableImage(
+                    existingSize = { file?.length()?.takeIf { it > 0L } ?: 0L },
+                    openOutput = { append -> requireFile().openOutputStream(append) },
+                    deleteTemp = {
+                        file?.delete()
+                        file = null
+                    },
+                    resetTemp = {
+                        file?.delete()
+                        file = null
+                    },
+                    fetch = { existingSize -> source.getImage(page, existingSize) },
+                    hasValidImageHeader = {
+                        file?.let { tmp ->
+                            ImageUtil.findImageType { tmp.openInputStream() } != null
+                        } ?: false
+                    },
+                    getExtension = { response -> getImageExtension(response, requireFile()) },
+                )
+            val completedFile = requireFile()
+            completedFile.renameTo("$filename.$extension")
+            emit(completedFile)
         }
             // Retry 3 times, waiting 2, 4 and 8 seconds between attempts.
             .retryWhen { _, attempt ->
@@ -620,6 +638,7 @@ class Downloader(
         tmpDir: UniFile,
         filename: String,
     ): UniFile {
+        tmpDir.findFile("$filename.tmp")?.delete()
         val tmpFile = tmpDir.createFile("$filename.tmp")
         cacheFile.inputStream().use { input ->
             tmpFile.openOutputStream().use { output ->
@@ -904,4 +923,74 @@ internal inline fun <T> Sequence<T>.selectDownloads(
         if (selected.size == limit * chaptersPerSource) break
     }
     return selected
+}
+
+private val CONTENT_RANGE_REGEX = Regex("""bytes\s+(\d+)-(\d+|\*)/(\d+|\*)""", RegexOption.IGNORE_CASE)
+
+internal fun isMatchingContentRange(
+    contentRange: String?,
+    expectedStart: Long,
+): Boolean {
+    if (contentRange.isNullOrBlank()) return true
+    val match = CONTENT_RANGE_REGEX.matchEntire(contentRange.trim()) ?: return false
+    return match.groupValues[1].toLongOrNull() == expectedStart
+}
+
+internal suspend fun fetchAndWriteResumableImage(
+    existingSize: () -> Long,
+    openOutput: (append: Boolean) -> OutputStream,
+    deleteTemp: () -> Unit,
+    resetTemp: () -> Unit,
+    fetch: suspend (existingSize: Long) -> Response,
+    hasValidImageHeader: () -> Boolean,
+    getExtension: (response: Response) -> String,
+): String {
+    var retriedFresh = false
+    while (true) {
+        val currentSize = if (retriedFresh) 0L else existingSize().coerceAtLeast(0L)
+        val response =
+            try {
+                fetch(currentSize)
+            } catch (e: HttpException) {
+                if (e.code == 416) {
+                    deleteTemp()
+                    if (currentSize > 0L && !retriedFresh) {
+                        retriedFresh = true
+                        continue
+                    }
+                }
+                throw e
+            }
+
+        val extension =
+            response.use { res ->
+                val append = res.code == 206 && currentSize > 0L
+                if (append && !isMatchingContentRange(res.header("Content-Range"), currentSize)) {
+                    deleteTemp()
+                    if (!retriedFresh) {
+                        retriedFresh = true
+                        return@use null
+                    }
+                    throw IOException("Mismatched Content-Range: ${res.header("Content-Range")}")
+                }
+                // Recreate instead of overwriting in place: SAF "w" may not truncate on all providers.
+                if (!append && currentSize > 0L) {
+                    resetTemp()
+                }
+                res.body.source().saveTo(openOutput(append))
+                if (append && !hasValidImageHeader()) {
+                    deleteTemp()
+                    if (!retriedFresh) {
+                        retriedFresh = true
+                        return@use null
+                    }
+                    throw IOException("Invalid image data after resume")
+                }
+                getExtension(res)
+            }
+
+        if (extension != null) {
+            return extension
+        }
+    }
 }

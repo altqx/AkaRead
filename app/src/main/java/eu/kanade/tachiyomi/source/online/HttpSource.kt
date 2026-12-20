@@ -26,6 +26,7 @@ import uy.kohesive.injekt.injectLazy
 import java.net.URI
 import java.net.URISyntaxException
 import java.security.MessageDigest
+import kotlin.coroutines.Continuation
 
 /**
  * A simple implementation for sources from a website.
@@ -63,6 +64,14 @@ abstract class HttpSource : CatalogueSource {
      */
     val overridesGetMangaUpdate: Boolean by lazy {
         javaClass.methods.first { it.name == "getMangaUpdate" }.declaringClass != HttpSource::class.java
+    }
+
+    private val overridesGetImage: Boolean by lazy {
+        runCatching {
+            javaClass
+                .getMethod("getImage", Page::class.java, Continuation::class.java)
+                .declaringClass != HttpSource::class.java
+        }.getOrDefault(false)
     }
 
     /**
@@ -477,6 +486,35 @@ abstract class HttpSource : CatalogueSource {
         client
             .newCachelessCallWithProgress(imageRequest(page), page)
             .awaitSuccess()
+
+    /**
+     * Returns the response of the source image, optionally resuming from [existingSize] bytes.
+     *
+     * Delegates to [getImage] when starting from byte 0 or when a subclass overrides it so
+     * extensions with custom fetching or descrambling stay compatible.
+     *
+     * @param page the page whose source image has to be downloaded.
+     * @param existingSize number of bytes already written to the partial file.
+     */
+    suspend fun getImage(
+        page: Page,
+        existingSize: Long,
+    ): Response {
+        if (existingSize <= 0L || overridesGetImage) {
+            return getImage(page)
+        }
+        val request =
+            imageRequest(page).let {
+                if (it.header("Range") == null) {
+                    it.newBuilder().header("Range", "bytes=$existingSize-").build()
+                } else {
+                    it
+                }
+            }
+        return client
+            .newCachelessCallWithProgress(request, page, existingSize)
+            .awaitSuccess()
+    }
 
     /**
      * Returns the request for getting the source image. Override only if it's needed to override
