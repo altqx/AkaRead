@@ -1,5 +1,6 @@
 package app.akaread.ui.extension.details.compose
 
+import android.view.ViewGroup
 import android.widget.ImageView
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -77,6 +78,7 @@ fun ExtensionDetailsScreen(
         } else {
             AndroidView(
                 factory = {
+                    (prefsView.parent as? ViewGroup)?.removeView(prefsView)
                     prefsView.apply {
                         updatePadding(left = startPx, top = topPx, right = endPx, bottom = bottomPx)
                     }

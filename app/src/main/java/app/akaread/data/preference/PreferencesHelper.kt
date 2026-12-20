@@ -497,11 +497,13 @@ class PreferencesHelper(
         flowPrefs.getObject(
             "extension_repo_metadata",
             object : Serializer<Map<String, RepoMetadata>> {
-                override fun serialize(value: Map<String, RepoMetadata>): String = Json.encodeToString(value)
+                private val metadataJson = Json { ignoreUnknownKeys = true }
+
+                override fun serialize(value: Map<String, RepoMetadata>): String = metadataJson.encodeToString(value)
 
                 override fun deserialize(serialized: String): Map<String, RepoMetadata> =
                     try {
-                        Json.decodeFromString(serialized)
+                        metadataJson.decodeFromString(serialized)
                     } catch (e: Exception) {
                         emptyMap()
                     }

@@ -64,10 +64,12 @@ open class ListMatPreference
 
         @SuppressLint("CheckResult")
         open fun MaterialAlertDialogBuilder.setListItems() {
-            val default = indexOfPref
-            setSingleChoiceItems(entries.toTypedArray(), default) { dialog, pos ->
-                val value = entryValues[pos]
-                if (callChangeListener(value)) {
+            val count = minOf(entries.size, entryValues.size)
+            val safeEntries = entries.take(count)
+            val default = indexOfPref.takeIf { it in 0 until count } ?: -1
+            setSingleChoiceItems(safeEntries.toTypedArray(), default) { dialog, pos ->
+                val value = entryValues.getOrNull(pos)
+                if (value != null && callChangeListener(value)) {
                     if (isPersistent) {
                         if (preferenceDataStore != null) {
                             preferenceDataStore?.putString(key, value)
@@ -78,7 +80,7 @@ open class ListMatPreference
                         }
                     } else {
                         tempValue = pos
-                        tempEntry = entries.getOrNull(pos)
+                        tempEntry = safeEntries.getOrNull(pos)
                         notifyChanged()
                     }
                 }

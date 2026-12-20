@@ -131,6 +131,8 @@ interface SManga : Serializable {
     var thumbnail_url: String?
 
     var update_strategy: UpdateStrategy
+        get() = UpdateStrategy.ALWAYS_UPDATE
+        set(_) {}
 
     var initialized: Boolean
 
@@ -144,6 +146,8 @@ interface SManga : Serializable {
      * @since extensions-lib 1.6
      */
     var memo: JsonObject
+        get() = JsonObject(emptyMap())
+        set(_) {}
 
     val originalTitle: String
         get() = title

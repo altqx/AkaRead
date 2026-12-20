@@ -28,6 +28,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.util.concurrent.ConcurrentHashMap
 
 typealias ExtensionIntallInfo = Pair<InstallStep, PackageInstaller.SessionInfo?>
 
@@ -53,7 +54,7 @@ class ExtensionBottomPresenter :
     private var extensions = emptyList<ExtensionItem>()
     val downloadManager: DownloadManager = AppGraph.get().downloadManager
 
-    private var currentDownloads = hashMapOf<String, ExtensionIntallInfo>()
+    private val currentDownloads = ConcurrentHashMap<String, ExtensionIntallInfo>()
 
     private var firstLoad = true
 
@@ -115,9 +116,20 @@ class ExtensionBottomPresenter :
             extensionManager.downloadSharedFlow
                 .collect {
                     if (it.first.startsWith("Finished") || it.first.startsWith("Uninstalled")) {
-                        if (it.first.startsWith("Finished")) {
-                            firstLoad = true
-                            currentDownloads.clear()
+                        when {
+                            it.first == "Finished" -> {
+                                firstLoad = true
+                                currentDownloads.clear()
+                            }
+                            it.first.startsWith("Finished/Available/") -> {
+                                firstLoad = true
+                            }
+                            it.first.startsWith("Finished/") -> {
+                                currentDownloads.remove(it.first.removePrefix("Finished/"))
+                            }
+                            it.first.startsWith("Uninstalled/") -> {
+                                currentDownloads.remove(it.first.removePrefix("Uninstalled/"))
+                            }
                         }
                         val result = toItems(currentSnapshot())
                         extensions = result.items
@@ -251,7 +263,7 @@ class ExtensionBottomPresenter :
                         updatesSorted.size,
                     ),
                     updatesSorted.size,
-                    items.count { it.extension.pkgName in currentDownloads.keys } != updatesSorted.size,
+                    updatesSorted.count { currentDownloads.containsKey(it.pkgName) } != updatesSorted.size,
                 )
             items +=
                 updatesSorted.map { extension ->

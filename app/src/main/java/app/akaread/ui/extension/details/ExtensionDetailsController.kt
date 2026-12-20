@@ -28,6 +28,7 @@ import androidx.preference.EditTextPreference
 import androidx.preference.ListPreference
 import androidx.preference.MultiSelectListPreference
 import androidx.preference.Preference
+import androidx.preference.PreferenceGroup
 import androidx.preference.PreferenceGroupAdapter
 import androidx.preference.PreferenceManager
 import androidx.preference.PreferenceScreen
@@ -219,7 +220,7 @@ class ExtensionDetailsController(
                 contentWarning = extension.contentWarning,
                 isObsolete = extension.isObsolete,
                 isShared = extension.isShared,
-                icon = extension.getApplicationIcon(context) ?: getFallbackIcon(context),
+                icon = extension.icon ?: extension.getApplicationIcon(context) ?: getFallbackIcon(context),
                 showWebViewButton = webViewSource != null,
             )
 
@@ -375,7 +376,8 @@ class ExtensionDetailsController(
             Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
                 data = Uri.fromParts("package", presenter.pkgName, null)
             }
-        context.startActivity(intent)
+        runCatching { context.startActivity(intent) }
+            .onFailure { Timber.w(it, "Failed to open app details settings for %s", presenter.pkgName) }
     }
 
     private fun openWebView() {
@@ -393,7 +395,9 @@ class ExtensionDetailsController(
     }
 
     fun onExtensionUninstalled() {
-        router.popCurrentController()
+        if (isAttached) {
+            router.popController(this)
+        }
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -580,7 +584,7 @@ class ExtensionDetailsController(
                     if (source.isLangEnabled()) {
                         val checked = newValue as Boolean
                         toggleSource(source, checked)
-                        prefs.forEach { it.isVisible = checked }
+                        prefs.forEach { setPreferenceTreeVisibility(it, checked) }
                         true
                     } else {
                         binding.composeView.snack(
@@ -594,7 +598,7 @@ class ExtensionDetailsController(
                                 preferences.enabledLanguages() += source.lang
                                 isChecked = true
                                 toggleSource(source, true)
-                                prefs.forEach { it.isVisible = true }
+                                prefs.forEach { setPreferenceTreeVisibility(it, true) }
                             }
                         }
                         false
@@ -608,38 +612,119 @@ class ExtensionDetailsController(
                     .onEach {
                         val enabled = source.isEnabled()
                         isChecked = enabled
-                        prefs.forEach { it.isVisible = enabled }
+                        prefs.forEach { setPreferenceTreeVisibility(it, enabled) }
                     }.launchIn(viewScope)
             }
 
             screen.addThenConfigureSwitch(block)
         }
         if (source is ConfigurableSource) {
-            val newScreen = screen.preferenceManager.createPreferenceScreen(context)
-            source.setupPreferenceScreen(newScreen)
-
             val dataStore = SharedPreferencesDataStore(source.sourcePreferences())
-            // Reparent the preferences
+            val sourcePrefManager =
+                PreferenceManager(context).apply {
+                    sharedPreferencesName = source.preferenceKey()
+                    preferenceDataStore = dataStore
+                    onDisplayPreferenceDialogListener = this@ExtensionDetailsController
+                }
+            val newScreen = sourcePrefManager.createPreferenceScreen(context)
+            try {
+                source.setupPreferenceScreen(newScreen)
+            } catch (e: VirtualMachineError) {
+                if (e is StackOverflowError) {
+                    Timber.e(e, "Failed to setup preference screen for source %s (%d)", source.name, source.id)
+                    return
+                }
+                throw e
+            } catch (t: Throwable) {
+                Timber.e(t, "Failed to setup preference screen for source %s (%d)", source.name, source.id)
+                return
+            }
+
+            val sourceEnabled = source.isEnabled()
             while (newScreen.preferenceCount != 0) {
                 val pref = newScreen.getPreference(0)
-                pref.isIconSpaceReserved = true
-                pref.fragment = "source_${source.id}"
-                pref.order = Int.MAX_VALUE
-                pref.preferenceDataStore = dataStore
-                pref.isVisible = source.isEnabled()
-
-                // Apply incognito IME for EditTextPreference
-                if (pref is EditTextPreference) {
-                    pref.setOnBindEditTextListener {
-                        it.setIncognito(viewScope) { source.id }
-                    }
-                }
-
+                configureSourcePreferenceTree(
+                    pref = pref,
+                    source = source,
+                    dataStore = dataStore,
+                    isVisible = sourceEnabled,
+                    isTopLevel = true,
+                )
                 prefs.add(pref)
                 newScreen.removePreference(pref)
                 screen.addPreference(pref)
             }
         }
+    }
+
+    private fun configureSourcePreferenceTree(
+        pref: Preference,
+        source: Source,
+        dataStore: SharedPreferencesDataStore,
+        isVisible: Boolean,
+        isTopLevel: Boolean,
+    ) {
+        pref.isIconSpaceReserved = true
+        pref.fragment = "source_${source.id}"
+        if (isTopLevel) {
+            pref.order = Int.MAX_VALUE
+        }
+        pref.preferenceDataStore = dataStore
+        pref.isVisible = isVisible
+
+        if (pref is EditTextPreference) {
+            val existingListener = getExistingOnBindEditTextListener(pref)
+            pref.setOnBindEditTextListener { editText ->
+                existingListener?.onBindEditText(editText)
+                editText.setIncognito(viewScope) { source.id }
+            }
+        }
+
+        if (pref is PreferenceGroup) {
+            for (i in 0 until pref.preferenceCount) {
+                configureSourcePreferenceTree(
+                    pref = pref.getPreference(i),
+                    source = source,
+                    dataStore = dataStore,
+                    isVisible = isVisible,
+                    isTopLevel = false,
+                )
+            }
+        }
+    }
+
+    private fun setPreferenceTreeVisibility(
+        pref: Preference,
+        visible: Boolean,
+    ) {
+        pref.isVisible = visible
+        if (pref is PreferenceGroup) {
+            for (i in 0 until pref.preferenceCount) {
+                setPreferenceTreeVisibility(pref.getPreference(i), visible)
+            }
+        }
+    }
+
+    private fun getExistingOnBindEditTextListener(
+        pref: EditTextPreference,
+    ): EditTextPreference.OnBindEditTextListener? =
+        runCatching {
+            editTextListenerMethod.invoke(pref) as? EditTextPreference.OnBindEditTextListener
+        }.getOrNull()
+
+    private fun flattenPreferences(group: PreferenceGroup): List<Preference> {
+        val result = mutableListOf<Preference>()
+        fun collect(parent: PreferenceGroup) {
+            for (i in 0 until parent.preferenceCount) {
+                val child = parent.getPreference(i)
+                result.add(child)
+                if (child is PreferenceGroup) {
+                    collect(child)
+                }
+            }
+        }
+        collect(group)
+        return result
     }
 
     private fun toggleSource(
@@ -663,19 +748,20 @@ class ExtensionDetailsController(
     override fun onDisplayPreferenceDialog(preference: Preference) {
         if (!isAttached) return
 
-        val screen = preference.parent ?: return
-
-        lastOpenPreferencePosition =
-            (0 until screen.preferenceCount).indexOfFirst {
-                screen.getPreference(it) === preference
-            }
+        val rootScreen = preferenceScreen ?: return
+        val flatIndex = flattenPreferences(rootScreen).indexOfFirst { it === preference }
+        lastOpenPreferencePosition = flatIndex.takeIf { it >= 0 }
 
         val context = preferences.context
+        val dialogContext = activity ?: context
         val matPref =
             when (preference) {
                 is EditTextPreference ->
-                    EditTextResetPreference(activity, context).apply {
+                    EditTextResetPreference(activity, dialogContext).apply {
+                        isPersistent = false
+                        defaultValue = preference.text
                         dialogSummary = preference.dialogMessage
+                        onBindEditTextListener = getExistingOnBindEditTextListener(preference)
                         onChange {
                             if (preference.callChangeListener(it)) {
                                 preference.text = it as? String
@@ -686,12 +772,15 @@ class ExtensionDetailsController(
                         }
                     }
 
-                is ListPreference ->
-                    ListMatPreference(activity, context).apply {
+                is ListPreference -> {
+                    val rawEntries = preference.entries?.map { it.toString() }.orEmpty()
+                    val rawEntryValues = preference.entryValues?.map { it.toString() }.orEmpty()
+                    val count = minOf(rawEntries.size, rawEntryValues.size)
+                    ListMatPreference(activity, dialogContext).apply {
                         isPersistent = false
                         defaultValue = preference.value
-                        entries = preference.entries.map { it.toString() }
-                        entryValues = preference.entryValues.map { it.toString() }
+                        entries = rawEntries.take(count)
+                        entryValues = rawEntryValues.take(count)
                         onChange {
                             if (preference.callChangeListener(it)) {
                                 preference.value = it as? String
@@ -701,13 +790,17 @@ class ExtensionDetailsController(
                             }
                         }
                     }
+                }
 
-                is MultiSelectListPreference ->
-                    MultiListMatPreference(activity, context).apply {
+                is MultiSelectListPreference -> {
+                    val rawEntries = preference.entries?.map { it.toString() }.orEmpty()
+                    val rawEntryValues = preference.entryValues?.map { it.toString() }.orEmpty()
+                    val count = minOf(rawEntries.size, rawEntryValues.size)
+                    MultiListMatPreference(activity, dialogContext).apply {
                         isPersistent = false
                         defaultValue = preference.values
-                        entries = preference.entries.map { it.toString() }
-                        entryValues = preference.entryValues.map { it.toString() }
+                        entries = rawEntries.take(count)
+                        entryValues = rawEntryValues.take(count)
                         onChange { newValue ->
                             if (newValue is Set<*> && preference.callChangeListener(newValue)) {
                                 preference.values = newValue.map { it.toString() }.toSet()
@@ -717,11 +810,12 @@ class ExtensionDetailsController(
                             }
                         }
                     }
+                }
 
-                else -> throw IllegalArgumentException(
-                    "Tried to display dialog for unknown " +
-                        "preference type. Did you forget to override onDisplayPreferenceDialog()?",
-                )
+                else -> {
+                    Timber.w("Unsupported dialog preference type: %s", preference::class.java.name)
+                    return
+                }
             }
         matPref
             .apply {
@@ -739,12 +833,13 @@ class ExtensionDetailsController(
 
     @Suppress("UNCHECKED_CAST")
     override fun <T : Preference> findPreference(key: CharSequence): T? {
-        // We track [lastOpenPreferencePosition] when displaying the dialog
-        // [key] isn't useful since there may be duplicates
         val screen = preferenceScreen ?: return null
-        val position = lastOpenPreferencePosition ?: return null
-        if (position !in 0 until screen.preferenceCount) return null
-        return screen.getPreference(position) as? T
+        val flat = flattenPreferences(screen)
+        val position = lastOpenPreferencePosition
+        if (position != null && position in flat.indices) {
+            return flat[position] as? T
+        }
+        return screen.findPreference(key)
     }
 
     private companion object {
@@ -755,5 +850,12 @@ class ExtensionDetailsController(
             "https://github.com/mihonapp/mihon/blob/main"
         private const val URL_EXTENSION_COMMITS =
             "https://github.com/mihonapp/mihon/commits/main"
+
+        // androidx.preference.EditTextPreference.getOnBindEditTextListener() is package-private.
+        private val editTextListenerMethod by lazy {
+            EditTextPreference::class.java
+                .getDeclaredMethod("getOnBindEditTextListener")
+                .apply { isAccessible = true }
+        }
     }
 }

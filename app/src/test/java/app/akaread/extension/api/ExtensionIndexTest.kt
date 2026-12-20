@@ -360,6 +360,102 @@ class ExtensionIndexTest {
         assertEquals(fullMeta, decoded.getValue("$root/store"))
     }
 
+    @Test
+    fun retainsSigningKeyMetadataWithoutWebsiteNormalizesV2LanguagesAndResolvesRelativeUrls() =
+        runBlocking {
+            val v2StoreJson =
+                """
+                {
+                    "signingKey": "sha256:0123456789abcdef",
+                    "extensionListUrl": "lists/ext.json"
+                }
+                """.encodeToByteArray()
+            val v2ListJson =
+                """
+                {
+                    "extensions": [
+                        {
+                            "name": "MultiLang",
+                            "packageName": "app.multi",
+                            "resources": {
+                                "apkUrl": "apk/multi.apk",
+                                "iconUrl": "/icons/multi.png"
+                            },
+                            "extensionLib": "1.7",
+                            "versionCode": 10,
+                            "versionName": "1.7.10",
+                            "sources": [
+                                {"id": 1, "name": "AllSrc", "language": "mul", "homeUrl": "$root/all"}
+                            ]
+                        },
+                        {
+                            "name": "Undetermined",
+                            "packageName": "app.und",
+                            "resources": {
+                                "apkUrl": "../shared/und.apk",
+                                "iconUrl": ""
+                            },
+                            "extensionLib": "1.7",
+                            "versionCode": 2,
+                            "versionName": "1.7.2",
+                            "sources": [
+                                {"id": 2, "name": "UndSrc", "language": "und", "homeUrl": "$root/und"},
+                                {"id": 3, "name": "BlankSrc", "language": "", "homeUrl": "$root/blank"}
+                            ]
+                        },
+                        {
+                            "name": "Regional",
+                            "packageName": "app.regional",
+                            "resources": {
+                                "apkUrl": "https://cdn.example.org/regional.apk",
+                                "iconUrl": "https://cdn.example.org/regional.png"
+                            },
+                            "extensionLib": "1.7",
+                            "versionCode": 4,
+                            "versionName": "1.7.4",
+                            "sources": [
+                                {"id": 4, "name": "ZhSrc", "language": "zh-Hans", "homeUrl": "$root/zh"}
+                            ]
+                        }
+                    ]
+                }
+                """.encodeToByteArray()
+
+            val reader =
+                ExtensionIndexReader(json, ProtoBuf) { url ->
+                    when (url) {
+                        "$root/v2/store.json" -> v2StoreJson
+                        "$root/v2/lists/ext.json" -> v2ListJson
+                        else -> error("Unexpected url: $url")
+                    }
+                }
+
+            val index = reader.resolve("$root/v2/store.json")
+            assertEquals("sha256:0123456789abcdef", index.metadata?.signingKey)
+            assertEquals("", index.metadata?.name)
+            assertEquals("", index.metadata?.website)
+
+            val byPkg = index.extensions.associateBy { it.pkgName }
+
+            val multi = byPkg.getValue("app.multi")
+            assertEquals("all", multi.lang)
+            assertEquals("all", multi.sources.single().lang)
+            assertEquals("$root/v2/apk/multi.apk", multi.apkName)
+            assertEquals("$root/icons/multi.png", multi.iconUrl)
+
+            val und = byPkg.getValue("app.und")
+            assertEquals("other", und.lang)
+            assertEquals(listOf("other", "other"), und.sources.map { it.lang })
+            assertEquals("$root/shared/und.apk", und.apkName)
+            assertEquals("", und.iconUrl)
+
+            val regional = byPkg.getValue("app.regional")
+            assertEquals("zh-Hans", regional.lang)
+            assertEquals("zh-Hans", regional.sources.single().lang)
+            assertEquals("https://cdn.example.org/regional.apk", regional.apkName)
+            assertEquals("https://cdn.example.org/regional.png", regional.iconUrl)
+        }
+
     private fun protoMessage(block: ByteArrayOutputStream.() -> Unit): ByteArray = ByteArrayOutputStream().apply(block).toByteArray()
 
     private fun ByteArrayOutputStream.writeVarint(value: Long) {

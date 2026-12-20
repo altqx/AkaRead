@@ -26,14 +26,12 @@ import app.akaread.util.system.toast
 import app.akaread.util.system.tryToSetForeground
 import app.akaread.util.system.withUIContext
 import app.akaread.di.AppGraph
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
@@ -55,8 +53,6 @@ class ExtensionInstallerJob(
     private val preferences: PreferencesHelper = AppGraph.get().preferencesHelper
 
     val extensionManager: ExtensionManager = AppGraph.get().extensionManager
-
-    private var emitScope = CoroutineScope(Job() + Dispatchers.Default)
 
     override suspend fun getForegroundInfo(): ForegroundInfo {
         val notification = notifier.progressNotificationBuilder.build()
@@ -99,13 +95,14 @@ class ExtensionInstallerJob(
                     extensionManager.installedExtensionsFlow.value.find { installed ->
                         installed.pkgName == it.pkgName
                     } ?: return@filter false
-                installedExt.versionCode < it.versionCode || installedExt.libVersion < it.libVersion
+                installedExt.versionCode < it.versionCode ||
+                    (installedExt.versionCode == it.versionCode && installedExt.libVersion < it.libVersion)
             }
 
         val runInstalls = list.map { it.pkgName }.toSet()
         activeInstallsList.addAllAbsent(runInstalls)
         try {
-            emitScope.launch { list.forEach { extensionManager.setPending(it.pkgName) } }
+            list.forEach { extensionManager.setPending(it.pkgName) }
             val installed = AtomicInteger(0)
             val installedExtensions = CopyOnWriteArrayList<ExtensionManager.ExtensionInfo>()
             val failedExtensions = CopyOnWriteArrayList<ExtensionManager.ExtensionInfo>()
@@ -141,7 +138,7 @@ class ExtensionInstallerJob(
                                                         }
                                                     }
                                                     notifier.showProgressNotification(installed.get(), list.size)
-                                                    if (runInstalls.none { pkg -> pkg in activeInstallsList } || isStopped) {
+                                                    if (isStopped) {
                                                         cancel()
                                                     }
                                                 }

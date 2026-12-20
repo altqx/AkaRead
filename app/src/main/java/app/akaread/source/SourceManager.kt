@@ -92,9 +92,11 @@ class SourceManager(
                 extensions.forEach { extension ->
                     extension.sources.forEach {
                         mutableMap[it.id] = it
-                        delegatedSources[it.id]?.delegatedHttpSource?.delegate = it as? HttpSource
                         stubs += DbStubSource(id = it.id, lang = it.lang, name = it.name)
                     }
+                }
+                delegatedSources.forEach { (sourceId, delegated) ->
+                    delegated.delegatedHttpSource.delegate = mutableMap[sourceId] as? HttpSource
                 }
                 sourcesMapFlow.value = mutableMap
                 if (initialized) {

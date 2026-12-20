@@ -13,8 +13,11 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.decodeFromJsonElement
 import kotlinx.serialization.protobuf.ProtoBuf
 import kotlinx.serialization.protobuf.ProtoNumber
+import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import java.io.ByteArrayInputStream
+import java.util.Locale
 import java.util.zip.GZIPInputStream
 import kotlin.coroutines.cancellation.CancellationException
 
@@ -105,7 +108,10 @@ internal class ExtensionIndexReader(
         metadata: RepoMetadata?,
     ): ExtensionIndex {
         val inlineList = store.extensionList
-        val listUrl = store.extensionListUrl?.takeIf { it.isNotBlank() }
+        val listUrl =
+            store.extensionListUrl
+                ?.takeIf { it.isNotBlank() }
+                ?.let { raw -> url.toHttpUrlOrNull()?.resolve(raw)?.toString() ?: raw }
         val entries =
             when {
                 inlineList != null -> inlineList
@@ -143,7 +149,7 @@ internal class ExtensionIndexReader(
             iconUrl = iconUrl?.takeIf { it.isNotBlank() } ?: fallback?.iconUrl,
             badgeLabel = badgeLabel.ifBlank { fallback?.badgeLabel.orEmpty() },
             signingKey = signingKey.ifBlank { fallback?.signingKey.orEmpty() },
-        ).takeIf { it.name.isNotBlank() && it.website.isNotBlank() }
+        ).takeIf { it.name.isNotBlank() || it.website.isNotBlank() || it.signingKey.isNotBlank() }
 
     private suspend fun readRepoInfo(url: String): RepoJsonObject = json.decodeFromString(fetch(url).gunzipIfNeeded().decodeToString())
 
@@ -183,33 +189,60 @@ internal class ExtensionIndexReader(
                 )
             }
 
-    private fun List<ExtensionProtoObject>.toAvailableExtensions(repoUrl: String): List<Extension.Available> =
-        this
-            .mapNotNull {
-                val libVersion = it.extensionLib.toDoubleOrNull()?.takeIf(ExtensionApiVersion::isSupported) ?: return@mapNotNull null
-                val langs = it.sources.map { source -> source.language }.toSet()
-                Extension.Available(
-                    name = it.name.substringAfter("Tachiyomi: "),
-                    pkgName = it.packageName,
-                    versionName = it.versionName,
-                    versionCode = it.versionCode,
-                    libVersion = libVersion,
-                    lang = if (langs.size == 1) langs.first() else "all",
-                    contentWarning = it.contentWarning.toDomain(),
-                    sources =
-                        it.sources.map { source ->
-                            Extension.AvailableSource(
-                                name = source.name,
-                                id = source.id,
-                                lang = source.language,
-                                baseUrl = source.homeUrl,
-                            )
-                        },
-                    apkName = it.resources.apkUrl,
-                    iconUrl = it.resources.iconUrl,
-                    repoUrl = repoUrl,
-                )
-            }
+    private fun List<ExtensionProtoObject>.toAvailableExtensions(repoUrl: String): List<Extension.Available> {
+        val baseUrl = repoUrl.toHttpUrlOrNull()
+        return this.mapNotNull {
+            val libVersion = it.extensionLib.toDoubleOrNull()?.takeIf(ExtensionApiVersion::isSupported) ?: return@mapNotNull null
+            val normalizedSources =
+                it.sources.map { source ->
+                    Extension.AvailableSource(
+                        name = source.name,
+                        id = source.id,
+                        lang = normalizeV2LanguageTag(source.language),
+                        baseUrl = source.homeUrl,
+                    )
+                }
+            val langs = normalizedSources.mapTo(LinkedHashSet()) { source -> source.lang }
+            val extLang =
+                when (langs.size) {
+                    0 -> "other"
+                    1 -> langs.first()
+                    else -> "all"
+                }
+            Extension.Available(
+                name = it.name.substringAfter("Tachiyomi: "),
+                pkgName = it.packageName,
+                versionName = it.versionName,
+                versionCode = it.versionCode,
+                libVersion = libVersion,
+                lang = extLang,
+                contentWarning = it.contentWarning.toDomain(),
+                sources = normalizedSources,
+                apkName = resolveResourceUrl(baseUrl, it.resources.apkUrl),
+                iconUrl = resolveResourceUrl(baseUrl, it.resources.iconUrl),
+                repoUrl = repoUrl,
+            )
+        }
+    }
+
+    private fun resolveResourceUrl(
+        baseUrl: HttpUrl?,
+        resourceUrl: String,
+    ): String =
+        if (resourceUrl.isBlank()) {
+            resourceUrl
+        } else {
+            baseUrl?.resolve(resourceUrl)?.toString() ?: resourceUrl
+        }
+}
+
+internal fun normalizeV2LanguageTag(language: String): String {
+    val trimmed = language.trim()
+    return when (trimmed.lowercase(Locale.ROOT)) {
+        "mul" -> "all"
+        "", "und" -> "other"
+        else -> trimmed
+    }
 }
 
 @Serializable

@@ -12,6 +12,7 @@ import android.widget.TextView
 import androidx.appcompat.app.AlertDialog
 import androidx.core.content.edit
 import androidx.core.view.isVisible
+import androidx.preference.EditTextPreference
 import androidx.preference.Preference.SummaryProvider
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import app.akaread.R
@@ -25,6 +26,7 @@ class EditTextResetPreference
     ) : MatPreference(activity, context, attrs) {
         private var defValue: String = ""
         var dialogSummary: CharSequence? = null
+        var onBindEditTextListener: EditTextPreference.OnBindEditTextListener? = null
 
         override fun onSetInitialValue(defaultValue: Any?) {
             super.onSetInitialValue(defaultValue)
@@ -51,52 +53,64 @@ class EditTextResetPreference
             super.dialog().apply {
                 val attrs = intArrayOf(android.R.attr.dialogLayout)
                 val a = context.obtainStyledAttributes(R.style.Preference_DialogPreference_EditTextPreference_Material, attrs)
-                val resourceId = a.getResourceId(0, 0)
+                val resourceId =
+                    try {
+                        a.getResourceId(0, 0)
+                    } finally {
+                        a.recycle()
+                    }
                 val view = LayoutInflater.from(context).inflate(resourceId, null)
                 val textView = view.findViewById<EditText>(android.R.id.edit)
                 val message = view.findViewById<TextView>(android.R.id.message)
                 message?.isVisible = dialogSummary != null
                 message?.text = dialogSummary
-                textView?.append(
-                    preferenceDataStore?.getString(key, defValue)
-                        ?: sharedPreferences?.getString(key, defValue),
-                )
-                val inputMethodManager: InputMethodManager =
-                    context.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
-                inputMethodManager.showSoftInput(textView, WindowManager.LayoutParams.SOFT_INPUT_ADJUST_PAN)
-                // Place cursor at the end
-                textView.setSelection(textView.text.length)
+                val initialValue =
+                    (preferenceDataStore?.getString(key, defValue)
+                        ?: sharedPreferences?.getString(key, defValue)
+                        ?: defValue).orEmpty()
+                textView?.append(initialValue)
+                if (textView != null) {
+                    onBindEditTextListener?.onBindEditText(textView)
+                    val inputMethodManager: InputMethodManager =
+                        context.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
+                    inputMethodManager.showSoftInput(textView, WindowManager.LayoutParams.SOFT_INPUT_ADJUST_PAN)
+                    textView.setSelection(textView.text.length)
+                }
                 this.setView(view)
                 this.setNeutralButton(R.string.reset) { _, _ ->
                     if (callChangeListener(defValue)) {
-                        if (preferenceDataStore != null) {
-                            preferenceDataStore?.putString(key, null)
-                        } else {
-                            sharedPreferences?.edit { remove(key) }
+                        if (isPersistent) {
+                            if (preferenceDataStore != null) {
+                                preferenceDataStore?.putString(key, null)
+                            } else {
+                                sharedPreferences?.edit { remove(key) }
+                            }
                         }
                         notifyChanged()
                     }
                 }
                 this.setPositiveButton(android.R.string.ok) { _, _ ->
-                    if (callChangeListener(textView.text.toString())) {
-                        if (preferenceDataStore != null) {
-                            if (textView.text.isNullOrBlank()) {
-                                preferenceDataStore?.putString(key, null)
-                            } else {
-                                preferenceDataStore?.putString(key, textView.text.toString())
-                            }
-                        } else {
-                            sharedPreferences?.edit {
-                                if (textView.text.isNullOrBlank()) {
-                                    remove(key)
+                    val newValue = textView?.text?.toString().orEmpty()
+                    if (callChangeListener(newValue)) {
+                        if (isPersistent) {
+                            if (preferenceDataStore != null) {
+                                if (newValue.isBlank()) {
+                                    preferenceDataStore?.putString(key, null)
                                 } else {
-                                    putString(key, textView.text.toString())
+                                    preferenceDataStore?.putString(key, newValue)
+                                }
+                            } else {
+                                sharedPreferences?.edit {
+                                    if (newValue.isBlank()) {
+                                        remove(key)
+                                    } else {
+                                        putString(key, newValue)
+                                    }
                                 }
                             }
                         }
                         notifyChanged()
                     }
                 }
-                a.recycle()
             }
     }

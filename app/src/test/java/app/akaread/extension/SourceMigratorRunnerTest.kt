@@ -6,6 +6,7 @@ import app.akaread.data.database.models.MangaImpl
 import app.akaread.data.database.models.TrackImpl
 import app.akaread.extension.util.SourcePreferencesSnapshot
 import app.akaread.extension.util.computeUnambiguousSourceRemaps
+import app.akaread.extension.util.isMangaEligibleForMigrator
 import app.akaread.extension.util.mergeMangaIntoExisting
 import app.akaread.extension.util.remapSourcePreferences
 import app.akaread.extension.util.resolveChapterMerge
@@ -361,5 +362,20 @@ class SourceMigratorRunnerTest {
         assertEquals(JsonObject(mapOf("k" to JsonPrimitive("v"))), existing.memo)
         assertEquals(2, existing.source_migrator_version)
         assertFalse(existing.originalGenre != null)
+    }
+
+    @Test
+    fun isMangaEligibleForMigratorGatesSameSourceByVersionButAlwaysAllowsCrossSource() {
+        val targetSourceId = 200L
+        val legacySourceId = 100L
+
+        assertTrue(isMangaEligibleForMigrator(targetSourceId, 0, targetSourceId, 2))
+        assertTrue(isMangaEligibleForMigrator(targetSourceId, 1, targetSourceId, 2))
+        assertFalse(isMangaEligibleForMigrator(targetSourceId, 2, targetSourceId, 2))
+        assertFalse(isMangaEligibleForMigrator(targetSourceId, 5, targetSourceId, 2))
+
+        assertTrue(isMangaEligibleForMigrator(legacySourceId, 0, targetSourceId, 1))
+        assertTrue(isMangaEligibleForMigrator(legacySourceId, 1, targetSourceId, 1))
+        assertTrue(isMangaEligibleForMigrator(legacySourceId, 9, targetSourceId, 1))
     }
 }

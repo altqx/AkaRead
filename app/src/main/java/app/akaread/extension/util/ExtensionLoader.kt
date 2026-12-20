@@ -63,6 +63,10 @@ internal object ExtensionLoader {
                 }
             )
 
+    @Suppress("DEPRECATION")
+    private val ARCHIVE_PACKAGE_FLAGS =
+        PACKAGE_FLAGS or PackageManager.GET_SIGNATURES
+
     private const val PRIVATE_EXTENSION_EXTENSION = "ext"
     private val trustSignatures: MutableSet<String> = ConcurrentHashMap.newKeySet()
 
@@ -91,7 +95,8 @@ internal object ExtensionLoader {
                 return false
             }
 
-            if (!extensionSignatures.containsAll(getSignatures(currentExtension)!!)) {
+            val currentSignatures = getSignatures(currentExtension)
+            if (currentSignatures.isNullOrEmpty() || !extensionSignatures.containsAll(currentSignatures)) {
                 Timber.e("Installed extension signature is not matched.")
                 return false
             }
@@ -130,7 +135,7 @@ internal object ExtensionLoader {
     fun getArchivePackageInfo(
         context: Context,
         file: File,
-    ): PackageInfo? = context.packageManager.getPackageArchiveInfo(file.absolutePath, PACKAGE_FLAGS)
+    ): PackageInfo? = context.packageManager.getPackageArchiveInfo(file.absolutePath, ARCHIVE_PACKAGE_FLAGS)
 
     fun uninstallPrivateExtension(
         context: Context,
@@ -166,7 +171,7 @@ internal object ExtensionLoader {
                     }
                     val path = it.absolutePath
                     pkgManager
-                        .getPackageArchiveInfo(path, PACKAGE_FLAGS)
+                        .getPackageArchiveInfo(path, ARCHIVE_PACKAGE_FLAGS)
                         ?.apply { applicationInfo?.fixBasePaths(path) }
                 }?.filter { isPackageAnExtension(it) }
                 ?.map { ExtensionInfo(packageInfo = it, isShared = false) }
@@ -301,7 +306,7 @@ internal object ExtensionLoader {
                     privateExtensionFile.setReadOnly()
                 }
                 context.packageManager
-                    .getPackageArchiveInfo(privateExtensionFile.absolutePath, PACKAGE_FLAGS)
+                    .getPackageArchiveInfo(privateExtensionFile.absolutePath, ARCHIVE_PACKAGE_FLAGS)
                     ?.takeIf { isPackageAnExtension(it) }
                     ?.let {
                         it.applicationInfo?.fixBasePaths(privateExtensionFile.absolutePath)
@@ -643,19 +648,26 @@ internal object ExtensionLoader {
      * @param pkgInfo The package info of the application.
      * @return List SHA256 digest of the signatures
      */
-    fun getSignatures(pkgInfo: PackageInfo): List<String>? =
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            val signingInfo = pkgInfo.signingInfo ?: return null
-            if (signingInfo.hasMultipleSigners()) {
-                signingInfo.apkContentsSigners
+    fun getSignatures(pkgInfo: PackageInfo): List<String>? {
+        val rawSignatures =
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                val signingInfo = pkgInfo.signingInfo
+                when {
+                    signingInfo == null -> {
+                        @Suppress("DEPRECATION")
+                        pkgInfo.signatures
+                    }
+                    signingInfo.hasMultipleSigners() -> signingInfo.apkContentsSigners
+                    else -> signingInfo.signingCertificateHistory
+                }
             } else {
-                signingInfo.signingCertificateHistory
+                @Suppress("DEPRECATION")
+                pkgInfo.signatures
             }
-        } else {
-            @Suppress("DEPRECATION")
-            pkgInfo.signatures
-        }?.map { Hash.sha256(it.toByteArray()) }
+        return rawSignatures
+            ?.map { Hash.sha256(it.toByteArray()) }
             ?.toList()
+    }
 
     private fun parseContentWarning(metaData: Bundle?): ContentWarning =
         ContentWarning.fromMetadata(

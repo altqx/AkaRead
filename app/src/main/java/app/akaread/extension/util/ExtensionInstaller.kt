@@ -16,6 +16,7 @@ import eu.kanade.tachiyomi.network.await
 import app.akaread.ui.extension.ExtensionIntallInfo
 import app.akaread.util.storage.getUriCompat
 import app.akaread.util.system.hasMiuiPackageInstaller
+import app.akaread.util.system.isAppInForeground
 import app.akaread.util.system.isOnline
 import app.akaread.util.system.isPackageInstalled
 import app.akaread.util.system.launchUI
@@ -62,27 +63,34 @@ internal class ExtensionInstaller(
     private val activeJobs = ConcurrentHashMap<String, Job>()
     private val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
+    private val shizukuLock = Any()
     private var installer: ShizukuInstaller? = null
 
     private val shizukuInstaller: ShizukuInstaller?
         get() =
-            installer ?: run {
-                try {
-                    installer =
-                        ShizukuInstaller(context) {
-                            it.onDestroy()
-                            ioScope.launch {
-                                delay(500.milliseconds)
-                                _downloadsSharedFlow.emit("Finished" to (InstallStep.Installed to null))
+            synchronized(shizukuLock) {
+                installer ?: run {
+                    try {
+                        installer =
+                            ShizukuInstaller(context) { finished ->
+                                synchronized(shizukuLock) {
+                                    if (installer === finished) {
+                                        installer = null
+                                    }
+                                }
+                                finished.onDestroy()
+                                ioScope.launch {
+                                    delay(500.milliseconds)
+                                    _downloadsSharedFlow.emit("Finished" to (InstallStep.Installed to null))
+                                }
                             }
-                            installer = null
+                    } catch (e: Exception) {
+                        ioScope.launchUI {
+                            context.toast(e.message)
                         }
-                } catch (e: Exception) {
-                    ioScope.launchUI {
-                        context.toast(e.message)
                     }
+                    installer
                 }
-                installer
             }
 
     private val _downloadsSharedFlow = MutableSharedFlow<Pair<String, ExtensionIntallInfo>>()
@@ -228,13 +236,21 @@ internal class ExtensionInstaller(
                 shizuku.addToQueue(downloadId, pkgName, uri)
             }
             LEGACY -> {
+                if (!context.isAppInForeground()) {
+                    setInstallationResult(pkgName, false)
+                    return
+                }
                 val intent =
                     Intent(context, ExtensionInstallActivity::class.java)
                         .setAction(ExtensionInstallBroadcast.LEGACY_INSTALL_ACTION)
                         .setDataAndType(uri, APK_MIME)
                         .putExtra(EXTRA_DOWNLOAD_ID, downloadId)
                         .setFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                context.startActivity(intent)
+                runCatching { context.startActivity(intent) }
+                    .onFailure {
+                        Timber.e(it, "Failed to start legacy extension installer for %s", pkgName)
+                        setInstallationResult(pkgName, false)
+                    }
             }
             else -> {
                 val useActivity =
@@ -249,7 +265,15 @@ internal class ExtensionInstaller(
                         .putExtra(EXTRA_DOWNLOAD_ID, downloadId)
                         .setFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
                 if (useActivity) {
-                    context.startActivity(intent)
+                    if (!context.isAppInForeground()) {
+                        setInstallationResult(pkgName, false)
+                        return
+                    }
+                    runCatching { context.startActivity(intent) }
+                        .onFailure {
+                            Timber.e(it, "Failed to start extension installer activity for %s", pkgName)
+                            setInstallationResult(pkgName, false)
+                        }
                 } else {
                     context.sendBroadcast(intent)
                 }

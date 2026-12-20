@@ -32,15 +32,16 @@ class Cubari : DelegatedHttpSource() {
                 .getOrNull(3)
                 ?.replace("-", ".")
                 ?.toFloatOrNull() ?: return null
+        val sourceId = delegate?.id ?: return null
         val mangaUrl = "/read/$cubariType/$cubariPath"
         return withContext(Dispatchers.IO) {
             val deferredManga =
                 async {
-                    db.getManga(mangaUrl, delegate?.id!!).executeAsBlocking() ?: getMangaInfo(mangaUrl)
+                    db.getManga(mangaUrl, sourceId).executeAsBlocking() ?: getMangaInfo(mangaUrl)
                 }
             val deferredChapters =
                 async {
-                    db.getManga(mangaUrl, delegate?.id!!).executeAsBlocking()?.let { manga ->
+                    db.getManga(mangaUrl, sourceId).executeAsBlocking()?.let { manga ->
                         val chapters = db.getChapters(manga).executeOnIO()
                         val chapter = findChapter(chapters, cubariType, chapterNumber)
                         if (chapter != null) {

@@ -97,10 +97,12 @@ class ExtensionApi {
         }
 
     fun getApkUrl(extension: ExtensionManager.ExtensionInfo): String =
-        if (extension.apkName.startsWith("http")) {
+        if (extension.apkName.startsWith("http://", ignoreCase = true) ||
+            extension.apkName.startsWith("https://", ignoreCase = true)
+        ) {
             extension.apkName
         } else {
-            "${extension.repoUrl}/apk/${extension.apkName}"
+            "${extension.repoUrl.trimEnd('/')}/apk/${extension.apkName}"
         }
 }
 

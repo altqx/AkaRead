@@ -5,9 +5,7 @@ import app.akaread.di.AppGraph
 import app.akaread.extension.ExtensionManager
 import app.akaread.extension.api.ExtensionApi
 import app.akaread.ui.base.presenter.BaseCoroutinePresenter
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.coroutines.cancellation.CancellationException
@@ -20,8 +18,6 @@ class RepoPresenter(
     private val preferences: PreferencesHelper = AppGraph.get().preferencesHelper,
     private val extensionManager: ExtensionManager = AppGraph.get().extensionManager,
 ) : BaseCoroutinePresenter<RepoController>() {
-    private var scope = CoroutineScope(Job() + Dispatchers.Default)
-
     /**
      * List containing repos, keyed by their literal index URL (whatever the user entered or a
      * repo.json pointer resolved to) - no filename or path pattern is assumed.
@@ -39,7 +35,7 @@ class RepoPresenter(
      * Called when the presenter is created.
      */
     fun getRepos() {
-        scope.launch(Dispatchers.IO) {
+        presenterScope.launch(Dispatchers.IO) {
             withContext(Dispatchers.Main) {
                 controller.updateRepos()
             }
@@ -100,10 +96,17 @@ class RepoPresenter(
             return
         }
 
-        scope.launch(Dispatchers.IO) {
+        presenterScope.launch(Dispatchers.IO) {
             try {
                 val resolvedUrl = ExtensionApi().validateRepo(newName)
-                oldRepo?.takeIf { it != resolvedUrl }?.let {
+                if ((oldRepo == null || !oldRepo.equals(resolvedUrl, true)) && repoExists(resolvedUrl)) {
+                    withContext(Dispatchers.Main) {
+                        controller.onRepoExistsError()
+                        onResult(false)
+                    }
+                    return@launch
+                }
+                oldRepo?.takeIf { !it.equals(resolvedUrl, true) }?.let {
                     repos -= it
                     preferences.extensionRepoMetadata().set(preferences.extensionRepoMetadata().get() - it)
                 }
@@ -121,7 +124,7 @@ class RepoPresenter(
     }
 
     fun refreshRepos(onFinished: () -> Unit) {
-        scope.launch(Dispatchers.IO) {
+        presenterScope.launch(Dispatchers.IO) {
             try {
                 if (repos.isNotEmpty()) {
                     extensionManager.findAvailableExtensions()

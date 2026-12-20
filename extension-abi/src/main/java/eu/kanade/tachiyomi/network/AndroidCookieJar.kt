@@ -8,24 +8,36 @@ import okhttp3.CookieJar
 import okhttp3.HttpUrl
 
 class AndroidCookieJar : CookieJar {
-    private val manager by lazy { CookieManager.getInstance() }
+    @Volatile
+    private var cachedManager: CookieManager? = null
+
+    private fun cookieManagerOrNull(): CookieManager? {
+        cachedManager?.let { return it }
+        return runCatching { CookieManager.getInstance() }
+            .getOrNull()
+            ?.also { cachedManager = it }
+    }
 
     override fun saveFromResponse(
         url: HttpUrl,
         cookies: List<Cookie>,
     ) {
+        val manager = cookieManagerOrNull() ?: return
         val urlString = url.toString()
 
-        cookies.forEach { manager.setCookie(urlString, it.toString()) }
-        manager.flush()
+        runCatching {
+            cookies.forEach { manager.setCookie(urlString, it.toString()) }
+            manager.flush()
+        }.getOrNull()
     }
 
     override fun loadForRequest(url: HttpUrl): List<Cookie> = get(url)
 
     fun get(url: HttpUrl): List<Cookie> {
-        val cookies = manager.getCookie(url.toString())
+        val manager = cookieManagerOrNull() ?: return emptyList()
+        val cookies = runCatching { manager.getCookie(url.toString()) }.getOrNull()
 
-        return if (cookies != null && cookies.isNotEmpty()) {
+        return if (!cookies.isNullOrEmpty()) {
             cookies.split(";").mapNotNull { Cookie.parse(url, it) }
         } else {
             emptyList()
@@ -37,39 +49,45 @@ class AndroidCookieJar : CookieJar {
         cookieNames: List<String>? = null,
         maxAge: Int = -1,
     ): Int {
+        val manager = cookieManagerOrNull() ?: return 0
         val urlString = url.toString()
-        if (WebViewFeature.isFeatureSupported(WebViewFeature.GET_COOKIE_INFO)) {
-            val count =
-                CookieManagerCompat
-                    .getCookieInfo(manager, urlString)
-                    .mapNotNull { Cookie.parse(url, it) }
-                    .filter { cookieNames == null || it.name in cookieNames }
-                    .onEach { cookie ->
-                        val domain = if (cookie.hostOnly) "" else "; Domain=${cookie.domain}"
-                        val secure = if (cookie.secure) "; Secure" else ""
-                        manager.setCookie(urlString, "${cookie.name}=; Max-Age=$maxAge; Path=${cookie.path}$domain$secure")
-                    }.size
-            if (count > 0) manager.flush()
-            return count
-        }
-
-        val names = get(url).map { it.name }.filter { cookieNames == null || it in cookieNames }
-        val domains = cookieDomainHierarchy(url)
-        for (name in names) {
-            manager.setCookie(urlString, "$name=; Max-Age=$maxAge")
-            manager.setCookie(urlString, "$name=; Max-Age=$maxAge; Path=/")
-            for (domain in domains) {
-                manager.setCookie(urlString, "$name=; Max-Age=$maxAge; Path=/; Domain=$domain")
-                manager.setCookie(urlString, "$name=; Max-Age=$maxAge; Path=/; Domain=.$domain")
+        return runCatching {
+            if (WebViewFeature.isFeatureSupported(WebViewFeature.GET_COOKIE_INFO)) {
+                val count =
+                    CookieManagerCompat
+                        .getCookieInfo(manager, urlString)
+                        .mapNotNull { Cookie.parse(url, it) }
+                        .filter { cookieNames == null || it.name in cookieNames }
+                        .onEach { cookie ->
+                            val domain = if (cookie.hostOnly) "" else "; Domain=${cookie.domain}"
+                            val secure = if (cookie.secure) "; Secure" else ""
+                            manager.setCookie(urlString, "${cookie.name}=; Max-Age=$maxAge; Path=${cookie.path}$domain$secure")
+                        }.size
+                if (count > 0) manager.flush()
+                return@runCatching count
             }
-        }
-        if (names.isNotEmpty()) manager.flush()
-        return names.size
+
+            val names = get(url).map { it.name }.filter { cookieNames == null || it in cookieNames }
+            val domains = cookieDomainHierarchy(url)
+            for (name in names) {
+                manager.setCookie(urlString, "$name=; Max-Age=$maxAge")
+                manager.setCookie(urlString, "$name=; Max-Age=$maxAge; Path=/")
+                for (domain in domains) {
+                    manager.setCookie(urlString, "$name=; Max-Age=$maxAge; Path=/; Domain=$domain")
+                    manager.setCookie(urlString, "$name=; Max-Age=$maxAge; Path=/; Domain=.$domain")
+                }
+            }
+            if (names.isNotEmpty()) manager.flush()
+            names.size
+        }.getOrDefault(0)
     }
 
     fun removeAll() {
-        manager.removeAllCookies {}
-        manager.flush()
+        val manager = cookieManagerOrNull() ?: return
+        runCatching {
+            manager.removeAllCookies {}
+            manager.flush()
+        }.getOrNull()
     }
 
     private fun cookieDomainHierarchy(url: HttpUrl): List<String> {

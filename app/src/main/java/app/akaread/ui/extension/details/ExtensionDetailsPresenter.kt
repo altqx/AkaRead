@@ -25,8 +25,9 @@ class ExtensionDetailsPresenter(
         extensionManager.installedExtensionsFlow
             .drop(1)
             .onEach { extensions ->
-                extensions.filter { it.pkgName == pkgName }
-                presenterScope.launchUI { view?.onExtensionUninstalled() }
+                if (extensions.none { it.pkgName == pkgName }) {
+                    presenterScope.launchUI { view?.onExtensionUninstalled() }
+                }
             }.launchIn(presenterScope)
     }
 

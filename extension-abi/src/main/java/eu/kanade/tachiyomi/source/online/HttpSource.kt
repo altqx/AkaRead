@@ -59,16 +59,21 @@ abstract class HttpSource : CatalogueSource {
      * both at once is actually worthwhile.
      */
     val overridesGetMangaUpdate: Boolean by lazy {
-        javaClass.methods
-            .filter {
-                it.name == "getMangaUpdate" &&
-                    !it.isSynthetic &&
-                    !it.isBridge &&
-                    it.parameterCount == 5
-            }.any {
-                it.declaringClass != HttpSource::class.java &&
-                    it.declaringClass != Source::class.java
-            }
+        val declaringClass =
+            runCatching {
+                javaClass
+                    .getMethod(
+                        "getMangaUpdate",
+                        SManga::class.java,
+                        List::class.java,
+                        Boolean::class.javaPrimitiveType,
+                        Boolean::class.javaPrimitiveType,
+                        Continuation::class.java,
+                    ).declaringClass
+            }.getOrNull()
+        declaringClass != null &&
+            declaringClass != HttpSource::class.java &&
+            declaringClass != Source::class.java
     }
 
     private val overridesGetImage: Boolean by lazy {

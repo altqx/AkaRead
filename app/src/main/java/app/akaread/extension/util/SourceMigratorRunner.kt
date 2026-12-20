@@ -47,6 +47,13 @@ internal data class ChapterMergePlan(
     val historiesToUpsert: List<History>,
 )
 
+internal fun isMangaEligibleForMigrator(
+    mangaSourceId: Long,
+    mangaMigratorVersion: Int,
+    migratorSourceId: Long,
+    migratorVersion: Int,
+): Boolean = mangaSourceId != migratorSourceId || mangaMigratorVersion < migratorVersion
+
 internal fun validateAndOrderMigrators(
     extensionSourceIds: Set<Long>,
     otherInstalledSourceIds: Set<Long>,
@@ -415,7 +422,14 @@ internal class SourceMigratorRunner(
             db
                 .getMangasBySources(validated.eligibleSourceIds.toList())
                 .executeAsBlocking()
-                .filter { it.source_migrator_version < migrator.version }
+                .filter {
+                    isMangaEligibleForMigrator(
+                        mangaSourceId = it.source,
+                        mangaMigratorVersion = it.source_migrator_version,
+                        migratorSourceId = migrator.sourceId,
+                        migratorVersion = migrator.version,
+                    )
+                }
         if (candidates.isEmpty()) return false
 
         val entries = candidates.map { SourceMigrator.Entry(it.source, it.toOriginalSManga()) }
@@ -449,11 +463,21 @@ internal class SourceMigratorRunner(
         for (index in candidates.indices) {
             val candidateId = candidates[index].id ?: continue
             val manga = db.getManga(candidateId).executeAsBlocking() ?: continue
-            if (manga.source_migrator_version >= migrator.version) continue
+            if (!isMangaEligibleForMigrator(
+                    mangaSourceId = manga.source,
+                    mangaMigratorVersion = manga.source_migrator_version,
+                    migratorSourceId = migrator.sourceId,
+                    migratorVersion = migrator.version,
+                )
+            ) {
+                continue
+            }
 
             val migratedSManga = results[index]
             if (migratedSManga == null) {
-                db.updateSourceMigratorVersion(candidateId, migrator.version).executeAsBlocking()
+                if (manga.source == migrator.sourceId) {
+                    db.updateSourceMigratorVersion(candidateId, migrator.version).executeAsBlocking()
+                }
                 continue
             }
 

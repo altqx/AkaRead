@@ -120,7 +120,6 @@ class Tachiyomix17AbiTest {
                 override var date_upload: Long = 10L
                 override var chapter_number: Float = -2f
                 override var scanlator: String? = "Solo"
-                override var memo: JsonObject = JsonObject(emptyMap())
             }
         val fromLegacy = SChapter.create()
         fromLegacy.copyFrom(legacySource)
@@ -128,6 +127,22 @@ class Tachiyomix17AbiTest {
         assertNull(fromLegacy.number)
         assertEquals(listOf("Solo"), fromLegacy.scanlators)
         assertFalse(fromLegacy.hasMusic)
+        assertEquals(JsonObject(emptyMap()), legacySource.memo)
+
+        val legacyManga =
+            object : SManga {
+                override var url: String = "/legacy-manga"
+                override var title: String = "Legacy Manga"
+                override var artist: String? = null
+                override var author: String? = null
+                override var description: String? = null
+                override var genre: String? = null
+                override var status: Int = SManga.UNKNOWN
+                override var thumbnail_url: String? = null
+                override var initialized: Boolean = false
+            }
+        assertEquals(UpdateStrategy.ALWAYS_UPDATE, legacyManga.update_strategy)
+        assertEquals(JsonObject(emptyMap()), legacyManga.memo)
     }
 
     @Test

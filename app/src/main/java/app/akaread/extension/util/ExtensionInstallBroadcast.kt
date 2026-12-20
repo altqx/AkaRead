@@ -8,19 +8,26 @@ import android.content.Intent
 import android.content.pm.PackageInstaller
 import android.os.Bundle
 import android.widget.Toast
+import androidx.core.content.IntentCompat
 import app.akaread.R
+import app.akaread.di.fromAppGraph
 import app.akaread.extension.ExtensionManager
 import app.akaread.extension.util.ExtensionInstallBroadcast.Companion.EXTRA_SESSION_ID
 import app.akaread.extension.util.ExtensionInstallBroadcast.Companion.INSTALL_REQUEST_CODE
 import app.akaread.extension.util.ExtensionInstallBroadcast.Companion.LEGACY_INSTALL_ACTION
 import app.akaread.extension.util.ExtensionInstallBroadcast.Companion.PACKAGE_INSTALLED_ACTION
+import app.akaread.extension.util.ExtensionInstallBroadcast.Companion.installScope
 import app.akaread.extension.util.ExtensionInstallBroadcast.Companion.packageInstallStep
 import app.akaread.util.system.DeviceUtil
 import app.akaread.util.system.activityOptionsBackgroundOptions
 import app.akaread.util.system.hasMiuiPackageInstaller
 import app.akaread.util.system.isAppInForeground
 import app.akaread.util.system.toast
-import app.akaread.di.fromAppGraph
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import timber.log.Timber
 import kotlin.time.Duration.Companion.seconds
 
@@ -32,33 +39,47 @@ class ExtensionInstallBroadcast : BroadcastReceiver() {
         context: Context,
         intent: Intent,
     ) {
-        try {
-            if (PACKAGE_INSTALLED_ACTION == intent.action) {
-                packageInstallStep(context, intent)
-                return
-            }
+        if (PACKAGE_INSTALLED_ACTION == intent.action) {
+            packageInstallStep(context, intent)
+            return
+        }
 
-            val downloadId = intent.extras!!.getLong(ExtensionInstaller.EXTRA_DOWNLOAD_ID)
-            val sessionId =
-                PackageInstallerSessionWriter.writeAndCommit(context, intent.data) { sid, flags ->
-                    val newIntent =
-                        Intent(context, ExtensionInstallBroadcast::class.java)
-                            .setAction(PACKAGE_INSTALLED_ACTION)
-                            .putExtra(ExtensionInstaller.EXTRA_DOWNLOAD_ID, downloadId)
-                            .putExtra(EXTRA_SESSION_ID, sid)
-                    PendingIntent.getBroadcast(
-                        context,
-                        downloadId.hashCode(),
-                        newIntent,
-                        flags,
-                    )
+        val downloadId = intent.extras?.getLong(ExtensionInstaller.EXTRA_DOWNLOAD_ID, -1L) ?: -1L
+        val extensionManager: ExtensionManager by fromAppGraph { it.extensionManager }
+        if (downloadId < 0L) {
+            Timber.w("Missing downloadId in ExtensionInstallBroadcast")
+            return
+        }
+
+        val pendingResult = goAsync()
+        val appContext = context.applicationContext
+        val dataUri = intent.data
+        installScope.launch {
+            try {
+                val sessionId =
+                    PackageInstallerSessionWriter.writeAndCommit(appContext, dataUri) { sid, flags ->
+                        val newIntent =
+                            Intent(appContext, ExtensionInstallBroadcast::class.java)
+                                .setAction(PACKAGE_INSTALLED_ACTION)
+                                .putExtra(ExtensionInstaller.EXTRA_DOWNLOAD_ID, downloadId)
+                                .putExtra(EXTRA_SESSION_ID, sid)
+                        PendingIntent.getBroadcast(
+                            appContext,
+                            downloadId.hashCode(),
+                            newIntent,
+                            flags,
+                        )
+                    }
+                extensionManager.setInstalling(downloadId, sessionId)
+            } catch (error: Exception) {
+                Timber.e(error, "Failed to start extension install session for downloadId=%d", downloadId)
+                extensionManager.setInstallationResult(downloadId, false)
+                withContext(Dispatchers.Main) {
+                    appContext.toast(error.message)
                 }
-            val extensionManager: ExtensionManager by fromAppGraph { it.extensionManager }
-            extensionManager.setInstalling(downloadId, sessionId)
-        } catch (error: Exception) {
-            // Either install package can't be found (probably bots) or there's a security exception
-            // with the download manager. Nothing we can workaround.
-            context.toast(error.message)
+            } finally {
+                pendingResult.finish()
+            }
         }
     }
 
@@ -70,27 +91,42 @@ class ExtensionInstallBroadcast : BroadcastReceiver() {
         const val PACKAGE_INSTALLED_ACTION =
             "eu.kanade.tachiyomi.SESSION_API_PACKAGE_INSTALLED"
 
+        internal val installScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
         fun packageInstallStep(
             context: Context,
             intent: Intent,
         ) {
             val extras = intent.extras ?: return
             if (PACKAGE_INSTALLED_ACTION == intent.action) {
-                val downloadId = extras.getLong(ExtensionInstaller.EXTRA_DOWNLOAD_ID)
+                val downloadId = extras.getLong(ExtensionInstaller.EXTRA_DOWNLOAD_ID, -1L)
+                if (downloadId < 0L) return
                 val extensionManager: ExtensionManager by fromAppGraph { it.extensionManager }
-                when (val status = extras.getInt(PackageInstaller.EXTRA_STATUS)) {
+                when (val status = extras.getInt(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)) {
                     PackageInstaller.STATUS_PENDING_USER_ACTION -> {
-                        val confirmIntent = extras[Intent.EXTRA_INTENT] as? Intent ?: return
+                        val confirmIntent = IntentCompat.getParcelableExtra(intent, Intent.EXTRA_INTENT, Intent::class.java)
+                        if (confirmIntent == null) {
+                            extensionManager.setInstallationResult(downloadId, false)
+                            return
+                        }
                         when {
-                            context is Activity -> context.startActivity(confirmIntent)
-                            context.isAppInForeground() ->
-                                context.startActivity(confirmIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                            context is Activity -> {
+                                runCatching { context.startActivity(confirmIntent) }
+                                    .onFailure {
+                                        Timber.e(it, "Failed to launch extension confirmation activity")
+                                        extensionManager.setInstallationResult(downloadId, false)
+                                    }
+                            }
+                            context.isAppInForeground() -> {
+                                runCatching {
+                                    context.startActivity(confirmIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                                }.onFailure {
+                                    Timber.e(it, "Failed to launch extension confirmation activity")
+                                    extensionManager.setInstallationResult(downloadId, false)
+                                }
+                            }
                             else -> {
-                                // A background BroadcastReceiver can't launch this confirmation screen
-                                // directly - background activity launch restrictions silently drop it.
-                                // Treat it like a failed install instead: the extension keeps its
-                                // pending update and gets surfaced again in the next "extension
-                                // updates available" notification, which the user can act on directly.
+                                // Android blocks background activity launches from BroadcastReceiver.
                                 extensionManager.setInstallationResult(downloadId, false)
                             }
                         }
@@ -135,37 +171,53 @@ class ExtensionInstallActivity : Activity() {
             startLegacyInstall()
             return
         }
-        try {
-            if (PACKAGE_INSTALLED_ACTION == intent.action) {
-                packageInstallStep(this, intent)
-                finish()
-                return
-            }
-
-            val downloadId = intent.extras!!.getLong(ExtensionInstaller.EXTRA_DOWNLOAD_ID)
-            val sessionId =
-                PackageInstallerSessionWriter.writeAndCommit(this, intent.data) { sid, flags ->
-                    val newIntent =
-                        Intent(this, ExtensionInstallActivity::class.java)
-                            .setAction(PACKAGE_INSTALLED_ACTION)
-                            .putExtra(ExtensionInstaller.EXTRA_DOWNLOAD_ID, downloadId)
-                            .putExtra(EXTRA_SESSION_ID, sid)
-                    PendingIntent.getActivity(
-                        this,
-                        downloadId.hashCode(),
-                        newIntent,
-                        flags,
-                        activityOptionsBackgroundOptions()?.toBundle(),
-                    )
-                }
-            val extensionManager: ExtensionManager by fromAppGraph { it.extensionManager }
-            extensionManager.setInstalling(downloadId, sessionId)
-        } catch (error: Exception) {
-            // Either install package can't be found (probably bots) or there's a security exception
-            // with the download manager. Nothing we can workaround.
-            toast(error.message)
+        if (PACKAGE_INSTALLED_ACTION == intent.action) {
+            packageInstallStep(this, intent)
+            finish()
+            return
         }
-        finish()
+
+        val downloadId = intent.extras?.getLong(ExtensionInstaller.EXTRA_DOWNLOAD_ID, -1L) ?: -1L
+        val extensionManager: ExtensionManager by fromAppGraph { it.extensionManager }
+        if (downloadId < 0L) {
+            finish()
+            return
+        }
+
+        val appContext = applicationContext
+        val dataUri = intent.data
+        installScope.launch {
+            try {
+                val sessionId =
+                    PackageInstallerSessionWriter.writeAndCommit(appContext, dataUri) { sid, flags ->
+                        val newIntent =
+                            Intent(appContext, ExtensionInstallActivity::class.java)
+                                .setAction(PACKAGE_INSTALLED_ACTION)
+                                .putExtra(ExtensionInstaller.EXTRA_DOWNLOAD_ID, downloadId)
+                                .putExtra(EXTRA_SESSION_ID, sid)
+                        PendingIntent.getActivity(
+                            appContext,
+                            downloadId.hashCode(),
+                            newIntent,
+                            flags,
+                            activityOptionsBackgroundOptions()?.toBundle(),
+                        )
+                    }
+                extensionManager.setInstalling(downloadId, sessionId)
+            } catch (error: Exception) {
+                Timber.e(error, "Failed to start extension install session for downloadId=%d", downloadId)
+                extensionManager.setInstallationResult(downloadId, false)
+                withContext(Dispatchers.Main) {
+                    appContext.toast(error.message)
+                }
+            } finally {
+                withContext(Dispatchers.Main) {
+                    if (!isFinishing && !isDestroyed) {
+                        finish()
+                    }
+                }
+            }
+        }
     }
 
     private fun startLegacyInstall() {

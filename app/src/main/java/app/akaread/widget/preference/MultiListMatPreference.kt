@@ -43,15 +43,25 @@ class MultiListMatPreference
             defValue = (defaultValue as? Collection<*>).orEmpty().mapNotNull { it as? String }.toSet()
         }
 
+        override fun setDefaultValue(defaultValue: Any?) {
+            super.setDefaultValue(defaultValue)
+            defValue = (defaultValue as? Collection<*>).orEmpty().mapNotNull { it as? String }.toSet()
+        }
+
         override var customSummaryProvider: SummaryProvider<MatPreference>? =
             SummaryProvider<MatPreference> {
+                val count = minOf(entries.size, entryValues.size)
+                val safeEntryValues = entryValues.take(count)
                 var values =
-                    (sharedPreferences?.getStringSet(key, defValue) ?: defValue)
-                        .mapNotNull { value ->
-                            entryValues.indexOf(value).takeUnless { it == -1 }
-                        }.toIntArray()
+                    (
+                        preferenceDataStore?.getStringSet(key, defValue)
+                            ?: sharedPreferences?.getStringSet(key, defValue)
+                            ?: defValue
+                    ).mapNotNull { value ->
+                        safeEntryValues.indexOf(value).takeUnless { it == -1 }
+                    }.toIntArray()
                         .sorted()
-                        .map { entries[it] }
+                        .mapNotNull { entries.getOrNull(it) }
                 allSelectionRes?.let { allRes ->
                     when {
                         values.isEmpty() -> values = listOf(context.getString(allRes))
@@ -72,15 +82,18 @@ class MultiListMatPreference
             val set =
                 preferenceDataStore?.getStringSet(key, defValue)
                     ?: sharedPreferences?.getStringSet(key, defValue) ?: defValue
+            val count = minOf(entries.size, entryValues.size)
+            val safeEntries = entries.take(count)
+            val safeEntryValues = entryValues.take(count)
             val items =
                 if (allSelectionRes != null) {
                     if (showAllLast) {
-                        entries + listOf(context.getString(allSelectionRes!!))
+                        safeEntries + listOf(context.getString(allSelectionRes!!))
                     } else {
-                        listOf(context.getString(allSelectionRes!!)) + entries
+                        listOf(context.getString(allSelectionRes!!)) + safeEntries
                     }
                 } else {
-                    entries
+                    safeEntries
                 }
             val allPos = if (showAllLast) items.size - 1 else 0
 
@@ -91,7 +104,7 @@ class MultiListMatPreference
                 } else {
                     booleanArrayOf()
                 } +
-                    entryValues.map { it in set }.toBooleanArray() +
+                    safeEntryValues.map { it in set }.toBooleanArray() +
                     if (allSelectionRes != null && showAllLast) {
                         allValue
                     } else {
@@ -100,14 +113,14 @@ class MultiListMatPreference
             setPositiveButton(android.R.string.ok) { _, _ ->
                 val pos = mutableListOf<Int>()
                 for (i in items.indices) {
-                    if (!(allSelectionRes != null && i == allPos) && selected[i]) pos.add(i)
+                    if (!(allSelectionRes != null && i == allPos) && selected.getOrNull(i) == true) pos.add(i)
                 }
                 var value =
                     pos
                         .mapNotNull {
-                            entryValues.getOrNull(it - if (allSelectionRes != null && !showAllLast) 1 else 0)
+                            safeEntryValues.getOrNull(it - if (allSelectionRes != null && !showAllLast) 1 else 0)
                         }.toSet()
-                if (allSelectionRes != null && !allIsAlwaysSelected && selected[allPos]) {
+                if (allSelectionRes != null && !allIsAlwaysSelected && selected.getOrNull(allPos) == true) {
                     value = emptySet()
                 }
                 if (callChangeListener(value) && isPersistent) {
@@ -120,7 +133,7 @@ class MultiListMatPreference
                 notifyChanged()
             }
             setMultiChoiceItems(items.toTypedArray(), selected) { dialog, pos, checked ->
-                // The extra changes above sometimes don't work so theres this too
+                if (pos !in selected.indices) return@setMultiChoiceItems
                 if (allSelectionRes != null && pos == allPos) {
                     val listView = (dialog as? AlertDialog)?.listView ?: return@setMultiChoiceItems
                     listView.setItemChecked(pos, !checked)
@@ -136,13 +149,13 @@ class MultiListMatPreference
                     return@setMultiChoiceItems
                 }
                 selected[pos] = checked
-                if (allSelectionRes != null && !allIsAlwaysSelected) {
+                if (allSelectionRes != null && !allIsAlwaysSelected && allPos in selected.indices) {
                     if (checked) {
                         selected[allPos] = false
                     } else if (selected.none { it }) {
                         selected[allPos] = true
                     }
-                    (dialog as? AlertDialog)?.listView?.setItemChecked(pos, selected[allPos])
+                    (dialog as? AlertDialog)?.listView?.setItemChecked(allPos, selected[allPos])
                 }
             }
         }

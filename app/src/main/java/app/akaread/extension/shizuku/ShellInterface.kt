@@ -75,39 +75,63 @@ class ShellInterface : IShellInterface.Stub() {
             }
 
         val session =
-            packageInstaller::class.java
-                .getMethod("openSession", Int::class.java)
-                .invoke(packageInstaller, sessionId)
-
-        session::class.java
-            .getMethod(
-                "openWrite",
-                String::class.java,
-                Long::class.java,
-                Long::class.java,
-            ).invoke(session, "extension", 0L, apk.length)
-            .let { it as ParcelFileDescriptor }
-            .let { fd ->
-                val revocable =
-                    Class
-                        .forName("android.os.SystemProperties")
-                        .getMethod("getBoolean", String::class.java, Boolean::class.java)
-                        .invoke(null, "fw.revocable_fd", false) as Boolean
-
-                if (revocable) {
-                    ParcelFileDescriptor.AutoCloseOutputStream(fd)
-                } else {
-                    Class
-                        .forName("android.os.FileBridge\$FileBridgeOutputStream")
-                        .getConstructor(ParcelFileDescriptor::class.java)
-                        .newInstance(fd) as OutputStream
+            try {
+                packageInstaller::class.java
+                    .getMethod("openSession", Int::class.java)
+                    .invoke(packageInstaller, sessionId)
+            } catch (t: Throwable) {
+                runCatching {
+                    packageInstaller::class.java
+                        .getMethod("abandonSession", Int::class.java)
+                        .invoke(packageInstaller, sessionId)
                 }
-            }.use { output ->
-                apk.createInputStream().use { input -> input.copyTo(output) }
+                throw t
             }
-        session::class.java
-            .getMethod("commit", IntentSender::class.java, Boolean::class.java)
-            .invoke(session, intentSender, false)
+
+        try {
+            session::class.java
+                .getMethod(
+                    "openWrite",
+                    String::class.java,
+                    Long::class.java,
+                    Long::class.java,
+                ).invoke(session, "extension", 0L, apk.length)
+                .let { it as ParcelFileDescriptor }
+                .let { fd ->
+                    val revocable =
+                        Class
+                            .forName("android.os.SystemProperties")
+                            .getMethod("getBoolean", String::class.java, Boolean::class.java)
+                            .invoke(null, "fw.revocable_fd", false) as Boolean
+
+                    if (revocable) {
+                        ParcelFileDescriptor.AutoCloseOutputStream(fd)
+                    } else {
+                        Class
+                            .forName("android.os.FileBridge\$FileBridgeOutputStream")
+                            .getConstructor(ParcelFileDescriptor::class.java)
+                            .newInstance(fd) as OutputStream
+                    }
+                }.use { output ->
+                    apk.createInputStream().use { input -> input.copyTo(output) }
+                }
+            session::class.java
+                .getMethod("commit", IntentSender::class.java, Boolean::class.java)
+                .invoke(session, intentSender, false)
+        } catch (t: Throwable) {
+            runCatching {
+                session::class.java
+                    .getMethod("abandon")
+                    .invoke(session)
+            }
+            throw t
+        } finally {
+            runCatching {
+                session::class.java
+                    .getMethod("close")
+                    .invoke(session)
+            }
+        }
     }
 
     override fun destroy() {

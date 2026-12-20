@@ -119,6 +119,8 @@ interface SChapter : Serializable {
      * @since extensions-lib 1.6
      */
     var memo: JsonObject
+        get() = JsonObject(emptyMap())
+        set(_) {}
 
     fun copyFrom(other: SChapter) {
         name = other.name
