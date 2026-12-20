@@ -966,6 +966,10 @@ class LibraryUpdateJob(
             target: Target = Target.CHAPTERS,
             mangaToUse: List<LibraryManga>? = null,
         ): Boolean {
+            if (mangaToUse != null && mangaToUse.isEmpty()) {
+                return false
+            }
+
             if (isRunning(context)) {
                 if (target == Target.CHAPTERS) {
                     category?.id?.let {
@@ -989,7 +993,7 @@ class LibraryUpdateJob(
                         KEY_MANGAS,
                         mangaToUse.firstOrNull()?.id?.let { longArrayOf(it) } ?: longArrayOf(),
                     )
-                    extraManga = mangaToUse.subList(1, mangaToUse.size).mapNotNull { it.id }
+                    extraManga = mangaToUse.drop(1).mapNotNull { it.id }
                 }
             }
             val inputData = builder.build()
@@ -1012,7 +1016,7 @@ class LibraryUpdateJob(
             val workQuery =
                 WorkQuery.Builder
                     .fromTags(listOf(TAG))
-                    .addStates(listOf(WorkInfo.State.RUNNING))
+                    .addStates(listOf(WorkInfo.State.RUNNING, WorkInfo.State.ENQUEUED, WorkInfo.State.BLOCKED))
                     .build()
             wm
                 .getWorkInfos(workQuery)
