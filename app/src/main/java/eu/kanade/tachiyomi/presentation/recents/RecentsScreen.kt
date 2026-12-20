@@ -38,15 +38,18 @@ import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.PrimaryTabRow
@@ -100,6 +103,7 @@ fun RecentsScreen(
     onItemLongClick: (RecentChapterUiState) -> Unit = {},
     onCoverClick: ((RecentChapterUiState) -> Unit)? = null,
     onDownloadClick: (RecentChapterUiState) -> Unit = {},
+    onAddToLibraryClick: ((RecentChapterUiState) -> Unit)? = null,
     onRemoveHistoryClick: (RecentChapterUiState) -> Unit = {},
     onToggleExtraChapters: (RecentChapterUiState) -> Unit = {},
     onSubChapterClick: (RecentChapterUiState) -> Unit = { onItemClick(it) },
@@ -263,6 +267,7 @@ fun RecentsScreen(
                             onItemLongClick = onItemLongClick,
                             onCoverClick = onCoverClick,
                             onDownloadClick = onDownloadClick,
+                            onAddToLibraryClick = onAddToLibraryClick,
                             onRemoveHistoryClick = onRemoveHistoryClick,
                             onToggleExtraChapters = onToggleExtraChapters,
                             onSubChapterClick = onSubChapterClick,
@@ -288,6 +293,7 @@ fun RecentsScreen(
                         onItemLongClick = onItemLongClick,
                         onCoverClick = onCoverClick,
                         onDownloadClick = onDownloadClick,
+                        onAddToLibraryClick = onAddToLibraryClick,
                         onRemoveHistoryClick = onRemoveHistoryClick,
                         onToggleExtraChapters = onToggleExtraChapters,
                         onSubChapterClick = onSubChapterClick,
@@ -502,6 +508,7 @@ private fun RecentsList(
     onItemLongClick: (RecentChapterUiState) -> Unit,
     onCoverClick: ((RecentChapterUiState) -> Unit)?,
     onDownloadClick: (RecentChapterUiState) -> Unit,
+    onAddToLibraryClick: ((RecentChapterUiState) -> Unit)?,
     onRemoveHistoryClick: (RecentChapterUiState) -> Unit,
     onToggleExtraChapters: (RecentChapterUiState) -> Unit,
     onSubChapterClick: (RecentChapterUiState) -> Unit,
@@ -562,6 +569,7 @@ private fun RecentsList(
                     items = section.items,
                     key = { index, item -> "${section.id}-${item.key}-$index" },
                 ) { _, item ->
+                    val showAddToLibrary = shouldShowInlineAddToLibrary(item, state.viewType, state.selectionMode)
                     RecentChapterRow(
                         item = item,
                         activeDownloadMenuKey = activeDownloadMenuKey,
@@ -572,6 +580,8 @@ private fun RecentsList(
                         onLongClick = { onItemLongClick(item) },
                         onCoverClick = onCoverClick?.let { handler -> { handler(item) } },
                         onDownloadClick = { onDownloadClick(item) },
+                        showAddToLibrary = showAddToLibrary,
+                        onAddToLibraryClick = onAddToLibraryClick?.let { handler -> { handler(item) } },
                         onRemoveHistoryClick = { onRemoveHistoryClick(item) },
                         onToggleExtraChapters = { onToggleExtraChapters(item) },
                         onSubChapterClick = onSubChapterClick,
@@ -594,6 +604,7 @@ private fun RecentsList(
                 items = state.items,
                 key = { index, item -> "flat-${item.key}-$index" },
             ) { _, item ->
+                val showAddToLibrary = shouldShowInlineAddToLibrary(item, state.viewType, state.selectionMode)
                 RecentChapterRow(
                     item = item,
                     activeDownloadMenuKey = activeDownloadMenuKey,
@@ -604,6 +615,8 @@ private fun RecentsList(
                     onLongClick = { onItemLongClick(item) },
                     onCoverClick = onCoverClick?.let { handler -> { handler(item) } },
                     onDownloadClick = { onDownloadClick(item) },
+                    showAddToLibrary = showAddToLibrary,
+                    onAddToLibraryClick = onAddToLibraryClick?.let { handler -> { handler(item) } },
                     onRemoveHistoryClick = { onRemoveHistoryClick(item) },
                     onToggleExtraChapters = { onToggleExtraChapters(item) },
                     onSubChapterClick = onSubChapterClick,
@@ -673,6 +686,8 @@ fun RecentChapterRow(
     onLongClick: () -> Unit = {},
     onCoverClick: (() -> Unit)? = null,
     onDownloadClick: () -> Unit = {},
+    showAddToLibrary: Boolean = false,
+    onAddToLibraryClick: (() -> Unit)? = null,
     onRemoveHistoryClick: () -> Unit = {},
     onToggleExtraChapters: () -> Unit = {},
     onSubChapterClick: (RecentChapterUiState) -> Unit = {},
@@ -692,6 +707,8 @@ fun RecentChapterRow(
             onLongClick = onLongClick,
             onCoverClick = onCoverClick,
             onDownloadClick = onDownloadClick,
+            showAddToLibrary = showAddToLibrary,
+            onAddToLibraryClick = onAddToLibraryClick,
             onRemoveHistoryClick = onRemoveHistoryClick,
             onToggleExtraChapters = onToggleExtraChapters,
             onSubChapterClick = onSubChapterClick,
@@ -748,6 +765,8 @@ fun RecentChapterRow(
             onLongClick = onLongClick,
             onCoverClick = onCoverClick,
             onDownloadClick = onDownloadClick,
+            showAddToLibrary = showAddToLibrary,
+            onAddToLibraryClick = onAddToLibraryClick,
             onRemoveHistoryClick = onRemoveHistoryClick,
             onToggleExtraChapters = onToggleExtraChapters,
             onSubChapterClick = onSubChapterClick,
@@ -770,6 +789,8 @@ private fun RecentChapterRowSurface(
     onLongClick: () -> Unit = {},
     onCoverClick: (() -> Unit)? = null,
     onDownloadClick: () -> Unit = {},
+    showAddToLibrary: Boolean = false,
+    onAddToLibraryClick: (() -> Unit)? = null,
     onRemoveHistoryClick: () -> Unit = {},
     onToggleExtraChapters: () -> Unit = {},
     onSubChapterClick: (RecentChapterUiState) -> Unit = {},
@@ -883,6 +904,23 @@ private fun RecentChapterRowSurface(
                         onStartNow = { onStartDownloadNow(item) },
                         onDelete = { onDeleteDownload(item) },
                     )
+                }
+                if (showAddToLibrary && onAddToLibraryClick != null) {
+                    FilledTonalIconButton(
+                        onClick = onAddToLibraryClick,
+                        modifier = Modifier.padding(horizontal = 2.dp).size(36.dp),
+                        colors =
+                            IconButtonDefaults.filledTonalIconButtonColors(
+                                containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f),
+                                contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                            ),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.FavoriteBorder,
+                            contentDescription = stringResource(R.string.add_to_library),
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
                 }
                 if (item.showRemoveHistory) {
                     IconButton(onClick = onRemoveHistoryClick) {

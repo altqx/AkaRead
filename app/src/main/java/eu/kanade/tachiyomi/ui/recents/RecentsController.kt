@@ -76,6 +76,7 @@ import eu.kanade.tachiyomi.ui.recents.compose.RECENTS_EXTRA_PLACEHOLDER_ID
 import eu.kanade.tachiyomi.ui.recents.compose.RecentsComposeHost
 import eu.kanade.tachiyomi.ui.recents.compose.RecentsUiStateMapper
 import eu.kanade.tachiyomi.ui.recents.options.TabbedRecentsOptionsSheet
+import eu.kanade.tachiyomi.util.addOrRemoveToFavorites
 import eu.kanade.tachiyomi.util.chapter.updateTrackChapterMarkedAsRead
 import eu.kanade.tachiyomi.util.compose.AppComposeTheme
 import eu.kanade.tachiyomi.util.isLocal
@@ -269,6 +270,7 @@ class RecentsController(
                         onItemLongClick = ::onRecentLongClick,
                         onCoverClick = ::onRecentCoverClick,
                         onDownloadClick = ::onRecentDownloadClick,
+                        onAddToLibraryClick = ::onAddToLibraryClick,
                         onRemoveHistoryClick = ::onRecentLongClick,
                         onToggleExtraChapters = ::onToggleExtraChapters,
                         onSubChapterClick = ::onRecentItemClick,
@@ -746,6 +748,43 @@ class RecentsController(
                 located.item.status
             }
         downloadOrRemoveMenu(ui, status, located.item.mch.manga, located.chapter)
+    }
+
+    private fun onAddToLibraryClick(ui: RecentChapterUiState) {
+        val located = locate(ui) ?: return
+        val manga = located.item.mch.manga
+        val view = view ?: return
+        val activity = activity ?: return
+        if (manga.favorite) return
+        snack?.dismiss()
+        snack =
+            manga.addOrRemoveToFavorites(
+                db = presenter.db,
+                preferences = presenter.preferences,
+                view = view,
+                activity = activity,
+                sourceManager = Injekt.get(),
+                controller = this,
+                onMangaAdded = { migrationInfo ->
+                    if (migrationInfo != null) {
+                        refresh()
+                    } else {
+                        rebuildUiState()
+                    }
+                    snack?.dismiss()
+                    snack =
+                        view.snack(R.string.added_to_library) {
+                            anchorView = activityBinding?.bottomNav ?: binding.composeView
+                        }
+                },
+                onMangaMoved = {
+                    rebuildUiState()
+                },
+                onMangaDeleted = {
+                    rebuildUiState()
+                },
+            )
+        snack?.anchorView = activityBinding?.bottomNav ?: binding.composeView
     }
 
     private fun downloadOrRemoveMenu(

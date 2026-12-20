@@ -290,6 +290,7 @@ class RecentsUiStateMapper(
             extraChaptersExpanded = expanded,
             showRemoveHistory = showRemoveHistoryPref && item.mch.history.id != null,
             smallCover = isSmallUpdates,
+            isFavorite = manga.favorite,
         )
     }
 

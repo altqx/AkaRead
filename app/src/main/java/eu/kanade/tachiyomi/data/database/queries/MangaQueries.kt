@@ -25,6 +25,7 @@ import eu.kanade.tachiyomi.data.database.tables.ChapterTable
 import eu.kanade.tachiyomi.data.database.tables.MangaCategoryTable
 import eu.kanade.tachiyomi.data.database.tables.MangaTable
 import eu.kanade.tachiyomi.data.database.tables.TrackTable
+import java.util.Locale
 
 interface MangaQueries : DbProvider {
     fun getMangas() =
@@ -65,6 +66,26 @@ interface MangaQueries : DbProvider {
                         manga.source,
                     ).limit(1)
                     .build(),
+            ).prepare()
+
+    fun getDuplicateLibraryMangas(manga: Manga) =
+        db
+            .get()
+            .listOfObjects(Manga::class.java)
+            .withQuery(
+                Query
+                    .builder()
+                    .table(MangaTable.TABLE)
+                    .where(
+                        "${MangaTable.COL_FAVORITE} = 1 AND " +
+                            "LOWER(TRIM(${MangaTable.COL_TITLE})) = ? AND " +
+                            "${MangaTable.COL_ID} != ?",
+                    ).whereArgs(
+                        ((manga as? eu.kanade.tachiyomi.data.database.models.MangaImpl)?.ogTitle ?: manga.title)
+                            .trim()
+                            .lowercase(Locale.ROOT),
+                        manga.id ?: -1L,
+                    ).build(),
             ).prepare()
 
     fun getDuplicateLibraryMangas(mangas: List<Manga>) =

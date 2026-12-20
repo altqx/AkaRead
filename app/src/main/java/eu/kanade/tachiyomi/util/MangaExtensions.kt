@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.DialogInterface
 import android.view.View
 import android.widget.Toast
+import androidx.activity.ComponentActivity
 import androidx.appcompat.app.AlertDialog
 import com.bluelinelabs.conductor.Controller
 import com.google.android.material.snackbar.BaseTransientBottomBar
@@ -19,6 +20,7 @@ import eu.kanade.tachiyomi.data.preference.PreferencesHelper
 import eu.kanade.tachiyomi.data.track.EnhancedTrackService
 import eu.kanade.tachiyomi.data.track.TrackManager
 import eu.kanade.tachiyomi.data.track.TrackService
+import eu.kanade.tachiyomi.presentation.manga.DuplicateMangaBottomSheet
 import eu.kanade.tachiyomi.source.LocalSource
 import eu.kanade.tachiyomi.source.SourceManager
 import eu.kanade.tachiyomi.source.model.SManga
@@ -28,10 +30,10 @@ import eu.kanade.tachiyomi.ui.manga.MangaDetailsController
 import eu.kanade.tachiyomi.ui.migration.MigrationFlags
 import eu.kanade.tachiyomi.ui.migration.manga.process.MigrationProcessAdapter
 import eu.kanade.tachiyomi.util.chapter.syncChaptersWithTrackServiceTwoWay
-import eu.kanade.tachiyomi.util.lang.asButton
+import eu.kanade.tachiyomi.util.manga.DuplicateLibraryManga
+import eu.kanade.tachiyomi.util.manga.getDuplicateLibraryMangaItems
 import eu.kanade.tachiyomi.util.system.launchIO
 import eu.kanade.tachiyomi.util.system.materialAlertDialog
-import eu.kanade.tachiyomi.util.system.setCustomTitleAndMessage
 import eu.kanade.tachiyomi.util.system.toast
 import eu.kanade.tachiyomi.util.system.withUIContext
 import eu.kanade.tachiyomi.util.view.snack
@@ -191,11 +193,11 @@ fun Manga.addOrRemoveToFavorites(
 ): Snackbar? {
     if (!favorite) {
         if (checkForDupes) {
-            val duplicateManga = db.getDuplicateLibraryManga(this).executeAsBlocking()
-            if (duplicateManga != null) {
+            val duplicates = db.getDuplicateLibraryMangaItems(this, sourceManager)
+            if (duplicates.isNotEmpty()) {
                 showAddDuplicateDialog(
                     this,
-                    duplicateManga,
+                    duplicates,
                     activity,
                     db,
                     sourceManager,
@@ -358,7 +360,7 @@ private fun Manga.showSetCategoriesSheet(
 
 private fun showAddDuplicateDialog(
     newManga: Manga,
-    libraryManga: Manga,
+    duplicates: List<DuplicateLibraryManga>,
     activity: Activity,
     db: DatabaseHelper,
     sourceManager: SourceManager,
@@ -366,14 +368,48 @@ private fun showAddDuplicateDialog(
     addManga: () -> Unit,
     migrateManga: (Long, Boolean) -> Unit,
 ) {
+    val componentActivity = activity as? ComponentActivity ?: return
+    DuplicateMangaBottomSheet(
+        activity = componentActivity,
+        duplicates = duplicates,
+        canMigrate = newManga.initialized,
+        onOpenManga = { duplicate ->
+            controller.router.pushController(
+                MangaDetailsController(duplicate.manga)
+                    .withFadeTransaction(),
+            )
+        },
+        onAddAnyway = addManga,
+        onMigrate = { duplicate ->
+            if (!newManga.initialized) {
+                activity.toast(R.string.must_view_details_before_migration, Toast.LENGTH_LONG)
+                return@DuplicateMangaBottomSheet
+            }
+            showMigrationFlagsDialog(
+                newManga = newManga,
+                libraryManga = duplicate.manga,
+                activity = activity,
+                db = db,
+                sourceManager = sourceManager,
+                migrateManga = migrateManga,
+            )
+        },
+    ).show()
+}
+
+private fun showMigrationFlagsDialog(
+    newManga: Manga,
+    libraryManga: Manga,
+    activity: Activity,
+    db: DatabaseHelper,
+    sourceManager: SourceManager,
+    migrateManga: (Long, Boolean) -> Unit,
+) {
     val source = sourceManager.getOrStub(libraryManga.source)
+    val migrationFlags = MigrationFlags.flags(libraryManga)
+    val titles = migrationFlags.map { activity.getString(MigrationFlags.titleForFlag(it)) }.toTypedArray()
 
-    val migrationFlags by lazy { MigrationFlags.flags(libraryManga) }
-    val titles by lazy {
-        migrationFlags.map { activity.getString(MigrationFlags.titleForFlag(it)) }.toTypedArray()
-    }
-
-    fun migrateManga(
+    fun runMigration(
         mDialog: DialogInterface,
         replace: Boolean,
     ) {
@@ -383,7 +419,7 @@ private fun showAddDuplicateDialog(
             enabled.foldIndexed(0) { index, accumulated, checked ->
                 accumulated or (if (checked) migrationFlags[index] else 0)
             }
-        val enhancedServices by lazy { Injekt.get<TrackManager>().services.filterIsInstance<EnhancedTrackService>() }
+        val enhancedServices = Injekt.get<TrackManager>().services.filterIsInstance<EnhancedTrackService>()
         MigrationProcessAdapter.migrateMangaInternal(
             flags = flags,
             db = db,
@@ -403,67 +439,20 @@ private fun showAddDuplicateDialog(
     activity
         .materialAlertDialog()
         .apply {
-            setCustomTitleAndMessage(0, activity.getString(R.string.confirm_manga_add_duplicate, source.name))
-            setItems(
-                arrayOf(
-                    activity.getString(R.string.show_, libraryManga.seriesType(activity, sourceManager)).asButton(activity),
-                    activity.getString(R.string.add_to_library).asButton(activity),
-                    activity.getString(R.string.migrate).asButton(activity, !newManga.initialized),
-                ),
-            ) { dialog, i ->
-                when (i) {
-                    0 ->
-                        controller.router.pushController(
-                            MangaDetailsController(libraryManga)
-                                .withFadeTransaction(),
-                        )
-                    1 -> addManga()
-                    2 -> {
-                        if (!newManga.initialized) {
-                            activity.toast(R.string.must_view_details_before_migration, Toast.LENGTH_LONG)
-                            return@setItems
-                        }
-                        activity
-                            .materialAlertDialog()
-                            .apply {
-                                setTitle(R.string.migration)
-                                setMultiChoiceItems(
-                                    titles,
-                                    migrationFlags.map { it != MigrationFlags.REMOVE_DOWNLOAD }.toBooleanArray(),
-                                    null,
-                                )
-                                setPositiveButton(R.string.migrate) { mDialog, _ ->
-                                    migrateManga(mDialog, true)
-                                }
-                                setNegativeButton(R.string.copy) { mDialog, _ ->
-                                    migrateManga(mDialog, false)
-                                }
-                                setNeutralButton(android.R.string.cancel, null)
-                                setCancelable(true)
-                            }.show()
-                    }
-                    else -> {}
-                }
-                dialog.dismiss()
+            setTitle(R.string.migration)
+            setMultiChoiceItems(
+                titles,
+                migrationFlags.map { it != MigrationFlags.REMOVE_DOWNLOAD }.toBooleanArray(),
+                null,
+            )
+            setPositiveButton(R.string.migrate) { mDialog, _ ->
+                runMigration(mDialog, true)
             }
-            setNegativeButton(activity.getString(android.R.string.cancel)) { _, _ -> }
+            setNegativeButton(R.string.copy) { mDialog, _ ->
+                runMigration(mDialog, false)
+            }
+            setNeutralButton(android.R.string.cancel, null)
             setCancelable(true)
-        }.create()
-        .apply {
-            setOnShowListener {
-                if (!newManga.initialized) {
-                    val listView = (it as AlertDialog).listView
-                    val view = listView.getChildAt(2)
-                    view?.setOnClickListener {
-                        if (!newManga.initialized) {
-                            activity.toast(
-                                R.string.must_view_details_before_migration,
-                                Toast.LENGTH_LONG,
-                            )
-                        }
-                    }
-                }
-            }
         }.show()
 }
 

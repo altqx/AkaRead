@@ -51,11 +51,23 @@ data class RecentChapterUiState(
     val showRemoveHistory: Boolean = false,
     val smallCover: Boolean = false,
     val isPlaceholder: Boolean = false,
+    val isFavorite: Boolean = true,
 ) {
     val key: String get() = "${mangaId ?: 0L}-$id"
 
     val showExpandToggle: Boolean get() = extraChapters.isNotEmpty()
 }
+
+fun shouldShowInlineAddToLibrary(
+    item: RecentChapterUiState,
+    viewType: RecentsViewTab,
+    selectionMode: Boolean,
+): Boolean =
+    !selectionMode &&
+        !item.isPlaceholder &&
+        item.mangaId != null &&
+        !item.isFavorite &&
+        (viewType.isHistory || viewType.isAll)
 
 data class RecentsSectionUiState(
     val id: String,
