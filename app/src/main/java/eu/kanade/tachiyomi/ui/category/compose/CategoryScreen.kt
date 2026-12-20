@@ -64,6 +64,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import eu.kanade.tachiyomi.R
+import eu.kanade.tachiyomi.presentation.core.components.HostWindowBlurEffect
 import eu.kanade.tachiyomi.ui.category.CategoryItem
 import eu.kanade.tachiyomi.ui.category.CategoryPresenter.Companion.CREATE_CATEGORY_ORDER
 import java.util.Locale
@@ -264,6 +265,7 @@ fun CategoryScreen(
         }
     }
     if (pendingDeleteItem != null) {
+        HostWindowBlurEffect()
         AlertDialog(
             onDismissRequest = onDeleteDismiss,
             title = { Text(text = stringResource(R.string.confirm_category_deletion)) },

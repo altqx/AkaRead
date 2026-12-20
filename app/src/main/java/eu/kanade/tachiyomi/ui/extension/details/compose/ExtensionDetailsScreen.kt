@@ -42,6 +42,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.view.updatePadding
 import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.presentation.core.components.EmptyScreen
+import eu.kanade.tachiyomi.presentation.core.components.HostWindowBlurEffect
 
 @Composable
 fun ExtensionDetailsScreen(
@@ -87,6 +88,7 @@ fun ExtensionDetailsScreen(
     }
 
     if (showUninstallDialog && headerState != null) {
+        HostWindowBlurEffect()
         AlertDialog(
             onDismissRequest = onUninstallDismiss,
             title = { Text(text = headerState.name) },

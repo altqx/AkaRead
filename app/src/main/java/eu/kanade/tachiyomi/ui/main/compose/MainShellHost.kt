@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
@@ -36,6 +37,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -48,6 +50,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
@@ -175,12 +178,21 @@ fun MainShellHost(
 
                 if (state.actionModeActive) {
                     Surface(
-                        color = MaterialTheme.colorScheme.surfaceContainer,
+                        color =
+                            if (blurState != null) {
+                                Color.Transparent
+                            } else {
+                                MaterialTheme.colorScheme.surfaceContainer
+                            },
                         contentColor = MaterialTheme.colorScheme.onSurface,
                         modifier =
                             Modifier
                                 .align(Alignment.TopCenter)
-                                .fillMaxWidth(),
+                                .fillMaxWidth()
+                                .blurBarBackground(
+                                    blurState,
+                                    MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.72f),
+                                ),
                     ) {
                         Column(Modifier.fillMaxWidth()) {
                             if (statusTopDp > 0.dp) {
@@ -236,16 +248,28 @@ fun MainShellHost(
                                 .fillMaxWidth(),
                     ) {
                         if (statusTopDp > 0.dp) {
+                            val blurStatusBar =
+                                blurState != null &&
+                                    !(state.statusBarTransparent && !state.appBarSolid && state.appBarContainerColor == null)
                             Surface(
                                 color =
-                                    if (state.statusBarTransparent && !state.appBarSolid && state.appBarContainerColor == null) {
-                                        Color.Transparent
-                                    } else if (blurState != null && state.appBarContainerColor == null) {
-                                        MaterialTheme.colorScheme.surface.copy(alpha = 0.72f)
-                                    } else {
-                                        topBarBg
+                                    when {
+                                        state.statusBarTransparent && !state.appBarSolid && state.appBarContainerColor == null ->
+                                            Color.Transparent
+                                        blurStatusBar -> Color.Transparent
+                                        else -> topBarBg
                                     },
-                                modifier = Modifier.fillMaxWidth().height(statusTopDp),
+                                modifier =
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .height(statusTopDp)
+                                        .then(
+                                            if (blurStatusBar) {
+                                                Modifier.blurBarBackground(blurState, topBarBg.copy(alpha = 0.72f))
+                                            } else {
+                                                Modifier
+                                            },
+                                        ),
                             ) {}
                         }
                         Box(
@@ -345,7 +369,29 @@ fun MainShellHost(
                                 top = 8.dp,
                                 bottom = bottomBarVisibleDp + 12.dp,
                             ),
-                )
+                ) { data ->
+                    val snackbarShape = RoundedCornerShape(16.dp)
+                    Snackbar(
+                        snackbarData = data,
+                        shape = snackbarShape,
+                        containerColor =
+                            if (blurState != null) {
+                                Color.Transparent
+                            } else {
+                                MaterialTheme.colorScheme.inverseSurface
+                            },
+                        contentColor = MaterialTheme.colorScheme.inverseOnSurface,
+                        actionColor = MaterialTheme.colorScheme.inversePrimary,
+                        modifier =
+                            Modifier
+                                .clip(snackbarShape)
+                                .blurBarBackground(
+                                    blurState,
+                                    MaterialTheme.colorScheme.inverseSurface.copy(alpha = 0.82f),
+                                    blurRadius = 18.dp,
+                                ),
+                    )
+                }
             }
         }
 

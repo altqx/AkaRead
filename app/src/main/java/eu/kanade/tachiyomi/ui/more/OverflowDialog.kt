@@ -6,8 +6,6 @@ import android.view.View
 import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.data.preference.PreferencesHelper
 import eu.kanade.tachiyomi.databinding.TachiOverflowLayoutBinding
-import eu.kanade.tachiyomi.ui.base.controller.compose.applyDialogWindowBlur
-import eu.kanade.tachiyomi.ui.base.controller.compose.clearDialogWindowBlur
 import eu.kanade.tachiyomi.ui.main.MainActivity
 import eu.kanade.tachiyomi.ui.more.compose.OverflowDialogContent
 import eu.kanade.tachiyomi.util.system.openInBrowser
@@ -54,9 +52,6 @@ class OverflowDialog(
                 },
             )
         }
-        anchoredDialog.setOnShowListener { applyDialogWindowBlur(activity) }
-        anchoredDialog.setOnDismissListener { clearDialogWindowBlur(activity) }
-        anchoredDialog.setOnCancelListener { clearDialogWindowBlur(activity) }
     }
 
     override fun show() {
@@ -74,24 +69,15 @@ class OverflowDialog(
     override fun isShowing(): Boolean = anchoredDialog.isShowing
 
     override fun setOnShowListener(listener: DialogInterface.OnShowListener?) {
-        anchoredDialog.setOnShowListener {
-            applyDialogWindowBlur(activity)
-            listener?.onShow(it)
-        }
+        anchoredDialog.setOnShowListener(listener)
     }
 
     override fun setOnDismissListener(listener: DialogInterface.OnDismissListener?) {
-        anchoredDialog.setOnDismissListener {
-            clearDialogWindowBlur(activity)
-            listener?.onDismiss(it)
-        }
+        anchoredDialog.setOnDismissListener(listener)
     }
 
     override fun setOnCancelListener(listener: DialogInterface.OnCancelListener?) {
-        anchoredDialog.setOnCancelListener {
-            clearDialogWindowBlur(activity)
-            listener?.onCancel(it)
-        }
+        anchoredDialog.setOnCancelListener(listener)
     }
 
     private companion object {

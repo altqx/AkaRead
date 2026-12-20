@@ -88,6 +88,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
@@ -105,12 +106,18 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import dev.chrisbanes.haze.ExperimentalHazeApi
+import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.rememberHazeState
 import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.presentation.core.components.EmptyScreen
 import eu.kanade.tachiyomi.presentation.core.components.ErrorScreen
 import eu.kanade.tachiyomi.presentation.core.components.ExpressivePillTabRow
 import eu.kanade.tachiyomi.presentation.core.components.ExpressiveTabItem
 import eu.kanade.tachiyomi.presentation.core.components.LoadingScreen
+import eu.kanade.tachiyomi.ui.main.compose.blurBarBackground
+import eu.kanade.tachiyomi.ui.main.compose.blurBarSource
+import eu.kanade.tachiyomi.ui.main.compose.rememberBlurBarsEnabled
 import eu.kanade.tachiyomi.util.compose.AppComposeTheme
 import eu.kanade.tachiyomi.util.view.numberOfRowsForValue
 import kotlinx.coroutines.launch
@@ -118,7 +125,7 @@ import kotlin.math.roundToInt
 
 private val CategoryTabRowFallbackHeight = 48.dp
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class, ExperimentalHazeApi::class)
 @Composable
 fun LibraryScreen(
     state: LibraryUiState,
@@ -309,6 +316,10 @@ fun LibraryScreen(
         }
     }
 
+    val blurBarsEnabled = rememberBlurBarsEnabled()
+    val hazeState = rememberHazeState()
+    val libraryBlurState = if (blurBarsEnabled) hazeState else null
+
     Surface(
         color = MaterialTheme.colorScheme.background,
         modifier = modifier.fillMaxSize(),
@@ -400,6 +411,7 @@ fun LibraryScreen(
                                 onGlobalSearchClick = onGlobalSearchClick,
                                 onPageScrollStateChanged = handlePageScrollStateChanged,
                                 onFastScrollDraggingChanged = { isFastScrolling = it },
+                                blurState = libraryBlurState,
                             )
                         }
                     }
@@ -421,6 +433,7 @@ fun LibraryScreen(
                             onGlobalSearchClick = onGlobalSearchClick,
                             onPageScrollStateChanged = handlePageScrollStateChanged,
                             onFastScrollDraggingChanged = { isFastScrolling = it },
+                            blurState = libraryBlurState,
                         )
                     }
                 }
@@ -432,7 +445,7 @@ fun LibraryScreen(
                     isRefreshing = state.isRefreshing,
                     onRefresh = onRefresh,
                     state = pullToRefreshState,
-                    modifier = Modifier.fillMaxSize(),
+                    modifier = Modifier.fillMaxSize().blurBarSource(libraryBlurState),
                     indicator = {
                         PullToRefreshDefaults.Indicator(
                             state = pullToRefreshState,
@@ -447,20 +460,28 @@ fun LibraryScreen(
                     contentBlock()
                 }
             } else {
-                Box(modifier = Modifier.fillMaxSize()) {
+                Box(modifier = Modifier.fillMaxSize().blurBarSource(libraryBlurState)) {
                     contentBlock()
                 }
             }
 
             if (showTabs) {
                 Surface(
-                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f),
+                    color =
+                        if (libraryBlurState != null) {
+                            Color.Transparent
+                        } else {
+                            MaterialTheme.colorScheme.surface.copy(alpha = 0.94f)
+                        },
                     modifier =
                         Modifier
                             .align(Alignment.TopCenter)
                             .fillMaxWidth()
                             .padding(top = topPadding)
-                            .onSizeChanged { tabRowHeightPx = it.height },
+                            .blurBarBackground(
+                                libraryBlurState,
+                                MaterialTheme.colorScheme.surface.copy(alpha = 0.74f),
+                            ).onSizeChanged { tabRowHeightPx = it.height },
                 ) {
                     ExpressivePillTabRow(
                         tabs =
@@ -496,6 +517,7 @@ fun LibraryScreen(
                 CategoryHopper(
                     categories = categories,
                     selectedIndex = activeCategoryIndex,
+                    blurState = libraryBlurState,
                     onSelect = handleTabClick,
                     onLongPress = onCategoryLongPress,
                 )
@@ -744,6 +766,7 @@ private fun LibraryContinuousContent(
     onGlobalSearchClick: () -> Unit,
     onPageScrollStateChanged: (categoryIndex: Int, isAtTop: Boolean, isScrolling: Boolean) -> Unit,
     onFastScrollDraggingChanged: (Boolean) -> Unit,
+    blurState: HazeState? = null,
 ) {
     val showCategoryHeaders = state.showCategoryHeaders || state.categories.size > 1
     val isSingleCategory = state.categories.size <= 1
@@ -908,6 +931,7 @@ private fun LibraryContinuousContent(
                 labelForIndex = labelForContinuousIndex,
                 onScrollToIndex = { target -> scope.launch { listState.scrollToItem(target) } },
                 onDraggingChanged = onFastScrollDraggingChanged,
+                blurState = blurState,
             )
         }
     } else {
@@ -1041,6 +1065,7 @@ private fun LibraryContinuousContent(
                     labelForIndex = labelForContinuousIndex,
                     onScrollToIndex = { target -> scope.launch { staggeredState.scrollToItem(target) } },
                     onDraggingChanged = onFastScrollDraggingChanged,
+                    blurState = blurState,
                 )
             } else {
                 val gridState = rememberLazyGridState()
@@ -1159,6 +1184,7 @@ private fun LibraryContinuousContent(
                     labelForIndex = labelForContinuousIndex,
                     onScrollToIndex = { target -> scope.launch { gridState.scrollToItem(target) } },
                     onDraggingChanged = onFastScrollDraggingChanged,
+                    blurState = blurState,
                 )
             }
         }
@@ -1194,6 +1220,7 @@ private fun LibraryCategoryPage(
     onGlobalSearchClick: () -> Unit,
     onPageScrollStateChanged: (categoryIndex: Int, isAtTop: Boolean, isScrolling: Boolean) -> Unit,
     onFastScrollDraggingChanged: (Boolean) -> Unit,
+    blurState: HazeState? = null,
 ) {
     val items = state.itemsFor(categoryIndex)
     val globalSearchQuery = state.globalSearchQuery
@@ -1312,6 +1339,7 @@ private fun LibraryCategoryPage(
                 labelForIndex = labelForPageIndex,
                 onScrollToIndex = { target -> scope.launch { listState.scrollToItem(target) } },
                 onDraggingChanged = onFastScrollDraggingChanged,
+                blurState = blurState,
             )
         }
     } else {
@@ -1389,6 +1417,7 @@ private fun LibraryCategoryPage(
                     labelForIndex = labelForPageIndex,
                     onScrollToIndex = { target -> scope.launch { staggeredState.scrollToItem(target) } },
                     onDraggingChanged = onFastScrollDraggingChanged,
+                    blurState = blurState,
                 )
             } else {
                 val gridState = rememberLazyGridState()
@@ -1451,6 +1480,7 @@ private fun LibraryCategoryPage(
                     labelForIndex = labelForPageIndex,
                     onScrollToIndex = { target -> scope.launch { gridState.scrollToItem(target) } },
                     onDraggingChanged = onFastScrollDraggingChanged,
+                    blurState = blurState,
                 )
             }
         }
@@ -1463,6 +1493,7 @@ fun CategoryHopper(
     categories: List<CategoryUi>,
     selectedIndex: Int,
     modifier: Modifier = Modifier,
+    blurState: HazeState? = null,
     onSelect: (Int) -> Unit = {},
     onLongPress: (Int) -> Unit = {},
     visible: Boolean = true,
@@ -1480,12 +1511,24 @@ fun CategoryHopper(
 
     Surface(
         shape = CircleShape,
-        color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.94f),
+        color =
+            if (blurState != null) {
+                Color.Transparent
+            } else {
+                MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.94f)
+            },
         contentColor = MaterialTheme.colorScheme.onSurface,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
         shadowElevation = 8.dp,
-        tonalElevation = 4.dp,
-        modifier = modifier,
+        tonalElevation = if (blurState != null) 0.dp else 4.dp,
+        modifier =
+            modifier
+                .clip(CircleShape)
+                .blurBarBackground(
+                    blurState,
+                    MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.7f),
+                    blurRadius = 18.dp,
+                ),
     ) {
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,

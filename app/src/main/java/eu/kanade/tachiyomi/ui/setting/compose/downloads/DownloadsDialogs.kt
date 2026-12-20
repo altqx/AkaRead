@@ -40,6 +40,8 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import eu.kanade.tachiyomi.R
+import eu.kanade.tachiyomi.presentation.core.components.HostWindowBlurEffect
+import eu.kanade.tachiyomi.ui.main.compose.rememberBlurBarsEnabled
 
 @Composable
 internal fun IntListDialog(
@@ -50,10 +52,17 @@ internal fun IntListDialog(
     onSelect: (Int) -> Unit,
     onDismiss: () -> Unit,
 ) {
+    HostWindowBlurEffect()
+    val blurEnabled = rememberBlurBarsEnabled()
     AlertDialog(
         onDismissRequest = onDismiss,
         shape = RoundedCornerShape(28.dp),
-        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+        containerColor =
+            if (blurEnabled) {
+                MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.9f)
+            } else {
+                MaterialTheme.colorScheme.surfaceContainerHigh
+            },
         title = {
             Text(
                 text = title,
@@ -149,10 +158,17 @@ internal fun MultiSelectDialog(
 ) {
     var selected by remember(selectedValues) { mutableStateOf(selectedValues) }
 
+    HostWindowBlurEffect()
+    val blurEnabled = rememberBlurBarsEnabled()
     AlertDialog(
         onDismissRequest = onDismiss,
         shape = RoundedCornerShape(28.dp),
-        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+        containerColor =
+            if (blurEnabled) {
+                MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.9f)
+            } else {
+                MaterialTheme.colorScheme.surfaceContainerHigh
+            },
         title = {
             Text(
                 text = title,
@@ -280,10 +296,17 @@ internal fun TriStateCategoriesDialog(
         )
     }
 
+    HostWindowBlurEffect()
+    val blurEnabled = rememberBlurBarsEnabled()
     AlertDialog(
         onDismissRequest = onDismiss,
         shape = RoundedCornerShape(28.dp),
-        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+        containerColor =
+            if (blurEnabled) {
+                MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.9f)
+            } else {
+                MaterialTheme.colorScheme.surfaceContainerHigh
+            },
         title = {
             Text(
                 text = title,

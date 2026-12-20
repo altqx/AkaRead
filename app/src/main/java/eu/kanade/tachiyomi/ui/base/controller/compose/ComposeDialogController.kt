@@ -34,6 +34,7 @@ import androidx.lifecycle.setViewTreeViewModelStoreOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import eu.kanade.tachiyomi.data.preference.PreferencesHelper
 import eu.kanade.tachiyomi.ui.base.controller.DialogController
+import eu.kanade.tachiyomi.ui.main.compose.rememberBlurBarsEnabled
 import eu.kanade.tachiyomi.util.compose.AppComposeTheme
 import eu.kanade.tachiyomi.util.system.powerManager
 import uy.kohesive.injekt.Injekt
@@ -94,6 +95,7 @@ abstract class ComposeDialogController(
         }
         composeView.setContent {
             AppComposeTheme {
+                val blurEnabled = rememberBlurBarsEnabled()
                 val maxHeight = LocalConfiguration.current.screenHeightDp.dp * 0.85f
                 Box(
                     contentAlignment = Alignment.Center,
@@ -104,8 +106,13 @@ abstract class ComposeDialogController(
                 ) {
                     Surface(
                         shape = RoundedCornerShape(28.dp),
-                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)),
+                        color =
+                            if (blurEnabled) {
+                                MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.9f)
+                            } else {
+                                MaterialTheme.colorScheme.surfaceContainerHigh
+                            },
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)),
                         shadowElevation = 8.dp,
                         modifier =
                             Modifier
@@ -172,14 +179,12 @@ internal fun applyDialogWindowBlur(activity: Activity) {
     try {
         if (activity.powerManager.isPowerSaveMode) return
         val window = activity.window ?: return
-        if (window.windowManager?.isCrossWindowBlurEnabled == true) {
-            val nextCount = (activeDialogBlurCount[activity] ?: 0) + 1
-            activeDialogBlurCount[activity] = nextCount
-            if (nextCount == 1) {
-                window.decorView.setRenderEffect(
-                    RenderEffect.createBlurEffect(20f, 20f, Shader.TileMode.CLAMP),
-                )
-            }
+        val nextCount = (activeDialogBlurCount[activity] ?: 0) + 1
+        activeDialogBlurCount[activity] = nextCount
+        if (nextCount == 1) {
+            window.decorView.setRenderEffect(
+                RenderEffect.createBlurEffect(18f, 18f, Shader.TileMode.CLAMP),
+            )
         }
     } catch (_: Exception) {
     }

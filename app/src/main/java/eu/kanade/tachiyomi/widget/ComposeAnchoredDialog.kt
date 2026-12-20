@@ -1,6 +1,7 @@
 package eu.kanade.tachiyomi.widget
 
 import android.app.Dialog
+import android.content.DialogInterface
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -24,7 +25,10 @@ import androidx.lifecycle.setViewTreeLifecycleOwner
 import androidx.lifecycle.setViewTreeViewModelStoreOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import eu.kanade.tachiyomi.R
+import eu.kanade.tachiyomi.ui.base.controller.compose.applyDialogWindowBlur
+import eu.kanade.tachiyomi.ui.base.controller.compose.clearDialogWindowBlur
 import eu.kanade.tachiyomi.ui.main.MainActivity
+import eu.kanade.tachiyomi.ui.main.compose.rememberBlurBarsEnabled
 import eu.kanade.tachiyomi.util.compose.AppComposeTheme
 import eu.kanade.tachiyomi.util.system.dpToPx
 import eu.kanade.tachiyomi.util.system.end
@@ -37,17 +41,28 @@ import eu.kanade.tachiyomi.util.view.doOnApplyWindowInsetsCompat
 /**
  * A [Dialog] that hosts Compose content anchored below [anchor] and pinned to the end (right, in
  * LTR) of the screen - the OverflowDialog/Discord-style dropdown look, rather than a bottom sheet.
- *
- * The vertical position is measured from [anchor]'s actual on-screen location at construction
- * time rather than assumed from a fixed toolbar height, since the search bar it lives in can move
- * (e.g. collapsing toolbar behavior) - unlike [OverflowDialog], which anchors to a location that's
- * always the same relative to the window.
  */
 class ComposeAnchoredDialog(
     private val activity: MainActivity,
     private val anchor: View,
 ) : Dialog(activity, R.style.SearchDialogTheme) {
     private val composeView = ComposeView(activity)
+    private var blurApplied = false
+    private var externalShowListener: DialogInterface.OnShowListener? = null
+    private var externalDismissListener: DialogInterface.OnDismissListener? = null
+    private var externalCancelListener: DialogInterface.OnCancelListener? = null
+
+    private fun acquireBlur() {
+        if (blurApplied) return
+        blurApplied = true
+        applyDialogWindowBlur(activity)
+    }
+
+    private fun releaseBlur() {
+        if (!blurApplied) return
+        blurApplied = false
+        clearDialogWindowBlur(activity)
+    }
 
     init {
         composeView.setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnDetachedFromWindow)
@@ -93,20 +108,32 @@ class ComposeAnchoredDialog(
                 )
             }
 
-        root.doOnApplyWindowInsetsCompat { _, insets, _ ->
+        root.doOnApplyWindowInsetsCompat { _, windowInsets, _ ->
             composeView.updateLayoutParams<FrameLayout.LayoutParams> {
-                bottomMargin = 4.dpToPx + insets.ignoredSystemInsets.bottom
+                bottomMargin = 4.dpToPx + windowInsets.ignoredSystemInsets.bottom
             }
         }
 
         // Compose's window-level recomposer looks up these owners starting from the dialog's
-        // actual content root (root), not from composeView itself - setting them only on
-        // composeView (a descendant) leaves that lookup unable to find them.
+        // actual content root (root), not from composeView itself.
         root.setViewTreeLifecycleOwner(activity)
         root.setViewTreeViewModelStoreOwner(activity)
         root.setViewTreeSavedStateRegistryOwner(activity)
 
         setContentView(root)
+        super.setOnShowListener { dialog ->
+            acquireBlur()
+            externalShowListener?.onShow(dialog)
+        }
+        super.setOnCancelListener { dialog ->
+            releaseBlur()
+            externalCancelListener?.onCancel(dialog)
+        }
+        super.setOnDismissListener { dialog ->
+            releaseBlur()
+            externalDismissListener?.onDismiss(dialog)
+        }
+
         window?.let { dialogWindow ->
             dialogWindow.decorView.fitsSystemWindows = false
             val activityWic = WindowInsetsControllerCompat(activity.window, activity.window.decorView)
@@ -117,19 +144,37 @@ class ComposeAnchoredDialog(
         }
     }
 
+    override fun setOnShowListener(listener: DialogInterface.OnShowListener?) {
+        externalShowListener = listener
+    }
+
+    override fun setOnDismissListener(listener: DialogInterface.OnDismissListener?) {
+        externalDismissListener = listener
+    }
+
+    override fun setOnCancelListener(listener: DialogInterface.OnCancelListener?) {
+        externalCancelListener = listener
+    }
+
     fun setContent(content: @Composable () -> Unit) {
         composeView.setContent {
             val preferredWidth = LocalWindowInfo.current.containerDpSize.width * 0.74f
             val width = preferredWidth.coerceIn(264.dp, 480.dp)
 
             AppComposeTheme {
+                val blurEnabled = rememberBlurBarsEnabled()
                 Surface(
                     modifier = Modifier.width(width),
                     shape = RoundedCornerShape(22.dp),
                     tonalElevation = 4.dp,
                     shadowElevation = 10.dp,
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)),
+                    color =
+                        if (blurEnabled) {
+                            MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.88f)
+                        } else {
+                            MaterialTheme.colorScheme.surfaceContainerHigh
+                        },
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
                 ) {
                     content()
                 }

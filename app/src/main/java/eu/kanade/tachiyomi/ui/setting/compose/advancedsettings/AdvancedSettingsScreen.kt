@@ -49,6 +49,7 @@ import eu.kanade.tachiyomi.network.PREF_DOH_NJALLA
 import eu.kanade.tachiyomi.network.PREF_DOH_QUAD101
 import eu.kanade.tachiyomi.network.PREF_DOH_QUAD9
 import eu.kanade.tachiyomi.network.PREF_DOH_SHECAN
+import eu.kanade.tachiyomi.presentation.core.components.HostWindowBlurEffect
 import eu.kanade.tachiyomi.ui.setting.compose.CategoryHeader
 import eu.kanade.tachiyomi.ui.setting.compose.ClickPreferenceRow
 import eu.kanade.tachiyomi.ui.setting.compose.ListPreferenceRow
@@ -465,6 +466,7 @@ private fun EditTextPreferenceDialog(
         focusRequester.requestFocus()
     }
 
+    HostWindowBlurEffect()
     AlertDialog(
         onDismissRequest = onDismiss,
         shape = RoundedCornerShape(28.dp),

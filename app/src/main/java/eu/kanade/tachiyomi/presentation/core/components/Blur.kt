@@ -1,6 +1,8 @@
 package eu.kanade.tachiyomi.presentation.core.components
 
 import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
 import android.os.Build
 import android.view.WindowManager
 import androidx.compose.foundation.background
@@ -18,7 +20,9 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
-import eu.kanade.tachiyomi.util.system.powerManager
+import eu.kanade.tachiyomi.ui.base.controller.compose.applyDialogWindowBlur
+import eu.kanade.tachiyomi.ui.base.controller.compose.clearDialogWindowBlur
+import eu.kanade.tachiyomi.ui.main.compose.rememberBlurBarsEnabled
 
 fun Modifier.windowBlurBackground(radius: Float = 20f): Modifier {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return this
@@ -27,11 +31,36 @@ fun Modifier.windowBlurBackground(radius: Float = 20f): Modifier {
     }
 }
 
+private tailrec fun Context.findHostActivity(): Activity? =
+    when (this) {
+        is Activity -> this
+        is ContextWrapper -> baseContext.findHostActivity()
+        else -> null
+    }
+
+@Composable
+fun HostWindowBlurEffect(enabled: Boolean = true) {
+    val blurEnabled = rememberBlurBarsEnabled() && enabled
+    val context = LocalContext.current
+    DisposableEffect(context, blurEnabled) {
+        val activity = if (blurEnabled) context.findHostActivity() else null
+        if (activity != null) {
+            applyDialogWindowBlur(activity)
+        }
+        onDispose {
+            if (activity != null) {
+                clearDialogWindowBlur(activity)
+            }
+        }
+    }
+}
+
 @Composable
 fun BlurDialog(
     onDismissRequest: () -> Unit,
     content: @Composable () -> Unit,
 ) {
+    val blurEnabled = rememberBlurBarsEnabled()
     Dialog(
         onDismissRequest = onDismissRequest,
         properties =
@@ -40,14 +69,15 @@ fun BlurDialog(
                 dismissOnClickOutside = true,
             ),
     ) {
+        HostWindowBlurEffect(enabled = blurEnabled)
         val view = LocalView.current
         val context = LocalContext.current
-        DisposableEffect(view, context) {
+        DisposableEffect(view, context, blurEnabled) {
             val dialogWindow = (view.parent as? DialogWindowProvider)?.window
-            if (dialogWindow != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !context.powerManager.isPowerSaveMode) {
+            if (blurEnabled && dialogWindow != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 try {
                     val windowManager =
-                        (context as? Activity)?.windowManager
+                        context.findHostActivity()?.windowManager
                             ?: context.getSystemService(WindowManager::class.java)
                     if (windowManager?.isCrossWindowBlurEnabled == true) {
                         dialogWindow.addFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)

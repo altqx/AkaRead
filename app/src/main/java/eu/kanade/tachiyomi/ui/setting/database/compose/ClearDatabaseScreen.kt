@@ -39,6 +39,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import eu.kanade.tachiyomi.R
+import eu.kanade.tachiyomi.presentation.core.components.HostWindowBlurEffect
 import eu.kanade.tachiyomi.source.LocalSource
 import eu.kanade.tachiyomi.source.SourceManager
 import eu.kanade.tachiyomi.source.icon
@@ -121,6 +122,7 @@ fun ClearDatabaseScreen(
         }
     }
     if (showClearDialog) {
+        HostWindowBlurEffect()
         var excludeRead by remember { mutableStateOf(true) }
         AlertDialog(
             onDismissRequest = onClearDialogDismiss,

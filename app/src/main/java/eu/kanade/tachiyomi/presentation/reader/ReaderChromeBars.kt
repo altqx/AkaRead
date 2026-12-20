@@ -54,12 +54,20 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import eu.kanade.tachiyomi.R
+import eu.kanade.tachiyomi.ui.main.compose.rememberBlurBarsEnabled
 import eu.kanade.tachiyomi.util.compose.AppComposeTheme
 
 @Composable
 internal fun readerChromeContainerColor(): Color {
     val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
-    val alpha = if (isDark) 0.92f else 0.95f
+    val blurEnabled = rememberBlurBarsEnabled()
+    val alpha =
+        when {
+            blurEnabled && isDark -> 0.78f
+            blurEnabled -> 0.84f
+            isDark -> 0.92f
+            else -> 0.95f
+        }
     return MaterialTheme.colorScheme.surface.copy(alpha = alpha)
 }
 

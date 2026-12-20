@@ -3,6 +3,9 @@ package eu.kanade.tachiyomi.ui.reader.chapter
 import android.content.Context
 import android.content.res.ColorStateList
 import android.graphics.Color
+import android.graphics.RenderEffect
+import android.graphics.Shader
+import android.os.Build
 import android.util.AttributeSet
 import android.view.View
 import android.view.ViewParent
@@ -33,6 +36,7 @@ import eu.kanade.tachiyomi.util.compose.AppComposeTheme
 import eu.kanade.tachiyomi.util.system.dpToPx
 import eu.kanade.tachiyomi.util.system.getResourceColor
 import eu.kanade.tachiyomi.util.system.launchUI
+import eu.kanade.tachiyomi.util.system.powerManager
 import eu.kanade.tachiyomi.util.view.backgroundColor
 import eu.kanade.tachiyomi.util.view.collapse
 import eu.kanade.tachiyomi.util.view.expand
@@ -172,6 +176,20 @@ class ReaderChapterSheet
                 }
             }
 
+            fun updateReaderBackdropBlur(progress: Float) {
+                if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
+                val blurEnabled =
+                    activity.preferences.blurBarsEnabled().get() && !activity.powerManager.isPowerSaveMode
+                val radius = if (blurEnabled && progress > 0.02f) (progress * 18f).coerceIn(0.5f, 18f) else 0f
+                activity.binding.viewerContainer.setRenderEffect(
+                    if (radius > 0f) {
+                        RenderEffect.createBlurEffect(radius, radius, Shader.TileMode.CLAMP)
+                    } else {
+                        null
+                    },
+                )
+            }
+
             sheetBehavior?.addBottomSheetCallback(
                 object : BottomSheetBehavior.BottomSheetCallback() {
                     override fun onSlide(
@@ -182,6 +200,7 @@ class ReaderChapterSheet
                         binding.root.isInvisible = composeChromeActive && progress <= 0f
                         binding.pill.alpha = (1 - max(0f, progress)) * 0.25f
                         val trueProgress = max(progress, 0f)
+                        updateReaderBackdropBlur(trueProgress)
                         activity.binding.readerNav.root.alpha = (1 - abs(progress)).coerceIn(0f, 1f)
                         backgroundTintList =
                             ColorStateList.valueOf(lerpColor(primary, fullPrimary, trueProgress))
@@ -208,6 +227,7 @@ class ReaderChapterSheet
                     ) {
                         val canShowNav = (viewModel.getCurrentChapter()?.pages?.size ?: 1) > 1
                         if (state == BottomSheetBehavior.STATE_COLLAPSED) {
+                            updateReaderBackdropBlur(0f)
                             activity.binding.touchView.isVisible = false
                             sheetBehavior?.isHideable = false
                             if (canShowNav) {
@@ -226,6 +246,7 @@ class ReaderChapterSheet
                             }
                         }
                         if (state == BottomSheetBehavior.STATE_EXPANDED) {
+                            updateReaderBackdropBlur(1f)
                             activity.binding.touchView.isVisible = true
                             binding.root.isVisible = true
                             binding.chapterRecycler.isInvisible = false
@@ -241,6 +262,7 @@ class ReaderChapterSheet
                             }
                         }
                         if (state == BottomSheetBehavior.STATE_HIDDEN) {
+                            updateReaderBackdropBlur(0f)
                             activity.binding.touchView.isVisible = false
                             activity.binding.readerNav.root.alpha = 0f
                             if (canShowNav) {

@@ -54,6 +54,7 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import eu.kanade.tachiyomi.R
+import eu.kanade.tachiyomi.presentation.core.components.HostWindowBlurEffect
 
 @Composable
 fun RepoScreen(
@@ -128,6 +129,7 @@ fun RepoScreen(
     }
 
     if (pendingDeleteItem != null) {
+        HostWindowBlurEffect()
         AlertDialog(
             onDismissRequest = onDeleteDismiss,
             title = { Text(text = stringResource(R.string.confirm_repo_deletion)) },

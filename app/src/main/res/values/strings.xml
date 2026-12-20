@@ -813,8 +813,8 @@
     <string name="secure_screen">Secure screen</string>
     <string name="secure_screen_summary">Secure screen hides app contents when switching apps and block screenshots</string>
     <string name="hide_bottom_nav">Auto-hide bottom navigation</string>
-    <string name="pref_blur_bars">Blur bars</string>
-    <string name="pref_blur_bars_summary">Frosted blur behind the toolbar and navigation bars (Android 12 and newer; turns off in power-save mode)</string>
+    <string name="pref_blur_bars">Blur UI surfaces</string>
+    <string name="pref_blur_bars_summary">Frosted blur behind bars, sheets, dialogs, and floating controls (Android 12 and newer; turns off in power-save mode)</string>
     <string name="side_nav_icon_alignment">Side navigation icon alignment</string>
     <string name="use_side_navigation">Use side navigation</string>
     <string name="default_behavior">Default behavior</string>

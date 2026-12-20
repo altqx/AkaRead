@@ -34,6 +34,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
@@ -43,6 +44,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import dev.chrisbanes.haze.HazeState
+import eu.kanade.tachiyomi.ui.main.compose.blurBarBackground
 import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
 
@@ -60,6 +63,7 @@ internal fun LibraryFastScrollbar(
     onScrollToIndex: (Int) -> Unit,
     onDraggingChanged: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
+    blurState: HazeState? = null,
 ) {
     val isScrollable = totalItemsCount > 1 && (canScrollForward || canScrollBackward)
     if (!isScrollable) return
@@ -153,18 +157,32 @@ internal fun LibraryFastScrollbar(
                         IntOffset(0, bubbleOffsetY)
                     },
         ) {
+            val bubbleShape =
+                RoundedCornerShape(
+                    topStart = 20.dp,
+                    topEnd = 20.dp,
+                    bottomStart = 20.dp,
+                    bottomEnd = 4.dp,
+                )
             Surface(
-                shape =
-                    RoundedCornerShape(
-                        topStart = 20.dp,
-                        topEnd = 20.dp,
-                        bottomStart = 20.dp,
-                        bottomEnd = 4.dp,
-                    ),
-                color = MaterialTheme.colorScheme.primaryContainer,
+                shape = bubbleShape,
+                color =
+                    if (blurState != null) {
+                        Color.Transparent
+                    } else {
+                        MaterialTheme.colorScheme.primaryContainer
+                    },
                 contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
                 shadowElevation = 6.dp,
                 tonalElevation = 4.dp,
+                modifier =
+                    Modifier
+                        .clip(bubbleShape)
+                        .blurBarBackground(
+                            blurState,
+                            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.78f),
+                            blurRadius = 16.dp,
+                        ),
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,

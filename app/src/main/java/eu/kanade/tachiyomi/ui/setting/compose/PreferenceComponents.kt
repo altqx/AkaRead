@@ -38,6 +38,8 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import eu.kanade.tachiyomi.presentation.core.components.HostWindowBlurEffect
+import eu.kanade.tachiyomi.ui.main.compose.rememberBlurBarsEnabled
 import com.fredporciuncula.flow.preferences.Preference as FlowPreference
 
 @Composable
@@ -233,10 +235,17 @@ fun <T> SingleChoiceDialog(
     onDismiss: () -> Unit,
     onSelect: (T) -> Unit,
 ) {
+    HostWindowBlurEffect()
+    val blurEnabled = rememberBlurBarsEnabled()
     AlertDialog(
         onDismissRequest = onDismiss,
         shape = RoundedCornerShape(28.dp),
-        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+        containerColor =
+            if (blurEnabled) {
+                MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.9f)
+            } else {
+                MaterialTheme.colorScheme.surfaceContainerHigh
+            },
         title = {
             Text(
                 text = title,

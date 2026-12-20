@@ -31,6 +31,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import eu.kanade.tachiyomi.R
+import eu.kanade.tachiyomi.presentation.core.components.HostWindowBlurEffect
 import eu.kanade.tachiyomi.presentation.reader.ReaderBottomBar
 import eu.kanade.tachiyomi.presentation.reader.ReaderBottomButtonId
 import eu.kanade.tachiyomi.presentation.reader.ReaderBottomButtonUi
@@ -40,6 +41,7 @@ import eu.kanade.tachiyomi.presentation.reader.ReaderSettingsSheetContent
 import eu.kanade.tachiyomi.presentation.reader.ReaderSettingsState
 import eu.kanade.tachiyomi.presentation.reader.ReaderSettingsTab
 import eu.kanade.tachiyomi.presentation.reader.ReaderTopBar
+import eu.kanade.tachiyomi.ui.main.compose.rememberBlurBarsEnabled
 import eu.kanade.tachiyomi.ui.reader.settings.FlashColor
 import eu.kanade.tachiyomi.ui.reader.settings.OrientationType
 import eu.kanade.tachiyomi.ui.reader.settings.PageLayout
@@ -215,10 +217,18 @@ fun ReaderComposeChromeRoot(
         }
 
         if (state.settingsVisible) {
+            HostWindowBlurEffect(enabled = !previewEffective)
+            val blurEnabled = rememberBlurBarsEnabled()
             val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
             ModalBottomSheet(
                 onDismissRequest = handlers.onSettingsDismiss,
                 sheetState = sheetState,
+                containerColor =
+                    if (blurEnabled && !previewEffective) {
+                        MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.9f)
+                    } else {
+                        MaterialTheme.colorScheme.surfaceContainerLow
+                    },
                 scrimColor =
                     if (previewEffective) {
                         Color.Transparent
