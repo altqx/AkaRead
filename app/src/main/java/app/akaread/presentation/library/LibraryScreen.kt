@@ -42,7 +42,7 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -50,7 +50,7 @@ import androidx.compose.foundation.lazy.staggeredgrid.LazyStaggeredGridState
 import androidx.compose.foundation.lazy.staggeredgrid.LazyVerticalStaggeredGrid
 import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridCells
 import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridItemSpan
-import androidx.compose.foundation.lazy.staggeredgrid.items
+import androidx.compose.foundation.lazy.staggeredgrid.itemsIndexed
 import androidx.compose.foundation.lazy.staggeredgrid.rememberLazyStaggeredGridState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
@@ -841,8 +841,28 @@ private data class ContinuousCategorySection(
     val categoryIndex: Int,
     val category: CategoryUi,
     val items: List<MangaItemUi>,
+    val itemKeys: List<Any>,
     val headerItemIndex: Int,
 )
+
+private fun <T> buildUniqueKeys(
+    items: List<T>,
+    prefix: String = "",
+    keySelector: (T) -> Any,
+): List<Any> {
+    if (items.isEmpty()) return emptyList()
+    val counts = HashMap<Any, Int>(items.size)
+    return items.map { item ->
+        val base = keySelector(item)
+        val count = (counts[base] ?: 0) + 1
+        counts[base] = count
+        if (prefix.isEmpty()) {
+            if (count == 1) base else "$base#$count"
+        } else {
+            if (count == 1) "$prefix$base" else "$prefix$base#$count"
+        }
+    }
+}
 
 private fun buildContinuousSections(
     state: LibraryUiState,
@@ -852,6 +872,8 @@ private fun buildContinuousSections(
     return state.categories.mapIndexed { index, category ->
         val rawItems = state.itemsFor(index)
         val visibleItems = if (category.isHidden) emptyList() else rawItems
+        val catKey = "${index}_${category.id ?: "none"}"
+        val itemKeys = buildUniqueKeys(visibleItems, prefix = "cat_${catKey}_manga_") { it.id }
         val headerIndex = cursor
         if (showHeaders) {
             cursor += 1
@@ -861,6 +883,7 @@ private fun buildContinuousSections(
             categoryIndex = index,
             category = category,
             items = visibleItems,
+            itemKeys = itemKeys,
             headerItemIndex = headerIndex,
         )
     }
@@ -1242,7 +1265,7 @@ private fun LibraryContinuousContent(
                     }
                     itemsIndexed(
                         items = section.items,
-                        key = { _, item -> "cat_${catKey}_manga_${item.id}" },
+                        key = { index, item -> section.itemKeys.getOrElse(index) { "cat_${catKey}_manga_${item.id}#$index" } },
                         contentType = { _, _ -> CONTENT_TYPE_LIST_ITEM },
                     ) { index, item ->
                         val shape =
@@ -1388,11 +1411,11 @@ private fun LibraryContinuousContent(
                             }
                         }
                         val itemContentType = staggeredContentType(state.displayMode)
-                        items(
+                        itemsIndexed(
                             items = section.items,
-                            key = { "cat_${catKey}_manga_${it.id}" },
-                            contentType = { itemContentType },
-                        ) { item ->
+                            key = { index, item -> section.itemKeys.getOrElse(index) { "cat_${catKey}_manga_${item.id}#$index" } },
+                            contentType = { _, _ -> itemContentType },
+                        ) { _, item ->
                             LibraryMangaGridItem(
                                 item = item,
                                 displayMode = state.displayMode,
@@ -1508,11 +1531,11 @@ private fun LibraryContinuousContent(
                             }
                         }
                         val itemContentType = gridContentType(state.displayMode)
-                        items(
+                        itemsIndexed(
                             items = section.items,
-                            key = { "cat_${catKey}_manga_${it.id}" },
-                            contentType = { itemContentType },
-                        ) { item ->
+                            key = { index, item -> section.itemKeys.getOrElse(index) { "cat_${catKey}_manga_${item.id}#$index" } },
+                            contentType = { _, _ -> itemContentType },
+                        ) { _, item ->
                             LibraryMangaGridItem(
                                 item = item,
                                 displayMode = state.displayMode,
@@ -1752,6 +1775,7 @@ private fun LibraryCategoryPage(
 
     val selectedIds = state.selectionMode.selectedIds
     val selectionActive = state.selectionMode.isActive
+    val itemKeys = remember(items) { buildUniqueKeys(items) { it.id } }
 
     if (state.displayMode == LibraryDisplayMode.LIST) {
         val listState = rememberLazyListState()
@@ -1788,7 +1812,7 @@ private fun LibraryCategoryPage(
                 }
                 itemsIndexed(
                     items = items,
-                    key = { _, item -> item.id },
+                    key = { index, item -> itemKeys.getOrElse(index) { "${item.id}#$index" } },
                     contentType = { _, _ -> CONTENT_TYPE_LIST_ITEM },
                 ) { index, item ->
                     val shape =
@@ -1875,11 +1899,11 @@ private fun LibraryCategoryPage(
                         }
                     }
                     val itemContentType = staggeredContentType(state.displayMode)
-                    items(
+                    itemsIndexed(
                         items = items,
-                        key = { it.id },
-                        contentType = { itemContentType },
-                    ) { item ->
+                        key = { index, item -> itemKeys.getOrElse(index) { "${item.id}#$index" } },
+                        contentType = { _, _ -> itemContentType },
+                    ) { _, item ->
                         LibraryMangaGridItem(
                             item = item,
                             displayMode = state.displayMode,
@@ -1936,11 +1960,11 @@ private fun LibraryCategoryPage(
                         }
                     }
                     val itemContentType = gridContentType(state.displayMode)
-                    items(
+                    itemsIndexed(
                         items = items,
-                        key = { it.id },
-                        contentType = { itemContentType },
-                    ) { item ->
+                        key = { index, item -> itemKeys.getOrElse(index) { "${item.id}#$index" } },
+                        contentType = { _, _ -> itemContentType },
+                    ) { _, item ->
                         LibraryMangaGridItem(
                             item = item,
                             displayMode = state.displayMode,

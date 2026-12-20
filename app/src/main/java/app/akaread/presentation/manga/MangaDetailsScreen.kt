@@ -24,7 +24,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
@@ -625,7 +624,7 @@ private fun RelatedMangaSection(
                     contentPadding = PaddingValues(horizontal = 16.dp),
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    items(items = state.items, key = { it.url }) { card ->
+                    itemsIndexed(items = state.items, key = { index, card -> "${card.url}_$index" }) { _, card ->
                         RelatedMangaCard(
                             card = card,
                             titleColor = titleColor,

@@ -66,7 +66,10 @@ open class BrowseSourcePresenter(
 
     var items = mutableListOf<BrowseSourceItem>()
     val page: Int
-        get() = pager.currentPage
+        get() = if (::pager.isInitialized) pager.currentPage else 1
+
+    var isAwaitingSourceLoad: Boolean = false
+        private set
 
     /**
      * Modifiable list of filters.
@@ -93,6 +96,7 @@ open class BrowseSourcePresenter(
      */
     private lateinit var pager: Pager
     private var pagerJob: Job? = null
+    private var sourceLoadJob: Job? = null
 
     /**
      * Subscription for one request from the pager.
@@ -113,36 +117,67 @@ open class BrowseSourcePresenter(
 
     override fun onCreate() {
         super.onCreate()
-        if (!::pager.isInitialized) {
-            source = sourceManager.get(sourceId) as? CatalogueSource ?: return
+        if (::pager.isInitialized) return
 
-            sourceFilters = source.getFilterList()
+        val resolved = sourceManager.get(sourceId) as? CatalogueSource
+        if (resolved != null) {
+            isAwaitingSourceLoad = false
+            initializeWithSource(resolved)
+            return
+        }
 
-            if (oldFilters.isEmpty()) {
-                for (i in sourceFilters) {
-                    if (i is Filter.Group<*>) {
-                        val subFilters = mutableListOf<Any?>()
-                        for (j in i.state) {
-                            subFilters.add((j as Filter<*>).state)
+        if (sourceManager.isLoaded) {
+            isAwaitingSourceLoad = false
+            return
+        }
+
+        if (sourceLoadJob?.isActive == true) return
+        isAwaitingSourceLoad = true
+        sourceLoadJob =
+            presenterScope.launchIO {
+                sourceManager.awaitLoaded()
+                val loadedSource = sourceManager.get(sourceId) as? CatalogueSource
+                withUIContext {
+                    isAwaitingSourceLoad = false
+                    if (loadedSource != null) {
+                        if (!::pager.isInitialized) {
+                            initializeWithSource(loadedSource)
                         }
-                        oldFilters.add(subFilters)
+                        view?.onSourceLoaded()
                     } else {
-                        oldFilters.add(i.state)
+                        view?.onSourceNotFound()
                     }
                 }
             }
-            filtersChanged = false
-            // save the original filters above, then apply new ones if provided
-            val filterResult =
-                initialFilters
-                    .takeIf { it.isNotEmpty() }
-                    ?.applyTo(sourceFilters, strict = initialFiltersSourceId == sourceId)
-            if (filterResult != null && filterResult != FilterApplyResult.NONE) {
-                filtersChanged = true
-                restartPager(filters = sourceFilters)
-            } else {
-                restartPager()
+    }
+
+    private fun initializeWithSource(resolved: CatalogueSource) {
+        source = resolved
+        sourceFilters = source.getFilterList()
+
+        if (oldFilters.isEmpty()) {
+            for (i in sourceFilters) {
+                if (i is Filter.Group<*>) {
+                    val subFilters = mutableListOf<Any?>()
+                    for (j in i.state) {
+                        subFilters.add((j as Filter<*>).state)
+                    }
+                    oldFilters.add(subFilters)
+                } else {
+                    oldFilters.add(i.state)
+                }
             }
+        }
+        filtersChanged = false
+        val filterResult =
+            initialFilters
+                .takeIf { it.isNotEmpty() }
+                ?.applyTo(sourceFilters, strict = initialFiltersSourceId == sourceId)
+        if (filterResult != null && filterResult != FilterApplyResult.NONE) {
+            filtersChanged = true
+            restartPager(filters = sourceFilters)
+        } else {
+            restartPager()
         }
     }
 
@@ -174,10 +209,10 @@ open class BrowseSourcePresenter(
         query: String = this.query,
         filters: FilterList = this.appliedFilters,
     ) {
+        if (!sourceIsInitialized) return
         this.query = query
         this.appliedFilters = filters
 
-        // Create a new pager.
         pager =
             createPager(
                 query,
@@ -192,30 +227,38 @@ open class BrowseSourcePresenter(
         val outlineCovers = prefs.outlineOnCovers()
         items.clear()
 
-        // Prepare the pager.
         pagerJob?.cancel()
         pagerJob =
             presenterScope.launchIO {
+                val seenKeys = HashSet<Any>()
                 pager
                     .results()
                     .onEach { (page, second) ->
                         try {
-                            val mangas =
+                            val rawMangas =
                                 second
                                     .map { networkToLocalManga(it, sourceId) }
                                     .filter { !prefs.hideInLibraryItems().get() || !it.favorite }
-                            if (mangas.isEmpty() && page == 1) {
+                            if (rawMangas.isEmpty() && page == 1) {
                                 withUIContext { view?.onAddPageError(NoResultsException()) }
                                 return@onEach
                             }
-                            initializeMangas(mangas)
+                            val mangas =
+                                deduplicateBrowseItems(
+                                    seenKeys = seenKeys,
+                                    incoming = rawMangas,
+                                    keySelector = ::browseMangaDedupKey,
+                                )
+                            if (mangas.isNotEmpty()) {
+                                initializeMangas(mangas)
+                            }
                             val duplicateIds =
-                                if (prefs.showDuplicateInLibraryItems().get()) {
+                                if (mangas.isNotEmpty() && prefs.showDuplicateInLibraryItems().get()) {
                                     db.duplicateLibraryMangaIds(mangas)
                                 } else {
                                     emptySet()
                                 }
-                            val items =
+                            val pageItems =
                                 mangas.map {
                                     BrowseSourceItem(
                                         it,
@@ -225,15 +268,16 @@ open class BrowseSourcePresenter(
                                         isDuplicateInLibrary = it.id in duplicateIds,
                                     )
                                 }
-                            this@BrowseSourcePresenter.items.addAll(items)
-                            withUIContext { view?.onAddPage(page, items) }
+                            withUIContext {
+                                this@BrowseSourcePresenter.items.addAll(pageItems)
+                                view?.onAddPage(page, pageItems)
+                            }
                         } catch (error: Exception) {
                             Timber.e(error)
                         }
                     }.collect()
             }
 
-        // Request first page.
         requestNext()
     }
 
@@ -257,7 +301,7 @@ open class BrowseSourcePresenter(
     /**
      * Returns true if the last fetched page has a next page.
      */
-    fun hasNextPage(): Boolean = pager.hasNextPage
+    fun hasNextPage(): Boolean = ::pager.isInitialized && pager.hasNextPage
 
     /**
      * Returns a manga from the database for the given manga from network. It creates a new entry
@@ -333,6 +377,7 @@ open class BrowseSourcePresenter(
     }
 
     fun confirmDeletion(manga: Manga) {
+        if (!sourceIsInitialized) return
         launchIO {
             coverCache.deleteFromCache(manga)
             val downloadManager: DownloadManager = AppGraph.get().downloadManager
@@ -404,4 +449,32 @@ open class BrowseSourcePresenter(
      * @return List of categories, not including the default category
      */
     fun getCategories(): List<Category> = db.getCategories().executeAsBlocking()
+}
+
+internal fun browseMangaDedupKey(manga: Manga): Any = manga.id ?: manga.url
+
+internal fun <T> deduplicateBrowseItems(
+    existing: List<T>,
+    incoming: List<T>,
+    keySelector: (T) -> Any,
+): List<T> {
+    if (incoming.isEmpty()) return emptyList()
+    val seen = HashSet<Any>(existing.size + incoming.size)
+    existing.forEach { seen.add(keySelector(it)) }
+    return deduplicateBrowseItems(seen, incoming, keySelector)
+}
+
+internal fun <T> deduplicateBrowseItems(
+    seenKeys: MutableSet<Any>,
+    incoming: List<T>,
+    keySelector: (T) -> Any,
+): List<T> {
+    if (incoming.isEmpty()) return emptyList()
+    val unique = ArrayList<T>(incoming.size)
+    for (item in incoming) {
+        if (seenKeys.add(keySelector(item))) {
+            unique.add(item)
+        }
+    }
+    return unique
 }

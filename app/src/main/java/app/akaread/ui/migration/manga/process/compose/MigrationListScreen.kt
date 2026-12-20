@@ -84,6 +84,15 @@ fun MigrationListScreen(
 
     val topPadding = contentPadding.calculateTopPadding()
     val bottomPadding = contentPadding.calculateBottomPadding()
+    val itemKeys =
+        remember(state.items) {
+            val counts = HashMap<Long, Int>(state.items.size)
+            state.items.map { item ->
+                val count = (counts[item.mangaId] ?: 0) + 1
+                counts[item.mangaId] = count
+                if (count == 1) item.mangaId else "${item.mangaId}#$count"
+            }
+        }
 
     Surface(
         modifier = Modifier.fillMaxSize(),
@@ -121,7 +130,7 @@ fun MigrationListScreen(
                 }
                 itemsIndexed(
                     state.items,
-                    key = { _, item -> item.mangaId },
+                    key = { index, item -> itemKeys.getOrElse(index) { "${item.mangaId}_$index" } },
                 ) { index, migrating ->
                     MigrationProcessRow(
                         migrating = migrating,

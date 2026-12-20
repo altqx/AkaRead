@@ -15,7 +15,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Icon
@@ -145,7 +145,10 @@ fun SourcesScreen(
                             titleStartPadding = 32.dp,
                         )
                     }
-                    items(langSources, key = { "source_${it.id}" }) { source ->
+                    itemsIndexed(
+                        langSources,
+                        key = { index, source -> "source_${lang}_${source.id}_$index" },
+                    ) { _, source ->
                         val sourceKey = "source_${source.id}"
                         SourceRow(
                             source = source,
@@ -163,10 +166,10 @@ fun SourcesScreen(
                         )
                     }
                 } else {
-                    items(
+                    itemsIndexed(
                         langSources.filter { it.name.contains(query, ignoreCase = true) },
-                        key = { "source_${it.id}" },
-                    ) { source ->
+                        key = { index, source -> "source_${lang}_${source.id}_$index" },
+                    ) { _, source ->
                         val sourceKey = "source_${source.id}"
                         SourceRow(
                             source = source,

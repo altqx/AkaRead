@@ -18,7 +18,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -190,7 +189,11 @@ fun GlobalSearchScreen(
             }
         }
 
-        items(state.sources, key = { it.sourceId }, contentType = { "source_card" }) { source ->
+        itemsIndexed(
+            items = state.sources,
+            key = { index, source -> "${source.sourceId}_$index" },
+            contentType = { _, _ -> "source_card" },
+        ) { _, source ->
             GlobalSearchSourceCard(
                 source = source,
                 onMangaClick = onMangaClick,

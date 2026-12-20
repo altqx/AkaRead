@@ -12,7 +12,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
@@ -80,7 +80,10 @@ fun MigrationScreen(
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
                     )
                 }
-                items(state.sources, key = { "source_${it.source.id}" }) { item ->
+                itemsIndexed(
+                    state.sources,
+                    key = { index, item -> "source_${item.source.id}_$index" },
+                ) { _, item ->
                     SourceRow(
                         item = item,
                         onClick = { onSourceClick(item) },
@@ -88,7 +91,10 @@ fun MigrationScreen(
                     )
                 }
             } else {
-                items(state.mangas, key = { "manga_${it.manga.id}" }) { item ->
+                itemsIndexed(
+                    state.mangas,
+                    key = { index, item -> "manga_${item.manga.id ?: "null"}_$index" },
+                ) { _, item ->
                     MangaRow(item = item, onClick = { onMangaClick(item) })
                 }
             }

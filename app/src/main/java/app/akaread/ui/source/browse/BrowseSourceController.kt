@@ -137,6 +137,9 @@ open class BrowseSourceController(
             container = { binding.container },
             recycler = { null },
             onApplyFilters = { entry ->
+                if (!presenter.sourceIsInitialized) {
+                    return@SearchHistoryDelegate FilterApplyResult.NONE
+                }
                 val previousFilters = presenter.sourceFilters
                 presenter.sourceFilters = presenter.source.getFilterList()
                 val strict = entry.sourceId == presenter.source.id
@@ -156,7 +159,9 @@ open class BrowseSourceController(
             extraBottomPadding = {
                 if (uiState.showFloatingBar) floatingBarHeightPx else 0
             },
-            currentSourceId = { presenter.source.id },
+            currentSourceId = {
+                if (presenter.sourceIsInitialized) presenter.source.id else args.getLong(SOURCE_ID_KEY)
+            },
             onHidden = {
                 recordBottomBarHiddenProgress(0f)
                 recordAppBarScrollProgress(0f)
@@ -191,13 +196,8 @@ open class BrowseSourceController(
     override fun onViewCreated(view: View) {
         super.onViewCreated(view)
 
-        if (!presenter.sourceIsInitialized) {
-            activity?.toast(R.string.source_not_installed)
-            if (activity is SearchActivity) {
-                activity?.finish()
-            } else {
-                router.popCurrentController()
-            }
+        if (!presenter.sourceIsInitialized && !presenter.isAwaitingSourceLoad) {
+            onSourceNotFound()
             return
         }
 
@@ -263,7 +263,27 @@ open class BrowseSourceController(
         if (presenter.items.isNotEmpty()) {
             onAddPage(1, presenter.items)
         }
+        if (presenter.sourceIsInitialized) {
+            requestFilePermissionsSafe(301, preferences, presenter.source is LocalSource)
+        }
+    }
+
+    fun onSourceLoaded() {
+        if (!isBindingInitialized || !presenter.sourceIsInitialized) return
+        setTitle()
+        activity?.invalidateOptionsMenu()
+        syncUiState()
+        updateHistoryPadding()
         requestFilePermissionsSafe(301, preferences, presenter.source is LocalSource)
+    }
+
+    fun onSourceNotFound() {
+        activity?.toast(R.string.source_not_installed)
+        if (activity is SearchActivity) {
+            activity?.finish()
+        } else if (router.backstack.any { it.controller === this }) {
+            router.popController(this)
+        }
     }
 
     private fun setupWindowInsets() {
@@ -360,14 +380,10 @@ open class BrowseSourceController(
     override fun onPrepareOptionsMenu(menu: Menu) {
         super.onPrepareOptionsMenu(menu)
 
-        val isHttpSource = presenter.source is HttpSource
-        menu.findItem(R.id.action_open_in_web_view).isVisible = isHttpSource
-
-        val isConfigurableSource = presenter.source is ConfigurableSource
-        menu.findItem(R.id.action_source_settings).isVisible = isConfigurableSource
-
-        val isLocalSource = presenter.source is LocalSource
-        menu.findItem(R.id.action_local_source_help).isVisible = isLocalSource
+        val source = if (presenter.sourceIsInitialized) presenter.source else null
+        menu.findItem(R.id.action_open_in_web_view).isVisible = source is HttpSource
+        menu.findItem(R.id.action_source_settings).isVisible = source is ConfigurableSource
+        menu.findItem(R.id.action_local_source_help).isVisible = source is LocalSource
     }
 
     override fun onOptionsItemSelected(item: MenuItem): Boolean {
@@ -410,7 +426,7 @@ open class BrowseSourceController(
     }
 
     private fun showFilters() {
-        if (filterSheet != null) return
+        if (!presenter.sourceIsInitialized || filterSheet != null) return
         val sheet = SourceFilterSheet(activity!!)
         filterSheet = sheet
         sheet.setSavedSearchesVisible(
@@ -510,6 +526,7 @@ open class BrowseSourceController(
         names: List<String>,
         useContains: Boolean = false,
     ) {
+        if (!presenter.sourceIsInitialized) return
         presenter.sourceFilters = presenter.source.getFilterList()
         val genreNames = names.map { it.split(":").last().trim() }
         var filterList: FilterList? = null
@@ -579,6 +596,7 @@ open class BrowseSourceController(
     }
 
     private fun openInWebView() {
+        if (!presenter.sourceIsInitialized) return
         val source = presenter.source as? HttpSource ?: return
         val activity = activity ?: return
         val intent =
@@ -596,6 +614,7 @@ open class BrowseSourceController(
     }
 
     private fun openSourceSettings() {
+        if (!presenter.sourceIsInitialized) return
         presenter.source.pkgName()?.let { pkgName ->
             router.pushController(
                 ExtensionDetailsController(
@@ -621,6 +640,7 @@ open class BrowseSourceController(
         newQuery: String,
         save: Boolean = true,
     ) {
+        if (!presenter.sourceIsInitialized) return
         if (save) {
             presenter.prefs.addToSearchHistory(
                 newQuery,
@@ -647,7 +667,13 @@ open class BrowseSourceController(
         if (page == 1) {
             displayItems.clear()
         }
-        displayItems.addAll(mangas)
+        val uniqueMangas =
+            deduplicateBrowseItems(
+                existing = displayItems,
+                incoming = mangas,
+                keySelector = { browseMangaDedupKey(it.manga) },
+            )
+        displayItems.addAll(uniqueMangas)
         loadMoreFailed = false
         uiState = uiState.copy(isLoading = false, isLoadingMore = false, errorMessage = null)
         syncUiState()
@@ -692,6 +718,7 @@ open class BrowseSourceController(
     }
 
     private fun retryLoadMore() {
+        if (!presenter.sourceIsInitialized) return
         loadMoreFailed = false
         if (displayItems.isNotEmpty()) {
             uiState = uiState.copy(isLoadingMore = true)
@@ -747,6 +774,7 @@ open class BrowseSourceController(
     }
 
     private fun resetPager() {
+        if (!presenter.sourceIsInitialized) return
         showProgressBar()
         clearDisplayItems()
 

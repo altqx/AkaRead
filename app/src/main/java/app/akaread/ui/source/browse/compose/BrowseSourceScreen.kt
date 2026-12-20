@@ -194,6 +194,7 @@ fun BrowseSourceScreen(
                 )
             }
             state.items.isNotEmpty() -> {
+                val itemKeys = remember(state.items) { buildUniqueBrowseItemKeys(state.items) }
                 if (state.isListMode) {
                     ListLoadMoreEffect(
                         listState = listState,
@@ -213,7 +214,7 @@ fun BrowseSourceScreen(
                     ) {
                         itemsIndexed(
                             items = state.items,
-                            key = { index, item -> browseItemKey(index, item) },
+                            key = { index, _ -> itemKeys.getOrElse(index) { "idx-$index" } },
                             contentType = { _, _ -> "browse-list" },
                         ) { index, item ->
                             BrowseListItem(
@@ -264,7 +265,7 @@ fun BrowseSourceScreen(
                         ) {
                             itemsIndexed(
                                 items = state.items,
-                                key = { index, item -> browseItemKey(index, item) },
+                                key = { index, _ -> itemKeys.getOrElse(index) { "idx-$index" } },
                                 contentType = { _, _ -> "browse-grid" },
                             ) { index, item ->
                                 BrowseGridItem(
@@ -403,10 +404,19 @@ fun BrowseSourceScreen(
     }
 }
 
-private fun browseItemKey(
-    index: Int,
-    item: BrowseMangaUi,
-): Any = if (item.id != -1L) item.id else "idx-$index"
+internal fun buildUniqueBrowseItemKeys(items: List<BrowseMangaUi>): List<Any> {
+    if (items.isEmpty()) return emptyList()
+    val counts = HashMap<Long, Int>(items.size)
+    return items.mapIndexed { index, item ->
+        if (item.id == -1L) {
+            "idx-$index"
+        } else {
+            val count = (counts[item.id] ?: 0) + 1
+            counts[item.id] = count
+            if (count == 1) item.id else "${item.id}#$count"
+        }
+    }
+}
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable

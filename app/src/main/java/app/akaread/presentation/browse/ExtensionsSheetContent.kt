@@ -17,7 +17,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -319,6 +319,10 @@ private fun InstalledExtensionsList(
         remember(state.installed) {
             state.installed.filter { it.kind == ExtensionKindUi.NOT_LOADED }
         }
+    val updateKeys = remember(updates) { buildExtensionKeys(updates, "updates") }
+    val installedKeys = remember(installed) { buildExtensionKeys(installed, "installed") }
+    val untrustedKeys = remember(untrusted) { buildExtensionKeys(untrusted, "untrusted") }
+    val notLoadedKeys = remember(notLoaded) { buildExtensionKeys(notLoaded, "notLoaded") }
     val canUpdateAll = updates.any { it.installStep == null || it.installStep == ExtensionInstallStepUi.ERROR }
     val nestedScrollInterop = rememberNestedScrollInteropConnection()
 
@@ -335,7 +339,11 @@ private fun InstalledExtensionsList(
                     onActionClick = onUpdateAllClick,
                 )
             }
-            items(updates, key = { it.pkgName }, contentType = { "extension" }) { item ->
+            itemsIndexed(
+                items = updates,
+                key = { index, item -> updateKeys.getOrElse(index) { "updates_${item.pkgName}#$index" } },
+                contentType = { _, _ -> "extension" },
+            ) { _, item ->
                 ExtensionRow(
                     item = item,
                     state = state,
@@ -356,7 +364,11 @@ private fun InstalledExtensionsList(
                     ExtensionSectionHeader(title = stringResource(R.string.installed))
                 }
             }
-            items(installed, key = { it.pkgName }, contentType = { "extension" }) { item ->
+            itemsIndexed(
+                items = installed,
+                key = { index, item -> installedKeys.getOrElse(index) { "installed_${item.pkgName}#$index" } },
+                contentType = { _, _ -> "extension" },
+            ) { _, item ->
                 ExtensionRow(
                     item = item,
                     state = state,
@@ -369,7 +381,11 @@ private fun InstalledExtensionsList(
                     onLongPress = onLongPress,
                 )
             }
-            items(untrusted, key = { it.pkgName }, contentType = { "extension" }) { item ->
+            itemsIndexed(
+                items = untrusted,
+                key = { index, item -> untrustedKeys.getOrElse(index) { "untrusted_${item.pkgName}#$index" } },
+                contentType = { _, _ -> "extension" },
+            ) { _, item ->
                 ExtensionRow(
                     item = item,
                     state = state,
@@ -382,7 +398,11 @@ private fun InstalledExtensionsList(
                     onLongPress = onLongPress,
                 )
             }
-            items(notLoaded, key = { it.pkgName }, contentType = { "extension" }) { item ->
+            itemsIndexed(
+                items = notLoaded,
+                key = { index, item -> notLoadedKeys.getOrElse(index) { "notLoaded_${item.pkgName}#$index" } },
+                contentType = { _, _ -> "extension" },
+            ) { _, item ->
                 ExtensionRow(
                     item = item,
                     state = state,
@@ -473,15 +493,30 @@ private fun AvailableExtensionsList(
     onLongPress: (ExtensionItemUi) -> Unit,
 ) {
     val nestedScrollInterop = rememberNestedScrollInteropConnection()
+    val nonEmptySections =
+        remember(state.availableSections) {
+            state.availableSections.filter { it.items.isNotEmpty() }
+        }
+    val sectionItemKeys =
+        remember(nonEmptySections) {
+            nonEmptySections.mapIndexed { sectionIndex, section ->
+                buildExtensionKeys(section.items, "avail_${sectionIndex}_${section.title}")
+            }
+        }
     LazyColumn(
         state = listState,
         modifier = Modifier.fillMaxSize().nestedScroll(nestedScrollInterop),
     ) {
-        state.availableSections.filter { it.items.isNotEmpty() }.forEach { section ->
-            item(key = "available_header_${section.title}", contentType = "header") {
+        nonEmptySections.forEachIndexed { sectionIndex, section ->
+            item(key = "available_header_${sectionIndex}_${section.title}", contentType = "header") {
                 ExtensionSectionHeader(title = section.title)
             }
-            items(section.items, key = { it.pkgName }, contentType = { "extension" }) { item ->
+            val keys = sectionItemKeys[sectionIndex]
+            itemsIndexed(
+                items = section.items,
+                key = { itemIndex, item -> keys.getOrElse(itemIndex) { "avail_${sectionIndex}_${item.pkgName}_$itemIndex" } },
+                contentType = { _, _ -> "extension" },
+            ) { _, item ->
                 ExtensionRow(
                     item = item,
                     state = state,
@@ -507,6 +542,19 @@ private fun AvailableExtensionsList(
                 }
             }
         }
+    }
+}
+
+private fun buildExtensionKeys(
+    items: List<ExtensionItemUi>,
+    prefix: String,
+): List<String> {
+    if (items.isEmpty()) return emptyList()
+    val counts = HashMap<String, Int>(items.size)
+    return items.map { item ->
+        val count = (counts[item.pkgName] ?: 0) + 1
+        counts[item.pkgName] = count
+        if (count == 1) "${prefix}_${item.pkgName}" else "${prefix}_${item.pkgName}#$count"
     }
 }
 
