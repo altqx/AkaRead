@@ -51,6 +51,22 @@ object DiskUtil {
             -1L
         }
 
+    fun getAvailableStorageSpace(f: File): Long =
+        try {
+            val stat = StatFs(f.path)
+            stat.availableBlocksLong * stat.blockSizeLong
+        } catch (_: Exception) {
+            -1L
+        }
+
+    fun getTotalStorageSpace(f: File): Long =
+        try {
+            val stat = StatFs(f.path)
+            stat.blockCountLong * stat.blockSizeLong
+        } catch (_: Exception) {
+            -1L
+        }
+
     /**
      * Returns the root folders of all the available external storages.
      */

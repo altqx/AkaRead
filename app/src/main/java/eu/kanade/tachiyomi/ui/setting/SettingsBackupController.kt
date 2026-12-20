@@ -28,8 +28,12 @@ import eu.kanade.tachiyomi.data.backup.BackupCreatorJob
 import eu.kanade.tachiyomi.data.backup.BackupFileValidator
 import eu.kanade.tachiyomi.data.backup.BackupRestoreJob
 import eu.kanade.tachiyomi.data.backup.models.Backup
+import eu.kanade.tachiyomi.data.database.DatabaseHelper
+import eu.kanade.tachiyomi.data.export.LibraryExporter
 import eu.kanade.tachiyomi.data.preference.PreferenceKeys
 import eu.kanade.tachiyomi.data.storage.StorageManager
+import eu.kanade.tachiyomi.source.SourceManager
+import eu.kanade.tachiyomi.source.online.HttpSource
 import eu.kanade.tachiyomi.ui.main.MainActivity
 import eu.kanade.tachiyomi.ui.setting.compose.ComposeSettingsController
 import eu.kanade.tachiyomi.ui.setting.compose.backupsettings.BackupSettingsScreen
@@ -41,13 +45,21 @@ import eu.kanade.tachiyomi.util.system.openInBrowser
 import eu.kanade.tachiyomi.util.system.timeSpanFromNow
 import eu.kanade.tachiyomi.util.system.toast
 import eu.kanade.tachiyomi.util.view.requestFilePermissionsSafe
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import uy.kohesive.injekt.Injekt
+import uy.kohesive.injekt.api.get
 
 class SettingsBackupController : ComposeSettingsController() {
     override val settingsTitleRes: Int = R.string.backup_and_restore
 
     private var backupFlags = 0
+
+    private var exportOptions = LibraryExporter.ExportOptions()
 
     private var createBackupLauncher: ActivityResultLauncher<Intent>? = null
 
@@ -56,6 +68,8 @@ class SettingsBackupController : ComposeSettingsController() {
     private var backupsDirectoryLauncher: ActivityResultLauncher<Intent>? = null
 
     private var storageDirectoryLauncher: ActivityResultLauncher<Uri?>? = null
+
+    private var exportLibraryLauncher: ActivityResultLauncher<String>? = null
 
     override fun onViewCreated(
         view: View,
@@ -150,11 +164,19 @@ class SettingsBackupController : ComposeSettingsController() {
                 }
             }
 
+        val exportLauncher =
+            rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri ->
+                if (uri != null) {
+                    exportLibraryToCsv(uri, exportOptions)
+                }
+            }
+
         SideEffect {
             createBackupLauncher = createLauncher
             restoreBackupLauncher = restoreLauncher
             backupsDirectoryLauncher = directoryLauncher
             storageDirectoryLauncher = storageLauncher
+            exportLibraryLauncher = exportLauncher
         }
 
         BackupSettingsScreen(
@@ -162,6 +184,7 @@ class SettingsBackupController : ComposeSettingsController() {
             onStorageLocationClick = ::onStorageDirectoryClick,
             onCreateBackupClick = ::onCreateBackupClick,
             onRestoreBackupClick = ::onRestoreBackupClick,
+            onExportLibraryConfirm = ::onExportLibraryConfirm,
             backupInterval = backupInterval,
             onBackupIntervalChange = { interval ->
                 preferences.backupInterval().set(interval)
@@ -207,6 +230,13 @@ class SettingsBackupController : ComposeSettingsController() {
                 summaryRes = R.string.restore_from_backup_file
 
                 onClick { onRestoreBackupClick() }
+            }
+            preference {
+                key = "pref_export_library_csv"
+                titleRes = R.string.export_library_csv
+                summaryRes = R.string.export_library_csv_summary
+
+                onClick { onExportLibraryConfirm(LibraryExporter.ExportOptions()) }
             }
 
             preferenceCategory {
@@ -313,6 +343,62 @@ class SettingsBackupController : ComposeSettingsController() {
             }
         } catch (e: ActivityNotFoundException) {
             activity?.toast(R.string.file_picker_error)
+        }
+    }
+
+    private fun onExportLibraryConfirm(options: LibraryExporter.ExportOptions) {
+        exportOptions = options
+        try {
+            val launcher = exportLibraryLauncher
+            if (launcher != null) {
+                launcher.launch(LibraryExporter.getExportFilename())
+            } else {
+                activity?.toast(R.string.file_picker_error)
+            }
+        } catch (_: ActivityNotFoundException) {
+            activity?.toast(R.string.file_picker_error)
+        }
+    }
+
+    private fun exportLibraryToCsv(
+        uri: Uri,
+        options: LibraryExporter.ExportOptions,
+    ) {
+        val appContext = applicationContext ?: activity?.applicationContext ?: return
+        viewScope.launch {
+            try {
+                val entries =
+                    withContext(Dispatchers.IO) {
+                        val db: DatabaseHelper = Injekt.get()
+                        val sourceManager: SourceManager = Injekt.get()
+                        db.getFavoriteMangas().executeAsBlocking().map { manga ->
+                            val source = sourceManager.getOrStub(manga.source)
+                            val url =
+                                when (source) {
+                                    is HttpSource ->
+                                        try {
+                                            source.getMangaUrl(manga)
+                                        } catch (_: Exception) {
+                                            manga.url
+                                        }
+                                    else -> manga.url
+                                }
+                            LibraryExporter.ExportEntry(
+                                title = manga.title,
+                                author = manga.author,
+                                artist = manga.artist,
+                                source = source.name,
+                                url = url,
+                            )
+                        }
+                    }
+                LibraryExporter.exportToCsv(appContext, uri, entries, options)
+                appContext.toast(R.string.export_library_complete)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                appContext.toast(R.string.export_library_failed)
+            }
         }
     }
 

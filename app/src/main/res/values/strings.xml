@@ -955,6 +955,12 @@
     <string name="can_be_used_to_restore">Can be used to restore current library</string>
     <string name="restore_backup">Restore backup</string>
     <string name="restore_from_backup_file">Restore library from backup file</string>
+    <string name="export_library_csv">Export library (CSV)</string>
+    <string name="export_library_csv_summary">Save library entries as a CSV file</string>
+    <string name="export_library_confirm">Export</string>
+    <string name="export_library_complete">Library exported</string>
+    <string name="export_library_failed">Failed to export library</string>
+    <string name="available_disk_space_info">%1$s available / %2$s total</string>
     <string name="restore_in_progress">Restore already in progress</string>
     <string name="backup_in_progress">Backup already in progress</string>
     <string name="backup_location">Backup location</string>
