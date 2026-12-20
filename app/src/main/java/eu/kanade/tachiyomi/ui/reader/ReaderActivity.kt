@@ -300,6 +300,19 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
             return intent
         }
 
+        fun newIntent(
+            context: Context,
+            mangaId: Long,
+            chapterId: Long,
+        ): Intent {
+            MainActivity.chapterIdToExitTo = 0L
+            val intent = Intent(context, ReaderActivity::class.java)
+            intent.putExtra("manga", mangaId)
+            intent.putExtra("chapter", chapterId)
+            intent.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP)
+            return intent
+        }
+
         fun newIntentWithTransitionOptions(
             activity: Activity,
             manga: Manga,

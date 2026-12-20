@@ -324,6 +324,10 @@
     <string name="search_filters">Search filters</string>
     <string name="no_more_results">No more results</string>
     <string name="no_results_found">No results found</string>
+    <string name="open_in_akaread">Open in AkaRead</string>
+    <string name="deep_link_not_found_subtitle">No installed source could open:\n%1$s</string>
+    <string name="deep_link_invalid_title">Invalid link</string>
+    <string name="deep_link_invalid_subtitle">Could not find a supported URL in this link.</string>
     <string name="local_source">Local source</string>
     <string name="other">Other</string>
     <string name="global_search">Global search…</string>

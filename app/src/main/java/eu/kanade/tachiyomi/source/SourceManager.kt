@@ -115,6 +115,8 @@ class SourceManager(
     fun getDelegatedSource(urlName: String): DelegatedHttpSource? =
         delegatedSources.values.find { it.urlName == urlName }?.delegatedHttpSource
 
+    fun getAll(): List<Source> = sourcesMapFlow.value.values.toList()
+
     fun getOnlineSources() = sourcesMapFlow.value.values.filterIsInstance<HttpSource>()
 
     fun getCatalogueSources() = sourcesMapFlow.value.values.filterIsInstance<CatalogueSource>()
