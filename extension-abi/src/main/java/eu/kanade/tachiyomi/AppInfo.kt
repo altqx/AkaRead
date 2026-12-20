@@ -1,6 +1,6 @@
 package eu.kanade.tachiyomi
 
-import eu.kanade.tachiyomi.util.system.ImageUtil
+import app.akaread.extension.abi.ExtensionAbiRuntime
 
 /**
  * Used by extensions.
@@ -12,7 +12,7 @@ object AppInfo {
      *
      * @since extension-lib 1.3
      */
-    fun getVersionCode(): Int = BuildConfig.VERSION_CODE
+    fun getVersionCode(): Int = ExtensionAbiRuntime.versionCode
 
     /**
      * Version name of the host application. May be useful for sharing as User-Agent information.
@@ -20,7 +20,7 @@ object AppInfo {
      *
      * @since extension-lib 1.3
      */
-    fun getVersionName(): String = BuildConfig.VERSION_NAME
+    fun getVersionName(): String = ExtensionAbiRuntime.versionName
 
     /**
      * A list of supported image MIME types by the reader.
@@ -28,5 +28,5 @@ object AppInfo {
      *
      * @since extension-lib 1.5
      */
-    fun getSupportedImageMimeTypes(): List<String> = ImageUtil.ImageType.values().map { it.mime }
+    fun getSupportedImageMimeTypes(): List<String> = ExtensionAbiRuntime.supportedImageMimeTypes
 }

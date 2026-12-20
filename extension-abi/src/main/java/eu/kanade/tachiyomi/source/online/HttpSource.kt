@@ -1,7 +1,5 @@
 package eu.kanade.tachiyomi.source.online
 
-import eu.kanade.tachiyomi.extension.ExtensionManager
-import eu.kanade.tachiyomi.extension.model.Extension
 import eu.kanade.tachiyomi.network.GET
 import eu.kanade.tachiyomi.network.NetworkHelper
 import eu.kanade.tachiyomi.network.asObservableSuccess
@@ -13,15 +11,12 @@ import eu.kanade.tachiyomi.source.model.MangasPage
 import eu.kanade.tachiyomi.source.model.Page
 import eu.kanade.tachiyomi.source.model.SChapter
 import eu.kanade.tachiyomi.source.model.SManga
-import eu.kanade.tachiyomi.util.lang.getUrlWithoutDomain
 import eu.kanade.tachiyomi.util.system.awaitSingle
 import okhttp3.Headers
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
 import rx.Observable
-import uy.kohesive.injekt.Injekt
-import uy.kohesive.injekt.api.get
 import uy.kohesive.injekt.injectLazy
 import java.net.URI
 import java.net.URISyntaxException
@@ -158,12 +153,6 @@ abstract class HttpSource : CatalogueSource {
             .map { response ->
                 popularMangaParse(response)
             }
-
-    fun getExtension(extensionManager: ExtensionManager? = null): Extension.Installed? =
-        (extensionManager ?: Injekt.get()).installedExtensionsFlow.value.find { it.sources.contains(this) }
-
-    fun extOnlyHasAllLanguage(extensionManager: ExtensionManager? = null) =
-        getExtension(extensionManager)?.sources?.all { it.lang == "all" } ?: true
 
     /**
      * Returns the request for the popular manga given the page.
@@ -589,7 +578,7 @@ abstract class HttpSource : CatalogueSource {
     ): String? {
         manga ?: return null
 
-        val chapterUrl = chapter.url.getUrlWithoutDomain()
+        val chapterUrl = getUrlWithoutDomain(chapter.url)
         val mangaUrl = getMangaUrl(manga)
         return if (chapterUrl.isBlank()) {
             mangaUrl

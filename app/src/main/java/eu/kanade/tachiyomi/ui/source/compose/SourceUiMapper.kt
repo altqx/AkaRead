@@ -8,6 +8,7 @@ import eu.kanade.tachiyomi.presentation.browse.SourceLanguageSectionUi
 import eu.kanade.tachiyomi.presentation.browse.SourceListState
 import eu.kanade.tachiyomi.source.LocalSource
 import eu.kanade.tachiyomi.source.icon
+import eu.kanade.tachiyomi.source.includeLangInName
 import eu.kanade.tachiyomi.ui.source.SourceItem
 import eu.kanade.tachiyomi.ui.source.SourcePresenter
 import eu.kanade.tachiyomi.util.system.LocaleHelper

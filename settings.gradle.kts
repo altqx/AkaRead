@@ -20,3 +20,4 @@ dependencyResolutionManagement {
 
 rootProject.name = "AkaRead"
 include(":app")
+include(":extension-abi")

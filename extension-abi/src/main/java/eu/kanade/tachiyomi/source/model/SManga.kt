@@ -1,6 +1,5 @@
 package eu.kanade.tachiyomi.source.model
 
-import eu.kanade.tachiyomi.data.database.models.MangaImpl
 import kotlinx.serialization.json.JsonObject
 import java.io.Serializable
 
@@ -37,17 +36,17 @@ interface SManga : Serializable {
     var memo: JsonObject
 
     val originalTitle: String
-        get() = (this as? MangaImpl)?.ogTitle ?: title
+        get() = title
     val originalAuthor: String?
-        get() = (this as? MangaImpl)?.ogAuthor ?: author
+        get() = author
     val originalArtist: String?
-        get() = (this as? MangaImpl)?.ogArtist ?: artist
+        get() = artist
     val originalDescription: String?
-        get() = (this as? MangaImpl)?.ogDesc ?: description
+        get() = description
     val originalGenre: String?
-        get() = (this as? MangaImpl)?.ogGenre ?: genre
+        get() = genre
     val originalStatus: Int
-        get() = (this as? MangaImpl)?.ogStatus ?: status
+        get() = status
 
     val hasSameAuthorAndArtist: Boolean
         get() =
@@ -112,6 +111,6 @@ interface SManga : Serializable {
         const val DROPPED = 7
         const val UPCOMING = 8
 
-        fun create(): SManga = MangaImpl()
+        fun create(): SManga = SMangaImpl()
     }
 }

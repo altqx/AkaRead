@@ -1,6 +1,5 @@
 package eu.kanade.tachiyomi.source.model
 
-import eu.kanade.tachiyomi.data.database.models.ChapterImpl
 import kotlinx.serialization.json.JsonObject
 import java.io.Serializable
 
@@ -42,17 +41,6 @@ interface SChapter : Serializable {
         thumbnail_url = other.thumbnail_url
         memo = other.memo
     }
-
-    fun toChapter(): ChapterImpl =
-        ChapterImpl().apply {
-            name = this@SChapter.name
-            url = this@SChapter.url
-            date_upload = this@SChapter.date_upload
-            chapter_number = this@SChapter.chapter_number
-            scanlator = this@SChapter.scanlator
-            thumbnail_url = this@SChapter.thumbnail_url
-            memo = this@SChapter.memo
-        }
 
     companion object {
         fun create(): SChapter = SChapterImpl()

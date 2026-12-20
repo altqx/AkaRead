@@ -16,16 +16,13 @@ import eu.kanade.tachiyomi.data.track.TrackManager
 import eu.kanade.tachiyomi.data.track.TrackPreferences
 import eu.kanade.tachiyomi.extension.ExtensionManager
 import eu.kanade.tachiyomi.extension.util.TrustExtension
-import eu.kanade.tachiyomi.network.JavaScriptEngine
 import eu.kanade.tachiyomi.network.NetworkHelper
 import eu.kanade.tachiyomi.source.SourceManager
 import eu.kanade.tachiyomi.util.chapter.ChapterFilter
 import eu.kanade.tachiyomi.util.manga.MangaShortcutManager
-import kotlinx.serialization.json.Json
 import kotlinx.serialization.protobuf.ProtoBuf
 import uy.kohesive.injekt.api.InjektModule
 import uy.kohesive.injekt.api.InjektRegistrar
-import uy.kohesive.injekt.api.addSingleton
 import uy.kohesive.injekt.api.addSingletonFactory
 import uy.kohesive.injekt.api.get
 
@@ -33,8 +30,6 @@ class AppModule(
     val app: Application,
 ) : InjektModule {
     override fun InjektRegistrar.registerInjectables() {
-        addSingleton(app)
-
         addSingletonFactory<PreferenceStore> {
             AndroidPreferenceStore(app)
         }
@@ -53,10 +48,6 @@ class AppModule(
 
         addSingletonFactory { CoverCache(app) }
 
-        addSingletonFactory { NetworkHelper(app) }
-
-        addSingletonFactory { JavaScriptEngine(app) }
-
         addSingletonFactory { SourceManager(app, get()) }
         addSingletonFactory { ExtensionManager(app) }
 
@@ -65,13 +56,6 @@ class AppModule(
         addSingletonFactory { CustomMangaManager(app) }
 
         addSingletonFactory { TrackManager(app) }
-
-        addSingletonFactory {
-            Json {
-                ignoreUnknownKeys = true
-                explicitNulls = false
-            }
-        }
 
         addSingletonFactory<ProtoBuf> {
             ProtoBuf

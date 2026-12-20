@@ -19,6 +19,7 @@ import eu.kanade.tachiyomi.data.preference.PreferenceKeys
 import eu.kanade.tachiyomi.data.track.TrackPreferences
 import eu.kanade.tachiyomi.extension.model.RepoMetadata
 import eu.kanade.tachiyomi.source.model.SChapter
+import eu.kanade.tachiyomi.source.model.toChapter
 import eu.kanade.tachiyomi.util.BackupUtil
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.decodeFromByteArray

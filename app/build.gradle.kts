@@ -177,6 +177,8 @@ ksp {
 }
 
 dependencies {
+    implementation(project(":extension-abi"))
+
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)
     testImplementation(libs.androidx.room.testing)

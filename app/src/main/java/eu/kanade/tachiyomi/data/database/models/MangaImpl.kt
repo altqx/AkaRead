@@ -106,6 +106,24 @@ open class MangaImpl : Manga {
     var ogStatus: Int = 0
         private set
 
+    override val originalTitle: String
+        get() = ogTitle
+
+    override val originalAuthor: String?
+        get() = ogAuthor
+
+    override val originalArtist: String?
+        get() = ogArtist
+
+    override val originalDescription: String?
+        get() = ogDesc
+
+    override val originalGenre: String?
+        get() = ogGenre
+
+    override val originalStatus: Int
+        get() = ogStatus
+
     override fun copyFrom(other: SManga) {
         copyFrom(other, updateTitle = true)
     }
@@ -114,14 +132,20 @@ open class MangaImpl : Manga {
         other: SManga,
         updateTitle: Boolean,
     ) {
-        if (updateTitle &&
-            other is MangaImpl &&
-            other::ogTitle.isInitialized &&
-            other.ogTitle.isNotBlank() &&
-            other.ogTitle != ogTitle
-        ) {
+        val otherTitle =
+            when {
+                other is MangaImpl && other::ogTitle.isInitialized -> other.ogTitle
+                other is MangaImpl -> null
+                else ->
+                    try {
+                        other.originalTitle
+                    } catch (_: UninitializedPropertyAccessException) {
+                        null
+                    }
+            }
+        if (updateTitle && !otherTitle.isNullOrBlank() && otherTitle != ogTitle) {
             val oldTitle = ogTitle
-            title = other.ogTitle
+            title = otherTitle
             val db: DownloadManager by injectLazy()
             val provider = DownloadProvider(db.context)
             provider.renameMangaFolder(oldTitle, ogTitle, source)

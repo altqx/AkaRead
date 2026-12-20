@@ -1,19 +1,13 @@
 package eu.kanade.tachiyomi.source
 
-import android.graphics.drawable.Drawable
-import eu.kanade.tachiyomi.data.preference.PreferencesHelper
-import eu.kanade.tachiyomi.extension.ExtensionManager
 import eu.kanade.tachiyomi.source.model.Page
 import eu.kanade.tachiyomi.source.model.SChapter
 import eu.kanade.tachiyomi.source.model.SManga
 import eu.kanade.tachiyomi.source.model.SMangaUpdate
-import eu.kanade.tachiyomi.source.online.HttpSource
 import eu.kanade.tachiyomi.util.system.awaitSingle
 import kotlinx.coroutines.async
 import kotlinx.coroutines.supervisorScope
 import rx.Observable
-import uy.kohesive.injekt.Injekt
-import uy.kohesive.injekt.api.get
 
 /**
  * A basic interface for creating a source. It could be an online source, a local source, etc.
@@ -88,23 +82,6 @@ interface Source {
             SMangaUpdate(asyncManga?.await() ?: manga, asyncChapters?.await() ?: chapters)
         }
 
-    fun includeLangInName(
-        enabledLanguages: Set<String>,
-        extensionManager: ExtensionManager? = null,
-    ): Boolean {
-        val httpSource = this as? HttpSource ?: return true
-        val extManager = extensionManager ?: Injekt.get()
-        val allExt = httpSource.getExtension(extManager)?.lang == "all"
-        val onlyAll = httpSource.extOnlyHasAllLanguage(extManager)
-        val isMultiLingual = enabledLanguages.filterNot { it == "all" }.size > 1
-        return (isMultiLingual && allExt) || (lang == "all" && !onlyAll) || lang !in enabledLanguages
-    }
-
-    fun nameBasedOnEnabledLanguages(
-        enabledLanguages: Set<String>,
-        extensionManager: ExtensionManager? = null,
-    ): String = if (includeLangInName(enabledLanguages, extensionManager)) toString() else name
-
     @Deprecated(
         "Use the non-RxJava API instead",
         ReplaceWith("getMangaDetails"),
@@ -124,24 +101,4 @@ interface Source {
     fun fetchPageList(chapter: SChapter): Observable<List<Page>> = throw IllegalStateException("Not used")
 }
 
-fun Source.icon(): Drawable? = Injekt.get<ExtensionManager>().getAppIconForSource(this)
-
-fun Source.pkgName() = Injekt.get<ExtensionManager>().getPackageName(id)
-
 fun Source.preferenceKey(): String = "source_$id"
-
-fun Source.isIncognitoMode(): Boolean = isIncognitoModeForSource(id)
-
-/**
- * Whether [sourceId] should be treated as incognito, either because global incognito mode
- * is on or because the extension providing it has per-extension incognito mode enabled.
- */
-fun isIncognitoModeForSource(
-    sourceId: Long?,
-    preferences: PreferencesHelper = Injekt.get(),
-): Boolean {
-    if (preferences.incognitoMode().get()) return true
-    if (sourceId == null) return false
-    val pkgName = Injekt.get<ExtensionManager>().getPackageName(sourceId) ?: return false
-    return pkgName in preferences.incognitoExtensions().get()
-}
