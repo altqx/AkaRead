@@ -1,6 +1,20 @@
 package app.akaread.presentation.manga
 
 import android.content.res.Configuration
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -28,10 +42,11 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.HourglassEmpty
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.CircularWavyProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -50,7 +65,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.colorResource
 import androidx.compose.ui.res.painterResource
@@ -73,6 +92,7 @@ private val DOWNLOAD_MENU_STATES =
         ChapterDownloadUiState.Downloaded,
     )
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun ChapterDownloadButton(
     state: ChapterDownloadUiState,
@@ -87,6 +107,9 @@ fun ChapterDownloadButton(
     val onAccent = accent.contentColorForBackground()
     val hasMenu = onMenuAction != null && state in DOWNLOAD_MENU_STATES
     var menuExpanded by remember { mutableStateOf(false) }
+    val density = LocalDensity.current
+    val strokePx = with(density) { 2.2.dp.toPx() }
+    val ringStroke = remember(strokePx) { Stroke(width = strokePx, cap = StrokeCap.Round) }
 
     val description =
         contentDescription
@@ -112,120 +135,183 @@ fun ChapterDownloadButton(
                 },
         contentAlignment = Alignment.Center,
     ) {
-        when (state) {
-            ChapterDownloadUiState.NotDownloaded -> {
-                Box(
-                    modifier =
-                        Modifier
-                            .size(28.dp)
-                            .border(1.5.dp, accent, CircleShape),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.ArrowDownward,
-                        contentDescription = description,
-                        tint = accent,
-                        modifier = Modifier.size(16.dp),
-                    )
+        AnimatedContent(
+            targetState = state,
+            transitionSpec = {
+                val enter =
+                    if (targetState == ChapterDownloadUiState.Downloaded ||
+                        targetState == ChapterDownloadUiState.Checked
+                    ) {
+                        scaleIn(
+                            initialScale = 0.65f,
+                            animationSpec =
+                                spring(
+                                    dampingRatio = Spring.DampingRatioMediumBouncy,
+                                    stiffness = Spring.StiffnessMedium,
+                                ),
+                        ) + fadeIn(tween(180))
+                    } else {
+                        scaleIn(initialScale = 0.82f, animationSpec = tween(160)) + fadeIn(tween(160))
+                    }
+                val exit = scaleOut(targetScale = 0.78f, animationSpec = tween(110)) + fadeOut(tween(110))
+                enter togetherWith exit
+            },
+            contentAlignment = Alignment.Center,
+            label = "chapterDownloadButtonState",
+        ) { targetState ->
+            when (targetState) {
+                ChapterDownloadUiState.NotDownloaded -> {
+                    Box(
+                        modifier =
+                            Modifier
+                                .size(28.dp)
+                                .border(1.5.dp, accent, CircleShape),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.ArrowDownward,
+                            contentDescription = description,
+                            tint = accent,
+                            modifier = Modifier.size(16.dp),
+                        )
+                    }
                 }
-            }
-            ChapterDownloadUiState.Downloaded -> {
-                Box(
-                    modifier =
-                        Modifier
-                            .size(28.dp)
-                            .clip(CircleShape)
-                            .background(accent.copy(alpha = 0.85f)),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.Check,
-                        contentDescription = description,
-                        tint = onAccent,
-                        modifier = Modifier.size(17.dp),
-                    )
+                ChapterDownloadUiState.Downloaded -> {
+                    Box(
+                        modifier =
+                            Modifier
+                                .size(28.dp)
+                                .clip(CircleShape)
+                                .background(accent.copy(alpha = 0.85f)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Check,
+                            contentDescription = description,
+                            tint = onAccent,
+                            modifier = Modifier.size(17.dp),
+                        )
+                    }
                 }
-            }
-            ChapterDownloadUiState.Checked -> {
-                val selectionColor = MaterialTheme.colorScheme.primary
-                val onSelectionColor = selectionColor.contentColorForBackground()
-                Box(
-                    modifier =
-                        Modifier
-                            .size(32.dp)
-                            .border(2.dp, selectionColor, CircleShape)
-                            .padding(3.dp)
-                            .clip(CircleShape)
-                            .background(selectionColor),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.Check,
-                        contentDescription = description,
-                        tint = onSelectionColor,
-                        modifier = Modifier.size(16.dp),
-                    )
+                ChapterDownloadUiState.Checked -> {
+                    val selectionColor = MaterialTheme.colorScheme.primary
+                    val onSelectionColor = selectionColor.contentColorForBackground()
+                    Box(
+                        modifier =
+                            Modifier
+                                .size(32.dp)
+                                .border(2.dp, selectionColor, CircleShape)
+                                .padding(3.dp)
+                                .clip(CircleShape)
+                                .background(selectionColor),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Check,
+                            contentDescription = description,
+                            tint = onSelectionColor,
+                            modifier = Modifier.size(16.dp),
+                        )
+                    }
                 }
-            }
-            ChapterDownloadUiState.Error -> {
-                Box(
-                    modifier =
-                        Modifier
-                            .size(28.dp)
-                            .border(1.5.dp, MaterialTheme.colorScheme.error, CircleShape),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.Close,
-                        contentDescription = description,
-                        tint = MaterialTheme.colorScheme.error,
-                        modifier = Modifier.size(17.dp),
-                    )
+                ChapterDownloadUiState.Error -> {
+                    Box(
+                        modifier =
+                            Modifier
+                                .size(28.dp)
+                                .border(1.5.dp, MaterialTheme.colorScheme.error, CircleShape),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Close,
+                            contentDescription = description,
+                            tint = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.size(17.dp),
+                        )
+                    }
                 }
-            }
-            ChapterDownloadUiState.Pending -> {
-                Box(
-                    modifier =
-                        Modifier
-                            .size(28.dp)
-                            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.HourglassEmpty,
-                        contentDescription = description,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(16.dp),
+                ChapterDownloadUiState.Pending -> {
+                    val pulse = rememberInfiniteTransition(label = "pendingPulse")
+                    val iconAlpha by pulse.animateFloat(
+                        initialValue = 1f,
+                        targetValue = 0.4f,
+                        animationSpec =
+                            infiniteRepeatable(
+                                animation = tween(durationMillis = 800),
+                                repeatMode = RepeatMode.Reverse,
+                            ),
+                        label = "pendingIconAlpha",
                     )
+                    Box(
+                        modifier =
+                            Modifier
+                                .size(28.dp)
+                                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.HourglassEmpty,
+                            contentDescription = description,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(16.dp).graphicsLayer { alpha = iconAlpha },
+                        )
+                    }
                 }
-            }
-            ChapterDownloadUiState.Queued -> {
-                CircularProgressIndicator(
-                    modifier = Modifier.size(28.dp),
-                    strokeWidth = 2.dp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Icon(
-                    imageVector = Icons.Filled.ArrowDownward,
-                    contentDescription = description,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(15.dp),
-                )
-            }
-            ChapterDownloadUiState.Downloading -> {
-                CircularProgressIndicator(
-                    progress = { progress.coerceIn(0f, 1f) },
-                    modifier = Modifier.size(28.dp),
-                    strokeWidth = 2.dp,
-                    color = accent,
-                    trackColor = accent.copy(alpha = 0.25f),
-                )
-                Icon(
-                    imageVector = Icons.Filled.ArrowDownward,
-                    contentDescription = description,
-                    tint = accent,
-                    modifier = Modifier.size(15.dp),
-                )
+                ChapterDownloadUiState.Queued -> {
+                    Box(contentAlignment = Alignment.Center) {
+                        CircularWavyProgressIndicator(
+                            modifier = Modifier.size(30.dp),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            trackColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.2f),
+                            stroke = ringStroke,
+                            trackStroke = ringStroke,
+                            wavelength = 10.dp,
+                            amplitude = 0.5f,
+                        )
+                        Icon(
+                            imageVector = Icons.Filled.ArrowDownward,
+                            contentDescription = description,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(14.dp),
+                        )
+                    }
+                }
+                ChapterDownloadUiState.Downloading -> {
+                    val animatedProgress by animateFloatAsState(
+                        targetValue = progress.coerceIn(0f, 1f),
+                        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+                        label = "downloadProgress",
+                    )
+                    val pulse = rememberInfiniteTransition(label = "downloadingPulse")
+                    val arrowAlpha by pulse.animateFloat(
+                        initialValue = 1f,
+                        targetValue = 0.12f,
+                        animationSpec =
+                            infiniteRepeatable(
+                                animation = tween(durationMillis = 900),
+                                repeatMode = RepeatMode.Reverse,
+                            ),
+                        label = "downloadingArrowAlpha",
+                    )
+                    Box(contentAlignment = Alignment.Center) {
+                        CircularWavyProgressIndicator(
+                            progress = { animatedProgress },
+                            modifier = Modifier.size(30.dp),
+                            color = accent,
+                            trackColor = accent.copy(alpha = 0.25f),
+                            stroke = ringStroke,
+                            trackStroke = ringStroke,
+                            wavelength = 10.dp,
+                            amplitude = { 0.5f },
+                        )
+                        Icon(
+                            imageVector = Icons.Filled.ArrowDownward,
+                            contentDescription = description,
+                            tint = accent,
+                            modifier = Modifier.size(14.dp).graphicsLayer { alpha = arrowAlpha },
+                        )
+                    }
+                }
             }
         }
         if (hasMenu) {

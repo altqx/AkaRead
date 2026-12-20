@@ -446,6 +446,7 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
                     }
                     lastX = 0f
                     lastY = 0f
+                    shellState.predictiveBackProgress = 0f
                     backCallback()
                 }
 
@@ -480,6 +481,10 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
                             )
                         velocityTracker.addMovement(motionEvent)
                         motionEvent.recycle()
+                        if (router.backstackSize > 1) {
+                            shellState.predictiveBackEdge = backEvent.swipeEdge
+                            shellState.predictiveBackTouchY = backEvent.touchY
+                        }
                         (controller as? BackHandlerControllerInterface)?.handleOnBackStarted(backEvent)
                     }
                 }
@@ -499,12 +504,18 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
                         lastY = backEvent.touchY
                         velocityTracker.addMovement(motionEvent)
                         motionEvent.recycle()
+                        if (router.backstackSize > 1) {
+                            shellState.predictiveBackEdge = backEvent.swipeEdge
+                            shellState.predictiveBackTouchY = backEvent.touchY
+                            shellState.predictiveBackProgress = backEvent.progress
+                        }
                         val controller = router.backstack.lastOrNull()?.controller as? BackHandlerControllerInterface
                         controller?.handleOnBackProgressed(backEvent)
                     }
                 }
 
                 override fun handleOnBackCancelled() {
+                    shellState.predictiveBackProgress = 0f
                     if (controllerHandlesBackPress) {
                         val controller = router.backstack.lastOrNull()?.controller as? BackHandlerControllerInterface
                         controller?.handleOnBackCancelled()
@@ -1002,11 +1013,8 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
     fun reEnableBackPressedCallBack() {
         val returnToStart = preferences.backReturnsToStart().get() && this !is SearchActivity
         val searchExpanded =
-            if (isBindingInitialized) {
-                binding.searchToolbar.hasExpandedActionView() && binding.cardFrame.isVisible
-            } else {
-                shellState.searchActive
-            }
+            shellState.searchActive ||
+                (isBindingInitialized && binding.searchToolbar.hasExpandedActionView() && binding.cardFrame.isVisible)
         backPressedCallback?.isEnabled = actionMode != null ||
             searchExpanded ||
             (this::router.isInitialized && router.canStillGoBack()) ||
@@ -1985,6 +1993,7 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
         shellState.appBarContainerColor = null
         shellState.toolbarTitleAlpha = null
         shellState.statusBarTransparent = false
+        shellState.clearSheetBackdrop()
         if (isPush) {
             shellState.appBarScrollProgress = 0f
             shellState.bottomBarHiddenProgress = 0f

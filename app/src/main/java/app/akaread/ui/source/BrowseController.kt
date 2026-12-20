@@ -18,12 +18,14 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.doOnLayout
@@ -126,6 +128,8 @@ class BrowseController :
     private var hasCreatedView = false
     private var topPaddingPx by mutableIntStateOf(0)
     private var bottomPaddingPx by mutableIntStateOf(0)
+    private var sheetSlideProgress by mutableFloatStateOf(0f)
+    private var sheetOverlayActive by mutableStateOf(false)
 
     private var sheetCoordinator: androidx.coordinatorlayout.widget.CoordinatorLayout? = null
     private var extSheet: ExtensionBottomSheet? = null
@@ -186,7 +190,9 @@ class BrowseController :
             activityBinding?.appBar?.lockYPos = true
         }
         requestFilePermissionsSafe(301, preferences)
-        val coordinator = checkNotNull(sheetCoordinator)
+        if (showingExtensions) {
+            attachExtensionsSheetOverlay()
+        }
         binding.composeView.setContent {
             val density = LocalDensity.current
             AppComposeTheme {
@@ -199,6 +205,7 @@ class BrowseController :
                     setBottomPadding()
                 }
                 val peekExtraBottom = 68.dp
+                val restingBottomDp = with(density) { (shellState?.restingBottomPaddingPx ?: 0).toDp() }
                 val contentPadding =
                     rememberShellContentPadding(
                         shellState = shellState,
@@ -211,7 +218,9 @@ class BrowseController :
                         getBottomBarProgress = { shellState?.bottomBarHiddenProgress ?: 0f },
                         setBottomBarProgress = ::recordBottomBarHiddenProgress,
                         appBarRangePxProvider = { shellState?.actualAppBarHeightPx?.toFloat() ?: 0f },
+                        twoStageAppBarProvider = { shellState?.hasMorphingHeader == true },
                     )
+                val sheet = extSheet
                 Surface(
                     modifier = Modifier.fillMaxSize(),
                     color = MaterialTheme.colorScheme.background,
@@ -219,8 +228,15 @@ class BrowseController :
                     BrowseComposeHost(
                         state = sourceListState,
                         contentPadding = contentPadding,
+                        restingBottomPadding = restingBottomDp,
+                        bottomBarHiddenProgressProvider = { shellState?.bottomBarHiddenProgress ?: 0f },
+                        showExtensionsPeekBar = !sheetOverlayActive,
+                        selectedSheetTab = sheet?.selectedOuterTab ?: 0,
+                        extensionUpdateBadgeCount = sheet?.extensionUpdateBadgeCount ?: 0,
+                        onOpenExtensionsSheet = { tabIndex ->
+                            openExtensionsSheet(tabIndex)
+                        },
                         nestedScrollConnection = scrollConnection,
-                        sheetCoordinator = coordinator,
                         onSourceClick = { onSourceClick(it) },
                         onPinClick = { onSourcePinClick(it) },
                         onLatestClick = { onSourceLatestClick(it) },
@@ -278,6 +294,7 @@ class BrowseController :
         sheetCoordinator = coordinator
         extSheet = sheet
         sheet.onCreate(this)
+        sheet.sheetBehavior?.isFitToContents = true
         sheet.sheetBehavior?.isGestureInsetBottomIgnored = true
         preferences
             .extensionInstaller()
@@ -305,6 +322,10 @@ class BrowseController :
                     }
                     if (!sheet.sheetToolbarView.isVisible) {
                         sheet.sheetToolbarView.isVisible = true
+                    }
+                    if (progress > 0.05f && mainShellState?.appBarScrollProgress != 0f) {
+                        recordAppBarScrollProgress(0f)
+                        recordBottomBarHiddenProgress(0f)
                     }
                     setBottomSheetTabs(max(0f, progress))
                 }
@@ -365,6 +386,9 @@ class BrowseController :
                     sheet.sheetLayoutView.isFocusable = state == BottomSheetBehavior.STATE_COLLAPSED
                     if (state == BottomSheetBehavior.STATE_COLLAPSED || state == BottomSheetBehavior.STATE_EXPANDED) {
                         setBottomSheetTabs(if (state == BottomSheetBehavior.STATE_COLLAPSED) 0f else 1f)
+                        if (state == BottomSheetBehavior.STATE_COLLAPSED) {
+                            detachExtensionsSheetOverlay()
+                        }
                     }
                 }
             },
@@ -477,25 +501,36 @@ class BrowseController :
     fun updateTitleAndMenu() {
         if (isControllerVisible) {
             val activity = (activity as? MainActivity) ?: return
-            activityBinding?.appBar?.isInvisible = showingExtensions
-            mainShellState?.appBarVisible = !showingExtensions
-            activity.setStatusBarColorTransparent(showingExtensions)
+            activityBinding?.appBar?.isInvisible = false
+            mainShellState?.appBarVisible = true
+            activity.setStatusBarColorTransparent(false)
+            if (showingExtensions) {
+                mainShellState?.let { shell ->
+                    shell.sheetBackdropAnimate = false
+                    shell.sheetBackdropAlpha = 1f
+                    shell.onSheetBackdropClick = { hideSheet() }
+                }
+            } else if (sheetSlideProgress <= 0.001f) {
+                mainShellState?.clearSheetBackdrop()
+            }
             updateSheetMenu()
         }
     }
 
     fun setBottomSheetTabs(progress: Float) {
         val sheet = extSheet ?: return
-        val clamped = max(0f, progress)
+        val clamped = progress.coerceIn(0f, 1f)
+        sheetSlideProgress = clamped
         val halfStepProgress = (max(0.5f, clamped) - 0.5f) * 2f
+        val statusTopPx =
+            mainShellState?.statusBarHeightPx?.takeIf { it > 0 }
+                ?: view?.rootWindowInsetsCompat?.getInsets(WindowInsetsCompat.Type.statusBars())?.top
+                ?: activityBinding?.appBar?.paddingTop
+                ?: 0
         val targetTopMargin =
-            (
-                activityBinding
-                    ?.appBar
-                    ?.paddingTop
-                    ?.minus(9f.dpToPx)
-                    ?.plus(toolbarHeight ?: 0) ?: 0f
-            ).toInt().coerceAtLeast(0)
+            (statusTopPx - 9f.dpToPx + (toolbarHeight ?: 56.dpToPx))
+                .toInt()
+                .coerceAtLeast(0)
         val composeTabs = sheet.composeTabsView
         val currentTopMargin = (composeTabs.layoutParams as? ViewGroup.MarginLayoutParams)?.topMargin ?: 0
         if (currentTopMargin != targetTopMargin) {
@@ -509,18 +544,61 @@ class BrowseController :
         sheet.pagerView.translationY = offsetY
         sheet.pillView.alpha = (1f - clamped) * 0.25f
         sheet.sheetToolbarView.alpha = clamped
-        if (isControllerVisible) {
-            activityBinding?.appBar?.alpha = ((1f - clamped * 3f) + 0.5f).coerceIn(0f, 1f)
-        }
-
         sheet.updateGradiantBGRadius(
             ogRadius,
             deviceRadius,
             clamped,
             sheet.sheetLayoutView,
         )
-
+        if (isControllerVisible) {
+            mainShellState?.let { shell ->
+                shell.sheetBackdropAnimate = false
+                shell.sheetBackdropAlpha = clamped
+                shell.onSheetBackdropClick = if (clamped > 0.05f) ({ hideSheet() }) else null
+            }
+        }
         sheet.pagerView.alpha = (clamped * 10f).coerceIn(0f, 1f)
+    }
+
+    private fun openExtensionsSheet(tabIndex: Int? = null) {
+        if (!isBindingInitialized) return
+        val sheet = extSheet ?: return
+        recordAppBarScrollProgress(0f)
+        recordBottomBarHiddenProgress(0f)
+        setBottomPadding()
+        if (tabIndex != null) {
+            sheet.selectOuterTab(tabIndex)
+        }
+        sheet.fetchOnlineExtensionsIfNeeded()
+        sheet.sheetBehavior?.state = BottomSheetBehavior.STATE_COLLAPSED
+        setBottomSheetTabs(0f)
+        attachExtensionsSheetOverlay()
+        val coordinator = sheetCoordinator ?: return
+        coordinator.doOnLayout {
+            coordinator.post {
+                sheet.sheetToolbarView.isVisible = true
+                sheet.sheetBehavior?.expand()
+            }
+        }
+    }
+
+    private fun attachExtensionsSheetOverlay() {
+        val coordinator = sheetCoordinator ?: return
+        sheetOverlayActive = true
+        mainShellState?.setSheetOverlay(this) {
+            AndroidView(
+                factory = {
+                    (coordinator.parent as? ViewGroup)?.removeView(coordinator)
+                    coordinator
+                },
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
+    }
+
+    private fun detachExtensionsSheetOverlay() {
+        sheetOverlayActive = false
+        mainShellState?.clearSheetOverlay(this)
     }
 
     private fun setBottomPadding() {
@@ -545,8 +623,7 @@ class BrowseController :
     }
 
     override fun showSheet() {
-        if (!isBindingInitialized) return
-        extSheet?.sheetBehavior?.expand()
+        openExtensionsSheet()
     }
 
     fun updateAllPendingExtensions() {
@@ -561,10 +638,10 @@ class BrowseController :
 
     override fun toggleSheet() {
         val sheet = extSheet ?: return
-        if (!sheet.sheetBehavior.isCollapsed()) {
+        if (showingExtensions || !sheet.sheetBehavior.isCollapsed()) {
             sheet.sheetBehavior?.collapse()
         } else {
-            sheet.sheetBehavior?.expand()
+            openExtensionsSheet()
         }
     }
 
@@ -608,6 +685,7 @@ class BrowseController :
     }
 
     override fun onDestroyView(view: View) {
+        detachExtensionsSheetOverlay()
         adapter = null
         searchHistory.onDestroyView()
         extSheet?.onDestroy()
@@ -639,6 +717,7 @@ class BrowseController :
             }
         }
         if (!type.isEnter) {
+            detachExtensionsSheetOverlay()
             val sheet = extSheet
             sheet?.canExpand = false
             activityBinding?.appBar?.alpha = 1f
@@ -649,6 +728,14 @@ class BrowseController :
                 searchView.clearFocus()
             }
         } else {
+            if (showingExtensions) {
+                attachExtensionsSheetOverlay()
+                sheetCoordinator?.doOnLayout {
+                    extSheet?.sheetToolbarView?.isVisible = true
+                    setBottomSheetTabs(1f)
+                    updateTitleAndMenu()
+                }
+            }
             extSheet?.presenter?.refreshMigrations()
             updateTitleAndMenu()
         }

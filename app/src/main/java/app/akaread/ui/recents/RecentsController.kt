@@ -13,14 +13,18 @@ import android.view.inputmethod.InputMethodManager
 import androidx.activity.BackEventCompat
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.view.ActionMode
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.core.content.edit
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
@@ -73,6 +77,8 @@ import app.akaread.ui.base.controller.compose.ComposeViewBinding
 import app.akaread.ui.base.controller.compose.createComposeViewBinding
 import app.akaread.ui.base.controller.compose.setOwnersFrom
 import app.akaread.ui.reader.ReaderActivity
+import app.akaread.presentation.recents.DownloadsSheetContent
+import app.akaread.ui.recents.compose.DownloadsDockSheet
 import app.akaread.ui.recents.compose.RECENTS_EXTRA_PLACEHOLDER_ID
 import app.akaread.ui.recents.compose.RecentsComposeHost
 import app.akaread.ui.recents.compose.RecentsUiStateMapper
@@ -154,6 +160,7 @@ class RecentsController(
     private var actionMode: ActionMode? = null
     private var selectionState by mutableStateOf(SelectionState<Long>())
     private var bulkActions by mutableStateOf<List<BulkActionItem>>(emptyList())
+    private var downloadsSheetBackProgress by mutableFloatStateOf(0f)
 
     private val showingDownloads: Boolean
         get() = uiState.downloadsSheetVisible
@@ -266,6 +273,7 @@ class RecentsController(
                         getBottomBarProgress = { shellState?.bottomBarHiddenProgress ?: 0f },
                         setBottomBarProgress = ::recordBottomBarHiddenProgress,
                         appBarRangePxProvider = { shellState?.actualAppBarHeightPx?.toFloat() ?: 0f },
+                        twoStageAppBarProvider = { shellState?.hasMorphingHeader == true },
                     )
                 Surface(
                     modifier = Modifier.fillMaxSize(),
@@ -324,6 +332,7 @@ class RecentsController(
             }
         }
 
+        attachDownloadsSheetOverlay()
         isRefreshingFromLibrary = LibraryUpdateJob.isRunning(view.context)
         if (isBindingInitialized) {
             uiState = uiState.copy(isRefreshing = isRefreshingFromLibrary)
@@ -472,15 +481,21 @@ class RecentsController(
             presenter.preferences.recentsViewType().get() != presenter.viewType.mainValue
 
     override fun handleOnBackStarted(backEvent: BackEventCompat) {
+        if (showingDownloads) {
+            downloadsSheetBackProgress = 0f
+        }
     }
 
     override fun handleOnBackProgressed(backEvent: BackEventCompat) {
-        if (!showingDownloads && !uiState.updatesFilterSheetVisible) {
+        if (showingDownloads) {
+            downloadsSheetBackProgress = backEvent.progress.coerceIn(0f, 1f)
+        } else if (!uiState.updatesFilterSheetVisible) {
             super.handleOnBackProgressed(backEvent)
         }
     }
 
     override fun handleOnBackCancelled() {
+        downloadsSheetBackProgress = 0f
         if (!showingDownloads && !uiState.updatesFilterSheetVisible) {
             super.handleOnBackCancelled()
         }
@@ -528,10 +543,57 @@ class RecentsController(
     }
 
     override fun onDestroyView(view: View) {
+        mainShellState?.clearSheetOverlay(this)
         destroyActionModeIfNeeded()
         super.onDestroyView(view)
         displaySheet?.dismiss()
         displaySheet = null
+    }
+
+    private fun attachDownloadsSheetOverlay() {
+        mainShellState?.setSheetOverlay(this) {
+            val shellState = mainShellState
+            val restingBottomDp = with(LocalDensity.current) { (shellState?.restingBottomPaddingPx ?: 0).toDp() }
+            Box(modifier = Modifier.fillMaxSize()) {
+                DownloadsDockSheet(
+                    visible = uiState.downloadsSheetVisible,
+                    blurState = null,
+                    bottomContentPadding = restingBottomDp,
+                    backProgress = downloadsSheetBackProgress,
+                    onBackdropProgress = { progress ->
+                        if (isControllerVisible) {
+                            mainShellState?.let { shell ->
+                                shell.sheetBackdropAnimate = false
+                                shell.sheetBackdropAlpha = progress
+                                shell.onSheetBackdropClick = if (progress > 0.05f) ({ setDownloadsSheetVisible(false) }) else null
+                            }
+                        }
+                    },
+                    onDismiss = { setDownloadsSheetVisible(false) },
+                    modifier = Modifier.align(Alignment.BottomCenter),
+                ) {
+                    DownloadsSheetContent(
+                        downloads = uiState.downloads,
+                        isPaused = uiState.downloadsPaused,
+                        isIndexingDownloads = uiState.isIndexingDownloads,
+                        onPauseClick = ::onPauseDownloads,
+                        onResumeClick = ::onResumeDownloads,
+                        onCancelDownload = ::onCancelDownload,
+                        onCancelSeries = ::onCancelSeries,
+                        onDownloadClick = ::onDownloadItemClick,
+                        onClearQueueClick = ::onClearQueueClick,
+                        onForceBypassClick = ::onForceBypassClick,
+                        forceBypassEnabled = forceBypassEnabled,
+                        onMoveToTop = ::onMoveDownloadToTop,
+                        onMoveToBottom = ::onMoveDownloadToBottom,
+                        onMoveSeriesToTop = ::onMoveSeriesToTop,
+                        onMoveSeriesToBottom = ::onMoveSeriesToBottom,
+                        onReorder = ::onReorderDownloads,
+                        onSort = ::onSortDownloads,
+                    )
+                }
+            }
+        }
     }
 
     fun refresh() = presenter.getRecents()
@@ -546,6 +608,7 @@ class RecentsController(
             (activity as? MainActivity)?.showNotificationPermissionPrompt()
         }
         hasLoadedOnce = true
+        attachDownloadsSheetOverlay()
         isRefreshingFromLibrary = LibraryUpdateJob.isRunning(view.context)
         if (isControllerVisible) {
             activityBinding?.appBar?.lockYPos = false
@@ -1097,6 +1160,7 @@ class RecentsController(
     private fun setDownloadsSheetVisible(visible: Boolean) {
         if (!isBindingInitialized) return
         if (uiState.downloadsSheetVisible == visible) return
+        downloadsSheetBackProgress = 0f
         if (visible) {
             recordAppBarScrollProgress(0f)
             recordBottomBarHiddenProgress(0f)
@@ -1137,6 +1201,7 @@ class RecentsController(
                 )
             withUIContext {
                 if (!isBindingInitialized) return@withUIContext
+                mainShellState?.clearSheetBackdrop()
                 uiState =
                     uiState.copy(
                         downloadsSheetVisible = false,
@@ -1516,6 +1581,7 @@ class RecentsController(
     ) {
         super.onChangeStarted(handler, type)
         if (type.isEnter) {
+            attachDownloadsSheetOverlay()
             markUpdatesSeenIfNeeded()
             if (type == ControllerChangeType.POP_ENTER) refresh()
             setDownloadsSheetVisible(false)
@@ -1523,6 +1589,7 @@ class RecentsController(
                 setupTabs(true)
             }
         } else {
+            mainShellState?.clearSheetOverlay(this)
             destroyActionModeIfNeeded()
             val lastController = router.backstack.lastOrNull()?.controller
             if (lastController !is DialogController) {

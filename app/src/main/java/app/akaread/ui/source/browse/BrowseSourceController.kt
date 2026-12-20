@@ -220,6 +220,7 @@ open class BrowseSourceController(
                         getBottomBarProgress = { shellState?.bottomBarHiddenProgress ?: 0f },
                         setBottomBarProgress = ::recordBottomBarHiddenProgress,
                         appBarRangePxProvider = { shellState?.actualAppBarHeightPx?.toFloat() ?: 0f },
+                        twoStageAppBarProvider = { shellState?.hasMorphingHeader == true },
                     )
                 Surface(
                     modifier = Modifier.fillMaxSize(),

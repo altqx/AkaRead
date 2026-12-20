@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxSize
@@ -196,6 +197,8 @@ fun LibraryScreen(
     onPageScrollStateChanged: (categoryIndex: Int, isAtTop: Boolean, isScrolling: Boolean) -> Unit =
         { _, _, _ -> },
     onScrollProgressChanged: (appBarProgress: Float, bottomBarProgress: Float) -> Unit = { _, _ -> },
+    appBarRangePxProvider: (() -> Float)? = null,
+    twoStageAppBarProvider: (() -> Boolean)? = null,
 ) {
     val categories = state.categories
     val safeSelectedIndex =
@@ -210,6 +213,8 @@ fun LibraryScreen(
     val currentOnCategorySelected by rememberUpdatedState(onCategorySelected)
     val currentOnVisibleCategoryChanged by rememberUpdatedState(onVisibleCategoryChanged)
     val currentOnScrollProgressChanged by rememberUpdatedState(onScrollProgressChanged)
+    val currentAppBarRangeProvider by rememberUpdatedState(appBarRangePxProvider)
+    val currentTwoStageAppBarProvider by rememberUpdatedState(twoStageAppBarProvider)
 
     var hasSnappedInitial by remember { mutableStateOf(categories.isNotEmpty()) }
     var pendingTargetPage by remember { mutableStateOf<Int?>(null) }
@@ -220,13 +225,18 @@ fun LibraryScreen(
     val density = LocalDensity.current
     val layoutDirection = LocalLayoutDirection.current
     val coroutineScope = rememberCoroutineScope()
-    val appBarScrollDistancePx = with(density) { 114.dp.toPx() }
+    val defaultAppBarScrollDistancePx = with(density) { 220.dp.toPx() }
     val bottomBarScrollDistancePx = with(density) { 80.dp.toPx() }
-    var appBarScrollOffsetPx by remember { mutableFloatStateOf(0f) }
+    var appBarScrollProgress by remember { mutableFloatStateOf(0f) }
     var bottomBarScrollOffsetPx by remember { mutableFloatStateOf(0f) }
 
+    val resolveAppBarRangePx = {
+        val measured = currentAppBarRangeProvider?.invoke() ?: 0f
+        if (measured > 1f) measured else defaultAppBarScrollDistancePx
+    }
+
     val barScrollAnimator =
-        remember(appBarScrollDistancePx, bottomBarScrollDistancePx, coroutineScope) {
+        remember(bottomBarScrollDistancePx, coroutineScope) {
             object {
                 var snapJob: Job? = null
                 var snapToken: Int = 0
@@ -243,10 +253,10 @@ fun LibraryScreen(
                     targetAppBar: Float,
                     targetBottomBar: Float,
                 ) {
-                    val startAppBar = (appBarScrollOffsetPx / appBarScrollDistancePx).coerceIn(0f, 1f)
+                    val startAppBar = appBarScrollProgress.coerceIn(0f, 1f)
                     val startBottomBar = (bottomBarScrollOffsetPx / bottomBarScrollDistancePx).coerceIn(0f, 1f)
-                    val snapAppBar = startAppBar != targetAppBar
-                    val snapBottomBar = startBottomBar != targetBottomBar
+                    val snapAppBar = kotlin.math.abs(startAppBar - targetAppBar) > 0.01f
+                    val snapBottomBar = kotlin.math.abs(startBottomBar - targetBottomBar) > 0.01f
                     if (!snapAppBar && !snapBottomBar) {
                         cancel()
                         return
@@ -266,7 +276,7 @@ fun LibraryScreen(
                                             targetValue = targetAppBar,
                                             animationSpec = tween(durationMillis = 180),
                                         ) { value, _ ->
-                                            appBarScrollOffsetPx = value * appBarScrollDistancePx
+                                            appBarScrollProgress = value
                                             currentOnScrollProgressChanged(
                                                 value,
                                                 (bottomBarScrollOffsetPx / bottomBarScrollDistancePx).coerceIn(0f, 1f),
@@ -283,7 +293,7 @@ fun LibraryScreen(
                                         ) { value, _ ->
                                             bottomBarScrollOffsetPx = value * bottomBarScrollDistancePx
                                             currentOnScrollProgressChanged(
-                                                (appBarScrollOffsetPx / appBarScrollDistancePx).coerceIn(0f, 1f),
+                                                appBarScrollProgress.coerceIn(0f, 1f),
                                                 value,
                                             )
                                         }
@@ -301,7 +311,7 @@ fun LibraryScreen(
         }
 
     val nestedScrollConnection =
-        remember(appBarScrollDistancePx, bottomBarScrollDistancePx, barScrollAnimator) {
+        remember(bottomBarScrollDistancePx, barScrollAnimator) {
             object : NestedScrollConnection {
                 override fun onPreScroll(
                     available: Offset,
@@ -321,13 +331,14 @@ fun LibraryScreen(
                     val dy = -consumed.y
                     if (dy != 0f) {
                         barScrollAnimator.cancel()
-                        appBarScrollOffsetPx = (appBarScrollOffsetPx + dy).coerceIn(0f, appBarScrollDistancePx)
+                        val appBarRangePx = resolveAppBarRangePx()
+                        appBarScrollProgress = (appBarScrollProgress + dy / appBarRangePx).coerceIn(0f, 1f)
                         bottomBarScrollOffsetPx = (bottomBarScrollOffsetPx + dy).coerceIn(0f, bottomBarScrollDistancePx)
                         currentOnScrollProgressChanged(
-                            appBarScrollOffsetPx / appBarScrollDistancePx,
+                            appBarScrollProgress,
                             bottomBarScrollOffsetPx / bottomBarScrollDistancePx,
                         )
-                    } else if (available.y > 0f && (appBarScrollOffsetPx != 0f || bottomBarScrollOffsetPx != 0f)) {
+                    } else if (available.y > 0f && (appBarScrollProgress != 0f || bottomBarScrollOffsetPx != 0f)) {
                         barScrollAnimator.snapTo(0f, 0f)
                     }
                     return Offset.Zero
@@ -337,22 +348,29 @@ fun LibraryScreen(
                     consumed: Velocity,
                     available: Velocity,
                 ): Velocity {
-                    val startAppBar = (appBarScrollOffsetPx / appBarScrollDistancePx).coerceIn(0f, 1f)
+                    val startAppBar = appBarScrollProgress.coerceIn(0f, 1f)
                     val startBottomBar = (bottomBarScrollOffsetPx / bottomBarScrollDistancePx).coerceIn(0f, 1f)
-                    val snapAppBar = startAppBar in 0.01f..0.99f
+                    val twoStage = currentTwoStageAppBarProvider?.invoke() == true
+                    val targetAppBar =
+                        if (twoStage) {
+                            when {
+                                startAppBar < 0.25f -> 0f
+                                startAppBar < 0.75f -> 0.5f
+                                else -> 1f
+                            }
+                        } else {
+                            if (startAppBar >= 0.5f) 1f else 0f
+                        }
+                    val snapAppBar = kotlin.math.abs(startAppBar - targetAppBar) > 0.01f
                     val snapBottomBar = startBottomBar in 0.01f..0.99f
                     if (!snapAppBar && !snapBottomBar) return Velocity.Zero
 
-                    val targetAppBar = if (snapAppBar) {
-                        if (startAppBar >= 0.5f) 1f else 0f
-                    } else {
-                        startAppBar
-                    }
-                    val targetBottomBar = if (snapBottomBar) {
-                        if (startBottomBar >= 0.5f) 1f else 0f
-                    } else {
-                        startBottomBar
-                    }
+                    val targetBottomBar =
+                        if (snapBottomBar) {
+                            if (startBottomBar >= 0.5f) 1f else 0f
+                        } else {
+                            startBottomBar
+                        }
                     barScrollAnimator.snapTo(targetAppBar, targetBottomBar)
                     return Velocity.Zero
                 }
@@ -440,7 +458,7 @@ fun LibraryScreen(
         )
     val handlePageScrollStateChanged: (Int, Boolean, Boolean) -> Unit = { categoryIndex, isAtTop, isScrolling ->
         if ((!state.useCategoryTabs || categoryIndex == currentSelected) && isAtTop) {
-            if (appBarScrollOffsetPx != 0f || bottomBarScrollOffsetPx != 0f) {
+            if (appBarScrollProgress != 0f || bottomBarScrollOffsetPx != 0f) {
                 barScrollAnimator.snapTo(0f, 0f)
             }
         }
@@ -625,6 +643,8 @@ fun LibraryScreen(
                             )
                         }
                     }
+                val statusBarTopPx = WindowInsets.statusBars.getTop(density)
+                val collapsibleHeaderPx = (with(density) { topPadding.toPx() } - statusBarTopPx).coerceAtLeast(0f)
                 Surface(
                     color =
                         if (libraryBlurState != null) {
@@ -637,7 +657,7 @@ fun LibraryScreen(
                             .align(Alignment.TopCenter)
                             .fillMaxWidth()
                             .padding(top = topPadding)
-                            .graphicsLayer { translationY = -appBarScrollOffsetPx }
+                            .graphicsLayer { translationY = -collapsibleHeaderPx * appBarScrollProgress }
                             .blurBarBackground(
                                 libraryBlurState,
                                 MaterialTheme.colorScheme.surface.copy(alpha = 0.74f),
@@ -1474,6 +1494,12 @@ private fun LazyListFastScrollbar(
     val totalItemsCount by remember(listState) { derivedStateOf { listState.layoutInfo.totalItemsCount } }
     val visibleItemsCount by remember(listState) { derivedStateOf { listState.layoutInfo.visibleItemsInfo.size } }
     val firstVisibleItemIndex by remember(listState) { derivedStateOf { listState.firstVisibleItemIndex } }
+    val firstItemProgress by remember(listState) {
+        derivedStateOf {
+            val size = listState.layoutInfo.visibleItemsInfo.firstOrNull()?.size?.coerceAtLeast(1) ?: 1
+            (listState.firstVisibleItemScrollOffset.toFloat() / size).coerceIn(0f, 1f)
+        }
+    }
     val canScrollForward by remember(listState) { derivedStateOf { listState.canScrollForward } }
     val canScrollBackward by remember(listState) { derivedStateOf { listState.canScrollBackward } }
     val isScrolling by remember(listState) { derivedStateOf { listState.isScrollInProgress } }
@@ -1481,6 +1507,7 @@ private fun LazyListFastScrollbar(
         totalItemsCount = totalItemsCount,
         visibleItemsCount = visibleItemsCount,
         firstVisibleItemIndex = firstVisibleItemIndex,
+        firstItemProgress = firstItemProgress,
         canScrollForward = canScrollForward,
         canScrollBackward = canScrollBackward,
         isScrolling = isScrolling,
@@ -1511,6 +1538,12 @@ private fun LazyGridFastScrollbar(
     val totalItemsCount by remember(gridState) { derivedStateOf { gridState.layoutInfo.totalItemsCount } }
     val visibleItemsCount by remember(gridState) { derivedStateOf { gridState.layoutInfo.visibleItemsInfo.size } }
     val firstVisibleItemIndex by remember(gridState) { derivedStateOf { gridState.firstVisibleItemIndex } }
+    val firstItemProgress by remember(gridState) {
+        derivedStateOf {
+            val size = gridState.layoutInfo.visibleItemsInfo.firstOrNull()?.size?.height?.coerceAtLeast(1) ?: 1
+            (gridState.firstVisibleItemScrollOffset.toFloat() / size).coerceIn(0f, 1f)
+        }
+    }
     val canScrollForward by remember(gridState) { derivedStateOf { gridState.canScrollForward } }
     val canScrollBackward by remember(gridState) { derivedStateOf { gridState.canScrollBackward } }
     val isScrolling by remember(gridState) { derivedStateOf { gridState.isScrollInProgress } }
@@ -1518,6 +1551,7 @@ private fun LazyGridFastScrollbar(
         totalItemsCount = totalItemsCount,
         visibleItemsCount = visibleItemsCount,
         firstVisibleItemIndex = firstVisibleItemIndex,
+        firstItemProgress = firstItemProgress,
         canScrollForward = canScrollForward,
         canScrollBackward = canScrollBackward,
         isScrolling = isScrolling,
@@ -1548,6 +1582,12 @@ private fun LazyStaggeredGridFastScrollbar(
     val totalItemsCount by remember(staggeredState) { derivedStateOf { staggeredState.layoutInfo.totalItemsCount } }
     val visibleItemsCount by remember(staggeredState) { derivedStateOf { staggeredState.layoutInfo.visibleItemsInfo.size } }
     val firstVisibleItemIndex by remember(staggeredState) { derivedStateOf { staggeredState.firstVisibleItemIndex } }
+    val firstItemProgress by remember(staggeredState) {
+        derivedStateOf {
+            val size = staggeredState.layoutInfo.visibleItemsInfo.firstOrNull()?.size?.height?.coerceAtLeast(1) ?: 1
+            (staggeredState.firstVisibleItemScrollOffset.toFloat() / size).coerceIn(0f, 1f)
+        }
+    }
     val canScrollForward by remember(staggeredState) { derivedStateOf { staggeredState.canScrollForward } }
     val canScrollBackward by remember(staggeredState) { derivedStateOf { staggeredState.canScrollBackward } }
     val isScrolling by remember(staggeredState) { derivedStateOf { staggeredState.isScrollInProgress } }
@@ -1555,6 +1595,7 @@ private fun LazyStaggeredGridFastScrollbar(
         totalItemsCount = totalItemsCount,
         visibleItemsCount = visibleItemsCount,
         firstVisibleItemIndex = firstVisibleItemIndex,
+        firstItemProgress = firstItemProgress,
         canScrollForward = canScrollForward,
         canScrollBackward = canScrollBackward,
         isScrolling = isScrolling,

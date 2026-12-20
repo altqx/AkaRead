@@ -2,6 +2,7 @@ package app.akaread.ui.main.compose
 
 import android.graphics.drawable.Drawable
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -84,9 +85,19 @@ class MainShellState {
     var filterButtonVisible by mutableStateOf(false)
     var appBarScrollProgress by mutableFloatStateOf(0f)
     var bottomBarHiddenProgress by mutableFloatStateOf(0f)
+    var hasMorphingHeader by mutableStateOf(false)
+    var predictiveBackProgress by mutableFloatStateOf(0f)
+    var predictiveBackEdge by mutableIntStateOf(0)
+    var predictiveBackTouchY by mutableFloatStateOf(0f)
+    var sheetBackdropAlpha by mutableFloatStateOf(0f)
+    var sheetBackdropAnimate by mutableStateOf(true)
+    var onSheetBackdropClick by mutableStateOf<(() -> Unit)?>(null)
+    var sheetOverlayContent by mutableStateOf<(@Composable () -> Unit)?>(null)
+    private var sheetOverlayOwner: Any? = null
 
     var statusBarHeightPx by mutableIntStateOf(0)
     var actualAppBarHeightPx by mutableIntStateOf(0)
+    var visibleTopBarBottomPx by mutableIntStateOf(0)
     var restingAppBarHeightPx by mutableIntStateOf(0)
     var bottomBarHeightPx by mutableIntStateOf(0)
     var navBarHeightPx by mutableIntStateOf(0)
@@ -97,6 +108,28 @@ class MainShellState {
 
     val restingBottomPaddingPx: Int
         get() = if (!isTablet && bottomNavVisible && bottomBarHeightPx > 0) bottomBarHeightPx else navBarHeightPx
+
+    fun setSheetOverlay(
+        owner: Any,
+        content: @Composable () -> Unit,
+    ) {
+        sheetOverlayOwner = owner
+        sheetOverlayContent = content
+    }
+
+    fun clearSheetOverlay(owner: Any? = null) {
+        if (owner == null || sheetOverlayOwner === owner) {
+            sheetOverlayOwner = null
+            sheetOverlayContent = null
+            clearSheetBackdrop()
+        }
+    }
+
+    fun clearSheetBackdrop() {
+        sheetBackdropAlpha = 0f
+        sheetBackdropAnimate = true
+        onSheetBackdropClick = null
+    }
 
     val snackbarHostState = SnackbarHostState()
 }

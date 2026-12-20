@@ -2,7 +2,15 @@ package app.akaread.ui.main.compose
 
 import android.view.View
 import android.view.ViewGroup
+import androidx.activity.BackEventCompat
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -47,6 +55,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -79,6 +88,7 @@ import app.akaread.ui.main.MainActivity
 import app.akaread.ui.navigation.AkaNavDisplay
 import app.akaread.ui.navigation.AkaNavKey
 import kotlinx.coroutines.flow.collectLatest
+import kotlin.math.pow
 
 @OptIn(ExperimentalHazeApi::class)
 @Composable
@@ -102,6 +112,7 @@ fun MainShellHost(
     LaunchedEffect(state.selectedMainTab) {
         state.appBarScrollProgress = 0f
         state.bottomBarHiddenProgress = 0f
+        state.clearSheetBackdrop()
     }
 
     val effectiveMode =
@@ -144,8 +155,9 @@ fun MainShellHost(
     val statusTopDp = with(density) { statusBarTopPx.toDp() }
     val showSearchBar = state.floatingSearch
 
-    val topRowDp = 56.dp
-    val searchRowDp = 58.dp
+    val topRowDp = EXPANDED_TOP_ROW_DP
+    val bigTitleDp = EXPANDED_BIG_TITLE_DP
+    val searchRowDp = EXPANDED_SEARCH_ROW_DP
     val tabsDp =
         if (state.showTabs && state.tabs.isNotEmpty()) {
             if (state.tabs.size <= 4) 56.dp else 48.dp
@@ -157,15 +169,35 @@ fun MainShellHost(
             state.actionModeActive -> 64.dp
             !state.appBarVisible -> 0.dp
             state.searchActive -> 68.dp
-            effectiveMode == AppBarMode.SEARCH_ONLY -> searchRowDp
+            effectiveMode == AppBarMode.SEARCH_ONLY -> topRowDp + tabsDp
             effectiveMode == AppBarMode.COMPACT -> topRowDp + tabsDp
-            else -> topRowDp + (if (showSearchBar) searchRowDp else 0.dp) + tabsDp
+            else -> topRowDp + bigTitleDp + (if (showSearchBar) searchRowDp else 0.dp) + tabsDp
+        }
+    val isImmersiveBar = state.appBarContainerColor != null
+    val canCollapseAppBar = !isImmersiveBar && !state.searchActive
+    val hasMorphingHeader = effectiveMode == AppBarMode.EXPANDED && canCollapseAppBar
+    val collapseScrollRangeDp =
+        when {
+            hasMorphingHeader && showSearchBar -> 220.dp
+            hasMorphingHeader -> 160.dp
+            else -> restingBarDp
         }
     val restingBarPx = with(density) { restingBarDp.roundToPx() }
+    val collapseScrollRangePx = with(density) { collapseScrollRangeDp.roundToPx() }
+    var measuredHeaderHeightPx by remember { mutableIntStateOf(0) }
     SideEffect {
         if (state.statusBarHeightPx != statusBarTopPx) state.statusBarHeightPx = statusBarTopPx
         if (state.navBarHeightPx != navBarBottomPx) state.navBarHeightPx = navBarBottomPx
         if (state.restingAppBarHeightPx != restingBarPx) state.restingAppBarHeightPx = restingBarPx
+        if (state.actualAppBarHeightPx != collapseScrollRangePx) state.actualAppBarHeightPx = collapseScrollRangePx
+        if (state.hasMorphingHeader != hasMorphingHeader) state.hasMorphingHeader = hasMorphingHeader
+        val visibleBottom =
+            if (!state.actionModeActive && !state.appBarVisible) {
+                statusBarTopPx
+            } else {
+                measuredHeaderHeightPx.takeIf { it > 0 } ?: (statusBarTopPx + restingBarPx)
+            }
+        if (state.visibleTopBarBottomPx != visibleBottom) state.visibleTopBarBottomPx = visibleBottom
     }
 
     val blurBarsEnabled = rememberBlurBarsEnabled()
@@ -176,6 +208,22 @@ fun MainShellHost(
         WindowInsets.systemBars
             .union(WindowInsets.displayCutout)
             .only(WindowInsetsSides.Horizontal)
+    val animatedBackProgress by animateFloatAsState(
+        targetValue = state.predictiveBackProgress.coerceIn(0f, 1f),
+        animationSpec =
+            if (state.predictiveBackProgress > 0f) {
+                snap()
+            } else {
+                spring(stiffness = Spring.StiffnessMediumLow)
+            },
+        label = "shellPredictiveBack",
+    )
+
+    val headerBackdropAlpha by animateFloatAsState(
+        targetValue = state.sheetBackdropAlpha.coerceIn(0f, 1f),
+        animationSpec = if (state.sheetBackdropAnimate) tween(200) else snap(),
+        label = "headerSheetBackdrop",
+    )
 
     CompositionLocalProvider(
         LocalBlurBarsEnabled provides blurBarsEnabled,
@@ -186,7 +234,30 @@ fun MainShellHost(
             color = MaterialTheme.colorScheme.background,
         ) {
             val mainContentPane: @Composable (Modifier) -> Unit = { paneModifier ->
-                Box(paneModifier.windowInsetsPadding(horizontalSystemInsets)) {
+                Box(
+                    paneModifier
+                        .windowInsetsPadding(horizontalSystemInsets)
+                        .graphicsLayer {
+                            val raw = animatedBackProgress
+                            if (raw <= 0.001f) return@graphicsLayer
+                            val eased = 1f - (1f - raw).pow(2f)
+                            val scale = 1f - 0.10f * eased
+                            scaleX = scale
+                            scaleY = scale
+                            val dir = if (state.predictiveBackEdge == BackEventCompat.EDGE_RIGHT) -1f else 1f
+                            translationX = dir * size.width * 0.08f * eased
+                            val normalizedY =
+                                if (size.height > 0f) {
+                                    (state.predictiveBackTouchY / size.height).coerceIn(0f, 1f) - 0.5f
+                                } else {
+                                    0f
+                                }
+                            translationY = normalizedY * 28.dp.toPx() * eased
+                            shape = RoundedCornerShape(28.dp * eased)
+                            clip = true
+                            alpha = 1f - 0.12f * eased
+                        },
+                ) {
                     AkaNavDisplay(
                         backStack = navBackStack,
                         onPop = { activity.handleNavBack() },
@@ -221,6 +292,7 @@ fun MainShellHost(
                                 Modifier
                                     .align(Alignment.TopCenter)
                                     .fillMaxWidth()
+                                    .onSizeChanged { measuredHeaderHeightPx = it.height }
                                     .blurBarBackground(
                                         blurState,
                                         MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.72f),
@@ -236,8 +308,7 @@ fun MainShellHost(
                                         Modifier
                                             .fillMaxWidth()
                                             .height(64.dp)
-                                            .padding(horizontal = 4.dp)
-                                            .onSizeChanged { state.actualAppBarHeightPx = it.height },
+                                            .padding(horizontal = 4.dp),
                                 ) {
                                     IconButton(onClick = { activity.finishShellActionMode() }) {
                                         Icon(
@@ -267,14 +338,26 @@ fun MainShellHost(
                         val containerOverride =
                             state.appBarContainerColor
                                 ?: if (state.statusBarTransparent && !state.appBarSolid) Color.Transparent else null
-                        val isImmersiveBar = state.appBarContainerColor != null
-                        val canCollapseAppBar = !isImmersiveBar && !state.searchActive
-                        val topRowPx = with(density) { topRowDp.toPx() }
+                        val morphProgressProvider: () -> Float = {
+                            val p = state.appBarScrollProgress.coerceIn(0f, 1f)
+                            if (hasMorphingHeader) (p / 0.5f).coerceIn(0f, 1f) else p
+                        }
+                        val hideProgressProvider: () -> Float = {
+                            val p = state.appBarScrollProgress.coerceIn(0f, 1f)
+                            if (!canCollapseAppBar) {
+                                0f
+                            } else if (hasMorphingHeader) {
+                                ((p - 0.5f) / 0.5f).coerceIn(0f, 1f)
+                            } else {
+                                p
+                            }
+                        }
                         Column(
                             modifier =
                                 Modifier
                                     .align(Alignment.TopCenter)
-                                    .fillMaxWidth(),
+                                    .fillMaxWidth()
+                                    .onSizeChanged { measuredHeaderHeightPx = it.height },
                         ) {
                             if (statusTopDp > 0.dp) {
                                 val transparentStatus =
@@ -316,12 +399,13 @@ fun MainShellHost(
                                                         .fillMaxSize()
                                                         .blurBarBackground(blurState, surfaceColor.copy(alpha = 0.72f))
                                                         .drawBehind {
-                                                            val p = state.appBarScrollProgress.coerceIn(0f, 1f)
-                                                            if (p > 0.01f) {
-                                                                drawRect(surfaceContainerColor.copy(alpha = 0.22f * p))
+                                                            val m = morphProgressProvider()
+                                                            if (m > 0.01f) {
+                                                                drawRect(surfaceContainerColor.copy(alpha = 0.22f * m))
                                                             }
-                                                            if (canCollapseAppBar && !state.isTablet && p > 0.85f) {
-                                                                val edgeAlpha = ((p - 0.85f) / 0.15f).coerceIn(0f, 1f)
+                                                            val h = hideProgressProvider()
+                                                            if (canCollapseAppBar && !state.isTablet && h > 0.85f) {
+                                                                val edgeAlpha = ((h - 0.85f) / 0.15f).coerceIn(0f, 1f)
                                                                 val strokePx = 0.5.dp.toPx()
                                                                 drawLine(
                                                                     color = hairlineBaseColor.copy(alpha = 0.35f * edgeAlpha),
@@ -339,10 +423,11 @@ fun MainShellHost(
                                                     Modifier
                                                         .fillMaxSize()
                                                         .drawBehind {
-                                                            val p = state.appBarScrollProgress.coerceIn(0f, 1f)
-                                                            drawRect(lerp(surfaceColor, surfaceContainerColor, p))
-                                                            if (canCollapseAppBar && !state.isTablet && p > 0.85f) {
-                                                                val edgeAlpha = ((p - 0.85f) / 0.15f).coerceIn(0f, 1f)
+                                                            val m = morphProgressProvider()
+                                                            drawRect(lerp(surfaceColor, surfaceContainerColor, m))
+                                                            val h = hideProgressProvider()
+                                                            if (canCollapseAppBar && !state.isTablet && h > 0.85f) {
+                                                                val edgeAlpha = ((h - 0.85f) / 0.15f).coerceIn(0f, 1f)
                                                                 val strokePx = 0.5.dp.toPx()
                                                                 drawLine(
                                                                     color = hairlineBaseColor.copy(alpha = 0.35f * edgeAlpha),
@@ -361,8 +446,7 @@ fun MainShellHost(
                                 modifier =
                                     Modifier
                                         .fillMaxWidth()
-                                        .clipToBounds()
-                                        .onSizeChanged { state.actualAppBarHeightPx = it.height },
+                                        .clipToBounds(),
                             ) {
                                 ExpandedAppBar(
                                     mode = effectiveMode,
@@ -384,7 +468,7 @@ fun MainShellHost(
                                     onSearchLongPress = { activity.onShellSearchLongPress() },
                                     onNavigationClick = navClick,
                                     navigationIcon = navIcon,
-                                    scrollProgressProvider = { state.appBarScrollProgress },
+                                    scrollProgressProvider = morphProgressProvider,
                                     titleAlphaProvider = { state.toolbarTitleAlpha ?: 1f },
                                     containerColorOverride = containerOverride,
                                     useLargeToolbar = state.useLargeToolbar,
@@ -393,18 +477,14 @@ fun MainShellHost(
                                     blurState = blurState,
                                     modifier =
                                         Modifier.graphicsLayer {
-                                            if (!canCollapseAppBar) {
+                                            if (!canCollapseAppBar || state.isTablet) {
                                                 translationY = 0f
+                                                alpha = 1f
                                                 return@graphicsLayer
                                             }
-                                            val p = state.appBarScrollProgress.coerceIn(0f, 1f)
-                                            val collapsePx =
-                                                if (state.isTablet) {
-                                                    if (effectiveMode == AppBarMode.EXPANDED && showSearchBar) topRowPx else 0f
-                                                } else {
-                                                    size.height
-                                                }
-                                            translationY = -collapsePx * p
+                                            val h = hideProgressProvider()
+                                            translationY = -size.height * h
+                                            alpha = (1f - h * 1.15f).coerceIn(0f, 1f)
                                         },
                                     trailingActions = {
                                         if (effectiveMode == AppBarMode.COMPACT && state.hasSearch && !state.searchActive) {
@@ -417,12 +497,32 @@ fun MainShellHost(
                                         }
                                         ShellMenuActions(
                                             items = state.menuItems,
-                                            maxInline = if (effectiveMode == AppBarMode.SEARCH_ONLY) 2 else 3,
+                                            maxInline = 3,
                                             onDispatch = { activity.dispatchShellMenuItem(it) },
                                         )
                                     },
                                 )
                             }
+                        }
+                    }
+
+                    if (headerBackdropAlpha > 0.001f) {
+                        Box(
+                            modifier =
+                                Modifier
+                                    .fillMaxSize()
+                                    .background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.32f * headerBackdropAlpha))
+                                    .clickable(
+                                        interactionSource = remember { MutableInteractionSource() },
+                                        indication = null,
+                                        onClick = { state.onSheetBackdropClick?.invoke() },
+                                    ),
+                        )
+                    }
+
+                    state.sheetOverlayContent?.let { overlay ->
+                        Box(modifier = Modifier.fillMaxSize()) {
+                            overlay()
                         }
                     }
 

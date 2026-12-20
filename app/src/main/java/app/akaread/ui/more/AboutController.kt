@@ -1,15 +1,40 @@
 package app.akaread.ui.more
 
-import android.app.Dialog
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle
 import android.text.method.LinkMovementMethod
-import android.view.View
 import android.widget.TextView
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.getSystemService
 import androidx.core.net.toUri
 import app.akaread.di.AppGraph
@@ -22,14 +47,13 @@ import app.akaread.data.updater.AppUpdateNotifier
 import app.akaread.data.updater.AppUpdateResult
 import app.akaread.data.updater.GITHUB_URL
 import app.akaread.data.updater.RELEASE_URL
-import app.akaread.ui.base.controller.DialogController
+import app.akaread.ui.base.controller.compose.ComposeDialogController
 import app.akaread.ui.setting.compose.AboutScreen
 import app.akaread.ui.setting.compose.ComposeSettingsController
 import app.akaread.util.CrashLogUtil
 import app.akaread.util.lang.toTimestampString
 import app.akaread.util.system.isOnline
 import app.akaread.util.system.localeContext
-import app.akaread.util.system.materialAlertDialog
 import app.akaread.util.system.toast
 import app.akaread.util.view.openInBrowser
 import app.akaread.util.view.snack
@@ -169,7 +193,7 @@ class AboutController : ComposeSettingsController() {
 
     class NewUpdateDialogController(
         bundle: Bundle? = null,
-    ) : DialogController(bundle) {
+    ) : ComposeDialogController(bundle) {
         constructor(body: String, url: String, isBeta: Boolean?, version: String = "") : this(
             Bundle().apply {
                 putString(BODY_KEY, body)
@@ -179,45 +203,124 @@ class AboutController : ComposeSettingsController() {
             },
         )
 
-        override fun onCreateDialog(savedViewState: Bundle?): Dialog {
+        @OptIn(ExperimentalLayoutApi::class)
+        @Composable
+        override fun DialogContent() {
+            val context = LocalContext.current
             val releaseBody =
-                (args.getString(BODY_KEY) ?: "")
-                    .replace("""---(\R|.)*Checksums(\R|.)*""".toRegex(), "")
-            val info = Markwon.create(activity!!).toMarkdown(releaseBody)
-
+                remember(args) {
+                    (args.getString(BODY_KEY) ?: "")
+                        .replace("""---(\R|.)*Checksums(\R|.)*""".toRegex(), "")
+                        .trim()
+                }
+            val markdown = remember(context, releaseBody) { Markwon.create(context).toMarkdown(releaseBody) }
             val isOnA12 = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
             val isBeta = args.getBoolean(IS_BETA, false)
             val version = args.getString(VERSION_KEY).orEmpty()
-            return activity!!
-                .materialAlertDialog()
-                .setTitle(
-                    if (isBeta) {
-                        R.string.new_beta_version_available
-                    } else {
-                        R.string.new_version_available
-                    },
-                ).setMessage(info)
-                .setPositiveButton(if (isOnA12) R.string.update else R.string.download) { _, _ ->
-                    val appContext = applicationContext
-                    if (appContext != null) {
-                        val url = args.getString(URL_KEY) ?: ""
-                        AppDownloadInstallJob.start(appContext, url, true)
-                    }
-                }.setNegativeButton(R.string.ignore, null)
-                .apply {
+            val bodyTextColor = MaterialTheme.colorScheme.onSurfaceVariant.toArgb()
+            val linkColor = MaterialTheme.colorScheme.primary.toArgb()
+
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, top = 22.dp, bottom = 12.dp),
+                ) {
+                    Text(
+                        text =
+                            stringResource(
+                                if (isBeta) {
+                                    R.string.new_beta_version_available
+                                } else {
+                                    R.string.new_version_available
+                                },
+                            ),
+                        style = MaterialTheme.typography.headlineSmall,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.weight(1f),
+                    )
                     if (version.isNotBlank()) {
-                        setNeutralButton(R.string.skip_this_version) { _, _ ->
-                            AppGraph.get().preferencesHelper.skipUpdateVersion().set(version)
-                            activity?.let { AppUpdateNotifier(it.localeContext).cancel() }
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = MaterialTheme.colorScheme.secondaryContainer,
+                            contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                        ) {
+                            Text(
+                                text = version,
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                            )
                         }
                     }
-                }.create()
-        }
+                }
 
-        override fun onAttach(view: View) {
-            super.onAttach(view)
-            (dialog?.findViewById(android.R.id.message) as? TextView)?.movementMethod =
-                LinkMovementMethod.getInstance()
+                Column(
+                    modifier =
+                        Modifier
+                            .fillMaxWidth()
+                            .weight(1f, fill = false)
+                            .verticalScroll(rememberScrollState())
+                            .padding(horizontal = 24.dp, vertical = 4.dp),
+                ) {
+                    AndroidView(
+                        factory = { ctx ->
+                            TextView(ctx).apply {
+                                movementMethod = LinkMovementMethod.getInstance()
+                                textSize = 14f
+                                setLineSpacing(0f, 1.25f)
+                            }
+                        },
+                        update = { tv ->
+                            tv.text = markdown
+                            tv.setTextColor(bodyTextColor)
+                            tv.setLinkTextColor(linkColor)
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                }
+
+                HorizontalDivider(
+                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
+                )
+
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                    modifier =
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                ) {
+                    if (version.isNotBlank()) {
+                        TextButton(
+                            onClick = {
+                                AppGraph.get().preferencesHelper.skipUpdateVersion().set(version)
+                                activity?.let { AppUpdateNotifier(it.localeContext).cancel() }
+                                dismissShowingDialog()
+                            },
+                        ) {
+                            Text(text = stringResource(R.string.skip_this_version))
+                        }
+                    }
+                    TextButton(onClick = { dismissShowingDialog() }) {
+                        Text(text = stringResource(R.string.ignore))
+                    }
+                    Button(
+                        onClick = {
+                            val appContext = applicationContext
+                            if (appContext != null) {
+                                val url = args.getString(URL_KEY) ?: ""
+                                AppDownloadInstallJob.start(appContext, url, true)
+                            }
+                            dismissShowingDialog()
+                        },
+                    ) {
+                        Text(text = stringResource(if (isOnA12) R.string.update else R.string.download))
+                    }
+                }
+            }
         }
 
         companion object {

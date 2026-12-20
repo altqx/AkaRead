@@ -22,6 +22,7 @@ fun rememberShellScrollConnection(
     getBottomBarProgress: () -> Float,
     setBottomBarProgress: (Float) -> Unit,
     appBarRangePxProvider: (() -> Float)? = null,
+    twoStageAppBarProvider: (() -> Boolean)? = null,
 ): NestedScrollConnection {
     val density = LocalDensity.current
     val scope = rememberCoroutineScope()
@@ -32,6 +33,7 @@ fun rememberShellScrollConnection(
     val currentGetBottomBar = rememberUpdatedState(getBottomBarProgress)
     val currentSetBottomBar = rememberUpdatedState(setBottomBarProgress)
     val currentRangeProvider = rememberUpdatedState(appBarRangePxProvider)
+    val currentTwoStageProvider = rememberUpdatedState(twoStageAppBarProvider)
 
     return remember(defaultAppBarRangePx, bottomBarRangePx, scope) {
         object : NestedScrollConnection {
@@ -82,11 +84,21 @@ fun rememberShellScrollConnection(
             ): Velocity {
                 val startAppBar = currentGetAppBar.value().coerceIn(0f, 1f)
                 val startBottomBar = currentGetBottomBar.value().coerceIn(0f, 1f)
-                val snapAppBar = startAppBar in 0.01f..0.99f
+                val twoStage = currentTwoStageProvider.value?.invoke() == true
+                val targetAppBar =
+                    if (twoStage) {
+                        when {
+                            startAppBar < 0.25f -> 0f
+                            startAppBar < 0.75f -> 0.5f
+                            else -> 1f
+                        }
+                    } else {
+                        if (startAppBar >= 0.5f) 1f else 0f
+                    }
+                val snapAppBar = kotlin.math.abs(startAppBar - targetAppBar) > 0.01f
                 val snapBottomBar = startBottomBar in 0.01f..0.99f
                 if (!snapAppBar && !snapBottomBar) return Velocity.Zero
 
-                val targetAppBar = if (startAppBar >= 0.5f) 1f else 0f
                 val targetBottomBar = if (startBottomBar >= 0.5f) 1f else 0f
                 snapJob?.cancel()
                 snapJob =

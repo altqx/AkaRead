@@ -135,8 +135,10 @@ class ExtensionBottomSheet
 
         private var extensionsState by mutableStateOf(ExtensionsSheetState())
         private var selectedExtTab by mutableStateOf(ExtensionsSheetTab.INSTALLED)
-        private var selectedOuterTab by mutableIntStateOf(0)
-        private var extensionUpdateBadgeCount by mutableIntStateOf(0)
+        var selectedOuterTab by mutableIntStateOf(0)
+            private set
+        var extensionUpdateBadgeCount by mutableIntStateOf(0)
+            private set
         private var extBottomPaddingPx by mutableStateOf(0)
         private var installPrivately = false
         private var isLoadingExtensions = false
@@ -257,6 +259,16 @@ class ExtensionBottomSheet
 
         fun updateAllPendingExtensions() {
             presenter.updateAllPendingExtensions()
+        }
+
+        fun selectOuterTab(index: Int) {
+            val clamped = index.coerceIn(0, 1)
+            selectedOuterTab = clamped
+            if (binding.pager.currentItem != clamped) {
+                binding.pager.currentItem = clamped
+            } else {
+                binding.tabs.getTabAt(clamped)?.select()
+            }
         }
 
         fun updateExtTitle(extCount: Int = presenter.getExtensionUpdateCount()) {

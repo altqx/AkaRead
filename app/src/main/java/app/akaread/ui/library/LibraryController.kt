@@ -697,6 +697,8 @@ open class LibraryController(
                             recordBottomBarHiddenProgress(bottomBarProgress)
                         }
                     },
+                    appBarRangePxProvider = { shellState?.actualAppBarHeightPx?.toFloat() ?: 0f },
+                    twoStageAppBarProvider = { shellState?.hasMorphingHeader == true },
                 )
             }
         }
