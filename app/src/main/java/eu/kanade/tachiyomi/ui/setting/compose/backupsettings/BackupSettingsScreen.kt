@@ -25,6 +25,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import eu.kanade.tachiyomi.R
+import eu.kanade.tachiyomi.data.preference.PreferenceKeys
 import eu.kanade.tachiyomi.ui.setting.compose.CategoryHeader
 import eu.kanade.tachiyomi.ui.setting.compose.ClickPreferenceRow
 import eu.kanade.tachiyomi.ui.setting.compose.ListPreferenceRow
@@ -33,11 +34,14 @@ import eu.kanade.tachiyomi.ui.setting.compose.rememberScrollToKeyEffect
 
 @Composable
 fun BackupSettingsScreen(
+    storageLocationSummary: String,
+    onStorageLocationClick: () -> Unit,
     onCreateBackupClick: () -> Unit,
     onRestoreBackupClick: () -> Unit,
     backupInterval: Int,
     onBackupIntervalChange: (Int) -> Unit,
     backupsDirectorySummary: String,
+    backupsDirectoryEnabled: Boolean,
     onBackupsDirectoryClick: () -> Unit,
     numberOfBackups: Int,
     onNumberOfBackupsChange: (Int) -> Unit,
@@ -65,6 +69,9 @@ fun BackupSettingsScreen(
         remember(backupInterval) {
             buildMap {
                 var index = 0
+                put("storage", index++)
+                put(PreferenceKeys.baseStorageDirectory, index++)
+                put("storage_info", index++)
                 put("pref_create_backup", index++)
                 put("pref_restore_backup", index++)
                 put("automatic_backups", index++)
@@ -84,6 +91,30 @@ fun BackupSettingsScreen(
         modifier = modifier.fillMaxSize(),
         contentPadding = contentPadding,
     ) {
+        item(key = "storage") {
+            CategoryHeader(
+                modifier = if (highlightedKey == "storage") Modifier.background(highlightedBackground) else Modifier,
+                title = stringResource(R.string.storage),
+            )
+        }
+        item(key = PreferenceKeys.baseStorageDirectory) {
+            ClickPreferenceRow(
+                modifier =
+                    if (highlightedKey == PreferenceKeys.baseStorageDirectory) {
+                        Modifier.background(highlightedBackground)
+                    } else {
+                        Modifier
+                    },
+                title = stringResource(R.string.storage_location),
+                summary = storageLocationSummary,
+                onClick = onStorageLocationClick,
+            )
+        }
+        item(key = "storage_info") {
+            BackupInfoRow(
+                summary = stringResource(R.string.storage_location_info),
+            )
+        }
         item(key = "pref_create_backup") {
             ClickPreferenceRow(
                 modifier = if (highlightedKey == "pref_create_backup") Modifier.background(highlightedBackground) else Modifier,
@@ -121,6 +152,7 @@ fun BackupSettingsScreen(
                     title = stringResource(R.string.backup_location),
                     summary = backupsDirectorySummary,
                     onClick = onBackupsDirectoryClick,
+                    enabled = backupsDirectoryEnabled,
                 )
             }
             item(key = "backup_slots") {

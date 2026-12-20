@@ -1,13 +1,13 @@
 package eu.kanade.tachiyomi.data.download
 
 import android.content.Context
-import androidx.core.net.toUri
 import com.hippo.unifile.UniFile
 import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.data.database.DatabaseHelper
 import eu.kanade.tachiyomi.data.database.models.Chapter
 import eu.kanade.tachiyomi.data.database.models.Manga
 import eu.kanade.tachiyomi.data.preference.PreferencesHelper
+import eu.kanade.tachiyomi.data.storage.StorageManager
 import eu.kanade.tachiyomi.source.Source
 import eu.kanade.tachiyomi.source.SourceManager
 import eu.kanade.tachiyomi.util.lang.Hash
@@ -17,6 +17,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.launchIn
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.onEach
 import timber.log.Timber
 import uy.kohesive.injekt.injectLazy
@@ -35,26 +37,32 @@ class DownloadProvider(
      */
     private val preferences: PreferencesHelper by injectLazy()
 
+    private val storageManager: StorageManager by injectLazy()
+
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     /**
      * The root directory for downloads.
      */
-    private var downloadsDir =
-        preferences.downloadsDirectory().get().let {
-            val dir = UniFile.fromUri(context, it.toUri())
-            DiskUtil.createNoMediaFile(dir, context)
-            dir
+    private var downloadsDir: UniFile? =
+        storageManager.getDownloadsDirectory().also {
+            DiskUtil.createNoMediaFile(it, context)
         }
 
     init {
-        preferences
-            .downloadsDirectory()
-            .asFlow()
-            .drop(1)
-            .onEach {
-                downloadsDir = UniFile.fromUri(context, it.toUri())
-            }.launchIn(scope)
+        merge(
+            storageManager.changes,
+            preferences
+                .downloadsDirectory()
+                .asFlow()
+                .drop(1)
+                .map { },
+        ).onEach {
+            downloadsDir =
+                storageManager.getDownloadsDirectory().also {
+                    DiskUtil.createNoMediaFile(it, context)
+                }
+        }.launchIn(scope)
     }
 
     /**
@@ -68,7 +76,10 @@ class DownloadProvider(
         source: Source,
     ): UniFile {
         try {
-            val sourceDir = findSourceDir(source) ?: downloadsDir.createDirectory(getSourceDirName(source))
+            val root =
+                downloadsDir ?: storageManager.getDownloadsDirectory()
+                    ?: throw NullPointerException("Downloads directory is null")
+            val sourceDir = findSourceDir(source) ?: root.createDirectory(getSourceDirName(source))
             return getValidMangaDirNames(manga)
                 .asSequence()
                 .mapNotNull { sourceDir.findFile(it, true) }
@@ -86,11 +97,13 @@ class DownloadProvider(
      *
      * @param source the source to query.
      */
-    fun findSourceDir(source: Source): UniFile? =
-        getValidSourceDirNames(source)
+    fun findSourceDir(source: Source): UniFile? {
+        val root = downloadsDir ?: storageManager.getDownloadsDirectory() ?: return null
+        return getValidSourceDirNames(source)
             .asSequence()
-            .mapNotNull { downloadsDir.findFile(it, true) }
+            .mapNotNull { root.findFile(it, true) }
             .firstOrNull()
+    }
 
     /**
      * Returns the download directory for a manga if it exists.

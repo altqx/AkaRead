@@ -359,6 +359,8 @@ class PreferencesHelper(
 
     fun downloadsDirectory() = flowPrefs.getString(Keys.downloadsDirectory, defaultDownloadsDir.toString())
 
+    fun baseStorageDirectory() = flowPrefs.getString(Keys.baseStorageDirectory, "")
+
     fun disallowNonAsciiFilenames() = flowPrefs.getBoolean(Keys.disallowNonAsciiFilenames, false)
 
     fun enableChapterNameHash() = flowPrefs.getBoolean(Keys.enableChapterNameHash, false)

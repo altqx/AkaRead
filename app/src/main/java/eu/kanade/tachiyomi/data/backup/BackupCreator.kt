@@ -82,6 +82,7 @@ class BackupCreator(
         uri: Uri,
         flags: Int,
         isAutoBackup: Boolean,
+        createAutomaticSubdir: Boolean = true,
     ): String {
         var file: UniFile? = null
         try {
@@ -89,7 +90,9 @@ class BackupCreator(
                 if (isAutoBackup) {
                     // Get dir of file and create
                     var dir = UniFile.fromUri(context, uri)
-                    dir = dir.createDirectory("automatic")
+                    if (createAutomaticSubdir) {
+                        dir = dir.createDirectory("automatic")
+                    }
 
                     // Delete older backups
                     val numberOfBackups = preferences.numberOfBackups().get()

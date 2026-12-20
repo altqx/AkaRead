@@ -28,10 +28,13 @@ import eu.kanade.tachiyomi.data.backup.BackupCreatorJob
 import eu.kanade.tachiyomi.data.backup.BackupFileValidator
 import eu.kanade.tachiyomi.data.backup.BackupRestoreJob
 import eu.kanade.tachiyomi.data.backup.models.Backup
+import eu.kanade.tachiyomi.data.preference.PreferenceKeys
+import eu.kanade.tachiyomi.data.storage.StorageManager
 import eu.kanade.tachiyomi.ui.main.MainActivity
 import eu.kanade.tachiyomi.ui.setting.compose.ComposeSettingsController
 import eu.kanade.tachiyomi.ui.setting.compose.backupsettings.BackupSettingsScreen
 import eu.kanade.tachiyomi.ui.setting.compose.collectAsState
+import eu.kanade.tachiyomi.util.storage.DiskUtil
 import eu.kanade.tachiyomi.util.system.DeviceUtil
 import eu.kanade.tachiyomi.util.system.materialAlertDialog
 import eu.kanade.tachiyomi.util.system.openInBrowser
@@ -52,6 +55,8 @@ class SettingsBackupController : ComposeSettingsController() {
 
     private var backupsDirectoryLauncher: ActivityResultLauncher<Intent>? = null
 
+    private var storageDirectoryLauncher: ActivityResultLauncher<Uri?>? = null
+
     override fun onViewCreated(
         view: View,
         savedInstanceState: Bundle?,
@@ -62,13 +67,23 @@ class SettingsBackupController : ComposeSettingsController() {
 
     @Composable
     override fun ComposeContent() {
+        val baseStorageDirectory by preferences.baseStorageDirectory().collectAsState()
         val backupInterval by preferences.backupInterval().collectAsState()
         val backupsDirectory by preferences.backupsDirectory().collectAsState()
         val numberOfBackups by preferences.numberOfBackups().collectAsState()
         val lastAutoBackupTimestamp by preferences.lastAutoBackupTimestamp().collectAsState()
         val context = LocalContext.current
+        val usingUnifiedStorage = baseStorageDirectory.isNotBlank()
+        val formattedBaseStoragePath =
+            if (usingUnifiedStorage) DiskUtil.formattedPath(context, baseStorageDirectory) else ""
+        val storageLocationSummary =
+            formattedBaseStoragePath.ifBlank { stringResource(R.string.storage_location_unset) }
         val backupsDirectorySummary =
-            UniFile.fromUri(context, backupsDirectory.toUri()).filePath + "/automatic"
+            if (usingUnifiedStorage) {
+                "$formattedBaseStoragePath/${StorageManager.AUTOMATIC_BACKUPS_PATH}"
+            } else {
+                UniFile.fromUri(context, backupsDirectory.toUri()).filePath + "/automatic"
+            }
         val lastAutoBackupSummary =
             if (lastAutoBackupTimestamp > 0L) {
                 lastAutoBackupTimestamp.timeSpanFromNow(context, preferences, includeTime = true)
@@ -123,13 +138,28 @@ class SettingsBackupController : ComposeSettingsController() {
                 }
             }
 
+        val storageLauncher =
+            rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+                val activity = activity
+                if (activity != null && uri != null) {
+                    val flags =
+                        Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                            Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                    activity.contentResolver.takePersistableUriPermission(uri, flags)
+                    preferences.baseStorageDirectory().set(uri.toString())
+                }
+            }
+
         SideEffect {
             createBackupLauncher = createLauncher
             restoreBackupLauncher = restoreLauncher
             backupsDirectoryLauncher = directoryLauncher
+            storageDirectoryLauncher = storageLauncher
         }
 
         BackupSettingsScreen(
+            storageLocationSummary = storageLocationSummary,
+            onStorageLocationClick = ::onStorageDirectoryClick,
             onCreateBackupClick = ::onCreateBackupClick,
             onRestoreBackupClick = ::onRestoreBackupClick,
             backupInterval = backupInterval,
@@ -138,6 +168,7 @@ class SettingsBackupController : ComposeSettingsController() {
                 BackupCreatorJob.setupTask(context, interval)
             },
             backupsDirectorySummary = backupsDirectorySummary,
+            backupsDirectoryEnabled = !usingUnifiedStorage,
             onBackupsDirectoryClick = ::onBackupsDirectoryClick,
             numberOfBackups = numberOfBackups,
             onNumberOfBackupsChange = { preferences.numberOfBackups().set(it) },
@@ -150,6 +181,18 @@ class SettingsBackupController : ComposeSettingsController() {
     override fun setupPreferenceScreen(screen: PreferenceScreen) =
         screen.apply {
             titleRes = R.string.backup_and_restore
+
+            preferenceCategory {
+                titleRes = R.string.storage
+
+                preference {
+                    key = PreferenceKeys.baseStorageDirectory
+                    titleRes = R.string.storage_location
+                    summaryRes = R.string.storage_location_info
+
+                    onClick { onStorageDirectoryClick() }
+                }
+            }
 
             preference {
                 key = "pref_create_backup"
@@ -257,6 +300,19 @@ class SettingsBackupController : ComposeSettingsController() {
             }
         } else {
             context.toast(R.string.restore_in_progress)
+        }
+    }
+
+    private fun onStorageDirectoryClick() {
+        try {
+            val launcher = storageDirectoryLauncher
+            if (launcher != null) {
+                launcher.launch(null)
+            } else {
+                activity?.toast(R.string.file_picker_error)
+            }
+        } catch (e: ActivityNotFoundException) {
+            activity?.toast(R.string.file_picker_error)
         }
     }
 

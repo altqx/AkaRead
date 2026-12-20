@@ -140,6 +140,8 @@ object PreferenceKeys {
 
     const val downloadsDirectory = "download_directory"
 
+    const val baseStorageDirectory = "pref_storage_location"
+
     const val disallowNonAsciiFilenames = "disallow_non_ascii_filenames"
 
     const val enableChapterNameHash = "pref_enable_chapter_name_hash"

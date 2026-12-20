@@ -6,6 +6,7 @@ import eu.kanade.tachiyomi.data.metadata.COMIC_INFO_FILE
 import eu.kanade.tachiyomi.data.metadata.ComicInfo
 import eu.kanade.tachiyomi.data.metadata.ComicInfoPublishingStatus
 import eu.kanade.tachiyomi.data.metadata.copyFromComicInfo
+import eu.kanade.tachiyomi.data.storage.StorageManager
 import eu.kanade.tachiyomi.source.model.Filter
 import eu.kanade.tachiyomi.source.model.FilterList
 import eu.kanade.tachiyomi.source.model.MangasPage
@@ -31,6 +32,8 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.decodeFromStream
 import timber.log.Timber
+import uy.kohesive.injekt.Injekt
+import uy.kohesive.injekt.api.get
 import uy.kohesive.injekt.injectLazy
 import java.io.File
 import java.io.IOException
@@ -484,11 +487,23 @@ class LocalSource(
                 language = normalizeLanguage(lang),
             )
 
-        private fun getBaseDirectories(context: Context): List<File> {
+        internal fun getLegacyBaseDirectories(context: Context): List<File> {
             val folders = listOf(context.getString(R.string.app_name), "TachiyomiS97", "Tachiyomi")
             return DiskUtil.getExternalStorages(context).flatMap { storage ->
                 folders.map { folder -> File(storage, "$folder/local") }
             }
+        }
+
+        private fun getBaseDirectories(context: Context): List<File> {
+            val unifiedDir =
+                runCatching {
+                    Injekt
+                        .get<StorageManager>()
+                        .getLocalSourceDirectory()
+                        ?.filePath
+                        ?.let(::File)
+                }.getOrNull()
+            return (listOfNotNull(unifiedDir) + getLegacyBaseDirectories(context)).distinct()
         }
     }
 

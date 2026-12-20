@@ -950,6 +950,10 @@
     <string name="restore_in_progress">Restore already in progress</string>
     <string name="backup_in_progress">Backup already in progress</string>
     <string name="backup_location">Backup location</string>
+    <string name="storage">Storage</string>
+    <string name="storage_location">Storage location</string>
+    <string name="storage_location_unset">Not set (using legacy directories)</string>
+    <string name="storage_location_info">Downloads, automatic backups, and local source are stored under downloads/, autobackup/, and local/ in the selected folder. If unset, legacy directory settings are used.</string>
     <string name="automatic_backups">Automatic backups</string>
     <string name="backup_frequency">Backup frequency</string>
     <string name="max_auto_backups">Max automatic backups</string>

@@ -15,6 +15,7 @@ import androidx.work.workDataOf
 import com.hippo.unifile.UniFile
 import eu.kanade.tachiyomi.data.notification.Notifications
 import eu.kanade.tachiyomi.data.preference.PreferencesHelper
+import eu.kanade.tachiyomi.data.storage.StorageManager
 import eu.kanade.tachiyomi.util.system.localeContext
 import eu.kanade.tachiyomi.util.system.notificationManager
 import timber.log.Timber
@@ -28,16 +29,31 @@ class BackupCreatorJob(
 ) : Worker(context, workerParams) {
     override fun doWork(): Result {
         val preferences = Injekt.get<PreferencesHelper>()
+        val storageManager = Injekt.get<StorageManager>()
         val notifier = BackupNotifier(context.localeContext)
-        val uri =
-            inputData.getString(LOCATION_URI_KEY)?.let { Uri.parse(it) }
-                ?: preferences.backupsDirectory().get().toUri()
+        val explicitUri = inputData.getString(LOCATION_URI_KEY)?.let { Uri.parse(it) }
         val flags = inputData.getInt(BACKUP_FLAGS_KEY, BackupConst.BACKUP_ALL)
         val isAutoBackup = inputData.getBoolean(IS_AUTO_BACKUP_KEY, true)
+        val unifiedAutoBackupDir =
+            if (isAutoBackup && explicitUri == null && storageManager.getBaseDirectory() != null) {
+                storageManager.getAutomaticBackupsDirectory()
+            } else {
+                null
+            }
+        val uri =
+            explicitUri
+                ?: unifiedAutoBackupDir?.uri
+                ?: preferences.backupsDirectory().get().toUri()
 
         notifier.showBackupProgress()
         return try {
-            val location = BackupCreator(context).createBackup(uri, flags, isAutoBackup)
+            val location =
+                BackupCreator(context).createBackup(
+                    uri = uri,
+                    flags = flags,
+                    isAutoBackup = isAutoBackup,
+                    createAutomaticSubdir = unifiedAutoBackupDir == null,
+                )
             if (!isAutoBackup) notifier.showBackupComplete(UniFile.fromUri(context, location.toUri()))
             Result.success()
         } catch (e: Exception) {

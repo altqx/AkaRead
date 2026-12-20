@@ -10,6 +10,8 @@ import eu.kanade.tachiyomi.data.library.CustomMangaManager
 import eu.kanade.tachiyomi.data.preference.AndroidPreferenceStore
 import eu.kanade.tachiyomi.data.preference.PreferenceStore
 import eu.kanade.tachiyomi.data.preference.PreferencesHelper
+import eu.kanade.tachiyomi.data.storage.LocalSourceFileSystem
+import eu.kanade.tachiyomi.data.storage.StorageManager
 import eu.kanade.tachiyomi.data.track.TrackManager
 import eu.kanade.tachiyomi.data.track.TrackPreferences
 import eu.kanade.tachiyomi.extension.ExtensionManager
@@ -38,6 +40,10 @@ class AppModule(
         }
 
         addSingletonFactory { PreferencesHelper(app) }
+
+        addSingletonFactory { StorageManager(app, get()) }
+
+        addSingletonFactory { LocalSourceFileSystem(app, get()) }
 
         addSingletonFactory { TrackPreferences(get()) }
 

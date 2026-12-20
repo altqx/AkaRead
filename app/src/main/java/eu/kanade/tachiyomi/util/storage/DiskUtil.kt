@@ -5,6 +5,7 @@ import android.media.MediaScannerConnection
 import android.os.Environment
 import android.os.StatFs
 import androidx.core.content.ContextCompat
+import androidx.core.net.toUri
 import androidx.core.os.EnvironmentCompat
 import com.hippo.unifile.UniFile
 import eu.kanade.tachiyomi.util.lang.Hash
@@ -15,6 +16,17 @@ import java.nio.charset.CodingErrorAction
 
 object DiskUtil {
     fun hashKeyForDisk(key: String): String = Hash.md5(key)
+
+    fun formattedPath(
+        context: Context,
+        uriString: String,
+    ): String {
+        if (uriString.isBlank()) return ""
+        val uri = uriString.toUri()
+        return UniFile.fromUri(context, uri)?.filePath
+            ?: uri.path
+            ?: uriString
+    }
 
     fun getDirectorySize(f: File): Long {
         var size: Long = 0

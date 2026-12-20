@@ -62,6 +62,7 @@ object BackupConst {
             PreferenceKeys.useFlareSolverr,
             PreferenceKeys.backupDirectory,
             PreferenceKeys.downloadsDirectory,
+            PreferenceKeys.baseStorageDirectory,
         )
 
     private val APP_STATE_PREFERENCE_KEYS =

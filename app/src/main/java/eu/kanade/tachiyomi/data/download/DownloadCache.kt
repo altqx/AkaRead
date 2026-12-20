@@ -7,6 +7,7 @@ import eu.kanade.tachiyomi.data.database.DatabaseHelper
 import eu.kanade.tachiyomi.data.database.models.Chapter
 import eu.kanade.tachiyomi.data.database.models.Manga
 import eu.kanade.tachiyomi.data.preference.PreferencesHelper
+import eu.kanade.tachiyomi.data.storage.StorageManager
 import eu.kanade.tachiyomi.source.SourceManager
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -21,6 +22,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.launchIn
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
@@ -52,6 +55,7 @@ class DownloadCache(
     private val sourceManager: SourceManager,
     private val preferences: PreferencesHelper = Injekt.get(),
     private val protoBuf: ProtoBuf = Injekt.get(),
+    private val storageManager: StorageManager = Injekt.get(),
 ) {
     /**
      * The interval after which this cache should be invalidated. 1 hour shouldn't cause major
@@ -118,20 +122,27 @@ class DownloadCache(
                 if (lastRenew == 0L) loadDiskCache()
             }
         }
-        preferences
-            .downloadsDirectory()
-            .asFlow()
-            .drop(1)
-            .onEach {
-                synchronized(renewLock) {
-                    lastRenew = 0L
-                    mangaFiles.clear()
-                    _isInitialized.value = false
-                    diskCacheFile.delete()
-                }
-                forceRenewCache()
-            }.launchIn(scope)
+        merge(
+            storageManager.changes,
+            preferences
+                .downloadsDirectory()
+                .asFlow()
+                .drop(1)
+                .map { },
+        ).onEach {
+            synchronized(renewLock) {
+                lastRenew = 0L
+                mangaFiles.clear()
+                _isInitialized.value = false
+                diskCacheFile.delete()
+            }
+            forceRenewCache()
+        }.launchIn(scope)
     }
+
+    private fun currentDownloadsDirectoryKey(): String =
+        storageManager.getDownloadsDirectory()?.uri?.toString()
+            ?: preferences.downloadsDirectory().get()
 
     private fun loadDiskCache() {
         if (!diskCacheFile.exists()) return
@@ -141,7 +152,7 @@ class DownloadCache(
                     protoBuf.decodeFromByteArray<DiskCacheSnapshot>(it.readBytes())
                 }
             // Relaunching the app must not extend the lifetime of an old scan.
-            if (snapshot.directory != preferences.downloadsDirectory().get()) return
+            if (snapshot.directory != currentDownloadsDirectoryKey()) return
             if (System.currentTimeMillis() - snapshot.scannedAt !in 0L until renewInterval) return
             snapshot.mangaFiles.forEach { (id, files) ->
                 mangaFiles[id] = files.toCollection(newFileSet())
@@ -169,7 +180,7 @@ class DownloadCache(
                     val snapshot =
                         synchronized(renewLock) {
                             DiskCacheSnapshot(
-                                directory = preferences.downloadsDirectory().get(),
+                                directory = currentDownloadsDirectoryKey(),
                                 scannedAt = lastRenew,
                                 mangaFiles = mangaFiles.mapValues { it.value.toList() },
                             )
@@ -188,10 +199,9 @@ class DownloadCache(
     /**
      * Returns the downloads directory from the user's preferences.
      */
-    private fun getDirectoryFromPreference(): UniFile {
-        val dir = preferences.downloadsDirectory().get()
-        return UniFile.fromUri(context, dir.toUri())
-    }
+    private fun getDirectoryFromPreference(): UniFile =
+        storageManager.getDownloadsDirectory()
+            ?: UniFile.fromUri(context, preferences.downloadsDirectory().get().toUri())
 
     /**
      * Returns true if the chapter is downloaded.

@@ -35,12 +35,14 @@ import com.hippo.unifile.UniFile
 import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.data.preference.PreferencesHelper
 import eu.kanade.tachiyomi.data.preference.TypeSafeSharedPreferences
+import eu.kanade.tachiyomi.data.storage.StorageManager
 import eu.kanade.tachiyomi.ui.setting.compose.CategoryHeader
 import eu.kanade.tachiyomi.ui.setting.compose.ListPreferenceRow
 import eu.kanade.tachiyomi.ui.setting.compose.SwitchPreferenceRow
 import eu.kanade.tachiyomi.ui.setting.compose.TextPreferenceRow
 import eu.kanade.tachiyomi.ui.setting.compose.collectAsState
 import eu.kanade.tachiyomi.ui.setting.compose.rememberScrollToKeyEffect
+import eu.kanade.tachiyomi.util.storage.DiskUtil
 import kotlin.math.roundToInt
 import eu.kanade.tachiyomi.data.preference.PreferenceKeys as Keys
 
@@ -55,6 +57,7 @@ fun DownloadsSettingsScreen(
 ) {
     val context = LocalContext.current
 
+    val baseStorageDirectory by preferences.baseStorageDirectory().collectAsState()
     val downloadsDirectory by preferences.downloadsDirectory().collectAsState()
     val saveChaptersAsCBZ by preferences.saveChaptersAsCBZ().collectAsState()
     val splitTallImages by preferences.splitTallImages().collectAsState()
@@ -81,9 +84,14 @@ fun DownloadsSettingsScreen(
     val removeAfterMarkedAsReadPref = remember(flowPrefs) { flowPrefs.getBoolean(Keys.removeAfterMarkedAsRead, false) }
     val removeAfterMarkedAsRead by removeAfterMarkedAsReadPref.collectAsState()
 
+    val usingUnifiedStorage = baseStorageDirectory.isNotBlank()
     val downloadLocationSummary =
-        remember(downloadsDirectory) {
-            UniFile.fromUri(context, downloadsDirectory.toUri()).filePath ?: downloadsDirectory
+        remember(baseStorageDirectory, downloadsDirectory) {
+            if (usingUnifiedStorage) {
+                "${DiskUtil.formattedPath(context, baseStorageDirectory)}/${StorageManager.DOWNLOADS_PATH}"
+            } else {
+                UniFile.fromUri(context, downloadsDirectory.toUri()).filePath ?: downloadsDirectory
+            }
         }
 
     val removeAfterReadValues = (-1..4).toList()
@@ -165,7 +173,7 @@ fun DownloadsSettingsScreen(
                 modifier = if (highlightedKey == Keys.downloadsDirectory) Modifier.background(highlightedBackground) else Modifier,
                 title = stringResource(R.string.download_location),
                 value = downloadLocationSummary,
-                onClick = onDownloadLocationClick,
+                onClick = if (usingUnifiedStorage) null else onDownloadLocationClick,
             )
         }
         item(key = Keys.downloadOnlyOverWifi) {
