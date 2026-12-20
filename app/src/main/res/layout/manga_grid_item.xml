@@ -111,7 +111,7 @@
 
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/play_button"
-                    style="@style/Widget.Tachiyomi.Button.IconButton.CoverOverlay"
+                    style="@style/Widget.AkaRead.Button.IconButton.CoverOverlay"
                     android:layout_width="38dp"
                     android:layout_height="38dp"
                     android:layout_gravity="end"

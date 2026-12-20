@@ -1,0 +1,257 @@
+package app.akaread.ui.main
+
+import android.app.SearchManager
+import android.content.Context
+import android.content.Intent
+import android.os.Bundle
+import androidx.core.view.isVisible
+import com.bluelinelabs.conductor.Controller
+import com.bluelinelabs.conductor.RouterTransaction
+import com.bluelinelabs.conductor.changehandler.SimpleSwapChangeHandler
+import app.akaread.data.database.DatabaseHelper
+import app.akaread.data.notification.NotificationReceiver
+import app.akaread.ui.base.SmallToolbarInterface
+import app.akaread.ui.base.controller.BaseController
+import app.akaread.ui.base.controller.DialogController
+import app.akaread.ui.base.controller.FadeChangeHandler
+import app.akaread.ui.manga.MangaDetailsController
+import app.akaread.ui.reader.ReaderActivity
+import app.akaread.ui.security.SecureActivityDelegate
+import app.akaread.ui.setting.SettingsController
+import app.akaread.ui.setting.SettingsMainController
+import app.akaread.ui.setting.SettingsReaderController
+import app.akaread.ui.source.browse.BrowseSourceController
+import app.akaread.ui.source.globalsearch.GlobalSearchController
+import app.akaread.util.chapter.ChapterSort
+import app.akaread.util.system.extensionIntentForText
+import app.akaread.util.view.withFadeTransaction
+import uy.kohesive.injekt.Injekt
+import uy.kohesive.injekt.api.get
+
+class SearchActivity : MainActivity() {
+    private var backToMain = false
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        if (isBindingInitialized) {
+            binding.toolbar.navigationIcon = backDrawable
+        }
+        shellState.bottomNavVisible = false
+        (router.backstack.lastOrNull()?.controller as? BaseController<*>)?.setTitle()
+        (router.backstack.lastOrNull()?.controller as? SettingsController)?.setTitle()
+    }
+
+    override fun onMainNavIconClick() {
+        popToRoot()
+    }
+
+    override fun onSearchNavIconClick() {
+        if (shellState.searchActive) {
+            collapseSearchFromShell()
+            return
+        }
+        val rootSearchController = router.backstack.lastOrNull()?.controller
+        if ((
+                rootSearchController is RootSearchInterface ||
+                    (isBindingInitialized && currentToolbar != binding.searchToolbar && binding.appBar.useLargeToolbar)
+            ) &&
+            rootSearchController !is SmallToolbarInterface
+        ) {
+            expandSearchNow()
+        } else {
+            popToRoot()
+        }
+    }
+
+    // Override finishAfterTransition since the animation gets weird when launching this from other apps
+    override fun finishAfterTransition() {
+        if (backToMain) {
+            super.finishAfterTransition()
+        } else {
+            finish()
+        }
+    }
+
+    override fun backPress() {
+        if (router.backstack.size <= 1 || !router.handleBack()) {
+            SecureActivityDelegate.locked = true
+        }
+    }
+
+    private fun popToRoot() {
+        if (intentShouldGoBack()) {
+            onBackPressedDispatcher.onBackPressed()
+        } else if (!router.handleBack()) {
+            val intent =
+                Intent(this, MainActivity::class.java).apply {
+                    flags = Intent.FLAG_ACTIVITY_NEW_TASK
+                }
+            backToMain = true
+            startActivity(intent)
+            finishAfterTransition()
+        }
+    }
+
+    override fun setFloatingToolbar(
+        show: Boolean,
+        solidBG: Boolean,
+        changeBG: Boolean,
+        showSearchAnyway: Boolean,
+    ) {
+        super.setFloatingToolbar(show, solidBG, changeBG, showSearchAnyway)
+        shellState.bottomNavVisible = false
+        if (!isBindingInitialized) return
+        val useLargeTB = binding.appBar.useLargeToolbar
+        if (!useLargeTB) {
+            binding.searchToolbar.navigationIcon = backDrawable
+        } else if (showSearchAnyway) {
+            binding.searchToolbar.navigationIcon =
+                if (!show) searchDrawable else backDrawable
+        }
+    }
+
+    private fun intentShouldGoBack() =
+        intent.action in listOf(SHORTCUT_MANGA, SHORTCUT_READER_SETTINGS, SHORTCUT_BROWSE, Intent.ACTION_APPLICATION_PREFERENCES)
+
+    override fun syncActivityViewWithController(
+        to: Controller?,
+        from: Controller?,
+        isPush: Boolean,
+    ) {
+        if (from is DialogController || to is DialogController) {
+            return
+        }
+        reEnableBackPressedCallBack()
+        setFloatingToolbar(canShowFloatingToolbar(to))
+        shellState.bottomNavVisible = false
+        shellState.isSearchActivity = true
+        shellState.stackSize = router.backstackSize
+        shellState.appBarContainerColor = null
+        shellState.toolbarTitleAlpha = null
+        syncShellFromShim()
+        if (!isBindingInitialized) return
+        nav.isVisible = false
+        binding.bottomView?.isVisible = false
+    }
+
+    override fun handleIntentAction(intent: Intent): Boolean {
+        val notificationId = intent.getIntExtra("notificationId", -1)
+        if (notificationId > -1) {
+            NotificationReceiver.dismissNotification(
+                applicationContext,
+                notificationId,
+                intent.getIntExtra("groupId", 0),
+            )
+        }
+        when (intent.action) {
+            Intent.ACTION_SEARCH, Intent.ACTION_SEND, "com.google.android.gms.actions.SEARCH_ACTION" -> {
+                // If the intent match the "standard" Android search intent
+                // or the Google-specific search intent (triggered by saying or typing "search *query* on *Tachiyomi*" in Google Search/Google Assistant)
+
+                // Get the search query provided in extras, and if not null, perform a global search with it.
+                val query = intent.getStringExtra(SearchManager.QUERY) ?: intent.getStringExtra(Intent.EXTRA_TEXT)
+                if (!query.isNullOrEmpty()) {
+                    extensionIntentForText(query)?.let {
+                        startActivity(it)
+                        finish()
+                        return true
+                    }
+                    router.replaceTopController(GlobalSearchController(query).withFadeTransaction())
+                } else {
+                    finish()
+                }
+            }
+            INTENT_SEARCH -> {
+                val query = intent.getStringExtra(INTENT_SEARCH_QUERY)
+                val filter = intent.getStringExtra(INTENT_SEARCH_FILTER)
+                if (!query.isNullOrEmpty()) {
+                    if (router.backstackSize > 1) {
+                        router.popToRoot()
+                    }
+                    router.replaceTopController(GlobalSearchController(query, filter).withFadeTransaction())
+                }
+            }
+            SHORTCUT_MANGA, SHORTCUT_MANGA_BACK -> {
+                val extras = intent.extras ?: return false
+                if (intent.action == SHORTCUT_MANGA_BACK && preferences.openChapterInShortcuts()) {
+                    val mangaId = extras.getLong(MangaDetailsController.MANGA_EXTRA)
+                    if (mangaId != 0L) {
+                        val db = Injekt.get<DatabaseHelper>()
+                        val chapters = db.getChapters(mangaId).executeAsBlocking()
+                        db.getManga(mangaId).executeAsBlocking()?.let { manga ->
+                            val nextUnreadChapter = ChapterSort(manga).getNextUnreadChapter(chapters, false)
+                            if (nextUnreadChapter != null) {
+                                val activity =
+                                    ReaderActivity.newIntent(this, manga, nextUnreadChapter)
+                                startActivity(activity)
+                                finish()
+                                return true
+                            }
+                        }
+                    }
+                }
+                if (intent.action == SHORTCUT_MANGA_BACK) {
+                    SecureActivityDelegate.promptLockIfNeeded(this, true)
+                }
+                router.replaceTopController(
+                    RouterTransaction
+                        .with(MangaDetailsController(extras))
+                        .pushChangeHandler(SimpleSwapChangeHandler())
+                        .popChangeHandler(FadeChangeHandler()),
+                )
+            }
+            SHORTCUT_SOURCE -> {
+                val extras = intent.extras ?: return false
+                SecureActivityDelegate.promptLockIfNeeded(this, true)
+                router.replaceTopController(
+                    RouterTransaction
+                        .with(BrowseSourceController(extras))
+                        .pushChangeHandler(SimpleSwapChangeHandler())
+                        .popChangeHandler(FadeChangeHandler()),
+                )
+            }
+            SHORTCUT_READER_SETTINGS -> {
+                router.replaceTopController(
+                    RouterTransaction
+                        .with(SettingsReaderController())
+                        .pushChangeHandler(SimpleSwapChangeHandler())
+                        .popChangeHandler(FadeChangeHandler()),
+                )
+            }
+            Intent.ACTION_APPLICATION_PREFERENCES -> {
+                router.replaceTopController(
+                    RouterTransaction
+                        .with(SettingsMainController())
+                        .pushChangeHandler(SimpleSwapChangeHandler())
+                        .popChangeHandler(FadeChangeHandler()),
+                )
+            }
+            else -> return false
+        }
+        return true
+    }
+
+    companion object {
+        fun openMangaIntent(
+            context: Context,
+            id: Long?,
+            canReturnToMain: Boolean = false,
+        ) = Intent(
+            context,
+            SearchActivity::class
+                .java,
+        ).apply {
+            action = if (canReturnToMain) SHORTCUT_MANGA_BACK else SHORTCUT_MANGA
+            putExtra(MangaDetailsController.MANGA_EXTRA, id)
+        }
+
+        fun openReaderSettings(context: Context) =
+            Intent(
+                context,
+                SearchActivity::class
+                    .java,
+            ).apply {
+                action = SHORTCUT_READER_SETTINGS
+            }
+    }
+}

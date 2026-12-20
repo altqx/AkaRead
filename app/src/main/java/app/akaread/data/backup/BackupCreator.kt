@@ -1,0 +1,338 @@
+package app.akaread.data.backup
+
+import android.content.Context
+import android.net.Uri
+import com.hippo.unifile.UniFile
+import app.akaread.R
+import app.akaread.data.backup.BackupConst.BACKUP_APP_PREFS
+import app.akaread.data.backup.BackupConst.BACKUP_APP_PREFS_MASK
+import app.akaread.data.backup.BackupConst.BACKUP_CATEGORY
+import app.akaread.data.backup.BackupConst.BACKUP_CATEGORY_MASK
+import app.akaread.data.backup.BackupConst.BACKUP_CHAPTER
+import app.akaread.data.backup.BackupConst.BACKUP_CHAPTER_MASK
+import app.akaread.data.backup.BackupConst.BACKUP_CUSTOM_INFO
+import app.akaread.data.backup.BackupConst.BACKUP_CUSTOM_INFO_MASK
+import app.akaread.data.backup.BackupConst.BACKUP_EXTENSION_REPOS
+import app.akaread.data.backup.BackupConst.BACKUP_EXTENSION_REPOS_MASK
+import app.akaread.data.backup.BackupConst.BACKUP_HISTORY
+import app.akaread.data.backup.BackupConst.BACKUP_HISTORY_MASK
+import app.akaread.data.backup.BackupConst.BACKUP_LIBRARY
+import app.akaread.data.backup.BackupConst.BACKUP_LIBRARY_MASK
+import app.akaread.data.backup.BackupConst.BACKUP_PRIVATE_PREFS
+import app.akaread.data.backup.BackupConst.BACKUP_PRIVATE_PREFS_MASK
+import app.akaread.data.backup.BackupConst.BACKUP_READ_MANGA
+import app.akaread.data.backup.BackupConst.BACKUP_READ_MANGA_MASK
+import app.akaread.data.backup.BackupConst.BACKUP_SOURCE_PREFS
+import app.akaread.data.backup.BackupConst.BACKUP_SOURCE_PREFS_MASK
+import app.akaread.data.backup.BackupConst.BACKUP_TRACK
+import app.akaread.data.backup.BackupConst.BACKUP_TRACK_MASK
+import app.akaread.data.backup.models.Backup
+import app.akaread.data.backup.models.BackupCategory
+import app.akaread.data.backup.models.BackupChapter
+import app.akaread.data.backup.models.BackupExtensionStore
+import app.akaread.data.backup.models.BackupHistory
+import app.akaread.data.backup.models.BackupManga
+import app.akaread.data.backup.models.BackupPreference
+import app.akaread.data.backup.models.BackupSource
+import app.akaread.data.backup.models.BackupSourcePreferences
+import app.akaread.data.backup.models.BackupTracking
+import app.akaread.data.backup.models.BooleanPreferenceValue
+import app.akaread.data.backup.models.FloatPreferenceValue
+import app.akaread.data.backup.models.IntPreferenceValue
+import app.akaread.data.backup.models.LongPreferenceValue
+import app.akaread.data.backup.models.StringPreferenceValue
+import app.akaread.data.backup.models.StringSetPreferenceValue
+import app.akaread.data.database.DatabaseHelper
+import app.akaread.data.database.models.Manga
+import app.akaread.data.library.CustomMangaManager
+import app.akaread.data.preference.Preference
+import app.akaread.data.preference.PreferenceStore
+import app.akaread.data.preference.PreferencesHelper
+import eu.kanade.tachiyomi.source.ConfigurableSource
+import app.akaread.source.SourceManager
+import eu.kanade.tachiyomi.source.preferenceKey
+import eu.kanade.tachiyomi.source.sourcePreferences
+import app.akaread.ui.library.LibrarySort
+import kotlinx.serialization.protobuf.ProtoBuf
+import okio.buffer
+import okio.gzip
+import okio.sink
+import timber.log.Timber
+import uy.kohesive.injekt.Injekt
+import uy.kohesive.injekt.api.get
+import java.io.FileOutputStream
+
+class BackupCreator(
+    val context: Context,
+) {
+    private val preferenceStore: PreferenceStore = Injekt.get()
+    val parser = ProtoBuf
+    private val db: DatabaseHelper = Injekt.get()
+    private val sourceManager: SourceManager = Injekt.get()
+    private val preferences: PreferencesHelper = Injekt.get()
+    private val customMangaManager: CustomMangaManager = Injekt.get()
+
+    /**
+     * Create backup Json file from database
+     *
+     * @param uri path of Uri
+     * @param isAutoBackup backup called from scheduled backup job
+     */
+    fun createBackup(
+        uri: Uri,
+        flags: Int,
+        isAutoBackup: Boolean,
+        createAutomaticSubdir: Boolean = true,
+    ): String {
+        var file: UniFile? = null
+        try {
+            file = (
+                if (isAutoBackup) {
+                    // Get dir of file and create
+                    var dir = UniFile.fromUri(context, uri)
+                    if (createAutomaticSubdir) {
+                        dir = dir.createDirectory("automatic")
+                    }
+
+                    // Delete older backups
+                    val numberOfBackups = preferences.numberOfBackups().get()
+                    dir
+                        .listFiles { _, filename -> Backup.filenameRegex.matches(filename) }
+                        .orEmpty()
+                        .sortedByDescending { it.name }
+                        .drop(numberOfBackups - 1)
+                        .forEach { it.delete() }
+
+                    // Create new file to place backup
+                    dir.createFile(Backup.getBackupFilename())
+                } else {
+                    UniFile.fromUri(context, uri)
+                }
+            )
+                ?: throw Exception("Couldn't create backup file")
+
+            if (!file.isFile) {
+                throw IllegalStateException("Failed to get handle on file")
+            }
+
+            file
+                .openOutputStream()
+                .also {
+                    // Force overwrite old file
+                    (it as? FileOutputStream)?.channel?.truncate(0)
+                }.sink()
+                .gzip()
+                .buffer()
+                .use { sink ->
+                    val writer = BackupWriter(sink, parser)
+                    db.inTransaction {
+                        val databaseManga =
+                            if (flags and BACKUP_LIBRARY_MASK == BACKUP_LIBRARY) {
+                                db.getFavoriteMangas().executeAsBlocking() +
+                                    if (flags and BACKUP_READ_MANGA_MASK == BACKUP_READ_MANGA) {
+                                        db.getReadNotInLibraryMangas().executeAsBlocking()
+                                    } else {
+                                        emptyList()
+                                    }
+                            } else {
+                                emptyList()
+                            }
+                        val categories =
+                            if (flags and BACKUP_CATEGORY_MASK == BACKUP_CATEGORY) {
+                                backupCategories()
+                            } else {
+                                emptyList()
+                            }
+                        val metadataPreview =
+                            Backup(
+                                backupManga = emptyList(),
+                                backupCategories = categories,
+                                backupPreferences = backupAppPreferences(flags) + backupExtensionRepoPreferences(flags),
+                                backupSourcePreferences = backupSourcePreferences(flags),
+                                backupExtensionStores = backupExtensionStores(flags),
+                            )
+                        if (!BackupFileValidator.hasRestorableContent(metadataPreview, databaseManga.isNotEmpty())) {
+                            throw IllegalStateException(context.getString(R.string.empty_backup_error))
+                        }
+
+                        val sourceIds = linkedSetOf<Long>()
+                        databaseManga.forEach { manga ->
+                            sourceIds.add(manga.source)
+                            writer.writeEntry(backupManga(manga, flags))
+                        }
+                        writer.writeMetadata(
+                            metadataPreview.copy(
+                                backupSources = backupExtensionInfo(sourceIds),
+                            ),
+                        )
+                    }
+                    if (writer.isEmpty) {
+                        throw IllegalStateException(context.getString(R.string.empty_backup_error))
+                    }
+                }
+            val fileUri = file.uri
+
+            // Make sure it's a valid backup file
+            BackupFileValidator().validate(context, fileUri)
+
+            if (isAutoBackup) {
+                preferences.lastAutoBackupTimestamp().set(System.currentTimeMillis())
+            }
+
+            return fileUri.toString()
+        } catch (e: Exception) {
+            Timber.e(e)
+            file?.delete()
+            throw e
+        }
+    }
+
+    private fun backupExtensionInfo(sourceIds: Collection<Long>): List<BackupSource> =
+        sourceIds
+            .map { sourceManager.getOrStub(it) }
+            .map { BackupSource.copyFrom(it) }
+
+    /**
+     * Backup the categories of library
+     *
+     * @return list of [BackupCategory] to be backed up
+     */
+    private fun backupCategories(): List<BackupCategory> =
+        db
+            .getCategories()
+            .executeAsBlocking()
+            .map { BackupCategory.copyFrom(it) }
+
+    /**
+     * Convert a manga to Json
+     *
+     * @param manga manga that gets converted
+     * @param options options for the backup
+     * @return [BackupManga] containing manga in a serializable form
+     */
+    private fun backupManga(
+        manga: Manga,
+        options: Int,
+    ): BackupManga {
+        // Entry for this manga
+        val mangaObject =
+            BackupManga.copyFrom(
+                manga,
+                if (options and BACKUP_CUSTOM_INFO_MASK ==
+                    BACKUP_CUSTOM_INFO
+                ) {
+                    customMangaManager
+                } else {
+                    null
+                },
+            )
+
+        // Check if user wants chapter information in backup
+        if (options and BACKUP_CHAPTER_MASK == BACKUP_CHAPTER) {
+            // Backup all the chapters
+            val chapters = db.getChapters(manga).executeAsBlocking()
+            if (chapters.isNotEmpty()) {
+                mangaObject.chapters = chapters.map { BackupChapter.copyFrom(it) }
+            }
+        }
+
+        // Check if user wants category information in backup
+        if (options and BACKUP_CATEGORY_MASK == BACKUP_CATEGORY) {
+            // Backup categories for this manga
+            val categoriesForManga = db.getCategoriesForManga(manga).executeAsBlocking()
+            if (categoriesForManga.isNotEmpty()) {
+                mangaObject.categories = categoriesForManga.mapNotNull { it.order }
+            }
+        }
+
+        // Check if user wants track information in backup
+        if (options and BACKUP_TRACK_MASK == BACKUP_TRACK) {
+            val tracks = db.getTracks(manga).executeAsBlocking()
+            if (tracks.isNotEmpty()) {
+                mangaObject.tracking = tracks.map { BackupTracking.copyFrom(it) }
+            }
+        }
+
+        // Check if user wants history information in backup
+        if (options and BACKUP_HISTORY_MASK == BACKUP_HISTORY) {
+            val historyForManga = db.getHistoryByMangaId(manga.id!!).executeAsBlocking()
+            if (historyForManga.isNotEmpty()) {
+                val history =
+                    historyForManga.mapNotNull { history ->
+                        val url = db.getChapter(history.chapter_id).executeAsBlocking()?.url
+                        url?.let { BackupHistory(url, history.last_read, history.time_read) }
+                    }
+                if (history.isNotEmpty()) {
+                    mangaObject.history = history
+                }
+            }
+        }
+
+        return mangaObject
+    }
+
+    private fun backupAppPreferences(flags: Int): List<BackupPreference> {
+        if (flags and BACKUP_APP_PREFS_MASK != BACKUP_APP_PREFS) return emptyList()
+        val includePrivate = flags and BACKUP_PRIVATE_PREFS_MASK == BACKUP_PRIVATE_PREFS
+        return preferenceStore
+            .getAll()
+            .filterKeys(BackupConst::isAppPreference)
+            .toBackupPreferences(includePrivate)
+    }
+
+    private fun backupExtensionRepoPreferences(flags: Int): List<BackupPreference> {
+        if (flags and BACKUP_EXTENSION_REPOS_MASK != BACKUP_EXTENSION_REPOS) return emptyList()
+        return preferenceStore
+            .getAll()
+            .filterKeys { it in BackupConst.EXTENSION_REPO_PREFERENCE_KEYS }
+            .toBackupPreferences(includePrivate = true)
+    }
+
+    private fun backupExtensionStores(flags: Int): List<BackupExtensionStore> {
+        if (flags and BACKUP_EXTENSION_REPOS_MASK != BACKUP_EXTENSION_REPOS) return emptyList()
+        val metadataByUrl = preferences.extensionRepoMetadata().get()
+        return preferences.extensionRepos().get().map { indexUrl ->
+            BackupExtensionStore.fromRepo(indexUrl, metadataByUrl[indexUrl])
+        }
+    }
+
+    private fun backupSourcePreferences(flags: Int): List<BackupSourcePreferences> {
+        if (flags and BACKUP_SOURCE_PREFS_MASK != BACKUP_SOURCE_PREFS) return emptyList()
+        val includePrivate = flags and BACKUP_PRIVATE_PREFS_MASK == BACKUP_PRIVATE_PREFS
+        return sourceManager
+            .getOnlineSources()
+            .filterIsInstance<ConfigurableSource>()
+            .map {
+                BackupSourcePreferences(
+                    it.preferenceKey(),
+                    it.sourcePreferences().all.toBackupPreferences(includePrivate),
+                )
+            }.filter { it.prefs.isNotEmpty() }
+    }
+
+    @Suppress("UNCHECKED_CAST")
+    private fun Map<String, *>.toBackupPreferences(includePrivate: Boolean): List<BackupPreference> {
+        return this
+            .filterKeys { (includePrivate || !Preference.isPrivate(it)) && !BackupConst.isAppState(it) }
+            .mapNotNull { (key, value) ->
+                // j2k fork differences
+                if (key == "library_sorting_mode" && value is Int) {
+                    val stringValue = (LibrarySort.valueOf(value) ?: LibrarySort.Title).serialize()
+                    return@mapNotNull BackupPreference(key, StringPreferenceValue(stringValue))
+                }
+                // end j2k fork differences
+                when (value) {
+                    is Int -> BackupPreference(key, IntPreferenceValue(value))
+                    is Long -> BackupPreference(key, LongPreferenceValue(value))
+                    is Float -> BackupPreference(key, FloatPreferenceValue(value))
+                    is String -> BackupPreference(key, StringPreferenceValue(value))
+                    is Boolean -> BackupPreference(key, BooleanPreferenceValue(value))
+                    is Set<*> ->
+                        (value as? Set<String>)?.let {
+                            BackupPreference(key, StringSetPreferenceValue(it))
+                        }
+                    else -> null
+                }
+            }
+    }
+}

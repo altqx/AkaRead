@@ -14,7 +14,7 @@
         <item name="android:windowSplashScreenAnimatedIcon" tools:targetApi="31">@mipmap/ic_launcher</item>
         <item name="android:windowLayoutInDisplayCutoutMode" tools:targetApi="28">shortEdges</item>
         <!--Standard Material colors -->
-        <item name="colorPrimary">@color/primaryTachiyomi</item>
+        <item name="colorPrimary">@color/primaryAkaRead</item>
         <item name="colorPrimaryInverse">@color/primaryInverseTachiyomi</item>
         <item name="colorSecondary">@color/secondaryTachiyomi</item>
         <item name="colorAccent">?attr/colorPrimary</item>
@@ -27,21 +27,21 @@
         <item name="colorPrimaryContainer">@color/primaryContainerTachiyomi</item>
         <item name="colorSecondaryContainer">@color/secondaryContainerTachiyomi</item>
         <item name="colorTertiaryContainer">@color/tertiary_container</item>
-        <item name="colorSurfaceContainer">@color/tachiyomi_surfaceContainer</item>
-        <item name="colorSurfaceContainerHigh">@color/tachiyomi_surfaceContainerHigh</item>
-        <item name="colorSurfaceContainerHighest">@color/tachiyomi_surfaceContainerHighest</item>
-        <item name="colorSurfaceContainerLow">@color/tachiyomi_surfaceContainerLow</item>
-        <item name="colorSurfaceContainerLowest">@color/tachiyomi_surfaceContainerLowest</item>
-        <item name="colorOnSurfaceVariant">@color/tachiyomi_onSurfaceVariant</item>
-        <item name="colorOutline">@color/tachiyomi_outline</item>
-        <item name="colorOutlineVariant">@color/tachiyomi_outlineVariant</item>
-        <item name="colorOnPrimaryContainer">@color/tachiyomi_onPrimaryContainer</item>
-        <item name="colorOnSecondaryContainer">@color/tachiyomi_onSecondaryContainer</item>
-        <item name="colorOnTertiaryContainer">@color/tachiyomi_onTertiaryContainer</item>
-        <item name="colorError">@color/tachiyomi_error</item>
-        <item name="colorOnError">@color/tachiyomi_onError</item>
-        <item name="colorErrorContainer">@color/tachiyomi_errorContainer</item>
-        <item name="colorOnErrorContainer">@color/tachiyomi_onErrorContainer</item>
+        <item name="colorSurfaceContainer">@color/akaread_surfaceContainer</item>
+        <item name="colorSurfaceContainerHigh">@color/akaread_surfaceContainerHigh</item>
+        <item name="colorSurfaceContainerHighest">@color/akaread_surfaceContainerHighest</item>
+        <item name="colorSurfaceContainerLow">@color/akaread_surfaceContainerLow</item>
+        <item name="colorSurfaceContainerLowest">@color/akaread_surfaceContainerLowest</item>
+        <item name="colorOnSurfaceVariant">@color/akaread_onSurfaceVariant</item>
+        <item name="colorOutline">@color/akaread_outline</item>
+        <item name="colorOutlineVariant">@color/akaread_outlineVariant</item>
+        <item name="colorOnPrimaryContainer">@color/akaread_onPrimaryContainer</item>
+        <item name="colorOnSecondaryContainer">@color/akaread_onSecondaryContainer</item>
+        <item name="colorOnTertiaryContainer">@color/akaread_onTertiaryContainer</item>
+        <item name="colorError">@color/akaread_error</item>
+        <item name="colorOnError">@color/akaread_onError</item>
+        <item name="colorErrorContainer">@color/akaread_errorContainer</item>
+        <item name="colorOnErrorContainer">@color/akaread_onErrorContainer</item>
         <item name="background">@color/background</item>
         <item name="colorOnBackground">@color/colorOnBackground</item>
         <item name="colorBackgroundFloating">?colorSurface</item>
@@ -49,17 +49,17 @@
         <item name="colorTertiary">@color/download_badge</item>
         <item name="colorOnTertiary">@color/download_badge_text</item>
 
-        <item name="readerBackground">@color/tachiyomi_surfaceContainer</item>
+        <item name="readerBackground">@color/akaread_surfaceContainer</item>
         <item name="android:listSelector">?attr/colorPrimary</item>
         <item name="android:divider">@color/divider</item>
         <item name="android:listDivider">@drawable/line_divider</item>
         <item name="colorControlHighlight">@color/rippleColorTachiyomi</item>
-        <item name="actionModeStyle">@style/Widget.Tachiyomi.ActionMode</item>
+        <item name="actionModeStyle">@style/Widget.AkaRead.ActionMode</item>
         <item name="materialSwitchStyle">@style/Widget.Material3.CompoundButton.MaterialSwitch</item>
-        <item name="materialCardViewOutlinedStyle">@style/Widget.Tachiyomi.CardView.Outlined</item>
-        <item name="materialCardViewFilledStyle">@style/Widget.Tachiyomi.CardView.Filled</item>
-        <item name="materialCardViewElevatedStyle">@style/Widget.Tachiyomi.CardView.Elevated</item>
-        <item name="switchPreferenceCompatStyle">@style/Widget.Tachiyomi.SwitchPreferenceCompat</item>
+        <item name="materialCardViewOutlinedStyle">@style/Widget.AkaRead.CardView.Outlined</item>
+        <item name="materialCardViewFilledStyle">@style/Widget.AkaRead.CardView.Filled</item>
+        <item name="materialCardViewElevatedStyle">@style/Widget.AkaRead.CardView.Elevated</item>
+        <item name="switchPreferenceCompatStyle">@style/Widget.AkaRead.SwitchPreferenceCompat</item>
         <item name="android:colorBackground">?background</item>
         <item name="android:textColor">?colorOnBackground</item>
         <item name="android:textColorPrimary">?colorOnBackground</item>
@@ -67,12 +67,12 @@
         <item name="android:textColorHint">@color/text_color_hint</item>
         <item name="textAppearanceButton">@style/TextAppearance.Tachiyomi.Button</item>
         <item name="textAppearanceBodySecondary">@style/TextAppearance.Tachiyomi.BodySecondary</item>
-        <item name="switchStyle">@style/Widget.Tachiyomi.CompoundButton.Switch</item>
-        <item name="sliderStyle">@style/Widget.Tachiyomi.Slider</item>
-        <item name="bottomNavigationStyle">@style/Widget.Tachiyomi.BottomNavigationView</item>
-        <item name="materialButtonStyle">@style/Widget.Tachiyomi.Button.Primary</item>
-        <item name="materialButtonOutlinedStyle">@style/Widget.Tachiyomi.Button.OutlinedButton</item>
-        <item name="navigationRailStyle">@style/Widget.Tachiyomi.NavigationRail</item>
+        <item name="switchStyle">@style/Widget.AkaRead.CompoundButton.Switch</item>
+        <item name="sliderStyle">@style/Widget.AkaRead.Slider</item>
+        <item name="bottomNavigationStyle">@style/Widget.AkaRead.BottomNavigationView</item>
+        <item name="materialButtonStyle">@style/Widget.AkaRead.Button.Primary</item>
+        <item name="materialButtonOutlinedStyle">@style/Widget.AkaRead.Button.OutlinedButton</item>
+        <item name="navigationRailStyle">@style/Widget.AkaRead.NavigationRail</item>
         <item name="elevationOverlayEnabled">false</item>
 
         <!-- Handles RTL Text -->
@@ -84,7 +84,7 @@
         <item name="bottomSheetDialogTheme">@style/BottomSheetDialogTheme</item>
         <item name="actionBarTheme">@style/Theme.ActionBar.DayNight</item>
         <item name="preferenceTheme">@style/Tachiyomi.PreferenceTheme</item>
-        <item name="materialIconButtonStyle">@style/Widget.Tachiyomi.Button.IconButton.Standard</item>
+        <item name="materialIconButtonStyle">@style/Widget.AkaRead.Button.IconButton.Standard</item>
 
         <!-- Custom Attributes-->
         <item name="actionBarTintColor">?attr/colorOnBackground</item>
@@ -101,7 +101,7 @@
         <item name="android:windowLightNavigationBar" tools:targetApi="27">@bool/isLightMode</item>
     </style>
 
-    <style name="Theme.Tachiyomi" parent="Theme.Base"/>
+    <style name="Theme.AkaRead" parent="Theme.Base"/>
 
     <style name="ThemeOverlay.Tachiyomi.Amoled" parent="">
         <item name="colorSurface">@color/md_black_1000</item>
@@ -114,7 +114,7 @@
         <item name="colorSurfaceContainerLowest">@color/amoled_surfaceContainerLowest</item>
     </style>
 
-    <style name="Theme.Tachiyomi.FlatLime">
+    <style name="Theme.AkaRead.FlatLime">
         <item name="colorPrimary">@color/primaryLime</item>
         <item name="colorOnPrimary">@color/onPrimaryLime</item>
         <item name="colorPrimaryInverse">@color/primaryInverseLime</item>
@@ -141,7 +141,7 @@
         <item name="colorSurfaceBright">@color/surfaceBrightLime</item>
     </style>
 
-    <style name="Theme.Tachiyomi.MidnightDusk">
+    <style name="Theme.AkaRead.MidnightDusk">
         <item name="colorPrimary">@color/primaryDuskDawn</item>
         <item name="colorPrimaryInverse">@color/primaryInverseDuskDawn</item>
         <item name="colorOnPrimary">@color/onPrimaryDuskDawn</item>
@@ -165,7 +165,7 @@
         <item name="colorSurfaceContainerLowest">@color/surfaceContainerLowestDuskDawn</item>
     </style>
 
-    <style name="Theme.Tachiyomi.SapphireDusk">
+    <style name="Theme.AkaRead.SapphireDusk">
         <item name="colorPrimary">@color/primaryTealSapphire</item>
         <item name="colorPrimaryInverse">@color/primaryInverseTealSapphire</item>
         <item name="colorOnPrimary">@color/onPrimaryTealSapphire</item>
@@ -193,7 +193,7 @@
         <item name="colorSurfaceContainerLowest">@color/surfaceContainerLowestTealSapphire</item>
     </style>
 
-    <style name="Theme.Tachiyomi.Lavender">
+    <style name="Theme.AkaRead.Lavender">
         <item name="colorPrimary">@color/lavender_primary</item>
         <item name="colorPrimaryInverse">@color/lavender_primary_inverse</item>
         <item name="colorOnPrimary">@color/lavender_on_primary</item>
@@ -225,7 +225,7 @@
         <item name="colorSurfaceBright">@color/lavender_surface_bright</item>
     </style>
 
-    <style name="Theme.Tachiyomi.Strawberries">
+    <style name="Theme.AkaRead.Strawberries">
         <item name="colorPrimary">@color/primaryStrawberry</item>
         <item name="colorPrimaryInverse">@color/primaryInverseStrawberry</item>
         <item name="colorOnPrimary">@color/onPrimaryStrawberry</item>
@@ -253,7 +253,7 @@
     </style>
 
     <!--== Tokyo Night Theme ==-->
-    <style name="Theme.Tachiyomi.TokyoNight">
+    <style name="Theme.AkaRead.TokyoNight">
         <item name="colorPrimary">@color/tokyonight_primary</item>
         <item name="colorPrimaryContainer">@color/tokyonight_primary_container</item>
         <item name="colorPrimaryInverse">@color/tokyonight_primary_inverse</item>
@@ -277,7 +277,7 @@
         <item name="colorSurfaceContainerLowest">@color/tokyonight_surface_container_lowest</item>
     </style>
 
-    <style name="Theme.Tachiyomi.Catppuccin">
+    <style name="Theme.AkaRead.Catppuccin">
         <item name="colorPrimary">@color/catppuccin_primary</item>
         <item name="colorOnPrimary">@color/catppuccin_on_primary</item>
         <item name="colorPrimaryContainer">@color/catppuccin_primary_container</item>
@@ -317,7 +317,7 @@
         <item name="tabBarTextColor">@color/catppuccin_secondary</item>
     </style>
 
-    <style name="Theme.Tachiyomi.Nord">
+    <style name="Theme.AkaRead.Nord">
         <item name="colorPrimary">@color/nord_primary</item>
         <item name="colorOnPrimary">@color/nord_on_primary</item>
         <item name="colorPrimaryContainer">@color/nord_primary_container</item>
@@ -357,7 +357,7 @@
         <item name="tabBarTextColor">@color/nord_secondary</item>
     </style>
 
-    <style name="Theme.Tachiyomi.GreenApple">
+    <style name="Theme.AkaRead.GreenApple">
         <item name="colorPrimary">@color/greenapple_primary</item>
         <item name="colorOnPrimary">@color/greenapple_on_primary</item>
         <item name="colorPrimaryContainer">@color/greenapple_primary_container</item>
@@ -397,7 +397,7 @@
         <item name="tabBarTextColor">@color/greenapple_secondary</item>
     </style>
 
-    <style name="Theme.Tachiyomi.TidalWave">
+    <style name="Theme.AkaRead.TidalWave">
         <item name="colorPrimary">@color/tidalwave_primary</item>
         <item name="colorOnPrimary">@color/tidalwave_on_primary</item>
         <item name="colorPrimaryContainer">@color/tidalwave_primary_container</item>
@@ -437,7 +437,7 @@
         <item name="tabBarTextColor">@color/tidalwave_secondary</item>
     </style>
 
-    <style name="Theme.Tachiyomi.Monochrome">
+    <style name="Theme.AkaRead.Monochrome">
         <item name="colorPrimary">@color/monochrome_primary</item>
         <item name="colorOnPrimary">@color/monochrome_on_primary</item>
         <item name="colorPrimaryContainer">@color/monochrome_primary_container</item>
@@ -478,7 +478,7 @@
     </style>
 
     <!--== Tako Theme ==-->
-    <style name="Theme.Tachiyomi.Tako">
+    <style name="Theme.AkaRead.Tako">
         <item name="colorPrimary">@color/primaryTako</item>
         <item name="colorPrimaryInverse">@color/primaryInverseTako</item>
         <item name="colorOnPrimary">@color/onPrimaryTako</item>
@@ -506,7 +506,7 @@
         <item name="colorSurfaceContainerLowest">@color/surfaceContainerLowestTako</item>
     </style>
 
-    <style name="Theme.Tachiyomi.Yotsuba">
+    <style name="Theme.AkaRead.Yotsuba">
         <item name="colorPrimary">@color/primaryYotsuba</item>
         <item name="colorPrimaryInverse">@color/primaryInverseYotsuba</item>
         <item name="colorOnPrimary">@color/onPrimaryYotsuba</item>
@@ -527,7 +527,7 @@
     </style>
 
     <!--== Yin Yang theme ==-->
-    <style name="Theme.Tachiyomi.YinYang">
+    <style name="Theme.AkaRead.YinYang">
         <!-- Theme colors -->
         <item name="colorPrimary">@color/primaryYinYang</item>
         <item name="colorOnPrimary">@color/onPrimaryYinYang</item>
@@ -550,12 +550,12 @@
         <item name="colorSurfaceContainerLow">@color/surfaceContainerLowYinYang</item>
         <item name="colorSurfaceContainerLowest">@color/surfaceContainerLowestYinYang</item>
     </style>
-    <style name="Theme.Tachiyomi.Monet"/>
+    <style name="Theme.AkaRead.Monet"/>
 
     <!--===============-->
     <!-- Launch Screen -->
     <!--===============-->
-    <style name="Theme.Splash" parent="Theme.Tachiyomi">
+    <style name="Theme.Splash" parent="Theme.AkaRead">
         <item name="android:windowBackground">@drawable/splash_background</item>
         <item name="android:statusBarColor">#00000000</item>
         <item name="android:navigationBarColor">#00000000</item>
@@ -563,7 +563,7 @@
         <item name="android:windowLightNavigationBar" tools:targetApi="27">false</item>
     </style>
 
-    <style name="Theme.OSS" parent="Theme.Tachiyomi.Monet">
+    <style name="Theme.OSS" parent="Theme.AkaRead.Monet">
         <item name="colorPrimary">?colorSurfaceContainer</item>
         <item name="android:statusBarColor">?colorSurfaceContainer</item>
         <item name="windowActionBar">true</item>

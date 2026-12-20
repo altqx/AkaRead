@@ -8,7 +8,7 @@
 
     <com.google.android.material.card.MaterialCardView
         android:id="@+id/end_view"
-        style="@style/Widget.Tachiyomi.CardView.Container"
+        style="@style/Widget.AkaRead.CardView.Container"
         android:layout_height="match_parent"
         android:visibility="gone"
         app:cardBackgroundColor="@color/download">
@@ -26,7 +26,7 @@
 
     <com.google.android.material.card.MaterialCardView
         android:id="@+id/start_view"
-        style="@style/Widget.Tachiyomi.CardView.Container"
+        style="@style/Widget.AkaRead.CardView.Container"
         android:layout_height="match_parent"
         android:visibility="gone"
         app:cardBackgroundColor="?attr/colorPrimary">
@@ -43,7 +43,7 @@
 
     <com.google.android.material.card.MaterialCardView
         android:id="@+id/chapter_card"
-        style="@style/Widget.Tachiyomi.CardView.Container">
+        style="@style/Widget.AkaRead.CardView.Container">
 
     <androidx.constraintlayout.widget.ConstraintLayout
         android:id="@+id/front_view"

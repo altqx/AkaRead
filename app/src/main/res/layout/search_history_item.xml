@@ -7,7 +7,7 @@
 
     <com.google.android.material.card.MaterialCardView
         android:id="@+id/back_view"
-        style="@style/Widget.Tachiyomi.CardView.Container"
+        style="@style/Widget.AkaRead.CardView.Container"
         android:layout_height="@dimen/material_component_lists_two_line_height"
         app:cardBackgroundColor="@color/material_red_500">
 
@@ -34,7 +34,7 @@
 
     <com.google.android.material.card.MaterialCardView
         android:id="@+id/history_card"
-        style="@style/Widget.Tachiyomi.CardView.Container">
+        style="@style/Widget.AkaRead.CardView.Container">
 
         <LinearLayout
             android:id="@+id/front_view"

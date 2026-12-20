@@ -1,0 +1,45 @@
+package app.akaread.ui.reader.loader
+
+import androidx.annotation.CallSuper
+import app.akaread.ui.reader.model.ReaderPage
+
+/**
+ * A loader used to load pages into the reader. Any open resources must be cleaned up when the
+ * method [recycle] is called.
+ */
+abstract class PageLoader {
+    /**
+     * Whether this loader has been already recycled.
+     */
+    var isRecycled = false
+        private set
+
+    /**
+     * Recycles this loader. Implementations must override this method to clean up any active
+     * resources.
+     */
+    @CallSuper
+    open fun recycle() {
+        isRecycled = true
+    }
+
+    /**
+     * Returns the list of pages of a chapter.
+     */
+    abstract suspend fun getPages(): List<ReaderPage>
+
+    /**
+     * Loads the page. May also preload other pages.
+     * Progress of the page loading should be followed via [page.statusFlow].
+     * [loadPage] is not currently guaranteed to complete, so it should be launched asynchronously.
+     */
+    abstract suspend fun loadPage(page: ReaderPage)
+
+    open fun onPageSelected(page: ReaderPage) {}
+
+    /**
+     * Retries the given [page] in case it failed to load. This method only makes sense when an
+     * online source is used.
+     */
+    open fun retryPage(page: ReaderPage) {}
+}

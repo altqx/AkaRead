@@ -168,7 +168,7 @@ android {
         }
     }
 
-    namespace = "eu.kanade.tachiyomi"
+    namespace = "app.akaread"
 }
 
 ksp {

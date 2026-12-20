@@ -97,7 +97,16 @@
 -keep interface com.google.firebase.installations.** { *; }
 
 # Methods called by Shizuku only
--keepclassmembers class eu.kanade.tachiyomi.extension.shizuku.ShellInterface {
+-keepclassmembers class app.akaread.extension.shizuku.ShellInterface {
     public <init>();
     public void destroy();
+}
+
+# AkaRead kotlinx.serialization
+-keep,includedescriptorclasses class app.akaread.**$$serializer { *; }
+-keepclassmembers class app.akaread.** {
+    *** Companion;
+}
+-keepclasseswithmembers class app.akaread.** {
+    kotlinx.serialization.KSerializer serializer(...);
 }

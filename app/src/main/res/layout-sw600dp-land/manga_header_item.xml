@@ -16,7 +16,7 @@
         app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintTop_toTopOf="parent"
         app:layout_constraintVertical_bias="0.0"
-        tools:background="@color/primaryTachiyomi" />
+        tools:background="@color/primaryAkaRead" />
 
     <ImageView
         android:id="@+id/backdrop"
@@ -83,7 +83,7 @@
             android:focusable="true"
             android:foreground="?android:attr/selectableItemBackground"
             android:maxHeight="@dimen/cover_max_height"
-            tools:background="@color/primaryTachiyomi"
+            tools:background="@color/primaryAkaRead"
             tools:src="@mipmap/ic_launcher" />
     </com.google.android.material.card.MaterialCardView>
 
@@ -166,7 +166,7 @@
 
     <com.google.android.material.button.MaterialButtonGroup
         android:id="@+id/button_layout"
-        style="@style/Widget.Tachiyomi.MaterialButtonGroup"
+        style="@style/Widget.AkaRead.MaterialButtonGroup"
         android:layout_width="0dp"
         android:layout_height="wrap_content"
         app:overflowMode="menu"
@@ -184,7 +184,7 @@
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/favorite_button"
-            style="@style/Widget.Tachiyomi.Button.OutlinedButton.Icon"
+            style="@style/Widget.AkaRead.Button.OutlinedButton.Icon"
             android:layout_marginEnd="4dp"
             tools:checked="true"
             android:text="@string/add_to_library"
@@ -192,14 +192,14 @@
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/track_button"
-            style="@style/Widget.Tachiyomi.Button.OutlinedButton.Icon"
+            style="@style/Widget.AkaRead.Button.OutlinedButton.Icon"
             android:layout_marginEnd="4dp"
             android:text="@string/tracking"
             app:icon="@drawable/ic_sync_24dp" />
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/webview_button"
-            style="@style/Widget.Tachiyomi.Button.IconButton.Outlined.Connected"
+            style="@style/Widget.AkaRead.Button.IconButton.Outlined.Connected"
             android:layout_width="wrap_content"
             app:iconGravity="textStart"
             android:layout_height="wrap_content"
@@ -211,7 +211,7 @@
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/share_button"
-            style="@style/Widget.Tachiyomi.Button.IconButton.Outlined.Connected"
+            style="@style/Widget.AkaRead.Button.IconButton.Outlined.Connected"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_gravity="center"

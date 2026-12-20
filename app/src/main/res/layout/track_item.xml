@@ -4,7 +4,7 @@
     xmlns:tools="http://schemas.android.com/tools"
     android:id="@+id/track"
     app:cardElevation="0dp"
-    style="@style/Widget.Tachiyomi.CardView.Tracker"
+    style="@style/Widget.AkaRead.CardView.Tracker"
     android:padding="0dp">
 
     <androidx.constraintlayout.widget.ConstraintLayout

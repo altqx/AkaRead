@@ -7,7 +7,7 @@
     android:paddingTop="20dp"
     android:paddingBottom="8dp">
 
-    <eu.kanade.tachiyomi.ui.library.MangaStackRecyclerView
+    <app.akaread.ui.library.MangaStackRecyclerView
         android:id="@+id/manga_stack"
         android:layout_width="match_parent"
         android:layout_height="165dp"

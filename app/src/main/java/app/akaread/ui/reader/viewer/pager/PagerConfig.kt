@@ -1,0 +1,231 @@
+package app.akaread.ui.reader.viewer.pager
+
+import app.akaread.data.preference.PreferencesHelper
+import app.akaread.ui.reader.settings.PageLayout
+import app.akaread.ui.reader.viewer.ViewerConfig
+import app.akaread.ui.reader.viewer.ViewerNavigation
+import app.akaread.ui.reader.viewer.navigation.DisabledNavigation
+import app.akaread.ui.reader.viewer.navigation.EdgeNavigation
+import app.akaread.ui.reader.viewer.navigation.KindlishNavigation
+import app.akaread.ui.reader.viewer.navigation.LNavigation
+import app.akaread.ui.reader.viewer.navigation.RightAndLeftNavigation
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.launchIn
+import kotlinx.coroutines.flow.onEach
+import uy.kohesive.injekt.Injekt
+import uy.kohesive.injekt.api.get
+
+/**
+ * Configuration used by pager viewers.
+ */
+class PagerConfig(
+    scope: CoroutineScope,
+    private val viewer: PagerViewer,
+    preferences: PreferencesHelper = Injekt.get(),
+) : ViewerConfig(preferences, scope) {
+    var usePageTransitions = false
+        private set
+
+    var imageScaleType = 1
+        private set
+
+    var imageZoomType = ZoomType.Left
+        private set
+
+    var imageCropBorders = false
+        private set
+
+    var navigateToPan = false
+        private set
+
+    var landscapeZoom = false
+        private set
+
+    var readerTheme = 0
+        private set
+
+    var cutoutBehavior = 0
+        private set
+
+    var isFullscreen = true
+        private set
+
+    var shiftDoublePage = false
+
+    var doublePages = preferences.pageLayout().get() == PageLayout.DOUBLE_PAGES.value
+        set(value) {
+            field = value
+            if (!value) {
+                shiftDoublePage = false
+            }
+        }
+
+    var hingeGapSize = 0
+
+    var invertDoublePages = false
+
+    var rotateToFit = false
+        private set
+
+    var rotateToFitInvert = false
+        private set
+
+    var autoDoublePages = preferences.pageLayout().get() == PageLayout.AUTOMATIC.value
+
+    var splitPages = preferences.pageLayout().get() == PageLayout.SPLIT_PAGES.value
+    var autoSplitPages = preferences.automaticSplitsPage().get()
+
+    init {
+        preferences.pageTransitions().register({ usePageTransitions = it })
+
+        preferences.fullscreen().register({ isFullscreen = it })
+
+        preferences
+            .imageScaleType()
+            .register({ imageScaleType = it }, { imagePropertyChangedListener?.invoke() })
+
+        preferences
+            .navigationModePager()
+            .register({ navigationMode = it }, { updateNavigation(navigationMode) })
+
+        preferences
+            .pagerNavInverted()
+            .register(
+                { tappingInverted = it },
+                {
+                    navigator.invertMode = it
+                },
+            )
+
+        preferences
+            .pagerNavInverted()
+            .asFlow()
+            .drop(1)
+            .onEach {
+                navigationModeInvertedListener?.invoke()
+            }.launchIn(scope)
+
+        preferences
+            .pagerCutoutBehavior()
+            .register({ cutoutBehavior = it }, { imagePropertyChangedListener?.invoke() })
+
+        preferences
+            .zoomStart()
+            .register({ zoomTypeFromPreference(it) }, { imagePropertyChangedListener?.invoke() })
+
+        preferences
+            .cropBorders()
+            .register({ imageCropBorders = it }, { imagePropertyChangedListener?.invoke() })
+
+        preferences
+            .navigateToPan()
+            .register({ navigateToPan = it })
+
+        preferences
+            .landscapeZoom()
+            .register({ landscapeZoom = it }, { imagePropertyChangedListener?.invoke() })
+
+        preferences
+            .readerTheme()
+            .register({ readerTheme = it }, { imagePropertyChangedListener?.invoke() })
+
+        preferences
+            .invertDoublePages()
+            .register({ invertDoublePages = it }, { imagePropertyChangedListener?.invoke() })
+
+        preferences
+            .dualPageRotateToFit()
+            .register({ rotateToFit = it }, { reloadChapterListener?.invoke(doublePages) })
+
+        preferences
+            .dualPageRotateToFitInvert()
+            .register({ rotateToFitInvert = it }, { imagePropertyChangedListener?.invoke() })
+
+        preferences
+            .pageLayout()
+            .asFlow()
+            .drop(1)
+            .onEach {
+                autoDoublePages = it == PageLayout.AUTOMATIC.value
+                splitPages = it == PageLayout.SPLIT_PAGES.value
+                if (!autoDoublePages) {
+                    doublePages = it == PageLayout.DOUBLE_PAGES.value
+                }
+                reloadChapterListener?.invoke(doublePages)
+            }.launchIn(scope)
+        preferences
+            .pageLayout()
+            .register({
+                autoDoublePages = it == PageLayout.AUTOMATIC.value
+                if (!autoDoublePages) {
+                    doublePages = it == PageLayout.DOUBLE_PAGES.value
+                    splitPages = it == PageLayout.SPLIT_PAGES.value
+                }
+            })
+
+        preferences
+            .automaticSplitsPage()
+            .register({ autoSplitPages = it })
+        navigationOverlayForNewUser = preferences.showNavigationOverlayNewUser().get()
+        if (navigationOverlayForNewUser) {
+            preferences.showNavigationOverlayNewUser().set(false)
+        }
+    }
+
+    private fun zoomTypeFromPreference(value: Int) {
+        imageZoomType =
+            when (value) {
+                // Auto
+                1 ->
+                    when (viewer) {
+                        is L2RPagerViewer -> ZoomType.Left
+                        is R2LPagerViewer -> ZoomType.Right
+                        else -> ZoomType.Center
+                    }
+                // Left
+                2 -> ZoomType.Left
+                // Right
+                3 -> ZoomType.Right
+                // Center
+                else -> ZoomType.Center
+            }
+    }
+
+    override var navigator: ViewerNavigation = defaultNavigation()
+        set(value) {
+            field = value.also { it.invertMode = this.tappingInverted }
+        }
+
+    override fun defaultNavigation(): ViewerNavigation =
+        when (viewer) {
+            is VerticalPagerViewer -> LNavigation()
+            else -> RightAndLeftNavigation()
+        }
+
+    override fun updateNavigation(navigationMode: Int) {
+        navigator =
+            when (navigationMode) {
+                0 -> defaultNavigation()
+                1 -> LNavigation()
+                2 -> KindlishNavigation()
+                3 -> EdgeNavigation()
+                4 -> RightAndLeftNavigation()
+                5 -> DisabledNavigation()
+                else -> defaultNavigation()
+            }
+        navigationModeChangedListener?.invoke()
+    }
+
+    enum class ZoomType {
+        Left,
+        Center,
+        Right,
+    }
+
+    companion object {
+        const val CUTOUT_PAD = 0
+        const val CUTOUT_START_EXTENDED = 1
+        const val CUTOUT_IGNORE = 2
+    }
+}

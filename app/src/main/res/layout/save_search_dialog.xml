@@ -21,7 +21,7 @@
         app:hintEnabled="false"
         app:hintTextColor="?attr/colorPrimary">
 
-        <eu.kanade.tachiyomi.widget.TachiyomiTextInputEditText
+        <app.akaread.widget.AkaTextInputEditText
             android:id="@+id/name"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -50,7 +50,7 @@
 
         <com.google.android.material.button.MaterialButtonToggleGroup
             android:id="@+id/show_on_group"
-            style="@style/Widget.Tachiyomi.MaterialButtonGroup.Connected"
+            style="@style/Widget.AkaRead.MaterialButtonGroup.Connected"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginStart="12dp"
@@ -64,7 +64,7 @@
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/show_on_source_btn"
-                style="@style/Widget.Tachiyomi.Button.OutlinedButton.Icon"
+                style="@style/Widget.AkaRead.Button.OutlinedButton.Icon"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
@@ -73,7 +73,7 @@
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/show_on_all_btn"
-                style="@style/Widget.Tachiyomi.Button.OutlinedButton.Icon"
+                style="@style/Widget.AkaRead.Button.OutlinedButton.Icon"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="@string/all_sources"

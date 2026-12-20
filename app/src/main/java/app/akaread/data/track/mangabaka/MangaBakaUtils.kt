@@ -1,0 +1,15 @@
+package app.akaread.data.track.mangabaka
+
+import app.akaread.data.database.models.Track
+
+fun Track.toApiStatus() =
+    when (status) {
+        MangaBaka.CONSIDERING -> "considering"
+        MangaBaka.COMPLETED -> "completed"
+        MangaBaka.DROPPED -> "dropped"
+        MangaBaka.PAUSED -> "paused"
+        MangaBaka.PLAN_TO_READ -> "plan_to_read"
+        MangaBaka.READING -> "reading"
+        MangaBaka.REREADING -> "rereading"
+        else -> throw NotImplementedError("Unknown status: $status")
+    }

@@ -5,7 +5,7 @@
     xmlns:tools="http://schemas.android.com/tools"
     xmlns:app="http://schemas.android.com/apk/res-auto">
 
-    <eu.kanade.tachiyomi.widget.materialdialogs.CustomDialogTitle
+    <app.akaread.widget.materialdialogs.CustomDialogTitle
         android:id="@+id/alertTitle"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"

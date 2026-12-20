@@ -36,7 +36,7 @@
         app:layout_constraintEnd_toEndOf="parent"
         android:layout_height="0dp" />
 
-    <eu.kanade.tachiyomi.ui.base.ExpandedAppBarLayout
+    <app.akaread.ui.base.ExpandedAppBarLayout
         android:id="@+id/app_bar"
         android:layout_width="0dp"
         android:layout_height="wrap_content"
@@ -47,7 +47,7 @@
         app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintTop_toTopOf="parent">
 
-        <eu.kanade.tachiyomi.ui.base.CenteredToolbar
+        <app.akaread.ui.base.CenteredToolbar
             android:id="@+id/toolbar"
             android:layout_width="match_parent"
             app:titleTextColor="?actionBarTintColor"
@@ -71,7 +71,7 @@
                 tools:drawableEnd="@drawable/ic_arrow_drop_down_24dp"
                 tools:drawableStart="@drawable/ic_blank_24dp"
                 tools:text="Title Text" />
-        </eu.kanade.tachiyomi.ui.base.CenteredToolbar>
+        </app.akaread.ui.base.CenteredToolbar>
 
         <androidx.constraintlayout.widget.ConstraintLayout
             android:id="@+id/big_toolbar"
@@ -141,7 +141,7 @@
                 app:cardElevation="0dp"
                 android:layout_height="match_parent" >
 
-                <eu.kanade.tachiyomi.ui.base.FloatingToolbar
+                <app.akaread.ui.base.FloatingToolbar
                     android:id="@+id/search_toolbar"
                     tools:title="Search Library..."
                     app:contentInsetStartWithNavigation="0dp"
@@ -207,12 +207,12 @@
                                 tools:text="Title Text" />
                         </LinearLayout>
                     </LinearLayout>
-                </eu.kanade.tachiyomi.ui.base.FloatingToolbar>
+                </app.akaread.ui.base.FloatingToolbar>
             </com.google.android.material.card.MaterialCardView>
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/toolbar_filter_button"
-                style="@style/Widget.Tachiyomi.Button.IconButton.ToolbarFilled"
+                style="@style/Widget.AkaRead.Button.IconButton.ToolbarFilled"
                 android:layout_width="?mainActionBarSize"
                 android:layout_marginStart="6dp"
                 android:contentDescription="@string/filter"
@@ -243,10 +243,10 @@
                 app:layout_constraintBottom_toBottomOf="parent"
                 app:tabGravity="fill"/>
         </FrameLayout>
-    </eu.kanade.tachiyomi.ui.base.ExpandedAppBarLayout>
+    </app.akaread.ui.base.ExpandedAppBarLayout>
 
 
-    <eu.kanade.tachiyomi.ui.base.SideNavView
+    <app.akaread.ui.base.SideNavView
         android:id="@+id/side_nav"
         app:elevation="0dp"
         app:submenuDividersEnabled="true"
