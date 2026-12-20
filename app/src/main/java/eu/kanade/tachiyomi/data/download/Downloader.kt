@@ -802,7 +802,17 @@ class Downloader(
                 runCatching { source.getChapterUrl(chapter).takeIf { it.isNotBlank() } }.getOrNull()
                     ?: runCatching { source.getChapterUrl(manga, chapter) }.getOrNull()
 
-            val comicInfo = getComicInfo(manga, chapter, trackerUrls + listOfNotNull(chapterUrl), categories, source.name)
+            val comicInfo =
+                getComicInfo(
+                    manga = manga,
+                    chapter = chapter,
+                    urls = trackerUrls + listOfNotNull(chapterUrl),
+                    categories = categories,
+                    sourceName = source.name,
+                    language = source.lang,
+                    readingModeType = manga.readingModeType,
+                    seriesType = runCatching { manga.seriesType(sourceManager = sourceManager) }.getOrNull(),
+                )
 
             dir.findFile(COMIC_INFO_FILE)?.delete()
             dir.createFile(COMIC_INFO_FILE).openOutputStream().use {

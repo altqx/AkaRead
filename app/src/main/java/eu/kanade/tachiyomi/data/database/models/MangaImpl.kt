@@ -120,6 +120,9 @@ open class MangaImpl : Manga {
             val provider = DownloadProvider(db.context)
             provider.renameMangaFolder(oldTitle, ogTitle, source)
         }
+        if (viewer_flags == -1 && other is Manga && other.viewer_flags != -1) {
+            viewer_flags = other.viewer_flags
+        }
         super.copyFrom(other)
     }
 

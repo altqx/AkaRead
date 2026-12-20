@@ -1,12 +1,15 @@
 package eu.kanade.tachiyomi.data.metadata
 
+import eu.kanade.tachiyomi.data.database.models.Manga
 import eu.kanade.tachiyomi.source.model.SChapter
 import eu.kanade.tachiyomi.source.model.SManga
+import eu.kanade.tachiyomi.ui.reader.settings.ReadingModeType
 import org.w3c.dom.Element
 import org.w3c.dom.Node
 import java.io.InputStream
 import java.math.BigDecimal
 import java.time.Instant
+import java.time.LocalDate
 import java.time.ZoneId
 import javax.xml.parsers.DocumentBuilderFactory
 
@@ -23,6 +26,7 @@ data class ComicInfo(
     val title: String? = null,
     val series: String? = null,
     val number: String? = null,
+    val volume: String? = null,
     val summary: String? = null,
     val year: Int? = null,
     val month: Int? = null,
@@ -32,10 +36,16 @@ data class ComicInfo(
     val translator: String? = null,
     val genre: String? = null,
     val web: String? = null,
+    val language: String? = null,
+    val manga: String? = null,
+    val ageRating: String? = null,
     val publishingStatus: String? = null,
     val categories: String? = null,
     val source: String? = null,
 ) {
+    /** Returns the distinct translator/scanlator names represented by [translator]. */
+    fun toScanlators(): List<String> = splitComicInfoTranslators(translator)
+
     /** Serializes this to a UTF-8 XML document. Elements whose value is null are left out. */
     fun toXml(): String =
         buildString {
@@ -49,6 +59,7 @@ data class ComicInfo(
             element("Title", title)
             element("Series", series)
             element("Number", number)
+            element("Volume", volume)
             element("Summary", summary)
             element("Year", year?.toString())
             element("Month", month?.toString())
@@ -58,6 +69,9 @@ data class ComicInfo(
             element("Translator", translator)
             element("Genre", genre)
             element("Web", web)
+            element("LanguageISO", language)
+            element("Manga", manga)
+            element("AgeRating", ageRating)
             // The spec has no fields for these, so they go in Tachiyomi's/Mihon's own namespaces
             element("PublishingStatusTachiyomi", publishingStatus, prefix = "ty")
             element("Categories", categories, prefix = "ty")
@@ -112,6 +126,7 @@ data class ComicInfo(
             if ((root.localName ?: root.tagName) != "ComicInfo") return null
 
             val values = mutableMapOf<String, String>()
+            val translators = mutableListOf<String>()
             val children = root.childNodes
             for (i in 0 until children.length) {
                 val node = children.item(i)
@@ -119,21 +134,43 @@ data class ComicInfo(
                 node as Element
                 val name = node.localName ?: node.tagName.substringAfter(':')
                 val text = node.textContent?.trim()
-                if (!text.isNullOrEmpty()) values.putIfAbsent(name, text)
+                if (text.isNullOrEmpty()) continue
+                if (name == "Translator") {
+                    translators.add(text)
+                } else {
+                    values.putIfAbsent(name, text)
+                }
             }
+            val translator =
+                when (translators.size) {
+                    0 -> null
+                    1 -> translators[0]
+                    else ->
+                        translators
+                            .flatMap { it.split(',') }
+                            .map { it.trim() }
+                            .filter { it.isNotEmpty() }
+                            .distinct()
+                            .joinToString(", ")
+                            .nullIfBlank()
+                }
             return ComicInfo(
                 title = values["Title"],
                 series = values["Series"],
                 number = values["Number"],
+                volume = values["Volume"],
                 summary = values["Summary"],
                 year = values["Year"]?.toIntOrNull(),
                 month = values["Month"]?.toIntOrNull(),
                 day = values["Day"]?.toIntOrNull(),
                 writer = values["Writer"],
                 penciller = values["Penciller"],
-                translator = values["Translator"],
+                translator = translator,
                 genre = values["Genre"],
                 web = values["Web"],
+                language = values["LanguageISO"],
+                manga = values["Manga"],
+                ageRating = values["AgeRating"],
                 publishingStatus = values["PublishingStatusTachiyomi"],
                 categories = values["Categories"],
                 source = values["SourceMihon"],
@@ -155,12 +192,19 @@ fun getComicInfo(
     categories: List<String>?,
     sourceName: String?,
     zone: ZoneId = ZoneId.systemDefault(),
+    language: String? = null,
+    volume: String? = null,
+    readingModeType: Int? = (manga as? Manga)?.readingModeType,
+    seriesType: Int? = null,
+    ageRating: String? = null,
 ): ComicInfo {
     val date = chapter.date_upload.takeIf { it > 0 }?.let { Instant.ofEpochMilli(it).atZone(zone).toLocalDate() }
+    val resolvedVolume = volume.nullIfBlank()?.trim() ?: parseVolumeNumber(chapter.name)
     return ComicInfo(
         title = chapter.name.trim().ifEmpty { null },
         series = manga.title,
         number = chapter.chapter_number.takeIf { it >= 0f }?.let(::formatChapterNumber),
+        volume = resolvedVolume,
         summary = manga.description.nullIfBlank(),
         year = date?.year,
         month = date?.monthValue,
@@ -168,14 +212,7 @@ fun getComicInfo(
         writer = manga.author.nullIfBlank(),
         penciller = manga.artist.nullIfBlank(),
         // J2K joins multiple scanlators with " & "; ComicInfo lists are comma separated
-        translator =
-            chapter.scanlator
-                ?.split(SCANLATOR_SEPARATOR)
-                ?.map { it.trim() }
-                ?.filter { it.isNotEmpty() }
-                ?.distinct()
-                ?.joinToString(", ")
-                .nullIfBlank(),
+        translator = formatTranslator(chapter.scanlator),
         genre =
             manga.genre
                 ?.split(',')
@@ -190,6 +227,12 @@ fun getComicInfo(
                 .distinct()
                 .joinToString(" ")
                 .nullIfBlank(),
+        language = normalizeLanguage(language),
+        manga =
+            readingModeType?.let {
+                ComicInfoManga.fromReadingModeAndSeriesType(it, seriesType)
+            } ?: ComicInfoManga.fromReadingModeAndSeriesType(ReadingModeType.DEFAULT.flagValue, seriesType),
+        ageRating = ageRating.nullIfBlank()?.trim(),
         publishingStatus = ComicInfoPublishingStatus.toComicInfoValue(manga.status),
         categories =
             categories
@@ -215,6 +258,84 @@ fun SManga.copyFromComicInfo(comicInfo: ComicInfo) {
         .takeIf { it.isNotEmpty() }
         ?.let { genre = it.joinToString(", ") }
     comicInfo.publishingStatus?.let { status = ComicInfoPublishingStatus.toSMangaValue(it) }
+    if (this is Manga && viewer_flags == -1) {
+        ComicInfoManga.toReadingModeType(comicInfo.manga)?.let { readingMode ->
+            viewer_flags = 0
+            readingModeType = readingMode
+        }
+    }
+}
+
+/** Copies the chapter metadata of [comicInfo] onto this chapter, keeping current values it lacks. */
+fun SChapter.copyFromComicInfo(
+    comicInfo: ComicInfo,
+    zone: ZoneId = ZoneId.systemDefault(),
+) {
+    comicInfo.title
+        ?.trim()
+        ?.takeIf { it.isNotEmpty() }
+        ?.let { name = it }
+    comicInfo.number
+        ?.trim()
+        ?.toFloatOrNull()
+        ?.takeIf { it >= 0f }
+        ?.let { chapter_number = it }
+    comicInfo.toScanlators().takeIf { it.isNotEmpty() }?.let {
+        scanlator = it.joinToString(SCANLATOR_SEPARATOR)
+    }
+    val year = comicInfo.year?.takeIf { it > 0 } ?: return
+    val month = comicInfo.month ?: 1
+    val day = comicInfo.day ?: 1
+    runCatching {
+        LocalDate
+            .of(year, month, day)
+            .atStartOfDay(zone)
+            .toInstant()
+            .toEpochMilli()
+    }.getOrNull()
+        ?.let { date_upload = it }
+}
+
+enum class ComicInfoManga(
+    val comicInfoValue: String,
+) {
+    UNKNOWN("Unknown"),
+    NO("No"),
+    YES("Yes"),
+    YES_AND_RIGHT_TO_LEFT("YesAndRightToLeft"),
+    ;
+
+    companion object {
+        fun fromReadingModeAndSeriesType(
+            readingModeType: Int,
+            seriesType: Int? = null,
+        ): String? =
+            when (ReadingModeType.fromPreference(readingModeType)) {
+                ReadingModeType.RIGHT_TO_LEFT -> YES_AND_RIGHT_TO_LEFT.comicInfoValue
+                ReadingModeType.WEBTOON,
+                ReadingModeType.CONTINUOUS_VERTICAL,
+                ReadingModeType.VERTICAL,
+                -> YES.comicInfoValue
+                ReadingModeType.LEFT_TO_RIGHT ->
+                    if (seriesType == Manga.TYPE_COMIC) NO.comicInfoValue else YES.comicInfoValue
+                ReadingModeType.DEFAULT ->
+                    when (seriesType) {
+                        Manga.TYPE_MANGA -> YES_AND_RIGHT_TO_LEFT.comicInfoValue
+                        Manga.TYPE_MANHWA, Manga.TYPE_MANHUA, Manga.TYPE_WEBTOON -> YES.comicInfoValue
+                        Manga.TYPE_COMIC -> NO.comicInfoValue
+                        else -> null
+                    }
+            }
+
+        fun toReadingModeType(value: String?): Int? {
+            val trimmed = value?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+            return when (entries.firstOrNull { it.comicInfoValue.equals(trimmed, ignoreCase = true) }) {
+                YES_AND_RIGHT_TO_LEFT -> ReadingModeType.RIGHT_TO_LEFT.flagValue
+                NO -> ReadingModeType.LEFT_TO_RIGHT.flagValue
+                else -> null
+            }
+        }
+    }
 }
 
 enum class ComicInfoPublishingStatus(
@@ -241,8 +362,45 @@ enum class ComicInfoPublishingStatus(
 }
 
 private const val SCANLATOR_SEPARATOR = " & "
+private val VOLUME_REGEX = Regex("""(?<![a-zA-Z0-9])(?:vol|volume)\.?\s*(\d+(?:\.\d+)?)(?![0-9.])""", RegexOption.IGNORE_CASE)
 
 private fun String?.nullIfBlank(): String? = this?.takeIf { it.isNotBlank() }
+
+private fun normalizeLanguage(language: String?): String? =
+    language
+        ?.trim()
+        ?.takeIf {
+            it.isNotEmpty() &&
+                !it.equals("other", ignoreCase = true) &&
+                !it.equals("all", ignoreCase = true) &&
+                !it.equals("und", ignoreCase = true)
+        }
+
+internal fun parseVolumeNumber(chapterName: String): String? =
+    VOLUME_REGEX
+        .find(chapterName)
+        ?.groupValues
+        ?.getOrNull(1)
+        ?.let { BigDecimal(it).stripTrailingZeros().toPlainString() }
+
+private fun formatTranslator(scanlator: String?): String? =
+    scanlator
+        ?.split(SCANLATOR_SEPARATOR)
+        ?.map { it.trim() }
+        ?.filter { it.isNotEmpty() }
+        ?.distinct()
+        ?.joinToString(", ")
+        .nullIfBlank()
+
+internal fun splitComicInfoTranslators(raw: String?): List<String> {
+    val value = raw?.trim()?.takeIf { it.isNotEmpty() } ?: return emptyList()
+    val delimiter = if (value.contains(',')) "," else SCANLATOR_SEPARATOR
+    return value
+        .split(delimiter)
+        .map { it.trim() }
+        .filter { it.isNotEmpty() }
+        .distinct()
+}
 
 /** 12.0 -> "12", 12.5 -> "12.5", never scientific notation. */
 private fun formatChapterNumber(number: Float): String = BigDecimal(number.toString()).stripTrailingZeros().toPlainString()

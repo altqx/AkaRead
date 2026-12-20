@@ -3,6 +3,7 @@ package eu.kanade.tachiyomi.source
 import android.content.Context
 import com.github.junrar.Archive
 import eu.kanade.tachiyomi.R
+import eu.kanade.tachiyomi.data.database.models.Manga
 import eu.kanade.tachiyomi.data.metadata.COMIC_INFO_FILE
 import eu.kanade.tachiyomi.data.metadata.ComicInfo
 import eu.kanade.tachiyomi.data.metadata.copyFromComicInfo
@@ -44,23 +45,24 @@ class LocalSource(
         fun getMangaLang(
             manga: SManga,
             context: Context,
-        ): String {
-            return langMap.getOrPut(manga.url) {
-                val localDetails =
+        ): String =
+            langMap.getOrPut(manga.url) {
+                val files =
                     getBaseDirectories(context)
                         .asSequence()
                         .mapNotNull { File(it, manga.url).listFiles()?.toList() }
                         .flatten()
-                        .firstOrNull { it.extension.equals("json", ignoreCase = true) }
-
-                return if (localDetails != null) {
+                        .toList()
+                val localDetails = files.firstOrNull { it.extension.equals("json", ignoreCase = true) }
+                if (localDetails != null) {
                     val obj = Json.decodeFromStream<MangaJson>(localDetails.inputStream())
-                    obj.lang ?: "other"
+                    obj.lang
                 } else {
-                    "other"
-                }
+                    files
+                        .firstOrNull { it.isFile && it.name.equals(COMIC_INFO_FILE, ignoreCase = true) }
+                        ?.let { file -> runCatching { file.inputStream().use { ComicInfo.parse(it) } }.getOrNull()?.language }
+                } ?: "other"
             }
-        }
 
         fun updateCover(
             context: Context,
@@ -222,6 +224,7 @@ class LocalSource(
         } else {
             val comicInfo = runCatching { findComicInfo(manga) }.onFailure { Timber.e(it) }.getOrNull()
             if (comicInfo != null) {
+                comicInfo.language?.let { langMap[manga.url] = it }
                 SManga.create().apply {
                     title = manga.title
                     author = manga.author
@@ -229,6 +232,9 @@ class LocalSource(
                     description = manga.description
                     genre = manga.genre
                     status = manga.status
+                    if (this is Manga && manga is Manga) {
+                        viewer_flags = manga.viewer_flags
+                    }
                     copyFromComicInfo(comicInfo)
                 }
             } else {
@@ -251,7 +257,11 @@ class LocalSource(
             ?.let { return it }
 
         val chapter = getChapterList(manga).firstOrNull() ?: return null
-        return when (val format = getFormat(chapter)) {
+        return findComicInfo(getFormat(chapter))
+    }
+
+    private fun findComicInfo(format: Format): ComicInfo? =
+        when (format) {
             is Format.Directory ->
                 format.file
                     .listFiles()
@@ -267,7 +277,6 @@ class LocalSource(
                 }
             else -> null
         }
-    }
 
     fun updateMangaInfo(
         manga: SManga,
@@ -333,6 +342,11 @@ class LocalSource(
                             EpubFile(format.file).use { epub ->
                                 epub.fillChapterMetadata(this)
                             }
+                        } else {
+                            runCatching { findComicInfo(format) }
+                                .onFailure { Timber.e(it, "Failed to read $COMIC_INFO_FILE for ${chapterFile.name}") }
+                                .getOrNull()
+                                ?.let { copyFromComicInfo(it) }
                         }
 
                         ChapterRecognition.parseChapterNumber(this, manga)
