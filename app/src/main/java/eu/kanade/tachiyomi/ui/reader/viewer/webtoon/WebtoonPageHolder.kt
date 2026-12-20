@@ -2,6 +2,7 @@ package eu.kanade.tachiyomi.ui.reader.viewer.webtoon
 
 import android.annotation.SuppressLint
 import android.content.res.Resources
+import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.view.Gravity
 import android.view.LayoutInflater
@@ -24,14 +25,17 @@ import eu.kanade.tachiyomi.util.system.dpToPx
 import eu.kanade.tachiyomi.util.system.launchIO
 import eu.kanade.tachiyomi.util.system.withIOContext
 import eu.kanade.tachiyomi.util.system.withUIContext
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.supervisorScope
 import kotlinx.coroutines.suspendCancellableCoroutine
 import timber.log.Timber
 import java.io.BufferedInputStream
+import java.io.ByteArrayInputStream
 import java.io.InputStream
 
 /**
@@ -84,6 +88,8 @@ class WebtoonPageHolder(
      */
     private var progressJob: Job? = null
 
+    private var reloadJob: Job? = null
+
     init {
         refreshLayoutParams()
         frame.setBackgroundColor(Color.BLACK)
@@ -99,6 +105,7 @@ class WebtoonPageHolder(
      */
     fun bind(page: ReaderPage) {
         this.page = page
+        cancelReloadJob()
         frame.pageColorFilter = viewer.pageColorFilter
         launchLoadJob()
         refreshLayoutParams()
@@ -122,6 +129,7 @@ class WebtoonPageHolder(
     override fun recycle() {
         cancelLoadJob()
         cancelProgressJob()
+        cancelReloadJob()
 
         removeErrorLayout()
         frame.recycle()
@@ -198,6 +206,11 @@ class WebtoonPageHolder(
         progressJob?.cancel()
     }
 
+    private fun cancelReloadJob() {
+        reloadJob?.cancel()
+        reloadJob = null
+    }
+
     /**
      * Called when the page is queued.
      */
@@ -229,47 +242,225 @@ class WebtoonPageHolder(
      * Called when the page is ready.
      */
     private suspend fun setImage() {
+        cancelReloadJob()
         progressContainer.isVisible = true
         progressBar.isVisible = true
         removeErrorLayout()
 
         val streamFn = page?.stream ?: return
+        val cropBorders =
+            viewer.config.run {
+                if (viewer.hasMargins) {
+                    verticalCropBorders
+                } else {
+                    webtoonCropBorders
+                }
+            }
+        val targetWidth = resolveTargetWidth()
 
-        val (openStream, isAnimated) =
+        val prepared =
             try {
                 withIOContext {
-                    val stream = streamFn().buffered(16)
-                    val isAnimated = ImageUtil.isAnimatedAndSupported(stream)
-                    val openStream = if (isAnimated) stream else process(stream)
-                    Pair(openStream, isAnimated)
+                    preparePageImage(streamFn, cropBorders, targetWidth)
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 Timber.e(e)
                 setError()
                 return
             }
-        withUIContext {
-            frame.setImage(
-                openStream,
-                isAnimated,
-                ReaderPageImageView.Config(
-                    zoomDuration = viewer.config.doubleTapAnimDuration,
-                    minimumScaleType = SubsamplingScaleImageView.SCALE_TYPE_FIT_WIDTH,
-                    cropBorders =
-                        viewer.config.run {
-                            if (viewer.hasMargins) {
-                                verticalCropBorders
-                            } else {
-                                webtoonCropBorders
-                            }
-                        },
-                ),
-            )
+
+        when (prepared) {
+            is PreparedPage.Strips -> {
+                var strips: WebtoonStripImageView.StripsImage? = prepared.image
+                try {
+                    withUIContext {
+                        val ready = strips ?: return@withUIContext
+                        strips = null
+                        frame.setStripImage(
+                            ready,
+                            isReload = false,
+                            onReload = {
+                                reloadStrips(streamFn, cropBorders, targetWidth, prepared.reprocessOnReload)
+                            },
+                        )
+                    }
+                } catch (e: CancellationException) {
+                    strips?.recycle()
+                    throw e
+                }
+            }
+            is PreparedPage.Standard -> {
+                showStandardImage(prepared.stream, prepared.isAnimated, cropBorders)
+            }
         }
-        // Suspend the coroutine to close the input stream only when the WebtoonPageHolder is recycled
+    }
+
+    private suspend fun preparePageImage(
+        streamFn: () -> InputStream,
+        cropBorders: Boolean,
+        targetWidth: Int,
+    ): PreparedPage {
+        val stream = streamFn().buffered()
+        val isAnimated =
+            try {
+                ImageUtil.isAnimatedAndSupported(stream)
+            } catch (t: Throwable) {
+                stream.close()
+                throw t
+            }
+        if (isAnimated) {
+            return PreparedPage.Standard(stream, isAnimated = true)
+        }
+        stream.close()
+
+        val maxStripHeight = WebtoonStripDecoder.maxStripHeight
+        val bounds = readImageBounds(streamFn)
+        val boundsKnown = bounds.outWidth > 0 && bounds.outHeight > 0
+        val needsWideProcessing = (viewer.config.rotateToFit || viewer.config.splitPages) && bounds.outWidth > bounds.outHeight
+
+        if (needsWideProcessing) {
+            val processedBytes = process(streamFn().buffered()).use { it.readBytes() }
+            val processedBounds =
+                BitmapFactory.Options().apply { inJustDecodeBounds = true }.also { options ->
+                    BitmapFactory.decodeByteArray(processedBytes, 0, processedBytes.size, options)
+                }
+            if (shouldUseStripedRendering(processedBounds.outWidth, processedBounds.outHeight, isAnimated = false, maxStripHeight)) {
+                val strips =
+                    WebtoonStripDecoder.decode(
+                        openStream = { ByteArrayInputStream(processedBytes) },
+                        cropBorders = cropBorders,
+                        targetWidth = targetWidth,
+                        maxStripHeight = maxStripHeight,
+                    )
+                if (strips != null) {
+                    return PreparedPage.Strips(strips, reprocessOnReload = true)
+                }
+            }
+            return PreparedPage.Standard(ByteArrayInputStream(processedBytes), isAnimated = false)
+        }
+
+        if (boundsKnown && !shouldUseStripedRendering(bounds.outWidth, bounds.outHeight, isAnimated = false, maxStripHeight)) {
+            return PreparedPage.Standard(streamFn().buffered(), isAnimated = false)
+        }
+
+        val strips =
+            WebtoonStripDecoder.decode(
+                openStream = streamFn,
+                cropBorders = cropBorders,
+                targetWidth = targetWidth,
+                maxStripHeight = maxStripHeight,
+            )
+        if (strips != null) {
+            return PreparedPage.Strips(strips, reprocessOnReload = false)
+        }
+        return PreparedPage.Standard(streamFn().buffered(), isAnimated = false)
+    }
+
+    private suspend fun showStandardImage(
+        openStream: InputStream,
+        isAnimated: Boolean,
+        cropBorders: Boolean,
+    ) {
+        try {
+            withUIContext {
+                frame.setImage(
+                    openStream,
+                    isAnimated,
+                    ReaderPageImageView.Config(
+                        zoomDuration = viewer.config.doubleTapAnimDuration,
+                        minimumScaleType = SubsamplingScaleImageView.SCALE_TYPE_FIT_WIDTH,
+                        cropBorders = cropBorders,
+                    ),
+                )
+            }
+        } catch (e: CancellationException) {
+            openStream.close()
+            throw e
+        }
+        // Keep the input stream open until the holder is recycled so SubsamplingScaleImageView can read tiles.
         suspendCancellableCoroutine<Nothing> { continuation ->
             continuation.invokeOnCancellation { openStream.close() }
         }
+    }
+
+    private fun reloadStrips(
+        streamFn: () -> InputStream,
+        cropBorders: Boolean,
+        targetWidth: Int,
+        reprocess: Boolean,
+    ) {
+        cancelReloadJob()
+        reloadJob =
+            scope.launch {
+                var decoded: WebtoonStripImageView.StripsImage? = null
+                try {
+                    decoded =
+                        withIOContext {
+                            val sourceFn =
+                                if (reprocess) {
+                                    val bytes = process(streamFn().buffered()).use { it.readBytes() }
+                                    ({ ByteArrayInputStream(bytes) })
+                                } else {
+                                    streamFn
+                                }
+                            WebtoonStripDecoder.decode(
+                                openStream = sourceFn,
+                                cropBorders = cropBorders,
+                                targetWidth = targetWidth,
+                            )
+                        }
+                    if (!isActive) {
+                        decoded?.recycle()
+                        return@launch
+                    }
+                    if (decoded == null) {
+                        onImageDecodeError()
+                        return@launch
+                    }
+                    val ready = decoded
+                    decoded = null
+                    frame.setStripImage(
+                        ready,
+                        isReload = true,
+                        onReload = { reloadStrips(streamFn, cropBorders, targetWidth, reprocess) },
+                    )
+                } catch (e: CancellationException) {
+                    decoded?.recycle()
+                    throw e
+                } catch (e: Exception) {
+                    decoded?.recycle()
+                    Timber.e(e)
+                    onImageDecodeError()
+                }
+            }
+    }
+
+    private fun readImageBounds(streamFn: () -> InputStream): BitmapFactory.Options =
+        BitmapFactory.Options().apply {
+            inJustDecodeBounds = true
+            streamFn().use { BitmapFactory.decodeStream(it, null, this) }
+        }
+
+    private fun resolveTargetWidth(): Int {
+        val measuredWidth = frame.width
+        if (measuredWidth > 0) return measuredWidth
+        val displayWidth = Resources.getSystem().displayMetrics.widthPixels
+        val margin = displayWidth * (viewer.config.sidePadding / 100f)
+        return (displayWidth - (margin * 2).toInt()).coerceAtLeast(1)
+    }
+
+    private sealed interface PreparedPage {
+        data class Strips(
+            val image: WebtoonStripImageView.StripsImage,
+            val reprocessOnReload: Boolean,
+        ) : PreparedPage
+
+        data class Standard(
+            val stream: InputStream,
+            val isAnimated: Boolean,
+        ) : PreparedPage
     }
 
     private fun process(imageStream: BufferedInputStream): InputStream {

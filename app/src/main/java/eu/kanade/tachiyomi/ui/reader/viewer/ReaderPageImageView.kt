@@ -14,6 +14,7 @@ import android.view.GestureDetector
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
+import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.view.WindowInsets
 import android.widget.FrameLayout
 import androidx.annotation.AttrRes
@@ -32,6 +33,7 @@ import com.davemorrissey.labs.subscaleview.SubsamplingScaleImageView
 import com.davemorrissey.labs.subscaleview.SubsamplingScaleImageView.SCALE_TYPE_CENTER_INSIDE
 import com.github.chrisbanes.photoview.PhotoView
 import eu.kanade.tachiyomi.ui.reader.viewer.pager.PagerConfig
+import eu.kanade.tachiyomi.ui.reader.viewer.webtoon.WebtoonStripImageView
 import eu.kanade.tachiyomi.ui.reader.viewer.webtoon.WebtoonSubsamplingImageView
 import eu.kanade.tachiyomi.util.system.GLUtil
 import eu.kanade.tachiyomi.util.system.animatorDurationScale
@@ -68,6 +70,7 @@ open class ReaderPageImageView
             val filter = pageColorFilter
             when (val view = pageView) {
                 is AppCompatImageView -> view.colorFilter = filter
+                is WebtoonStripImageView -> view.colorFilter = filter
                 is SubsamplingScaleImageView ->
                     view.setLayerType(
                         if (filter == null) LAYER_TYPE_NONE else LAYER_TYPE_HARDWARE,
@@ -133,17 +136,43 @@ open class ReaderPageImageView
             }
         }
 
+        fun setStripImage(
+            image: WebtoonStripImageView.StripsImage,
+            isReload: Boolean = false,
+            onReload: (() -> Unit)? = null,
+        ) {
+            prepareStripImageView()
+            val view = pageView as? WebtoonStripImageView ?: return
+            view.onReload = onReload
+            view.setImage(image)
+            if (!isReload) {
+                view.isVisible = true
+                onImageLoaded()
+            }
+        }
+
         fun recycle() =
             pageView?.let {
                 when (it) {
                     is SubsamplingScaleImageView -> it.recycle()
+                    is WebtoonStripImageView -> it.recycle()
                     is AppCompatImageView -> it.dispose()
                 }
                 it.isVisible = false
             }
 
+        private fun prepareStripImageView() {
+            if (pageView is WebtoonStripImageView) return
+            removeView(pageView)
+
+            pageView = WebtoonStripImageView(context)
+            addView(pageView, MATCH_PARENT, WRAP_CONTENT)
+            applyPageColorFilter()
+        }
+
         private fun prepareNonAnimatedImageView() {
             if (pageView is SubsamplingScaleImageView) return
+            (pageView as? WebtoonStripImageView)?.recycle()
             removeView(pageView)
 
             pageView =
@@ -302,6 +331,7 @@ open class ReaderPageImageView
 
         private fun prepareAnimatedImageView() {
             if (pageView is AppCompatImageView) return
+            (pageView as? WebtoonStripImageView)?.recycle()
             removeView(pageView)
 
             pageView =
