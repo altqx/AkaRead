@@ -1,16 +1,25 @@
 <?xml version="1.0" encoding="utf-8"?>
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
     android:width="108dp"
     android:height="108dp"
-    android:viewportWidth="78"
-    android:viewportHeight="78">
-    <!-- The center 52 units fill the 72 dp launcher mask. -->
-    <group android:translateX="13" android:translateY="13">
-        <path
-            android:fillColor="#5759A6"
-            android:pathData="M-13,-13H65V65H-13Z" />
-        <path
-            android:fillColor="#3E3F7C"
-            android:pathData="M12,40A19.8,19.8 0,1 1,40 12L65,37V65H37Z M11,38H15V42H11Z" />
-    </group>
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path android:pathData="M0,0H108V108H0Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:endX="108"
+                android:endY="108"
+                android:startX="0"
+                android:startY="0"
+                android:type="linear">
+                <item
+                    android:color="#FFFCF8F1"
+                    android:offset="0" />
+                <item
+                    android:color="#FFEFE6D8"
+                    android:offset="1" />
+            </gradient>
+        </aapt:attr>
+    </path>
 </vector>

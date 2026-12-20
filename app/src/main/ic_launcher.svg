@@ -1,35 +1,25 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 52 52" width="1040" height="1040">
-  <title>AkaRead · Bookmark</title>
-  <path fill="#5759A6" d="M0 0H52V52H0Z"/>
-  <path fill="#3E3F7C" d="M12 40A19.8 19.8 0 1 1 40 12L52 24V52H24Z"/>
-  <g shape-rendering="crispEdges">
-    <g>
-      <path fill="#FFFFFF" d="M10 22H14V34H15V38H16V40H14V39H12V38H10V40H9V39H8V37H7V35H8V33H9V30H10Z"/>
-      <g transform="translate(52 0) scale(-1 1)">
-        <path fill="#FFFFFF" d="M10 22H14V34H15V38H16V40H14V39H12V38H10V40H9V39H8V37H7V35H8V33H9V30H10Z"/>
-      </g>
-    </g>
-    <g transform="translate(0 -2)">
-      <path fill="#FFFFFF" d="M21 10H31V11H34V12H37V13H39V15H40V17H41V20H42V29H10V20H11V17H12V15H13V13H15V12H18V11H21Z"/>
-      <path fill="#FFFFFF" d="M15 25H37V36H36V38H35V39H34V40H32V41H30V42H28V43H24V42H22V41H20V40H18V39H17V38H16V36H15Z"/>
-      <path fill="#3E3F7C" d="M14 21H15V37H14ZM37 21H38V37H37Z"/>
-      <path fill="#3E3F7C" d="M19 19H20V23H21V25H22V21H23V24H24V25H25V26H26V27H24V26H23V27H20V24H19V27H18V21H19ZM30 21H31V25H32V23H33V19H34V21H35V27H34V24H33V26H31V27H30Z"/>
-      <!-- Glasses -->
-      <path fill="#3E3F7C" d="M14 26H24V27H28V26H38V28H37V32H36V33H35V34H30V33H29V32H28V29H24V32H23V33H22V34H17V33H16V32H15V28H14Z"/>
-      <path fill="#FFFFFF" d="M17 28H22V32H21V33H18V32H17ZM30 28H35V32H34V33H31V32H30Z"/>
-      <path fill="#3E3F7C" d="M14 25H16V26H14ZM36 25H38V26H36Z"/>
-      <!-- Heart hair clip -->
-      <path fill="#3E3F7C" d="M27 12H30V13H31V12H34V13H35V15H34V16H33V17H32V18H31V19H30V18H29V17H28V16H27V15H26V13H27Z"/>
-      <path fill="#FF99B0" d="M27 13H30V14H31V13H34V15H33V16H32V17H31V18H30V17H29V16H28V15H27Z"/>
-    </g>
-    <!-- Open book and ribbon bookmark -->
-    <path fill="#3E3F7C" d="M11 33H16V34H21V35H24V36H28V35H31V34H36V33H41V42H37V43H32V44H29V45H23V44H20V43H15V42H11Z"/>
-    <g>
-      <path fill="#FFFFFF" d="M13 34H16V35H20V36H23V37H25V44H23V43H20V42H16V41H13Z"/>
-      <g transform="translate(52 0) scale(-1 1)">
-        <path fill="#FFFFFF" d="M13 34H16V35H20V36H23V37H25V44H23V43H20V42H16V41H13Z"/>
-      </g>
-    </g>
-    <path fill="#F57391" d="M33 35H36V43H35V42H34V43H33Z"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" width="1024" height="1024">
+  <title>AkaRead · Hanko Seal</title>
+  <defs>
+    <linearGradient id="paper" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#FCF8F1"/>
+      <stop offset="100%" stop-color="#EFE6D8"/>
+    </linearGradient>
+    <linearGradient id="seal" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#E53535"/>
+      <stop offset="100%" stop-color="#B91C1C"/>
+    </linearGradient>
+  </defs>
+  <rect width="120" height="120" fill="url(#paper)"/>
+  <rect x="23" y="23" width="74" height="74" rx="16.5" fill="url(#seal)"/>
+  <rect x="27.2" y="27.2" width="65.6" height="65.6" rx="13" fill="none" stroke="#FAF5EC" stroke-width="1.5" opacity="0.28"/>
+  <g fill="none" stroke="#FAF5EC" stroke-width="6.0" stroke-linecap="round" stroke-linejoin="round">
+    <line x1="41.5" y1="42.5" x2="78.5" y2="42.5"/>
+    <line x1="60" y1="33" x2="60" y2="54.5"/>
+    <line x1="35" y1="54.5" x2="85" y2="54.5"/>
+    <path d="M54 55.5 C53.5 68.5 49.5 77.5 42.5 84.5"/>
+    <path d="M66.5 55.5 L66.5 81.2 C66.5 83.6 64.6 84.8 61.5 83.8"/>
+    <path d="M41.5 65.5 C39.7 70.5 37.5 74.8 35 78"/>
+    <path d="M78.5 65.5 C80.3 70.5 82.5 74.8 85 78"/>
   </g>
 </svg>

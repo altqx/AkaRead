@@ -48,6 +48,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.painter.Painter
@@ -338,8 +339,8 @@ private fun WelcomeStep() {
                 .padding(top = 24.dp, bottom = 16.dp),
     ) {
         Surface(
-            shape = RoundedCornerShape(24.dp),
-            color = MaterialTheme.colorScheme.primaryContainer,
+            shape = RoundedCornerShape(20.dp),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
             modifier =
                 Modifier
                     .padding(horizontal = 20.dp)
@@ -347,9 +348,14 @@ private fun WelcomeStep() {
         ) {
             Box(contentAlignment = Alignment.Center) {
                 Image(
+                    painter = painterResource(R.drawable.ic_akaread_background),
+                    contentDescription = null,
+                    modifier = Modifier.fillMaxSize().scale(1.5f),
+                )
+                Image(
                     painter = painterResource(R.drawable.ic_akaread_foreground),
                     contentDescription = null,
-                    modifier = Modifier.size(64.dp),
+                    modifier = Modifier.fillMaxSize().scale(1.5f),
                 )
             }
         }
