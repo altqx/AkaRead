@@ -2,6 +2,8 @@ package app.akaread.ui.source.globalsearch.compose
 
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
@@ -16,6 +18,7 @@ fun GlobalSearchComposeScreen(
     state: GlobalSearchState,
     contentPadding: PaddingValues = PaddingValues(0.dp),
     nestedScrollConnection: NestedScrollConnection? = null,
+    listState: LazyListState = rememberLazyListState(),
     onMangaClick: (GlobalSearchMangaUi) -> Unit = {},
     onMangaLongClick: (GlobalSearchMangaUi) -> Unit = {},
     onSourceClick: (GlobalSearchSourceUi) -> Unit = {},
@@ -27,6 +30,7 @@ fun GlobalSearchComposeScreen(
         modifier = Modifier.fillMaxSize(),
         contentPadding = contentPadding,
         nestedScrollConnection = nestedScrollConnection,
+        listState = listState,
         onMangaClick = onMangaClick,
         onMangaLongClick = onMangaLongClick,
         onSourceClick = onSourceClick,

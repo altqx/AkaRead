@@ -116,6 +116,7 @@ abstract class ComposeSettingsController : SettingsController() {
                                 setBottomBarProgress = ::recordBottomBarHiddenProgress,
                                 appBarRangePxProvider = { shellState?.actualAppBarHeightPx?.toFloat() ?: 0f },
                                 twoStageAppBarProvider = { shellState?.hasMorphingHeader == true },
+                                scrollOffsetFromTopPx = { scrollToKeyState.scrollOffsetFromTopPx() },
                             )
                         Modifier.nestedScroll(scrollConnection)
                     } else {

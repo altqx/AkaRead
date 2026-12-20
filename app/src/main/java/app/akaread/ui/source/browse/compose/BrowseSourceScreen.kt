@@ -106,6 +106,8 @@ fun BrowseSourceScreen(
     contentPadding: PaddingValues = PaddingValues(0.dp),
     bottomBarHiddenProgressProvider: () -> Float = { 0f },
     nestedScrollConnection: NestedScrollConnection? = null,
+    listState: LazyListState = rememberLazyListState(),
+    gridState: LazyGridState = rememberLazyGridState(),
     modifier: Modifier = Modifier,
     onMangaClick: (Int, BrowseMangaUi) -> Unit = { _, _ -> },
     onMangaLongClick: (Int, BrowseMangaUi, Float, Float) -> Unit = { _, _, _, _ -> },
@@ -119,8 +121,6 @@ fun BrowseSourceScreen(
     onFirstVisibleIndexChange: (Int) -> Unit = {},
     onBarHeightChange: (Int) -> Unit = {},
 ) {
-    val listState = rememberLazyListState()
-    val gridState = rememberLazyGridState()
     val currentOnFirstVisible by rememberUpdatedState(onFirstVisibleIndexChange)
     val density = LocalDensity.current
     val layoutDirection = LocalLayoutDirection.current

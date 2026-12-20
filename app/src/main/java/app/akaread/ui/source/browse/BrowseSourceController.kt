@@ -11,6 +11,8 @@ import android.view.View
 import android.widget.FrameLayout
 import androidx.appcompat.widget.PopupMenu
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.getValue
@@ -30,6 +32,7 @@ import app.akaread.data.database.models.Manga
 import app.akaread.data.image.coil.useCustomCover
 import app.akaread.data.preference.PreferencesHelper
 import app.akaread.presentation.browse.rememberShellScrollConnection
+import app.akaread.presentation.browse.scrollOffsetFromTopPx
 import eu.kanade.tachiyomi.source.CatalogueSource
 import eu.kanade.tachiyomi.source.ConfigurableSource
 import app.akaread.source.LocalSource
@@ -213,6 +216,8 @@ open class BrowseSourceController(
             AppComposeTheme {
                 val shellState = mainShellState
                 val contentPadding = rememberShellContentPadding(shellState)
+                val listState = rememberLazyListState()
+                val gridState = rememberLazyGridState()
                 val scrollConnection =
                     rememberShellScrollConnection(
                         getAppBarProgress = { shellState?.appBarScrollProgress ?: 0f },
@@ -221,6 +226,9 @@ open class BrowseSourceController(
                         setBottomBarProgress = ::recordBottomBarHiddenProgress,
                         appBarRangePxProvider = { shellState?.actualAppBarHeightPx?.toFloat() ?: 0f },
                         twoStageAppBarProvider = { shellState?.hasMorphingHeader == true },
+                        scrollOffsetFromTopPx = {
+                            if (uiState.isListMode) listState.scrollOffsetFromTopPx() else gridState.scrollOffsetFromTopPx()
+                        },
                     )
                 Surface(
                     modifier = Modifier.fillMaxSize(),
@@ -231,6 +239,8 @@ open class BrowseSourceController(
                         contentPadding = contentPadding,
                         bottomBarHiddenProgressProvider = { shellState?.bottomBarHiddenProgress ?: 0f },
                         nestedScrollConnection = scrollConnection,
+                        listState = listState,
+                        gridState = gridState,
                         onMangaClick = { index, item -> findMangaItem(index, item)?.let { handleMangaClick(it) } },
                         onMangaLongClick = { index, item, x, y -> findMangaItem(index, item)?.let { handleMangaLongClick(it, x, y) } },
                         onPopularClick = ::onPopularClick,

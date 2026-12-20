@@ -16,6 +16,7 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.view.ActionMode
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarResult
@@ -54,6 +55,7 @@ import app.akaread.data.notification.NotificationReceiver
 import app.akaread.data.notification.Notifications
 import app.akaread.data.preference.PreferenceKeys
 import app.akaread.presentation.browse.rememberShellScrollConnection
+import app.akaread.presentation.browse.scrollOffsetFromTopPx
 import app.akaread.presentation.core.components.BulkActionItem
 import app.akaread.presentation.recents.DownloadUiState
 import app.akaread.presentation.recents.RecentChapterUiState
@@ -276,6 +278,7 @@ class RecentsController(
             AppComposeTheme {
                 val shellState = mainShellState
                 val contentPadding = rememberShellContentPadding(shellState)
+                val listState = rememberLazyListState()
                 val scrollConnection =
                     rememberShellScrollConnection(
                         getAppBarProgress = { shellState?.appBarScrollProgress ?: 0f },
@@ -284,6 +287,7 @@ class RecentsController(
                         setBottomBarProgress = ::recordBottomBarHiddenProgress,
                         appBarRangePxProvider = { shellState?.actualAppBarHeightPx?.toFloat() ?: 0f },
                         twoStageAppBarProvider = { shellState?.hasMorphingHeader == true },
+                        scrollOffsetFromTopPx = { listState.scrollOffsetFromTopPx() },
                     )
                 Surface(
                     modifier = Modifier.fillMaxSize(),
@@ -294,6 +298,7 @@ class RecentsController(
                         contentPadding = contentPadding,
                         bottomBarHiddenProgressProvider = { shellState?.bottomBarHiddenProgress ?: 0f },
                         nestedScrollConnection = scrollConnection,
+                        listState = listState,
                         scrollToTopToken = scrollToTopToken,
                         activeDownloadMenuKey = activeDownloadMenuKey,
                         onDismissDownloadMenu = { activeDownloadMenuKey = null },

@@ -36,6 +36,7 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -107,6 +108,7 @@ fun RecentsComposeHost(
     contentPadding: PaddingValues = PaddingValues(0.dp),
     bottomBarHiddenProgressProvider: () -> Float = { 0f },
     nestedScrollConnection: NestedScrollConnection? = null,
+    listState: LazyListState = rememberLazyListState(),
     scrollToTopToken: Int,
     activeDownloadMenuKey: String? = null,
     onDismissDownloadMenu: () -> Unit = {},
@@ -151,7 +153,6 @@ fun RecentsComposeHost(
     bulkActions: List<BulkActionItem> = emptyList(),
     onBulkActionClick: (String) -> Unit = {},
 ) {
-    val listState = rememberLazyListState()
     val layoutDirection = LocalLayoutDirection.current
     val density = LocalDensity.current
     val restingBottomDp = contentPadding.calculateBottomPadding()

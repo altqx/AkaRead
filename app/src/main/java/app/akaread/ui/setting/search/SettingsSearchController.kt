@@ -19,7 +19,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -41,6 +43,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.akaread.R
 import app.akaread.presentation.browse.rememberShellScrollConnection
+import app.akaread.presentation.browse.scrollOffsetFromTopPx
 import app.akaread.ui.base.controller.BaseController
 import app.akaread.ui.base.controller.compose.ComposeViewBinding
 import app.akaread.ui.base.controller.compose.createComposeViewBinding
@@ -118,6 +121,7 @@ class SettingsSearchController :
         binding.composeView.setContent {
             AppComposeTheme {
                 val shellState = mainShellState
+                val listState = rememberLazyListState()
                 val scrollConnection =
                     rememberShellScrollConnection(
                         getAppBarProgress = { shellState?.appBarScrollProgress ?: 0f },
@@ -125,6 +129,8 @@ class SettingsSearchController :
                         getBottomBarProgress = { shellState?.bottomBarHiddenProgress ?: 0f },
                         setBottomBarProgress = ::recordBottomBarHiddenProgress,
                         appBarRangePxProvider = { shellState?.actualAppBarHeightPx?.toFloat() ?: 0f },
+                        twoStageAppBarProvider = { shellState?.hasMorphingHeader == true },
+                        scrollOffsetFromTopPx = { listState.scrollOffsetFromTopPx() },
                     )
                 val layoutDirection = LocalLayoutDirection.current
                 val shellPadding =
@@ -149,6 +155,7 @@ class SettingsSearchController :
                         results = results,
                         query = activeQuery,
                         contentPadding = contentPadding,
+                        listState = listState,
                         onResultClick = ::onResultClick,
                     )
                 }
@@ -203,6 +210,7 @@ private fun SettingsSearchScreen(
     results: List<SettingsSearchHelper.SettingsSearchResult>,
     query: String,
     contentPadding: PaddingValues,
+    listState: LazyListState = rememberLazyListState(),
     onResultClick: (SettingsSearchHelper.SettingsSearchResult) -> Unit,
 ) {
     if (query.isNotBlank() && results.isEmpty()) {
@@ -224,6 +232,7 @@ private fun SettingsSearchScreen(
 
     val highlightColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.29f)
     LazyColumn(
+        state = listState,
         modifier = Modifier.fillMaxSize(),
         contentPadding = contentPadding,
     ) {

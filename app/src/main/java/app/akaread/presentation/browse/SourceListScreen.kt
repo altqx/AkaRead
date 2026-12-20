@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -87,6 +88,7 @@ fun SourceListScreen(
     modifier: Modifier = Modifier,
     contentPadding: PaddingValues = PaddingValues(0.dp),
     nestedScrollConnection: NestedScrollConnection? = null,
+    listState: LazyListState = rememberLazyListState(),
     onSourceClick: (BrowseSourceUi) -> Unit = {},
     onPinClick: (BrowseSourceUi) -> Unit = {},
     onLatestClick: (BrowseSourceUi) -> Unit = {},
@@ -141,7 +143,6 @@ fun SourceListScreen(
             return@Column
         }
 
-        val listState = rememberLazyListState()
         Box(modifier = Modifier.fillMaxSize()) {
             LazyColumn(
                 state = listState,

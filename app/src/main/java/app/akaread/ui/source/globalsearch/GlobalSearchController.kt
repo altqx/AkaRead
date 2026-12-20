@@ -8,6 +8,7 @@ import android.view.MenuInflater
 import android.view.MenuItem
 import android.view.View
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.getValue
@@ -32,6 +33,7 @@ import app.akaread.presentation.browse.GlobalSearchMangaUi
 import app.akaread.presentation.browse.GlobalSearchSourceUi
 import app.akaread.presentation.browse.GlobalSearchState
 import app.akaread.presentation.browse.rememberShellScrollConnection
+import app.akaread.presentation.browse.scrollOffsetFromTopPx
 import eu.kanade.tachiyomi.source.CatalogueSource
 import app.akaread.source.LocalSource
 import app.akaread.source.isIncognitoModeForSource
@@ -323,6 +325,7 @@ open class GlobalSearchController(
             AppComposeTheme {
                 val shellState = mainShellState
                 val contentPadding = rememberShellContentPadding(shellState)
+                val listState = rememberLazyListState()
                 val scrollConnection =
                     rememberShellScrollConnection(
                         getAppBarProgress = { shellState?.appBarScrollProgress ?: 0f },
@@ -330,6 +333,8 @@ open class GlobalSearchController(
                         getBottomBarProgress = { shellState?.bottomBarHiddenProgress ?: 0f },
                         setBottomBarProgress = ::recordBottomBarHiddenProgress,
                         appBarRangePxProvider = { shellState?.actualAppBarHeightPx?.toFloat() ?: 0f },
+                        twoStageAppBarProvider = { shellState?.hasMorphingHeader == true },
+                        scrollOffsetFromTopPx = { listState.scrollOffsetFromTopPx() },
                     )
                 Surface(
                     modifier = Modifier.fillMaxSize(),
@@ -339,6 +344,7 @@ open class GlobalSearchController(
                         state = uiState,
                         contentPadding = contentPadding,
                         nestedScrollConnection = scrollConnection,
+                        listState = listState,
                         onMangaClick = { ui -> findManga(ui)?.let { onMangaClick(it) } },
                         onMangaLongClick = { ui ->
                             findManga(ui)?.let { manga ->

@@ -13,6 +13,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -44,6 +46,7 @@ fun StatsOverviewScreen(
     state: StatsOverviewUiState,
     modifier: Modifier = Modifier,
     contentPadding: PaddingValues = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+    listState: LazyListState = rememberLazyListState(),
     onViewDetailsClick: () -> Unit = {},
 ) {
     val sectionTitleStyle = MaterialTheme.typography.labelLarge
@@ -76,6 +79,7 @@ fun StatsOverviewScreen(
         color = MaterialTheme.colorScheme.background,
     ) {
         LazyColumn(
+            state = listState,
             modifier = Modifier.fillMaxSize(),
             contentPadding = contentPadding,
         ) {

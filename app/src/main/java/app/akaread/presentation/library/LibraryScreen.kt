@@ -83,6 +83,7 @@ import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -122,6 +123,9 @@ import androidx.compose.ui.unit.dp
 import dev.chrisbanes.haze.ExperimentalHazeApi
 import dev.chrisbanes.haze.HazeState
 import app.akaread.R
+import app.akaread.presentation.browse.computeFlingTargetAppBarProgress
+import app.akaread.presentation.browse.computeNextAppBarProgress
+import app.akaread.presentation.browse.scrollOffsetFromTopPx
 import app.akaread.presentation.core.components.BulkActionBar
 import app.akaread.presentation.core.components.BulkActionDropdownItem
 import app.akaread.presentation.core.components.BulkActionItem
@@ -142,6 +146,7 @@ import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
 private val CategoryTabRowFallbackHeight = 48.dp
+private const val CONTINUOUS_SCROLL_KEY = -1
 private const val CONTENT_TYPE_GLOBAL_SEARCH = "library-global-search"
 private const val CONTENT_TYPE_CATEGORY_HEADER = "library-category-header"
 private const val CONTENT_TYPE_LIST_ITEM = "library-list-item"
@@ -210,11 +215,22 @@ fun LibraryScreen(
         }
     val currentSelected by rememberUpdatedState(safeSelectedIndex)
     val currentCategoriesSize by rememberUpdatedState(categories.size)
+    val currentUseCategoryTabs by rememberUpdatedState(state.useCategoryTabs)
     val currentOnCategorySelected by rememberUpdatedState(onCategorySelected)
     val currentOnVisibleCategoryChanged by rememberUpdatedState(onVisibleCategoryChanged)
     val currentOnScrollProgressChanged by rememberUpdatedState(onScrollProgressChanged)
     val currentAppBarRangeProvider by rememberUpdatedState(appBarRangePxProvider)
     val currentTwoStageAppBarProvider by rememberUpdatedState(twoStageAppBarProvider)
+    val scrollOffsetProviders = remember { mutableMapOf<Int, () -> Int>() }
+    val activeScrollOffsetFromTopPx: () -> Int = {
+        val provider =
+            if (currentUseCategoryTabs) {
+                scrollOffsetProviders[pagerState.currentPage]
+            } else {
+                scrollOffsetProviders[CONTINUOUS_SCROLL_KEY]
+            }
+        provider?.invoke() ?: 0
+    }
 
     var hasSnappedInitial by remember { mutableStateOf(categories.isNotEmpty()) }
     var pendingTargetPage by remember { mutableStateOf<Int?>(null) }
@@ -332,14 +348,33 @@ fun LibraryScreen(
                     if (dy != 0f) {
                         barScrollAnimator.cancel()
                         val appBarRangePx = resolveAppBarRangePx()
-                        appBarScrollProgress = (appBarScrollProgress + dy / appBarRangePx).coerceIn(0f, 1f)
+                        val twoStage = currentTwoStageAppBarProvider?.invoke() == true
+                        val topOffsetPx = activeScrollOffsetFromTopPx()
+                        appBarScrollProgress =
+                            computeNextAppBarProgress(
+                                currentProgress = appBarScrollProgress,
+                                deltaPx = dy,
+                                appBarRangePx = appBarRangePx,
+                                twoStage = twoStage,
+                                scrollOffsetFromTopPx = topOffsetPx,
+                            )
                         bottomBarScrollOffsetPx = (bottomBarScrollOffsetPx + dy).coerceIn(0f, bottomBarScrollDistancePx)
                         currentOnScrollProgressChanged(
                             appBarScrollProgress,
                             bottomBarScrollOffsetPx / bottomBarScrollDistancePx,
                         )
                     } else if (available.y > 0f && (appBarScrollProgress != 0f || bottomBarScrollOffsetPx != 0f)) {
-                        barScrollAnimator.snapTo(0f, 0f)
+                        if (activeScrollOffsetFromTopPx() <= 0) {
+                            barScrollAnimator.cancel()
+                            val appBarRangePx = resolveAppBarRangePx()
+                            appBarScrollProgress = (appBarScrollProgress - available.y / appBarRangePx).coerceIn(0f, 1f)
+                            bottomBarScrollOffsetPx =
+                                (bottomBarScrollOffsetPx - available.y).coerceIn(0f, bottomBarScrollDistancePx)
+                            currentOnScrollProgressChanged(
+                                appBarScrollProgress,
+                                bottomBarScrollOffsetPx / bottomBarScrollDistancePx,
+                            )
+                        }
                     }
                     return Offset.Zero
                 }
@@ -351,26 +386,27 @@ fun LibraryScreen(
                     val startAppBar = appBarScrollProgress.coerceIn(0f, 1f)
                     val startBottomBar = (bottomBarScrollOffsetPx / bottomBarScrollDistancePx).coerceIn(0f, 1f)
                     val twoStage = currentTwoStageAppBarProvider?.invoke() == true
+                    val appBarRangePx = resolveAppBarRangePx()
+                    val topOffsetPx = activeScrollOffsetFromTopPx()
                     val targetAppBar =
-                        if (twoStage) {
-                            when {
-                                startAppBar < 0.25f -> 0f
-                                startAppBar < 0.75f -> 0.5f
-                                else -> 1f
-                            }
-                        } else {
-                            if (startAppBar >= 0.5f) 1f else 0f
-                        }
+                        computeFlingTargetAppBarProgress(
+                            currentProgress = startAppBar,
+                            appBarRangePx = appBarRangePx,
+                            twoStage = twoStage,
+                            scrollOffsetFromTopPx = topOffsetPx,
+                        )
                     val snapAppBar = kotlin.math.abs(startAppBar - targetAppBar) > 0.01f
-                    val snapBottomBar = startBottomBar in 0.01f..0.99f
-                    if (!snapAppBar && !snapBottomBar) return Velocity.Zero
-
                     val targetBottomBar =
-                        if (snapBottomBar) {
+                        if (topOffsetPx <= 0) {
+                            0f
+                        } else if (startBottomBar in 0.01f..0.99f) {
                             if (startBottomBar >= 0.5f) 1f else 0f
                         } else {
                             startBottomBar
                         }
+                    val snapBottomBar = kotlin.math.abs(startBottomBar - targetBottomBar) > 0.01f
+                    if (!snapAppBar && !snapBottomBar) return Velocity.Zero
+
                     barScrollAnimator.snapTo(targetAppBar, targetBottomBar)
                     return Velocity.Zero
                 }
@@ -457,7 +493,7 @@ fun LibraryScreen(
             bottom = bottomPadding + if (state.selectionMode.isActive) 80.dp else 0.dp,
         )
     val handlePageScrollStateChanged: (Int, Boolean, Boolean) -> Unit = { categoryIndex, isAtTop, isScrolling ->
-        if ((!state.useCategoryTabs || categoryIndex == currentSelected) && isAtTop) {
+        if ((!state.useCategoryTabs || categoryIndex == currentSelected) && isAtTop && !isScrolling) {
             if (appBarScrollProgress != 0f || bottomBarScrollOffsetPx != 0f) {
                 barScrollAnimator.snapTo(0f, 0f)
             }
@@ -572,6 +608,7 @@ fun LibraryScreen(
                                 state = state,
                                 categoryIndex = page,
                                 contentPadding = listContentPadding,
+                                scrollOffsetProviders = scrollOffsetProviders,
                                 onItemClick = onItemClick,
                                 onItemLongClick = onItemLongClick,
                                 onStartReadingClick = onStartReadingClick,
@@ -586,6 +623,7 @@ fun LibraryScreen(
                         LibraryContinuousContent(
                             state = state,
                             contentPadding = listContentPadding,
+                            scrollOffsetProviders = scrollOffsetProviders,
                             scrollToCategoryIndex = pendingScrollCategoryIndex,
                             scrollToCategoryToken = pendingScrollToken,
                             onVisibleCategoryChanged = handleVisibleCategoryChanged,
@@ -1034,11 +1072,29 @@ private fun CategorySectionHeader(
     }
 }
 
+@Composable
+private fun RegisterScrollOffsetProvider(
+    registry: MutableMap<Int, () -> Int>,
+    key: Int,
+    stateKey: Any,
+    provider: () -> Int,
+) {
+    DisposableEffect(registry, key, stateKey) {
+        registry[key] = provider
+        onDispose {
+            if (registry[key] === provider) {
+                registry.remove(key)
+            }
+        }
+    }
+}
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun LibraryContinuousContent(
     state: LibraryUiState,
     contentPadding: PaddingValues,
+    scrollOffsetProviders: MutableMap<Int, () -> Int>,
     scrollToCategoryIndex: Int,
     scrollToCategoryToken: Int,
     onVisibleCategoryChanged: (Int) -> Unit,
@@ -1097,6 +1153,9 @@ private fun LibraryContinuousContent(
 
     if (state.displayMode == LibraryDisplayMode.LIST) {
         val listState = rememberLazyListState()
+        RegisterScrollOffsetProvider(scrollOffsetProviders, CONTINUOUS_SCROLL_KEY, listState) {
+            listState.scrollOffsetFromTopPx()
+        }
         var isProgrammaticScroll by remember { mutableStateOf(false) }
         val visibleCategoryIndex by remember(categoryHeaderIndices) {
             derivedStateOf {
@@ -1240,6 +1299,9 @@ private fun LibraryContinuousContent(
 
             if (state.useStaggeredGrid) {
                 val staggeredState = rememberLazyStaggeredGridState()
+                RegisterScrollOffsetProvider(scrollOffsetProviders, CONTINUOUS_SCROLL_KEY, staggeredState) {
+                    staggeredState.scrollOffsetFromTopPx()
+                }
                 var isProgrammaticScroll by remember { mutableStateOf(false) }
                 val visibleCategoryIndex by remember(categoryHeaderIndices) {
                     derivedStateOf {
@@ -1357,6 +1419,9 @@ private fun LibraryContinuousContent(
                 )
             } else {
                 val gridState = rememberLazyGridState()
+                RegisterScrollOffsetProvider(scrollOffsetProviders, CONTINUOUS_SCROLL_KEY, gridState) {
+                    gridState.scrollOffsetFromTopPx()
+                }
                 var isProgrammaticScroll by remember { mutableStateOf(false) }
                 val visibleCategoryIndex by remember(categoryHeaderIndices) {
                     derivedStateOf {
@@ -1631,6 +1696,7 @@ private fun LibraryCategoryPage(
     state: LibraryUiState,
     categoryIndex: Int,
     contentPadding: PaddingValues,
+    scrollOffsetProviders: MutableMap<Int, () -> Int>,
     onItemClick: (MangaItemUi) -> Unit,
     onItemLongClick: (MangaItemUi) -> Unit,
     onStartReadingClick: ((MangaItemUi) -> Unit)?,
@@ -1689,6 +1755,9 @@ private fun LibraryCategoryPage(
 
     if (state.displayMode == LibraryDisplayMode.LIST) {
         val listState = rememberLazyListState()
+        RegisterScrollOffsetProvider(scrollOffsetProviders, categoryIndex, listState) {
+            listState.scrollOffsetFromTopPx()
+        }
         LaunchedEffect(listState) {
             snapshotFlow {
                 (listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0) to
@@ -1774,6 +1843,9 @@ private fun LibraryCategoryPage(
 
             if (state.useStaggeredGrid) {
                 val staggeredState = rememberLazyStaggeredGridState()
+                RegisterScrollOffsetProvider(scrollOffsetProviders, categoryIndex, staggeredState) {
+                    staggeredState.scrollOffsetFromTopPx()
+                }
                 LaunchedEffect(staggeredState) {
                     snapshotFlow {
                         (staggeredState.firstVisibleItemIndex == 0 && staggeredState.firstVisibleItemScrollOffset == 0) to
@@ -1832,6 +1904,9 @@ private fun LibraryCategoryPage(
                 )
             } else {
                 val gridState = rememberLazyGridState()
+                RegisterScrollOffsetProvider(scrollOffsetProviders, categoryIndex, gridState) {
+                    gridState.scrollOffsetFromTopPx()
+                }
                 LaunchedEffect(gridState) {
                     snapshotFlow {
                         (gridState.firstVisibleItemIndex == 0 && gridState.firstVisibleItemScrollOffset == 0) to

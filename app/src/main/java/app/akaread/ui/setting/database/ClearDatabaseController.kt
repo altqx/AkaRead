@@ -5,6 +5,7 @@ import android.view.Menu
 import android.view.MenuInflater
 import android.view.MenuItem
 import android.view.View
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -13,6 +14,7 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.core.view.forEach
 import app.akaread.R
 import app.akaread.presentation.browse.rememberShellScrollConnection
+import app.akaread.presentation.browse.scrollOffsetFromTopPx
 import app.akaread.ui.base.controller.BaseCoroutineController
 import app.akaread.ui.main.compose.mainShellState
 import app.akaread.ui.main.compose.recordAppBarScrollProgress
@@ -49,6 +51,7 @@ class ClearDatabaseController : BaseCoroutineController<ComposeViewBinding, Clea
                     includeBottom = true,
                 )
             AppComposeTheme {
+                val listState = rememberLazyListState()
                 val scrollConnection =
                     rememberShellScrollConnection(
                         getAppBarProgress = { shellState?.appBarScrollProgress ?: 0f },
@@ -56,6 +59,8 @@ class ClearDatabaseController : BaseCoroutineController<ComposeViewBinding, Clea
                         getBottomBarProgress = { shellState?.bottomBarHiddenProgress ?: 0f },
                         setBottomBarProgress = ::recordBottomBarHiddenProgress,
                         appBarRangePxProvider = { shellState?.actualAppBarHeightPx?.toFloat() ?: 0f },
+                        twoStageAppBarProvider = { shellState?.hasMorphingHeader == true },
+                        scrollOffsetFromTopPx = { listState.scrollOffsetFromTopPx() },
                     )
                 ClearDatabaseScreen(
                     items = sourceItems,
@@ -75,6 +80,7 @@ class ClearDatabaseController : BaseCoroutineController<ComposeViewBinding, Clea
                         clearDatabaseForSelectedSources(keepReadManga)
                     },
                     modifier = Modifier.nestedScroll(scrollConnection),
+                    listState = listState,
                 )
             }
         }

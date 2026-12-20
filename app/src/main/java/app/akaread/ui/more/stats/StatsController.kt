@@ -2,6 +2,7 @@ package app.akaread.ui.more.stats
 
 import android.view.LayoutInflater
 import android.view.View
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.unit.dp
@@ -10,6 +11,7 @@ import app.akaread.data.database.models.LibraryManga
 import app.akaread.data.database.models.Manga
 import app.akaread.data.database.models.Track
 import app.akaread.presentation.browse.rememberShellScrollConnection
+import app.akaread.presentation.browse.scrollOffsetFromTopPx
 import eu.kanade.tachiyomi.source.model.SManga
 import app.akaread.ui.base.controller.BaseController
 import app.akaread.ui.main.compose.mainShellState
@@ -54,6 +56,7 @@ class StatsController : BaseController<ComposeViewBinding>() {
                     extraHorizontal = 12.dp,
                 )
             AppComposeTheme {
+                val listState = rememberLazyListState()
                 val scrollConnection =
                     rememberShellScrollConnection(
                         getAppBarProgress = { shellState?.appBarScrollProgress ?: 0f },
@@ -61,11 +64,14 @@ class StatsController : BaseController<ComposeViewBinding>() {
                         getBottomBarProgress = { shellState?.bottomBarHiddenProgress ?: 0f },
                         setBottomBarProgress = ::recordBottomBarHiddenProgress,
                         appBarRangePxProvider = { shellState?.actualAppBarHeightPx?.toFloat() ?: 0f },
+                        twoStageAppBarProvider = { shellState?.hasMorphingHeader == true },
+                        scrollOffsetFromTopPx = { listState.scrollOffsetFromTopPx() },
                     )
                 StatsOverviewScreen(
                     state = state,
                     modifier = Modifier.nestedScroll(scrollConnection),
                     contentPadding = contentPadding,
+                    listState = listState,
                     onViewDetailsClick = {
                         router.pushController(StatsDetailsController().withFadeTransaction())
                     },

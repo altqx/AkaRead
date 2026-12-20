@@ -14,6 +14,7 @@ import android.view.ViewGroup
 import androidx.activity.BackEventCompat
 import androidx.appcompat.widget.SearchView
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarResult
@@ -50,6 +51,7 @@ import app.akaread.presentation.browse.BrowseSourceUi
 import app.akaread.presentation.browse.SourceLanguageSectionUi
 import app.akaread.presentation.browse.SourceListState
 import app.akaread.presentation.browse.rememberShellScrollConnection
+import app.akaread.presentation.browse.scrollOffsetFromTopPx
 import eu.kanade.tachiyomi.source.CatalogueSource
 import app.akaread.source.LocalSource
 import eu.kanade.tachiyomi.source.Source
@@ -215,6 +217,7 @@ class BrowseController :
                         shellState = shellState,
                         extraBottom = peekExtraBottom,
                     )
+                val listState = rememberLazyListState()
                 val scrollConnection =
                     rememberShellScrollConnection(
                         getAppBarProgress = { shellState?.appBarScrollProgress ?: 0f },
@@ -223,6 +226,7 @@ class BrowseController :
                         setBottomBarProgress = ::recordBottomBarHiddenProgress,
                         appBarRangePxProvider = { shellState?.actualAppBarHeightPx?.toFloat() ?: 0f },
                         twoStageAppBarProvider = { shellState?.hasMorphingHeader == true },
+                        scrollOffsetFromTopPx = { listState.scrollOffsetFromTopPx() },
                     )
                 val sheet = extSheet
                 Surface(
@@ -241,6 +245,7 @@ class BrowseController :
                             openExtensionsSheet(tabIndex)
                         },
                         nestedScrollConnection = scrollConnection,
+                        listState = listState,
                         onSourceClick = { onSourceClick(it) },
                         onPinClick = { onSourcePinClick(it) },
                         onLatestClick = { onSourceLatestClick(it) },

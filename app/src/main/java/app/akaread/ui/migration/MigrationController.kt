@@ -7,6 +7,7 @@ import android.view.MenuItem
 import android.view.View
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -16,6 +17,7 @@ import app.akaread.R
 import app.akaread.data.preference.PreferenceValues
 import app.akaread.di.AppGraph
 import app.akaread.presentation.browse.rememberShellScrollConnection
+import app.akaread.presentation.browse.scrollOffsetFromTopPx
 import app.akaread.ui.base.controller.BaseCoroutineController
 import app.akaread.ui.main.compose.mainShellState
 import app.akaread.ui.main.compose.recordAppBarScrollProgress
@@ -55,6 +57,7 @@ class MigrationController :
         binding.composeView.setContent {
             AppComposeTheme {
                 val shellState = mainShellState
+                val listState = rememberLazyListState()
                 val scrollConnection =
                     rememberShellScrollConnection(
                         getAppBarProgress = { shellState?.appBarScrollProgress ?: 0f },
@@ -62,11 +65,14 @@ class MigrationController :
                         getBottomBarProgress = { shellState?.bottomBarHiddenProgress ?: 0f },
                         setBottomBarProgress = ::recordBottomBarHiddenProgress,
                         appBarRangePxProvider = { shellState?.actualAppBarHeightPx?.toFloat() ?: 0f },
+                        twoStageAppBarProvider = { shellState?.hasMorphingHeader == true },
+                        scrollOffsetFromTopPx = { listState.scrollOffsetFromTopPx() },
                     )
                 Box(modifier = Modifier.fillMaxSize().nestedScroll(scrollConnection)) {
                     MigrationScreen(
                         state = uiState,
                         contentPadding = rememberShellContentPadding(shellState),
+                        listState = listState,
                         onSourceClick = { item -> presenter.setSelectedSource(item.source) },
                         onSourceAllClick = { item -> onAllClick(item) },
                         onMangaClick = { item ->

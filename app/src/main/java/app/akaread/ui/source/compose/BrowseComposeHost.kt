@@ -12,6 +12,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -55,6 +57,7 @@ fun BrowseComposeHost(
     extensionUpdateBadgeCount: Int = 0,
     onOpenExtensionsSheet: (tabIndex: Int) -> Unit = {},
     nestedScrollConnection: NestedScrollConnection? = null,
+    listState: LazyListState = rememberLazyListState(),
     onSourceClick: (BrowseSourceUi) -> Unit,
     onPinClick: (BrowseSourceUi) -> Unit,
     onLatestClick: (BrowseSourceUi) -> Unit,
@@ -72,6 +75,7 @@ fun BrowseComposeHost(
             modifier = Modifier.fillMaxSize(),
             contentPadding = contentPadding,
             nestedScrollConnection = nestedScrollConnection,
+            listState = listState,
             onSourceClick = onSourceClick,
             onPinClick = onPinClick,
             onLatestClick = onLatestClick,
