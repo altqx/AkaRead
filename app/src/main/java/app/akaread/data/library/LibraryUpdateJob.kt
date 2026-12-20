@@ -51,6 +51,7 @@ import eu.kanade.tachiyomi.source.UnmeteredSource
 import eu.kanade.tachiyomi.source.model.SManga
 import eu.kanade.tachiyomi.source.model.UpdateStrategy
 import eu.kanade.tachiyomi.source.online.HttpSource
+import app.akaread.util.chapter.isRestricted
 import app.akaread.util.chapter.syncChaptersWithSource
 import app.akaread.util.chapter.syncChaptersWithTrackServiceTwoWay
 import app.akaread.util.filterNewChaptersForDownload
@@ -566,9 +567,10 @@ class LibraryUpdateJob(
             val fetchedChapters = source.getChapterList(manga)
             if (fetchedChapters.isNotEmpty()) {
                 val newChapters = syncChaptersWithSource(db, fetchedChapters, manga, source)
-                if (newChapters.first.isNotEmpty()) {
+                val accessibleNewChapters = newChapters.first.filterNot { it.isRestricted() }
+                if (accessibleNewChapters.isNotEmpty()) {
                     newUpdates[manga] =
-                        newChapters.first.sortedBy { it.chapter_number }.toTypedArray()
+                        accessibleNewChapters.sortedBy { it.chapter_number }.toTypedArray()
                 }
                 if (newChapters.first.size + newChapters.second.size > 0) {
                     sendUpdate(manga.id)
@@ -631,8 +633,11 @@ class LibraryUpdateJob(
                                 hasDownloads = true
                             }
                         }
-                        newUpdates[manga] =
-                            newChapters.first.sortedBy { it.chapter_number }.toTypedArray()
+                        val accessibleNewChapters = newChapters.first.filterNot { it.isRestricted() }
+                        if (accessibleNewChapters.isNotEmpty()) {
+                            newUpdates[manga] =
+                                accessibleNewChapters.sortedBy { it.chapter_number }.toTypedArray()
+                        }
                     }
                     if (deleteRemoved && newChapters.second.isNotEmpty()) {
                         val removedChapters =

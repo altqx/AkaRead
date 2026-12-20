@@ -130,6 +130,13 @@ fun ChaptersSortSheetContent(
             else -> TriStateCheckBox.State.UNCHECKED
         }
 
+    fun accessFilterState(): TriStateCheckBox.State =
+        when (manga.accessFilter(preferences)) {
+            Manga.CHAPTER_SHOW_LOCKED -> TriStateCheckBox.State.CHECKED
+            Manga.CHAPTER_SHOW_ACCESSIBLE -> TriStateCheckBox.State.IGNORE
+            else -> TriStateCheckBox.State.UNCHECKED
+        }
+
     val initialSortStates = remember { computeSortStates() }
     var bySourceState by remember { mutableStateOf(initialSortStates.source) }
     var byNumberState by remember { mutableStateOf(initialSortStates.number) }
@@ -148,12 +155,14 @@ fun ChaptersSortSheetContent(
     var showUnreadState by remember { mutableStateOf(readFilterState()) }
     var showDownloadState by remember { mutableStateOf(downloadFilterState()) }
     var showBookmarkState by remember { mutableStateOf(bookmarkFilterState()) }
+    var showAccessState by remember { mutableStateOf(accessFilterState()) }
     var showAllState by remember {
         mutableStateOf(
             if (
                 showUnreadState == TriStateCheckBox.State.UNCHECKED &&
                 showDownloadState == TriStateCheckBox.State.UNCHECKED &&
-                showBookmarkState == TriStateCheckBox.State.UNCHECKED
+                showBookmarkState == TriStateCheckBox.State.UNCHECKED &&
+                showAccessState == TriStateCheckBox.State.UNCHECKED
             ) {
                 TriStateCheckBox.State.CHECKED
             } else {
@@ -174,11 +183,13 @@ fun ChaptersSortSheetContent(
         showUnreadState = readFilterState()
         showDownloadState = downloadFilterState()
         showBookmarkState = bookmarkFilterState()
+        showAccessState = accessFilterState()
         showAllState =
             if (
                 showUnreadState == TriStateCheckBox.State.UNCHECKED &&
                 showDownloadState == TriStateCheckBox.State.UNCHECKED &&
-                showBookmarkState == TriStateCheckBox.State.UNCHECKED
+                showBookmarkState == TriStateCheckBox.State.UNCHECKED &&
+                showAccessState == TriStateCheckBox.State.UNCHECKED
             ) {
                 TriStateCheckBox.State.CHECKED
             } else {
@@ -191,8 +202,9 @@ fun ChaptersSortSheetContent(
         showUnreadState = TriStateCheckBox.State.UNCHECKED
         showDownloadState = TriStateCheckBox.State.UNCHECKED
         showBookmarkState = TriStateCheckBox.State.UNCHECKED
+        showAccessState = TriStateCheckBox.State.UNCHECKED
         showAllState = TriStateCheckBox.State.CHECKED
-        presenter.setFilters(showUnreadState, showDownloadState, showBookmarkState)
+        presenter.setFilters(showUnreadState, showDownloadState, showBookmarkState, showAccessState)
         refreshFilterDefaultButtons()
     }
 
@@ -211,13 +223,14 @@ fun ChaptersSortSheetContent(
             if (
                 showUnreadState == TriStateCheckBox.State.UNCHECKED &&
                 showDownloadState == TriStateCheckBox.State.UNCHECKED &&
-                showBookmarkState == TriStateCheckBox.State.UNCHECKED
+                showBookmarkState == TriStateCheckBox.State.UNCHECKED &&
+                showAccessState == TriStateCheckBox.State.UNCHECKED
             ) {
                 TriStateCheckBox.State.CHECKED
             } else {
                 TriStateCheckBox.State.UNCHECKED
             }
-        presenter.setFilters(showUnreadState, showDownloadState, showBookmarkState)
+        presenter.setFilters(showUnreadState, showDownloadState, showBookmarkState, showAccessState)
         refreshFilterDefaultButtons()
     }
 
@@ -407,6 +420,11 @@ fun ChaptersSortSheetContent(
                 state = showBookmarkState,
                 onClick = { onChildTriStateClicked(showBookmarkState) { showBookmarkState = it } },
             )
+            TriStateFilterChip(
+                label = stringResource(R.string.chapter_filter_locked),
+                state = showAccessState,
+                onClick = { onChildTriStateClicked(showAccessState) { showAccessState = it } },
+            )
         }
 
         Text(
@@ -564,6 +582,7 @@ fun ChaptersSortSheetContent(
                             showUnreadState,
                             showDownloadState,
                             showBookmarkState,
+                            showAccessState,
                             applyToAll = applyToAll,
                         )
                         showFilterDefaultButtons = false

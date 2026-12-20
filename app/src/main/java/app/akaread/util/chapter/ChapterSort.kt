@@ -43,7 +43,7 @@ class ChapterSort(
                 else -> rawChapters.filterChaptersByScanlators(manga)
             }
 
-        return chapters.sortedWith(sortComparator(true)).find { !it.read }
+        return chapters.sortedWith(sortComparator(true)).find { !it.read && !it.isRestricted() }
     }
 
     fun <T : Chapter> sortComparator(ignoreAsc: Boolean = false): Comparator<T> =

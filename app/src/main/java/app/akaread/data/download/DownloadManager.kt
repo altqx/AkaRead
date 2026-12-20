@@ -11,6 +11,7 @@ import app.akaread.data.preference.PreferencesHelper
 import eu.kanade.tachiyomi.source.Source
 import app.akaread.source.SourceManager
 import app.akaread.di.fromAppGraph
+import app.akaread.util.chapter.isAccessible
 import eu.kanade.tachiyomi.source.model.Page
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -215,7 +216,9 @@ class DownloadManager(
         chapters: List<Chapter>,
         autoStart: Boolean = true,
     ) {
-        downloader.queueChapters(manga, chapters, autoStart)
+        val accessible = chapters.filter { it.isAccessible() }
+        if (accessible.isEmpty()) return
+        downloader.queueChapters(manga, accessible, autoStart)
     }
 
     /**

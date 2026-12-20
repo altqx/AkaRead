@@ -828,6 +828,8 @@ class PreferencesHelper(
 
     fun filterChapterByBookmarked() = flowPrefs.getInt(Keys.defaultChapterFilterByBookmarked, Manga.SHOW_ALL)
 
+    fun filterChapterByAccess() = flowPrefs.getInt(Keys.defaultChapterFilterByAccess, Manga.SHOW_ALL)
+
     fun sortChapterOrder() = flowPrefs.getInt(Keys.defaultChapterSortBySourceOrNumber, Manga.CHAPTER_SORTING_SOURCE)
 
     fun hideChapterTitlesByDefault() = flowPrefs.getBoolean(Keys.hideChapterTitles, false)

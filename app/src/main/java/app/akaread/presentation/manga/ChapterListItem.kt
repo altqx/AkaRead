@@ -43,6 +43,9 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.HourglassEmpty
 import androidx.compose.material.icons.outlined.MusicNote
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.LockOpen
+import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material3.CircularWavyProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -665,6 +668,31 @@ private fun ChapterRowSurface(
     ) {
         var thumbnailFailed by remember(chapter.thumbnailUrl) { mutableStateOf(false) }
         val showThumbnail = chapter.showThumbnail && !chapter.thumbnailUrl.isNullOrBlank() && !thumbnailFailed
+        val isAccessLocked = chapter.contentAccess is ChapterAccessUiState.Locked
+        val scheduledAccess = chapter.contentAccess as? ChapterAccessUiState.Scheduled
+        val isAccessUnlocked = chapter.contentAccess is ChapterAccessUiState.Unlocked
+        val thumbnailAlpha =
+            when {
+                chapter.read || isAccessLocked -> 0.54f
+                scheduledAccess != null -> 0.65f
+                else -> 1f
+            }
+        val titleColor =
+            when {
+                chapter.selected -> accent
+                chapter.read -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.54f)
+                isAccessLocked -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.54f)
+                scheduledAccess != null -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f)
+                chapter.bookmarked -> accent
+                else -> MaterialTheme.colorScheme.onSurface
+            }
+        val subtitleColor =
+            when {
+                chapter.read -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
+                isAccessLocked -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.54f)
+                scheduledAccess != null -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f)
+                else -> MaterialTheme.colorScheme.onSurfaceVariant
+            }
         Row(
             modifier =
                 Modifier.padding(
@@ -690,7 +718,7 @@ private fun ChapterRowSurface(
                             .size(width = 64.dp, height = 40.dp)
                             .clip(RoundedCornerShape(8.dp))
                             .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                            .alpha(if (chapter.read) 0.54f else 1f),
+                            .alpha(thumbnailAlpha),
                 )
                 Spacer(modifier = Modifier.width(12.dp))
             }
@@ -711,17 +739,25 @@ private fun ChapterRowSurface(
                             MaterialTheme.typography.bodyMedium.copy(
                                 fontWeight = if (chapter.read) FontWeight.Normal else FontWeight.Medium,
                             ),
-                        color =
-                            when {
-                                chapter.selected -> accent
-                                chapter.read -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.54f)
-                                chapter.bookmarked -> accent
-                                else -> MaterialTheme.colorScheme.onSurface
-                            },
+                        color = titleColor,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f, fill = false),
                     )
+                    if (isAccessUnlocked) {
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Icon(
+                            imageVector = Icons.Rounded.LockOpen,
+                            contentDescription = stringResource(R.string.chapter_unlocked),
+                            tint =
+                                if (chapter.read) {
+                                    MaterialTheme.colorScheme.secondary.copy(alpha = 0.45f)
+                                } else {
+                                    MaterialTheme.colorScheme.secondary
+                                },
+                            modifier = Modifier.size(14.dp),
+                        )
+                    }
                     if (chapter.hasMusic) {
                         Spacer(modifier = Modifier.width(4.dp))
                         Icon(
@@ -737,20 +773,45 @@ private fun ChapterRowSurface(
                         )
                     }
                 }
-                if (subtitle.isNotBlank()) {
-                    Text(
-                        text = subtitle,
-                        style = MaterialTheme.typography.bodySmall,
-                        color =
-                            if (chapter.read) {
-                                MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
-                            } else {
-                                MaterialTheme.colorScheme.onSurfaceVariant
-                            },
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+                if (subtitle.isNotBlank() || scheduledAccess != null) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier.padding(top = 2.dp),
-                    )
+                    ) {
+                        if (subtitle.isNotBlank()) {
+                            Text(
+                                text = subtitle,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = subtitleColor,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false),
+                            )
+                        }
+                        if (scheduledAccess != null) {
+                            if (subtitle.isNotBlank()) {
+                                Text(
+                                    text = " • ",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = subtitleColor,
+                                )
+                            }
+                            Icon(
+                                imageVector = Icons.Rounded.Schedule,
+                                contentDescription = scheduledAccess.unlockLabel,
+                                tint = subtitleColor,
+                                modifier = Modifier.size(13.dp),
+                            )
+                            Spacer(modifier = Modifier.width(3.dp))
+                            Text(
+                                text = scheduledAccess.unlockLabel,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = subtitleColor,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
                 }
             }
             if (chapter.showDownloadButton) {
@@ -768,6 +829,18 @@ private fun ChapterRowSurface(
                     tint = accent,
                     modifier = Modifier.padding(8.dp).size(24.dp),
                 )
+            } else if (isAccessLocked) {
+                Box(
+                    modifier = Modifier.size(40.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Lock,
+                        contentDescription = stringResource(R.string.chapter_locked),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.54f),
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
             }
         }
     }

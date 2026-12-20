@@ -28,6 +28,8 @@ import androidx.appcompat.view.ActionMode
 import androidx.appcompat.widget.PopupMenu
 import androidx.appcompat.widget.SearchView
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -69,6 +71,7 @@ import app.akaread.presentation.manga.TagMenuAction
 import app.akaread.presentation.manga.TextMenuAction
 import eu.kanade.tachiyomi.source.CatalogueSource
 import eu.kanade.tachiyomi.source.Source
+import eu.kanade.tachiyomi.source.model.SChapter
 import app.akaread.source.icon
 import eu.kanade.tachiyomi.source.online.HttpSource
 import app.akaread.ui.base.SelectionRangeHelper
@@ -102,6 +105,8 @@ import app.akaread.ui.source.browse.BrowseSourceController
 import app.akaread.ui.source.globalsearch.GlobalSearchController
 import app.akaread.ui.webview.WebViewActivity
 import app.akaread.util.addOrRemoveToFavorites
+import app.akaread.util.chapter.formatScheduledUnlock
+import app.akaread.util.chapter.isRestricted
 import app.akaread.util.chapter.updateTrackChapterMarkedAsRead
 import app.akaread.util.compose.AppComposeTheme
 import app.akaread.util.isLocal
@@ -150,6 +155,7 @@ import java.io.IOException
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToInt
+import kotlin.time.Clock
 import kotlin.time.Duration.Companion.seconds
 import androidx.compose.ui.graphics.Color as ComposeColor
 import androidx.compose.ui.graphics.lerp as lerpComposeColor
@@ -969,7 +975,57 @@ class MangaDetailsController :
             toggleChapterSelection(item, fromLongPress = false)
             return
         }
+        if (item.chapter.isRestricted()) {
+            showLockedChapterSnackbar(item)
+            return
+        }
         openChapter(item.chapter)
+    }
+
+    private fun showLockedChapterSnackbar(item: ChapterItem) {
+        val context = view?.context ?: return
+        val now = Clock.System.now()
+        val message =
+            when (val access = item.chapter.contentAccess) {
+                is SChapter.ContentAccess.Scheduled ->
+                    if (access.unlockAt > now) {
+                        context.getString(
+                            R.string.chapter_scheduled_snackbar,
+                            formatScheduledUnlock(context, access.unlockAt, now),
+                        )
+                    } else {
+                        openChapter(item.chapter)
+                        return
+                    }
+                else -> context.getString(R.string.chapter_locked_snackbar)
+            }
+        val canOpenInWebView = presenter.source is HttpSource && !presenter.manga.isLocal()
+        val actionLabel = if (canOpenInWebView) context.getString(R.string.open_in_webview) else null
+        snack?.dismiss()
+        val hostState = mainShellState?.snackbarHostState
+        if (hostState != null) {
+            hostState.currentSnackbarData?.dismiss()
+            viewScope.launchUI {
+                val result =
+                    hostState.showSnackbar(
+                        message = message,
+                        actionLabel = actionLabel,
+                        duration = SnackbarDuration.Long,
+                    )
+                if (result == SnackbarResult.ActionPerformed && canOpenInWebView) {
+                    openChapterInWebView(item)
+                }
+            }
+            return
+        }
+        snack =
+            view?.snack(message, Snackbar.LENGTH_LONG) {
+                if (canOpenInWebView) {
+                    setAction(R.string.open_in_webview) {
+                        openChapterInWebView(item)
+                    }
+                }
+            }
     }
 
     private fun onChapterSwipeAction(
@@ -996,6 +1052,7 @@ class MangaDetailsController :
             toggleChapterSelection(item, fromLongPress = false)
             return
         }
+        if (item.chapter.isRestricted()) return
         when (item.status) {
             Download.State.NOT_DOWNLOADED, Download.State.ERROR -> downloadChapter(item)
             else -> Unit
@@ -1134,7 +1191,7 @@ class MangaDetailsController :
                     ),
                 )
             }
-            if (!isLocal && selected.any { it.status == Download.State.NOT_DOWNLOADED || it.status == Download.State.ERROR }) {
+            if (!isLocal && selected.any { !it.chapter.isRestricted() && (it.status == Download.State.NOT_DOWNLOADED || it.status == Download.State.ERROR) }) {
                 add(BulkActionItem(ACTION_DOWNLOAD, R.drawable.ic_file_download_24dp, R.string.download))
             }
             if (!isLocal && selected.any { it.status != Download.State.NOT_DOWNLOADED && it.status != Download.State.ERROR }) {
@@ -1173,7 +1230,10 @@ class MangaDetailsController :
             }
             ACTION_DOWNLOAD -> {
                 downloadChapters(
-                    selected.filter { it.status == Download.State.NOT_DOWNLOADED || it.status == Download.State.ERROR },
+                    selected.filter {
+                        !it.chapter.isRestricted() &&
+                            (it.status == Download.State.NOT_DOWNLOADED || it.status == Download.State.ERROR)
+                    },
                 )
                 destroyActionModeIfNeeded()
             }
@@ -1668,7 +1728,7 @@ class MangaDetailsController :
                     return
                 }
                 R.id.download_unread -> {
-                    val sorted = presenter.chapters.sortedBy { it.chapter_number }
+                    val sorted = presenter.chapters.filterNot { it.chapter.isRestricted() }.sortedBy { it.chapter_number }
                     val unread = sorted.filter { !it.read }
                     val firstUnread = unread.firstOrNull()
                     if (firstUnread == null) {
@@ -1677,9 +1737,9 @@ class MangaDetailsController :
                         (sorted.filter { abs(it.chapter_number - firstUnread.chapter_number) <= 2 } + unread).distinct()
                     }
                 }
-                R.id.download_all -> presenter.chapters
+                R.id.download_all -> presenter.chapters.filterNot { it.chapter.isRestricted() }
                 else -> emptyList()
-            }
+            }.filterNot { it.chapter.isRestricted() }
         if (chaptersToDownload.isNotEmpty()) {
             downloadChapters(chaptersToDownload)
         }
@@ -1711,7 +1771,9 @@ class MangaDetailsController :
     }
 
     private fun downloadChapters(chapters: List<ChapterItem>) {
-        val pendingCount = chapters.count { !it.isDownloaded }
+        val accessible = chapters.filterNot { it.chapter.isRestricted() }
+        if (accessible.isEmpty()) return
+        val pendingCount = accessible.count { !it.isDownloaded }
         val hostActivity = activity
         if (hostActivity != null &&
             MassDownloadGuard.shouldWarn(
@@ -1732,12 +1794,12 @@ class MangaDetailsController :
                     if (dialog.isPromptChecked) {
                         presenter.preferences.confirmMassDownload().set(false)
                     }
-                    enqueueChapters(chapters)
+                    enqueueChapters(accessible)
                 }.setNegativeButton(android.R.string.cancel, null)
                 .show()
             return
         }
-        enqueueChapters(chapters)
+        enqueueChapters(accessible)
     }
 
     private fun enqueueChapters(chapters: List<ChapterItem>) {
@@ -1848,6 +1910,7 @@ class MangaDetailsController :
         if (chapter.status != Download.State.NOT_DOWNLOADED && chapter.status != Download.State.ERROR) {
             presenter.deleteChapter(chapter)
         } else {
+            if (chapter.chapter.isRestricted()) return
             if (chapter.status == Download.State.ERROR) {
                 (activity as? MainActivity)?.showNotificationPermissionPrompt(true)
                 DownloadJob.start(view.context)

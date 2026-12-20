@@ -43,6 +43,7 @@ import app.akaread.ui.security.SecureActivityDelegate
 import app.akaread.util.chapter.ChapterFilter
 import app.akaread.util.chapter.ChapterSort
 import app.akaread.util.chapter.ChapterUtil
+import app.akaread.util.chapter.isRestricted
 import kotlinx.coroutines.CancellationException
 import app.akaread.util.chapter.syncChaptersWithSource
 import app.akaread.util.chapter.syncChaptersWithTrackServiceTwoWay
@@ -327,11 +328,12 @@ class MangaDetailsPresenter(
 
     fun getUnreadChaptersSorted() =
         chapters
-            .filter { !it.read && it.status == Download.State.NOT_DOWNLOADED }
+            .filter { !it.read && it.status == Download.State.NOT_DOWNLOADED && !it.chapter.isRestricted() }
             .distinctBy { it.name }
             .sortedWith(chapterSort.sortComparator(true))
 
-    fun getBookmarkedChapters(): List<ChapterItem> = chapters.filter { it.bookmark && it.status == Download.State.NOT_DOWNLOADED }
+    fun getBookmarkedChapters(): List<ChapterItem> =
+        chapters.filter { it.bookmark && it.status == Download.State.NOT_DOWNLOADED && !it.chapter.isRestricted() }
 
     fun startDownloadingNow(chapter: Chapter) {
         downloadManager.startDownloadNow(chapter)
@@ -342,7 +344,7 @@ class MangaDetailsPresenter(
      * @param chapters the list of chapters to download.
      */
     fun downloadChapters(chapters: List<ChapterItem>) {
-        downloadManager.downloadChapters(manga, chapters.filter { !it.isDownloaded })
+        downloadManager.downloadChapters(manga, chapters.filter { !it.isDownloaded && !it.chapter.isRestricted() })
     }
 
     /**
@@ -716,6 +718,7 @@ class MangaDetailsPresenter(
             manga.readFilter == preferences.filterChapterByRead().get() &&
                 manga.downloadedFilter == preferences.filterChapterByDownloaded().get() &&
                 manga.bookmarkedFilter == preferences.filterChapterByBookmarked().get() &&
+                manga.accessFilter == preferences.filterChapterByAccess().get() &&
                 manga.hideChapterTitles == preferences.hideChapterTitlesByDefault().get()
         ) ||
             !manga.usesLocalFilter
@@ -732,6 +735,7 @@ class MangaDetailsPresenter(
         unread: TriStateCheckBox.State,
         downloaded: TriStateCheckBox.State,
         bookmarked: TriStateCheckBox.State,
+        access: TriStateCheckBox.State = TriStateCheckBox.State.UNCHECKED,
     ) {
         manga.readFilter =
             when (unread) {
@@ -749,6 +753,12 @@ class MangaDetailsPresenter(
             when (bookmarked) {
                 TriStateCheckBox.State.CHECKED -> Manga.CHAPTER_SHOW_BOOKMARKED
                 TriStateCheckBox.State.IGNORE -> Manga.CHAPTER_SHOW_NOT_BOOKMARKED
+                else -> Manga.SHOW_ALL
+            }
+        manga.accessFilter =
+            when (access) {
+                TriStateCheckBox.State.CHECKED -> Manga.CHAPTER_SHOW_LOCKED
+                TriStateCheckBox.State.IGNORE -> Manga.CHAPTER_SHOW_ACCESSIBLE
                 else -> Manga.SHOW_ALL
             }
         manga.setFilterToLocal()
@@ -787,6 +797,7 @@ class MangaDetailsPresenter(
         unread: TriStateCheckBox.State,
         downloaded: TriStateCheckBox.State,
         bookmarked: TriStateCheckBox.State,
+        access: TriStateCheckBox.State = TriStateCheckBox.State.UNCHECKED,
         applyToAll: Boolean = false,
     ) {
         val readFlag =
@@ -807,10 +818,17 @@ class MangaDetailsPresenter(
                 TriStateCheckBox.State.IGNORE -> Manga.CHAPTER_SHOW_NOT_BOOKMARKED
                 else -> Manga.SHOW_ALL
             }
+        val accessFlag =
+            when (access) {
+                TriStateCheckBox.State.CHECKED -> Manga.CHAPTER_SHOW_LOCKED
+                TriStateCheckBox.State.IGNORE -> Manga.CHAPTER_SHOW_ACCESSIBLE
+                else -> Manga.SHOW_ALL
+            }
         val hideTitles = manga.hideChapterTitles
         preferences.filterChapterByRead().set(readFlag)
         preferences.filterChapterByDownloaded().set(downloadedFlag)
         preferences.filterChapterByBookmarked().set(bookmarkedFlag)
+        preferences.filterChapterByAccess().set(accessFlag)
         preferences.hideChapterTitlesByDefault().set(hideTitles)
         if (applyToAll) {
             manga.chapter_flags =
@@ -820,6 +838,7 @@ class MangaDetailsPresenter(
                     downloadedFlag,
                     bookmarkedFlag,
                     hideTitles,
+                    accessFlag,
                 )
             presenterScope.launch {
                 withContext(Dispatchers.IO) {
@@ -833,6 +852,7 @@ class MangaDetailsPresenter(
                                     downloadedFlag,
                                     bookmarkedFlag,
                                     hideTitles,
+                                    accessFlag,
                                 )
                         }
                         if (favorites.isNotEmpty()) {
@@ -868,6 +888,8 @@ class MangaDetailsPresenter(
         filtersId.add(if (manga.downloadedFilter(preferences) == Manga.CHAPTER_SHOW_NOT_DOWNLOADED) R.string.not_downloaded else null)
         filtersId.add(if (manga.bookmarkedFilter(preferences) == Manga.CHAPTER_SHOW_BOOKMARKED) R.string.bookmarked else null)
         filtersId.add(if (manga.bookmarkedFilter(preferences) == Manga.CHAPTER_SHOW_NOT_BOOKMARKED) R.string.not_bookmarked else null)
+        filtersId.add(if (manga.accessFilter(preferences) == Manga.CHAPTER_SHOW_LOCKED) R.string.chapter_filter_locked else null)
+        filtersId.add(if (manga.accessFilter(preferences) == Manga.CHAPTER_SHOW_ACCESSIBLE) R.string.chapter_filter_unlocked else null)
         filtersId.add(if (manga.filtered_scanlators != null) R.string.scanlators else null)
         return filtersId
             .filterNotNull()

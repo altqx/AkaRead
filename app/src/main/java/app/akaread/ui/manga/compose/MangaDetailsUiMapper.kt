@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.compose.ui.graphics.Color
 import app.akaread.R
 import app.akaread.data.download.model.Download
+import app.akaread.presentation.manga.ChapterAccessUiState
 import app.akaread.presentation.manga.ChapterDownloadUiState
 import app.akaread.presentation.manga.ChapterUiState
 import app.akaread.presentation.manga.DescriptionMarkdownParser
@@ -14,6 +15,7 @@ import app.akaread.presentation.manga.MangaTagMenuConfig
 import app.akaread.presentation.manga.MangaTextMenuConfig
 import eu.kanade.tachiyomi.source.CatalogueSource
 import app.akaread.source.SourceManager
+import eu.kanade.tachiyomi.source.model.SChapter
 import eu.kanade.tachiyomi.source.model.SManga
 import app.akaread.source.nameBasedOnEnabledLanguages
 import eu.kanade.tachiyomi.source.online.HttpSource
@@ -21,11 +23,13 @@ import app.akaread.ui.manga.MangaDetailsPresenter
 import app.akaread.ui.manga.chapter.ChapterItem
 import app.akaread.util.chapter.ChapterUtil
 import app.akaread.util.chapter.ChapterUtil.Companion.preferredChapterName
+import app.akaread.util.chapter.formatScheduledUnlock
 import app.akaread.util.isLocal
 import app.akaread.util.manga.ReleaseScheduleFormatter
 import app.akaread.util.system.clipboardHasImage
 import java.text.DecimalFormat
 import java.text.DecimalFormatSymbols
+import kotlin.time.Clock
 
 object MangaDetailsUiMapper {
     private val decimalFormat =
@@ -87,10 +91,32 @@ object MangaDetailsUiMapper {
                 emptyMap()
             }
 
+        val now = Clock.System.now()
         val chapters =
             visible.mapIndexed { visibleIndex, item ->
                 val chapter = item.chapter
                 val itemLocked = item.isLocked
+                val contentAccess =
+                    if (itemLocked) {
+                        ChapterAccessUiState.Open
+                    } else {
+                        when (val access = chapter.contentAccess) {
+                            SChapter.ContentAccess.Open -> ChapterAccessUiState.Open
+                            SChapter.ContentAccess.Unlocked -> ChapterAccessUiState.Unlocked
+                            SChapter.ContentAccess.Locked -> ChapterAccessUiState.Locked
+                            is SChapter.ContentAccess.Scheduled ->
+                                if (access.unlockAt > now) {
+                                    ChapterAccessUiState.Scheduled(
+                                        formatScheduledUnlock(context, access.unlockAt, now),
+                                    )
+                                } else {
+                                    ChapterAccessUiState.Open
+                                }
+                        }
+                    }
+                val isRestricted =
+                    contentAccess is ChapterAccessUiState.Locked ||
+                        contentAccess is ChapterAccessUiState.Scheduled
                 val gap = if (query.isEmpty() && showMissingWarnings) gapsByPosition[visibleIndex] else null
                 val isSelected = item.id != null && item.id in selectedChapterIds
                 val (downloadState, downloadProgress) =
@@ -121,11 +147,12 @@ object MangaDetailsUiMapper {
                     selected = isSelected,
                     bookmarked = chapter.bookmark && !itemLocked,
                     hasMusic = chapter.hasMusic,
+                    contentAccess = contentAccess,
                     read = chapter.read && !itemLocked,
                     downloadState = downloadState,
                     downloadProgress = downloadProgress,
                     enabled = true,
-                    showDownloadButton = !manga.isLocal() && !itemLocked,
+                    showDownloadButton = !manga.isLocal() && !itemLocked && !isRestricted,
                     missingGap = gap != null,
                     missingGapText =
                         gap?.let {

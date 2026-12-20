@@ -107,6 +107,9 @@ interface Manga : SManga {
     fun bookmarkedFilter(preferences: PreferencesHelper): Int =
         if (usesLocalFilter) bookmarkedFilter else preferences.filterChapterByBookmarked().get()
 
+    fun accessFilter(preferences: PreferencesHelper): Int =
+        if (usesLocalFilter) accessFilter else preferences.filterChapterByAccess().get()
+
     fun hideChapterTitle(preferences: PreferencesHelper): Boolean =
         if (usesLocalFilter) hideChapterTitles else preferences.hideChapterTitlesByDefault().get()
 
@@ -294,6 +297,10 @@ interface Manga : SManga {
         get() = chapter_flags and CHAPTER_BOOKMARKED_MASK
         set(filter) = setChapterFlags(filter, CHAPTER_BOOKMARKED_MASK)
 
+    var accessFilter: Int
+        get() = chapter_flags and CHAPTER_ACCESS_MASK
+        set(filter) = setChapterFlags(filter, CHAPTER_ACCESS_MASK)
+
     var sorting: Int
         get() = chapter_flags and CHAPTER_SORTING_MASK
         set(sort) = setChapterFlags(sort, CHAPTER_SORTING_MASK)
@@ -345,6 +352,10 @@ interface Manga : SManga {
         const val CHAPTER_SHOW_NOT_BOOKMARKED = 0x00000040
         const val CHAPTER_BOOKMARKED_MASK = 0x00000060
 
+        const val CHAPTER_SHOW_LOCKED = 0x00004000
+        const val CHAPTER_SHOW_ACCESSIBLE = 0x00008000
+        const val CHAPTER_ACCESS_MASK = 0x0000C000
+
         const val CHAPTER_SORTING_SOURCE = 0x00000000
         const val CHAPTER_SORTING_NUMBER = 0x00000100
         const val CHAPTER_SORTING_UPLOAD_DATE = 0x00000200
@@ -382,11 +393,13 @@ interface Manga : SManga {
             downloadedFilter: Int,
             bookmarkedFilter: Int,
             hideTitles: Boolean,
+            accessFilter: Int = SHOW_ALL,
         ): Int {
             val filterMask =
                 CHAPTER_READ_MASK or
                     CHAPTER_DOWNLOADED_MASK or
                     CHAPTER_BOOKMARKED_MASK or
+                    CHAPTER_ACCESS_MASK or
                     CHAPTER_DISPLAY_MASK or
                     CHAPTER_FILTER_LOCAL_MASK
             val displayMode = if (hideTitles) CHAPTER_DISPLAY_NUMBER else CHAPTER_DISPLAY_NAME
@@ -394,6 +407,7 @@ interface Manga : SManga {
                 (readFilter and CHAPTER_READ_MASK) or
                     (downloadedFilter and CHAPTER_DOWNLOADED_MASK) or
                     (bookmarkedFilter and CHAPTER_BOOKMARKED_MASK) or
+                    (accessFilter and CHAPTER_ACCESS_MASK) or
                     displayMode or
                     CHAPTER_SORT_FILTER_GLOBAL
             return (existingFlags and filterMask.inv()) or next

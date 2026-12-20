@@ -28,6 +28,7 @@ import app.akaread.ui.main.MainActivity
 import app.akaread.ui.manga.MangaDetailsController
 import app.akaread.ui.migration.MigrationFlags
 import app.akaread.ui.migration.manga.process.MigrationProcessAdapter
+import app.akaread.util.chapter.isRestricted
 import app.akaread.util.chapter.syncChaptersWithTrackServiceTwoWay
 import app.akaread.util.manga.DuplicateLibraryManga
 import app.akaread.util.manga.getDuplicateLibraryMangaItems
@@ -80,8 +81,9 @@ fun Manga.filterNewChaptersForDownload(
     db: DatabaseHelper,
     prefs: PreferencesHelper,
 ): List<Chapter> {
-    if (newChapters.isEmpty() || !prefs.downloadNewUnreadChaptersOnly().get()) {
-        return newChapters
+    val accessibleChapters = newChapters.filterNot { it.isRestricted() }
+    if (accessibleChapters.isEmpty() || !prefs.downloadNewUnreadChaptersOnly().get()) {
+        return accessibleChapters
     }
     val readChapterNumbers =
         db
@@ -92,7 +94,7 @@ fun Manga.filterNewChaptersForDownload(
             .map { it.chapter_number }
             .toSet()
     return filterUnreadNewChapters(
-        newChapters = newChapters,
+        newChapters = accessibleChapters,
         unreadOnly = true,
         readChapterNumbers = readChapterNumbers,
     )

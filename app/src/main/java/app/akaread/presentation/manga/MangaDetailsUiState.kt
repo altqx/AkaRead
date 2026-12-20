@@ -16,6 +16,20 @@ enum class ChapterDownloadUiState {
     Checked,
 }
 
+@Immutable
+sealed interface ChapterAccessUiState {
+    data object Open : ChapterAccessUiState
+
+    data object Unlocked : ChapterAccessUiState
+
+    data object Locked : ChapterAccessUiState
+
+    @Immutable
+    data class Scheduled(
+        val unlockLabel: String,
+    ) : ChapterAccessUiState
+}
+
 enum class ChapterDownloadMenuAction {
     START_NOW,
     DELETE,
@@ -71,6 +85,7 @@ data class ChapterUiState(
     val selected: Boolean = false,
     val bookmarked: Boolean = false,
     val hasMusic: Boolean = false,
+    val contentAccess: ChapterAccessUiState = ChapterAccessUiState.Open,
     val read: Boolean = false,
     val downloadState: ChapterDownloadUiState = ChapterDownloadUiState.NotDownloaded,
     val downloadProgress: Float = 0f,

@@ -102,6 +102,7 @@ fun syncChaptersWithSource(
                 dbChapter.thumbnail_url = sourceChapter.thumbnail_url
                 dbChapter.memo = sourceChapter.memo
                 dbChapter.hasMusic = sourceChapter.hasMusic
+                dbChapter.contentAccess = sourceChapter.contentAccess
                 toChange.add(dbChapter)
             }
         }
@@ -263,4 +264,5 @@ private fun shouldUpdateDbChapter(
         dbChapter.source_order != sourceChapter.source_order ||
         dbChapter.thumbnail_url != sourceChapter.thumbnail_url ||
         dbChapter.memo != sourceChapter.memo ||
-        dbChapter.hasMusic != sourceChapter.hasMusic
+        dbChapter.hasMusic != sourceChapter.hasMusic ||
+        dbChapter.contentAccess != sourceChapter.contentAccess
