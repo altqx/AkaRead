@@ -35,6 +35,7 @@ import eu.kanade.tachiyomi.presentation.browse.GlobalSearchState
 import eu.kanade.tachiyomi.presentation.browse.rememberShellScrollConnection
 import eu.kanade.tachiyomi.source.CatalogueSource
 import eu.kanade.tachiyomi.source.LocalSource
+import eu.kanade.tachiyomi.source.isIncognitoModeForSource
 import eu.kanade.tachiyomi.ui.base.controller.BaseCoroutineController
 import eu.kanade.tachiyomi.ui.main.MainActivity
 import eu.kanade.tachiyomi.ui.main.SearchActivity
@@ -148,7 +149,9 @@ open class GlobalSearchController(
         source: CatalogueSource,
         position: Int,
     ) {
-        preferences.lastUsedCatalogueSource().set(source.id)
+        if (!isIncognitoModeForSource(source.id, preferences)) {
+            preferences.lastUsedCatalogueSource().set(source.id)
+        }
         val controller = BrowseSourceController(source, presenter.query)
         if (presenter.savedFilters.isNotEmpty()) {
             controller.presenter.stageInitialFilters(presenter.savedFilters, presenter.filtersSourceId)
@@ -452,7 +455,8 @@ open class GlobalSearchController(
 
     fun setItems(searchResult: List<GlobalSearchItem>) {
         if (extensionFilter != null) {
-            val results = searchResult.firstOrNull()?.results
+            val firstItem = searchResult.firstOrNull()
+            val results = firstItem?.results
             if (results != null && searchResult.size == 1 && results.size == 1) {
                 val manga = results.first().manga
                 router.replaceTopController(
@@ -460,7 +464,7 @@ open class GlobalSearchController(
                         .withFadeTransaction(),
                 )
                 return
-            } else if (results != null) {
+            } else if (firstItem?.isComplete == true) {
                 (activity as? SearchActivity)?.setFloatingToolbar(true)
                 customTitle = null
                 setTitle()
@@ -510,13 +514,13 @@ open class GlobalSearchController(
 
     private fun rebuildUiState() {
         val context = activity ?: view?.context ?: coverContext
-        val filtered = applyResultsFilter(lastSearchResult)
-        val loadingCount = lastSearchResult.count { it.results == null }
+        val filtered = filterGlobalSearchItems(lastSearchResult, showOnlyResults)
+        val progressState = computeGlobalSearchProgress(lastSearchResult)
         val isInitialLoading = !hasReceivedResults && presenter.query.isNotBlank() && lastSearchResult.isEmpty()
         val showEmpty =
             !isInitialLoading &&
                 showOnlyResults &&
-                loadingCount == 0 &&
+                progressState.remaining == 0 &&
                 lastSearchResult.isNotEmpty() &&
                 filtered.isEmpty()
         uiState =
@@ -524,11 +528,13 @@ open class GlobalSearchController(
                 query = presenter.query,
                 sources = filtered.map { item -> item.toUi(context) },
                 isLoading = isInitialLoading,
-                loadingFooterVisible = showOnlyResults && loadingCount > 0,
+                loadingFooterVisible = showOnlyResults && progressState.remaining > 0,
                 showOnlyResults = showOnlyResults,
                 pinnedOnly = preferences.onlySearchPinned().get(),
                 showSourceFilter = extensionFilter.isNullOrEmpty(),
                 emptyText = if (showEmpty) context?.getString(R.string.no_results_found) else null,
+                progress = progressState.progress,
+                total = progressState.total,
             )
     }
 
@@ -550,6 +556,11 @@ open class GlobalSearchController(
             filterNote = filterNote,
             filtersOnlySkipped = filtersOnlySkipped,
             results = results?.map { it.toUi() },
+            isError = error != null,
+            errorMessage =
+                error?.let {
+                    it.message?.takeIf(String::isNotBlank) ?: context?.getString(R.string.unknown_error)
+                },
         )
     }
 
@@ -584,9 +595,6 @@ open class GlobalSearchController(
         coverRequestCache[id] = thumbnailUrl to request
         return request
     }
-
-    private fun applyResultsFilter(searchResult: List<GlobalSearchItem>): List<GlobalSearchItem> =
-        if (showOnlyResults) searchResult.filter { !it.results.isNullOrEmpty() } else searchResult
 
     private fun setHasResultsFilter(enabled: Boolean) {
         showOnlyResults = enabled

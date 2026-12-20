@@ -19,9 +19,12 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -60,6 +63,8 @@ data class GlobalSearchSourceUi(
     val filterNote: String? = null,
     val filtersOnlySkipped: Boolean = false,
     val results: List<GlobalSearchMangaUi>? = null,
+    val isError: Boolean = false,
+    val errorMessage: String? = null,
 )
 
 data class GlobalSearchState(
@@ -71,7 +76,12 @@ data class GlobalSearchState(
     val pinnedOnly: Boolean = false,
     val showSourceFilter: Boolean = false,
     val emptyText: String? = null,
-)
+    val progress: Int = 0,
+    val total: Int = 0,
+) {
+    val isSearching: Boolean
+        get() = total > 0 && progress < total
+}
 
 @Composable
 fun GlobalSearchScreen(
@@ -101,25 +111,54 @@ fun GlobalSearchScreen(
         modifier = modifier.fillMaxSize().then(scrollModifier),
         contentPadding = contentPadding,
     ) {
-        if (state.showSourceFilter && (onShowOnlyResultsChange != null || onPinnedOnlyChange != null)) {
+        val showFilterRow =
+            state.showSourceFilter && (onShowOnlyResultsChange != null || onPinnedOnlyChange != null)
+        if (showFilterRow || state.isSearching) {
             item(key = "filter_header", contentType = "filter_header") {
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    if (onPinnedOnlyChange != null) {
-                        FilterChip(
-                            onClick = { onPinnedOnlyChange(!state.pinnedOnly) },
-                            label = { Text(stringResource(R.string.pinned_only)) },
-                            selected = state.pinnedOnly,
-                        )
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    Row(
+                        modifier =
+                            Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        if (showFilterRow) {
+                            if (onPinnedOnlyChange != null) {
+                                FilterChip(
+                                    onClick = { onPinnedOnlyChange(!state.pinnedOnly) },
+                                    label = { Text(stringResource(R.string.pinned_only)) },
+                                    selected = state.pinnedOnly,
+                                )
+                            }
+                            if (onShowOnlyResultsChange != null) {
+                                FilterChip(
+                                    onClick = { onShowOnlyResultsChange(!state.showOnlyResults) },
+                                    label = { Text(stringResource(R.string.has_results)) },
+                                    selected = state.showOnlyResults,
+                                )
+                            }
+                        }
+                        if (state.isSearching) {
+                            Spacer(modifier = Modifier.weight(1f))
+                            Text(
+                                text = stringResource(R.string.global_search_progress, state.progress, state.total),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                            )
+                        }
                     }
-                    if (onShowOnlyResultsChange != null) {
-                        FilterChip(
-                            onClick = { onShowOnlyResultsChange(!state.showOnlyResults) },
-                            label = { Text(stringResource(R.string.has_results)) },
-                            selected = state.showOnlyResults,
-                        )
+                    if (state.isSearching) {
+                        if (state.progress > 0) {
+                            LinearProgressIndicator(
+                                progress = { state.progress / state.total.toFloat() },
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        } else {
+                            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                        }
                     }
                 }
             }
@@ -159,7 +198,15 @@ fun GlobalSearchScreen(
                     CircularProgressIndicator(modifier = Modifier.size(20.dp))
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        text = stringResource(R.string.loading),
+                        text =
+                            if (state.total > 0) {
+                                stringResource(R.string.loading) +
+                                    " (" +
+                                    stringResource(R.string.global_search_progress, state.progress, state.total) +
+                                    ")"
+                            } else {
+                                stringResource(R.string.loading)
+                            },
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -215,6 +262,9 @@ private fun GlobalSearchSourceCard(
         }
 
         when {
+            source.isError -> {
+                GlobalSearchErrorResultItem(message = source.errorMessage)
+            }
             source.results == null -> {
                 Box(
                     modifier = Modifier.fillMaxWidth().height(180.dp),
@@ -239,6 +289,35 @@ private fun GlobalSearchSourceCard(
                 )
             }
         }
+    }
+}
+
+@Composable
+internal fun GlobalSearchErrorResultItem(
+    message: String?,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier =
+            modifier
+                .fillMaxWidth()
+                .padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            imageVector = Icons.Rounded.ErrorOutline,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.error,
+            modifier = Modifier.size(18.dp),
+        )
+        Text(
+            text = message?.takeIf { it.isNotBlank() } ?: stringResource(R.string.unknown_error),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.error,
+            maxLines = 3,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 

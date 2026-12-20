@@ -23,8 +23,9 @@ class SearchPresenter(
         source: CatalogueSource,
         results: List<GlobalSearchMangaItem>?,
         filterResult: FilterApplyResult?,
+        error: Throwable?,
     ): GlobalSearchItem {
         // Set the catalogue search item as highlighted if the source matches that of the selected manga
-        return GlobalSearchItem(source, results, source.id == manga.source, filterResult)
+        return GlobalSearchItem(source, results, source.id == manga.source, filterResult, error)
     }
 }

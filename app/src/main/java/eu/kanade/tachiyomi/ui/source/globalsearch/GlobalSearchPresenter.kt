@@ -9,7 +9,6 @@ import eu.kanade.tachiyomi.extension.ExtensionManager
 import eu.kanade.tachiyomi.source.CatalogueSource
 import eu.kanade.tachiyomi.source.Source
 import eu.kanade.tachiyomi.source.SourceManager
-import eu.kanade.tachiyomi.source.model.MangasPage
 import eu.kanade.tachiyomi.source.model.SManga
 import eu.kanade.tachiyomi.ui.base.presenter.BaseCoroutinePresenter
 import eu.kanade.tachiyomi.ui.source.searchhistory.FilterApplyResult
@@ -23,6 +22,8 @@ import eu.kanade.tachiyomi.util.system.withIOContext
 import eu.kanade.tachiyomi.util.system.withUIContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
@@ -34,7 +35,6 @@ import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 import uy.kohesive.injekt.injectLazy
 import java.util.Date
-import java.util.Locale
 
 /**
  * Presenter of [GlobalSearchController]
@@ -63,6 +63,10 @@ open class GlobalSearchPresenter(
     private var fetchSourcesJob: Job? = null
 
     private var loadTime = hashMapOf<Long, Long>()
+
+    private val itemsLock = Any()
+    private val cachedResultsBySourceId = hashMapOf<Long, GlobalSearchItem>()
+    private var searchGeneration = 0
 
     var query = ""
 
@@ -117,7 +121,7 @@ open class GlobalSearchPresenter(
         // changing which sources get queried isn't a new search, so carry the filters over -
         // nothing else stages them, and [search] clears whatever isn't staged
         stageFilters(savedFilters, filtersSourceId)
-        search(query, force = true)
+        search(query, force = true, reuseExisting = true)
     }
 
     /**
@@ -174,7 +178,8 @@ open class GlobalSearchPresenter(
         source: CatalogueSource,
         results: List<GlobalSearchMangaItem>?,
         filterResult: FilterApplyResult? = null,
-    ): GlobalSearchItem = GlobalSearchItem(source, results, filterResult = filterResult)
+        error: Throwable? = null,
+    ): GlobalSearchItem = GlobalSearchItem(source, results, filterResult = filterResult, error = error)
 
     fun confirmDeletion(manga: Manga) {
         coverCache.deleteFromCache(manga)
@@ -194,65 +199,114 @@ open class GlobalSearchPresenter(
     fun search(
         query: String,
         force: Boolean = false,
+        reuseExisting: Boolean = false,
     ) {
         val (newFilters, newFiltersSourceId) = pendingFilters ?: (emptyList<SavedFilter>() to null)
         pendingFilters = null
 
-        // Return if there's nothing to do
-        if (this.query == query && savedFilters == newFilters && !force) return
+        val sameQueryAndFilters =
+            this.query == query &&
+                savedFilters == newFilters &&
+                filtersSourceId == newFiltersSourceId
+        if (sameQueryAndFilters && !force) return
 
-        // Update query
+        val shouldReuse = reuseExisting && sameQueryAndFilters
+        if (shouldReuse && query.isBlank() && newFilters.isEmpty() && items.isEmpty()) {
+            return
+        }
+
         this.query = query
         savedFilters = newFilters
         filtersSourceId = newFiltersSourceId
 
-        // Create image fetch subscription
-        initializeFetchImageSubscription()
-
-        // Create items with the initial state
-        val initialItems = sources.map { createCatalogueSearchItem(it, null) }
-        items = initialItems
-        presenterScope.launchUI { view?.setItems(items) }
         val pinnedSourceIds = preferences.pinnedCatalogues().get()
+        val (initialItems, generation) =
+            synchronized(itemsLock) {
+                if (!shouldReuse) {
+                    searchGeneration++
+                    cachedResultsBySourceId.clear()
+                    loadTime.clear()
+                }
+                val merged =
+                    mergeGlobalSearchItems(
+                        sources = sources,
+                        cachedBySourceId = cachedResultsBySourceId,
+                        pinnedSourceIds = pinnedSourceIds,
+                        loadTimes = loadTime,
+                        createPlaceholder = { createCatalogueSearchItem(it, null) },
+                    )
+                items = merged
+                merged to searchGeneration
+            }
 
+        if (!shouldReuse || fetchImageJob == null) {
+            initializeFetchImageSubscription()
+        }
+        presenterScope.launchUI { view?.setItems(initialItems) }
+
+        val sourcesToFetch = initialItems.filterNot { it.isComplete }.map { it.source }
         fetchSourcesJob?.cancel()
+        if (sourcesToFetch.isEmpty()) return
+
         fetchSourcesJob =
             presenterScope.launch {
-                sources.forEach { source ->
+                sourcesToFetch.forEach { source ->
                     launch mainLaunch@{
                         semaphore.withPermit {
-                            if (this@GlobalSearchPresenter.items.find { it.source == source }?.results != null) {
-                                return@mainLaunch
-                            }
-                            val filterList = source.getFilterList()
-                            val filterResult =
-                                if (savedFilters.isEmpty()) {
-                                    null
-                                } else {
-                                    savedFilters.applyTo(filterList, strict = source.id == filtersSourceId)
+                            val alreadyComplete =
+                                synchronized(itemsLock) {
+                                    generation != searchGeneration ||
+                                        cachedResultsBySourceId[source.id]?.isComplete == true
                                 }
-                            if (query.isBlank() && filterResult == FilterApplyResult.NONE) {
-                                // sources that can't handle only filters have no unique results to show
-                                publishResults(
-                                    source,
-                                    emptyList(),
-                                    filterResult,
-                                    pinnedSourceIds,
-                                    skipped = true,
-                                )
-                                return@mainLaunch
-                            }
+                            if (alreadyComplete) return@mainLaunch
+
+                            var filterResult: FilterApplyResult? = null
                             val mangas =
                                 try {
-                                    source.getSearchManga(1, query, filterList)
-                                } catch (_: Exception) {
-                                    MangasPage(emptyList(), false)
-                                }.mangas
-                                    .take(10)
-                                    .map { networkToLocalManga(it, source.id) }
+                                    val filterList = source.getFilterList()
+                                    filterResult =
+                                        if (savedFilters.isEmpty()) {
+                                            null
+                                        } else {
+                                            savedFilters.applyTo(filterList, strict = source.id == filtersSourceId)
+                                        }
+                                    if (query.isBlank() && filterResult == FilterApplyResult.NONE) {
+                                        publishItem(
+                                            createCatalogueSearchItem(source, emptyList(), filterResult)
+                                                .also { it.filtersOnlySkipped = true },
+                                            pinnedSourceIds,
+                                            generation,
+                                        )
+                                        return@mainLaunch
+                                    }
+                                    source
+                                        .getSearchManga(1, query, filterList)
+                                        .mangas
+                                        .take(10)
+                                        .map { networkToLocalManga(it, source.id) }
+                                } catch (e: CancellationException) {
+                                    throw e
+                                } catch (e: Exception) {
+                                    Timber.e(e, "Global search failed for source %s", source.name)
+                                    publishItem(
+                                        createCatalogueSearchItem(
+                                            source = source,
+                                            results = null,
+                                            filterResult = filterResult,
+                                            error = e,
+                                        ),
+                                        pinnedSourceIds,
+                                        generation,
+                                    )
+                                    return@mainLaunch
+                                }
                             fetchImage(mangas, source)
-                            if (mangas.isNotEmpty() && !loadTime.containsKey(source.id)) {
-                                loadTime[source.id] = Date().time
+                            if (mangas.isNotEmpty()) {
+                                synchronized(itemsLock) {
+                                    if (generation == searchGeneration && !loadTime.containsKey(source.id)) {
+                                        loadTime[source.id] = Date().time
+                                    }
+                                }
                             }
                             val duplicateIds =
                                 if (preferences.showDuplicateInLibraryItems().get()) {
@@ -264,7 +318,11 @@ open class GlobalSearchPresenter(
                                 mangas.map { manga ->
                                     GlobalSearchMangaItem(manga, isDuplicateInLibrary = manga.id in duplicateIds)
                                 }
-                            publishResults(source, mangaItems, filterResult, pinnedSourceIds)
+                            publishItem(
+                                createCatalogueSearchItem(source, mangaItems, filterResult),
+                                pinnedSourceIds,
+                                generation,
+                            )
                         }
                     }
                 }
@@ -279,31 +337,25 @@ open class GlobalSearchPresenter(
         pendingFilters = filters to sourceId
     }
 
-    /** Swaps [source]'s finished row in, re-sorts so sources with results bubble up, and pushes to the view. */
-    private suspend fun publishResults(
-        source: CatalogueSource,
-        mangaItems: List<GlobalSearchMangaItem>,
-        filterResult: FilterApplyResult?,
+    private suspend fun publishItem(
+        result: GlobalSearchItem,
         pinnedSourceIds: Set<String>,
-        skipped: Boolean = false,
+        generation: Int,
     ) {
-        val result =
-            createCatalogueSearchItem(source, mangaItems, filterResult)
-                .also { it.filtersOnlySkipped = skipped }
-        items =
-            items
-                .map { item -> if (item.source == result.source) result else item }
-                .sortedWith(
-                    compareBy(
-                        // Bubble up sources that actually have results
-                        { it.results.isNullOrEmpty() },
-                        // Same as initial sort, i.e. pinned first then alphabetically
-                        { it.source.id.toString() !in pinnedSourceIds },
-                        { loadTime[it.source.id] ?: 0L },
-                        { "${it.source.name.lowercase(Locale.getDefault())} (${it.source.lang})" },
-                    ),
-                )
-        withUIContext { view?.setItems(items) }
+        currentCoroutineContext().ensureActive()
+        val updatedItems =
+            synchronized(itemsLock) {
+                if (generation != searchGeneration) return
+                cachedResultsBySourceId[result.source.id] = result
+                if (items.none { it.source.id == result.source.id }) return
+                val next =
+                    items
+                        .map { item -> if (item.source.id == result.source.id) result else item }
+                        .sortGlobalSearchItems(pinnedSourceIds, loadTime)
+                items = next
+                next
+            }
+        withUIContext { view?.setItems(updatedItems) }
     }
 
     /**

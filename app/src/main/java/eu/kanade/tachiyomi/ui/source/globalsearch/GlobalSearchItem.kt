@@ -23,7 +23,11 @@ class GlobalSearchItem(
     val results: List<GlobalSearchMangaItem>?,
     val highlighted: Boolean = false,
     val filterResult: FilterApplyResult? = null,
+    val error: Throwable? = null,
 ) : AbstractFlexibleItem<GlobalSearchHolder>() {
+    val isComplete: Boolean
+        get() = results != null || error != null
+
     /**
      * True when the source was never searched because the picked entry was filters-only and none
      * of them matched here

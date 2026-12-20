@@ -71,6 +71,14 @@ class GlobalSearchHolder(
         binding.subtitle.text = subtitle
 
         when {
+            item.error != null -> {
+                binding.progress.isVisible = false
+                binding.noResults.text =
+                    item.error.message?.takeIf { it.isNotBlank() }
+                        ?: itemView.context.getString(R.string.unknown_error)
+                binding.noResults.isVisible = true
+                binding.sourceCard.isVisible = false
+            }
             results == null -> {
                 binding.progress.isVisible = true
                 showHolder()
