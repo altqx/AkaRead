@@ -67,7 +67,7 @@ class DownloadManager(
     /**
      * Queue to delay the deletion of a list of chapters until triggered.
      */
-    private val pendingDeleter = DownloadPendingDeleter(context)
+    private val pendingDeleter by lazy { DownloadPendingDeleter(context) }
 
     /**
      * Downloads queue, where the pending chapters are stored.
@@ -113,7 +113,7 @@ class DownloadManager(
     }
 
     fun startDownloadNow(chapter: Chapter) {
-        val download = downloader.queue.find { it.chapter.id == chapter.id } ?: return
+        val download = downloader.queue.findByChapterId(chapter.id) ?: return
         val queue = downloader.queue.toMutableList()
         queue.remove(download)
         queue.add(0, download)
@@ -278,7 +278,8 @@ class DownloadManager(
      */
     fun getChapterDownloadOrNull(chapter: Chapter): Download? =
         downloader.queue
-            .firstOrNull { it.chapter.id == chapter.id && it.chapter.manga_id == chapter.manga_id }
+            .findByChapterId(chapter.id)
+            ?.takeIf { it.chapter.manga_id == chapter.manga_id }
 
     /**
      * Returns the amount of downloaded chapters for a manga.
@@ -333,7 +334,6 @@ class DownloadManager(
                 DownloadJob.callListeners(false)
                 downloader.stop()
             }
-            queue.remove(filteredChapters)
             val chapterDirs =
                 provider.findChapterDirs(filteredChapters, manga, source) +
                     provider.findTempChapterDirs(
@@ -416,7 +416,6 @@ class DownloadManager(
         source: Source,
     ) {
         downloader.clearQueue(manga, true)
-        queue.remove(manga)
         provider.findMangaDir(manga, source)?.delete()
         cache.removeManga(manga)
         queue.updateListeners()
@@ -462,12 +461,18 @@ class DownloadManager(
         val oldNames = provider.getValidChapterDirNames(oldChapter).map { listOf(it, "$it.cbz") }.flatten()
         var newName = provider.getChapterDirName(newChapter)
         val mangaDir = provider.getMangaDir(manga, source)
+        val filesByName =
+            mangaDir
+                .listFiles()
+                .orEmpty()
+                .mapNotNull { file -> file.name?.let { it to file } }
+                .toMap()
 
         // Assume there's only 1 version of the chapter name formats present
         val oldDownload =
             oldNames
                 .asSequence()
-                .mapNotNull { mangaDir.findFile(it) }
+                .mapNotNull { filesByName[it] }
                 .firstOrNull() ?: return
 
         if (oldDownload.isFile && oldDownload.name?.endsWith(".cbz") == true) {

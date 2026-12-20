@@ -34,11 +34,13 @@ interface TrackQueries : DbProvider {
 
     fun insertTracks(tracks: List<Track>): DbOperation<DbPutResults<Track>> =
         DbOperation {
+            if (tracks.isEmpty()) return@DbOperation DbPutResults(emptyMap())
             roomDb.inTransactionReturn {
                 val dao = roomDb.trackDao()
+                val ids = dao.upsertAllBlocking(tracks.map { it.toRoomEntity() })
                 val results = LinkedHashMap<Track, DbPutResult>(tracks.size)
-                tracks.forEach { track ->
-                    results[track] = dao.upsertBlocking(track.toRoomEntity()).toDbPutResult()
+                tracks.forEachIndexed { index, track ->
+                    results[track] = ids[index].toDbPutResult()
                 }
                 DbPutResults(results)
             }

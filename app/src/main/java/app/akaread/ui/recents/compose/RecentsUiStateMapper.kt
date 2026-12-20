@@ -24,7 +24,8 @@ import app.akaread.util.system.timeSpanFromNow
 import java.text.DecimalFormat
 import java.text.DecimalFormatSymbols
 import java.text.SimpleDateFormat
-import java.util.Date
+import java.time.Instant
+import java.time.ZoneId
 import java.util.Locale
 import java.util.concurrent.TimeUnit
 
@@ -39,7 +40,7 @@ class RecentsUiStateMapper(
             "#.###",
             DecimalFormatSymbols().apply { decimalSeparator = '.' },
         )
-    private val subDateFormat = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault())
+    private val systemZone: ZoneId = ZoneId.systemDefault()
 
     internal data class DownloadMapping(
         val state: ChapterDownloadUiState?,
@@ -56,7 +57,10 @@ class RecentsUiStateMapper(
     fun expandedKey(
         item: RecentMangaItem,
         dateFormat: SimpleDateFormat,
-    ): String = "${item.mch.manga} - ${dateFormat.format(item.mch.history.last_read)}"
+    ): String {
+        val formattedDate = synchronized(dateFormat) { dateFormat.format(item.mch.history.last_read) }
+        return "${item.mch.manga} - $formattedDate"
+    }
 
     fun expandedFor(
         item: RecentMangaItem,
@@ -93,6 +97,8 @@ class RecentsUiStateMapper(
         val sortByFetched = preferences.sortFetchedTime().get()
         val showDLs = preferences.showRecentsDownloads().get()
         val isSmallUpdates = viewType.isUpdates && !showUpdatedTime
+        val nowMillis = System.currentTimeMillis()
+        val showRemoveHistoryPrefCached = showRemoveHistoryPref
 
         val builders = linkedMapOf<String, SectionBuilder>()
         val flatItems = mutableListOf<RecentChapterUiState>()
@@ -121,9 +127,10 @@ class RecentsUiStateMapper(
                     expanded = expanded,
                     isSmallUpdates = isSmallUpdates,
                     showTitleFirst = showTitleFirst,
-                    showRemoveHistoryPref = showRemoveHistoryPref,
+                    showRemoveHistoryPref = showRemoveHistoryPrefCached,
                     sortByFetched = sortByFetched,
                     showDLs = showDLs,
+                    nowMillis = nowMillis,
                 )
             when (val header = item.header) {
                 is RecentMangaHeaderItem -> {
@@ -236,16 +243,47 @@ class RecentsUiStateMapper(
                 )
             }
             if (item.extraChapters.isEmpty()) return item
-            val extras = item.extraChapters.map { patchItem(it) }
-            return item.copy(extraChapters = extras)
+            var extrasChanged = false
+            val extras =
+                item.extraChapters.map { extra ->
+                    val updated = patchItem(extra)
+                    if (updated !== extra) extrasChanged = true
+                    updated
+                }
+            return if (extrasChanged) item.copy(extraChapters = extras) else item
         }
 
-        val patched =
+        fun patchList(list: List<RecentChapterUiState>): List<RecentChapterUiState> {
+            var listChanged = false
+            val updated =
+                list.map { item ->
+                    val next = patchItem(item)
+                    if (next !== item) listChanged = true
+                    next
+                }
+            return if (listChanged) updated else list
+        }
+
+        var sectionsChanged = false
+        val newSections =
+            state.sections.map { section ->
+                val newItems = patchList(section.items)
+                if (newItems !== section.items) {
+                    sectionsChanged = true
+                    section.copy(items = newItems)
+                } else {
+                    section
+                }
+            }
+        val newFlatItems = patchList(state.items)
+        return if (changed) {
             state.copy(
-                sections = state.sections.map { it.copy(items = it.items.map { patchItem(it) }) },
-                items = state.items.map { patchItem(it) },
+                sections = if (sectionsChanged) newSections else state.sections,
+                items = if (newFlatItems !== state.items) newFlatItems else state.items,
             )
-        return if (changed) patched else null
+        } else {
+            null
+        }
     }
 
     private fun mapMain(
@@ -257,6 +295,7 @@ class RecentsUiStateMapper(
         showRemoveHistoryPref: Boolean,
         sortByFetched: Boolean,
         showDLs: app.akaread.ui.recents.RecentMangaAdapter.ShowRecentsDLs,
+        nowMillis: Long,
     ): RecentChapterUiState {
         val manga = item.mch.manga
         val chapter = item.chapter
@@ -288,7 +327,7 @@ class RecentsUiStateMapper(
             downloadState = mapping.state,
             downloadProgress = mapping.progress,
             showDownloadButton = mapping.state != null,
-            extraChapters = mappedExtras(item, viewType, isSmallUpdates, showDLs),
+            extraChapters = mappedExtras(item, viewType, isSmallUpdates, showDLs, showRemoveHistoryPref, nowMillis),
             extraChaptersExpanded = expanded,
             showRemoveHistory = showRemoveHistoryPref && item.mch.history.id != null,
             smallCover = isSmallUpdates,
@@ -302,6 +341,8 @@ class RecentsUiStateMapper(
         viewType: RecentsViewType,
         isSmallUpdates: Boolean,
         showDLs: app.akaread.ui.recents.RecentMangaAdapter.ShowRecentsDLs,
+        showRemoveHistoryPref: Boolean,
+        nowMillis: Long,
     ): RecentChapterUiState {
         val manga = item.mch.manga
         val info = item.downloadInfo.find { it.chapterId == extra.id }
@@ -322,7 +363,7 @@ class RecentsUiStateMapper(
             mangaId = manga.id,
             coverModel = manga,
             titleText = extra.preferredChapterName(context, manga, preferences),
-            subtitleText = subSubtitle(item, extra, viewType),
+            subtitleText = subSubtitle(item, extra, viewType, nowMillis),
             timestampText = null,
             read = extra.read,
             bookmarked = extra.bookmark,
@@ -330,7 +371,7 @@ class RecentsUiStateMapper(
             downloadProgress = mapping.progress,
             showDownloadButton = mapping.state != null,
             showRemoveHistory =
-                preferences.showRecentsRemHistory().get() && extra.history?.id != null,
+                showRemoveHistoryPref && extra.history?.id != null,
             smallCover = isSmallUpdates,
         )
     }
@@ -340,6 +381,8 @@ class RecentsUiStateMapper(
         viewType: RecentsViewType,
         isSmallUpdates: Boolean,
         showDLs: app.akaread.ui.recents.RecentMangaAdapter.ShowRecentsDLs,
+        showRemoveHistoryPref: Boolean,
+        nowMillis: Long,
     ): List<RecentChapterUiState> {
         val extraChapterMaxSize = if (viewType.isHistory) 20 else 10
         val raw = item.mch.extraChapters
@@ -372,7 +415,7 @@ class RecentsUiStateMapper(
                     isPlaceholder = true,
                 )
             } else {
-                mapExtra(item, extra, viewType, isSmallUpdates, showDLs)
+                mapExtra(item, extra, viewType, isSmallUpdates, showDLs, showRemoveHistoryPref, nowMillis)
             }
         }
     }
@@ -471,6 +514,7 @@ class RecentsUiStateMapper(
         item: RecentMangaItem,
         extra: ChapterHistory,
         viewType: RecentsViewType,
+        nowMillis: Long,
     ): String? {
         val notReadYet = item.chapter.id != item.mch.chapter.id && item.mch.history.id != null
         var subtitle =
@@ -478,10 +522,10 @@ class RecentsUiStateMapper(
                 context
                     .timeSpanFromNow(R.string.read_, history.last_read, preferences, includeTime = true)
                     .takeIf {
-                        Date().time - history.last_read < TimeUnit.DAYS.toMillis(1) ||
+                        nowMillis - history.last_read < TimeUnit.DAYS.toMillis(1) ||
                             notReadYet ||
-                            subDateFormat.format(history.last_read) !=
-                            subDateFormat.format(item.mch.history.last_read)
+                            Instant.ofEpochMilli(history.last_read).atZone(systemZone).toLocalDate() !=
+                            Instant.ofEpochMilli(item.mch.history.last_read).atZone(systemZone).toLocalDate()
                     }
             } ?: ""
         val scanlator = extra.scanlator

@@ -38,14 +38,22 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import coil3.compose.AsyncImagePainter
+import coil3.request.ImageRequest
+import coil3.request.crossfade
+import coil3.size.Dimension
+import coil3.size.Precision
+import coil3.size.Size
 import app.akaread.R
 import app.akaread.presentation.core.components.MangaCover
 import app.akaread.ui.library.LibraryGridColumns
@@ -99,6 +107,8 @@ fun LibraryMangaGridItem(
                 title = item.title,
                 showTitlePlaceholder = coverOnly,
                 fillWidthForStaggered = staggered,
+                targetWidthDp = 160.dp,
+                targetHeightDp = if (staggered) null else 234.dp,
                 modifier = if (staggered) Modifier.fillMaxWidth() else Modifier.fillMaxSize(),
             )
             if (compact) {
@@ -271,6 +281,8 @@ fun LibraryMangaListItem(
                     model = item.coverModel,
                     title = item.title,
                     showTitlePlaceholder = false,
+                    targetWidthDp = 40.dp,
+                    targetHeightDp = 52.dp,
                     modifier = Modifier.fillMaxSize(),
                 )
                 if (selected) {
@@ -485,9 +497,36 @@ private fun LibraryCover(
     title: String,
     showTitlePlaceholder: Boolean,
     fillWidthForStaggered: Boolean = false,
+    targetWidthDp: Dp = 160.dp,
+    targetHeightDp: Dp? = 234.dp,
     modifier: Modifier = Modifier,
 ) {
     var loadFailed by remember(model) { mutableStateOf(model == null) }
+    val context = LocalContext.current
+    val density = LocalDensity.current
+    val widthPx = remember(density, targetWidthDp) { with(density) { targetWidthDp.roundToPx() }.coerceAtLeast(1) }
+    val heightPx =
+        remember(density, targetHeightDp) {
+            targetHeightDp?.let { with(density) { it.roundToPx() }.coerceAtLeast(1) }
+        }
+    val imageRequest =
+        remember(context, model, widthPx, heightPx) {
+            if (model == null) {
+                null
+            } else {
+                ImageRequest
+                    .Builder(context)
+                    .data(model)
+                    .size(
+                        Size(
+                            width = Dimension.Pixels(widthPx),
+                            height = heightPx?.let(Dimension::Pixels) ?: Dimension.Undefined,
+                        ),
+                    ).precision(Precision.INEXACT)
+                    .crossfade(false)
+                    .build()
+            }
+        }
 
     Box(
         modifier =
@@ -496,9 +535,9 @@ private fun LibraryCover(
                 .background(MaterialTheme.colorScheme.surfaceContainer),
         contentAlignment = Alignment.Center,
     ) {
-        if (model != null && !loadFailed) {
+        if (imageRequest != null && !loadFailed) {
             AsyncImage(
-                model = model,
+                model = imageRequest,
                 contentDescription = title,
                 contentScale = if (fillWidthForStaggered) ContentScale.FillWidth else ContentScale.Crop,
                 onState = { state ->

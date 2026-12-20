@@ -65,6 +65,14 @@ import app.akaread.R
 import app.akaread.data.preference.ChapterSwipeAction
 import app.akaread.util.compose.AppComposeTheme
 
+private val DOWNLOAD_MENU_STATES =
+    setOf(
+        ChapterDownloadUiState.Pending,
+        ChapterDownloadUiState.Queued,
+        ChapterDownloadUiState.Downloading,
+        ChapterDownloadUiState.Downloaded,
+    )
+
 @Composable
 fun ChapterDownloadButton(
     state: ChapterDownloadUiState,
@@ -77,15 +85,7 @@ fun ChapterDownloadButton(
 ) {
     val accent = accentColor ?: MaterialTheme.colorScheme.primary
     val onAccent = accent.contentColorForBackground()
-    val hasMenu =
-        onMenuAction != null &&
-            state in
-            setOf(
-                ChapterDownloadUiState.Pending,
-                ChapterDownloadUiState.Queued,
-                ChapterDownloadUiState.Downloading,
-                ChapterDownloadUiState.Downloaded,
-            )
+    val hasMenu = onMenuAction != null && state in DOWNLOAD_MENU_STATES
     var menuExpanded by remember { mutableStateOf(false) }
 
     val description =

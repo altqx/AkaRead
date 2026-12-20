@@ -36,7 +36,9 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import timber.log.Timber
 import java.io.BufferedInputStream
 import java.io.ByteArrayInputStream
+import java.io.IOException
 import java.io.InputStream
+import java.nio.ByteBuffer
 
 /**
  * Holder of the webtoon reader for a single page of a chapter.
@@ -291,8 +293,20 @@ class WebtoonPageHolder(
                     throw e
                 }
             }
+            is PreparedPage.Animated -> {
+                withUIContext {
+                    frame.setImage(
+                        prepared.buffer,
+                        ReaderPageImageView.Config(
+                            zoomDuration = viewer.config.doubleTapAnimDuration,
+                            minimumScaleType = SubsamplingScaleImageView.SCALE_TYPE_FIT_WIDTH,
+                            cropBorders = cropBorders,
+                        ),
+                    )
+                }
+            }
             is PreparedPage.Standard -> {
-                showStandardImage(prepared.stream, prepared.isAnimated, cropBorders)
+                showStandardImage(prepared.stream, cropBorders)
             }
         }
     }
@@ -302,69 +316,85 @@ class WebtoonPageHolder(
         cropBorders: Boolean,
         targetWidth: Int,
     ): PreparedPage {
-        val isAnimated = streamFn().buffered().use { ImageUtil.isAnimatedAndSupported(it) }
-        if (isAnimated) {
-            return PreparedPage.Standard(streamFn().buffered(), isAnimated = true)
-        }
-
-        val maxStripHeight = WebtoonStripDecoder.maxStripHeight
-        val bounds = readImageBounds(streamFn)
-        val boundsKnown = bounds.outWidth > 0 && bounds.outHeight > 0
-        val needsWideProcessing = (viewer.config.rotateToFit || viewer.config.splitPages) && bounds.outWidth > bounds.outHeight
-
-        if (needsWideProcessing) {
-            val processedBytes = process(streamFn().buffered()).use { it.readBytes() }
-            val processedBounds =
-                BitmapFactory.Options().apply { inJustDecodeBounds = true }.also { options ->
-                    BitmapFactory.decodeByteArray(processedBytes, 0, processedBytes.size, options)
-                }
-            if (shouldUseStripedRendering(processedBounds.outWidth, processedBounds.outHeight, isAnimated = false, maxStripHeight)) {
-                val strips =
-                    WebtoonStripDecoder.decode(
-                        openStream = { ByteArrayInputStream(processedBytes) },
-                        cropBorders = cropBorders,
-                        targetWidth = targetWidth,
-                        maxStripHeight = maxStripHeight,
-                    )
-                if (strips != null) {
-                    return PreparedPage.Strips(strips, reprocessOnReload = true)
-                }
+        val buffered = streamFn().buffered()
+        var handoffStream = false
+        try {
+            val isAnimated = ImageUtil.isAnimatedAndSupported(buffered)
+            if (isAnimated) {
+                return PreparedPage.Animated(ByteBuffer.wrap(buffered.readBytes()))
             }
-            return PreparedPage.Standard(ByteArrayInputStream(processedBytes), isAnimated = false)
-        }
 
-        if (boundsKnown && !shouldUseStripedRendering(bounds.outWidth, bounds.outHeight, isAnimated = false, maxStripHeight)) {
-            return PreparedPage.Standard(streamFn().buffered(), isAnimated = false)
-        }
+            val maxStripHeight = WebtoonStripDecoder.maxStripHeight
+            val (bounds, canReuseStream) = readImageBounds(buffered)
+            val boundsKnown = bounds.outWidth > 0 && bounds.outHeight > 0
+            val needsWideProcessing = (viewer.config.rotateToFit || viewer.config.splitPages) && bounds.outWidth > bounds.outHeight
 
-        val strips =
-            WebtoonStripDecoder.decode(
-                openStream = streamFn,
-                cropBorders = cropBorders,
-                targetWidth = targetWidth,
-                maxStripHeight = maxStripHeight,
-            )
-        if (strips != null) {
-            return PreparedPage.Strips(strips, reprocessOnReload = false)
+            fun reopenIfNeeded(): BufferedInputStream {
+                if (canReuseStream) {
+                    handoffStream = true
+                    return buffered
+                }
+                return streamFn().buffered()
+            }
+
+            if (needsWideProcessing) {
+                val processedBytes = process(reopenIfNeeded()).use { it.readBytes() }
+                val processedBounds =
+                    BitmapFactory.Options().apply { inJustDecodeBounds = true }.also { options ->
+                        BitmapFactory.decodeByteArray(processedBytes, 0, processedBytes.size, options)
+                    }
+                if (shouldUseStripedRendering(processedBounds.outWidth, processedBounds.outHeight, isAnimated = false, maxStripHeight)) {
+                    val strips =
+                        WebtoonStripDecoder.decode(
+                            openStream = { ByteArrayInputStream(processedBytes) },
+                            cropBorders = cropBorders,
+                            targetWidth = targetWidth,
+                            maxStripHeight = maxStripHeight,
+                        )
+                    if (strips != null) {
+                        return PreparedPage.Strips(strips, reprocessOnReload = true)
+                    }
+                }
+                return PreparedPage.Standard(ByteArrayInputStream(processedBytes))
+            }
+
+            if (boundsKnown && !shouldUseStripedRendering(bounds.outWidth, bounds.outHeight, isAnimated = false, maxStripHeight)) {
+                return PreparedPage.Standard(reopenIfNeeded())
+            }
+
+            val strips =
+                WebtoonStripDecoder.decode(
+                    openStream = streamFn,
+                    cropBorders = cropBorders,
+                    targetWidth = targetWidth,
+                    maxStripHeight = maxStripHeight,
+                )
+            if (strips != null) {
+                return PreparedPage.Strips(strips, reprocessOnReload = false)
+            }
+            return PreparedPage.Standard(reopenIfNeeded())
+        } finally {
+            if (!handoffStream) {
+                runCatching { buffered.close() }
+            }
         }
-        return PreparedPage.Standard(streamFn().buffered(), isAnimated = false)
     }
 
     private suspend fun showStandardImage(
         openStream: InputStream,
-        isAnimated: Boolean,
         cropBorders: Boolean,
     ) {
         try {
             withUIContext {
                 frame.setImage(
                     openStream,
-                    isAnimated,
-                    ReaderPageImageView.Config(
-                        zoomDuration = viewer.config.doubleTapAnimDuration,
-                        minimumScaleType = SubsamplingScaleImageView.SCALE_TYPE_FIT_WIDTH,
-                        cropBorders = cropBorders,
-                    ),
+                    isAnimated = false,
+                    config =
+                        ReaderPageImageView.Config(
+                            zoomDuration = viewer.config.doubleTapAnimDuration,
+                            minimumScaleType = SubsamplingScaleImageView.SCALE_TYPE_FIT_WIDTH,
+                            cropBorders = cropBorders,
+                        ),
                 )
             }
         } catch (e: CancellationException) {
@@ -429,11 +459,22 @@ class WebtoonPageHolder(
             }
     }
 
-    private fun readImageBounds(streamFn: () -> InputStream): BitmapFactory.Options =
-        BitmapFactory.Options().apply {
-            inJustDecodeBounds = true
-            streamFn().use { BitmapFactory.decodeStream(it, null, this) }
-        }
+    private fun readImageBounds(stream: BufferedInputStream): Pair<BitmapFactory.Options, Boolean> {
+        stream.mark(BOUNDS_MARK_LIMIT)
+        val options =
+            BitmapFactory.Options().apply {
+                inJustDecodeBounds = true
+                BitmapFactory.decodeStream(stream, null, this)
+            }
+        val resetOk =
+            try {
+                stream.reset()
+                true
+            } catch (_: IOException) {
+                false
+            }
+        return options to resetOk
+    }
 
     private fun resolveTargetWidth(): Int {
         val measuredWidth = frame.width
@@ -449,10 +490,17 @@ class WebtoonPageHolder(
             val reprocessOnReload: Boolean,
         ) : PreparedPage
 
+        data class Animated(
+            val buffer: ByteBuffer,
+        ) : PreparedPage
+
         data class Standard(
             val stream: InputStream,
-            val isAnimated: Boolean,
         ) : PreparedPage
+    }
+
+    private companion object {
+        const val BOUNDS_MARK_LIMIT = 1024 * 1024
     }
 
     private fun process(imageStream: BufferedInputStream): InputStream {

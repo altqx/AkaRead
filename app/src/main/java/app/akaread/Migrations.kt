@@ -21,12 +21,12 @@ object Migrations {
     ): Boolean {
         val context = preferences.context
         val prefs = PreferenceManager.getDefaultSharedPreferences(context)
-        prefs.edit {
-            remove(AppDownloadInstallJob.NOTIFY_ON_INSTALL_KEY)
-        }
         preferences.migrateContentRatingPreferences()
         val oldVersion = preferences.lastVersionCode().get()
         if (oldVersion < BuildConfig.VERSION_CODE) {
+            prefs.edit {
+                remove(AppDownloadInstallJob.NOTIFY_ON_INSTALL_KEY)
+            }
             preferences.lastVersionCode().set(BuildConfig.VERSION_CODE)
 
             if (oldVersion in 1..2) {

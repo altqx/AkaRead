@@ -46,7 +46,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import coil3.compose.AsyncImage
-import dev.chrisbanes.haze.rememberHazeState
 import app.akaread.R
 import app.akaread.data.preference.ChapterSwipeAction
 import app.akaread.presentation.core.components.BulkActionBar
@@ -60,8 +59,6 @@ import app.akaread.presentation.manga.ReleaseScheduleDialog
 import app.akaread.presentation.manga.TagMenuAction
 import app.akaread.presentation.manga.TextMenuAction
 import app.akaread.ui.main.compose.MainShellState
-import app.akaread.ui.main.compose.blurBarSource
-import app.akaread.ui.main.compose.rememberBlurBarsEnabled
 import app.akaread.ui.main.compose.rememberShellContentPadding
 
 @Composable
@@ -141,9 +138,7 @@ fun MangaDetailsComposeHost(
     }
 
     val background = backgroundArgb?.let { Color(it) } ?: MaterialTheme.colorScheme.background
-    val blurBarsEnabled = rememberBlurBarsEnabled()
-    val hazeState = rememberHazeState()
-    val blurState = if (blurBarsEnabled) hazeState else null
+    val blurState: dev.chrisbanes.haze.HazeState? = null
     Box(
         modifier =
             Modifier
@@ -152,7 +147,7 @@ fun MangaDetailsComposeHost(
     ) {
         MangaDetailsScreen(
             state = state,
-            modifier = Modifier.fillMaxSize().blurBarSource(blurState),
+            modifier = Modifier.fillMaxSize(),
             topPadding = topPadding,
             bottomPadding = listBottomPadding,
             isTablet = isTablet,

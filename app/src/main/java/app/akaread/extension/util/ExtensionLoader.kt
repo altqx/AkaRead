@@ -10,6 +10,7 @@ import android.os.Bundle
 import androidx.core.content.pm.PackageInfoCompat
 import app.akaread.BuildConfig
 import app.akaread.data.preference.PreferencesHelper
+import app.akaread.extension.model.ContentRating
 import app.akaread.extension.model.ContentWarning
 import app.akaread.extension.model.Extension
 import app.akaread.extension.model.ExtensionApiVersion
@@ -190,20 +191,38 @@ internal object ExtensionLoader {
      */
     suspend fun loadExtensions(context: Context): List<LoadResult> =
         withContext(Dispatchers.IO) {
+            val filterConfig = loadContentFilterConfig()
             val extPkgs = getExtensionsPackages(context)
+            val signaturesByPkg = HashMap<String, List<String>>(extPkgs.size)
+            val installedByAppByPkg = HashMap<String, Boolean>(extPkgs.size)
             val trustSigs =
                 extPkgs.mapNotNull { extInfo ->
                     val pkgInfo = extInfo.packageInfo
-                    val signatures = getSignatures(pkgInfo) ?: return@mapNotNull null
-                    if (isExtensionInstalledByApp(context, pkgInfo.packageName)) {
-                        signatures.lastOrNull()
-                    } else {
-                        null
+                    val pkgName = pkgInfo.packageName
+                    val signatures = getSignatures(pkgInfo).orEmpty()
+                    signaturesByPkg[pkgName] = signatures
+                    if (signatures.isEmpty()) {
+                        return@mapNotNull null
                     }
+                    val installedByApp = isExtensionInstalledByApp(context, pkgName)
+                    installedByAppByPkg[pkgName] = installedByApp
+                    if (installedByApp) signatures.lastOrNull() else null
                 }
             trustSignatures.addAll(trustSigs)
             coroutineScope {
-                extPkgs.map { async { loadExtensionCatching(context, it) } }.awaitAll()
+                extPkgs
+                    .map { extInfo ->
+                        val pkgName = extInfo.packageInfo.packageName
+                        async {
+                            loadExtensionCatching(
+                                context = context,
+                                extensionInfo = extInfo,
+                                precomputedSignatures = signaturesByPkg[pkgName],
+                                precomputedInstalledByApp = installedByAppByPkg[pkgName],
+                                filterConfig = filterConfig,
+                            )
+                        }
+                    }.awaitAll()
             }
         }
 
@@ -324,16 +343,34 @@ internal object ExtensionLoader {
             false
         }
 
+    private fun loadContentFilterConfig(): ContentFilterConfig {
+        preferences.migrateContentRatingPreferences()
+        return ContentFilterConfig(
+            maxContentRating = preferences.maxContentRating().get(),
+            enabledContentWarnings = preferences.getEnabledContentWarnings(),
+            applyToInstalled = preferences.applyContentWarningsToInstalled().get(),
+        )
+    }
+
     private fun loadExtensionCatching(
         context: Context,
         extensionInfo: ExtensionInfo,
-    ): LoadResult =
-        try {
-            loadExtension(context, extensionInfo)
+        precomputedSignatures: List<String>? = null,
+        precomputedInstalledByApp: Boolean? = null,
+        filterConfig: ContentFilterConfig? = null,
+    ): LoadResult {
+        val signatures = precomputedSignatures ?: getSignatures(extensionInfo.packageInfo).orEmpty()
+        return try {
+            loadExtension(
+                context = context,
+                extensionInfo = extensionInfo,
+                signatures = signatures,
+                precomputedInstalledByApp = precomputedInstalledByApp,
+                filterConfig = filterConfig,
+            )
         } catch (e: Throwable) {
             val pkgInfo = extensionInfo.packageInfo
             Timber.e(e, "Extension load error: %s", pkgInfo.packageName)
-            val signatures = getSignatures(pkgInfo).orEmpty()
             LoadResult.NotLoaded(
                 Extension.NotLoaded(
                     name = pkgInfo.packageName,
@@ -346,6 +383,7 @@ internal object ExtensionLoader {
                 ),
             )
         }
+    }
 
     /**
      * Loads an extension
@@ -356,6 +394,9 @@ internal object ExtensionLoader {
     private fun loadExtension(
         context: Context,
         extensionInfo: ExtensionInfo,
+        signatures: List<String>,
+        precomputedInstalledByApp: Boolean? = null,
+        filterConfig: ContentFilterConfig? = null,
     ): LoadResult {
         val pkgManager = context.packageManager
         val pkgInfo = extensionInfo.packageInfo
@@ -371,7 +412,6 @@ internal object ExtensionLoader {
             }
         val versionName = pkgInfo.versionName
         val versionCode = PackageInfoCompat.getLongVersionCode(pkgInfo)
-        val signatures = getSignatures(pkgInfo).orEmpty()
 
         fun notLoaded(
             reason: Extension.NotLoaded.Reason,
@@ -415,7 +455,7 @@ internal object ExtensionLoader {
         if (signatures.isEmpty()) {
             Timber.w("Package $pkgName isn't signed")
             return notLoaded(Extension.NotLoaded.Reason.Unsigned, libVersion)
-        } else if (isExtensionInstalledByApp(context, pkgName)) {
+        } else if (precomputedInstalledByApp ?: isExtensionInstalledByApp(context, pkgName)) {
             if (!trustSignatures.contains(signatures.last())) {
                 trustSignatures.add(signatures.last())
             }
@@ -434,18 +474,15 @@ internal object ExtensionLoader {
             return LoadResult.Untrusted(extension)
         }
 
-        preferences.migrateContentRatingPreferences()
-        val maxContentRating = preferences.maxContentRating().get()
-        val enabledContentWarnings = preferences.getEnabledContentWarnings()
-        val applyToInstalled = preferences.applyContentWarningsToInstalled().get()
-        if (applyToInstalled &&
+        val resolvedFilter = filterConfig ?: loadContentFilterConfig()
+        if (resolvedFilter.applyToInstalled &&
             !isContentWarningAllowed(
                 contentWarning = contentWarning,
-                maxContentRating = maxContentRating,
-                enabledContentWarnings = enabledContentWarnings,
+                maxContentRating = resolvedFilter.maxContentRating,
+                enabledContentWarnings = resolvedFilter.enabledContentWarnings,
             )
         ) {
-            Timber.w("Extension $pkgName with $contentWarning not allowed (max=$maxContentRating)")
+            Timber.w("Extension $pkgName with $contentWarning not allowed (max=${resolvedFilter.maxContentRating})")
             return notLoaded(Extension.NotLoaded.Reason.Filtered, libVersion)
         }
 
@@ -609,6 +646,12 @@ internal object ExtensionLoader {
             publicSourceDir = apkPath
         }
     }
+
+    private data class ContentFilterConfig(
+        val maxContentRating: ContentRating,
+        val enabledContentWarnings: Set<ContentWarning>,
+        val applyToInstalled: Boolean,
+    )
 
     private data class ExtensionInfo(
         val packageInfo: PackageInfo,

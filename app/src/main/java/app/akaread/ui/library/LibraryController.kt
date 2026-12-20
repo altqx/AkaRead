@@ -25,6 +25,10 @@ import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.view.ActionMode
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.platform.LocalDensity
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsAnimationCompat
@@ -118,13 +122,16 @@ import app.akaread.util.view.setOnQueryTextChangeListener
 import app.akaread.util.view.snack
 import app.akaread.util.view.withFadeTransaction
 import app.akaread.widget.ComposeAnchoredDialog
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.util.Locale
 import kotlin.time.Duration.Companion.milliseconds
 
@@ -197,6 +204,8 @@ open class LibraryController(
     private var currentPageAtTop = true
     private var currentPageScrolling = false
     private var imeVisible = false
+    private var hopperVisibleState by mutableStateOf(true)
+    private var rebuildJob: Job? = null
     private var notificationPromptShown = false
 
     private val sourceIconCache by lazy {
@@ -274,30 +283,80 @@ open class LibraryController(
         !imeVisible &&
             (!preferences.autohideHopper().get() || !currentPageScrolling || currentPageAtTop)
 
+    private fun updateHopperVisibleState() {
+        val next = computeHopperVisible()
+        if (hopperVisibleState != next) {
+            hopperVisibleState = next
+        }
+    }
+
     private fun rebuildUiState() {
         if (!isBindingInitialized) return
-        val context = view?.context ?: binding.root.context
-        composeHolder.uiState =
-            buildLibraryUiState(
-                presenter = presenter,
-                preferences = preferences,
-                context = context,
-                query = query,
-                selectedIds = selectedMangas.mapNotNull { it.id }.toSet(),
-                selectionActive = selectedMangas.isNotEmpty(),
-                activeCategoryOrder = activeCategory,
-                hopperGravityValue = hopperGravity,
-                hopperVisible = computeHopperVisible(),
-                isLoading = !hasReceivedLibraryUpdate,
-                isRefreshing = isRefreshingCompose,
-                refreshEnabled = pullRefreshEnabled,
-                scrollToTopToken = scrollToTopToken,
-                showGlobalSearch = !isSubClass && query.isNotBlank(),
-                sourceIconCache = if (preferences.sourceBadge().get()) sourceIconCache else null,
-                showCategoryRefresh = !isSubClass,
-                isIndexingDownloads = presenter.isDownloadCacheInitializing.value,
-            )
-        composeHolder.uiState.selectedCategory?.let { currentCategoryName = it.name }
+        val context = (view?.context ?: binding.root.context).applicationContext
+        val querySnapshot = query
+        val selectedIdsSnapshot = selectedMangas.mapNotNull { it.id }.toSet()
+        val selectionActiveSnapshot = selectedMangas.isNotEmpty()
+        val activeCategorySnapshot = activeCategory
+        val hopperGravitySnapshot = hopperGravity
+        val hopperVisibleSnapshot = computeHopperVisible()
+        if (hopperVisibleState != hopperVisibleSnapshot) {
+            hopperVisibleState = hopperVisibleSnapshot
+        }
+        val isLoadingSnapshot = !hasReceivedLibraryUpdate
+        val isRefreshingSnapshot = isRefreshingCompose
+        val refreshEnabledSnapshot = pullRefreshEnabled
+        val scrollToTopTokenSnapshot = scrollToTopToken
+        val showGlobalSearchSnapshot = !isSubClass && querySnapshot.isNotBlank()
+        val showSourceBadge = preferences.sourceBadge().get()
+        val iconCacheSnapshot = if (showSourceBadge) sourceIconCache else null
+        val showCategoryRefreshSnapshot = !isSubClass
+        val isIndexingDownloadsSnapshot = presenter.isDownloadCacheInitializing.value
+        val categoriesSnapshot = presenter.categories.toList()
+        val resolvedItemsSnapshot =
+            categoriesSnapshot.map { category ->
+                presenter.getItemsForCategory(category.id ?: Int.MIN_VALUE)
+            }
+        val itemCountsSnapshot =
+            categoriesSnapshot.map { category ->
+                presenter.getItemCountInCategories(category.id ?: Int.MIN_VALUE)
+            }
+        val hasActiveFiltersSnapshot = presenter.hasActiveFilters
+        val currentCategorySnapshot = presenter.currentCategory
+
+        rebuildJob?.cancel()
+        rebuildJob =
+            viewScope.launch {
+                val mapped =
+                    withContext(Dispatchers.Default) {
+                        buildLibraryUiState(
+                            presenter = presenter,
+                            preferences = preferences,
+                            context = context,
+                            query = querySnapshot,
+                            selectedIds = selectedIdsSnapshot,
+                            selectionActive = selectionActiveSnapshot,
+                            activeCategoryOrder = activeCategorySnapshot,
+                            hopperGravityValue = hopperGravitySnapshot,
+                            hopperVisible = hopperVisibleSnapshot,
+                            isLoading = isLoadingSnapshot,
+                            isRefreshing = isRefreshingSnapshot,
+                            refreshEnabled = refreshEnabledSnapshot,
+                            scrollToTopToken = scrollToTopTokenSnapshot,
+                            showGlobalSearch = showGlobalSearchSnapshot,
+                            sourceIconCache = iconCacheSnapshot,
+                            showCategoryRefresh = showCategoryRefreshSnapshot,
+                            isIndexingDownloads = isIndexingDownloadsSnapshot,
+                            categoriesSnapshot = categoriesSnapshot,
+                            resolvedItemsSnapshot = resolvedItemsSnapshot,
+                            itemCountsSnapshot = itemCountsSnapshot,
+                            hasActiveFiltersSnapshot = hasActiveFiltersSnapshot,
+                            currentCategorySnapshot = currentCategorySnapshot,
+                        )
+                    }
+                if (!isBindingInitialized) return@launch
+                composeHolder.uiState = mapped
+                mapped.selectedCategory?.let { currentCategoryName = it.name }
+            }
     }
 
     open fun updateHopperY(windowInsets: WindowInsetsCompat? = null) {
@@ -308,19 +367,34 @@ open class LibraryController(
             Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && insets?.isImeVisible() == true
         if (ime != imeVisible) {
             imeVisible = ime
-            rebuildUiState()
+            updateHopperVisibleState()
         }
     }
 
     fun resetHopperY() {
         currentPageAtTop = true
         currentPageScrolling = false
-        rebuildUiState()
+        updateHopperVisibleState()
     }
 
     fun hideHopper(hide: Boolean) {
         preferences.hideHopper().set(hide)
         rebuildUiState()
+    }
+
+    private fun applyFilterSheetTranslation(hiddenProgress: Float) {
+        if (!isBindingInitialized) return
+        val shellState = (if (!isSubClass) mainShellState else null) ?: return
+        val systemBottom = view?.rootWindowInsetsCompat?.getInsets(systemBars())?.bottom ?: 0
+        val restingBarPx =
+            if (!shellState.isTablet && shellState.bottomNavVisible) {
+                shellState.restingBottomPaddingPx
+            } else {
+                0
+            }
+        val collapsiblePx = (restingBarPx - systemBottom).coerceAtLeast(0)
+        binding.filterBottomSheet.filterBottomSheet.translationY =
+            collapsiblePx * hiddenProgress.coerceIn(0f, 1f)
     }
 
     fun updateFilterSheetY() {
@@ -331,9 +405,7 @@ open class LibraryController(
         val bottomSheet = binding.filterBottomSheet.filterBottomSheet
         val bottomBarPadding =
             if (shellState != null && !shellState.isTablet && shellState.bottomNavVisible) {
-                val barPx = shellState.restingBottomPaddingPx
-                val visibleBarPx = (barPx * (1f - shellState.bottomBarHiddenProgress)).toInt()
-                maxOf(visibleBarPx, systemBottom)
+                maxOf(shellState.restingBottomPaddingPx, systemBottom)
             } else {
                 val bottomBar = if (!isSubClass) activityBinding?.bottomNav else null
                 if (bottomBar != null && bottomBar.height > 0) {
@@ -342,9 +414,13 @@ open class LibraryController(
                     systemBottom
                 }
             }
-        bottomSheet.translationY = 0f
         bottomSheet.updatePaddingRelative(bottom = bottomBarPadding)
         bottomSheet.sheetBehavior?.peekHeight = 66.dpToPx + bottomBarPadding
+        if (shellState != null) {
+            applyFilterSheetTranslation(shellState.bottomBarHiddenProgress)
+        } else {
+            bottomSheet.translationY = 0f
+        }
         updateHopperY()
         syncComposeBottomPadding()
     }
@@ -507,12 +583,22 @@ open class LibraryController(
                 val state = composeHolder.uiState
                 val density = LocalDensity.current
                 val shellState = mainShellState
-                LaunchedEffect(
-                    shellState?.restingBottomPaddingPx,
-                    shellState?.bottomBarHiddenProgress,
-                    shellState?.bottomNavVisible,
-                ) {
-                    updateFilterSheetY()
+                LaunchedEffect(shellState) {
+                    if (shellState == null) return@LaunchedEffect
+                    launch {
+                        snapshotFlow {
+                            shellState.restingBottomPaddingPx to shellState.bottomNavVisible
+                        }.distinctUntilChanged().collect {
+                            updateFilterSheetY()
+                        }
+                    }
+                    launch {
+                        snapshotFlow { shellState.bottomBarHiddenProgress }
+                            .distinctUntilChanged()
+                            .collect { progress ->
+                                applyFilterSheetTranslation(progress)
+                            }
+                    }
                 }
                 val contentPadding =
                     rememberShellContentPadding(
@@ -521,6 +607,7 @@ open class LibraryController(
                     )
                 LibraryScreen(
                     state = state,
+                    hopperVisible = hopperVisibleState,
                     contentPadding = contentPadding,
                     onCategorySelected = ::onComposeCategorySelected,
                     onVisibleCategoryChanged = ::onComposeVisibleCategoryChanged,
@@ -552,7 +639,7 @@ open class LibraryController(
         setupFilterSheet()
         setPreferenceFlows()
         LibraryUpdateJob.updateFlow
-            .debounce(200.milliseconds)
+            .debounce(300.milliseconds)
             .onEach(::onUpdateManga)
             .launchIn(viewScope)
         presenter.isDownloadCacheInitializing
@@ -965,7 +1052,7 @@ open class LibraryController(
         currentPageAtTop = isAtTop
         currentPageScrolling = isScrolling
         if (changed) {
-            rebuildUiState()
+            updateHopperVisibleState()
         }
     }
 
@@ -1036,10 +1123,8 @@ open class LibraryController(
             return
         }
         filterJob?.cancel()
-        filterJob =
-            viewScope.launchUI {
-                rebuildUiState()
-            }
+        rebuildUiState()
+        filterJob = rebuildJob
     }
 
     override fun onDestroyActionMode(mode: ActionMode?) {

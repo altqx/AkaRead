@@ -136,6 +136,15 @@ open class ReaderPageImageView
             }
         }
 
+        fun setImage(
+            byteBuffer: ByteBuffer,
+            config: Config,
+        ) {
+            this.config = config
+            prepareAnimatedImageView()
+            setAnimatedImage(byteBuffer, config)
+        }
+
         fun setStripImage(
             image: WebtoonStripImageView.StripsImage,
             isReload: Boolean = false,
@@ -375,6 +384,7 @@ open class ReaderPageImageView
             val data =
                 when (image) {
                     is Drawable -> image
+                    is ByteBuffer -> image
                     is InputStream -> ByteBuffer.wrap(image.readBytes())
                     else -> throw IllegalArgumentException("Not implemented for class ${image::class.simpleName}")
                 }

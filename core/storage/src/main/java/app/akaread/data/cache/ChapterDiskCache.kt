@@ -99,6 +99,9 @@ class ChapterDiskCache(
                     deletedFiles++
                 }
             }
+            if (deletedFiles > 0) {
+                diskCache.flush()
+            }
             deletedFiles
         }
 
@@ -140,8 +143,8 @@ class ChapterDiskCache(
                     it.write(cachedValue.toByteArray())
                     it.flush()
                 }
-                diskCache.flush()
                 editor.commit()
+                diskCache.flush()
             } catch (_: Exception) {
             } finally {
                 editor?.abortUnlessCommitted()
@@ -175,7 +178,6 @@ class ChapterDiskCache(
                 editor = diskCache.edit(key) ?: throw IOException("Unable to edit key")
                 source.saveTo(editor.newOutputStream(0))
                 editor.commit()
-                diskCache.flush()
             } finally {
                 source.close()
                 editor?.abortUnlessCommitted()

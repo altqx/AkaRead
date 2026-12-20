@@ -17,7 +17,9 @@ import java.util.concurrent.Executors
 
 /** Object that holds info about a covers size ratio + dominant colors */
 object MangaCoverMetadata {
+    @Volatile
     private var coverRatioMap = ConcurrentHashMap<Long, Float>()
+    @Volatile
     private var coverColorMap = ConcurrentHashMap<Long, Pair<Int, Int>>()
     private val preferences by fromAppGraph { it.preferencesHelper }
     private val coverCache by fromAppGraph { it.coverCache }

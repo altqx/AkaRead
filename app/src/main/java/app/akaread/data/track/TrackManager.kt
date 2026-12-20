@@ -1,6 +1,7 @@
 package app.akaread.data.track
 
 import android.content.Context
+import app.akaread.di.AppGraph
 import app.akaread.data.track.anilist.Anilist
 import app.akaread.data.track.bangumi.Bangumi
 import app.akaread.data.track.comick.Comick
@@ -30,22 +31,38 @@ class TrackManager(
         const val HIKKA = 10
         const val MANGABAKA = 11
         const val COMICK = 12
+
+        private val SERVICE_IDS =
+            intArrayOf(
+                MYANIMELIST,
+                ANILIST,
+                KITSU,
+                SHIKIMORI,
+                BANGUMI,
+                KOMGA,
+                MANGA_UPDATES,
+                KAVITA,
+                SUWAYOMI,
+                HIKKA,
+                MANGABAKA,
+                COMICK,
+            )
     }
 
-    val myAnimeList = MyAnimeList(context, MYANIMELIST)
-    val aniList = Anilist(context, ANILIST)
-    val kitsu = Kitsu(context, KITSU)
-    val shikimori = Shikimori(context, SHIKIMORI)
-    val bangumi = Bangumi(context, BANGUMI)
-    val komga = Komga(context, KOMGA)
-    val mangaUpdates = MangaUpdates(context, MANGA_UPDATES)
-    val kavita = Kavita(context, KAVITA)
-    val suwayomi = Suwayomi(context, SUWAYOMI)
-    val hikka = Hikka(context, HIKKA)
-    val mangaBaka = MangaBaka(context, MANGABAKA)
-    val comick = Comick(context, COMICK)
+    val myAnimeList by lazy { MyAnimeList(context, MYANIMELIST) }
+    val aniList by lazy { Anilist(context, ANILIST) }
+    val kitsu by lazy { Kitsu(context, KITSU) }
+    val shikimori by lazy { Shikimori(context, SHIKIMORI) }
+    val bangumi by lazy { Bangumi(context, BANGUMI) }
+    val komga by lazy { Komga(context, KOMGA) }
+    val mangaUpdates by lazy { MangaUpdates(context, MANGA_UPDATES) }
+    val kavita by lazy { Kavita(context, KAVITA) }
+    val suwayomi by lazy { Suwayomi(context, SUWAYOMI) }
+    val hikka by lazy { Hikka(context, HIKKA) }
+    val mangaBaka by lazy { MangaBaka(context, MANGABAKA) }
+    val comick by lazy { Comick(context, COMICK) }
 
-    val services =
+    val services by lazy {
         listOf(
             myAnimeList,
             aniList,
@@ -60,8 +77,30 @@ class TrackManager(
             mangaBaka,
             comick,
         )
+    }
 
-    fun getService(id: Int) = services.find { it.id == id }
+    fun getService(id: Int): TrackService? =
+        when (id) {
+            MYANIMELIST -> myAnimeList
+            ANILIST -> aniList
+            KITSU -> kitsu
+            SHIKIMORI -> shikimori
+            BANGUMI -> bangumi
+            KOMGA -> komga
+            MANGA_UPDATES -> mangaUpdates
+            KAVITA -> kavita
+            SUWAYOMI -> suwayomi
+            HIKKA -> hikka
+            MANGABAKA -> mangaBaka
+            COMICK -> comick
+            else -> null
+        }
 
-    fun hasLoggedServices() = services.any { it.isLogged }
+    fun hasLoggedServices(): Boolean {
+        val preferenceStore = AppGraph.get().preferenceStore
+        return SERVICE_IDS.any { id ->
+            preferenceStore.getString(TrackPreferences.trackUsername(id), "").get().isNotEmpty() &&
+                getService(id)?.isLogged == true
+        }
+    }
 }

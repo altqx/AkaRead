@@ -596,10 +596,11 @@ class MangaDetailsController :
             ImageRequest
                 .Builder(view.context)
                 .data(presenter.manga)
+                .size(128, 128)
                 .allowHardware(false)
                 .memoryCachePolicy(CachePolicy.ENABLED)
                 .diskCachePolicy(CachePolicy.ENABLED)
-                .memoryCacheKey(presenter.manga.key())
+                .memoryCacheKey("${presenter.manga.key()}_palette")
                 .target(
                     onSuccess = { image ->
                         val drawable = image.asDrawable(view.context.resources)
@@ -951,10 +952,6 @@ class MangaDetailsController :
     ) {
         scrollOffsetPx = offsetPx
         collapsedProgress = progress
-        val current = uiState
-        if (current != null && (current.scrollOffsetPx != offsetPx || current.collapsedProgress != progress)) {
-            uiState = current.copy(scrollOffsetPx = offsetPx, collapsedProgress = progress)
-        }
         applyShellImmersiveState(progress)
         updateToolbarTitleAlpha(progress)
     }

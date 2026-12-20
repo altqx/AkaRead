@@ -31,7 +31,7 @@ fun Modifier.blurBarBackground(
 ): Modifier {
     if (blurState == null) return this
     val style =
-        remember(blurState, tint, blurRadius) {
+        remember(tint, blurRadius) {
             HazeBlurStyle {
                 blurRadius(blurRadius)
                 colorEffects(listOf(HazeColorEffect.tint(tint)))

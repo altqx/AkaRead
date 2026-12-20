@@ -35,17 +35,19 @@ val updateStrategyAdapter =
         override fun encode(value: UpdateStrategy): Int = value.ordinal
     }
 
+private val EMPTY_JSON_OBJECT = JsonObject(emptyMap())
+
 val memoAdapter =
     object : ColumnAdapter<JsonObject, String> {
         override fun decode(databaseValue: String): JsonObject =
-            if (databaseValue.isEmpty()) {
-                JsonObject(emptyMap())
+            if (databaseValue.isEmpty() || databaseValue == "{}") {
+                EMPTY_JSON_OBJECT
             } else {
                 try {
                     Json.decodeFromString(JsonObject.serializer(), databaseValue)
                 } catch (e: Exception) {
                     Timber.e(e, "Failed to decode manga/chapter memo")
-                    JsonObject(emptyMap())
+                    EMPTY_JSON_OBJECT
                 }
             }
 

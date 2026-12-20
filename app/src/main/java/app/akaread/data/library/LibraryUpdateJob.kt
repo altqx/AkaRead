@@ -106,24 +106,23 @@ class LibraryUpdateJob(
     private var extraDeferredJobs = mutableListOf<Deferred<Any>>()
 
     private val extraScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val emitScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val notifierScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var resultNotificationJob: Job? = null
 
     private val mangaToUpdate = mutableListOf<LibraryManga>()
 
-    private val mangaToUpdateMap = mutableMapOf<Long, List<LibraryManga>>()
+    private val mangaToUpdateMap = ConcurrentHashMap<Long, List<LibraryManga>>()
 
     private val categoryIds = mutableSetOf<Int>()
 
     // List containing new updates
-    private val newUpdates = mutableMapOf<LibraryManga, Array<Chapter>>()
+    private val newUpdates = ConcurrentHashMap<LibraryManga, Array<Chapter>>()
 
     // List containing failed updates
-    private val failedUpdates = mutableMapOf<Manga, String?>()
+    private val failedUpdates = ConcurrentHashMap<Manga, String?>()
 
     // List containing skipped updates
-    private val skippedUpdates = mutableMapOf<Manga, String?>()
+    private val skippedUpdates = ConcurrentHashMap<Manga, String?>()
 
     // IDs of manga whose details were already refreshed alongside their chapter update
     private val detailsRefreshedMangaIds = ConcurrentHashMap.newKeySet<Long>()
@@ -177,18 +176,18 @@ class LibraryUpdateJob(
             preferences.libraryUpdateLastTimestamp().set(Date().time)
         }
 
-        val savedMangasList = inputData.getLongArray(KEY_MANGAS)?.asList()?.plus(extraManga)
+        val savedMangasSet = inputData.getLongArray(KEY_MANGAS)?.asList()?.plus(extraManga)?.toHashSet()
         extraManga = emptyList()
 
         val mangaList =
             (
-                if (savedMangasList != null) {
+                if (savedMangasSet != null) {
                     val mangas =
                         db
                             .getLibraryMangas()
                             .executeAsBlocking()
                             .filter {
-                                it.id in savedMangasList
+                                it.id in savedMangasSet
                             }.distinctBy { it.id }
                     val categoryId = inputData.getInt(KEY_CATEGORY, -1)
                     if (categoryId > -1) categoryIds.add(categoryId)
@@ -215,7 +214,6 @@ class LibraryUpdateJob(
                 instance = null
                 updateMutableFlow.tryEmit(null)
                 extraScope.cancel()
-                emitScope.cancel()
                 notifier.cancelProgressNotification()
                 val pendingNotification = resultNotificationJob
                 if (pendingNotification == null || pendingNotification.isCompleted) {
@@ -241,12 +239,8 @@ class LibraryUpdateJob(
         }
     }
 
-    private suspend fun sendUpdate(mangaId: Long?) {
-        if (isStopped) {
-            updateMutableFlow.tryEmit(mangaId)
-        } else {
-            emitScope.launch { updateMutableFlow.emit(mangaId) }
-        }
+    private fun sendUpdate(mangaId: Long?) {
+        updateMutableFlow.tryEmit(mangaId)
     }
 
     private suspend fun updateChaptersJob(mangaToAdd: List<LibraryManga>) {
@@ -288,6 +282,7 @@ class LibraryUpdateJob(
         coroutineScope {
             // Initialize the variables holding the progress of the updates.
             val count = AtomicInteger(0)
+            val autoUpdateMangaTitles = preferences.autoUpdateMangaTitles().get()
             val asyncList =
                 orderLibraryUpdateGroups(mangaToUpdate).map { (_, list) ->
                     async {
@@ -315,7 +310,7 @@ class LibraryUpdateJob(
                                         null
                                     }
                                 if (networkManga != null) {
-                                    applyMangaDetailsUpdate(manga, networkManga)
+                                    applyMangaDetailsUpdate(manga, networkManga, autoUpdateMangaTitles)
                                 }
                             }
                         }
@@ -333,12 +328,13 @@ class LibraryUpdateJob(
     private suspend fun applyMangaDetailsUpdate(
         manga: LibraryManga,
         networkManga: SManga,
+        autoUpdateMangaTitles: Boolean = preferences.autoUpdateMangaTitles().get(),
     ) {
         val thumbnailUrl = manga.thumbnail_url
         val hasCustomTitle = !customMangaManager.getManga(manga)?.title.isNullOrBlank()
         val updateTitle =
             shouldUpdateMangaTitle(
-                autoUpdateMangaTitles = preferences.autoUpdateMangaTitles().get(),
+                autoUpdateMangaTitles = autoUpdateMangaTitles,
                 hasCustomTitle = hasCustomTitle,
                 isFavorite = manga.favorite,
             )
@@ -377,6 +373,7 @@ class LibraryUpdateJob(
         var count = 0
 
         val loggedServices = trackManager.services.filter { it.isLogged }
+        val twowaySyncTracking = preferences.twowaySyncTracking()
 
         mangaToUpdate.forEach { manga ->
             notifier.showProgressNotification(manga, count++, mangaToUpdate.size)
@@ -390,7 +387,7 @@ class LibraryUpdateJob(
                         val newTrack = service.refresh(track)
                         db.insertTrack(newTrack).executeAsBlocking()
 
-                        if (service is EnhancedTrackService || preferences.twowaySyncTracking()) {
+                        if (service is EnhancedTrackService || twowaySyncTracking) {
                             syncChaptersWithTrackServiceTwoWay(db, db.getChapters(manga).executeAsBlocking(), track, service)
                             sendUpdate(manga.id)
                         }
@@ -471,14 +468,33 @@ class LibraryUpdateJob(
     }
 
     private suspend fun updateMangaInSource(source: Long): Boolean {
-        if (mangaToUpdateMap[source] == null) return false
+        val sourceMangas = mangaToUpdateMap[source] ?: return false
         var count = 0
         var hasDownloads = false
         val httpSource = sourceManager.get(source) as? HttpSource ?: return false
-        while (count < mangaToUpdateMap[source]!!.size) {
-            val manga = mangaToUpdateMap[source]!![count]
+        val autoUpdateMetadata = preferences.autoUpdateMetadata().get()
+        val refreshCoversToo = preferences.refreshCoversToo().get()
+        val autoUpdateMangaTitles = preferences.autoUpdateMangaTitles().get()
+        val twowaySyncTracking = preferences.twowaySyncTracking()
+        val fetchDetails =
+            shouldFetchDetailsDuringChapterUpdate(
+                autoUpdateMetadata = autoUpdateMetadata,
+                refreshCoversToo = refreshCoversToo,
+                sourceOverridesGetMangaUpdate = httpSource.overridesGetMangaUpdate,
+            )
+        while (count < sourceMangas.size) {
+            val manga = sourceMangas[count]
             val shouldDownload = manga.shouldDownloadNewChapters(db, preferences)
-            if (updateMangaChapters(manga, this.count.andIncrement, httpSource, shouldDownload)) {
+            if (updateMangaChapters(
+                    manga,
+                    this.count.andIncrement,
+                    httpSource,
+                    shouldDownload,
+                    fetchDetails,
+                    autoUpdateMangaTitles,
+                    twowaySyncTracking,
+                )
+            ) {
                 hasDownloads = true
             }
             count++
@@ -492,6 +508,9 @@ class LibraryUpdateJob(
         progress: Int,
         source: HttpSource,
         shouldDownload: Boolean,
+        fetchDetails: Boolean,
+        autoUpdateMangaTitles: Boolean,
+        twowaySyncTracking: Boolean,
     ): Boolean =
         coroutineScope {
             try {
@@ -503,12 +522,6 @@ class LibraryUpdateJob(
                 // own implementation of getMangaUpdate; otherwise it's still two separate
                 // network calls under the hood, and refreshing details is better left to the
                 // dedicated pass that runs once everything else has finished.
-                val fetchDetails =
-                    shouldFetchDetailsDuringChapterUpdate(
-                        autoUpdateMetadata = preferences.autoUpdateMetadata().get(),
-                        refreshCoversToo = preferences.refreshCoversToo().get(),
-                        sourceOverridesGetMangaUpdate = source.overridesGetMangaUpdate,
-                    )
                 val update =
                     source.getMangaUpdate(
                         if (fetchDetails) manga.copy() else manga,
@@ -518,7 +531,7 @@ class LibraryUpdateJob(
                     )
 
                 if (fetchDetails) {
-                    applyMangaDetailsUpdate(manga, update.manga)
+                    applyMangaDetailsUpdate(manga, update.manga, autoUpdateMangaTitles)
                     manga.id?.let { detailsRefreshedMangaIds.add(it) }
                 }
 
@@ -558,7 +571,7 @@ class LibraryUpdateJob(
                         sendUpdate(manga.id)
                     }
                 }
-                if (preferences.twowaySyncTracking()) {
+                if (twowaySyncTracking) {
                     val tracks = db.getTracks(manga).executeAsBlocking()
                     tracks.forEach { track ->
                         val service = trackManager.getService(track.sync_id)

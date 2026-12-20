@@ -33,6 +33,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -49,6 +50,7 @@ import coil3.compose.AsyncImage
 import app.akaread.R
 import app.akaread.util.compose.AppComposeTheme
 
+@Immutable
 data class BrowseSourceUi(
     val id: Long,
     val name: String,
@@ -59,12 +61,14 @@ data class BrowseSourceUi(
     val supportsLatest: Boolean = false,
 )
 
+@Immutable
 data class SourceLanguageSectionUi(
     val langCode: String,
     val title: String,
     val sources: List<BrowseSourceUi>,
 )
 
+@Immutable
 data class SourceListState(
     val lastUsed: BrowseSourceUi? = null,
     val pinned: List<BrowseSourceUi> = emptyList(),

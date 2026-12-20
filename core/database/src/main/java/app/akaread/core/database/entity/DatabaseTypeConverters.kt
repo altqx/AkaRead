@@ -11,7 +11,7 @@ class DatabaseTypeConverters {
 
     @TypeConverter
     fun toJsonObject(value: String): JsonObject {
-        if (value.isBlank()) return EMPTY_JSON_OBJECT
+        if (value.isEmpty() || value == "{}" || value.isBlank()) return EMPTY_JSON_OBJECT
         return try {
             Json.decodeFromString(JsonObject.serializer(), value)
         } catch (e: Exception) {

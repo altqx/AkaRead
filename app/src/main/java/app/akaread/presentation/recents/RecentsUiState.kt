@@ -1,6 +1,7 @@
 package app.akaread.presentation.recents
 
 import androidx.annotation.StringRes
+import androidx.compose.runtime.Immutable
 import app.akaread.R
 import app.akaread.presentation.manga.ChapterDownloadUiState
 import app.akaread.ui.recents.UpdatesFilterState
@@ -33,6 +34,7 @@ enum class RecentsSectionType {
     Date,
 }
 
+@Immutable
 data class RecentChapterUiState(
     val id: Long,
     val coverModel: Any?,
@@ -69,6 +71,7 @@ fun shouldShowInlineAddToLibrary(
         !item.isFavorite &&
         (viewType.isHistory || viewType.isAll)
 
+@Immutable
 data class RecentsSectionUiState(
     val id: String,
     val headerText: String? = null,
@@ -77,6 +80,7 @@ data class RecentsSectionUiState(
     val items: List<RecentChapterUiState> = emptyList(),
 )
 
+@Immutable
 data class DownloadUiState(
     val id: Long,
     val mangaTitle: String,
@@ -89,6 +93,7 @@ data class DownloadUiState(
     val sourceName: String = "",
 )
 
+@Immutable
 data class RecentsUiState(
     val viewType: RecentsViewTab = RecentsViewTab.GroupedAll,
     val sections: List<RecentsSectionUiState> = emptyList(),

@@ -53,6 +53,7 @@ import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -61,6 +62,7 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -73,6 +75,13 @@ import app.akaread.R
 import app.akaread.data.preference.ChapterSwipeAction
 import app.akaread.presentation.core.components.ErrorScreen
 import app.akaread.presentation.core.components.LoadingScreen
+
+private const val CONTENT_TYPE_MANGA_HEADER = "manga-header"
+private const val CONTENT_TYPE_START_READING = "start-reading"
+private const val CONTENT_TYPE_CHAPTERS_HEADER = "chapters-header"
+private const val CONTENT_TYPE_CHAPTERS_EMPTY = "chapters-empty"
+private const val CONTENT_TYPE_CHAPTER_ITEM = "chapter-item"
+private const val CONTENT_TYPE_CHAPTERS_LOADING = "chapters-loading"
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -129,12 +138,39 @@ fun MangaDetailsScreen(
     }
 
     val pullState = rememberPullToRefreshState()
+    val density = LocalDensity.current
+    val twentyDpPx = remember(density) { with(density) { 20.dp.toPx() } }
+    val collapseRangePx = remember(density) { with(density) { 120.dp.toPx() }.coerceAtLeast(1f) }
+    val scrollOffsetProvider: () -> Float =
+        remember(listState, isTablet) {
+            {
+                if (isTablet) {
+                    0f
+                } else if (listState.firstVisibleItemIndex > 0) {
+                    600f
+                } else {
+                    listState.firstVisibleItemScrollOffset.toFloat()
+                }
+            }
+        }
+    val collapsedProgressProvider: () -> Float =
+        remember(listState, isTablet, twentyDpPx, collapseRangePx) {
+            {
+                if (isTablet) {
+                    0f
+                } else if (listState.firstVisibleItemIndex > 0) {
+                    1f
+                } else {
+                    ((listState.firstVisibleItemScrollOffset - twentyDpPx) / collapseRangePx).coerceIn(0f, 1f)
+                }
+            }
+        }
 
     Box(modifier = modifier.background(screenBg)) {
         MangaDetailsBackdrop(
             model = state.header.backdropModel,
             height = topPadding + 280.dp,
-            scrollOffsetPx = if (isTablet) 0f else state.scrollOffsetPx,
+            scrollOffsetProvider = scrollOffsetProvider,
             backgroundColor = screenBg,
             accentColor = state.header.accentColor,
         )
@@ -242,6 +278,8 @@ fun MangaDetailsScreen(
                     onTagClick = onTagClick,
                     onTagAction = onTagAction,
                     onScheduleClick = onScheduleClick,
+                    scrollOffsetProvider = scrollOffsetProvider,
+                    collapsedProgressProvider = collapsedProgressProvider,
                     swipeToEndAction = swipeToEndAction,
                     swipeToStartAction = swipeToStartAction,
                     onChapterSwipeAction = onChapterSwipeAction,
@@ -304,6 +342,8 @@ private fun MangaDetailsPhoneList(
     onTagClick: ((String) -> Unit)?,
     onTagAction: ((String, TagMenuAction) -> Unit)?,
     onScheduleClick: (() -> Unit)?,
+    scrollOffsetProvider: () -> Float,
+    collapsedProgressProvider: () -> Float,
     swipeToEndAction: ChapterSwipeAction,
     swipeToStartAction: ChapterSwipeAction,
     onChapterSwipeAction: ((ChapterUiState, ChapterSwipeAction) -> Unit)?,
@@ -313,11 +353,11 @@ private fun MangaDetailsPhoneList(
         contentPadding = PaddingValues(bottom = bottomPadding),
         modifier = Modifier.fillMaxSize(),
     ) {
-        item(key = "manga-header") {
+        item(key = "manga-header", contentType = CONTENT_TYPE_MANGA_HEADER) {
             MangaDetailsHeader(
                 state = state.header,
-                scrollOffsetPx = state.scrollOffsetPx,
-                collapsedProgress = state.collapsedProgress,
+                scrollOffsetProvider = scrollOffsetProvider,
+                collapsedProgressProvider = collapsedProgressProvider,
                 descriptionExpanded = state.descriptionExpanded,
                 topPadding = topPadding + 8.dp,
                 showBackdrop = false,
@@ -351,7 +391,7 @@ private fun MangaDetailsPhoneList(
             )
         }
         if (state.startReadingText != null) {
-            item(key = "start-reading") {
+            item(key = "start-reading", contentType = CONTENT_TYPE_START_READING) {
                 StartReadingButton(
                     text = state.startReadingText,
                     accentColor = state.header.accentColor,
@@ -360,18 +400,22 @@ private fun MangaDetailsPhoneList(
                 )
             }
         }
-        item(key = "chapters-header") {
+        item(key = "chapters-header", contentType = CONTENT_TYPE_CHAPTERS_HEADER) {
             ChaptersSectionHeader(
                 state = state,
                 onChapterFilterClick = onChapterFilterClick,
             )
         }
         if (state.chapters.isEmpty() && !state.isLoading && state.emptyMessage != null) {
-            item(key = "chapters-empty") {
+            item(key = "chapters-empty", contentType = CONTENT_TYPE_CHAPTERS_EMPTY) {
                 EmptyChaptersMessage(message = state.emptyMessage)
             }
         }
-        itemsIndexed(state.chapters, key = { _, it -> it.id }) { index, chapter ->
+        itemsIndexed(
+            items = state.chapters,
+            key = { _, it -> it.id },
+            contentType = { _, _ -> CONTENT_TYPE_CHAPTER_ITEM },
+        ) { index, chapter ->
             val isFirstInGroup = index == 0 || (chapter.missingGap && chapter.missingGapText != null)
             val nextChapter = state.chapters.getOrNull(index + 1)
             val isLastInGroup = nextChapter == null || (nextChapter.missingGap && nextChapter.missingGapText != null)
@@ -398,7 +442,7 @@ private fun MangaDetailsPhoneList(
             )
         }
         if (state.isLoading) {
-            item(key = "chapters-loading") {
+            item(key = "chapters-loading", contentType = CONTENT_TYPE_CHAPTERS_LOADING) {
                 ChaptersLoadingFooter()
             }
         }
@@ -425,18 +469,22 @@ private fun ChaptersLazyList(
         contentPadding = contentPadding,
         modifier = modifier,
     ) {
-        item(key = "chapters-header") {
+        item(key = "chapters-header", contentType = CONTENT_TYPE_CHAPTERS_HEADER) {
             ChaptersSectionHeader(
                 state = state,
                 onChapterFilterClick = onChapterFilterClick,
             )
         }
         if (state.chapters.isEmpty() && !state.isLoading && state.emptyMessage != null) {
-            item(key = "chapters-empty") {
+            item(key = "chapters-empty", contentType = CONTENT_TYPE_CHAPTERS_EMPTY) {
                 EmptyChaptersMessage(message = state.emptyMessage)
             }
         }
-        itemsIndexed(state.chapters, key = { _, it -> it.id }) { index, chapter ->
+        itemsIndexed(
+            items = state.chapters,
+            key = { _, it -> it.id },
+            contentType = { _, _ -> CONTENT_TYPE_CHAPTER_ITEM },
+        ) { index, chapter ->
             val isFirstInGroup = index == 0 || (chapter.missingGap && chapter.missingGapText != null)
             val nextChapter = state.chapters.getOrNull(index + 1)
             val isLastInGroup = nextChapter == null || (nextChapter.missingGap && nextChapter.missingGapText != null)
@@ -463,7 +511,7 @@ private fun ChaptersLazyList(
             )
         }
         if (state.isLoading) {
-            item(key = "chapters-loading") {
+            item(key = "chapters-loading", contentType = CONTENT_TYPE_CHAPTERS_LOADING) {
                 ChaptersLoadingFooter()
             }
         }

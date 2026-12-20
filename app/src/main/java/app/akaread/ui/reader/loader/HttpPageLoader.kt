@@ -21,8 +21,8 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.isActive
-import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
 import java.io.FileNotFoundException
 import java.util.concurrent.ConcurrentHashMap
 
@@ -50,6 +50,7 @@ class HttpPageLoader(
     private var chunkProcessJob: Job? = null
 
     private val downloadJobs = ConcurrentHashMap<Int, Job>()
+    private val downloadSemaphore = Semaphore(MAX_CONCURRENT_DOWNLOADS)
 
     @Volatile
     private var selectedIndex = -1
@@ -107,9 +108,6 @@ class HttpPageLoader(
             if (currentSelected == page.index && chunkProcessJob == null) {
                 scheduleAround(page)
             } else {
-                if (currentSelected != page.index) {
-                    downloadJobs[currentSelected]?.join()
-                }
                 launchLoadOnce(page)
             }
         }
@@ -195,42 +193,72 @@ class HttpPageLoader(
             chunkProcessJob?.cancel()
             chunkProcessJob =
                 scope.launch {
-                    for (wave in waves) {
+                    for (index in orderedIndices) {
                         if (!isBeingRead()) break
-                        val jobs = wave.mapNotNull { index -> launchLoadOnce(pages[index]) }
-                        jobs.joinAll()
+                        val targetPage = pages[index]
+                        if (targetPage.status == Page.State.READY) continue
+                        val existing = downloadJobs[index]
+                        if (existing != null && !existing.isCancelled && !existing.isCompleted) continue
+                        downloadSemaphore.acquire()
+                        var claimed = false
+                        try {
+                            currentCoroutineContext().ensureActive()
+                            claimed = tryLaunchPreload(targetPage) { downloadSemaphore.release() }
+                        } finally {
+                            if (!claimed) {
+                                downloadSemaphore.release()
+                            }
+                        }
                     }
                 }
         }
     }
 
-    private fun launchLoadOnce(page: ReaderPage): Job? {
+    private fun launchLoadOnce(page: ReaderPage): Job? = launchLoad(page, onClaimedCompletion = null)?.first
+
+    private fun tryLaunchPreload(
+        page: ReaderPage,
+        onClaimedCompletion: () -> Unit,
+    ): Boolean = launchLoad(page, onClaimedCompletion)?.second == true
+
+    private fun launchLoad(
+        page: ReaderPage,
+        onClaimedCompletion: (() -> Unit)?,
+    ): Pair<Job, Boolean>? {
         if (isRecycled) return null
         val pageIndex = page.index
-        val previous = downloadJobs[pageIndex]
-        if (previous != null && !previous.isCancelled && !previous.isCompleted) return previous
-        if (previous == null && page.status != Page.State.QUEUE && page.status != Page.State.ERROR) return null
+        while (true) {
+            val previous = downloadJobs[pageIndex]
+            if (previous != null && !previous.isCancelled && !previous.isCompleted) {
+                return previous to false
+            }
+            if (previous == null && page.status != Page.State.QUEUE && page.status != Page.State.ERROR) {
+                return null
+            }
 
-        val job =
-            scope.launch(start = CoroutineStart.LAZY) {
-                previous?.join()
-                if (page.status == Page.State.QUEUE || page.status == Page.State.ERROR) {
-                    internalLoadPage(page)
+            val job =
+                scope.launch(start = CoroutineStart.LAZY) {
+                    previous?.join()
+                    if (page.status == Page.State.QUEUE || page.status == Page.State.ERROR) {
+                        internalLoadPage(page)
+                    }
                 }
+            val claimed =
+                if (previous == null) {
+                    downloadJobs.putIfAbsent(pageIndex, job) == null
+                } else {
+                    downloadJobs.replace(pageIndex, previous, job)
+                }
+            if (claimed) {
+                job.invokeOnCompletion {
+                    downloadJobs.remove(pageIndex, job)
+                    onClaimedCompletion?.invoke()
+                }
+                job.start()
+                return job to true
             }
-        val claimed =
-            if (previous == null) {
-                downloadJobs.putIfAbsent(pageIndex, job) == null
-            } else {
-                downloadJobs.replace(pageIndex, previous, job)
-            }
-        if (!claimed) {
             job.cancel()
-            return launchLoadOnce(page)
         }
-        job.invokeOnCompletion { downloadJobs.remove(pageIndex, job) }
-        job.start()
-        return job
     }
 
     private suspend fun internalLoadPage(
@@ -270,5 +298,9 @@ class HttpPageLoader(
             }
             page.status = Page.State.ERROR
         }
+    }
+
+    private companion object {
+        const val MAX_CONCURRENT_DOWNLOADS = 4
     }
 }

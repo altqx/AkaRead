@@ -60,6 +60,7 @@ data class MangaTextMenuConfig(
     val canSearchLocal: Boolean = true,
 )
 
+@Immutable
 data class ChapterUiState(
     val id: Long,
     val title: String,
@@ -78,6 +79,7 @@ data class ChapterUiState(
     val missingGapText: String? = null,
 )
 
+@Immutable
 data class MangaDetailsHeaderUiState(
     val coverModel: Any?,
     val backdropModel: Any? = coverModel,
@@ -96,6 +98,7 @@ data class MangaDetailsHeaderUiState(
     val accentColor: Color? = null,
 )
 
+@Immutable
 data class MangaDetailsUiState(
     val header: MangaDetailsHeaderUiState,
     val chapters: List<ChapterUiState> = emptyList(),

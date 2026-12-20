@@ -55,6 +55,30 @@ object AkaReadMigrations {
         db.execSQL(
             "CREATE INDEX IF NOT EXISTS chapters_bookmarked_by_manga_index ON chapters(manga_id) WHERE bookmark = 1",
         )
+        db.execSQL(
+            "CREATE INDEX IF NOT EXISTS chapters_manga_id_source_order_index ON chapters(manga_id, source_order)",
+        )
+        db.execSQL(
+            "CREATE INDEX IF NOT EXISTS chapters_manga_read_bookmark_upload_index ON chapters(manga_id, read, bookmark, date_upload)",
+        )
+        db.execSQL(
+            "CREATE INDEX IF NOT EXISTS chapters_date_fetch_desc_manga_id_index ON chapters(date_fetch DESC, manga_id)",
+        )
+        db.execSQL(
+            "CREATE INDEX IF NOT EXISTS chapters_manga_id_url_index ON chapters(manga_id, url)",
+        )
+        db.execSQL(
+            "CREATE INDEX IF NOT EXISTS mangas_favorite_title_nocase_index ON mangas(favorite, title COLLATE NOCASE)",
+        )
+        db.execSQL(
+            "CREATE INDEX IF NOT EXISTS mangas_source_url_index ON mangas(source, url)",
+        )
+        db.execSQL(
+            "CREATE INDEX IF NOT EXISTS manga_sync_manga_id_sync_id_score_index ON manga_sync(manga_id, sync_id, score)",
+        )
+        db.execSQL(
+            "CREATE INDEX IF NOT EXISTS history_last_read_desc_chapter_id_index ON history(history_last_read DESC, history_chapter_id)",
+        )
     }
 
     private fun renameOldTables(db: SupportSQLiteDatabase) {
@@ -492,6 +516,10 @@ class AkaReadDatabaseCallback : RoomDatabase.Callback() {
         setPragma(db, "foreign_keys = ON")
         setPragma(db, "journal_mode = WAL")
         setPragma(db, "synchronous = NORMAL")
+        setPragma(db, "temp_store = MEMORY")
+        setPragma(db, "cache_size = -16000")
+        setPragma(db, "mmap_size = 67108864")
+        setPragma(db, "busy_timeout = 5000")
         AkaReadMigrations.createPartialPerformanceIndexes(db)
     }
 

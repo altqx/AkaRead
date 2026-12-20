@@ -11,6 +11,8 @@ import app.akaread.network.interceptor.WebViewChallengeResolver
 import eu.kanade.tachiyomi.network.AndroidCookieJar
 import okhttp3.Cache
 import okhttp3.CompressionInterceptor
+import okhttp3.ConnectionPool
+import okhttp3.Dispatcher
 import okhttp3.Gzip
 import okhttp3.OkHttpClient
 import okhttp3.brotli.Brotli
@@ -18,6 +20,7 @@ import okhttp3.logging.HttpLoggingInterceptor
 import okhttp3.zstd.Zstd
 import timber.log.Timber
 import java.io.File
+import java.util.concurrent.TimeUnit
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 
@@ -48,13 +51,20 @@ class NetworkClientFactory(
                 onError = config.onChallengeWarning,
                 failureMessage = config.cloudflareFailureMessage,
             )
+        val dispatcher =
+            Dispatcher().apply {
+                maxRequests = 64
+                maxRequestsPerHost = 12
+            }
         OkHttpClient
             .Builder()
             .cookieJar(cookieJar)
+            .dispatcher(dispatcher)
+            .connectionPool(ConnectionPool(16, 5, TimeUnit.MINUTES))
             .connectTimeout(30.seconds)
             .readTimeout(30.seconds)
             .callTimeout(2.minutes)
-            .cache(Cache(File(context.cacheDir, "network_cache"), 5L * 1024 * 1024))
+            .cache(Cache(File(context.cacheDir, "network_cache"), 25L * 1024 * 1024))
             .addInterceptor(UncaughtExceptionInterceptor())
             .addInterceptor(UserAgentInterceptor(::defaultUserAgent))
             .addInterceptor(CompressionInterceptor(Gzip, Brotli, Zstd))

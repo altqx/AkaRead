@@ -94,9 +94,11 @@
 }
 ##---------------End: proguard configuration for kotlinx.serialization  ----------
 
-# Firebase
--keep class com.google.firebase.installations.** { *; }
--keep interface com.google.firebase.installations.** { *; }
+-assumenosideeffects class timber.log.Timber {
+    public static void v(...);
+    public static void d(...);
+    public static void i(...);
+}
 
 # Methods called by Shizuku only
 -keepclassmembers class app.akaread.extension.shizuku.ShellInterface {

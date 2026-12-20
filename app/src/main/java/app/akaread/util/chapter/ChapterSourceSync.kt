@@ -74,8 +74,15 @@ fun syncChaptersWithSource(
     // Chapters whose metadata have changed.
     val toChange = mutableListOf<Chapter>()
 
+    val dbChaptersByUrl = HashMap<String, Chapter>(dbChapters.size)
+    for (dbChapter in dbChapters) {
+        dbChaptersByUrl.putIfAbsent(dbChapter.url, dbChapter)
+    }
+    val sourceChapterUrls = HashSet<String>(sourceChapters.size)
+
     for (sourceChapter in sourceChapters) {
-        val dbChapter = dbChapters.find { it.url == sourceChapter.url }
+        sourceChapterUrls.add(sourceChapter.url)
+        val dbChapter = dbChaptersByUrl[sourceChapter.url]
 
         // Add the chapter if not in db already, or update if the metadata changed.
         if (dbChapter == null) {
@@ -108,12 +115,7 @@ fun syncChaptersWithSource(
     }
 
     // Chapters from the db not in the source.
-    val toDelete =
-        dbChapters.filterNot { dbChapter ->
-            sourceChapters.any { sourceChapter ->
-                dbChapter.url == sourceChapter.url
-            }
-        }
+    val toDelete = dbChapters.filterNot { it.url in sourceChapterUrls }
 
     // Return if there's nothing to add, delete or change, avoid unnecessary db transactions.
     if (toAdd.isEmpty() && toDelete.isEmpty() && toChange.isEmpty()) {
@@ -127,16 +129,22 @@ fun syncChaptersWithSource(
     }
 
     val readded = mutableListOf<Chapter>()
+    val reAddedSet = HashSet<Chapter>()
 
     db.inTransaction {
         val deletedChapterNumbers = TreeSet<Float>()
         val deletedReadChapterNumbers = TreeSet<Float>()
+        val earliestDeletedFetchByNumber = HashMap<Float, Long>()
         if (toDelete.isNotEmpty()) {
             for (c in toDelete) {
                 if (c.read) {
                     deletedReadChapterNumbers.add(c.chapter_number)
                 }
                 deletedChapterNumbers.add(c.chapter_number)
+                val existing = earliestDeletedFetchByNumber[c.chapter_number]
+                if (existing == null || c.date_fetch < existing) {
+                    earliestDeletedFetchByNumber[c.chapter_number] = c.date_fetch
+                }
             }
             db.deleteChapters(toDelete).executeAsBlocking()
         }
@@ -155,14 +163,12 @@ fun syncChaptersWithSource(
                         chapter.read = true
                     }
                     // Try to to use the fetch date it originally had to not pollute 'Updates' tab
-                    toDelete
-                        .filter { it.chapter_number == chapter.chapter_number }
-                        .minByOrNull { it.date_fetch }
-                        ?.let {
-                            chapter.date_fetch = it.date_fetch
-                        }
+                    earliestDeletedFetchByNumber[chapter.chapter_number]?.let {
+                        chapter.date_fetch = it
+                    }
 
                     readded.add(chapter)
+                    reAddedSet.add(chapter)
                 }
             }
             val chapters = db.insertChapters(toAdd).executeAsBlocking()
@@ -189,23 +195,20 @@ fun syncChaptersWithSource(
             manga.last_update = newestChapterDate
         }
         db.updateLastUpdated(manga).executeAsBlocking()
-        val reAddedSet = readded.toSet()
         val foundNewRelease =
             toAdd
-                .subtract(reAddedSet)
-                .filterNot { it.url in duplicateReadChapterUrls }
+                .asSequence()
+                .filterNot { it in reAddedSet || it.url in duplicateReadChapterUrls }
+                .toList()
                 .filterChaptersByScanlators(manga)
                 .isNotEmpty()
         updateMangaFetchInterval(db, manga, updatedChapters, foundRelease = foundNewRelease)
     }
-    val reAddedSet = readded.toSet()
     return Pair(
         toAdd
-            .subtract(reAddedSet)
-            .filterNot { it.url in duplicateReadChapterUrls }
-            .toList()
+            .filterNot { it in reAddedSet || it.url in duplicateReadChapterUrls }
             .filterChaptersByScanlators(manga),
-        toDelete - reAddedSet,
+        toDelete.filterNot { it in reAddedSet },
     )
 }
 

@@ -101,11 +101,18 @@ import app.akaread.util.view.setOnQueryTextChangeListener
 import app.akaread.util.view.snack
 import app.akaread.util.view.withFadeTransaction
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.launchIn
+import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.util.Locale
 import kotlin.math.max
+import kotlin.time.Duration.Companion.milliseconds
 
 class RecentsController(
     bundle: Bundle? = null,
@@ -134,6 +141,7 @@ class RecentsController(
         }
 
     private var mapper: RecentsUiStateMapper? = null
+    private var rebuildJob: Job? = null
     private var uiState by mutableStateOf(RecentsUiState(isLoading = true))
     private var activeDownloadMenuKey by mutableStateOf<String?>(null)
     private var topPaddingPx by mutableIntStateOf(0)
@@ -323,90 +331,26 @@ class RecentsController(
 
     private fun collectDisplayPreferenceFlows() {
         val preferences = presenter.preferences
-        preferences
-            .showRecentsDownloads()
-            .asFlow()
-            .drop(1)
+        merge<Any>(
+            preferences.showRecentsDownloads().asFlow().drop(1),
+            preferences.showRecentsRemHistory().asFlow().drop(1),
+            preferences.showTitleFirstInRecents().asFlow().drop(1),
+            preferences.showUpdatedTime().asFlow().drop(1),
+            preferences.uniformGrid().asFlow().drop(1),
+            preferences.collapseGroupedUpdates().asFlow().drop(1),
+            preferences.collapseGroupedHistory().asFlow().drop(1),
+            preferences.sortFetchedTime().asFlow().drop(1),
+            preferences.libraryUpdateLastTimestamp().asFlow().drop(1),
+            preferences.relativeTime().asFlow().drop(1),
+            preferences.dateFormatPref().asFlow().drop(1),
+            preferences.timeFormatPref().asFlow().drop(1),
+            preferences.filterUpdatesDownloaded().asFlow().drop(1),
+            preferences.filterUpdatesUnread().asFlow().drop(1),
+            preferences.filterUpdatesStarted().asFlow().drop(1),
+            preferences.filterUpdatesBookmarked().asFlow().drop(1),
+        ).debounce(16.milliseconds)
             .onEach { rebuildUiState() }
             .launchIn(viewScope)
-        preferences
-            .showRecentsRemHistory()
-            .asFlow()
-            .drop(1)
-            .onEach { rebuildUiState() }
-            .launchIn(viewScope)
-        preferences
-            .showTitleFirstInRecents()
-            .asFlow()
-            .drop(1)
-            .onEach { rebuildUiState() }
-            .launchIn(viewScope)
-        preferences
-            .showUpdatedTime()
-            .asFlow()
-            .drop(1)
-            .onEach { rebuildUiState() }
-            .launchIn(viewScope)
-        preferences
-            .uniformGrid()
-            .asFlow()
-            .drop(1)
-            .onEach { rebuildUiState() }
-            .launchIn(viewScope)
-        preferences
-            .collapseGroupedUpdates()
-            .asFlow()
-            .drop(1)
-            .onEach { rebuildUiState() }
-            .launchIn(viewScope)
-        preferences
-            .collapseGroupedHistory()
-            .asFlow()
-            .drop(1)
-            .onEach { rebuildUiState() }
-            .launchIn(viewScope)
-        preferences
-            .sortFetchedTime()
-            .asFlow()
-            .drop(1)
-            .onEach { rebuildUiState() }
-            .launchIn(viewScope)
-        preferences
-            .libraryUpdateLastTimestamp()
-            .asFlow()
-            .drop(1)
-            .onEach { rebuildUiState() }
-            .launchIn(viewScope)
-        preferences
-            .relativeTime()
-            .asFlow()
-            .drop(1)
-            .onEach { rebuildUiState() }
-            .launchIn(viewScope)
-        preferences
-            .dateFormatPref()
-            .asFlow()
-            .drop(1)
-            .onEach { rebuildUiState() }
-            .launchIn(viewScope)
-        preferences
-            .timeFormatPref()
-            .asFlow()
-            .drop(1)
-            .onEach { rebuildUiState() }
-            .launchIn(viewScope)
-        listOf(
-            preferences.filterUpdatesDownloaded(),
-            preferences.filterUpdatesUnread(),
-            preferences.filterUpdatesStarted(),
-            preferences.filterUpdatesBookmarked(),
-        ).forEach { pref ->
-            pref
-                .asFlow()
-                .drop(1)
-                .onEach { rebuildUiState() }
-                .launchIn(viewScope)
-        }
     }
 
     private fun mapper(): RecentsUiStateMapper {
@@ -418,40 +362,65 @@ class RecentsController(
 
     fun rebuildUiState(items: List<RecentMangaItem> = presenter.recentItems) {
         if (!isBindingInitialized) return
-        val current = uiState
-        val mapped =
-            mapper()
-                .map(
-                    items = items,
-                    viewType = presenter.viewType,
-                    isLoading = presenter.isLoading || !hasLoadedOnce,
-                    isRefreshing =
-                        isRefreshingFromLibrary ||
-                            LibraryUpdateJob.isRunning(binding.composeView.context),
-                    emptyMessage =
-                        if (items.isEmpty() &&
-                            (isSearching() || (presenter.viewType.isUpdates && presenter.preferences.updatesFilterState().isActive))
-                        ) {
-                            binding.composeView.context.getString(R.string.no_results_found)
-                        } else {
-                            null
-                        },
-                    lastUpdatedTime = presenter.preferences.libraryUpdateLastTimestamp().get(),
-                    expandedSectionsMap = presenter.expandedSectionsMap,
-                    alwaysExpanded = alwaysExpanded(),
-                    dateFormat = presenter.dateFormat,
-                    downloadsQueue = presenter.downloadManager.queue,
-                    downloadsPaused = presenter.downloadManager.isPaused(),
-                    downloadsSheetVisible = current.downloadsSheetVisible,
-                    isIndexingDownloads = presenter.downloadManager.isInitializing.value,
-                    updatesFilter = presenter.preferences.updatesFilterState(),
-                    updatesFilterSheetVisible = current.updatesFilterSheetVisible,
-                ).copy(
-                    upcomingSheetVisible = current.upcomingSheetVisible,
-                    upcomingGroups = current.upcomingGroups,
-                )
-        uiState = applySelectionToState(mapped)
-        bulkActions = if (isUpdatesSelectionActive()) buildBulkActions() else emptyList()
+        val itemsSnapshot = items.toList()
+        val viewTypeSnapshot = presenter.viewType
+        val isLoadingSnapshot = presenter.isLoading || !hasLoadedOnce
+        val isRefreshingSnapshot =
+            isRefreshingFromLibrary ||
+                LibraryUpdateJob.isRunning(binding.composeView.context)
+        val updatesFilterSnapshot = presenter.preferences.updatesFilterState()
+        val emptyMessageSnapshot =
+            if (itemsSnapshot.isEmpty() &&
+                (isSearching() || (viewTypeSnapshot.isUpdates && updatesFilterSnapshot.isActive))
+            ) {
+                binding.composeView.context.getString(R.string.no_results_found)
+            } else {
+                null
+            }
+        val lastUpdatedSnapshot = presenter.preferences.libraryUpdateLastTimestamp().get()
+        val expandedSnapshot = presenter.expandedSectionsMap.toMap()
+        val alwaysExpandedSnapshot = alwaysExpanded()
+        val dateFormatSnapshot = presenter.dateFormat
+        val downloadsQueueSnapshot = presenter.downloadManager.queue.toList()
+        val downloadsPausedSnapshot = presenter.downloadManager.isPaused()
+        val isIndexingSnapshot = presenter.downloadManager.isInitializing.value
+        val stateMapper = mapper()
+
+        rebuildJob?.cancel()
+        rebuildJob =
+            viewScope.launch {
+                val mappedBase =
+                    withContext(Dispatchers.Default) {
+                        stateMapper.map(
+                            items = itemsSnapshot,
+                            viewType = viewTypeSnapshot,
+                            isLoading = isLoadingSnapshot,
+                            isRefreshing = isRefreshingSnapshot,
+                            emptyMessage = emptyMessageSnapshot,
+                            lastUpdatedTime = lastUpdatedSnapshot,
+                            expandedSectionsMap = expandedSnapshot,
+                            alwaysExpanded = alwaysExpandedSnapshot,
+                            dateFormat = dateFormatSnapshot,
+                            downloadsQueue = downloadsQueueSnapshot,
+                            downloadsPaused = downloadsPausedSnapshot,
+                            downloadsSheetVisible = false,
+                            isIndexingDownloads = isIndexingSnapshot,
+                            updatesFilter = updatesFilterSnapshot,
+                            updatesFilterSheetVisible = false,
+                        )
+                    }
+                if (!isBindingInitialized) return@launch
+                val current = uiState
+                val mapped =
+                    mappedBase.copy(
+                        downloadsSheetVisible = current.downloadsSheetVisible,
+                        updatesFilterSheetVisible = current.updatesFilterSheetVisible,
+                        upcomingSheetVisible = current.upcomingSheetVisible,
+                        upcomingGroups = current.upcomingGroups,
+                    )
+                uiState = applySelectionToState(mapped)
+                bulkActions = if (isUpdatesSelectionActive()) buildBulkActions() else emptyList()
+            }
     }
 
     private fun updateContentPadding(insets: WindowInsetsCompat? = null) {
@@ -591,16 +560,22 @@ class RecentsController(
     ) {
         if (view == null || !isBindingInitialized) return
         if (updateDLSheet) {
-            uiState =
-                uiState.copy(
-                    downloads = mapper().mapDownloads(presenter.downloadManager.queue),
-                    downloadsPaused = presenter.downloadManager.isPaused(),
-                )
+            val queue = presenter.downloadManager.queue
+            val paused = presenter.downloadManager.isPaused()
+            if (uiState.downloadsSheetVisible || uiState.downloads.size != queue.size) {
+                uiState =
+                    uiState.copy(
+                        downloads = mapper().mapDownloads(queue),
+                        downloadsPaused = paused,
+                    )
+            } else if (uiState.downloadsPaused != paused) {
+                uiState = uiState.copy(downloadsPaused = paused)
+            }
         }
         val id = download.chapter.id ?: return
         val item =
             presenter.recentItems.find {
-                id == it.chapter.id || id in it.mch.extraChapters.map { ch -> ch.id }
+                id == it.chapter.id || it.mch.extraChapters.any { ch -> ch.id == id }
             } ?: return
         val isExtra = item.chapter.id != id
         if (isExtra && item.mch.extraChapters.none { it.id == id }) return

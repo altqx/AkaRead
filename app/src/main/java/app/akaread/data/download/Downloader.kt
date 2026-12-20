@@ -96,12 +96,12 @@ class Downloader(
     /**
      * Store for persisting downloads across restarts.
      */
-    private val store = DownloadStore(context, sourceManager)
+    private val store by lazy { DownloadStore(context, sourceManager) }
 
     /**
      * Queue where active downloads are kept.
      */
-    val queue = DownloadQueue(store, scope = scope)
+    val queue = DownloadQueue(storeProvider = { store }, scope = scope)
 
     private var pausedNotificationJob: Job? = null
 
@@ -352,7 +352,7 @@ class Downloader(
             withContext(Dispatchers.Main.immediate) {
                 val pending =
                     chaptersWithoutDir
-                        .filter { chapter -> queue.none { it.chapter.id == chapter.id } }
+                        .filter { chapter -> queue.findByChapterId(chapter.id) == null }
                         .map { Download(source, manga, it) }
                 if (pending.isNotEmpty()) {
                     queue.addAll(pending)
@@ -453,11 +453,14 @@ class Downloader(
             }
 
             // Start downloading images, consider we can have downloaded images already
+            val splitTallImages = preferences.splitTallImages().get()
             pageList
                 .asFlow()
                 .flatMapMerge(concurrency = pageLimit) { page ->
                     flow {
-                        pageSlots.withPermit { getOrDownloadImage(page, download, tmpDir) }
+                        pageSlots.withPermit {
+                            getOrDownloadImage(page, download, tmpDir, chapName, splitTallImages)
+                        }
                         emit(page)
                     }.flowOn(Dispatchers.IO)
                 }.collect {
@@ -488,6 +491,8 @@ class Downloader(
         page: Page,
         download: Download,
         tmpDir: UniFile,
+        chapName: String = download.chapter.preferredChapterName(context, download.manga, preferences),
+        splitTallImages: Boolean = preferences.splitTallImages().get(),
     ) {
         // If the image URL is empty, do nothing
         if (page.imageUrl == null) {
@@ -496,19 +501,21 @@ class Downloader(
 
         val pageCount = download.pages?.size ?: 0
         val filename = formatPageNumber(page.number, pageCount)
-        val tmpFile = tmpDir.findFile("$filename.tmp")
-
-        // Try to find the image file
-        val imageFile =
-            tmpDir.listFiles()?.find {
-                val name = it.name.orEmpty()
-                !name.endsWith(".tmp") && (name.startsWith("$filename.") || name.startsWith("${filename}__001"))
+        val existingFiles = tmpDir.listFiles().orEmpty()
+        var tmpFile: UniFile? = null
+        var imageFile: UniFile? = null
+        for (entry in existingFiles) {
+            val name = entry.name.orEmpty()
+            if (name == "$filename.tmp") {
+                tmpFile = entry
+            } else if (imageFile == null && !name.endsWith(".tmp") && (name.startsWith("$filename.") || name.startsWith("${filename}__001"))) {
+                imageFile = entry
             }
+        }
         if (imageFile != null) {
             tmpFile?.delete()
         }
 
-        val chapName = download.chapter.preferredChapterName(context, download.manga, preferences)
         try {
             // If the image is already downloaded, do nothing. Otherwise download from network
             val file =
@@ -526,7 +533,13 @@ class Downloader(
                 }
 
             // When the page is ready, set page path, progress (just in case) and status
-            val success = splitTallImageIfNeeded(page, tmpDir, pageCount)
+            val success =
+                if (splitTallImages) {
+                    val splitCandidate = if (imageFile != null) imageFile else file
+                    splitTallImageIfNeeded(page, tmpDir, pageCount, splitCandidate)
+                } else {
+                    true
+                }
             if (!success) {
                 eventSink.onError(
                     context.getString(R.string.download_notifier_split_failed),
@@ -658,12 +671,15 @@ class Downloader(
         page: Page,
         tmpDir: UniFile,
         pageCount: Int,
+        knownFile: UniFile? = null,
     ): Boolean {
-        if (!preferences.splitTallImages().get()) return true
-
         val filename = formatPageNumber(page.number, pageCount)
         val imageFile =
-            tmpDir.listFiles()?.find { it.name!!.startsWith(filename) }
+            knownFile?.takeIf { file ->
+                val name = file.name
+                name != null && !name.endsWith(".tmp") && name.startsWith(filename)
+            }
+                ?: tmpDir.listFiles()?.find { it.name?.startsWith(filename) == true }
                 ?: throw Error(context.getString(R.string.download_notifier_split_page_not_found, page.number))
         val imageFilePath =
             imageFile.filePath
@@ -705,7 +721,7 @@ class Downloader(
             tmpDir.listFiles().orEmpty().count {
                 val fileName = it.name.orEmpty()
                 when {
-                    fileName in listOf(COMIC_INFO_FILE, NOMEDIA_FILE) -> false
+                    fileName == COMIC_INFO_FILE || fileName == NOMEDIA_FILE -> false
                     fileName.endsWith(".tmp") -> false
                     // Only count the first split page and not the others
                     fileName.contains("__") && !fileName.endsWith("__001.jpg") -> false
@@ -728,10 +744,9 @@ class Downloader(
                     archiveChapter(mangaDir, dirname, tmpDir)
                 } else {
                     check(tmpDir.renameTo(dirname)) { "Failed to finalize chapter folder" }
+                    DiskUtil.createNoMediaFile(mangaDir.findFile(dirname), context)
                 }
                 cache.addChapter(dirname, download.manga)
-
-                DiskUtil.createNoMediaFile(tmpDir, context)
 
                 Download.State.DOWNLOADED
             } else {

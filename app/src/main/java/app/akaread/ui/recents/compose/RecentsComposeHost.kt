@@ -58,7 +58,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.chrisbanes.haze.HazeState
-import dev.chrisbanes.haze.rememberHazeState
 import app.akaread.R
 import app.akaread.data.download.DownloadQueueSort
 import app.akaread.presentation.core.components.BulkActionBar
@@ -72,9 +71,8 @@ import app.akaread.presentation.recents.RecentsSectionUiState
 import app.akaread.presentation.recents.RecentsUiState
 import app.akaread.presentation.recents.RecentsViewTab
 import app.akaread.ui.main.compose.blurBarBackground
-import app.akaread.ui.main.compose.blurBarSource
-import app.akaread.ui.main.compose.rememberBlurBarsEnabled
 import app.akaread.ui.recents.UpdatesFilterState
+import kotlinx.coroutines.flow.distinctUntilChanged
 
 @Composable
 fun RecentsComposeHost(
@@ -147,13 +145,16 @@ fun RecentsComposeHost(
             contentPadding
         }
 
+    val currentOnLoadMore by rememberUpdatedState(onLoadMore)
     LaunchedEffect(listState) {
         snapshotFlow {
             val info = listState.layoutInfo
-            (info.visibleItemsInfo.lastOrNull()?.index ?: -1) to info.totalItemsCount
-        }.collect { (index, count) ->
-            if (count > 0 && index >= count - 6) {
-                onLoadMore()
+            val total = info.totalItemsCount
+            val lastIndex = info.visibleItemsInfo.lastOrNull()?.index ?: -1
+            total > 0 && lastIndex >= total - 6
+        }.distinctUntilChanged().collect { shouldLoadMore ->
+            if (shouldLoadMore) {
+                currentOnLoadMore()
             }
         }
     }
@@ -164,14 +165,12 @@ fun RecentsComposeHost(
         }
     }
 
-    val blurBarsEnabled = rememberBlurBarsEnabled()
-    val hazeState = rememberHazeState()
-    val blurState = if (blurBarsEnabled) hazeState else null
+    val blurState: HazeState? = null
 
     Box(modifier = Modifier.fillMaxSize()) {
         RecentsScreen(
             state = state,
-            modifier = Modifier.fillMaxSize().blurBarSource(blurState),
+            modifier = Modifier.fillMaxSize(),
             contentPadding = listContentPadding,
             nestedScrollConnection = nestedScrollConnection,
             activeDownloadMenuKey = activeDownloadMenuKey,

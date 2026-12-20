@@ -20,7 +20,8 @@ object TelemetryManager {
         crashReportsEnabled: Boolean,
         analyticsEnabled: Boolean,
     ) {
-        if (!isAvailable(context)) return
+        if (BuildConfig.DEBUG || (!crashReportsEnabled && !analyticsEnabled)) return
+        if (!ensureInitialized(context)) return
         setCrashReportsEnabled(context, crashReportsEnabled)
         setAnalyticsEnabled(context, analyticsEnabled)
         with(Firebase.crashlytics) {
@@ -34,16 +35,29 @@ object TelemetryManager {
         context: Context,
         enabled: Boolean,
     ) {
+        if (BuildConfig.DEBUG) return
+        if (enabled && !ensureInitialized(context)) return
         if (!isAvailable(context)) return
-        Firebase.crashlytics.setCrashlyticsCollectionEnabled(enabled && !BuildConfig.DEBUG)
+        Firebase.crashlytics.setCrashlyticsCollectionEnabled(enabled)
     }
 
     fun setAnalyticsEnabled(
         context: Context,
         enabled: Boolean,
     ) {
+        if (BuildConfig.DEBUG) return
+        if (enabled && !ensureInitialized(context)) return
         if (!isAvailable(context)) return
-        Firebase.analytics.setAnalyticsCollectionEnabled(enabled && !BuildConfig.DEBUG)
+        Firebase.analytics.setAnalyticsCollectionEnabled(enabled)
+    }
+
+    private fun ensureInitialized(context: Context): Boolean {
+        if (isAvailable(context)) return true
+        return try {
+            FirebaseApp.initializeApp(context.applicationContext) != null
+        } catch (_: Exception) {
+            false
+        }
     }
 
     private fun isAvailable(context: Context): Boolean =

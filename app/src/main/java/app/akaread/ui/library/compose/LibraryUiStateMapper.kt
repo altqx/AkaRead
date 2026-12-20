@@ -1,6 +1,7 @@
 package app.akaread.ui.library.compose
 
 import android.content.Context
+import app.akaread.data.database.models.Category
 import app.akaread.data.library.LibraryUpdateJob
 import app.akaread.data.preference.PreferencesHelper
 import app.akaread.presentation.library.CategoryUi
@@ -38,19 +39,28 @@ fun buildLibraryUiState(
     sourceIconCache: LibrarySourceIconCache?,
     showCategoryRefresh: Boolean = true,
     isIndexingDownloads: Boolean = false,
+    categoriesSnapshot: List<Category> = presenter.categories,
+    resolvedItemsSnapshot: List<List<LibraryItem>>? = null,
+    itemCountsSnapshot: List<Int>? = null,
+    hasActiveFiltersSnapshot: Boolean = presenter.hasActiveFilters,
+    currentCategorySnapshot: Int = presenter.currentCategory,
 ): LibraryUiState {
-    val categories = presenter.categories
+    val categories = categoriesSnapshot
     val queryNode = query.takeIf { it.isNotBlank() }?.let { QueryNode.from(it) }
     val showSourceBadge = preferences.sourceBadge().get()
     val showDownloadBadge = preferences.downloadBadge().get()
     val showLocalBadge = preferences.localBadge().get()
 
     val resolvedByCategory =
-        categories.map { category ->
-            val catId = category.id ?: Int.MIN_VALUE
-            presenter
-                .getItemsForCategory(catId)
-                .distinctBy { it.manga.id }
+        if (resolvedItemsSnapshot != null) {
+            resolvedItemsSnapshot.map { it.distinctBy { item -> item.manga.id } }
+        } else {
+            categories.map { category ->
+                val catId = category.id ?: Int.MIN_VALUE
+                presenter
+                    .getItemsForCategory(catId)
+                    .distinctBy { it.manga.id }
+            }
         }
 
     val itemsByCategory =
@@ -79,10 +89,12 @@ fun buildLibraryUiState(
                     null, LibrarySort.DragAndDrop, LibrarySort.Random -> null
                     else -> if (sortMode.hasInvertedSort) !category.isAscending() else category.isAscending()
                 }
+            val totalCount =
+                itemCountsSnapshot?.getOrNull(index) ?: presenter.getItemCountInCategories(catId)
             CategoryUi(
                 id = category.id,
                 name = category.name,
-                total = maxOf(presenter.getItemCountInCategories(catId), items.size),
+                total = maxOf(totalCount, items.size),
                 unread = items.sumOf { it.manga.unread },
                 isHidden = category.isHidden,
                 sortLabel = context.getString(category.sortRes()),
@@ -103,7 +115,7 @@ fun buildLibraryUiState(
             .indexOfFirst { it.order == activeCategoryOrder }
             .takeIf { it >= 0 }
             ?: categories
-                .indexOfFirst { it.id == presenter.currentCategory }
+                .indexOfFirst { it.id == currentCategorySnapshot }
                 .takeIf { it >= 0 }
             ?: 0
 
@@ -148,7 +160,7 @@ fun buildLibraryUiState(
         isRefreshing = isRefreshing,
         isIndexingDownloads = isIndexingDownloads,
         errorMessage = null,
-        hasActiveFilters = presenter.hasActiveFilters,
+        hasActiveFilters = hasActiveFiltersSnapshot,
         refreshEnabled = refreshEnabled,
         globalSearchQuery = query.takeIf { showGlobalSearch },
         scrollToTopToken = scrollToTopToken,

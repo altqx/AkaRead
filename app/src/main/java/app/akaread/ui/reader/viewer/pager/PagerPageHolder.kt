@@ -52,6 +52,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import timber.log.Timber
 import java.io.InputStream
+import java.nio.ByteBuffer
 import kotlin.math.min
 import kotlin.math.roundToInt
 
@@ -605,40 +606,42 @@ class PagerPageHolder(
                     stream2 = openedStream2
                     val isAnimated = ImageUtil.isAnimatedAndSupported(openedStream)
                     openStream = this@PagerPageHolder.mergeOrSplitPages(openedStream, openedStream2, isAnimated)
-                    withUIContext {
-                        val bgColor = ReaderBackgroundColor.fromPreference(viewer.config.readerTheme)
-                        if (!isAnimated) {
-                            if (bgColor.isSmartColor) {
-                                val bgType = getBGType(viewer.config.readerTheme, context)
-                                if (page.bg != null && page.bgType == bgType) {
-                                    setImage(openStream, false, imageConfig)
-                                    pageView?.background = page.bg
-                                }
-                                // if the user switches to automatic when pages are already cached, the bg needs to be loaded
-                                else {
-                                    val bytesArray = openStream.readBytes()
-                                    val bytesStream = bytesArray.inputStream()
-                                    setImage(bytesStream, false, imageConfig)
-                                    closeStreams(bytesStream)
-
-                                    try {
-                                        pageView?.background = setBG(bytesArray)
-                                    } catch (e: Exception) {
-                                        Timber.e(e.localizedMessage)
-                                        pageView?.background = ColorDrawable(Color.WHITE)
-                                    } finally {
-                                        page.bg = pageView?.background
-                                        page.bgType = bgType
-                                    }
-                                }
-                            } else {
-                                setImage(openStream, false, imageConfig)
-                            }
-                        } else {
-                            setImage(openStream, true, imageConfig)
+                    val bgColor = ReaderBackgroundColor.fromPreference(viewer.config.readerTheme)
+                    if (isAnimated) {
+                        val animatedBuffer = ByteBuffer.wrap(openStream.use { it.readBytes() })
+                        withUIContext {
+                            setImage(animatedBuffer, imageConfig)
                             if (bgColor.isSmartColor && page.bg != null) {
                                 pageView?.background = page.bg
                             }
+                        }
+                    } else if (bgColor.isSmartColor) {
+                        val bgType = getBGType(viewer.config.readerTheme, context)
+                        if (page.bg != null && page.bgType == bgType) {
+                            withUIContext {
+                                setImage(openStream, false, imageConfig)
+                                pageView?.background = page.bg
+                            }
+                        } else {
+                            val bytesArray = openStream.use { it.readBytes() }
+                            val computedBg =
+                                try {
+                                    setBG(bytesArray)
+                                } catch (e: Exception) {
+                                    Timber.e(e.localizedMessage)
+                                    ColorDrawable(Color.WHITE)
+                                }
+                            val bytesStream = bytesArray.inputStream()
+                            withUIContext {
+                                setImage(bytesStream, false, imageConfig)
+                                pageView?.background = computedBg
+                                page.bg = computedBg
+                                page.bgType = bgType
+                            }
+                        }
+                    } else {
+                        withUIContext {
+                            setImage(openStream, false, imageConfig)
                         }
                     }
                 } catch (e: CancellationException) {
@@ -693,15 +696,35 @@ class PagerPageHolder(
     private suspend fun setBG(bytesArray: ByteArray): Drawable =
         withContext(Default) {
             val preferences by fromAppGraph { it.preferencesHelper }
-            ImageUtil.autoSetBackground(
-                BitmapFactory.decodeByteArray(
-                    bytesArray,
-                    0,
-                    bytesArray.size,
-                ),
-                preferences.readerTheme().get() == 2,
-                context,
-            )
+            val bounds = decodeBounds(bytesArray)
+            val maxDim = maxOf(bounds.outWidth, bounds.outHeight)
+            var sampleSize = 1
+            while (maxDim / (sampleSize * 2) >= BG_SAMPLE_TARGET_PX) {
+                sampleSize *= 2
+            }
+            val decodeOptions =
+                BitmapFactory.Options().apply {
+                    inSampleSize = sampleSize
+                    inPreferredConfig = Bitmap.Config.RGB_565
+                }
+            val bitmap = BitmapFactory.decodeByteArray(bytesArray, 0, bytesArray.size, decodeOptions)
+            try {
+                ImageUtil.autoSetBackground(
+                    bitmap,
+                    preferences.readerTheme().get() == 2,
+                    context,
+                )
+            } finally {
+                if (bitmap != null && !bitmap.isRecycled) {
+                    bitmap.recycle()
+                }
+            }
+        }
+
+    private fun decodeBounds(bytes: ByteArray): BitmapFactory.Options =
+        BitmapFactory.Options().apply {
+            inJustDecodeBounds = true
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, this)
         }
 
     /**
@@ -803,45 +826,53 @@ class PagerPageHolder(
                     closeStreams(imageStream)
                     Timber.e("Cannot split page ${e.message}")
                     return imageBytes.inputStream()
+                } ?: run {
+                    closeStreams(imageStream)
+                    return imageBytes.inputStream()
                 }
-            val isLTR = (viewer !is R2LPagerViewer).xor(viewer.config.invertDoublePages)
-            return ImageUtil.splitBitmap(imageBitmap, (page.firstHalf == false).xor(!isLTR)) {
-                scope.launchUI {
-                    if (it == 100) {
-                        setProgress(100)
-                    } else {
-                        setProgress(it)
-                    }
+            return try {
+                val isLTR = (viewer !is R2LPagerViewer).xor(viewer.config.invertDoublePages)
+                ImageUtil.splitBitmap(imageBitmap, (page.firstHalf == false).xor(!isLTR)) {
+                    scope.launchUI { setProgress(it) }
+                }
+            } finally {
+                if (!imageBitmap.isRecycled) {
+                    imageBitmap.recycle()
                 }
             }
         }
         if (imageStream2 == null) {
             if (viewer.config.splitPages && page.longPage == null) {
                 val imageBytes = imageStream.readBytes()
-                val imageBitmap =
-                    try {
-                        BitmapFactory.decodeByteArray(imageBytes, 0, imageBytes.size)
-                    } catch (e: Exception) {
-                        closeStreams(imageStream)
-                        page.longPage = true
-                        splitDoublePages()
-                        Timber.e("Cannot split page ${e.message}")
-                        return imageBytes.inputStream()
-                    }
-                val height = imageBitmap.height
-                val width = imageBitmap.width
+                val bounds = decodeBounds(imageBytes)
+                val height = bounds.outHeight
+                val width = bounds.outWidth
+                if (height <= 0 || width <= 0) {
+                    closeStreams(imageStream)
+                    page.longPage = true
+                    splitDoublePages()
+                    Timber.e("Cannot split page: invalid bounds")
+                    return imageBytes.inputStream()
+                }
                 return if (height < width) {
                     closeStreams(imageStream)
                     page.longPage = true
                     splitDoublePages()
-                    val isLTR = (viewer !is R2LPagerViewer).xor(viewer.config.invertDoublePages)
-                    return ImageUtil.splitBitmap(imageBitmap, !isLTR) {
-                        scope.launchUI {
-                            if (it == 100) {
-                                setProgress(100)
-                            } else {
-                                setProgress(it)
-                            }
+                    val imageBitmap =
+                        try {
+                            BitmapFactory.decodeByteArray(imageBytes, 0, imageBytes.size)
+                        } catch (e: Exception) {
+                            Timber.e("Cannot split page ${e.message}")
+                            return imageBytes.inputStream()
+                        } ?: return imageBytes.inputStream()
+                    try {
+                        val isLTR = (viewer !is R2LPagerViewer).xor(viewer.config.invertDoublePages)
+                        ImageUtil.splitBitmap(imageBitmap, !isLTR) {
+                            scope.launchUI { setProgress(it) }
+                        }
+                    } finally {
+                        if (!imageBitmap.isRecycled) {
+                            imageBitmap.recycle()
                         }
                     }
                 } else {
@@ -861,19 +892,17 @@ class PagerPageHolder(
             return supportHingeIfThere(stream)
         }
         val imageBytes = imageStream.readBytes()
-        val imageBitmap =
-            try {
-                BitmapFactory.decodeByteArray(imageBytes, 0, imageBytes.size)
-            } catch (e: Exception) {
-                closeStreams(imageStream, imageStream2)
-                page.fullPage = true
-                splitDoublePages()
-                Timber.e("Cannot combine pages ${e.message}")
-                return supportHingeIfThere(imageBytes.inputStream())
-            }
+        val bounds = decodeBounds(imageBytes)
         scope.launchUI { setProgress(96) }
-        val height = imageBitmap.height
-        val width = imageBitmap.width
+        val height = bounds.outHeight
+        val width = bounds.outWidth
+        if (height <= 0 || width <= 0) {
+            closeStreams(imageStream, imageStream2)
+            page.fullPage = true
+            splitDoublePages()
+            Timber.e("Cannot combine pages: invalid bounds")
+            return supportHingeIfThere(imageBytes.inputStream())
+        }
 
         val imageBytes2 by lazy { imageStream2.readBytes() }
         val isLTR = (viewer !is R2LPagerViewer).xor(viewer.config.invertDoublePages)
@@ -881,7 +910,7 @@ class PagerPageHolder(
         val pages = page.chapter.pages
         if (height < width) {
             if (extraPage?.index == 1) {
-                setExtraPageBitmap(imageBytes2, isLTR)
+                setExtraPageBitmap(imageBytes2, isLTR)?.recycle()
             }
             closeStreams(imageStream, imageStream2)
             val oldValue = page.fullPage
@@ -912,120 +941,159 @@ class PagerPageHolder(
                 )
             val resultStream =
                 if (degrees != 0f) {
-                    imageBitmap.recycle()
                     ImageUtil.rotateImage(imageBytes, degrees)
                 } else {
                     imageBytes.inputStream()
                 }
             return supportHingeIfThere(resultStream)
         }
-        val isNotEndPage: ReaderPage.() -> Boolean =
-            { isEndPage != true || (page.endPageConfidence ?: 0) > (endPageConfidence ?: 0) }
-        var earlyImageBitmap2: Bitmap? = null
-        val isFirstPageNotEnd by lazy { pages?.get(0)?.let { it.isNotEndPage() } != false }
-        val isThirdPageNotEnd by lazy { pages?.getOrNull(2)?.let { it.isNotEndPage() } == true }
-        val shouldShiftAnyway = !viewer.activity.manuallyShiftedPages && page.endPageConfidence == 3
-        if (page.index <= 2 && page.isEndPage == null && page.fullPage == null) {
-            page.endPageConfidence = imageBitmap.isPagePadded(rightSide = !isLTR)
-            if (extraPage?.index == 1 && extraPage?.isEndPage == null) {
-                earlyImageBitmap2 = setExtraPageBitmap(imageBytes2, isLTR)
-            }
-            if (page.index == 1 &&
-                page.isEndPage == true &&
-                viewer.config.shiftDoublePage &&
-                (isFirstPageNotEnd || isThirdPageNotEnd)
-            ) {
-                shiftDoublePages(false)
-                return supportHingeIfThere(imageBytes.inputStream())
-            } else if (page.isEndPage == true &&
-                when (page.index) {
-                    // 3rd page shouldn't shift if the 1st page is a spread
-                    2 -> pages?.get(0)?.fullPage != true
-                    // 2nd page shouldn't shift if the 1st page is more likely an end page
-                    1 -> isFirstPageNotEnd
-                    // 1st page shouldn't shift if the 2nd page is definitely an end page
-                    0 -> extraPage?.endPageConfidence != 3 || page.endPageConfidence == 3
-                    else -> false
+        var imageBitmap: Bitmap? = null
+        var imageBitmap2: Bitmap? = null
+        try {
+            val isNotEndPage: ReaderPage.() -> Boolean =
+                { isEndPage != true || (page.endPageConfidence ?: 0) > (endPageConfidence ?: 0) }
+            val isFirstPageNotEnd by lazy { pages?.get(0)?.let { it.isNotEndPage() } != false }
+            val isThirdPageNotEnd by lazy { pages?.getOrNull(2)?.let { it.isNotEndPage() } == true }
+            val shouldShiftAnyway = !viewer.activity.manuallyShiftedPages && page.endPageConfidence == 3
+            if (page.index <= 2 && page.isEndPage == null && page.fullPage == null) {
+                imageBitmap =
+                    try {
+                        BitmapFactory.decodeByteArray(imageBytes, 0, imageBytes.size)
+                    } catch (e: Exception) {
+                        closeStreams(imageStream, imageStream2)
+                        page.fullPage = true
+                        splitDoublePages()
+                        Timber.e("Cannot combine pages ${e.message}")
+                        return supportHingeIfThere(imageBytes.inputStream())
+                    }
+                if (imageBitmap != null) {
+                    page.endPageConfidence = imageBitmap.isPagePadded(rightSide = !isLTR)
                 }
-            ) {
+                if (extraPage?.index == 1 && extraPage?.isEndPage == null) {
+                    imageBitmap2 = setExtraPageBitmap(imageBytes2, isLTR)
+                }
+                if (page.index == 1 &&
+                    page.isEndPage == true &&
+                    viewer.config.shiftDoublePage &&
+                    (isFirstPageNotEnd || isThirdPageNotEnd)
+                ) {
+                    closeStreams(imageStream, imageStream2)
+                    shiftDoublePages(false)
+                    return supportHingeIfThere(imageBytes.inputStream())
+                } else if (page.isEndPage == true &&
+                    when (page.index) {
+                        2 -> pages?.get(0)?.fullPage != true
+                        1 -> isFirstPageNotEnd
+                        0 -> extraPage?.endPageConfidence != 3 || page.endPageConfidence == 3
+                        else -> false
+                    }
+                ) {
+                    closeStreams(imageStream, imageStream2)
+                    shiftDoublePages(true)
+                    extraPage = null
+                    return supportHingeIfThere(imageBytes.inputStream())
+                }
+            } else if (shouldShiftAnyway && (page.index == 0 || page.index == 2)) {
+                closeStreams(imageStream, imageStream2)
                 shiftDoublePages(true)
                 extraPage = null
                 return supportHingeIfThere(imageBytes.inputStream())
+            } else if (shouldShiftAnyway &&
+                page.index == 1 &&
+                viewer.config.shiftDoublePage &&
+                (isFirstPageNotEnd && isThirdPageNotEnd)
+            ) {
+                closeStreams(imageStream, imageStream2)
+                shiftDoublePages(false)
+                return supportHingeIfThere(imageBytes.inputStream())
             }
-        } else if (shouldShiftAnyway && (page.index == 0 || page.index == 2)) {
-            // if for some reason the first page should be by itself but its not, fix that
-            shiftDoublePages(true)
-            extraPage = null
-            return supportHingeIfThere(imageBytes.inputStream())
-        } else if (shouldShiftAnyway &&
-            page.index == 1 &&
-            viewer.config.shiftDoublePage &&
-            (isFirstPageNotEnd && isThirdPageNotEnd)
-        ) {
-            shiftDoublePages(false)
-            return supportHingeIfThere(imageBytes.inputStream())
-        }
 
-        val imageBitmap2 =
-            earlyImageBitmap2 ?: try {
-                BitmapFactory.decodeByteArray(imageBytes2, 0, imageBytes2.size)
-            } catch (e: Exception) {
+            val bounds2 =
+                imageBitmap2?.let {
+                    BitmapFactory.Options().apply {
+                        outWidth = it.width
+                        outHeight = it.height
+                    }
+                } ?: decodeBounds(imageBytes2)
+            scope.launchUI { setProgress(97) }
+            val height2 = bounds2.outHeight
+            val width2 = bounds2.outWidth
+
+            if (height2 <= 0 || width2 <= 0 || height2 < width2) {
                 closeStreams(imageStream, imageStream2)
                 extraPage?.fullPage = true
                 page.isolatedPage = true
                 splitDoublePages()
-                Timber.e("Cannot combine pages ${e.message}")
                 return supportHingeIfThere(imageBytes.inputStream())
             }
-        scope.launchUI { setProgress(97) }
-        val height2 = imageBitmap2.height
-        val width2 = imageBitmap2.width
-
-        if (height2 < width2) {
+            val bg = ThemeUtil.readerBackgroundColor(viewer.config.readerTheme)
             closeStreams(imageStream, imageStream2)
-            extraPage?.fullPage = true
-            page.isolatedPage = true
-            splitDoublePages()
-            return supportHingeIfThere(imageBytes.inputStream())
-        }
-        val bg = ThemeUtil.readerBackgroundColor(viewer.config.readerTheme)
-        closeStreams(imageStream, imageStream2)
-        extraPage?.let { extraPage ->
-            val shouldSubShiftAnyway =
-                !viewer.activity.manuallyShiftedPages &&
-                    extraPage.isStartPage == true &&
-                    extraPage.endPageConfidence == 0
-            if (extraPage.index <= 2 &&
-                extraPage.endPageConfidence != 3 &&
-                extraPage.isStartPage == null &&
-                extraPage.fullPage == null
-            ) {
-                extraPage.startPageConfidence = imageBitmap2.isPagePadded(rightSide = isLTR)
-                if (extraPage.isStartPage == true) {
-                    if (extraPage.endPageConfidence != null) {
-                        extraPage.endPageConfidence = 0
-                    }
-                    shiftDoublePages(page.index == 0 || pages?.get(0)?.fullPage == true)
-                    this.extraPage = null
+
+            val decodedBitmap2 =
+                imageBitmap2 ?: try {
+                    BitmapFactory.decodeByteArray(imageBytes2, 0, imageBytes2.size)
+                } catch (e: Exception) {
+                    extraPage?.fullPage = true
+                    page.isolatedPage = true
+                    splitDoublePages()
+                    Timber.e("Cannot combine pages ${e.message}")
+                    return supportHingeIfThere(imageBytes.inputStream())
+                } ?: run {
+                    extraPage?.fullPage = true
+                    page.isolatedPage = true
+                    splitDoublePages()
                     return supportHingeIfThere(imageBytes.inputStream())
                 }
-            } else if (shouldSubShiftAnyway && page.index == 1 && !viewer.config.shiftDoublePage) {
-                shiftDoublePages(true)
-                return supportHingeIfThere(imageBytes.inputStream())
-            }
-        }
-        // If page has been removed in another thread, don't show it
-        if (extraPage == null) {
-            return supportHingeIfThere(imageBytes.inputStream())
-        }
-        return ImageUtil.mergeBitmaps(imageBitmap, imageBitmap2, isLTR, bg, viewer.config.hingeGapSize, context) {
-            scope.launchUI {
-                if (it == 100) {
-                    setProgress(100)
-                } else {
-                    setProgress(it)
+            imageBitmap2 = decodedBitmap2
+
+            extraPage?.let { extraPage ->
+                val shouldSubShiftAnyway =
+                    !viewer.activity.manuallyShiftedPages &&
+                        extraPage.isStartPage == true &&
+                        extraPage.endPageConfidence == 0
+                if (extraPage.index <= 2 &&
+                    extraPage.endPageConfidence != 3 &&
+                    extraPage.isStartPage == null &&
+                    extraPage.fullPage == null
+                ) {
+                    extraPage.startPageConfidence = decodedBitmap2.isPagePadded(rightSide = isLTR)
+                    if (extraPage.isStartPage == true) {
+                        if (extraPage.endPageConfidence != null) {
+                            extraPage.endPageConfidence = 0
+                        }
+                        shiftDoublePages(page.index == 0 || pages?.get(0)?.fullPage == true)
+                        this.extraPage = null
+                        return supportHingeIfThere(imageBytes.inputStream())
+                    }
+                } else if (shouldSubShiftAnyway && page.index == 1 && !viewer.config.shiftDoublePage) {
+                    shiftDoublePages(true)
+                    return supportHingeIfThere(imageBytes.inputStream())
                 }
             }
+            if (extraPage == null) {
+                return supportHingeIfThere(imageBytes.inputStream())
+            }
+            val decodedBitmap1 =
+                imageBitmap ?: try {
+                    BitmapFactory.decodeByteArray(imageBytes, 0, imageBytes.size)
+                } catch (e: Exception) {
+                    page.fullPage = true
+                    splitDoublePages()
+                    Timber.e("Cannot combine pages ${e.message}")
+                    return supportHingeIfThere(imageBytes.inputStream())
+                } ?: run {
+                    page.fullPage = true
+                    splitDoublePages()
+                    return supportHingeIfThere(imageBytes.inputStream())
+                }
+            imageBitmap = decodedBitmap1
+
+            return ImageUtil.mergeBitmaps(decodedBitmap1, decodedBitmap2, isLTR, bg, viewer.config.hingeGapSize, context) {
+                scope.launchUI { setProgress(it) }
+            }
+        } finally {
+            imageBitmap?.let { if (!it.isRecycled) it.recycle() }
+            imageBitmap2?.let { if (!it.isRecycled) it.recycle() }
         }
     }
 
@@ -1065,17 +1133,31 @@ class PagerPageHolder(
                         splitDoublePages()
                     }
                     return imageBytes.inputStream()
+                } ?: run {
+                    closeStreams(imageStream)
+                    val wasNotFullPage = page.fullPage != true
+                    page.fullPage = true
+                    if (wasNotFullPage) {
+                        splitDoublePages()
+                    }
+                    return imageBytes.inputStream()
                 }
-            val isLTR = (viewer !is R2LPagerViewer).xor(viewer.config.invertDoublePages)
-            val bg = ThemeUtil.readerBackgroundColor(viewer.config.readerTheme)
-            return ImageUtil.padSingleImage(
-                imageBitmap = imageBitmap,
-                isLTR = isLTR,
-                atBeginning = if (viewer.config.doublePages) page.index == 0 else null,
-                background = bg,
-                hingeGap = viewer.config.hingeGapSize,
-                context = context,
-            )
+            return try {
+                val isLTR = (viewer !is R2LPagerViewer).xor(viewer.config.invertDoublePages)
+                val bg = ThemeUtil.readerBackgroundColor(viewer.config.readerTheme)
+                ImageUtil.padSingleImage(
+                    imageBitmap = imageBitmap,
+                    isLTR = isLTR,
+                    atBeginning = if (viewer.config.doublePages) page.index == 0 else null,
+                    background = bg,
+                    hingeGap = viewer.config.hingeGapSize,
+                    context = context,
+                )
+            } finally {
+                if (!imageBitmap.isRecycled) {
+                    imageBitmap.recycle()
+                }
+            }
         }
         return imageStream
     }
@@ -1118,6 +1200,7 @@ class PagerPageHolder(
         } + item.hashCode()
 }
 
+private const val BG_SAMPLE_TARGET_PX = 256
 private const val ZOOM_STEP = 1.25f
 
 /** Per-tick scale multiplier at full rate for [PagerPageHolder.zoomBy]'s held zoom. */

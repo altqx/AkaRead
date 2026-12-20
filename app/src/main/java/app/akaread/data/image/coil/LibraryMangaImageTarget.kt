@@ -12,6 +12,7 @@ import coil3.request.ImageRequest
 import coil3.target.ImageViewTarget
 import app.akaread.data.cache.CoverCache
 import app.akaread.data.database.models.Manga
+import app.akaread.util.storage.DiskUtil
 import app.akaread.util.system.launchIO
 import app.akaread.di.fromAppGraph
 
@@ -60,7 +61,19 @@ inline fun ImageView.loadManga(
 
 /** Drops this manga's cover from the shared memory cache entry every loader reads from. */
 fun ImageLoader.removeCoverFromMemory(manga: Manga) {
-    memoryCache?.remove(MemoryCache.Key(manga.key()))
+    val cache = memoryCache ?: return
+    val thumbnailUrl = manga.thumbnail_url?.takeIf { it.isNotBlank() }
+    val keysToRemove =
+        buildSet {
+            add(manga.key())
+            if (thumbnailUrl != null) {
+                add(DiskUtil.hashKeyForDisk(thumbnailUrl))
+                add(thumbnailUrl)
+            }
+        }
+    cache.keys
+        .filter { it.key in keysToRemove }
+        .forEach { cache.remove(it) }
 }
 
 fun Palette.getBestColor(defaultColor: Int) = getBestColor() ?: defaultColor

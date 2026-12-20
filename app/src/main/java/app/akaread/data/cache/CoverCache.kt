@@ -58,7 +58,7 @@ class CoverCache(
         CoverCacheStorage(
             cacheDir = getCacheDir(COVERS_DIR),
             customCoverCacheDir = getCacheDir(CUSTOM_COVERS_DIR),
-            onlineCoverDirectory = File(context.cacheDir, ONLINE_COVERS_DIR).also { it.mkdirs() },
+            onlineCoverDirectory = File(context.cacheDir, ONLINE_COVERS_DIR),
         )
 
     private var lastClean = 0L
@@ -132,7 +132,9 @@ class CoverCache(
         manga: Manga,
         inputStream: InputStream,
     ) {
-        getCustomCoverFile(manga).outputStream().use {
+        val file = getCustomCoverFile(manga)
+        file.parentFile?.mkdirs()
+        file.outputStream().use {
             inputStream.copyTo(it)
             context.imageLoader.removeCoverFromMemory(manga)
         }
@@ -237,8 +239,8 @@ class CoverCache(
     }
 
     private fun getCacheDir(dir: String): File =
-        context.getExternalFilesDir(dir)
-            ?: File(context.filesDir, dir).also { it.mkdirs() }
+        context.getExternalFilesDir(null)?.let { File(it, dir) }
+            ?: File(context.filesDir, dir)
 }
 
 internal class CoverCacheStorage(

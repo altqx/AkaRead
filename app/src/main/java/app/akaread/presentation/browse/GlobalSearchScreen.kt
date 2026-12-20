@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ErrorOutline
@@ -30,6 +31,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -45,6 +47,7 @@ import app.akaread.R
 import app.akaread.presentation.core.components.LoadingScreen
 import app.akaread.presentation.core.components.MangaCover
 
+@Immutable
 data class GlobalSearchMangaUi(
     val id: Long? = null,
     val sourceId: Long = 0L,
@@ -56,6 +59,7 @@ data class GlobalSearchMangaUi(
     val unreadCount: Int = 0,
 )
 
+@Immutable
 data class GlobalSearchSourceUi(
     val sourceId: Long,
     val sourceName: String,
@@ -68,6 +72,7 @@ data class GlobalSearchSourceUi(
     val errorMessage: String? = null,
 )
 
+@Immutable
 data class GlobalSearchState(
     val query: String = "",
     val sources: List<GlobalSearchSourceUi> = emptyList(),
@@ -336,7 +341,14 @@ fun MangaGridSection(
         contentPadding = PaddingValues(horizontal = 16.dp),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        items(mangas) { manga ->
+        itemsIndexed(
+            items = mangas,
+            key = { index, manga ->
+                val id = manga.id
+                if (id != null && id != -1L) "${manga.sourceId}-$id-$index" else "${manga.sourceId}-${manga.title}-$index"
+            },
+            contentType = { _, _ -> "global-search-manga" },
+        ) { _, manga ->
             GlobalSearchMangaGridItem(
                 manga = manga,
                 onClick = { onItemClick(manga) },

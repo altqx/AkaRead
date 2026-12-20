@@ -67,7 +67,6 @@ import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.Locale
@@ -136,29 +135,31 @@ class MangaDetailsPresenter(
             .filter { it == manga.id }
             .onEach { fetchChapters() }
             .launchIn(presenterScope)
-        tracks = db.getTracks(manga).executeAsBlocking()
-        if (manga.isLocal()) {
-            refreshAll()
-        } else if (!manga.initialized) {
+        val needsRemoteRefresh = manga.isLocal() || !manga.initialized
+        if (!manga.isLocal() && !manga.initialized) {
             isLoading = true
             controller.setRefresh(true)
             controller.updateHeader()
-            refreshAll()
-        } else {
-            runBlocking { getChapters() }
-            controller.updateChapters(this.chapters)
-            getHistory()
         }
         presenterScope.launch {
+            tracks = withContext(Dispatchers.IO) { db.getTracks(manga).executeAsBlocking() }
             setTrackItems()
+            if (needsRemoteRefresh) {
+                refreshAll()
+            } else {
+                getChapters()
+                withContext(Dispatchers.Main) { view?.updateChapters(this@MangaDetailsPresenter.chapters) }
+                getHistory()
+            }
+            refreshTracking(false)
         }
-        refreshTracking(false)
         if (!downloadManager.isCacheInitialized) {
             presenterScope.launch {
                 downloadManager.awaitDownloadCacheReady()
-                // The initial download filter may have run before the cache knew about any files.
-                getChapters()
-                withContext(Dispatchers.Main) { view?.updateChapters(chapters) }
+                if (allChapters.isNotEmpty()) {
+                    refreshChapterDownloadStatuses()
+                    withContext(Dispatchers.Main) { view?.updateChapters(chapters) }
+                }
             }
         }
     }
@@ -199,6 +200,19 @@ class MangaDetailsPresenter(
             }
     }
 
+    private fun refreshChapterDownloadStatuses() {
+        val currentChapters = allChapters
+        if (currentChapters.isEmpty()) return
+        setDownloadedChapters(currentChapters)
+        this.chapters = applyChapterFilters(currentChapters)
+        missingChapters =
+            if (preferences.showChapterMissingWarnings().get()) {
+                chapterGaps(this.chapters, currentChapters.size, sortDescending())
+            } else {
+                emptyList()
+            }
+    }
+
     private fun getHistory() {
         presenterScope.launchIO {
             allHistory = manga.id?.let { db.getHistoryByMangaId(it).executeAsBlocking() }.orEmpty()
@@ -211,19 +225,23 @@ class MangaDetailsPresenter(
      * @param chapters the list of chapter from the database.
      */
     private fun setDownloadedChapters(chapters: List<ChapterItem>) {
+        val hasQueue = downloadManager.hasQueue()
+        val cacheInitialized = downloadManager.isCacheInitialized
         for (chapter in chapters) {
-            chapter.status =
-                if (downloadManager.isChapterDownloaded(chapter, manga)) {
-                    Download.State.DOWNLOADED
-                } else if (downloadManager.hasQueue()) {
-                    downloadManager.queue
-                        .find { it.chapter.id == chapter.id }
-                        ?.status ?: Download.State.default
-                } else if (!downloadManager.isCacheInitialized) {
-                    Download.State.PENDING
-                } else {
-                    Download.State.NOT_DOWNLOADED
-                }
+            if (downloadManager.isChapterDownloaded(chapter, manga)) {
+                chapter.download = null
+                chapter.status = Download.State.DOWNLOADED
+            } else if (hasQueue) {
+                val download = downloadManager.getChapterDownloadOrNull(chapter)
+                chapter.download = download
+                chapter.status = download?.status ?: Download.State.default
+            } else if (!cacheInitialized) {
+                chapter.download = null
+                chapter.status = Download.State.PENDING
+            } else {
+                chapter.download = null
+                chapter.status = Download.State.NOT_DOWNLOADED
+            }
         }
     }
 
@@ -247,17 +265,8 @@ class MangaDetailsPresenter(
      * Converts a chapter from the database to an extended model, allowing to store new fields.
      */
     private fun Chapter.toModel(): ChapterItem {
-        // Create the model object.
         val model = ChapterItem(this, manga)
         model.isLocked = isLockedFromSearch
-
-        // Find an active download for this chapter.
-        val download = downloadManager.queue.find { it.chapter.id == id }
-
-        if (download != null) {
-            // If there's an active download, assign it.
-            model.download = download
-        }
         return model
     }
 

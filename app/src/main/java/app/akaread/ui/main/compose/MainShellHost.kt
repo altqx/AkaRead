@@ -53,6 +53,7 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
@@ -257,17 +258,11 @@ fun MainShellHost(
                             }
                         }
                     } else if (state.appBarVisible) {
-                        val topBarBg =
-                            when {
-                                state.appBarContainerColor != null -> state.appBarContainerColor!!
-                                state.statusBarTransparent && !state.appBarSolid -> Color.Transparent
-                                else ->
-                                    lerp(
-                                        MaterialTheme.colorScheme.surface,
-                                        MaterialTheme.colorScheme.surfaceContainer,
-                                        state.appBarScrollProgress.coerceIn(0f, 1f),
-                                    )
-                            }
+                        val surfaceColor = MaterialTheme.colorScheme.surface
+                        val surfaceContainerColor = MaterialTheme.colorScheme.surfaceContainer
+                        val containerOverride =
+                            state.appBarContainerColor
+                                ?: if (state.statusBarTransparent && !state.appBarSolid) Color.Transparent else null
                         Column(
                             modifier =
                                 Modifier
@@ -275,29 +270,42 @@ fun MainShellHost(
                                     .fillMaxWidth(),
                         ) {
                             if (statusTopDp > 0.dp) {
-                                val blurStatusBar =
-                                    blurState != null &&
-                                        !(state.statusBarTransparent && !state.appBarSolid && state.appBarContainerColor == null)
-                                Surface(
-                                    color =
-                                        when {
-                                            state.statusBarTransparent && !state.appBarSolid && state.appBarContainerColor == null ->
-                                                Color.Transparent
-                                            blurStatusBar -> Color.Transparent
-                                            else -> topBarBg
-                                        },
+                                val transparentStatus =
+                                    state.statusBarTransparent && !state.appBarSolid && state.appBarContainerColor == null
+                                val blurStatusBar = blurState != null && !transparentStatus && state.appBarContainerColor == null
+                                val statusBarModifier =
+                                    when {
+                                        transparentStatus -> Modifier
+                                        state.appBarContainerColor != null -> {
+                                            val overrideColor = state.appBarContainerColor!!
+                                            if (blurState != null) {
+                                                Modifier.blurBarBackground(blurState, overrideColor.copy(alpha = 0.72f))
+                                            } else {
+                                                Modifier.drawBehind { drawRect(overrideColor) }
+                                            }
+                                        }
+                                        blurStatusBar ->
+                                            Modifier
+                                                .blurBarBackground(blurState, surfaceColor.copy(alpha = 0.72f))
+                                                .drawBehind {
+                                                    val p = state.appBarScrollProgress.coerceIn(0f, 1f)
+                                                    if (p > 0.01f) {
+                                                        drawRect(surfaceContainerColor.copy(alpha = 0.22f * p))
+                                                    }
+                                                }
+                                        else ->
+                                            Modifier.drawBehind {
+                                                val p = state.appBarScrollProgress.coerceIn(0f, 1f)
+                                                drawRect(lerp(surfaceColor, surfaceContainerColor, p))
+                                            }
+                                    }
+                                Box(
                                     modifier =
                                         Modifier
                                             .fillMaxWidth()
                                             .height(statusTopDp)
-                                            .then(
-                                                if (blurStatusBar) {
-                                                    Modifier.blurBarBackground(blurState, topBarBg.copy(alpha = 0.72f))
-                                                } else {
-                                                    Modifier
-                                                },
-                                            ),
-                                ) {}
+                                            .then(statusBarModifier),
+                                )
                             }
                             Box(
                                 modifier =
@@ -325,11 +333,9 @@ fun MainShellHost(
                                     onSearchLongPress = { activity.onShellSearchLongPress() },
                                     onNavigationClick = navClick,
                                     navigationIcon = navIcon,
-                                    scrollProgress = state.appBarScrollProgress,
-                                    toolbarTitleAlphaOverride = state.toolbarTitleAlpha,
-                                    containerColorOverride =
-                                        state.appBarContainerColor
-                                            ?: if (state.statusBarTransparent && !state.appBarSolid) Color.Transparent else null,
+                                    scrollProgressProvider = { state.appBarScrollProgress },
+                                    titleAlphaProvider = { state.toolbarTitleAlpha ?: 1f },
+                                    containerColorOverride = containerOverride,
                                     useLargeToolbar = state.useLargeToolbar,
                                     incognitoVisible = state.incognitoVisible,
                                     searchHint = state.searchHint.ifEmpty { state.searchTitleText.orEmpty() },
@@ -373,15 +379,14 @@ fun MainShellHost(
                         )
                     }
 
-                    val bottomBarVisibleDp =
+                    val restingBottomBarVisiblePx =
                         if (!state.isTablet && state.bottomNavVisible) {
                             val barPx = state.bottomBarHeightPx.takeIf { it > 0 } ?: with(density) { 80.dp.roundToPx() }
-                            with(density) {
-                                ((barPx - navBarBottomPx).coerceAtLeast(0) * (1f - state.bottomBarHiddenProgress)).toDp()
-                            }
+                            (barPx - navBarBottomPx).coerceAtLeast(0)
                         } else {
-                            0.dp
+                            0
                         }
+                    val restingBottomBarVisibleDp = with(density) { restingBottomBarVisiblePx.toDp() }
 
                     SnackbarHost(
                         hostState = state.snackbarHostState,
@@ -394,8 +399,15 @@ fun MainShellHost(
                                     start = 16.dp,
                                     end = 16.dp,
                                     top = 8.dp,
-                                    bottom = bottomBarVisibleDp + 12.dp,
-                                ),
+                                    bottom = restingBottomBarVisibleDp + 12.dp,
+                                ).graphicsLayer {
+                                    translationY =
+                                        if (restingBottomBarVisiblePx > 0) {
+                                            restingBottomBarVisiblePx * state.bottomBarHiddenProgress
+                                        } else {
+                                            0f
+                                        }
+                                },
                     ) { data ->
                         val snackbarShape = RoundedCornerShape(16.dp)
                         Snackbar(
@@ -457,11 +469,13 @@ private fun RowScope.ShellMenuActions(
 ) {
     if (items.isEmpty()) return
 
-    val inlineCandidates = items.filter { it.isActionButton && it.icon != null }
-    val explicitOverflow = items.filter { !it.isActionButton || it.icon == null }
-    val inlineLimit = if (explicitOverflow.isNotEmpty()) (maxInline - 1).coerceAtLeast(1) else maxInline
-    val inlineItems = inlineCandidates.take(inlineLimit)
-    val overflowItems = inlineCandidates.drop(inlineLimit) + explicitOverflow
+    val (inlineItems, overflowItems) =
+        remember(items, maxInline) {
+            val inlineCandidates = items.filter { it.isActionButton && it.icon != null }
+            val explicitOverflow = items.filter { !it.isActionButton || it.icon == null }
+            val inlineLimit = if (explicitOverflow.isNotEmpty()) (maxInline - 1).coerceAtLeast(1) else maxInline
+            inlineCandidates.take(inlineLimit) to (inlineCandidates.drop(inlineLimit) + explicitOverflow)
+        }
 
     inlineItems.forEach { item ->
         if (item.hasSubMenu && item.subMenuItems.isNotEmpty()) {

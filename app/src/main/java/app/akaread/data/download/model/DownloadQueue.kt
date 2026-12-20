@@ -16,10 +16,18 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
 
 class DownloadQueue(
-    private val store: DownloadStore,
+    private val storeProvider: () -> DownloadStore,
     private val queue: MutableList<Download> = CopyOnWriteArrayList<Download>(),
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
 ) : List<Download> by queue {
+    constructor(
+        store: DownloadStore,
+        queue: MutableList<Download> = CopyOnWriteArrayList<Download>(),
+        scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
+    ) : this({ store }, queue, scope)
+
+    private val store: DownloadStore get() = storeProvider()
+
     private val _state = MutableStateFlow(emptyList<Download>())
 
     /** Emits the queue's contents on every change, so the downloader can re-pick what to run. */
@@ -27,12 +35,19 @@ class DownloadQueue(
 
     private val downloadListeners = CopyOnWriteArrayList<DownloadListener>()
 
+    private val downloadsByChapterId = ConcurrentHashMap<Long, Download>()
+
     private val pageObservers = ConcurrentHashMap<Download, Job>()
 
+    fun findByChapterId(chapterId: Long?): Download? =
+        if (chapterId == null) null else downloadsByChapterId[chapterId]
+
     fun addAll(downloads: List<Download>) {
+        if (downloads.isEmpty()) return
         downloads.forEach { download ->
             download.setStatusCallback(::setPagesFor)
             download.status = Download.State.QUEUE
+            download.chapter.id?.let { downloadsByChapterId[it] = download }
         }
         queue.addAll(downloads)
         store.addAll(downloads)
@@ -41,12 +56,13 @@ class DownloadQueue(
 
     fun remove(download: Download) {
         val removed = queue.remove(download)
+        download.chapter.id?.let { downloadsByChapterId.remove(it, download) }
         store.remove(download)
         detach(download)
         if (download.status == Download.State.DOWNLOADING || download.status == Download.State.QUEUE) {
             download.status = Download.State.NOT_DOWNLOADED
         }
-        downloadListeners.forEach { it.updateDownload(download) }
+        callListeners(download)
         if (removed) {
             _state.value = queue.toList()
         }
@@ -58,17 +74,42 @@ class DownloadQueue(
     }
 
     fun remove(chapter: Chapter) {
-        find { it.chapter.id == chapter.id }?.let { remove(it) }
+        findByChapterId(chapter.id)?.let { remove(it) }
     }
 
     fun remove(chapters: List<Chapter>) {
-        for (chapter in chapters) {
-            remove(chapter)
-        }
+        if (chapters.isEmpty()) return
+        val targets = chapters.mapNotNull { findByChapterId(it.id) }.distinct()
+        removeBatch(targets)
     }
 
     fun remove(manga: Manga) {
-        filter { it.manga.id == manga.id }.forEach { remove(it) }
+        val targets = queue.filter { it.manga.id == manga.id }
+        removeBatch(targets)
+    }
+
+    private fun removeBatch(targets: List<Download>) {
+        if (targets.isEmpty()) return
+        if (targets.size == 1) {
+            remove(targets[0])
+            return
+        }
+        val targetSet = targets.toHashSet()
+        queue.removeAll(targetSet)
+        val remaining = queue.toList()
+        targets.forEach { download ->
+            download.chapter.id?.let { downloadsByChapterId.remove(it, download) }
+            detach(download)
+            if (download.status == Download.State.DOWNLOADING || download.status == Download.State.QUEUE) {
+                download.status = Download.State.NOT_DOWNLOADED
+            }
+            callListeners(download)
+        }
+        store.clear()
+        if (remaining.isNotEmpty()) {
+            store.addAll(remaining)
+        }
+        _state.value = remaining
     }
 
     fun clear() {
@@ -77,15 +118,16 @@ class DownloadQueue(
             if (download.status == Download.State.DOWNLOADING || download.status == Download.State.QUEUE) {
                 download.status = Download.State.NOT_DOWNLOADED
             }
-            downloadListeners.forEach { it.updateDownload(download) }
+            callListeners(download)
         }
+        downloadsByChapterId.clear()
         queue.clear()
         store.clear()
         _state.value = queue.toList()
     }
 
     fun replaceAll(downloads: List<Download>) {
-        val retained = downloads.toSet()
+        val retained = downloads.toHashSet()
         queue
             .filter { it !in retained }
             .forEach { download ->
@@ -95,16 +137,20 @@ class DownloadQueue(
                 }
                 callListeners(download)
             }
+        downloadsByChapterId.clear()
         downloads.forEach { download ->
             download.setStatusCallback(::setPagesFor)
             if (download.status == Download.State.NOT_DOWNLOADED || download.status == Download.State.CHECKED) {
                 download.status = Download.State.QUEUE
             }
+            download.chapter.id?.let { downloadsByChapterId[it] = download }
         }
         queue.clear()
         queue.addAll(downloads)
         store.clear()
-        store.addAll(downloads)
+        if (downloads.isNotEmpty()) {
+            store.addAll(downloads)
+        }
         _state.value = queue.toList()
         updateListeners()
     }
@@ -115,31 +161,39 @@ class DownloadQueue(
     }
 
     private fun setPagesFor(download: Download) {
-        pageObservers.remove(download)?.cancel()
-        if (download.status == Download.State.DOWNLOADING && download in queue) {
-            val observerJob =
-                scope.launch {
-                    for (page in download.pages.orEmpty()) {
-                        launch {
-                            page.statusFlow.collect {
-                                withContext(Dispatchers.Main.immediate) { callListeners(download) }
+        val isQueued = download.chapter.id?.let { downloadsByChapterId[it] === download } ?: (download in queue)
+        if (download.status == Download.State.DOWNLOADING && isQueued) {
+            pageObservers.remove(download)?.cancel()
+            val pages = download.pages.orEmpty()
+            if (pages.isNotEmpty()) {
+                val observerJob =
+                    scope.launch {
+                        for (page in pages) {
+                            launch {
+                                page.statusFlow.collect {
+                                    if (downloadListeners.isNotEmpty()) {
+                                        withContext(Dispatchers.Main.immediate) { callListeners(download) }
+                                    }
+                                }
                             }
                         }
                     }
-                }
-            pageObservers.put(download, observerJob)?.cancel()
-            if (download !in queue) {
-                if (pageObservers.remove(download, observerJob)) {
+                pageObservers.put(download, observerJob)?.cancel()
+                val stillQueued = download.chapter.id?.let { downloadsByChapterId[it] === download } ?: (download in queue)
+                if (!stillQueued && pageObservers.remove(download, observerJob)) {
                     observerJob.cancel()
                 }
             }
+        } else {
+            pageObservers.remove(download)?.cancel()
         }
-        if (download.status != Download.State.DOWNLOADED) {
+        if (download.status != Download.State.DOWNLOADED && downloadListeners.isNotEmpty()) {
             scope.launch(Dispatchers.Main.immediate) { callListeners(download) }
         }
     }
 
     private fun callListeners(download: Download) {
+        if (downloadListeners.isEmpty()) return
         downloadListeners.forEach { it.updateDownload(download) }
     }
 

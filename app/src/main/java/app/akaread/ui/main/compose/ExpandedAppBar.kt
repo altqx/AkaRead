@@ -1,9 +1,5 @@
 package app.akaread.ui.main.compose
 
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
@@ -48,6 +44,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -90,8 +87,8 @@ fun ExpandedAppBar(
     onSearchLongPress: () -> Unit = {},
     onNavigationClick: (() -> Unit)? = null,
     navigationIcon: ImageVector? = null,
-    scrollProgress: Float = 0f,
-    toolbarTitleAlphaOverride: Float? = null,
+    scrollProgressProvider: () -> Float = { 0f },
+    titleAlphaProvider: () -> Float = { 1f },
     containerColorOverride: Color? = null,
     useLargeToolbar: Boolean = true,
     incognitoVisible: Boolean = false,
@@ -106,42 +103,45 @@ fun ExpandedAppBar(
             mode == AppBarMode.COMPACT || !useLargeToolbar -> AppBarMode.COMPACT
             else -> AppBarMode.EXPANDED
         }
-    val progress by animateFloatAsState(
-        targetValue = scrollProgress.coerceIn(0f, 1f),
-        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
-        label = "appBarCollapse",
-    )
     val haptic = LocalHapticFeedback.current
+    val surfaceColor = MaterialTheme.colorScheme.surface
+    val surfaceContainerColor = MaterialTheme.colorScheme.surfaceContainer
+    val blurTint = remember(surfaceColor) { surfaceColor.copy(alpha = 0.72f) }
+    val hairlineBaseColor = MaterialTheme.colorScheme.outlineVariant
 
-    val defaultSurfaceColor =
-        lerp(
-            MaterialTheme.colorScheme.surface,
-            MaterialTheme.colorScheme.surfaceContainer,
-            progress,
-        )
-    val animatedContainerColor by animateColorAsState(
-        targetValue = containerColorOverride ?: defaultSurfaceColor,
-        label = "appBarContainerColor",
-    )
-
-    val hairlineColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f * progress)
     val containerModifier =
         if (blurState != null && containerColorOverride == null) {
             Modifier
-                .blurBarBackground(blurState, animatedContainerColor.copy(alpha = 0.72f))
+                .blurBarBackground(blurState, blurTint)
                 .drawBehind {
+                    val progress = scrollProgressProvider().coerceIn(0f, 1f)
                     if (progress > 0.01f) {
+                        drawRect(color = surfaceContainerColor.copy(alpha = 0.22f * progress))
                         val strokePx = 0.5.dp.toPx()
                         drawLine(
-                            color = hairlineColor,
+                            color = hairlineBaseColor.copy(alpha = 0.35f * progress),
                             start = Offset(0f, size.height - strokePx / 2f),
                             end = Offset(size.width, size.height - strokePx / 2f),
                             strokeWidth = strokePx,
                         )
                     }
                 }
+        } else if (containerColorOverride != null) {
+            Modifier.background(containerColorOverride)
         } else {
-            Modifier.background(animatedContainerColor)
+            Modifier.drawBehind {
+                val progress = scrollProgressProvider().coerceIn(0f, 1f)
+                drawRect(lerp(surfaceColor, surfaceContainerColor, progress))
+                if (progress > 0.01f) {
+                    val strokePx = 0.5.dp.toPx()
+                    drawLine(
+                        color = hairlineBaseColor.copy(alpha = 0.35f * progress),
+                        start = Offset(0f, size.height - strokePx / 2f),
+                        end = Offset(size.width, size.height - strokePx / 2f),
+                        strokeWidth = strokePx,
+                    )
+                }
+            }
         }
 
     Column(
@@ -215,11 +215,10 @@ fun ExpandedAppBar(
                         blurActive = blurState != null,
                     )
                 } else {
-                    val titleAlpha = (toolbarTitleAlphaOverride ?: 1f).coerceIn(0f, 1f)
                     TopAppBar(
                         expandedHeight = 56.dp,
                         title = {
-                            AppBarTitle(title, subtitle, incognitoVisible, titleAlpha = titleAlpha)
+                            AppBarTitle(title, subtitle, incognitoVisible, titleAlphaProvider = titleAlphaProvider)
                         },
                         navigationIcon = {
                             NavIconButton(onNavigationClick, navigationIcon)
@@ -260,7 +259,7 @@ fun ExpandedAppBar(
                                 title = title,
                                 subtitle = subtitle,
                                 incognitoVisible = incognitoVisible,
-                                titleAlpha = (toolbarTitleAlphaOverride ?: 1f).coerceIn(0f, 1f),
+                                titleAlphaProvider = titleAlphaProvider,
                             )
                         },
                         navigationIcon = {
@@ -318,23 +317,26 @@ private fun AppBarTitle(
     title: String,
     subtitle: String?,
     incognitoVisible: Boolean,
-    titleAlpha: Float,
+    titleAlphaProvider: () -> Float,
 ) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier.graphicsLayer { alpha = titleAlphaProvider().coerceIn(0f, 1f) },
+    ) {
         Text(
             text = title,
             style = MaterialTheme.typography.titleLarge,
             fontWeight = FontWeight.Medium,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            color = MaterialTheme.colorScheme.onSurface.copy(alpha = titleAlpha),
+            color = MaterialTheme.colorScheme.onSurface,
             modifier = Modifier.weight(1f, fill = false),
         )
-        if (incognitoVisible && titleAlpha > 0.01f) {
+        if (incognitoVisible) {
             Icon(
                 Icons.Filled.VisibilityOff,
                 contentDescription = stringResource(R.string.incognito_mode),
-                tint = LocalContentColor.current.copy(alpha = titleAlpha),
+                tint = LocalContentColor.current,
                 modifier = Modifier.padding(start = 8.dp).size(18.dp),
             )
         }
@@ -342,7 +344,7 @@ private fun AppBarTitle(
             Text(
                 text = subtitle,
                 style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = titleAlpha),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.padding(start = 8.dp),

@@ -37,7 +37,8 @@ import timber.log.Timber
 import java.io.File
 import java.io.IOException
 import java.net.HttpURLConnection
-import java.util.Date
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.TimeUnit
 
 class MangaCoverFetcher(
     private val manga: Manga,
@@ -82,18 +83,19 @@ class MangaCoverFetcher(
         }
         val coverFile = coverCache.getCoverFile(manga)
         if (!shouldFetchRemotely && coverFile.exists() && options.diskCachePolicy.readEnabled) {
-            if (!coverCache.evictIfCorrupt(coverFile)) {
+            if (coverFile.length() > 0L) {
                 if (!manga.favorite) {
-                    coverFile.setLastModified(Date().time)
+                    touchCoverIfStale(coverFile)
                 }
                 setRatioAndColorsInScope(manga, coverFile)
                 return fileLoader(coverFile)
             }
-            Timber.w("Deleted undecodable cached cover ${coverFile.name}")
+            coverFile.delete()
+            Timber.w("Deleted empty cached cover ${coverFile.name}")
             cachedCopyWasCorrupt = true
         }
         var snapshot = readFromDiskCache()
-        if (snapshot != null && !CoverCache.isDecodableImage(snapshot.data.toFile())) {
+        if (snapshot != null && snapshot.data.toFile().length() <= 0L) {
             runCatching { snapshot.close() }
             snapshot = null
             diskCacheKey?.let { diskCacheLazy.value.remove(it) }
@@ -222,19 +224,30 @@ class MangaCoverFetcher(
         }
     }
 
+    private fun touchCoverIfStale(coverFile: File) {
+        val now = System.currentTimeMillis()
+        val path = coverFile.path
+        val lastTouch = lastTouchByPath[path] ?: 0L
+        if (now - lastTouch >= TOUCH_INTERVAL_MS) {
+            lastTouchByPath[path] = now
+            coverFile.setLastModified(now)
+        }
+    }
+
     private fun writeResponseToCoverCache(
         response: Response,
         cacheFile: File?,
     ): File? {
         if (cacheFile == null || !options.diskCachePolicy.writeEnabled) return null
+        val body = response.body ?: return null
         return try {
-            response.peekBody(Long.MAX_VALUE).source().use { input ->
+            body.source().use { input ->
                 writeSourceToCoverCache(input, cacheFile)
             }
             cacheFile.takeIf { it.exists() }
         } catch (e: Exception) {
             Timber.e(e, "Failed to write response data to cover cache ${cacheFile.name}")
-            null
+            throw e
         }
     }
 
@@ -243,13 +256,24 @@ class MangaCoverFetcher(
         cacheFile: File,
     ) {
         cacheFile.parentFile?.mkdirs()
-        cacheFile.delete()
+        val tempFile = File.createTempFile(cacheFile.name, ".tmp", cacheFile.parentFile)
         try {
-            cacheFile.sink().buffer().use { output ->
+            tempFile.sink().buffer().use { output ->
                 output.writeAll(input)
             }
+            if (tempFile.length() == 0L) {
+                tempFile.delete()
+                throw IOException("Empty cover response")
+            }
+            if (!tempFile.renameTo(cacheFile)) {
+                cacheFile.delete()
+                if (!tempFile.renameTo(cacheFile)) {
+                    throw IOException("Failed to move cover temp file to ${cacheFile.name}")
+                }
+            }
+            lastTouchByPath[cacheFile.path] = System.currentTimeMillis()
         } catch (e: Exception) {
-            cacheFile.delete()
+            tempFile.delete()
             throw e
         }
     }
@@ -381,6 +405,9 @@ class MangaCoverFetcher(
 
     companion object {
         val useCustomCoverKey = Extras.Key(true)
+
+        private val TOUCH_INTERVAL_MS = TimeUnit.HOURS.toMillis(1)
+        private val lastTouchByPath = ConcurrentHashMap<String, Long>()
 
         private val CACHE_CONTROL_FORCE_NETWORK_NO_CACHE =
             CacheControl

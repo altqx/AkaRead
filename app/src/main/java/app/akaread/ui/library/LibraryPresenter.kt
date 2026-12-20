@@ -286,13 +286,6 @@ class LibraryPresenter(
 
     /** Get favorited manga for library and sort and filter it */
     fun getLibrary() {
-        if (categories.isEmpty()) {
-            val dbCategories = db.getCategories().executeAsBlocking()
-            if ((dbCategories + Category.createDefault(context)).distinctBy { it.order }.size != dbCategories.size + 1) {
-                reorderCategories(dbCategories)
-            }
-            categories = lastCategories ?: db.getCategories().executeAsBlocking().toMutableList()
-        }
         libraryJob?.cancel()
         sortFilterJob?.cancel()
         // Only supersede the pending badge refresh once the cache is actually ready - this load
@@ -303,7 +296,21 @@ class LibraryPresenter(
         }
         libraryJob =
             presenterScope.launch {
-                val (library, hiddenItems) = withContext(Dispatchers.IO) { getLibraryFromDB() }
+                val (library, hiddenItems) =
+                    withContext(Dispatchers.IO) {
+                        var prefetchedCategories: List<Category>? = null
+                        if (categories.isEmpty()) {
+                            val dbCategories = db.getCategories().executeAsBlocking()
+                            if ((dbCategories + Category.createDefault(context)).distinctBy { it.order }.size != dbCategories.size + 1) {
+                                reorderCategories(dbCategories)
+                                prefetchedCategories = dbCategories.sortedBy { it.order }
+                            } else {
+                                prefetchedCategories = dbCategories
+                            }
+                            categories = lastCategories ?: prefetchedCategories.toMutableList()
+                        }
+                        getLibraryFromDB(prefetchedCategories)
+                    }
                 setDownloadCount(library)
                 setUnreadBadge(library)
                 setSourceLanguage(library)
@@ -891,9 +898,9 @@ class LibraryPresenter(
      *
      * @return an list of all the manga in a itemized form.
      */
-    private fun getLibraryFromDB(): Pair<List<LibraryItem>, List<LibraryItem>> {
+    private fun getLibraryFromDB(prefetchedCategories: List<Category>? = null): Pair<List<LibraryItem>, List<LibraryItem>> {
         removeArticles = preferences.removeArticles().get()
-        val categories = db.getCategories().executeAsBlocking().toMutableList()
+        val categories = (prefetchedCategories ?: db.getCategories().executeAsBlocking()).toMutableList()
         var libraryManga = db.getLibraryMangas().executeAsBlocking()
         val showAll = showAllCategories
         if (groupType > BY_DEFAULT) {
@@ -1043,6 +1050,13 @@ class LibraryPresenter(
         }
 
         val unknown = context.getString(R.string.unknown)
+        val activeLoggedServices = if (groupType == BY_TRACK_STATUS) loggedServices else emptyList()
+        val tracksByMangaId =
+            if (groupType == BY_TRACK_STATUS) {
+                db.getTracks().executeAsBlocking().groupBy { it.manga_id }
+            } else {
+                emptyMap()
+            }
         val items =
             libraryManga
                 .map { manga ->
@@ -1062,15 +1076,15 @@ class LibraryPresenter(
                             }
                         }
                         BY_TRACK_STATUS -> {
-                            val tracks = db.getTracks(manga).executeAsBlocking()
+                            val tracks = tracksByMangaId[manga.id].orEmpty()
                             val track =
                                 tracks.find { track ->
-                                    loggedServices.any { it.id == track?.sync_id }
+                                    activeLoggedServices.any { it.id == track.sync_id }
                                 }
-                            val service = loggedServices.find { it.id == track?.sync_id }
+                            val service = activeLoggedServices.find { it.id == track?.sync_id }
                             val status: String =
                                 if (track != null && service != null) {
-                                    if (loggedServices.size > 1) {
+                                    if (activeLoggedServices.size > 1) {
                                         service.getGlobalStatus(track.status)
                                     } else {
                                         service.getStatus(track.status)
@@ -1604,7 +1618,6 @@ class LibraryPresenter(
             db.insertMangas(mangaToAdd).executeOnIO()
             (view as? FilteredLibraryController)?.updateStatsPage()
             getLibrary()
-            mangaToAdd.forEach { db.insertManga(it).executeAsBlocking() }
         }
     }
 
@@ -1813,8 +1826,13 @@ class LibraryPresenter(
     ): List<Pair<Manga, List<Chapter>>> =
         withContext(Dispatchers.IO) {
             val queuedChapterIds = downloadManager.queue.mapNotNullTo(mutableSetOf()) { it.chapter.id }
+            val chaptersByMangaId =
+                db
+                    .getChapters(mangaList.mapNotNull { it.id }.distinct())
+                    .executeAsBlocking()
+                    .groupBy { it.manga_id }
             mangaList.mapNotNull { manga ->
-                val filtered = chapterFilter.filterChapters(db.getChapters(manga).executeAsBlocking(), manga)
+                val filtered = chapterFilter.filterChapters(chaptersByMangaId[manga.id].orEmpty(), manga)
                 val sorted = filtered.sortedWith(ChapterSort(manga, chapterFilter, preferences).sortComparator(ignoreAsc = true))
                 val chapters =
                     SelectionRangeHelper.sliceForBulkDownload(
@@ -1850,16 +1868,24 @@ class LibraryPresenter(
     ): HashMap<Manga, List<Chapter>> {
         val mapMangaChapters = HashMap<Manga, List<Chapter>>()
         presenterScope.launchIO {
+            val chaptersByMangaId =
+                db
+                    .getChapters(mangaList.mapNotNull { it.id }.distinct())
+                    .executeAsBlocking()
+                    .groupBy { it.manga_id }
+            val allUpdatedChapters = mutableListOf<Chapter>()
             mangaList.forEach { manga ->
-                val oldChapters = db.getChapters(manga).executeAsBlocking()
+                val oldChapters = chaptersByMangaId[manga.id].orEmpty()
                 val chapters = oldChapters.copy()
                 chapters.forEach {
                     it.read = markRead
                     it.last_page_read = 0
                 }
-                db.updateChaptersProgress(chapters).executeAsBlocking()
-
+                allUpdatedChapters.addAll(chapters)
                 mapMangaChapters[manga] = oldChapters
+            }
+            if (allUpdatedChapters.isNotEmpty()) {
+                db.updateChaptersProgress(allUpdatedChapters).executeAsBlocking()
             }
             getLibrary()
         }

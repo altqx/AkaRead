@@ -52,7 +52,18 @@ object WebViewUtil {
         return context.packageManager.hasSystemFeature(PackageManager.FEATURE_WEBVIEW)
     }
 
-    fun spoofedPackageName(context: Context): String =
+    @Volatile
+    private var cachedSpoofedPackageName: String? = null
+
+    fun spoofedPackageName(context: Context): String {
+        cachedSpoofedPackageName?.let { return it }
+        return synchronized(this) {
+            cachedSpoofedPackageName?.let { return@synchronized it }
+            resolveSpoofedPackageName(context).also { cachedSpoofedPackageName = it }
+        }
+    }
+
+    private fun resolveSpoofedPackageName(context: Context): String =
         runCatching { context.packageManager.getPackageInfo(CHROME_PACKAGE, 0) }
             .recoverCatching { context.packageManager.getPackageInfo(SYSTEM_SETTINGS_PACKAGE, 0) }
             .recoverCatching { context.packageManager.getPackageInfo(YOUTUBE_FOR_TV_PACKAGE, 0) }

@@ -4,10 +4,13 @@ import ca.mpreg.imagedecoder.ImageDecoder
 import coil3.ImageLoader
 import coil3.asImage
 import coil3.decode.DecodeResult
+import coil3.decode.DecodeUtils
 import coil3.decode.Decoder
 import coil3.decode.ImageSource
 import coil3.fetch.SourceFetchResult
 import coil3.request.Options
+import coil3.size.isOriginal
+import coil3.size.pxOrElse
 import app.akaread.util.system.ImageUtil
 import okio.BufferedSource
 
@@ -19,11 +22,29 @@ class AkaImageDecoder(
     private val options: Options,
 ) : Decoder {
     override suspend fun decode(): DecodeResult {
+        var sampleSize = 1
         val bitmap =
             resources.sourceOrNull()?.use { source ->
                 ImageDecoder.open(source.inputStream()).use { decoder ->
-                    check(decoder.width > 0 && decoder.height > 0) { "Failed to initialize decoder." }
-                    decoder.decodeToBitmap()
+                    val srcWidth = decoder.width
+                    val srcHeight = decoder.height
+                    check(srcWidth > 0 && srcHeight > 0) { "Failed to initialize decoder." }
+                    sampleSize =
+                        if (options.size.isOriginal) {
+                            1
+                        } else {
+                            val dstWidth = options.size.width.pxOrElse { srcWidth }
+                            val dstHeight = options.size.height.pxOrElse { srcHeight }
+                            DecodeUtils
+                                .calculateInSampleSize(
+                                    srcWidth = srcWidth,
+                                    srcHeight = srcHeight,
+                                    dstWidth = dstWidth,
+                                    dstHeight = dstHeight,
+                                    scale = options.scale,
+                                ).coerceAtLeast(1)
+                        }
+                    decoder.decodeToBitmap(null, sampleSize)
                 }
             }
 
@@ -31,7 +52,7 @@ class AkaImageDecoder(
 
         return DecodeResult(
             image = bitmap.asImage(),
-            isSampled = false,
+            isSampled = sampleSize > 1,
         )
     }
 

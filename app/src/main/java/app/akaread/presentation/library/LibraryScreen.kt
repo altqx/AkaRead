@@ -32,13 +32,16 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.lazy.staggeredgrid.LazyStaggeredGridState
 import androidx.compose.foundation.lazy.staggeredgrid.LazyVerticalStaggeredGrid
 import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridCells
 import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridItemSpan
@@ -108,10 +111,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import dev.chrisbanes.haze.ExperimentalHazeApi
 import dev.chrisbanes.haze.HazeState
-import dev.chrisbanes.haze.rememberHazeState
 import app.akaread.R
 import app.akaread.presentation.core.components.BulkActionBar
 import app.akaread.presentation.core.components.BulkActionDropdownItem
@@ -125,20 +128,44 @@ import app.akaread.presentation.core.components.LoadingScreen
 import app.akaread.ui.base.BulkDownloadOption
 import app.akaread.ui.library.LibraryGridColumns
 import app.akaread.ui.main.compose.blurBarBackground
-import app.akaread.ui.main.compose.blurBarSource
-import app.akaread.ui.main.compose.rememberBlurBarsEnabled
 import app.akaread.util.compose.AppComposeTheme
 import app.akaread.util.view.numberOfRowsForValue
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
 private val CategoryTabRowFallbackHeight = 48.dp
+private const val CONTENT_TYPE_GLOBAL_SEARCH = "library-global-search"
+private const val CONTENT_TYPE_CATEGORY_HEADER = "library-category-header"
+private const val CONTENT_TYPE_LIST_ITEM = "library-list-item"
+private const val CONTENT_TYPE_GRID_COMFORTABLE = "library-grid-COMFORTABLE_GRID"
+private const val CONTENT_TYPE_GRID_COMPACT = "library-grid-COMPACT_GRID"
+private const val CONTENT_TYPE_GRID_COVER_ONLY = "library-grid-COVER_ONLY_GRID"
+private const val CONTENT_TYPE_STAGGERED_COMFORTABLE = "library-staggered-COMFORTABLE_GRID"
+private const val CONTENT_TYPE_STAGGERED_COMPACT = "library-staggered-COMPACT_GRID"
+private const val CONTENT_TYPE_STAGGERED_COVER_ONLY = "library-staggered-COVER_ONLY_GRID"
+
+private fun gridContentType(displayMode: LibraryDisplayMode): String =
+    when (displayMode) {
+        LibraryDisplayMode.COMFORTABLE_GRID -> CONTENT_TYPE_GRID_COMFORTABLE
+        LibraryDisplayMode.COMPACT_GRID -> CONTENT_TYPE_GRID_COMPACT
+        LibraryDisplayMode.COVER_ONLY_GRID -> CONTENT_TYPE_GRID_COVER_ONLY
+        LibraryDisplayMode.LIST -> CONTENT_TYPE_LIST_ITEM
+    }
+
+private fun staggeredContentType(displayMode: LibraryDisplayMode): String =
+    when (displayMode) {
+        LibraryDisplayMode.COMFORTABLE_GRID -> CONTENT_TYPE_STAGGERED_COMFORTABLE
+        LibraryDisplayMode.COMPACT_GRID -> CONTENT_TYPE_STAGGERED_COMPACT
+        LibraryDisplayMode.COVER_ONLY_GRID -> CONTENT_TYPE_STAGGERED_COVER_ONLY
+        LibraryDisplayMode.LIST -> CONTENT_TYPE_LIST_ITEM
+    }
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class, ExperimentalFoundationApi::class, ExperimentalHazeApi::class)
 @Composable
 fun LibraryScreen(
     state: LibraryUiState,
     modifier: Modifier = Modifier,
+    hopperVisible: Boolean = state.hopperVisible,
     contentPadding: PaddingValues = PaddingValues(0.dp),
     onCategorySelected: (Int) -> Unit = {},
     onVisibleCategoryChanged: (Int) -> Unit = {},
@@ -274,7 +301,7 @@ fun LibraryScreen(
     val hopperShown =
         !state.useCategoryTabs &&
             !state.hideHopper &&
-            state.hopperVisible &&
+            hopperVisible &&
             !isFastScrolling &&
             categories.size > 1 &&
             !state.selectionMode.isActive
@@ -326,9 +353,7 @@ fun LibraryScreen(
         }
     }
 
-    val blurBarsEnabled = rememberBlurBarsEnabled()
-    val hazeState = rememberHazeState()
-    val libraryBlurState = if (blurBarsEnabled) hazeState else null
+    val libraryBlurState: HazeState? = null
 
     Surface(
         color = MaterialTheme.colorScheme.background,
@@ -456,7 +481,7 @@ fun LibraryScreen(
                     isRefreshing = state.isRefreshing,
                     onRefresh = onRefresh,
                     state = pullToRefreshState,
-                    modifier = Modifier.fillMaxSize().blurBarSource(libraryBlurState),
+                    modifier = Modifier.fillMaxSize(),
                     indicator = {
                         PullToRefreshDefaults.LoadingIndicator(
                             state = pullToRefreshState,
@@ -471,12 +496,21 @@ fun LibraryScreen(
                     contentBlock()
                 }
             } else {
-                Box(modifier = Modifier.fillMaxSize().blurBarSource(libraryBlurState)) {
+                Box(modifier = Modifier.fillMaxSize()) {
                     contentBlock()
                 }
             }
 
             if (showTabs) {
+                val tabItems =
+                    remember(categories, state.showCategoryNumberOfItems) {
+                        categories.map { category ->
+                            ExpressiveTabItem(
+                                label = category.name,
+                                badgeCount = if (state.showCategoryNumberOfItems) category.total else 0,
+                            )
+                        }
+                    }
                 Surface(
                     color =
                         if (libraryBlurState != null) {
@@ -495,13 +529,7 @@ fun LibraryScreen(
                             ).onSizeChanged { tabRowHeightPx = it.height },
                 ) {
                     ExpressivePillTabRow(
-                        tabs =
-                            categories.map { category ->
-                                ExpressiveTabItem(
-                                    label = category.name,
-                                    badgeCount = if (state.showCategoryNumberOfItems) category.total else 0,
-                                )
-                            },
+                        tabs = tabItems,
                         selectedIndex = safeSelectedIndex,
                         onTabSelected = handleTabClick,
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
@@ -976,7 +1004,7 @@ private fun LibraryContinuousContent(
                     ),
             ) {
                 if (globalSearchQuery != null) {
-                    item(key = "global-search", contentType = "library-global-search") {
+                    item(key = "global-search", contentType = CONTENT_TYPE_GLOBAL_SEARCH) {
                         GlobalSearchRow(query = globalSearchQuery, onClick = onGlobalSearchClick)
                     }
                 }
@@ -987,7 +1015,7 @@ private fun LibraryContinuousContent(
                         val previousCollapsed = sectionPos > 0 && sections[sectionPos - 1].category.isHidden
                         item(
                             key = "header_$catKey",
-                            contentType = "library-category-header",
+                            contentType = CONTENT_TYPE_CATEGORY_HEADER,
                         ) {
                             CategorySectionHeader(
                                 category = category,
@@ -1008,7 +1036,7 @@ private fun LibraryContinuousContent(
                     itemsIndexed(
                         items = section.items,
                         key = { _, item -> "cat_${catKey}_manga_${item.id}" },
-                        contentType = { _, _ -> "library-list-item" },
+                        contentType = { _, _ -> CONTENT_TYPE_LIST_ITEM },
                     ) { index, item ->
                         val shape =
                             RoundedCornerShape(
@@ -1024,7 +1052,6 @@ private fun LibraryContinuousContent(
                             hideStartReadingButton = state.hideStartReadingButton,
                             selected = selectionActive && item.id in selectedIds,
                             shape = shape,
-                            modifier = Modifier.animateItem(),
                             onClick = onItemClick,
                             onLongClick = onItemLongClick,
                             onStartReadingClick = onStartReadingClick,
@@ -1032,13 +1059,8 @@ private fun LibraryContinuousContent(
                     }
                 }
             }
-            LibraryFastScrollbar(
-                totalItemsCount = listState.layoutInfo.totalItemsCount,
-                visibleItemsCount = listState.layoutInfo.visibleItemsInfo.size,
-                firstVisibleItemIndex = listState.firstVisibleItemIndex,
-                canScrollForward = listState.canScrollForward,
-                canScrollBackward = listState.canScrollBackward,
-                isScrolling = listState.isScrollInProgress,
+            LazyListFastScrollbar(
+                listState = listState,
                 topPadding = baseTop,
                 bottomPadding = baseBottom,
                 labelForIndex = labelForContinuousIndex,
@@ -1123,7 +1145,7 @@ private fun LibraryContinuousContent(
                         item(
                             key = "global-search",
                             span = StaggeredGridItemSpan.FullLine,
-                            contentType = "library-global-search",
+                            contentType = CONTENT_TYPE_GLOBAL_SEARCH,
                         ) {
                             GlobalSearchRow(query = globalSearchQuery, onClick = onGlobalSearchClick)
                         }
@@ -1136,7 +1158,7 @@ private fun LibraryContinuousContent(
                             item(
                                 key = "header_$catKey",
                                 span = StaggeredGridItemSpan.FullLine,
-                                contentType = "library-category-header",
+                                contentType = CONTENT_TYPE_CATEGORY_HEADER,
                             ) {
                                 CategorySectionHeader(
                                     category = category,
@@ -1154,10 +1176,11 @@ private fun LibraryContinuousContent(
                                 )
                             }
                         }
+                        val itemContentType = staggeredContentType(state.displayMode)
                         items(
                             items = section.items,
                             key = { "cat_${catKey}_manga_${it.id}" },
-                            contentType = { "library-staggered-grid-${state.displayMode.name}" },
+                            contentType = { itemContentType },
                         ) { item ->
                             LibraryMangaGridItem(
                                 item = item,
@@ -1174,13 +1197,8 @@ private fun LibraryContinuousContent(
                         }
                     }
                 }
-                LibraryFastScrollbar(
-                    totalItemsCount = staggeredState.layoutInfo.totalItemsCount,
-                    visibleItemsCount = staggeredState.layoutInfo.visibleItemsInfo.size,
-                    firstVisibleItemIndex = staggeredState.firstVisibleItemIndex,
-                    canScrollForward = staggeredState.canScrollForward,
-                    canScrollBackward = staggeredState.canScrollBackward,
-                    isScrolling = staggeredState.isScrollInProgress,
+                LazyStaggeredGridFastScrollbar(
+                    staggeredState = staggeredState,
                     topPadding = baseTop,
                     bottomPadding = baseBottom,
                     labelForIndex = labelForContinuousIndex,
@@ -1243,7 +1261,7 @@ private fun LibraryContinuousContent(
                         item(
                             key = "global-search",
                             span = { GridItemSpan(maxLineSpan) },
-                            contentType = "library-global-search",
+                            contentType = CONTENT_TYPE_GLOBAL_SEARCH,
                         ) {
                             GlobalSearchRow(query = globalSearchQuery, onClick = onGlobalSearchClick)
                         }
@@ -1256,7 +1274,7 @@ private fun LibraryContinuousContent(
                             item(
                                 key = "header_$catKey",
                                 span = { GridItemSpan(maxLineSpan) },
-                                contentType = "library-category-header",
+                                contentType = CONTENT_TYPE_CATEGORY_HEADER,
                             ) {
                                 CategorySectionHeader(
                                     category = category,
@@ -1274,10 +1292,11 @@ private fun LibraryContinuousContent(
                                 )
                             }
                         }
+                        val itemContentType = gridContentType(state.displayMode)
                         items(
                             items = section.items,
                             key = { "cat_${catKey}_manga_${it.id}" },
-                            contentType = { "library-grid-${state.displayMode.name}" },
+                            contentType = { itemContentType },
                         ) { item ->
                             LibraryMangaGridItem(
                                 item = item,
@@ -1286,7 +1305,6 @@ private fun LibraryContinuousContent(
                                 outlineOnCovers = state.outlineOnCovers,
                                 hideStartReadingButton = state.hideStartReadingButton,
                                 selected = selectionActive && item.id in selectedIds,
-                                modifier = Modifier.animateItem(),
                                 onClick = onItemClick,
                                 onLongClick = onItemLongClick,
                                 onStartReadingClick = onStartReadingClick,
@@ -1294,13 +1312,8 @@ private fun LibraryContinuousContent(
                         }
                     }
                 }
-                LibraryFastScrollbar(
-                    totalItemsCount = gridState.layoutInfo.totalItemsCount,
-                    visibleItemsCount = gridState.layoutInfo.visibleItemsInfo.size,
-                    firstVisibleItemIndex = gridState.firstVisibleItemIndex,
-                    canScrollForward = gridState.canScrollForward,
-                    canScrollBackward = gridState.canScrollBackward,
-                    isScrolling = gridState.isScrollInProgress,
+                LazyGridFastScrollbar(
+                    gridState = gridState,
                     topPadding = baseTop,
                     bottomPadding = baseBottom,
                     labelForIndex = labelForContinuousIndex,
@@ -1311,6 +1324,102 @@ private fun LibraryContinuousContent(
             }
         }
     }
+}
+
+@Composable
+private fun LazyListFastScrollbar(
+    listState: LazyListState,
+    topPadding: Dp,
+    bottomPadding: Dp,
+    labelForIndex: (Int) -> String,
+    onScrollToIndex: (Int) -> Unit,
+    onDraggingChanged: (Boolean) -> Unit,
+    blurState: HazeState?,
+) {
+    val totalItemsCount by remember(listState) { derivedStateOf { listState.layoutInfo.totalItemsCount } }
+    val visibleItemsCount by remember(listState) { derivedStateOf { listState.layoutInfo.visibleItemsInfo.size } }
+    val firstVisibleItemIndex by remember(listState) { derivedStateOf { listState.firstVisibleItemIndex } }
+    val canScrollForward by remember(listState) { derivedStateOf { listState.canScrollForward } }
+    val canScrollBackward by remember(listState) { derivedStateOf { listState.canScrollBackward } }
+    val isScrolling by remember(listState) { derivedStateOf { listState.isScrollInProgress } }
+    LibraryFastScrollbar(
+        totalItemsCount = totalItemsCount,
+        visibleItemsCount = visibleItemsCount,
+        firstVisibleItemIndex = firstVisibleItemIndex,
+        canScrollForward = canScrollForward,
+        canScrollBackward = canScrollBackward,
+        isScrolling = isScrolling,
+        topPadding = topPadding,
+        bottomPadding = bottomPadding,
+        labelForIndex = labelForIndex,
+        onScrollToIndex = onScrollToIndex,
+        onDraggingChanged = onDraggingChanged,
+        blurState = blurState,
+    )
+}
+
+@Composable
+private fun LazyGridFastScrollbar(
+    gridState: LazyGridState,
+    topPadding: Dp,
+    bottomPadding: Dp,
+    labelForIndex: (Int) -> String,
+    onScrollToIndex: (Int) -> Unit,
+    onDraggingChanged: (Boolean) -> Unit,
+    blurState: HazeState?,
+) {
+    val totalItemsCount by remember(gridState) { derivedStateOf { gridState.layoutInfo.totalItemsCount } }
+    val visibleItemsCount by remember(gridState) { derivedStateOf { gridState.layoutInfo.visibleItemsInfo.size } }
+    val firstVisibleItemIndex by remember(gridState) { derivedStateOf { gridState.firstVisibleItemIndex } }
+    val canScrollForward by remember(gridState) { derivedStateOf { gridState.canScrollForward } }
+    val canScrollBackward by remember(gridState) { derivedStateOf { gridState.canScrollBackward } }
+    val isScrolling by remember(gridState) { derivedStateOf { gridState.isScrollInProgress } }
+    LibraryFastScrollbar(
+        totalItemsCount = totalItemsCount,
+        visibleItemsCount = visibleItemsCount,
+        firstVisibleItemIndex = firstVisibleItemIndex,
+        canScrollForward = canScrollForward,
+        canScrollBackward = canScrollBackward,
+        isScrolling = isScrolling,
+        topPadding = topPadding,
+        bottomPadding = bottomPadding,
+        labelForIndex = labelForIndex,
+        onScrollToIndex = onScrollToIndex,
+        onDraggingChanged = onDraggingChanged,
+        blurState = blurState,
+    )
+}
+
+@Composable
+private fun LazyStaggeredGridFastScrollbar(
+    staggeredState: LazyStaggeredGridState,
+    topPadding: Dp,
+    bottomPadding: Dp,
+    labelForIndex: (Int) -> String,
+    onScrollToIndex: (Int) -> Unit,
+    onDraggingChanged: (Boolean) -> Unit,
+    blurState: HazeState?,
+) {
+    val totalItemsCount by remember(staggeredState) { derivedStateOf { staggeredState.layoutInfo.totalItemsCount } }
+    val visibleItemsCount by remember(staggeredState) { derivedStateOf { staggeredState.layoutInfo.visibleItemsInfo.size } }
+    val firstVisibleItemIndex by remember(staggeredState) { derivedStateOf { staggeredState.firstVisibleItemIndex } }
+    val canScrollForward by remember(staggeredState) { derivedStateOf { staggeredState.canScrollForward } }
+    val canScrollBackward by remember(staggeredState) { derivedStateOf { staggeredState.canScrollBackward } }
+    val isScrolling by remember(staggeredState) { derivedStateOf { staggeredState.isScrollInProgress } }
+    LibraryFastScrollbar(
+        totalItemsCount = totalItemsCount,
+        visibleItemsCount = visibleItemsCount,
+        firstVisibleItemIndex = firstVisibleItemIndex,
+        canScrollForward = canScrollForward,
+        canScrollBackward = canScrollBackward,
+        isScrolling = isScrolling,
+        topPadding = topPadding,
+        bottomPadding = bottomPadding,
+        labelForIndex = labelForIndex,
+        onScrollToIndex = onScrollToIndex,
+        onDraggingChanged = onDraggingChanged,
+        blurState = blurState,
+    )
 }
 
 @Composable
@@ -1419,14 +1528,14 @@ private fun LibraryCategoryPage(
                     ),
             ) {
                 if (globalSearchQuery != null) {
-                    item(key = "global-search", contentType = "library-global-search") {
+                    item(key = "global-search", contentType = CONTENT_TYPE_GLOBAL_SEARCH) {
                         GlobalSearchRow(query = globalSearchQuery, onClick = onGlobalSearchClick)
                     }
                 }
                 itemsIndexed(
                     items = items,
                     key = { _, item -> item.id },
-                    contentType = { _, _ -> "library-list-item" },
+                    contentType = { _, _ -> CONTENT_TYPE_LIST_ITEM },
                 ) { index, item ->
                     val shape =
                         RoundedCornerShape(
@@ -1442,20 +1551,14 @@ private fun LibraryCategoryPage(
                         hideStartReadingButton = state.hideStartReadingButton,
                         selected = selectionActive && item.id in selectedIds,
                         shape = shape,
-                        modifier = Modifier.animateItem(),
                         onClick = onItemClick,
                         onLongClick = onItemLongClick,
                         onStartReadingClick = onStartReadingClick,
                     )
                 }
             }
-            LibraryFastScrollbar(
-                totalItemsCount = listState.layoutInfo.totalItemsCount,
-                visibleItemsCount = listState.layoutInfo.visibleItemsInfo.size,
-                firstVisibleItemIndex = listState.firstVisibleItemIndex,
-                canScrollForward = listState.canScrollForward,
-                canScrollBackward = listState.canScrollBackward,
-                isScrolling = listState.isScrollInProgress,
+            LazyListFastScrollbar(
+                listState = listState,
                 topPadding = baseTop,
                 bottomPadding = baseBottom,
                 labelForIndex = labelForPageIndex,
@@ -1510,15 +1613,16 @@ private fun LibraryCategoryPage(
                         item(
                             key = "global-search",
                             span = StaggeredGridItemSpan.FullLine,
-                            contentType = "library-global-search",
+                            contentType = CONTENT_TYPE_GLOBAL_SEARCH,
                         ) {
                             GlobalSearchRow(query = globalSearchQuery, onClick = onGlobalSearchClick)
                         }
                     }
+                    val itemContentType = staggeredContentType(state.displayMode)
                     items(
                         items = items,
                         key = { it.id },
-                        contentType = { "library-staggered-grid-${state.displayMode.name}" },
+                        contentType = { itemContentType },
                     ) { item ->
                         LibraryMangaGridItem(
                             item = item,
@@ -1534,13 +1638,8 @@ private fun LibraryCategoryPage(
                         )
                     }
                 }
-                LibraryFastScrollbar(
-                    totalItemsCount = staggeredState.layoutInfo.totalItemsCount,
-                    visibleItemsCount = staggeredState.layoutInfo.visibleItemsInfo.size,
-                    firstVisibleItemIndex = staggeredState.firstVisibleItemIndex,
-                    canScrollForward = staggeredState.canScrollForward,
-                    canScrollBackward = staggeredState.canScrollBackward,
-                    isScrolling = staggeredState.isScrollInProgress,
+                LazyStaggeredGridFastScrollbar(
+                    staggeredState = staggeredState,
                     topPadding = baseTop,
                     bottomPadding = baseBottom,
                     labelForIndex = labelForPageIndex,
@@ -1573,15 +1672,16 @@ private fun LibraryCategoryPage(
                         item(
                             key = "global-search",
                             span = { GridItemSpan(maxLineSpan) },
-                            contentType = "library-global-search",
+                            contentType = CONTENT_TYPE_GLOBAL_SEARCH,
                         ) {
                             GlobalSearchRow(query = globalSearchQuery, onClick = onGlobalSearchClick)
                         }
                     }
+                    val itemContentType = gridContentType(state.displayMode)
                     items(
                         items = items,
                         key = { it.id },
-                        contentType = { "library-grid-${state.displayMode.name}" },
+                        contentType = { itemContentType },
                     ) { item ->
                         LibraryMangaGridItem(
                             item = item,
@@ -1590,20 +1690,14 @@ private fun LibraryCategoryPage(
                             outlineOnCovers = state.outlineOnCovers,
                             hideStartReadingButton = state.hideStartReadingButton,
                             selected = selectionActive && item.id in selectedIds,
-                            modifier = Modifier.animateItem(),
                             onClick = onItemClick,
                             onLongClick = onItemLongClick,
                             onStartReadingClick = onStartReadingClick,
                         )
                     }
                 }
-                LibraryFastScrollbar(
-                    totalItemsCount = gridState.layoutInfo.totalItemsCount,
-                    visibleItemsCount = gridState.layoutInfo.visibleItemsInfo.size,
-                    firstVisibleItemIndex = gridState.firstVisibleItemIndex,
-                    canScrollForward = gridState.canScrollForward,
-                    canScrollBackward = gridState.canScrollBackward,
-                    isScrolling = gridState.isScrollInProgress,
+                LazyGridFastScrollbar(
+                    gridState = gridState,
                     topPadding = baseTop,
                     bottomPadding = baseBottom,
                     labelForIndex = labelForPageIndex,

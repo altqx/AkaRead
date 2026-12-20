@@ -2,6 +2,9 @@ package app.akaread.data.download
 
 import android.content.Context
 import android.content.pm.ServiceInfo
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
 import android.os.Build
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingWorkPolicy
@@ -17,16 +20,18 @@ import app.akaread.R
 import app.akaread.data.notification.Notifications
 import app.akaread.data.preference.PreferencesHelper
 import app.akaread.extension.ExtensionUpdateJob
+import app.akaread.util.system.connectivityManager
 import app.akaread.util.system.isConnectedToWifi
 import app.akaread.util.system.isOnline
 import app.akaread.util.system.tryToSetForeground
 import app.akaread.di.AppGraph
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.channels.BufferOverflow
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
-import kotlin.time.Duration.Companion.milliseconds
+import kotlinx.coroutines.launch
 
 /**
  * This worker is used to manage the downloader. The system can decide to stop the worker, in
@@ -53,19 +58,15 @@ class DownloadJob(
     override suspend fun doWork(): Result {
         tryToSetForeground()
 
-        var networkCheck = checkConnectivity()
-        var active = networkCheck
+        val active = checkConnectivity()
         if (active) {
             downloadManager.startDownloads()
         }
         val runExtJobAfter = inputData.getBoolean(START_EXT_JOB_AFTER, false)
 
-        // Keep the worker running when needed
         return try {
-            while (active) {
-                delay(100.milliseconds)
-                networkCheck = checkConnectivity()
-                active = !isStopped && networkCheck && downloadManager.isRunning
+            if (active && !isStopped && downloadManager.isRunning) {
+                awaitUntilFinishedOrOffline()
             }
             Result.success()
         } catch (_: CancellationException) {
@@ -74,6 +75,66 @@ class DownloadJob(
             callListeners(false, downloadManager)
             if (runExtJobAfter) {
                 ExtensionUpdateJob.runJobAgain(applicationContext, NetworkType.CONNECTED)
+            }
+        }
+    }
+
+    private suspend fun awaitUntilFinishedOrOffline() {
+        val signals = Channel<Unit>(Channel.CONFLATED)
+        val cm = applicationContext.connectivityManager
+        val callback =
+            object : ConnectivityManager.NetworkCallback() {
+                override fun onAvailable(network: Network) {
+                    signals.trySend(Unit)
+                }
+
+                override fun onLost(network: Network) {
+                    signals.trySend(Unit)
+                }
+
+                override fun onCapabilitiesChanged(
+                    network: Network,
+                    networkCapabilities: NetworkCapabilities,
+                ) {
+                    signals.trySend(Unit)
+                }
+            }
+        var registered = false
+        try {
+            cm.registerDefaultNetworkCallback(callback)
+            registered = true
+        } catch (_: Exception) {
+            // Fall through to listener-driven termination on devices refusing the callback.
+        }
+        try {
+            coroutineScope {
+                val stateWatcher =
+                    launch {
+                        downloadFlow.collect { running ->
+                            if (!running) {
+                                signals.trySend(Unit)
+                            }
+                        }
+                    }
+                val queueWatcher =
+                    launch {
+                        downloadManager.queue.state.collect {
+                            signals.trySend(Unit)
+                        }
+                    }
+                try {
+                    while (!isStopped && checkConnectivity() && downloadManager.isRunning) {
+                        signals.receive()
+                    }
+                } finally {
+                    stateWatcher.cancel()
+                    queueWatcher.cancel()
+                }
+            }
+        } finally {
+            signals.close()
+            if (registered) {
+                runCatching { cm.unregisterNetworkCallback(callback) }
             }
         }
     }

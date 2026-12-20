@@ -60,6 +60,7 @@ import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.stringResource
@@ -70,6 +71,9 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
+import coil3.request.ImageRequest
+import coil3.request.crossfade
+import coil3.size.Precision
 import app.akaread.R
 import app.akaread.presentation.core.components.MangaCover
 import app.akaread.util.compose.AppComposeTheme
@@ -84,6 +88,8 @@ fun MangaDetailsHeader(
     modifier: Modifier = Modifier,
     scrollOffsetPx: Float = 0f,
     collapsedProgress: Float = 0f,
+    scrollOffsetProvider: () -> Float = { scrollOffsetPx },
+    collapsedProgressProvider: () -> Float = { collapsedProgress },
     descriptionExpanded: Boolean = false,
     topPadding: Dp = 16.dp,
     showBackdrop: Boolean = true,
@@ -122,6 +128,8 @@ fun MangaDetailsHeader(
         modifier = modifier,
         scrollOffsetPx = scrollOffsetPx,
         collapsedProgress = collapsedProgress,
+        scrollOffsetProvider = scrollOffsetProvider,
+        collapsedProgressProvider = collapsedProgressProvider,
         descriptionExpanded = descriptionExpanded,
         topPadding = topPadding,
         showBackdrop = showBackdrop,
@@ -164,6 +172,8 @@ fun MangaDetailsHeader(
     accentColor: Color? = null,
     scrollOffsetPx: Float = 0f,
     collapsedProgress: Float = 0f,
+    scrollOffsetProvider: () -> Float = { scrollOffsetPx },
+    collapsedProgressProvider: () -> Float = { collapsedProgress },
     descriptionExpanded: Boolean = false,
     topPadding: Dp = 16.dp,
     showBackdrop: Boolean = true,
@@ -190,10 +200,7 @@ fun MangaDetailsHeader(
     val libraryLower = stringResource(R.string.library).lowercase(Locale.getDefault())
     val trimmedAuthor = author?.trim()?.takeIf { it.isNotEmpty() }
     val trimmedArtist = artist?.trim()?.takeIf { it.isNotEmpty() && it != trimmedAuthor }
-    val titleColor =
-        MaterialTheme.colorScheme.onBackground
-            .hueShiftedToAccent(accentColor)
-            .copy(alpha = 1f - collapsedProgress.coerceIn(0f, 1f))
+    val titleColor = MaterialTheme.colorScheme.onBackground.hueShiftedToAccent(accentColor)
     val sectionTitleColor =
         MaterialTheme.colorScheme.onSurface.hueShiftedToAccent(accentColor)
     val secondaryColor =
@@ -242,7 +249,7 @@ fun MangaDetailsHeader(
             MangaDetailsBackdrop(
                 model = backdropModel,
                 height = topPadding + 240.dp,
-                scrollOffsetPx = scrollOffsetPx,
+                scrollOffsetProvider = scrollOffsetProvider,
                 backgroundColor = background,
                 accentColor = accentColor,
             )
@@ -340,6 +347,10 @@ fun MangaDetailsHeader(
                         color = titleColor,
                         maxLines = 4,
                         textMenuConfig = textMenuConfig,
+                        modifier =
+                            Modifier.graphicsLayer {
+                                alpha = 1f - collapsedProgressProvider().coerceIn(0f, 1f)
+                            },
                         onClick = onTextMenuAction?.let { handler -> { handler(title, TextMenuAction.COPY) } },
                         onTextMenuAction = onTextMenuAction,
                     )
@@ -934,14 +945,61 @@ private fun GenreChip(
 internal fun MangaDetailsBackdrop(
     model: Any?,
     height: Dp,
-    scrollOffsetPx: Float,
+    scrollOffsetPx: Float = 0f,
     backgroundColor: Color,
     modifier: Modifier = Modifier,
     accentColor: Color? = null,
+    scrollOffsetProvider: () -> Float = { scrollOffsetPx },
 ) {
-    val scrollFactor = 1f - (scrollOffsetPx / 600f).coerceIn(0f, 1f)
-    val backdropAlpha = (0.30f * scrollFactor).coerceAtLeast(0f)
-    val tintAlpha = (0.14f * scrollFactor).coerceAtLeast(0f)
+    val context = LocalContext.current
+    val backdropRequest =
+        remember(context, model) {
+            model?.let {
+                ImageRequest
+                    .Builder(context)
+                    .data(it)
+                    .size(256)
+                    .precision(Precision.INEXACT)
+                    .crossfade(false)
+                    .build()
+            }
+        }
+    val blurEffect =
+        remember {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                BlurEffect(
+                    radiusX = 36f,
+                    radiusY = 36f,
+                    edgeTreatment = TileMode.Clamp,
+                )
+            } else {
+                null
+            }
+        }
+    val accentBrush =
+        remember(accentColor) {
+            accentColor?.let {
+                Brush.verticalGradient(
+                    colorStops =
+                        arrayOf(
+                            0f to it.copy(alpha = 0.14f),
+                            0.65f to it.copy(alpha = 0.049f),
+                            1f to Color.Transparent,
+                        ),
+                )
+            }
+        }
+    val backgroundBrush =
+        remember(backgroundColor) {
+            Brush.verticalGradient(
+                colorStops =
+                    arrayOf(
+                        0f to backgroundColor.copy(alpha = 0.20f),
+                        0.5f to backgroundColor.copy(alpha = 0.55f),
+                        1f to backgroundColor,
+                    ),
+            )
+        }
     Box(
         modifier =
             modifier
@@ -949,9 +1007,9 @@ internal fun MangaDetailsBackdrop(
                 .height(height)
                 .clipToBounds(),
     ) {
-        if (model != null && backdropAlpha > 0f) {
+        if (backdropRequest != null) {
             AsyncImage(
-                model = model,
+                model = backdropRequest,
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
                 modifier =
@@ -959,35 +1017,26 @@ internal fun MangaDetailsBackdrop(
                         .fillMaxWidth()
                         .height(height)
                         .graphicsLayer {
-                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                                renderEffect =
-                                    BlurEffect(
-                                        radiusX = 36f,
-                                        radiusY = 36f,
-                                        edgeTreatment = TileMode.Clamp,
-                                    )
+                            val offset = scrollOffsetProvider()
+                            val scrollFactor = (1f - (offset / 600f).coerceIn(0f, 1f)).coerceAtLeast(0f)
+                            if (blurEffect != null) {
+                                renderEffect = blurEffect
                             }
-                            alpha = backdropAlpha
-                            translationY = -scrollOffsetPx * 0.25f
+                            alpha = 0.30f * scrollFactor
+                            translationY = -offset * 0.25f
                         },
             )
         }
-        if (accentColor != null && tintAlpha > 0f) {
+        if (accentBrush != null) {
             Box(
                 modifier =
                     Modifier
                         .fillMaxWidth()
                         .height(height)
-                        .background(
-                            Brush.verticalGradient(
-                                colorStops =
-                                    arrayOf(
-                                        0f to accentColor.copy(alpha = tintAlpha),
-                                        0.65f to accentColor.copy(alpha = tintAlpha * 0.35f),
-                                        1f to Color.Transparent,
-                                    ),
-                            ),
-                        ),
+                        .graphicsLayer {
+                            val offset = scrollOffsetProvider()
+                            alpha = (1f - (offset / 600f).coerceIn(0f, 1f)).coerceAtLeast(0f)
+                        }.background(accentBrush),
             )
         }
         Box(
@@ -995,16 +1044,7 @@ internal fun MangaDetailsBackdrop(
                 Modifier
                     .fillMaxWidth()
                     .height(height)
-                    .background(
-                        Brush.verticalGradient(
-                            colorStops =
-                                arrayOf(
-                                    0f to backgroundColor.copy(alpha = 0.20f),
-                                    0.5f to backgroundColor.copy(alpha = 0.55f),
-                                    1f to backgroundColor,
-                                ),
-                        ),
-                    ),
+                    .background(backgroundBrush),
         )
     }
 }
@@ -1017,6 +1057,7 @@ private fun MangaContextText(
     color: Color,
     maxLines: Int,
     textMenuConfig: MangaTextMenuConfig,
+    modifier: Modifier = Modifier,
     onClick: (() -> Unit)? = null,
     onTextMenuAction: ((String, TextMenuAction) -> Unit)?,
 ) {
@@ -1024,7 +1065,7 @@ private fun MangaContextText(
     val libraryLower = stringResource(R.string.library).lowercase(Locale.getDefault())
     var menuExpanded by remember(text) { mutableStateOf(false) }
 
-    Box {
+    Box(modifier = modifier) {
         Text(
             text = text,
             style = style,

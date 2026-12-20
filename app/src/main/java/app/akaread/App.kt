@@ -21,6 +21,7 @@ import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.ProcessLifecycleOwner
 import androidx.lifecycle.lifecycleScope
 import androidx.preference.PreferenceManager
+import androidx.work.Configuration
 import app.akaread.extension.abi.ExtensionAbiRuntime
 import app.akaread.appwidget.AkaReadWidgetManager
 import app.akaread.crash.CrashActivity
@@ -47,6 +48,7 @@ import app.akaread.util.system.registerCurrentActivityTracker
 import dev.mihon.injekt.patchInjekt
 import dev.zacsweers.metro.createGraphFactory
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
@@ -57,13 +59,20 @@ import java.security.Security
 
 open class App :
     Application(),
+    Configuration.Provider,
     DefaultLifecycleObserver {
     lateinit var appGraph: AkaReadAppGraph
         private set
 
+    override val workManagerConfiguration: Configuration
+        get() = Configuration.Builder().build()
+
     val preferences: PreferencesHelper by lazy { appGraph.preferencesHelper }
 
     private val disableIncognitoReceiver = DisableIncognitoReceiver()
+
+    @Volatile
+    private var enablePackageNameSpoofing = false
 
     @SuppressLint("LaunchActivityFromNotification")
     override fun onCreate() {
@@ -98,9 +107,8 @@ open class App :
             Timber.plant(Timber.DebugTree())
         }
 
-        setupNotificationChannels()
-
         if (isErrorHandlerProcess()) {
+            setupNotificationChannels()
             // CrashActivity runs in this process and only needs Injekt (for
             // PreferencesHelper/theming) and notification channels (for CrashLogUtil).
             // Everything below touches WorkManager-backed services (widgets) that aren't
@@ -110,21 +118,27 @@ open class App :
             return
         }
 
+        val notificationChannelsJob =
+            ProcessLifecycleOwner.get().lifecycleScope.launch(appGraph.dispatchers.io) {
+                setupNotificationChannels()
+            }
+
         ProcessLifecycleOwner.get().lifecycleScope.launch(appGraph.dispatchers.io) {
             appGraph.database
             appGraph.databaseHelper
+            MangaCoverMetadata.load()
+            val defaultPrefs = PreferenceManager.getDefaultSharedPreferences(this@App)
+            TelemetryManager.initialize(
+                this@App,
+                crashReportsEnabled = defaultPrefs.getBoolean(TelemetryManager.PREF_CRASH_REPORTS, true),
+                analyticsEnabled = defaultPrefs.getBoolean(TelemetryManager.PREF_ANALYTICS, true),
+            )
+            delay(1500)
             appGraph.networkHelper
             appGraph.sourceManager
             appGraph.downloadManager
             appGraph.customMangaManager
         }
-
-        val defaultPrefs = PreferenceManager.getDefaultSharedPreferences(this)
-        TelemetryManager.initialize(
-            this,
-            crashReportsEnabled = defaultPrefs.getBoolean(TelemetryManager.PREF_CRASH_REPORTS, true),
-            analyticsEnabled = defaultPrefs.getBoolean(TelemetryManager.PREF_ANALYTICS, true),
-        )
 
         GlobalExceptionHandler.initialize(applicationContext, CrashActivity::class.java)
 
@@ -134,7 +148,6 @@ open class App :
 
         ProcessLifecycleOwner.get().lifecycle.addObserver(this)
 
-        MangaCoverMetadata.load()
         preferences
             .nightMode()
             .asImmediateFlow { AppCompatDelegate.setDefaultNightMode(it) }
@@ -157,12 +170,13 @@ open class App :
         }
 
         // Show notification to disable Incognito Mode when it's enabled
+        var wasIncognitoEnabled = false
         preferences
             .incognitoMode()
             .asFlow()
             .onEach { enabled ->
-                val notificationManager = NotificationManagerCompat.from(this)
                 if (enabled) {
+                    wasIncognitoEnabled = true
                     disableIncognitoReceiver.register()
                     val nContext = localeContext
                     val notification =
@@ -189,12 +203,18 @@ open class App :
                     ) {
                         return@onEach
                     }
-                    notificationManager.notify(Notifications.ID_INCOGNITO_MODE, notification)
+                    notificationChannelsJob.join()
+                    NotificationManagerCompat.from(this).notify(Notifications.ID_INCOGNITO_MODE, notification)
                 } else {
                     disableIncognitoReceiver.unregister()
-                    notificationManager.cancel(Notifications.ID_INCOGNITO_MODE)
+                    if (wasIncognitoEnabled) {
+                        wasIncognitoEnabled = false
+                        NotificationManagerCompat.from(this).cancel(Notifications.ID_INCOGNITO_MODE)
+                    }
                 }
             }.launchIn(ProcessLifecycleOwner.get().lifecycleScope)
+
+        enablePackageNameSpoofing = true
     }
 
     override fun onPause(owner: LifecycleOwner) {
@@ -229,20 +249,29 @@ open class App :
     }
 
     override fun getPackageName(): String {
-        try {
-            // Override the value passed as X-Requested-With in WebView requests
-            // Check the calling thread's own stack, not just the main thread's, since
-            // getPackageName() can be invoked from background threads (e.g. widget updates)
-            // that have nothing to do with WebView/Chromium
-            val stackTrace = Thread.currentThread().stackTrace
-            val isChromiumCall =
-                stackTrace.any { trace ->
-                    trace.className.lowercase() in setOf("org.chromium.base.buildinfo", "org.chromium.base.apkinfo") &&
-                        trace.methodName.lowercase() in setOf("getall", "getpackagename", "<init>")
+        if (enablePackageNameSpoofing) {
+            try {
+                // Override the value passed as X-Requested-With in WebView requests
+                val stackTrace = Thread.currentThread().stackTrace
+                val limit = minOf(stackTrace.size, 12)
+                for (i in 0 until limit) {
+                    val trace = stackTrace[i]
+                    val className = trace.className
+                    if ((
+                            className.equals("org.chromium.base.BuildInfo", ignoreCase = true) ||
+                                className.equals("org.chromium.base.ApkInfo", ignoreCase = true)
+                        ) &&
+                        (
+                            trace.methodName.equals("getAll", ignoreCase = true) ||
+                                trace.methodName.equals("getPackageName", ignoreCase = true) ||
+                                trace.methodName == "<init>"
+                        )
+                    ) {
+                        return WebViewUtil.spoofedPackageName(applicationContext)
+                    }
                 }
-
-            if (isChromiumCall) return WebViewUtil.spoofedPackageName(applicationContext)
-        } catch (_: Exception) {
+            } catch (_: Exception) {
+            }
         }
 
         return super.getPackageName()

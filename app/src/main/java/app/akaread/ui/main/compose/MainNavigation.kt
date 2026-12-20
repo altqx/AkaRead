@@ -84,6 +84,11 @@ enum class MainTab(
     Browse(R.string.browse, R.drawable.ic_browse_selector_24dp),
 }
 
+private class NavTabIconState(
+    var selected: Boolean,
+    var tintArgb: Int,
+)
+
 @Composable
 private fun AnimatedNavTabIcon(
     @DrawableRes drawableRes: Int,
@@ -105,19 +110,27 @@ private fun AnimatedNavTabIcon(
                     true,
                 )
                 drawable?.jumpToCurrentState()
-                tag = selected
+                tag = NavTabIconState(selected, tintArgb)
             }
         },
         update = { imageView ->
-            imageView.contentDescription = contentDescription
-            imageView.imageTintList = ColorStateList.valueOf(tintArgb)
-            val previous = imageView.tag as? Boolean
-            if (previous != selected) {
-                imageView.tag = selected
+            if (imageView.contentDescription != contentDescription) {
+                imageView.contentDescription = contentDescription
+            }
+            val iconState = imageView.tag as? NavTabIconState
+            if (iconState == null || iconState.tintArgb != tintArgb) {
+                imageView.imageTintList = ColorStateList.valueOf(tintArgb)
+                if (iconState != null) iconState.tintArgb = tintArgb
+            }
+            if (iconState == null || iconState.selected != selected) {
                 imageView.setImageState(
                     intArrayOf(if (selected) android.R.attr.state_checked else -android.R.attr.state_checked),
                     true,
                 )
+                if (iconState != null) iconState.selected = selected
+            }
+            if (iconState == null) {
+                imageView.tag = NavTabIconState(selected, tintArgb)
             }
         },
         modifier = modifier.size(24.dp),

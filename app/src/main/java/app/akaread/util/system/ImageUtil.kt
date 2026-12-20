@@ -505,19 +505,25 @@ object ImageUtil {
         val height = imageBitmap.height
         val width = imageBitmap.width
         val result = Bitmap.createBitmap(width / 2, height, Bitmap.Config.ARGB_8888)
-        val canvas = Canvas(result)
-        progressCallback?.invoke(98)
-        canvas.drawBitmap(
-            imageBitmap,
-            Rect(if (!secondHalf) 0 else width / 2, 0, if (secondHalf) width else width / 2, height),
-            result.rect,
-            null,
-        )
-        progressCallback?.invoke(99)
-        val output = ByteArrayOutputStream()
-        result.compress(Bitmap.CompressFormat.JPEG, 100, output)
-        progressCallback?.invoke(100)
-        return ByteArrayInputStream(output.toByteArray())
+        try {
+            val canvas = Canvas(result)
+            progressCallback?.invoke(98)
+            canvas.drawBitmap(
+                imageBitmap,
+                Rect(if (!secondHalf) 0 else width / 2, 0, if (secondHalf) width else width / 2, height),
+                result.rect,
+                null,
+            )
+            progressCallback?.invoke(99)
+            val output = ByteArrayOutputStream()
+            result.compress(Bitmap.CompressFormat.JPEG, 100, output)
+            progressCallback?.invoke(100)
+            return ByteArrayInputStream(output.toByteArray())
+        } finally {
+            if (!result.isRecycled) {
+                result.recycle()
+            }
+        }
     }
 
     /**
@@ -603,56 +609,68 @@ object ImageUtil {
         progressCallback: ((Int) -> Unit)? = null,
     ): ByteArrayInputStream {
         val imageBytes = imageStream.readBytes()
-        val imageBitmap = BitmapFactory.decodeByteArray(imageBytes, 0, imageBytes.size)
-
-        val height = imageBitmap.height
-        val width = imageBitmap.width
-        val gap = if (hasMargins) 15.dpToPx else 0
-        val result = Bitmap.createBitmap(width / 2, height * 2 + gap, Bitmap.Config.ARGB_8888)
-        val canvas = Canvas(result)
-        canvas.drawColor(Color.BLACK)
-        progressCallback?.invoke(98)
-        val upperPart =
-            Rect(
-                0,
-                0,
-                result.width,
-                result.height / 2,
+        val imageBitmap: Bitmap? = BitmapFactory.decodeByteArray(imageBytes, 0, imageBytes.size)
+        var result: Bitmap? = null
+        try {
+            checkNotNull(imageBitmap) { "Failed to decode image for split and stack" }
+            val height = imageBitmap.height
+            val width = imageBitmap.width
+            val gap = if (hasMargins) 15.dpToPx else 0
+            result = Bitmap.createBitmap(width / 2, height * 2 + gap, Bitmap.Config.ARGB_8888)
+            val canvas = Canvas(result)
+            canvas.drawColor(Color.BLACK)
+            progressCallback?.invoke(98)
+            val upperPart =
+                Rect(
+                    0,
+                    0,
+                    result.width,
+                    result.height / 2,
+                )
+            val lowerPart =
+                Rect(
+                    0,
+                    result.height / 2 + gap,
+                    result.width,
+                    result.height,
+                )
+            canvas.drawBitmap(
+                imageBitmap,
+                Rect(
+                    if (!rightSideOnTop) 0 else width / 2,
+                    0,
+                    if (!rightSideOnTop) width / 2 else width,
+                    height,
+                ),
+                upperPart,
+                null,
             )
-        val lowerPart =
-            Rect(
-                0,
-                result.height / 2 + gap,
-                result.width,
-                result.height,
+            canvas.drawBitmap(
+                imageBitmap,
+                Rect(
+                    if (rightSideOnTop) 0 else width / 2,
+                    0,
+                    if (rightSideOnTop) width / 2 else width,
+                    height,
+                ),
+                lowerPart,
+                null,
             )
-        canvas.drawBitmap(
-            imageBitmap,
-            Rect(
-                if (!rightSideOnTop) 0 else width / 2,
-                0,
-                if (!rightSideOnTop) width / 2 else width,
-                height,
-            ),
-            upperPart,
-            null,
-        )
-        canvas.drawBitmap(
-            imageBitmap,
-            Rect(
-                if (rightSideOnTop) 0 else width / 2,
-                0,
-                if (rightSideOnTop) width / 2 else width,
-                height,
-            ),
-            lowerPart,
-            null,
-        )
-        progressCallback?.invoke(99)
-        val output = ByteArrayOutputStream()
-        result.compress(Bitmap.CompressFormat.JPEG, 100, output)
-        progressCallback?.invoke(100)
-        return ByteArrayInputStream(output.toByteArray())
+            progressCallback?.invoke(99)
+            val output = ByteArrayOutputStream()
+            result.compress(Bitmap.CompressFormat.JPEG, 100, output)
+            progressCallback?.invoke(100)
+            return ByteArrayInputStream(output.toByteArray())
+        } finally {
+            result?.let {
+                if (!it.isRecycled) {
+                    it.recycle()
+                }
+            }
+            if (imageBitmap != null && !imageBitmap.isRecycled) {
+                imageBitmap.recycle()
+            }
+        }
     }
 
     fun mergeBitmaps(
@@ -680,45 +698,57 @@ object ImageUtil {
                 (maxHeight.toFloat() / fullHeight * hingeGap).toInt()
             } ?: hingeGap
         val result = Bitmap.createBitmap((maxWidth * 2) + adjustedHingeGap, maxHeight, Bitmap.Config.ARGB_8888)
-        val canvas = Canvas(result)
-        canvas.drawColor(background)
-        val widthAndHinge = maxWidth + adjustedHingeGap
-        if (imageBitmap.height != maxHeight && imageBitmap.width != maxWidth) {
-            val minRatio = min(maxHeight / height.toFloat(), maxWidth / width.toFloat())
-            imageBitmap = imageBitmap.scale((width * minRatio).toInt(), (height * minRatio).toInt())
-        }
-        height = imageBitmap.height
-        width = imageBitmap.width
-        val upperPart =
-            Rect(
-                if (isLTR) max(maxWidth - width, 0) else widthAndHinge,
-                (maxHeight - height) / 2,
-                (if (isLTR) max(maxWidth - width, 0) else widthAndHinge) + width,
-                height + (maxHeight - height) / 2,
-            )
-        canvas.drawBitmap(imageBitmap, imageBitmap.rect, upperPart, null)
-        progressCallback?.invoke(98)
-        if (imageBitmap2.height != maxHeight && imageBitmap2.width != maxWidth) {
-            val minRatio = min(maxHeight / height2.toFloat(), maxWidth / width2.toFloat())
-            imageBitmap2 =
-                imageBitmap2.scale((width2 * minRatio).toInt(), (height2 * minRatio).toInt())
-        }
-        height2 = imageBitmap2.height
-        width2 = imageBitmap2.width
-        val bottomPart =
-            Rect(
-                if (!isLTR) max(maxWidth - width2, 0) else widthAndHinge,
-                (maxHeight - height2) / 2,
-                (if (!isLTR) max(maxWidth - width2, 0) else widthAndHinge) + width2,
-                height2 + (maxHeight - height2) / 2,
-            )
-        canvas.drawBitmap(imageBitmap2, imageBitmap2.rect, bottomPart, null)
-        progressCallback?.invoke(99)
+        try {
+            val canvas = Canvas(result)
+            canvas.drawColor(background)
+            val widthAndHinge = maxWidth + adjustedHingeGap
+            if (imageBitmap.height != maxHeight && imageBitmap.width != maxWidth) {
+                val minRatio = min(maxHeight / height.toFloat(), maxWidth / width.toFloat())
+                imageBitmap = imageBitmap.scale((width * minRatio).toInt(), (height * minRatio).toInt())
+            }
+            height = imageBitmap.height
+            width = imageBitmap.width
+            val upperPart =
+                Rect(
+                    if (isLTR) max(maxWidth - width, 0) else widthAndHinge,
+                    (maxHeight - height) / 2,
+                    (if (isLTR) max(maxWidth - width, 0) else widthAndHinge) + width,
+                    height + (maxHeight - height) / 2,
+                )
+            canvas.drawBitmap(imageBitmap, imageBitmap.rect, upperPart, null)
+            progressCallback?.invoke(98)
+            if (imageBitmap2.height != maxHeight && imageBitmap2.width != maxWidth) {
+                val minRatio = min(maxHeight / height2.toFloat(), maxWidth / width2.toFloat())
+                imageBitmap2 =
+                    imageBitmap2.scale((width2 * minRatio).toInt(), (height2 * minRatio).toInt())
+            }
+            height2 = imageBitmap2.height
+            width2 = imageBitmap2.width
+            val bottomPart =
+                Rect(
+                    if (!isLTR) max(maxWidth - width2, 0) else widthAndHinge,
+                    (maxHeight - height2) / 2,
+                    (if (!isLTR) max(maxWidth - width2, 0) else widthAndHinge) + width2,
+                    height2 + (maxHeight - height2) / 2,
+                )
+            canvas.drawBitmap(imageBitmap2, imageBitmap2.rect, bottomPart, null)
+            progressCallback?.invoke(99)
 
-        val output = ByteArrayOutputStream()
-        result.compress(Bitmap.CompressFormat.JPEG, 100, output)
-        progressCallback?.invoke(100)
-        return ByteArrayInputStream(output.toByteArray())
+            val output = ByteArrayOutputStream()
+            result.compress(Bitmap.CompressFormat.JPEG, 100, output)
+            progressCallback?.invoke(100)
+            return ByteArrayInputStream(output.toByteArray())
+        } finally {
+            if (imageBitmap !== iBitmap && !imageBitmap.isRecycled) {
+                imageBitmap.recycle()
+            }
+            if (imageBitmap2 !== iBitmap2 && !imageBitmap2.isRecycled) {
+                imageBitmap2.recycle()
+            }
+            if (!result.isRecycled) {
+                result.recycle()
+            }
+        }
     }
 
     fun padSingleImage(
@@ -743,36 +773,42 @@ object ImageUtil {
                 height,
                 Bitmap.Config.ARGB_8888,
             )
-        val canvas = Canvas(result)
-        canvas.drawColor(background)
-        if (isFullPageSpread) {
-            val leftPart = Rect(0, 0, width / 2, height)
-            canvas.drawBitmap(imageBitmap, imageBitmap.rect.also { it.right /= 2 }, leftPart, null)
-            progressCallback?.invoke(98)
-            val rightPart =
-                Rect(
-                    width / 2 + adjustedHingeGap,
-                    0,
-                    width + adjustedHingeGap,
-                    height,
-                )
-            canvas.drawBitmap(imageBitmap, imageBitmap.rect.also { it.left = width / 2 }, rightPart, null)
-        } else {
-            val placeOnLeft = if (atBeginning == null) true else isLTR.xor(atBeginning)
-            val upperPart =
-                Rect(
-                    if (placeOnLeft) 0 else width + adjustedHingeGap,
-                    0,
-                    (if (placeOnLeft) 0 else width + adjustedHingeGap) + width,
-                    height,
-                )
-            canvas.drawBitmap(imageBitmap, imageBitmap.rect, upperPart, null)
+        try {
+            val canvas = Canvas(result)
+            canvas.drawColor(background)
+            if (isFullPageSpread) {
+                val leftPart = Rect(0, 0, width / 2, height)
+                canvas.drawBitmap(imageBitmap, imageBitmap.rect.also { it.right /= 2 }, leftPart, null)
+                progressCallback?.invoke(98)
+                val rightPart =
+                    Rect(
+                        width / 2 + adjustedHingeGap,
+                        0,
+                        width + adjustedHingeGap,
+                        height,
+                    )
+                canvas.drawBitmap(imageBitmap, imageBitmap.rect.also { it.left = width / 2 }, rightPart, null)
+            } else {
+                val placeOnLeft = if (atBeginning == null) true else isLTR.xor(atBeginning)
+                val upperPart =
+                    Rect(
+                        if (placeOnLeft) 0 else width + adjustedHingeGap,
+                        0,
+                        (if (placeOnLeft) 0 else width + adjustedHingeGap) + width,
+                        height,
+                    )
+                canvas.drawBitmap(imageBitmap, imageBitmap.rect, upperPart, null)
+            }
+            progressCallback?.invoke(99)
+            val output = ByteArrayOutputStream()
+            result.compress(Bitmap.CompressFormat.JPEG, 100, output)
+            progressCallback?.invoke(100)
+            return ByteArrayInputStream(output.toByteArray())
+        } finally {
+            if (!result.isRecycled) {
+                result.recycle()
+            }
         }
-        progressCallback?.invoke(99)
-        val output = ByteArrayOutputStream()
-        result.compress(Bitmap.CompressFormat.JPEG, 100, output)
-        progressCallback?.invoke(100)
-        return ByteArrayInputStream(output.toByteArray())
     }
 
     /**

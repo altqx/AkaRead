@@ -32,11 +32,13 @@ interface CategoryQueries : DbProvider {
 
     fun insertCategories(categories: List<Category>): DbOperation<DbPutResults<Category>> =
         DbOperation {
+            if (categories.isEmpty()) return@DbOperation DbPutResults(emptyMap())
             roomDb.inTransactionReturn {
                 val dao = roomDb.categoryDao()
+                val ids = dao.upsertAllBlocking(categories.map { it.toRoomEntity() })
                 val results = LinkedHashMap<Category, DbPutResult>(categories.size)
-                categories.forEach { category ->
-                    results[category] = dao.upsertBlocking(category.toRoomEntity()).toDbPutResult()
+                categories.forEachIndexed { index, category ->
+                    results[category] = ids[index].toDbPutResult()
                 }
                 DbPutResults(results)
             }

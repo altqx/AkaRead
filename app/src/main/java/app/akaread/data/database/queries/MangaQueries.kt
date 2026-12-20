@@ -92,11 +92,13 @@ interface MangaQueries : DbProvider {
 
     fun insertMangas(mangas: List<Manga>): DbOperation<DbPutResults<Manga>> =
         DbOperation {
+            if (mangas.isEmpty()) return@DbOperation DbPutResults(emptyMap())
             roomDb.inTransactionReturn {
                 val dao = roomDb.mangaDao()
+                val ids = dao.upsertAllBlocking(mangas.map { it.toRoomEntity() })
                 val results = LinkedHashMap<Manga, DbPutResult>(mangas.size)
-                mangas.forEach { manga ->
-                    results[manga] = dao.upsertBlocking(manga.toRoomEntity()).toDbPutResult()
+                mangas.forEachIndexed { index, manga ->
+                    results[manga] = ids[index].toDbPutResult()
                 }
                 DbPutResults(results)
             }

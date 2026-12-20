@@ -10,11 +10,8 @@ class MangaCoverKeyer : Keyer<Manga> {
         data: Manga,
         options: Options,
     ): String? {
-        if (data.thumbnail_url.isNullOrBlank()) return null
-        return if (!data.favorite) {
-            data.thumbnail_url!!
-        } else {
-            DiskUtil.hashKeyForDisk(data.thumbnail_url!!)
-        }
+        val url = data.thumbnail_url
+        if (url.isNullOrBlank()) return null
+        return DiskUtil.hashKeyForDisk(url)
     }
 }

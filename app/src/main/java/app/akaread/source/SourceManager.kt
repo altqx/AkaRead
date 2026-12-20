@@ -15,7 +15,7 @@ import eu.kanade.tachiyomi.source.online.HttpSource
 import app.akaread.source.online.all.Cubari
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collectLatest
@@ -33,7 +33,7 @@ class SourceManager(
 ) {
     private val db: DatabaseHelper by fromAppGraph { it.databaseHelper }
 
-    private val scope = CoroutineScope(Job() + Dispatchers.IO)
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     private val sourcesMapFlow = MutableStateFlow(ConcurrentHashMap<Long, Source>())
 

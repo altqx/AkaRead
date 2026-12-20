@@ -65,6 +65,7 @@ import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -492,6 +493,26 @@ private fun UpdatesFilterSheetContent(
     }
 }
 
+private const val CONTENT_TYPE_UPDATES_FILTER = "recents-updates-filter"
+private const val CONTENT_TYPE_SECTION_HEADER = "recents-section-header"
+private const val CONTENT_TYPE_CHAPTER_ROW = "recents-chapter-row"
+private const val CONTENT_TYPE_SECTION_FOOTER = "recents-section-footer"
+private const val CONTENT_TYPE_LOADING = "recents-loading"
+
+private fun buildStableItemKeys(
+    prefix: String,
+    items: List<RecentChapterUiState>,
+): List<String> {
+    if (items.isEmpty()) return emptyList()
+    val seen = HashMap<String, Int>(items.size)
+    return items.map { item ->
+        val base = "$prefix-${item.key}"
+        val count = seen.getOrDefault(base, 0)
+        seen[base] = count + 1
+        if (count == 0) base else "$base#$count"
+    }
+}
+
 @OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun RecentsList(
@@ -517,13 +538,21 @@ private fun RecentsList(
     onUpdatesFilterChange: (UpdatesFilterState) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val sectionKeys =
+        remember(state.sections) {
+            state.sections.map { section -> buildStableItemKeys(section.id, section.items) }
+        }
+    val flatKeys =
+        remember(state.items) {
+            buildStableItemKeys("flat", state.items)
+        }
     LazyColumn(
         state = listState,
         contentPadding = contentPadding,
         modifier = modifier.fillMaxSize(),
     ) {
         if (state.viewType.isUpdates) {
-            item(key = "updates-filter-bar") {
+            item(key = "updates-filter-bar", contentType = CONTENT_TYPE_UPDATES_FILTER) {
                 UpdatesFilterBar(
                     filter = state.updatesFilter,
                     onFilterClick = onUpdatesFilterClick,
@@ -537,7 +566,7 @@ private fun RecentsList(
                     section.headerText != null ||
                         (sectionIndex == 0 && state.lastUpdatedText != null)
                 if (showHeader) {
-                    item(key = "section-${section.id}") {
+                    item(key = "section-${section.id}", contentType = CONTENT_TYPE_SECTION_HEADER) {
                         Column(modifier = Modifier.fillMaxWidth()) {
                             if (sectionIndex == 0 && state.lastUpdatedText != null) {
                                 Text(
@@ -563,9 +592,11 @@ private fun RecentsList(
                         }
                     }
                 }
+                val keysForSection = sectionKeys[sectionIndex]
                 itemsIndexed(
                     items = section.items,
-                    key = { index, item -> "${section.id}-${item.key}-$index" },
+                    key = { index, _ -> keysForSection[index] },
+                    contentType = { _, _ -> CONTENT_TYPE_CHAPTER_ROW },
                 ) { _, item ->
                     val showAddToLibrary = shouldShowInlineAddToLibrary(item, state.viewType, state.selectionMode)
                     RecentChapterRow(
@@ -589,7 +620,7 @@ private fun RecentsList(
                     )
                 }
                 if (section.footerText != null) {
-                    item(key = "footer-${section.id}") {
+                    item(key = "footer-${section.id}", contentType = CONTENT_TYPE_SECTION_FOOTER) {
                         RecentsSectionFooter(
                             text = section.footerText,
                             onClick = { onSectionFooterClick(section) },
@@ -600,7 +631,8 @@ private fun RecentsList(
         } else {
             itemsIndexed(
                 items = state.items,
-                key = { index, item -> "flat-${item.key}-$index" },
+                key = { index, _ -> flatKeys[index] },
+                contentType = { _, _ -> CONTENT_TYPE_CHAPTER_ROW },
             ) { _, item ->
                 val showAddToLibrary = shouldShowInlineAddToLibrary(item, state.viewType, state.selectionMode)
                 RecentChapterRow(
@@ -625,7 +657,7 @@ private fun RecentsList(
             }
         }
         if (state.isLoading) {
-            item(key = "recents-loading") {
+            item(key = "recents-loading", contentType = CONTENT_TYPE_LOADING) {
                 Box(
                     modifier =
                         Modifier

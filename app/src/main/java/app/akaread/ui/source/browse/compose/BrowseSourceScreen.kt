@@ -40,10 +40,8 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -67,10 +65,16 @@ import app.akaread.presentation.core.components.EmptyScreen
 import app.akaread.presentation.core.components.MangaCover
 import app.akaread.ui.library.LibraryItem
 import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlin.math.pow
 import kotlin.math.roundToInt
 
 private const val LOAD_MORE_THRESHOLD = 4
+
+private class ItemRootPosition(
+    var x: Float = 0f,
+    var y: Float = 0f,
+)
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -402,8 +406,7 @@ private fun BrowseGridItem(
     onClick: () -> Unit,
     onLongClick: (Float, Float) -> Unit,
 ) {
-    var positionX by remember(item.id) { mutableFloatStateOf(0f) }
-    var positionY by remember(item.id) { mutableFloatStateOf(0f) }
+    val position = remember(item.id) { ItemRootPosition() }
     val dimmed = item.isFavorite || item.isDuplicateInLibrary
     val coverShape = RoundedCornerShape(6.dp)
     val coverModifier =
@@ -418,10 +421,10 @@ private fun BrowseGridItem(
             Modifier
                 .fillMaxWidth()
                 .onGloballyPositioned { coordinates ->
-                    val position = coordinates.positionInRoot()
-                    positionX = position.x
-                    positionY = position.y
-                }.combinedClickable(role = Role.Button, onClick = onClick, onLongClick = { onLongClick(positionX, positionY) }),
+                    val pos = coordinates.positionInRoot()
+                    position.x = pos.x
+                    position.y = pos.y
+                }.combinedClickable(role = Role.Button, onClick = onClick, onLongClick = { onLongClick(position.x, position.y) }),
     ) {
         when (libraryLayoutType) {
             LibraryItem.LAYOUT_COMPACT_GRID -> {
@@ -531,8 +534,7 @@ private fun BrowseListItem(
     onClick: () -> Unit,
     onLongClick: (Float, Float) -> Unit,
 ) {
-    var positionX by remember(item.id) { mutableFloatStateOf(0f) }
-    var positionY by remember(item.id) { mutableFloatStateOf(0f) }
+    val position = remember(item.id) { ItemRootPosition() }
     val dimmed = item.isFavorite || item.isDuplicateInLibrary
     val coverShape = RoundedCornerShape(6.dp)
 
@@ -544,10 +546,10 @@ private fun BrowseListItem(
                 .clip(RoundedCornerShape(8.dp))
                 .background(MaterialTheme.colorScheme.surfaceContainerHigh)
                 .onGloballyPositioned { coordinates ->
-                    val position = coordinates.positionInRoot()
-                    positionX = position.x
-                    positionY = position.y
-                }.combinedClickable(role = Role.Button, onClick = onClick, onLongClick = { onLongClick(positionX, positionY) })
+                    val pos = coordinates.positionInRoot()
+                    position.x = pos.x
+                    position.y = pos.y
+                }.combinedClickable(role = Role.Button, onClick = onClick, onLongClick = { onLongClick(position.x, position.y) })
                 .padding(horizontal = 8.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -606,13 +608,14 @@ private fun GridLoadMoreEffect(
     LaunchedEffect(gridState) {
         snapshotFlow {
             val info = gridState.layoutInfo.visibleItemsInfo
-            (info.firstOrNull()?.index ?: -1) to (info.lastOrNull()?.index ?: -1)
-        }.collect { (first, last) ->
-            if (first >= 0) currentOnFirstVisible(first)
+            val first = info.firstOrNull()?.index ?: -1
+            val last = info.lastOrNull()?.index ?: -1
             val total = currentTotal
-            if (total > 0 && !currentLoading && last >= total - LOAD_MORE_THRESHOLD) {
-                currentOnLoadMore()
-            }
+            val shouldLoad = total > 0 && !currentLoading && last >= total - LOAD_MORE_THRESHOLD
+            first to shouldLoad
+        }.distinctUntilChanged().collect { (first, shouldLoad) ->
+            if (first >= 0) currentOnFirstVisible(first)
+            if (shouldLoad) currentOnLoadMore()
         }
     }
     LaunchedEffect(totalItems, isLoadingMore) {
@@ -645,13 +648,14 @@ private fun ListLoadMoreEffect(
     LaunchedEffect(listState) {
         snapshotFlow {
             val info = listState.layoutInfo.visibleItemsInfo
-            (info.firstOrNull()?.index ?: -1) to (info.lastOrNull()?.index ?: -1)
-        }.collect { (first, last) ->
-            if (first >= 0) currentOnFirstVisible(first)
+            val first = info.firstOrNull()?.index ?: -1
+            val last = info.lastOrNull()?.index ?: -1
             val total = currentTotal
-            if (total > 0 && !currentLoading && last >= total - LOAD_MORE_THRESHOLD) {
-                currentOnLoadMore()
-            }
+            val shouldLoad = total > 0 && !currentLoading && last >= total - LOAD_MORE_THRESHOLD
+            first to shouldLoad
+        }.distinctUntilChanged().collect { (first, shouldLoad) ->
+            if (first >= 0) currentOnFirstVisible(first)
+            if (shouldLoad) currentOnLoadMore()
         }
     }
     LaunchedEffect(totalItems, isLoadingMore) {

@@ -34,7 +34,7 @@ class CoilSetup(
                     }
                     diskCache(diskCacheInit)
                     eventListenerFactory(CoverDecodeErrorListener.Factory(lazy(diskCacheInit)))
-                    memoryCache { MemoryCache.Builder().maxSizePercent(context, 0.40).build() }
+                    memoryCache { MemoryCache.Builder().maxSizePercent(context, 0.25).build() }
                     crossfade(true)
                     allowRgb565(context.getSystemService<ActivityManager>()!!.isLowRamDevice)
                     // Android 8.0/8.1 crash when a hardware bitmap is drawn to the software

@@ -75,11 +75,13 @@ interface ChapterQueries : DbProvider {
 
     fun insertChapters(chapters: List<Chapter>): DbOperation<DbPutResults<Chapter>> =
         DbOperation {
+            if (chapters.isEmpty()) return@DbOperation DbPutResults(emptyMap())
             roomDb.inTransactionReturn {
                 val dao = roomDb.chapterDao()
+                val ids = dao.upsertAllBlocking(chapters.map { it.toRoomEntity() })
                 val results = LinkedHashMap<Chapter, DbPutResult>(chapters.size)
-                chapters.forEach { chapter ->
-                    results[chapter] = dao.upsertBlocking(chapter.toRoomEntity()).toDbPutResult()
+                chapters.forEachIndexed { index, chapter ->
+                    results[chapter] = ids[index].toDbPutResult()
                 }
                 DbPutResults(results)
             }

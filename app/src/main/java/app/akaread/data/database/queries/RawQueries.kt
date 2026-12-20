@@ -18,49 +18,41 @@ val libraryQuery =
     SELECT M.*, COALESCE(MC.${MangaCategory.COL_CATEGORY_ID}, 0) AS ${Manga.COL_CATEGORY}
     FROM (
         SELECT ${Manga.TABLE}.*,
-            COALESCE(CC.count, 0) AS ${Manga.COL_UNREAD_COUNT}, COALESCE(C.unread, '') AS ${Manga.COL_UNREAD},
-            COALESCE(RC.count, 0) AS ${Manga.COL_READ_COUNT}, COALESCE(R.hasread, '') AS ${Manga.COL_HAS_READ},
-            COALESCE(B.bookmarkCount, 0) AS ${Manga.COL_BOOKMARK_COUNT},
+            COALESCE(CS.unread_count, 0) AS ${Manga.COL_UNREAD_COUNT}, COALESCE(C.unread, '') AS ${Manga.COL_UNREAD},
+            COALESCE(CS.read_count, 0) AS ${Manga.COL_READ_COUNT}, COALESCE(R.hasread, '') AS ${Manga.COL_HAS_READ},
+            COALESCE(CS.bookmark_count, 0) AS ${Manga.COL_BOOKMARK_COUNT},
             COALESCE(S.score, 0) AS ${Manga.COL_SCORE},
-            COALESCE(LU.latest_upload, 0) AS ${Manga.COL_LATEST_UPLOAD}
+            COALESCE(CS.latest_upload, 0) AS ${Manga.COL_LATEST_UPLOAD}
         FROM ${Manga.TABLE}
         LEFT JOIN (
-            SELECT ${Chapter.COL_MANGA_ID}, COUNT(*) AS count
+            SELECT ${Chapter.COL_MANGA_ID},
+                SUM(CASE WHEN ${Chapter.COL_READ} = 0 THEN 1 ELSE 0 END) AS unread_count,
+                SUM(CASE WHEN ${Chapter.COL_READ} = 1 THEN 1 ELSE 0 END) AS read_count,
+                SUM(CASE WHEN ${Chapter.COL_BOOKMARK} = 1 THEN 1 ELSE 0 END) AS bookmark_count,
+                MAX(${Chapter.COL_DATE_UPLOAD}) AS latest_upload
             FROM ${Chapter.TABLE}
-            WHERE ${Chapter.COL_READ} = 0
+            WHERE ${Chapter.COL_MANGA_ID} IN (
+                SELECT ${Manga.COL_ID} FROM ${Manga.TABLE} WHERE ${Manga.COL_FAVORITE} = 1
+            )
             GROUP BY ${Chapter.COL_MANGA_ID}
-        ) AS CC
-        ON ${Manga.COL_ID} = CC.${Chapter.COL_MANGA_ID}
+        ) AS CS
+        ON ${Manga.TABLE}.${Manga.COL_ID} = CS.${Chapter.COL_MANGA_ID}
         LEFT JOIN (
-            SELECT ${Chapter.TABLE}.${Chapter.COL_MANGA_ID}, GROUP_CONCAT(IFNULL(${Chapter.TABLE}.${Chapter.COL_SCANLATOR}, ""), " [.] ") AS unread
+            SELECT ${Chapter.TABLE}.${Chapter.COL_MANGA_ID}, GROUP_CONCAT(IFNULL(${Chapter.TABLE}.${Chapter.COL_SCANLATOR}, ''), ' [.] ') AS unread
             FROM ${Chapter.TABLE}
             JOIN ${Manga.TABLE} FS ON FS.${Manga.COL_ID} = ${Chapter.TABLE}.${Chapter.COL_MANGA_ID}
-            WHERE ${Chapter.COL_READ} = 0 AND FS.${Manga.COL_FILTERED_SCANLATORS} IS NOT NULL
+            WHERE ${Chapter.COL_READ} = 0 AND FS.${Manga.COL_FAVORITE} = 1 AND FS.${Manga.COL_FILTERED_SCANLATORS} IS NOT NULL
             GROUP BY ${Chapter.TABLE}.${Chapter.COL_MANGA_ID}
         ) AS C
-        ON ${Manga.COL_ID} = C.${Chapter.COL_MANGA_ID}
+        ON ${Manga.TABLE}.${Manga.COL_ID} = C.${Chapter.COL_MANGA_ID}
         LEFT JOIN (
-            SELECT ${Chapter.COL_MANGA_ID}, COUNT(*) AS count
-            FROM ${Chapter.TABLE}
-            WHERE ${Chapter.COL_READ} = 1
-            GROUP BY ${Chapter.COL_MANGA_ID}
-        ) AS RC
-        ON ${Manga.COL_ID} = RC.${Chapter.COL_MANGA_ID}
-        LEFT JOIN (
-            SELECT ${Chapter.TABLE}.${Chapter.COL_MANGA_ID}, GROUP_CONCAT(IFNULL(${Chapter.TABLE}.${Chapter.COL_SCANLATOR}, ""), " [.] ") AS hasread
+            SELECT ${Chapter.TABLE}.${Chapter.COL_MANGA_ID}, GROUP_CONCAT(IFNULL(${Chapter.TABLE}.${Chapter.COL_SCANLATOR}, ''), ' [.] ') AS hasread
             FROM ${Chapter.TABLE}
             JOIN ${Manga.TABLE} FS ON FS.${Manga.COL_ID} = ${Chapter.TABLE}.${Chapter.COL_MANGA_ID}
-            WHERE ${Chapter.COL_READ} = 1 AND FS.${Manga.COL_FILTERED_SCANLATORS} IS NOT NULL
+            WHERE ${Chapter.COL_READ} = 1 AND FS.${Manga.COL_FAVORITE} = 1 AND FS.${Manga.COL_FILTERED_SCANLATORS} IS NOT NULL
             GROUP BY ${Chapter.TABLE}.${Chapter.COL_MANGA_ID}
         ) AS R
-        ON ${Manga.COL_ID} = R.${Chapter.COL_MANGA_ID}
-        LEFT JOIN (
-            SELECT ${Chapter.COL_MANGA_ID}, COUNT(*) AS bookmarkCount
-            FROM ${Chapter.TABLE}
-            WHERE ${Chapter.COL_BOOKMARK} = 1
-            GROUP BY ${Chapter.COL_MANGA_ID}
-        ) AS B
-        ON ${Manga.COL_ID} = B.${Chapter.COL_MANGA_ID}
+        ON ${Manga.TABLE}.${Manga.COL_ID} = R.${Chapter.COL_MANGA_ID}
         LEFT JOIN (
             SELECT ${Track.COL_MANGA_ID},
                 AVG(
@@ -74,21 +66,16 @@ val libraryQuery =
                 ) AS score
             FROM ${Track.TABLE}
             WHERE ${Track.COL_SCORE} > 0
+                AND ${Track.COL_MANGA_ID} IN (
+                    SELECT ${Manga.COL_ID} FROM ${Manga.TABLE} WHERE ${Manga.COL_FAVORITE} = 1
+                )
             GROUP BY ${Track.COL_MANGA_ID}
         ) AS S
-        ON ${Manga.COL_ID} = S.${Track.COL_MANGA_ID}
-        LEFT JOIN (
-            SELECT ${Chapter.COL_MANGA_ID}, MAX(${Chapter.COL_DATE_UPLOAD}) AS latest_upload
-            FROM ${Chapter.TABLE}
-            GROUP BY ${Chapter.COL_MANGA_ID}
-        ) AS LU
-        ON ${Manga.COL_ID} = LU.${Chapter.COL_MANGA_ID}
+        ON ${Manga.TABLE}.${Manga.COL_ID} = S.${Track.COL_MANGA_ID}
         WHERE ${Manga.COL_FAVORITE} = 1
-        GROUP BY ${Manga.COL_ID}
         ORDER BY ${Manga.COL_TITLE}
     ) AS M
-    LEFT JOIN (
-        SELECT * FROM ${MangaCategory.TABLE}) AS MC
+    LEFT JOIN ${MangaCategory.TABLE} AS MC
         ON MC.${MangaCategory.COL_MANGA_ID} = M.${Manga.COL_ID}
 """
 
@@ -99,15 +86,18 @@ fun getRecentsQuery(
     search: String,
     offset: Int,
     isResuming: Boolean,
-) = """
+): String {
+    val searchClause = if (search.isBlank()) "" else "AND lower(${Manga.COL_TITLE}) LIKE '%$search%'"
+    return """
     SELECT ${Manga.TABLE}.${Manga.COL_URL} as mangaUrl, * FROM ${Manga.TABLE} JOIN ${Chapter.TABLE}
     ON ${Manga.TABLE}.${Manga.COL_ID} = ${Chapter.TABLE}.${Chapter.COL_MANGA_ID}
     WHERE ${Manga.COL_FAVORITE} = 1
     AND ${Chapter.COL_DATE_FETCH} > ${Manga.COL_DATE_ADDED}
-    AND lower(${Manga.COL_TITLE}) LIKE '%$search%'
+    $searchClause
     ORDER BY ${Chapter.COL_DATE_FETCH} DESC
     ${limitAndOffset(true, isResuming, offset)}
 """
+}
 
 fun limitAndOffset(
     endless: Boolean,
@@ -132,7 +122,9 @@ fun getRecentHistoryUngrouped(
     search: String = "",
     offset: Int = 0,
     isResuming: Boolean,
-) = """
+): String {
+    val searchClause = if (search.isBlank()) "" else "AND lower(${Manga.TABLE}.${Manga.COL_TITLE}) LIKE '%$search%'"
+    return """
     SELECT ${Manga.TABLE}.${Manga.COL_URL} as mangaUrl, ${Manga.TABLE}.*, ${Chapter.TABLE}.*, ${History.TABLE}.*
     FROM ${Manga.TABLE}
     JOIN ${Chapter.TABLE}
@@ -140,10 +132,11 @@ fun getRecentHistoryUngrouped(
     JOIN ${History.TABLE}
     ON ${Chapter.TABLE}.${Chapter.COL_ID} = ${History.TABLE}.${History.COL_CHAPTER_ID}
     AND ${History.TABLE}.${History.COL_LAST_READ} > 0
-    AND lower(${Manga.TABLE}.${Manga.COL_TITLE}) LIKE '%$search%'
+    $searchClause
     ORDER BY ${History.TABLE}.${History.COL_LAST_READ} DESC
     ${limitAndOffset(true, isResuming, offset)}
 """
+}
 
 /**
  * Query to get the recently read chapters of manga from the library up to a date.
@@ -155,7 +148,9 @@ fun getRecentMangasLimitQuery(
     search: String = "",
     offset: Int = 0,
     isResuming: Boolean,
-) = """
+): String {
+    val searchClause = if (search.isBlank()) "" else "AND lower(${Manga.TABLE}.${Manga.COL_TITLE}) LIKE '%$search%'"
+    return """
     SELECT ${Manga.TABLE}.${Manga.COL_URL} as mangaUrl, ${Manga.TABLE}.*, ${Chapter.TABLE}.*, ${History.TABLE}.*
     FROM ${Manga.TABLE}
     JOIN ${Chapter.TABLE}
@@ -170,10 +165,11 @@ fun getRecentMangasLimitQuery(
     ON ${Chapter.TABLE}.${Chapter.COL_MANGA_ID} = max_last_read.${Chapter.COL_MANGA_ID}
     AND max_last_read.${History.COL_CHAPTER_ID} = ${History.TABLE}.${History.COL_CHAPTER_ID}
     AND max_last_read.${History.COL_LAST_READ} > 0
-    AND lower(${Manga.TABLE}.${Manga.COL_TITLE}) LIKE '%$search%'
+    $searchClause
     ORDER BY max_last_read.${History.COL_LAST_READ} DESC
     ${limitAndOffset(true, isResuming, offset)}
 """
+}
 
 /**
  * Query to get the read chapters of manga from the library during the period.
@@ -212,23 +208,18 @@ fun getAllRecentsType(
     offset: Int = 0,
     isResuming: Boolean,
     customLimit: Int,
-) = """
+): String {
+    val searchClause = if (search.isBlank()) "" else "AND lower(${Manga.TABLE}.${Manga.COL_TITLE}) LIKE '%$search%'"
+    val unreadClause =
+        if (includeRead) {
+            ""
+        } else {
+            "AND EXISTS (SELECT 1 FROM ${Chapter.TABLE} uc WHERE uc.${Chapter.COL_MANGA_ID} = ${Manga.TABLE}.${Manga.COL_ID} AND uc.${Chapter.COL_READ} = 0)"
+        }
+    return """
 	SELECT * FROM
 	(SELECT mangas.url as mangaUrl, chapters.url as chapterUrl, mangas.*, chapters.*, history.*
-    FROM (
-        SELECT mangas.*
-        FROM mangas
-        LEFT JOIN (
-            SELECT manga_id, COUNT(*) AS unread
-            FROM chapters
-            WHERE read = 0
-            GROUP BY manga_id
-        ) AS C
-        ON _id = C.manga_id
-        ${if (includeRead) "" else "WHERE C.unread > 0"}
-        GROUP BY _id
-        ORDER BY title
-    ) AS mangas
+    FROM mangas
     JOIN chapters
     ON mangas._id = chapters.manga_id
     JOIN history
@@ -241,7 +232,8 @@ fun getAllRecentsType(
     ON ${Chapter.TABLE}.${Chapter.COL_MANGA_ID} = max_last_read.${Chapter.COL_MANGA_ID}
     AND max_last_read.${History.COL_CHAPTER_ID} = ${History.TABLE}.${History.COL_CHAPTER_ID}
     AND max_last_read.${History.COL_LAST_READ} > 0
-    AND lower(${Manga.COL_TITLE}) LIKE '%$search%')
+    $unreadClause
+    $searchClause)
 	UNION
 	SELECT * FROM
 	(SELECT ${Manga.TABLE}.${Manga.COL_URL} as mangaUrl, chapters.url as chapterUrl, ${Manga.TABLE}.*, ${Chapter.TABLE}.*, 
@@ -257,12 +249,13 @@ fun getAllRecentsType(
         FROM ${Chapter.TABLE} JOIN ${Manga.TABLE}
         ON ${Manga.TABLE}.${Manga.COL_ID} = ${Chapter.TABLE}.${Chapter.COL_MANGA_ID}
         WHERE ${Chapter.COL_READ} = 0
+        AND ${Manga.TABLE}.${Manga.COL_FAVORITE} = 1
         GROUP BY ${Chapter.TABLE}.${Chapter.COL_MANGA_ID}) AS newest_chapter
     ON ${Chapter.TABLE}.${Chapter.COL_MANGA_ID} = newest_chapter.${Chapter.COL_MANGA_ID}
     WHERE ${Manga.COL_FAVORITE} = 1
     AND newest_chapter.${History.COL_CHAPTER_ID} = ${Chapter.TABLE}.${Chapter.COL_ID}
     AND ${Chapter.COL_DATE_FETCH} > ${Manga.COL_DATE_ADDED}
-    AND lower(${Manga.COL_TITLE}) LIKE '%$search%')
+    $searchClause)
     UNION
     SELECT * FROM
     (SELECT mangas.url as mangaUrl, 
@@ -289,10 +282,11 @@ fun getAllRecentsType(
         Null as history_time_read
 		FROM mangas
     WHERE ${Manga.COL_FAVORITE} = 1
-    AND lower(${Manga.COL_TITLE}) LIKE '%$search%')
+    $searchClause)
     ORDER BY history_last_read DESC
     ${limitAndOffset(endless, isResuming, offset, customLimit)}
 """
+}
 
 fun getHistoryByMangaId() =
     """

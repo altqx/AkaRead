@@ -27,11 +27,13 @@ interface MangaCategoryQueries : DbProvider {
 
     fun insertMangasCategories(mangasCategories: List<MangaCategory>): DbOperation<DbPutResults<MangaCategory>> =
         DbOperation {
+            if (mangasCategories.isEmpty()) return@DbOperation DbPutResults(emptyMap())
             roomDb.inTransactionReturn {
                 val dao = roomDb.categoryDao()
+                val ids = dao.upsertMangaCategoriesBlocking(mangasCategories.map { it.toRoomEntity() })
                 val results = LinkedHashMap<MangaCategory, DbPutResult>(mangasCategories.size)
-                mangasCategories.forEach { entry ->
-                    results[entry] = dao.upsertMangaCategoryBlocking(entry.toRoomEntity()).toDbPutResult()
+                mangasCategories.forEachIndexed { index, entry ->
+                    results[entry] = ids[index].toDbPutResult()
                 }
                 DbPutResults(results)
             }

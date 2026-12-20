@@ -171,6 +171,7 @@ import app.akaread.util.view.mainRecyclerView
 import app.akaread.util.view.withFadeInTransaction
 import app.akaread.util.view.withFadeTransaction
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -242,6 +243,12 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
 
     private var animationSet: AnimatorSet? = null
     private val downloadManager: DownloadManager by fromAppGraph { it.downloadManager }
+    @Volatile
+    private var downloadManagerInitialized = false
+    private var cachedDownloadQueueSize = 0
+    private var cachedHasDownloadQueue = false
+    private var cachedIsDownloading = false
+    private var downloadBadgeRefreshJob: Job? = null
     private val mangaShortcutManager: MangaShortcutManager by fromAppGraph { it.mangaShortcutManager }
     private val extensionManager: ExtensionManager by fromAppGraph { it.extensionManager }
     private val db: DatabaseHelper by fromAppGraph { it.databaseHelper }
@@ -531,7 +538,8 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
         shellState.showSideRailToggle = !initialPortrait
         shellState.useLargeToolbar = preferences.useLargeToolbar().get()
         shellState.bottomNavVisible = this !is SearchActivity
-        updateRecentsBadge(downloadManager.isRunning)
+        applyRecentsBadge(downloadQueueSize = 0, hasDownloadQueue = false, downloading = false)
+        refreshRecentsBadgeAsync()
 
         val composeView =
             ComposeView(this).apply {
@@ -923,7 +931,12 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
         preferences
             .unseenUpdatesCount()
             .asImmediateFlowIn(lifecycleScope) {
-                updateRecentsBadge()
+                if (downloadManagerInitialized) {
+                    updateRecentsBadge(downloadManager.isRunning)
+                } else {
+                    applyRecentsBadge(cachedDownloadQueueSize, cachedHasDownloadQueue, cachedIsDownloading)
+                    refreshRecentsBadgeAsync()
+                }
             }
         preferences
             .incognitoMode()
@@ -2087,11 +2100,29 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
     }
 
     private fun updateRecentsBadge(downloading: Boolean = downloadManager.isRunning) {
-        val hasQueue = downloading || downloadManager.hasQueue()
+        val manager = downloadManager
+        downloadManagerInitialized = true
+        val hasQueue = downloading || manager.hasQueue()
+        val queueSize = manager.queue.size
+        cachedDownloadQueueSize = queueSize
+        cachedHasDownloadQueue = hasQueue
+        cachedIsDownloading = downloading
+        applyRecentsBadge(
+            downloadQueueSize = queueSize,
+            hasDownloadQueue = hasQueue,
+            downloading = downloading,
+        )
+    }
+
+    private fun applyRecentsBadge(
+        downloadQueueSize: Int,
+        hasDownloadQueue: Boolean,
+        downloading: Boolean,
+    ) {
         val spec =
             resolveRecentsBadge(
-                downloadQueueSize = downloadManager.queue.size,
-                hasDownloadQueue = hasQueue,
+                downloadQueueSize = downloadQueueSize,
+                hasDownloadQueue = hasDownloadQueue,
                 isDownloading = downloading,
                 unseenUpdatesCount = preferences.unseenUpdatesCount().get(),
             )
@@ -2112,6 +2143,28 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
         } else {
             nav.removeBadge(R.id.nav_recents)
         }
+    }
+
+    private fun refreshRecentsBadgeAsync() {
+        if (downloadBadgeRefreshJob?.isActive == true) return
+        downloadBadgeRefreshJob =
+            lifecycleScope.launch(AppGraph.get().dispatchers.io) {
+                val manager = downloadManager
+                downloadManagerInitialized = true
+                val downloading = manager.isRunning
+                val queueSize = manager.queue.size
+                val hasQueue = downloading || manager.hasQueue()
+                withContext(Dispatchers.Main) {
+                    cachedDownloadQueueSize = queueSize
+                    cachedHasDownloadQueue = hasQueue
+                    cachedIsDownloading = downloading
+                    applyRecentsBadge(
+                        downloadQueueSize = queueSize,
+                        hasDownloadQueue = hasQueue,
+                        downloading = downloading,
+                    )
+                }
+            }
     }
 
     fun downloadStatusChanged(downloading: Boolean) {
@@ -2717,7 +2770,12 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
         if (incognitoVisible != shellState.incognitoVisible) shellState.incognitoVisible = incognitoVisible
         val browseBadge = preferences.extensionUpdatesCount().get()
         if (browseBadge != shellState.browseBadge) shellState.browseBadge = browseBadge
-        updateRecentsBadge(downloadManager.isRunning)
+        if (downloadManagerInitialized) {
+            updateRecentsBadge(downloadManager.isRunning)
+        } else {
+            applyRecentsBadge(cachedDownloadQueueSize, cachedHasDownloadQueue, cachedIsDownloading)
+            refreshRecentsBadgeAsync()
+        }
 
         attachSearchWatcher(binding.searchToolbar.searchView)
         attachSearchWatcher(binding.toolbar.searchViewCompat())

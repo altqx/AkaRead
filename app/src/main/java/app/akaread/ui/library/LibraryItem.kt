@@ -113,7 +113,14 @@ class LibraryItem(
         if (manga.isBlank() && manga.title.isBlank()) {
             return constraint.isEmpty()
         }
-        return QueryNode.from(constraint).matches(this)
+        return cachedQueryNode(constraint).matches(this)
+    }
+
+    fun filter(query: QueryNode): Boolean {
+        if (manga.isBlank() && manga.title.isBlank()) {
+            return query == QueryNode.from("")
+        }
+        return query.matches(this)
     }
 
     internal fun matchesSourceName(value: String): Boolean =
@@ -163,6 +170,19 @@ class LibraryItem(
             private set
         var showSourceBadge = preferences.sourceBadge().get()
             private set
+
+        @Volatile
+        private var lastQueryCache: Pair<String, QueryNode>? = null
+
+        private fun cachedQueryNode(constraint: String): QueryNode {
+            val cached = lastQueryCache
+            if (cached != null && cached.first == constraint) {
+                return cached.second
+            }
+            val parsed = QueryNode.from(constraint)
+            lastQueryCache = constraint to parsed
+            return parsed
+        }
 
         fun updateDisplayPrefs() {
             libraryLayout = preferences.libraryLayout().get()

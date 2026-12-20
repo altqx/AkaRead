@@ -84,6 +84,7 @@ class DownloadCache(
      * The in-flight renewal job, if any. Guards against overlapping tree walks when
      * [checkRenew] and [forceRenewCache] are triggered close together from different threads.
      */
+    @Volatile
     private var renewJob: Job? = null
 
     /**
@@ -106,6 +107,20 @@ class DownloadCache(
      * happen from the downloader and the renewal job.
      */
     private val mangaFiles = ConcurrentHashMap<Long, MutableSet<String>>()
+
+    private val mangaDownloadCounts = ConcurrentHashMap<Long, Int>()
+
+    private fun countDownloadedFiles(files: Set<String>): Int = files.count { !it.endsWith(Downloader.TMP_DIR_SUFFIX) }
+
+    private fun updateDownloadCount(mangaId: Long) {
+        val files = mangaFiles[mangaId]
+        val count = if (files.isNullOrEmpty()) 0 else countDownloadedFiles(files)
+        if (count > 0) {
+            mangaDownloadCounts[mangaId] = count
+        } else {
+            mangaDownloadCounts.remove(mangaId)
+        }
+    }
 
     private fun newFileSet(): MutableSet<String> = ConcurrentHashMap.newKeySet()
 
@@ -157,6 +172,7 @@ class DownloadCache(
                 activeScanMutations = null
                 lastRenew = 0L
                 mangaFiles.clear()
+                mangaDownloadCounts.clear()
                 _isInitialized.value = false
                 diskCacheFile.delete()
             }
@@ -181,7 +197,10 @@ class DownloadCache(
                 return
             }
             snapshot.mangaFiles.forEach { (id, files) ->
-                mangaFiles[id] = files.toCollection(newFileSet())
+                val fileSet = files.toCollection(newFileSet())
+                mangaFiles[id] = fileSet
+                val count = countDownloadedFiles(fileSet)
+                if (count > 0) mangaDownloadCounts[id] = count
             }
             lastRenew = snapshot.scannedAt
             _isInitialized.value = true
@@ -285,8 +304,8 @@ class DownloadCache(
             }
             return 0
         } else {
-            val files = mangaFiles[manga.id ?: return 0] ?: return 0
-            return files.count { !it.endsWith(Downloader.TMP_DIR_SUFFIX) }
+            val mangaId = manga.id ?: return 0
+            return mangaDownloadCounts[mangaId] ?: 0
         }
     }
 
@@ -308,38 +327,41 @@ class DownloadCache(
         isInitialized.first { it }
     }
 
-    @Synchronized
     private fun launchRenewIfNeeded(force: Boolean) {
         if (renewJob?.isActive == true) return
         if (!force && lastRenew + renewInterval >= System.currentTimeMillis()) return
-        _isInitializing.value = true
-        val job =
-            scope.launch(start = CoroutineStart.LAZY) {
-                var renewed = false
-                try {
-                    renewed = renew()
-                    if (renewed) {
-                        persistToDiskDebounced()
-                    }
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    synchronized(renewLock) {
-                        lastRenew = 0L
-                    }
-                    Timber.e(e, "Failed to renew the download cache")
-                } finally {
-                    synchronized(this@DownloadCache) {
-                        if (renewJob === coroutineContext[Job]) {
-                            _isInitializing.value = false
-                            _isInitialized.value = true
-                            renewJob = null
+        synchronized(this) {
+            if (renewJob?.isActive == true) return
+            if (!force && lastRenew + renewInterval >= System.currentTimeMillis()) return
+            _isInitializing.value = true
+            val job =
+                scope.launch(start = CoroutineStart.LAZY) {
+                    var renewed = false
+                    try {
+                        renewed = renew()
+                        if (renewed) {
+                            persistToDiskDebounced()
+                        }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        synchronized(renewLock) {
+                            lastRenew = 0L
+                        }
+                        Timber.e(e, "Failed to renew the download cache")
+                    } finally {
+                        synchronized(this@DownloadCache) {
+                            if (renewJob === coroutineContext[Job]) {
+                                _isInitializing.value = false
+                                _isInitialized.value = true
+                                renewJob = null
+                            }
                         }
                     }
                 }
-            }
-        renewJob = job
-        job.start()
+            renewJob = job
+            job.start()
+        }
     }
 
     private suspend fun renew(): Boolean {
@@ -350,18 +372,21 @@ class DownloadCache(
                 cacheEpoch
             }
         try {
+            val disallowNonAscii = preferences.disallowNonAsciiFilenames().get()
             val onlineSources = sourceManager.getOnlineSources()
+            val sourceIdByDirName = HashMap<String, Long>(onlineSources.size * 2)
+            onlineSources.forEach { source ->
+                provider.getValidSourceDirNames(source, disallowNonAscii).forEach { dirName ->
+                    sourceIdByDirName.putIfAbsent(dirName.lowercase(), source.id)
+                }
+            }
             val sourceDirGroups =
                 getDirectoryFromPreference()
                     .listFiles()
                     .orEmpty()
                     .mapNotNull { dir ->
                         val name = dir.name ?: return@mapNotNull null
-                        val sourceId =
-                            onlineSources
-                                .find { source ->
-                                    provider.getValidSourceDirNames(source).any { it.equals(name, ignoreCase = true) }
-                                }?.id ?: return@mapNotNull null
+                        val sourceId = sourceIdByDirName[name.lowercase()] ?: return@mapNotNull null
                         sourceId to dir
                     }.groupBy({ it.first }, { it.second })
 
@@ -374,7 +399,7 @@ class DownloadCache(
                     .mapValues { (_, mangas) ->
                         mangas.mapNotNull { manga ->
                             val id = manga.id ?: return@mapNotNull null
-                            Triple(id, manga.favorite, provider.getValidMangaDirNames(manga).toSet())
+                            Triple(id, manga.favorite, provider.getValidMangaDirNames(manga, disallowNonAscii).toSet())
                         }
                     }
 
@@ -393,19 +418,35 @@ class DownloadCache(
                 scannedSources.forEach { result ->
                     result.knownMangaIds
                         .filter { it !in result.filesByMangaId }
-                        .forEach { mangaFiles.remove(it) }
+                        .forEach {
+                            mangaFiles.remove(it)
+                            mangaDownloadCounts.remove(it)
+                        }
                     result.filesByMangaId.forEach { (id, files) ->
-                        mangaFiles[id] = files.toCollection(newFileSet())
+                        val fileSet = files.toCollection(newFileSet())
+                        mangaFiles[id] = fileSet
+                        val count = countDownloadedFiles(fileSet)
+                        if (count > 0) {
+                            mangaDownloadCounts[id] = count
+                        } else {
+                            mangaDownloadCounts.remove(id)
+                        }
                     }
                 }
                 mutations.forEach { mutation ->
                     when (mutation) {
-                        is CacheMutation.AddChapter ->
+                        is CacheMutation.AddChapter -> {
                             mangaFiles.getOrPut(mutation.mangaId) { newFileSet() }.add(mutation.name)
-                        is CacheMutation.RemoveNames ->
+                            updateDownloadCount(mutation.mangaId)
+                        }
+                        is CacheMutation.RemoveNames -> {
                             mangaFiles[mutation.mangaId]?.removeAll(mutation.names)
-                        is CacheMutation.RemoveManga ->
+                            updateDownloadCount(mutation.mangaId)
+                        }
+                        is CacheMutation.RemoveManga -> {
                             mangaFiles.remove(mutation.mangaId)
+                            mangaDownloadCounts.remove(mutation.mangaId)
+                        }
                     }
                 }
                 lastRenew = System.currentTimeMillis()
@@ -438,6 +479,7 @@ class DownloadCache(
             mangaFiles
                 .getOrPut(id) { newFileSet() }
                 .add(lowerName)
+            updateDownloadCount(id)
             activeScanMutations?.add(CacheMutation.AddChapter(id, lowerName))
         }
         persistToDiskDebounced()
@@ -462,6 +504,7 @@ class DownloadCache(
         if (lowerNames.isEmpty()) return
         synchronized(renewLock) {
             mangaFiles[id]?.removeAll(lowerNames)
+            updateDownloadCount(id)
             activeScanMutations?.add(CacheMutation.RemoveNames(id, lowerNames))
         }
         persistToDiskDebounced()
@@ -476,6 +519,7 @@ class DownloadCache(
         if (lowerNames.isEmpty()) return
         synchronized(renewLock) {
             mangaFiles[id]?.removeAll(lowerNames)
+            updateDownloadCount(id)
             activeScanMutations?.add(CacheMutation.RemoveNames(id, lowerNames))
         }
         persistToDiskDebounced()
@@ -503,6 +547,7 @@ class DownloadCache(
         val id = manga.id ?: return
         synchronized(renewLock) {
             mangaFiles.remove(id)
+            mangaDownloadCounts.remove(id)
             activeScanMutations?.add(CacheMutation.RemoveManga(id))
         }
         persistToDiskDebounced()

@@ -19,7 +19,6 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.doOnLayout
 import androidx.recyclerview.widget.RecyclerView
-import coil3.request.CachePolicy
 import coil3.request.ImageRequest
 import coil3.request.crossfade
 import com.bluelinelabs.conductor.ControllerChangeHandler
@@ -588,7 +587,6 @@ open class GlobalSearchController(
             ImageRequest
                 .Builder(context)
                 .data(manga)
-                .memoryCachePolicy(CachePolicy.DISABLED)
                 .crossfade(false)
                 .useCustomCover(false)
                 .build()
