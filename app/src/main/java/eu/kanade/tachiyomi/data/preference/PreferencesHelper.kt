@@ -153,6 +153,14 @@ class PreferencesHelper(
 
     fun pageTransitions() = flowPrefs.getBoolean(Keys.enableTransitions, true)
 
+    fun highQualityRenderer() = flowPrefs.getBoolean(Keys.highQualityRenderer, false)
+
+    fun webgpuUpscaler() = flowPrefs.getString(Keys.webgpuUpscaler, "catmull_rom")
+
+    fun webgpuDownscaler() = flowPrefs.getString(Keys.webgpuDownscaler, "box")
+
+    fun webgpuTransitionAnimation() = flowPrefs.getString(Keys.webgpuTransitionAnimation, "basic")
+
     fun pagerCutoutBehavior() = flowPrefs.getInt(Keys.pagerCutoutBehavior, 0)
 
     fun landscapeCutoutBehavior() = flowPrefs.getInt("landscape_cutout_behavior", 0)

@@ -19,6 +19,11 @@ object PreferenceKeys {
 
     const val enableTransitions = "pref_enable_transitions_key"
 
+    const val highQualityRenderer = "pref_high_quality_renderer"
+    const val webgpuUpscaler = "pref_webgpu_upscaler"
+    const val webgpuDownscaler = "pref_webgpu_downscaler"
+    const val webgpuTransitionAnimation = "pref_webgpu_transition_animation"
+
     const val pagerCutoutBehavior = "pager_cutout_behavior"
 
     const val doubleTapAnimationSpeed = "pref_double_tap_anim_speed"

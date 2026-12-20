@@ -161,6 +161,8 @@ dependencies {
     // Modified dependencies
     implementation("com.github.jays2kings:subsampling-scale-image-view:7bb1a05")
     implementation("com.github.mihonapp:image-decoder:e03b81e18a")
+    implementation("ca.mpreg:webgpuviewer:60")
+    implementation("ca.mpreg:imagedecoder:18")
 
     // Android X libraries
     implementation("androidx.appcompat:appcompat:1.8.0")

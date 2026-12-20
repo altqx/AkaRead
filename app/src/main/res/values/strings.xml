@@ -1526,4 +1526,26 @@
     <string name="onboarding_ready_subtitle">Start exploring or bring over an existing setup right away.</string>
     <string name="onboarding_ready_repos_subtitle">Add stores to browse and install extensions.</string>
     <string name="onboarding_ready_backup_subtitle">Import your library, history, and settings from a backup file.</string>
+    <string name="high_quality_renderer">High-quality renderer (WebGPU)</string>
+    <string name="high_quality_renderer_summary">GPU-accelerated rendering with shaders and transitions. Reopen the reader after changing.</string>
+    <string name="webgpu_upscaler">WebGPU upscaler</string>
+    <string name="webgpu_downscaler">WebGPU downscaler</string>
+    <string name="webgpu_transition_animation">WebGPU page transition</string>
+    <string name="webgpu_sampler_catmull_rom">Catmull-Rom</string>
+    <string name="webgpu_sampler_box">Box</string>
+    <string name="webgpu_transition_basic">Basic</string>
+    <string name="webgpu_transition_flip">Flip</string>
+    <string name="webgpu_transition_flip_left">Flip left</string>
+    <string name="webgpu_transition_flip_right">Flip right</string>
+    <string name="webgpu_transition_stack_left">Stack left</string>
+    <string name="webgpu_transition_stack_right">Stack right</string>
+    <string name="webgpu_transition_stack_up">Stack up</string>
+    <string name="webgpu_transition_stack_down">Stack down</string>
+    <string name="webgpu_transition_sphere">Sphere</string>
+    <string name="webgpu_transition_cube_inside">Cube (inside)</string>
+    <string name="webgpu_transition_cube_outside">Cube (outside)</string>
+    <string name="webgpu_transition_fade">Fade</string>
+    <string name="webgpu_transition_fade_white">Fade to white</string>
+    <string name="webgpu_transition_none">None</string>
+    <string name="webgpu_renderer_fallback">WebGPU renderer failed to initialize; using standard renderer</string>
 </resources>

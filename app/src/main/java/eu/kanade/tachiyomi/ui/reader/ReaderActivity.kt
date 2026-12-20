@@ -120,6 +120,9 @@ import eu.kanade.tachiyomi.ui.reader.viewer.pager.L2RPagerViewer
 import eu.kanade.tachiyomi.ui.reader.viewer.pager.PagerViewer
 import eu.kanade.tachiyomi.ui.reader.viewer.pager.R2LPagerViewer
 import eu.kanade.tachiyomi.ui.reader.viewer.pager.VerticalPagerViewer
+import eu.kanade.tachiyomi.ui.reader.viewer.webgpu.WebGpuViewer
+import eu.kanade.tachiyomi.ui.reader.viewer.webgpu.WebGpuViewerContinuous
+import eu.kanade.tachiyomi.ui.reader.viewer.webgpu.resolveWebGpuModeSpec
 import eu.kanade.tachiyomi.ui.reader.viewer.webtoon.WebtoonViewer
 import eu.kanade.tachiyomi.ui.security.SecureActivityDelegate
 import eu.kanade.tachiyomi.ui.webview.WebViewActivity
@@ -711,7 +714,7 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
     @SuppressLint("RtlHardcoded")
     private fun updateNavBarOrientation(vertical: Boolean) {
         // R2L only flips left/right when horizontal (rotation already handles vertical's value direction); re-swap if this call changes that.
-        val flipChanged = viewer is R2LPagerViewer && binding.readerNav.pageSeekbar.isVertical != vertical
+        val flipChanged = isR2LViewer() && binding.readerNav.pageSeekbar.isVertical != vertical
         val orientation = if (vertical) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
         val dockLeft = preferences.readerVerticalSeekbarDockLeft().get()
         with(binding.readerNav) {
@@ -723,7 +726,7 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
                 if (vertical) {
                     dockLeft
                 } else {
-                    viewer is R2LPagerViewer
+                    isR2LViewer()
                 }
             leftChapter.rotation = if (vertical) 90f else 0f
             rightChapter.rotation = if (vertical) 90f else 0f
@@ -818,7 +821,11 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
     }
 
     private fun updateCropBordersShortcut() {
-        val isPagerType = viewer is PagerViewer || (viewer as? WebtoonViewer)?.hasMargins == true
+        val isPagerType =
+            viewer is PagerViewer ||
+                (viewer as? WebtoonViewer)?.hasMargins == true ||
+                (viewer is WebGpuViewer && viewer !is WebGpuViewerContinuous) ||
+                (viewer as? WebGpuViewerContinuous)?.useGap == true
         val enabled =
             if (isPagerType) {
                 preferences.cropBorders().get()
@@ -953,7 +960,7 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
             (pagerViewer?.config?.doublePages ?: false) &&
             !canShowSplitAtBottom()
         composeChromeState.shiftTopIconRes = composeShiftDoublePageIconRes()
-        composeChromeState.isRtl = viewer is R2LPagerViewer
+        composeChromeState.isRtl = isR2LViewer()
         composeChromeState.selectedReadingModeFlag = viewModel.manga?.readingModeType ?: 0
         composeChromeState.selectedOrientationFlag =
             viewModel.manga?.orientationType ?: preferences.defaultOrientationType().get()
@@ -1075,7 +1082,7 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
         when (keyCode) {
             KeyEvent.KEYCODE_N -> {
                 if (isInitialPress) {
-                    if (viewer is R2LPagerViewer && !binding.readerNav.pageSeekbar.isVertical) {
+                    if (isR2LViewer() && !binding.readerNav.pageSeekbar.isVertical) {
                         binding.readerNav.leftChapter.performClick()
                     } else {
                         binding.readerNav.rightChapter.performClick()
@@ -1085,7 +1092,7 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
             }
             KeyEvent.KEYCODE_P -> {
                 if (isInitialPress) {
-                    if (viewer !is R2LPagerViewer && !binding.readerNav.pageSeekbar.isVertical) {
+                    if (!isR2LViewer() && !binding.readerNav.pageSeekbar.isVertical) {
                         binding.readerNav.leftChapter.performClick()
                     } else {
                         binding.readerNav.rightChapter.performClick()
@@ -2165,7 +2172,7 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
         }
         isScrollingThroughPagesOrChapters = true
         lifecycleScope.launch {
-            val getNextChapter = (viewer is R2LPagerViewer && !binding.readerNav.pageSeekbar.isVertical).xor(rightButton)
+            val getNextChapter = (isR2LViewer() && !binding.readerNav.pageSeekbar.isVertical).xor(rightButton)
             val adjChapter = viewModel.adjacentChapter(getNextChapter)
             if (adjChapter != null) {
                 if (rightButton) {
@@ -2360,6 +2367,40 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
         menuTemporarilyVisible = false
     }
 
+    private fun isR2LViewer(candidate: BaseViewer? = viewer): Boolean =
+        candidate is R2LPagerViewer || (candidate is WebGpuViewer && candidate.isReversed)
+
+    private fun isWebtoonViewer(candidate: BaseViewer? = viewer): Boolean =
+        candidate is WebtoonViewer || candidate is WebGpuViewerContinuous
+
+    private fun createStandardViewer(mangaViewer: Int): BaseViewer =
+        when (mangaViewer) {
+            ReadingModeType.LEFT_TO_RIGHT.flagValue -> L2RPagerViewer(this)
+            ReadingModeType.VERTICAL.flagValue -> VerticalPagerViewer(this)
+            ReadingModeType.WEBTOON.flagValue -> WebtoonViewer(this)
+            ReadingModeType.CONTINUOUS_VERTICAL.flagValue -> WebtoonViewer(this, hasMargins = true)
+            else -> R2LPagerViewer(this)
+        }
+
+    private fun createViewer(mangaViewer: Int): BaseViewer {
+        if (!preferences.highQualityRenderer().get()) {
+            return createStandardViewer(mangaViewer)
+        }
+        return runCatching {
+            val spec = resolveWebGpuModeSpec(mangaViewer)
+            if (spec.isContinuous) {
+                WebGpuViewerContinuous(this, useGap = spec.useGap)
+            } else {
+                WebGpuViewer(this, isReversed = spec.isReversed, isVertical = spec.isVertical)
+            }
+        }.onFailure { error ->
+            Timber.e(error, "Failed to initialize WebGPU viewer; falling back to standard renderer")
+            toast(R.string.webgpu_renderer_fallback)
+        }.getOrElse {
+            createStandardViewer(mangaViewer)
+        }
+    }
+
     /**
      * Called from the view model when a manga is ready. Used to instantiate the appropriate viewer
      * and the binding.toolbar title.
@@ -2374,14 +2415,7 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
                 showReadingModeToast(mangaViewer)
             }
         }
-        val newViewer =
-            when (mangaViewer) {
-                ReadingModeType.LEFT_TO_RIGHT.flagValue -> L2RPagerViewer(this)
-                ReadingModeType.VERTICAL.flagValue -> VerticalPagerViewer(this)
-                ReadingModeType.WEBTOON.flagValue -> WebtoonViewer(this)
-                ReadingModeType.CONTINUOUS_VERTICAL.flagValue -> WebtoonViewer(this, hasMargins = true)
-                else -> R2LPagerViewer(this)
-            }
+        val newViewer = createViewer(mangaViewer)
 
         if (noDefault &&
             viewModel.manga?.readingModeType!! > 0 &&
@@ -2434,7 +2468,7 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
         )
         binding.viewerContainer.addView(newViewer.getView())
 
-        if (newViewer is R2LPagerViewer && !binding.readerNav.pageSeekbar.isVertical) {
+        if (isR2LViewer(newViewer) && !binding.readerNav.pageSeekbar.isVertical) {
             binding.readerNav.leftChapter.tooltipText = getString(R.string.next_chapter)
             binding.readerNav.rightChapter.tooltipText = getString(R.string.previous_chapter)
         } else {
@@ -2450,9 +2484,9 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
             lastShiftDoubleState?.let { newViewer.config.shiftDoublePage = it }
         }
 
-        binding.navigationOverlay.isLTR = viewer !is R2LPagerViewer
+        binding.navigationOverlay.isLTR = !isR2LViewer(viewer)
         binding.viewerContainer.setBackgroundColor(
-            if (viewer is WebtoonViewer) {
+            if (isWebtoonViewer(viewer)) {
                 Color.BLACK
             } else {
                 getResourceColor(R.attr.background)
@@ -2470,7 +2504,7 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
                     binding.navLayout.layoutParams as CoordinatorLayout.LayoutParams
                 params.anchorGravity == Gravity.TOP or Gravity.END
             } else {
-                newViewer is R2LPagerViewer
+                isR2LViewer(newViewer)
             }
         reapplyVerticalSeekbarLayout()
 
@@ -2692,7 +2726,7 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
         composeChromeState.hasMultiplePages = currentChapterPageCount > 1
         composeChromeState.hasPreviousChapter = viewerChapters.prevChapter != null
         composeChromeState.hasNextChapter = viewerChapters.nextChapter != null
-        composeChromeState.isRtl = viewer is R2LPagerViewer
+        composeChromeState.isRtl = isR2LViewer()
         composeChromeState.seekTotalPages = currentChapterPageCount
         composeChromeState.lastSeekIndex = -1
         if (currentChapterPageCount <= 1) {
@@ -2713,7 +2747,7 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
         if (viewerChapters.nextChapter == null && viewerChapters.prevChapter == null) {
             binding.readerNav.startCell.isVisible = false
             binding.readerNav.endCell.isVisible = false
-        } else if (viewer is R2LPagerViewer && !binding.readerNav.pageSeekbar.isVertical) {
+        } else if (isR2LViewer() && !binding.readerNav.pageSeekbar.isVertical) {
             binding.readerNav.leftChapter.alpha = if (viewerChapters.nextChapter != null) 1f else 0.5f
             binding.readerNav.rightChapter.alpha = if (viewerChapters.prevChapter != null) 1f else 0.5f
         } else {
@@ -2882,7 +2916,7 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
             }
         }
         binding.pageNumber.text = if (resources.isLTR) "$currentPage/$totalPages" else "$totalPages/$currentPage"
-        if (viewer is R2LPagerViewer && !binding.readerNav.pageSeekbar.isVertical) {
+        if (isR2LViewer() && !binding.readerNav.pageSeekbar.isVertical) {
             binding.readerNav.rightPageText.text = currentPage
             binding.readerNav.leftPageText.text = totalPages
         } else {
@@ -2904,7 +2938,7 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
         composeChromeState.seekTotalPages = pages.size
         composeChromeState.seekProgress = composeValue.toFloat() / composeValueTo
         composeChromeState.lastSeekIndex = page.index
-        val effectiveR2L = viewer is R2LPagerViewer
+        val effectiveR2L = isR2LViewer()
         val composeCurrentPage =
             if (hasExtraPage) {
                 val invertDoublePage = (viewer as? PagerViewer)?.config?.invertDoublePages ?: false

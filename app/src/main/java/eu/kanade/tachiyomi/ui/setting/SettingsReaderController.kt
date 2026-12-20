@@ -20,6 +20,9 @@ import eu.kanade.tachiyomi.ui.reader.settings.ReaderBackgroundColor
 import eu.kanade.tachiyomi.ui.reader.settings.ReaderBottomButton
 import eu.kanade.tachiyomi.ui.reader.settings.ReadingModeType
 import eu.kanade.tachiyomi.ui.reader.viewer.ViewerNavigation
+import eu.kanade.tachiyomi.ui.reader.viewer.webgpu.WebGpuDownscaler
+import eu.kanade.tachiyomi.ui.reader.viewer.webgpu.WebGpuTransitionAnimation
+import eu.kanade.tachiyomi.ui.reader.viewer.webgpu.WebGpuUpscaler
 import eu.kanade.tachiyomi.ui.setting.compose.ComposeSettingsController
 import eu.kanade.tachiyomi.ui.setting.compose.readersettings.ReaderSettingsScreen
 import eu.kanade.tachiyomi.util.lang.addBetaTag
@@ -96,6 +99,56 @@ class SettingsReaderController : ComposeSettingsController() {
                     key = Keys.enableTransitions
                     titleRes = R.string.animate_page_transitions
                     defaultValue = true
+                }
+                switchPreference {
+                    bindTo(preferences.highQualityRenderer())
+                    titleRes = R.string.high_quality_renderer
+                    summaryRes = R.string.high_quality_renderer_summary
+                }
+                listPreference(activity) {
+                    bindTo(preferences.webgpuUpscaler())
+                    titleRes = R.string.webgpu_upscaler
+                    entriesRes =
+                        arrayOf(
+                            R.string.webgpu_sampler_catmull_rom,
+                            R.string.webgpu_sampler_box,
+                        )
+                    entryValues = WebGpuUpscaler.entries.map { it.prefValue }
+                    visibleIf(preferences.highQualityRenderer()) { it }
+                }
+                listPreference(activity) {
+                    bindTo(preferences.webgpuDownscaler())
+                    titleRes = R.string.webgpu_downscaler
+                    entriesRes =
+                        arrayOf(
+                            R.string.webgpu_sampler_box,
+                            R.string.webgpu_sampler_catmull_rom,
+                        )
+                    entryValues = WebGpuDownscaler.entries.map { it.prefValue }
+                    visibleIf(preferences.highQualityRenderer()) { it }
+                }
+                listPreference(activity) {
+                    bindTo(preferences.webgpuTransitionAnimation())
+                    titleRes = R.string.webgpu_transition_animation
+                    entriesRes =
+                        arrayOf(
+                            R.string.webgpu_transition_basic,
+                            R.string.webgpu_transition_flip,
+                            R.string.webgpu_transition_flip_left,
+                            R.string.webgpu_transition_flip_right,
+                            R.string.webgpu_transition_stack_left,
+                            R.string.webgpu_transition_stack_right,
+                            R.string.webgpu_transition_stack_up,
+                            R.string.webgpu_transition_stack_down,
+                            R.string.webgpu_transition_sphere,
+                            R.string.webgpu_transition_cube_inside,
+                            R.string.webgpu_transition_cube_outside,
+                            R.string.webgpu_transition_fade,
+                            R.string.webgpu_transition_fade_white,
+                            R.string.webgpu_transition_none,
+                        )
+                    entryValues = WebGpuTransitionAnimation.entries.map { it.prefValue }
+                    visibleIf(preferences.highQualityRenderer()) { it }
                 }
                 switchPreference {
                     key = Keys.readerShowFullMenuOnTap

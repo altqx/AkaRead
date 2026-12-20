@@ -53,6 +53,9 @@ import eu.kanade.tachiyomi.ui.reader.settings.ReaderBackgroundColor
 import eu.kanade.tachiyomi.ui.reader.settings.ReaderBottomButton
 import eu.kanade.tachiyomi.ui.reader.settings.ReadingModeType
 import eu.kanade.tachiyomi.ui.reader.viewer.ViewerNavigation
+import eu.kanade.tachiyomi.ui.reader.viewer.webgpu.WebGpuDownscaler
+import eu.kanade.tachiyomi.ui.reader.viewer.webgpu.WebGpuTransitionAnimation
+import eu.kanade.tachiyomi.ui.reader.viewer.webgpu.WebGpuUpscaler
 import eu.kanade.tachiyomi.ui.setting.compose.CategoryHeader
 import eu.kanade.tachiyomi.ui.setting.compose.ListPreferenceRow
 import eu.kanade.tachiyomi.ui.setting.compose.SwitchPreferenceRow
@@ -114,6 +117,14 @@ fun ReaderSettingsScreen(
     val showNavigationOverlayOnStart by showNavigationOverlayOnStartPref.collectAsState()
     val pageTransitionsPref = remember { preferences.pageTransitions() }
     val pageTransitions by pageTransitionsPref.collectAsState()
+    val highQualityRendererPref = remember { preferences.highQualityRenderer() }
+    val highQualityRenderer by highQualityRendererPref.collectAsState()
+    val webgpuUpscalerPref = remember { preferences.webgpuUpscaler() }
+    val webgpuUpscaler by webgpuUpscalerPref.collectAsState()
+    val webgpuDownscalerPref = remember { preferences.webgpuDownscaler() }
+    val webgpuDownscaler by webgpuDownscalerPref.collectAsState()
+    val webgpuTransitionAnimationPref = remember { preferences.webgpuTransitionAnimation() }
+    val webgpuTransitionAnimation by webgpuTransitionAnimationPref.collectAsState()
     val readerShowFullMenuOnTapPref = remember { preferences.readerShowFullMenuOnTap() }
     val readerShowFullMenuOnTap by readerShowFullMenuOnTapPref.collectAsState()
     val readerBottomButtonsDefaults =
@@ -364,9 +375,46 @@ fun ReaderSettingsScreen(
 
     val pageLayoutTitle = stringResource(R.string.page_layout).addBetaTag(context).toString()
 
+    val webgpuUpscalerOptions = WebGpuUpscaler.entries
+    val webgpuUpscalerEntries =
+        listOf(
+            stringResource(R.string.webgpu_sampler_catmull_rom),
+            stringResource(R.string.webgpu_sampler_box),
+        )
+    val webgpuUpscalerValues = webgpuUpscalerOptions.map { it.prefValue }
+
+    val webgpuDownscalerOptions = WebGpuDownscaler.entries
+    val webgpuDownscalerEntries =
+        listOf(
+            stringResource(R.string.webgpu_sampler_box),
+            stringResource(R.string.webgpu_sampler_catmull_rom),
+        )
+    val webgpuDownscalerValues = webgpuDownscalerOptions.map { it.prefValue }
+
+    val webgpuTransitionOptions = WebGpuTransitionAnimation.entries
+    val webgpuTransitionEntries =
+        listOf(
+            stringResource(R.string.webgpu_transition_basic),
+            stringResource(R.string.webgpu_transition_flip),
+            stringResource(R.string.webgpu_transition_flip_left),
+            stringResource(R.string.webgpu_transition_flip_right),
+            stringResource(R.string.webgpu_transition_stack_left),
+            stringResource(R.string.webgpu_transition_stack_right),
+            stringResource(R.string.webgpu_transition_stack_up),
+            stringResource(R.string.webgpu_transition_stack_down),
+            stringResource(R.string.webgpu_transition_sphere),
+            stringResource(R.string.webgpu_transition_cube_inside),
+            stringResource(R.string.webgpu_transition_cube_outside),
+            stringResource(R.string.webgpu_transition_fade),
+            stringResource(R.string.webgpu_transition_fade_white),
+            stringResource(R.string.webgpu_transition_none),
+        )
+    val webgpuTransitionValues = webgpuTransitionOptions.map { it.prefValue }
+
     val listState = rememberLazyListState()
     val keyToIndex =
         remember(
+            highQualityRenderer,
             showLandscapeCutout,
             flashOnPageChange,
             showPagerCutout,
@@ -386,6 +434,12 @@ fun ReaderSettingsScreen(
                 put(Keys.showReadingMode, index++)
                 put(Keys.showNavigationOverlayOnStart, index++)
                 put(Keys.enableTransitions, index++)
+                put(Keys.highQualityRenderer, index++)
+                if (highQualityRenderer) {
+                    put(Keys.webgpuUpscaler, index++)
+                    put(Keys.webgpuDownscaler, index++)
+                    put(Keys.webgpuTransitionAnimation, index++)
+                }
                 put(Keys.readerShowFullMenuOnTap, index++)
                 put(Keys.readerBottomButtons, index++)
                 put("info_certain_buttons_can_be_found", index++)
@@ -549,6 +603,73 @@ fun ReaderSettingsScreen(
                 checked = pageTransitions,
                 onCheckedChange = { pageTransitionsPref.set(it) },
             )
+        }
+        item(key = Keys.highQualityRenderer) {
+            SwitchPreferenceRow(
+                modifier = if (highlightedKey == Keys.highQualityRenderer) Modifier.background(highlightedBackground) else Modifier,
+                title = stringResource(R.string.high_quality_renderer),
+                summary = stringResource(R.string.high_quality_renderer_summary),
+                checked = highQualityRenderer,
+                onCheckedChange = { highQualityRendererPref.set(it) },
+            )
+        }
+        if (highQualityRenderer) {
+            item(key = Keys.webgpuUpscaler) {
+                val title = stringResource(R.string.webgpu_upscaler)
+                ListPreferenceRow(
+                    modifier = if (highlightedKey == Keys.webgpuUpscaler) Modifier.background(highlightedBackground) else Modifier,
+                    title = title,
+                    summary = summaryFor(webgpuUpscalerValues, webgpuUpscalerEntries, webgpuUpscaler),
+                    onClick = {
+                        onStringListClick(
+                            title,
+                            null,
+                            webgpuUpscalerEntries,
+                            webgpuUpscalerValues,
+                            webgpuUpscaler,
+                        ) { webgpuUpscalerPref.set(it) }
+                    },
+                )
+            }
+            item(key = Keys.webgpuDownscaler) {
+                val title = stringResource(R.string.webgpu_downscaler)
+                ListPreferenceRow(
+                    modifier = if (highlightedKey == Keys.webgpuDownscaler) Modifier.background(highlightedBackground) else Modifier,
+                    title = title,
+                    summary = summaryFor(webgpuDownscalerValues, webgpuDownscalerEntries, webgpuDownscaler),
+                    onClick = {
+                        onStringListClick(
+                            title,
+                            null,
+                            webgpuDownscalerEntries,
+                            webgpuDownscalerValues,
+                            webgpuDownscaler,
+                        ) { webgpuDownscalerPref.set(it) }
+                    },
+                )
+            }
+            item(key = Keys.webgpuTransitionAnimation) {
+                val title = stringResource(R.string.webgpu_transition_animation)
+                ListPreferenceRow(
+                    modifier =
+                        if (highlightedKey == Keys.webgpuTransitionAnimation) {
+                            Modifier.background(highlightedBackground)
+                        } else {
+                            Modifier
+                        },
+                    title = title,
+                    summary = summaryFor(webgpuTransitionValues, webgpuTransitionEntries, webgpuTransitionAnimation),
+                    onClick = {
+                        onStringListClick(
+                            title,
+                            null,
+                            webgpuTransitionEntries,
+                            webgpuTransitionValues,
+                            webgpuTransitionAnimation,
+                        ) { webgpuTransitionAnimationPref.set(it) }
+                    },
+                )
+            }
         }
         item(key = Keys.readerShowFullMenuOnTap) {
             SwitchPreferenceRow(
