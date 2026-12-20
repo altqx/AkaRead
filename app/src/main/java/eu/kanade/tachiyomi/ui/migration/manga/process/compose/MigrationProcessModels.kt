@@ -10,6 +10,14 @@ enum class MigrationProcessAction {
     COPY_NOW,
 }
 
+data class BatchMigrationUiState(
+    val completed: Int = 0,
+    val total: Int = 0,
+    val currentTitle: String = "",
+    val isCopy: Boolean = false,
+    val failedCount: Int = 0,
+)
+
 data class MigrationProcessUiState(
     val items: List<MigratingManga> = emptyList(),
     val rows: Map<Long, MigrationProcessRowUi> = emptyMap(),
@@ -18,6 +26,7 @@ data class MigrationProcessUiState(
     val totalCount: Int = 0,
     val allDone: Boolean = false,
     val skippedCount: Int = 0,
+    val batchMigration: BatchMigrationUiState? = null,
 )
 
 data class MigrationProcessCardUi(

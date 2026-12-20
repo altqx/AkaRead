@@ -6,11 +6,15 @@ import eu.kanade.tachiyomi.source.CatalogueSource
 import eu.kanade.tachiyomi.source.model.SManga
 import eu.kanade.tachiyomi.util.lang.toNormalized
 import info.debatty.java.stringsimilarity.NormalizedLevenshtein
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.supervisorScope
 import uy.kohesive.injekt.injectLazy
+import java.util.Locale
 import kotlin.coroutines.CoroutineContext
 
 class SmartSearchEngine(
@@ -21,59 +25,25 @@ class SmartSearchEngine(
 
     private val db: DatabaseHelper by injectLazy()
 
-    private val normalizedLevenshtein = NormalizedLevenshtein()
-
-    /*suspend fun smartSearch(source: CatalogueSource, title: String): SManga? {
-        val cleanedTitle = cleanSmartSearchTitle(title)
-
-        val queries = getSmartSearchQueries(cleanedTitle)
-
-        val eligibleManga = supervisorScope {
-            queries.map { query ->
-                async(Dispatchers.Default) {
-                    val builtQuery = if(extraSearchParams != null) {
-                        "$query ${extraSearchParams.trim()}"
-                    } else query
-
-                    val searchResults = source.getSearchManga(1, builtQuery, FilterList())
-
-                    searchResults.mangas.map {
-                        val cleanedMangaTitle = cleanSmartSearchTitle(it.title)
-                        val normalizedDistance = normalizedLevenshtein.similarity(cleanedTitle, cleanedMangaTitle)
-                        SearchEntry(it, normalizedDistance)
-                    }.filter { (_, normalizedDistance) ->
-                        normalizedDistance >= MIN_SMART_ELIGIBLE_THRESHOLD
-                    }
-                }
-            }.flatMap { it.await() }
-        }
-
-        return eligibleManga.maxBy { it.dist }?.manga
-    }*/
-
     suspend fun normalSearch(
         source: CatalogueSource,
         title: String,
     ): SManga? {
-        val titleNormalized = title.toNormalized()
+        val titleNormalized = title.toNormalized().trim()
         val eligibleManga =
             supervisorScope {
-                val searchQuery =
-                    if (extraSearchParams != null) {
-                        "$titleNormalized ${extraSearchParams.trim()}"
-                    } else {
-                        titleNormalized
-                    }
+                val searchQuery = buildSearchQuery(titleNormalized, extraSearchParams)
                 val searchResults =
                     source.getSearchManga(1, searchQuery, source.getFilterList())
 
                 if (searchResults.mangas.size == 1) {
-                    return@supervisorScope listOf(SearchEntry(searchResults.mangas.first(), 0.0))
+                    return@supervisorScope listOf(SearchEntry(searchResults.mangas.first(), 1.0))
                 }
 
                 searchResults.mangas
                     .map {
-                        val normalizedDistance = normalizedLevenshtein.similarity(titleNormalized, it.title.toNormalized())
+                        val normalizedDistance =
+                            normalizedLevenshtein.similarity(titleNormalized, it.title.toNormalized().trim())
                         SearchEntry(it, normalizedDistance)
                     }.filter { (_, normalizedDistance) ->
                         normalizedDistance >= MIN_NORMAL_ELIGIBLE_THRESHOLD
@@ -83,58 +53,19 @@ class SmartSearchEngine(
         return eligibleManga.maxByOrNull { it.dist }?.manga
     }
 
-    private fun removeTextInBrackets(
-        text: String,
-        readForward: Boolean,
-    ): String {
-        val bracketPairs =
-            listOf(
-                '(' to ')',
-                '[' to ']',
-                '<' to '>',
-                '{' to '}',
-            )
-        var openingBracketPairs =
-            bracketPairs
-                .mapIndexed { index, (opening, _) ->
-                    opening to index
-                }.toMap()
-        var closingBracketPairs =
-            bracketPairs
-                .mapIndexed { index, (_, closing) ->
-                    closing to index
-                }.toMap()
-
-        // Reverse pairs if reading backwards
-        if (!readForward) {
-            val tmp = openingBracketPairs
-            openingBracketPairs = closingBracketPairs
-            closingBracketPairs = tmp
-        }
-
-        val depthPairs = bracketPairs.map { 0 }.toMutableList()
-
-        val result = StringBuilder()
-        for (c in if (readForward) text else text.reversed()) {
-            val openingBracketDepthIndex = openingBracketPairs[c]
-            if (openingBracketDepthIndex != null) {
-                depthPairs[openingBracketDepthIndex]++
-            } else {
-                val closingBracketDepthIndex = closingBracketPairs[c]
-                if (closingBracketDepthIndex != null) {
-                    depthPairs[closingBracketDepthIndex]--
-                } else {
-                    if (depthPairs.all { it <= 0 }) {
-                        result.append(c)
-                    } else {
-                        // In brackets, do not append to result
-                    }
-                }
-            }
-        }
-
-        return result.toString()
-    }
+    suspend fun deepSearch(
+        source: CatalogueSource,
+        title: String,
+    ): SManga? =
+        executeDeepSearch(
+            title = title,
+            extraSearchParams = extraSearchParams,
+            threshold = MIN_SMART_ELIGIBLE_THRESHOLD,
+            titleSelector = { it.title },
+            searchAction = { query ->
+                source.getSearchManga(1, query, source.getFilterList()).mangas
+            },
+        )
 
     /**
      * Returns a manga from the database for the given manga from network. It creates a new entry
@@ -161,9 +92,175 @@ class SmartSearchEngine(
     companion object {
         const val MIN_SMART_ELIGIBLE_THRESHOLD = 0.4
         const val MIN_NORMAL_ELIGIBLE_THRESHOLD = 0.4
+        const val DEEP_SEARCH_STRONG_MATCH_THRESHOLD = 0.85
 
+        private val normalizedLevenshtein = NormalizedLevenshtein()
         private val titleRegex = Regex("[^a-zA-Z0-9- ]")
+        private val titleUnicodeRegex = Regex("[^\\p{L}0-9- ]")
         private val consecutiveSpacesRegex = Regex(" +")
+        private val chapterRefCyrillicRegex = Regex("""((- часть|- глава) \d*)""")
+        private val subtitleSeparatorRegex = Regex("""\s*[:|–—~]\s*|\s+-\s+""")
+
+        fun buildSearchQuery(
+            query: String,
+            extraSearchParams: String?,
+        ): String {
+            val trimmedQuery = query.trim()
+            val trimmedExtra = extraSearchParams?.trim().orEmpty()
+            return when {
+                trimmedExtra.isEmpty() -> trimmedQuery
+                trimmedQuery.isEmpty() -> trimmedExtra
+                else -> "$trimmedQuery $trimmedExtra"
+            }
+        }
+
+        fun cleanDeepSearchTitle(title: String): String {
+            val preTitle = title.toNormalized().lowercase(Locale.ROOT)
+            var cleanedTitle = removeTextInBrackets(preTitle, readForward = true)
+            if (cleanedTitle.trim().length <= 5) {
+                cleanedTitle = removeTextInBrackets(preTitle, readForward = false)
+            }
+
+            cleanedTitle = cleanedTitle.replace(chapterRefCyrillicRegex, " ").trim()
+
+            val cleanedAscii = cleanedTitle.replace(titleRegex, " ").replace(consecutiveSpacesRegex, " ").trim()
+            cleanedTitle =
+                if (cleanedAscii.length <= 5) {
+                    cleanedTitle.replace(titleUnicodeRegex, " ")
+                } else {
+                    cleanedAscii
+                }
+
+            return cleanedTitle
+                .replace(" - ", " ")
+                .replace(consecutiveSpacesRegex, " ")
+                .trim()
+        }
+
+        fun stripSubtitle(title: String): String? {
+            val withoutBrackets =
+                removeTextInBrackets(title.toNormalized(), readForward = true)
+                    .trim()
+                    .ifEmpty { removeTextInBrackets(title.toNormalized(), readForward = false).trim() }
+            val parts = withoutBrackets.split(subtitleSeparatorRegex, limit = 2)
+            if (parts.size < 2) return null
+            val head = cleanDeepSearchTitle(parts[0])
+            return head.takeIf { it.length >= 2 }
+        }
+
+        fun buildDeepSearchFallbackQueries(title: String): List<String> {
+            val exactNormalized = title.toNormalized().trim()
+            val cleanedTitle = cleanDeepSearchTitle(title)
+            if (cleanedTitle.isEmpty()) return emptyList()
+
+            val subtitleStripped = stripSubtitle(title)
+            val words = cleanedTitle.split(" ").filter { it.isNotBlank() }
+            val largestWords = words.sortedByDescending { it.length }
+
+            return buildList {
+                add(cleanedTitle)
+                if (subtitleStripped != null) {
+                    add(subtitleStripped)
+                }
+                add(largestWords.take(2).joinToString(" "))
+                add(largestWords.take(1).joinToString(" "))
+                add(words.take(2).joinToString(" "))
+                add(words.take(1).joinToString(" "))
+            }.map { it.trim() }
+                .filter { it.isNotEmpty() && !it.equals(exactNormalized, ignoreCase = true) }
+                .distinct()
+        }
+
+        suspend fun <T> executeDeepSearch(
+            title: String,
+            extraSearchParams: String? = null,
+            threshold: Double = MIN_SMART_ELIGIBLE_THRESHOLD,
+            titleSelector: (T) -> String,
+            searchAction: suspend (String) -> List<T>,
+        ): T? {
+            val exactTitle = title.toNormalized().trim()
+            if (exactTitle.isEmpty()) return null
+            val exactCandidates =
+                try {
+                    searchAction(buildSearchQuery(exactTitle, extraSearchParams))
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    emptyList()
+                }
+
+            val exactMatch =
+                if (exactCandidates.size == 1) {
+                    exactCandidates.first()
+                } else {
+                    exactCandidates
+                        .map { it to normalizedLevenshtein.similarity(exactTitle, titleSelector(it).toNormalized().trim()) }
+                        .filter { (_, score) -> score >= threshold }
+                        .maxByOrNull { (_, score) -> score }
+                        ?.first
+                }
+            if (exactMatch != null) return exactMatch
+
+            val cleanedTarget = cleanDeepSearchTitle(title)
+            val targetBase = stripSubtitle(title) ?: cleanedTarget
+            val fallbackQueries = buildDeepSearchFallbackQueries(title)
+            var bestCandidate: T? = null
+            var bestScore = -1.0
+
+            for (query in fallbackQueries) {
+                currentCoroutineContext().ensureActive()
+                val candidates =
+                    try {
+                        searchAction(buildSearchQuery(query, extraSearchParams))
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        continue
+                    }
+
+                for (candidate in candidates) {
+                    val cleanedCandidate = cleanDeepSearchTitle(titleSelector(candidate))
+                    if (cleanedCandidate.isEmpty()) continue
+                    val score =
+                        maxOf(
+                            normalizedLevenshtein.similarity(cleanedTarget, cleanedCandidate),
+                            normalizedLevenshtein.similarity(targetBase, cleanedCandidate),
+                        )
+                    if (score >= threshold && score > bestScore) {
+                        bestScore = score
+                        bestCandidate = candidate
+                    }
+                }
+
+                if (bestScore >= DEEP_SEARCH_STRONG_MATCH_THRESHOLD) {
+                    return bestCandidate
+                }
+            }
+
+            return bestCandidate
+        }
+
+        private fun removeTextInBrackets(
+            text: String,
+            readForward: Boolean,
+        ): String {
+            val openingChars = if (readForward) "([<{" else ")]}>"
+            val closingChars = if (readForward) ")]}>" else "([<{"
+            var depth = 0
+
+            return buildString {
+                for (char in if (readForward) text else text.reversed()) {
+                    when (char) {
+                        in openingChars -> depth++
+                        in closingChars -> if (depth > 0) depth--
+                        else ->
+                            if (depth == 0) {
+                                if (readForward) append(char) else insert(0, char)
+                            }
+                    }
+                }
+            }
+        }
     }
 }
 

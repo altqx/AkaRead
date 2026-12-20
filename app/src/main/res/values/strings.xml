@@ -782,6 +782,20 @@
     <string name="include_extra_search_parameter">Include extra search parameter when searching</string>
     <string name="use_most_chapters">Use source with the most chapters (slower)</string>
     <string name="use_first_source">Use first source with alternative</string>
+    <string name="migration_deep_search">Deep search mode</string>
+    <string name="migration_deep_search_summary">Retry with cleaned and shortened title variants when exact search misses</string>
+    <string name="migration_hide_unmatched">Hide unmatched</string>
+    <string name="migration_hide_without_updates">Hide without updates</string>
+    <string name="migration_selected_sources">Selected sources</string>
+    <string name="migration_available_sources">Available sources</string>
+    <string name="migrating_manga">Migrating series…</string>
+    <string name="copying_manga">Copying series…</string>
+    <string name="migration_progress_count">%1$d / %2$d</string>
+    <string name="migration_cancelled">Migration cancelled</string>
+    <plurals name="migration_failed_count">
+        <item quantity="one">Failed to migrate %d series</item>
+        <item quantity="other">Failed to migrate %d series</item>
+    </plurals>
     <string name="skip_this_step_next_time">Skip this step next time</string>
     <string name="to_show_again_setting_sources">To show this screen again, go to Settings ->
         Sources.</string>

@@ -19,6 +19,7 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
@@ -31,6 +32,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -47,8 +49,10 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.DialogProperties
 import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.data.database.models.Manga
+import eu.kanade.tachiyomi.presentation.core.components.HostWindowBlurEffect
 import eu.kanade.tachiyomi.presentation.core.components.MangaCover
 import eu.kanade.tachiyomi.ui.migration.manga.process.MigratingManga
 import eu.kanade.tachiyomi.ui.migration.manga.process.MigrationStatus
@@ -62,6 +66,7 @@ fun MigrationListScreen(
     onAction: (Int, MigrationProcessAction) -> Unit,
     onCopyClick: () -> Unit,
     onMigrateClick: () -> Unit,
+    onCancelBatchMigration: () -> Unit = {},
     listState: LazyListState = rememberLazyListState(),
     onScrollProgress: (Float) -> Unit = {},
 ) {
@@ -140,7 +145,7 @@ fun MigrationListScreen(
             ) {
                 OutlinedButton(
                     onClick = onCopyClick,
-                    enabled = state.allDone,
+                    enabled = state.allDone && state.batchMigration == null,
                     modifier = Modifier.weight(1f),
                 ) {
                     Icon(
@@ -153,7 +158,7 @@ fun MigrationListScreen(
                 }
                 Button(
                     onClick = onMigrateClick,
-                    enabled = state.allDone,
+                    enabled = state.allDone && state.batchMigration == null,
                     modifier = Modifier.weight(1f),
                 ) {
                     Icon(
@@ -166,6 +171,61 @@ fun MigrationListScreen(
                 }
             }
         }
+    }
+
+    val batch = state.batchMigration
+    if (batch != null) {
+        HostWindowBlurEffect()
+        AlertDialog(
+            onDismissRequest = {},
+            properties =
+                DialogProperties(
+                    dismissOnBackPress = false,
+                    dismissOnClickOutside = false,
+                ),
+            title = {
+                Text(
+                    text =
+                        stringResource(
+                            if (batch.isCopy) R.string.copying_manga else R.string.migrating_manga,
+                        ),
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (batch.currentTitle.isNotBlank()) {
+                        Text(
+                            text = batch.currentTitle,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    LinearProgressIndicator(
+                        progress = {
+                            if (batch.total > 0) {
+                                (batch.completed.toFloat() / batch.total.toFloat()).coerceIn(0f, 1f)
+                            } else {
+                                0f
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Text(
+                        text = stringResource(R.string.migration_progress_count, batch.completed, batch.total),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            },
+            confirmButton = {},
+            dismissButton = {
+                TextButton(onClick = onCancelBatchMigration) {
+                    Text(text = stringResource(android.R.string.cancel))
+                }
+            },
+        )
     }
 }
 

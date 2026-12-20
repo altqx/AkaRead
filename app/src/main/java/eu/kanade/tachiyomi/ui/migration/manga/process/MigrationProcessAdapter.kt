@@ -18,9 +18,13 @@ import eu.kanade.tachiyomi.source.SourceManager
 import eu.kanade.tachiyomi.ui.migration.MigrationFlags
 import eu.kanade.tachiyomi.util.system.launchIO
 import eu.kanade.tachiyomi.util.system.launchUI
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
+import timber.log.Timber
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 import uy.kohesive.injekt.injectLazy
@@ -80,20 +84,37 @@ class MigrationProcessAdapter(
 
     fun mangasSkipped() = (items.count { it.manga.migrationStatus == MigrationStatus.MANGA_NOT_FOUND })
 
-    suspend fun performMigrations(copy: Boolean) {
-        withContext(Dispatchers.IO) {
-            db.inTransaction {
-                currentItems.forEach { migratingManga ->
+    suspend fun performMigrations(
+        copy: Boolean,
+        onProgress: suspend (BatchMigrationProgress) -> Unit = {},
+    ): BatchMigrationResult {
+        val itemsToMigrate =
+            withContext(Dispatchers.Main) {
+                currentItems.filter {
+                    it.manga.searchResult.initialized && it.manga.searchResult.content != null
+                }
+            }
+        return withContext(Dispatchers.IO) {
+            executeBatchMigration(
+                items = itemsToMigrate,
+                titleProvider = { item ->
+                    item.manga
+                        .manga()
+                        ?.title
+                        .orEmpty()
+                },
+                onProgress = onProgress,
+                onError = { item, error ->
+                    Timber.e(error, "Failed to migrate manga %d", item.manga.mangaId)
+                },
+                migrateItem = { migratingManga ->
                     val manga = migratingManga.manga
-                    if (manga.searchResult.initialized) {
-                        val toMangaObj =
-                            db
-                                .getManga(manga.searchResult.get() ?: return@forEach)
-                                .executeAsBlocking()
-                                ?: return@forEach
-                        val prevManga = manga.manga() ?: return@forEach
-                        val source = sourceManager.get(toMangaObj.source) ?: return@forEach
-                        val prevSource = sourceManager.get(prevManga.source)
+                    val targetId = manga.searchResult.get() ?: return@executeBatchMigration
+                    val toMangaObj = db.getManga(targetId).executeAsBlocking() ?: return@executeBatchMigration
+                    val prevManga = manga.manga() ?: return@executeBatchMigration
+                    val source = sourceManager.get(toMangaObj.source) ?: return@executeBatchMigration
+                    val prevSource = sourceManager.get(prevManga.source)
+                    db.inTransaction {
                         migrateMangaInternal(
                             prevSource,
                             source,
@@ -102,8 +123,8 @@ class MigrationProcessAdapter(
                             !copy,
                         )
                     }
-                }
-            }
+                },
+            )
         }
     }
 
@@ -113,22 +134,34 @@ class MigrationProcessAdapter(
     ) {
         launchUI {
             val manga = getItem(position)?.manga ?: return@launchUI
-            db.inTransaction {
-                val toMangaObj =
-                    db.getManga(manga.searchResult.get() ?: return@launchUI).executeAsBlocking()
-                        ?: return@launchUI
-                val prevManga = manga.manga() ?: return@launchUI
-                val source = sourceManager.get(toMangaObj.source) ?: return@launchUI
-                val prevSource = sourceManager.get(prevManga.source)
-                migrateMangaInternal(
-                    prevSource,
-                    source,
-                    prevManga,
-                    toMangaObj,
-                    !copy,
-                )
+            val migrated =
+                withContext(Dispatchers.IO) {
+                    try {
+                        val targetId = manga.searchResult.get() ?: return@withContext false
+                        val toMangaObj = db.getManga(targetId).executeAsBlocking() ?: return@withContext false
+                        val prevManga = manga.manga() ?: return@withContext false
+                        val source = sourceManager.get(toMangaObj.source) ?: return@withContext false
+                        val prevSource = sourceManager.get(prevManga.source)
+                        db.inTransaction {
+                            migrateMangaInternal(
+                                prevSource,
+                                source,
+                                prevManga,
+                                toMangaObj,
+                                !copy,
+                            )
+                        }
+                        true
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        Timber.e(e, "Failed to migrate manga %d", manga.mangaId)
+                        false
+                    }
+                }
+            if (migrated) {
+                removeManga(position)
             }
-            removeManga(position)
         }
     }
 
@@ -165,7 +198,73 @@ class MigrationProcessAdapter(
         )
     }
 
+    data class BatchMigrationProgress(
+        val completed: Int,
+        val total: Int,
+        val currentTitle: String = "",
+        val failedCount: Int = 0,
+    )
+
+    data class BatchMigrationResult(
+        val completed: Int,
+        val failed: Int,
+    )
+
     companion object {
+        fun shouldHideWithoutUpdates(
+            sourceLatestChapter: Float?,
+            targetLatestChapter: Float?,
+        ): Boolean = (targetLatestChapter ?: -1f) <= (sourceLatestChapter ?: -1f)
+
+        suspend fun <T> executeBatchMigration(
+            items: List<T>,
+            titleProvider: suspend (T) -> String = { "" },
+            onProgress: suspend (BatchMigrationProgress) -> Unit = {},
+            onError: (T, Exception) -> Unit = { _, _ -> },
+            migrateItem: suspend (T) -> Unit,
+        ): BatchMigrationResult {
+            val total = items.size
+            var completed = 0
+            var failed = 0
+            for (item in items) {
+                currentCoroutineContext().ensureActive()
+                val title =
+                    try {
+                        titleProvider(item)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        ""
+                    }
+                onProgress(
+                    BatchMigrationProgress(
+                        completed = completed,
+                        total = total,
+                        currentTitle = title,
+                        failedCount = failed,
+                    ),
+                )
+                try {
+                    migrateItem(item)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    failed++
+                    onError(item, e)
+                }
+                completed++
+                onProgress(
+                    BatchMigrationProgress(
+                        completed = completed,
+                        total = total,
+                        currentTitle = title,
+                        failedCount = failed,
+                    ),
+                )
+            }
+            return BatchMigrationResult(completed = completed, failed = failed)
+        }
+
         fun migrateMangaInternal(
             flags: Int,
             db: DatabaseHelper,

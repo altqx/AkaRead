@@ -70,9 +70,8 @@ class PreMigrationController(
                 PreMigrationScreen(
                     state = uiState,
                     contentPadding = rememberShellContentPadding(mainShellState),
-                    onToggle = { index -> toggleItem(index) },
-                    onMoveUp = { index -> moveItem(index, -1) },
-                    onMoveDown = { index -> moveItem(index, 1) },
+                    onToggle = { sourceId -> toggleItem(sourceId) },
+                    onReorderSelected = { orderedIds -> reorderSelectedSources(orderedIds) },
                     onMigrateClick = { showOptionsDialog() },
                     onScrollProgress = { recordAppBarScrollProgress(it) },
                 )
@@ -126,11 +125,7 @@ class PreMigrationController(
     }
 
     override fun startMigration(extraParam: String?) {
-        val listOfSources =
-            items
-                ?.filter { it.sourceEnabled }
-                ?.joinToString("/") { it.source.id.toString() } ?: ""
-        prefs.migrationSources().set(listOfSources)
+        persistSources()
 
         router.replaceTopController(
             MigrationListController
@@ -166,22 +161,34 @@ class PreMigrationController(
         }
     }
 
-    private fun toggleItem(position: Int) {
+    private fun persistSources() {
+        val listOfSources =
+            items
+                ?.filter { it.sourceEnabled }
+                ?.joinToString("/") { it.source.id.toString() } ?: ""
+        prefs.migrationSources().set(listOfSources)
+    }
+
+    private fun toggleItem(sourceId: Long) {
         val list = items ?: return
-        if (position !in list.indices) return
-        list[position].sourceEnabled = !list[position].sourceEnabled
+        val item = list.firstOrNull { it.source.id == sourceId } ?: return
+        item.sourceEnabled = !item.sourceEnabled
+        val selected = list.filter { it.sourceEnabled }
+        val available = list.filterNot { it.sourceEnabled }.sortedBy { "(${it.source.lang}) ${it.source.name}" }
+        items = (selected + available).toMutableList()
+        persistSources()
         rebuildUiState()
     }
 
-    private fun moveItem(
-        position: Int,
-        delta: Int,
-    ) {
+    private fun reorderSelectedSources(orderedIds: List<Long>) {
         val list = items ?: return
-        val target = position + delta
-        if (position !in list.indices || target !in list.indices) return
-        val item = list.removeAt(position)
-        list.add(target, item)
+        val byId = list.associateBy { it.source.id }
+        val reorderedSelected = orderedIds.mapNotNull { id -> byId[id]?.takeIf { it.sourceEnabled } }
+        val reorderedSet = reorderedSelected.map { it.source.id }.toSet()
+        val remainingSelected = list.filter { it.sourceEnabled && it.source.id !in reorderedSet }
+        val available = list.filterNot { it.sourceEnabled }
+        items = (reorderedSelected + remainingSelected + available).toMutableList()
+        persistSources()
         rebuildUiState()
     }
 
@@ -229,6 +236,7 @@ class PreMigrationController(
                 items?.forEach {
                     it.sourceEnabled = item.itemId == R.id.action_select_all
                 }
+                persistSources()
                 rebuildUiState()
             }
             R.id.action_match_enabled, R.id.action_match_pinned -> {
@@ -249,6 +257,7 @@ class PreMigrationController(
                 }
                 val sortedItems = current.sortedBy { it.source.name }.sortedBy { !it.sourceEnabled }
                 items = sortedItems.toMutableList()
+                persistSources()
                 rebuildUiState()
             }
             else -> return super.onOptionsItemSelected(item)

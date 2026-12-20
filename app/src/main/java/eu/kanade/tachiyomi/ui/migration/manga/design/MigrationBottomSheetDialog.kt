@@ -105,6 +105,9 @@ private fun MigrationSheetContent(
             }
         }
     var useSourceWithMost by remember { mutableStateOf(preferences.useSourceWithMost().get()) }
+    var deepSearch by remember { mutableStateOf(preferences.migrationDeepSearch().get()) }
+    var hideUnmatched by remember { mutableStateOf(preferences.migrationHideUnmatched().get()) }
+    var hideWithoutUpdates by remember { mutableStateOf(preferences.migrationHideWithoutUpdates().get()) }
     var includeExtraSearch by remember { mutableStateOf(false) }
     var extraSearchText by remember { mutableStateOf("") }
     var skipStep by remember { mutableStateOf(preferences.skipPreMigration().get()) }
@@ -166,6 +169,34 @@ private fun MigrationSheetContent(
                     onClick = {
                         useSourceWithMost = true
                         preferences.useSourceWithMost().set(true)
+                    },
+                )
+                SheetCardDivider()
+                SheetSwitchRow(
+                    label = stringResource(R.string.migration_deep_search),
+                    subtitle = stringResource(R.string.migration_deep_search_summary),
+                    checked = deepSearch,
+                    onCheckedChange = { checked ->
+                        deepSearch = checked
+                        preferences.migrationDeepSearch().set(checked)
+                    },
+                )
+                SheetCardDivider()
+                SheetSwitchRow(
+                    label = stringResource(R.string.migration_hide_unmatched),
+                    checked = hideUnmatched,
+                    onCheckedChange = { checked ->
+                        hideUnmatched = checked
+                        preferences.migrationHideUnmatched().set(checked)
+                    },
+                )
+                SheetCardDivider()
+                SheetSwitchRow(
+                    label = stringResource(R.string.migration_hide_without_updates),
+                    checked = hideWithoutUpdates,
+                    onCheckedChange = { checked ->
+                        hideWithoutUpdates = checked
+                        preferences.migrationHideWithoutUpdates().set(checked)
                     },
                 )
                 SheetCardDivider()

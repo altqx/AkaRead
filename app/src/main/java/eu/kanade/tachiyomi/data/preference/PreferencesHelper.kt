@@ -559,6 +559,12 @@ class PreferencesHelper(
 
     fun useSourceWithMost() = flowPrefs.getBoolean("use_source_with_most", false)
 
+    fun migrationDeepSearch() = flowPrefs.getBoolean("migration_deep_search", false)
+
+    fun migrationHideUnmatched() = flowPrefs.getBoolean("migration_hide_unmatched", false)
+
+    fun migrationHideWithoutUpdates() = flowPrefs.getBoolean("migration_hide_without_updates", false)
+
     fun skipPreMigration() = flowPrefs.getBoolean(Keys.skipPreMigration, false)
 
     fun defaultMangaOrder() = flowPrefs.getString("default_manga_order", "")
