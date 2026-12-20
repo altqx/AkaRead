@@ -858,6 +858,9 @@ class MangaDetailsController :
         if (rangeMode == null && chapterSelection.isNotEmpty) {
             chapterBulkActions = buildChapterBulkActions()
         }
+        if (download.status == Download.State.DOWNLOADED || download.status == Download.State.NOT_DOWNLOADED) {
+            updateMenuVisibility(activityBinding?.toolbar?.menu)
+        }
     }
 
     fun updateHeader() {
@@ -1400,6 +1403,7 @@ class MangaDetailsController :
         menu.findItem(R.id.action_migrate)?.isVisible = !presenter.isLockedFromSearch &&
             !presenter.manga.isLocal() &&
             presenter.manga.favorite
+        (activity as? MainActivity)?.requestShellSync()
     }
 
     override fun onOptionsItemSelected(item: MenuItem): Boolean {
@@ -1738,6 +1742,7 @@ class MangaDetailsController :
 
     private fun enqueueChapters(chapters: List<ChapterItem>) {
         val view = view ?: return
+        (activity as? MainActivity)?.showNotificationPermissionPrompt(true)
         presenter.downloadChapters(chapters)
         val text =
             view.context.getString(
@@ -1844,6 +1849,7 @@ class MangaDetailsController :
             presenter.deleteChapter(chapter)
         } else {
             if (chapter.status == Download.State.ERROR) {
+                (activity as? MainActivity)?.showNotificationPermissionPrompt(true)
                 DownloadJob.start(view.context)
             } else {
                 downloadChapters(listOf(chapter))

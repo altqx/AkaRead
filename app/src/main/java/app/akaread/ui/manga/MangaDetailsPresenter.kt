@@ -395,7 +395,11 @@ class MangaDetailsPresenter(
 
     /** Refresh Manga Info and Chapter List (not tracking) */
     fun refreshAll() {
-        if (view?.isNotOnline() == true && !manga.isLocal()) return
+        if (view?.isNotOnline() == true && !manga.isLocal()) {
+            isLoading = false
+            view?.setRefresh(false)
+            return
+        }
         presenterScope.launch {
             isLoading = true
             var error: java.lang.Exception? = null
@@ -524,8 +528,8 @@ class MangaDetailsPresenter(
         isLoading = true
 
         presenterScope.launch(Dispatchers.IO) {
-            val chapters =
-                try {
+            try {
+                val chapters =
                     source
                         .getMangaUpdate(
                             manga,
@@ -533,20 +537,19 @@ class MangaDetailsPresenter(
                             fetchDetails = false,
                             fetchChapters = true,
                         ).getChapters()
-                } catch (e: Exception) {
-                    withContext(Dispatchers.Main) { view?.showError(trimException(e)) }
-                    return@launch
-                }
-            isLoading = false
-            try {
                 syncChaptersWithSource(db, chapters, manga, source)
 
                 getChapters()
+                isLoading = false
                 withContext(Dispatchers.Main) {
                     view?.updateChapters(this@MangaDetailsPresenter.chapters)
                 }
                 getHistory()
-            } catch (e: java.lang.Exception) {
+            } catch (e: CancellationException) {
+                isLoading = false
+                throw e
+            } catch (e: Exception) {
+                isLoading = false
                 withContext(Dispatchers.Main) {
                     view?.showError(trimException(e))
                 }
@@ -1203,13 +1206,14 @@ class MangaDetailsPresenter(
                         trackError(e)
                         null
                     }
-                withContext(Dispatchers.IO) {
-                    if (binding != null) {
-                        db.insertTrack(binding).executeAsBlocking()
-                    }
+                if (binding != null) {
+                    withContext(Dispatchers.IO) {
+                        val result = db.insertTrack(binding).executeAsBlocking()
+                        binding.id = result.insertedId() ?: binding.id
 
-                    if (service is EnhancedTrackService || preferences.twowaySyncTracking()) {
-                        syncChaptersWithTrackServiceTwoWay(db, chapters, item, service)
+                        if (service is EnhancedTrackService || preferences.twowaySyncTracking()) {
+                            syncChaptersWithTrackServiceTwoWay(db, chapters, binding, service)
+                        }
                     }
                 }
                 fetchTracks()
