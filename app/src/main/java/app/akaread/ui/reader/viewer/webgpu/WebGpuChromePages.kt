@@ -1,5 +1,6 @@
 package app.akaread.ui.reader.viewer.webgpu
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -11,6 +12,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.LoadingIndicator
@@ -18,21 +20,28 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.fastCoerceIn
+import androidx.core.graphics.ColorUtils
 import ca.mpreg.webgpuviewer.viewer.ComposePageSize
 import ca.mpreg.webgpuviewer.viewer.ImagePage
 import app.akaread.R
 import app.akaread.presentation.reader.ChapterTransitionContent
 import app.akaread.ui.reader.model.ReaderChapter
+import app.akaread.ui.reader.settings.ReaderBackgroundColor
+import app.akaread.ui.reader.viewer.calculateChapterDifference
+import app.akaread.ui.reader.viewer.hasMissingChapters
 import app.akaread.ui.webview.WebViewActivity
 import app.akaread.util.chapter.ChapterUtil.Companion.preferredChapterName
 import app.akaread.util.compose.AppComposeTheme
@@ -42,6 +51,19 @@ private const val STRIP_TRANSITION_SIDE_PADDING = 32
 private const val STRIP_TRANSITION_VERTICAL_PADDING = 128
 private const val STRIP_ERROR_HEIGHT_FRACTION = 0.8f
 private const val STRIP_PROGRESS_TOP_FRACTION = 0.25f
+
+@Composable
+private fun readerTextColor(viewer: WebGpuViewer): Color {
+    val bgColor = viewer.readerBackgroundColor()
+    val theme = ReaderBackgroundColor.fromPreference(viewer.activity.preferences.readerTheme().get())
+    return if (theme.isSmartColor) {
+        MaterialTheme.colorScheme.onBackground
+    } else if (ColorUtils.calculateLuminance(bgColor) < 0.5) {
+        Color.White
+    } else {
+        Color.Black
+    }
+}
 
 abstract class ReaderComposePage(
     protected val viewer: WebGpuViewer,
@@ -69,7 +91,13 @@ class ErrorPage internal constructor(
     @Composable
     override fun PageContent() {
         val context = LocalContext.current
-        val imageUrl = viewerPage?.page?.imageUrl?.takeIf { it.startsWith("http", ignoreCase = true) }
+        val textColor = readerTextColor(viewer)
+        val openUrl =
+            viewerPage?.page?.imageUrl?.takeIf { it.startsWith("http", ignoreCase = true) }
+                ?: viewerPage?.page?.url?.takeIf { it.startsWith("http", ignoreCase = true) }
+                ?: viewer.activity.viewModel
+                    .getChapterUrl(viewerPage?.page?.chapter?.chapter)
+                    ?.takeIf { it.startsWith("http", ignoreCase = true) }
         val modifier =
             if (viewer is WebGpuViewerContinuous) {
                 Modifier.fillMaxHeight(STRIP_ERROR_HEIGHT_FRACTION).wrapContentHeight()
@@ -89,20 +117,22 @@ class ErrorPage internal constructor(
                 Text(
                     text = message,
                     style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onBackground,
+                    color = textColor,
                     textAlign = TextAlign.Center,
                 )
                 Button(onClick = { viewerPage?.let { viewer.retryLoad(it) } }) {
                     Text(text = stringResource(R.string.retry))
                 }
-                if (imageUrl != null) {
+                if (openUrl != null) {
                     OutlinedButton(
                         onClick = {
                             val sourceId =
                                 viewer.activity.viewModel.manga
                                     ?.source
-                            context.startActivity(WebViewActivity.newIntent(context, imageUrl, sourceId))
+                            context.startActivity(WebViewActivity.newIntent(context, openUrl, sourceId))
                         },
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = textColor),
+                        border = BorderStroke(1.dp, textColor.copy(alpha = 0.5f)),
                     ) {
                         Text(text = stringResource(R.string.open_in_webview))
                     }
@@ -159,47 +189,125 @@ class TransitionPage(
     viewer: WebGpuViewer,
     val prevChapter: ReaderChapter?,
     val nextChapter: ReaderChapter?,
-) : ReaderComposePage(viewer, ComposePageSize.Wrap) {
+) : ReaderComposePage(
+        viewer,
+        if (viewer is WebGpuViewerContinuous) ComposePageSize.Wrap else ComposePageSize.Auto,
+    ) {
     @Composable
     override fun PageContent() {
         val context = LocalContext.current
-        val manga = viewer.activity.viewModel.manga
+        val density = LocalDensity.current
+        val viewModelState by viewer.activity.viewModel.state.collectAsState()
+        val manga = viewModelState.manga
         val preferences = viewer.activity.preferences
+        val currChapter = viewModelState.viewerChapters?.currChapter ?: viewer.viewerChapters?.currChapter
+        val textColor = readerTextColor(viewer)
 
-        val prevTitle =
-            prevChapter?.let { chapter ->
+        val isPrevTransition = prevChapter == null || (nextChapter != null && nextChapter == currChapter)
+        val fromChapter = if (isPrevTransition) nextChapter else prevChapter
+        val toChapter = if (isPrevTransition) prevChapter else nextChapter
+
+        fun chapterTitle(chapter: ReaderChapter?): String? =
+            chapter?.let {
                 if (manga != null) {
-                    chapter.chapter.preferredChapterName(context, manga, preferences)
+                    it.chapter.preferredChapterName(context, manga, preferences)
                 } else {
-                    chapter.chapter.name
-                }
-            }
-        val nextTitle =
-            nextChapter?.let { chapter ->
-                if (manga != null) {
-                    chapter.chapter.preferredChapterName(context, manga, preferences)
-                } else {
-                    chapter.chapter.name
+                    it.chapter.name
                 }
             }
 
-        val padding =
-            if (viewer is WebGpuViewerContinuous) {
-                Modifier.padding(
-                    horizontal = STRIP_TRANSITION_SIDE_PADDING.dp,
-                    vertical = STRIP_TRANSITION_VERTICAL_PADDING.dp,
-                )
+        val isFromDownloaded =
+            manga != null && fromChapter != null && viewer.downloadManager.isChapterDownloaded(fromChapter.chapter, manga)
+        val isToDownloaded =
+            manga != null && toChapter != null && viewer.downloadManager.isChapterDownloaded(toChapter.chapter, manga)
+        val toDownloadIconRes =
+            if (manga != null && fromChapter != null && toChapter != null && isToDownloaded != isFromDownloaded) {
+                if (isToDownloaded) R.drawable.ic_file_download_24dp else R.drawable.ic_cloud_24dp
             } else {
-                Modifier.padding(horizontal = TRANSITION_SIDE_PADDING.dp)
+                null
             }
 
-        Box(modifier = padding.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
-            ChapterTransitionContent(
-                prevChapterTitle = prevTitle,
-                nextChapterTitle = nextTitle,
-                noPreviousText = if (prevChapter == null) stringResource(R.string.theres_no_previous_chapter) else null,
-                noNextText = if (nextChapter == null) stringResource(R.string.theres_no_next_chapter) else null,
-            )
+        val missingCount =
+            if (prevChapter != null && nextChapter != null && hasMissingChapters(nextChapter, prevChapter)) {
+                calculateChapterDifference(nextChapter, prevChapter).toInt().coerceAtLeast(0)
+            } else {
+                0
+            }
+
+        val toState = toChapter?.stateFlow?.collectAsState()?.value
+        val isLoading = toState is ReaderChapter.State.Loading
+        val errorMessage = (toState as? ReaderChapter.State.Error)?.let { it.error.message.orEmpty() }
+
+        val containerModifier =
+            if (viewer is WebGpuViewerContinuous) {
+                Modifier
+                    .fillMaxWidth()
+                    .padding(
+                        horizontal = STRIP_TRANSITION_SIDE_PADDING.dp,
+                        vertical = STRIP_TRANSITION_VERTICAL_PADDING.dp,
+                    )
+            } else {
+                val hingeGap = viewer.hingeGapSize
+                val startPadding =
+                    if (hingeGap > 0) {
+                        val fullWidth =
+                            viewer.activity.window
+                                ?.decorView
+                                ?.width
+                                ?.takeIf { it > 0 }
+                                ?: context.resources.displayMetrics.widthPixels
+                        TRANSITION_SIDE_PADDING.dp + with(density) { (fullWidth / 2 + hingeGap).toDp() }
+                    } else {
+                        TRANSITION_SIDE_PADDING.dp
+                    }
+                Modifier
+                    .fillMaxSize()
+                    .padding(start = startPadding, end = TRANSITION_SIDE_PADDING.dp)
+            }
+
+        Box(modifier = containerModifier, contentAlignment = Alignment.Center) {
+            when {
+                isPrevTransition && toChapter == null -> {
+                    ChapterTransitionContent(
+                        emptyMessage = stringResource(R.string.theres_no_previous_chapter),
+                        textColor = textColor,
+                    )
+                }
+                !isPrevTransition && toChapter == null -> {
+                    ChapterTransitionContent(
+                        emptyMessage = stringResource(R.string.theres_no_next_chapter),
+                        textColor = textColor,
+                    )
+                }
+                isPrevTransition -> {
+                    ChapterTransitionContent(
+                        upperHeader = stringResource(R.string.previous_title),
+                        upperTitle = chapterTitle(toChapter),
+                        upperDownloadIconRes = toDownloadIconRes,
+                        lowerHeader = stringResource(R.string.current_chapter),
+                        lowerTitle = chapterTitle(fromChapter),
+                        missingChaptersCount = missingCount,
+                        textColor = textColor,
+                        isLoading = isLoading,
+                        errorMessage = errorMessage,
+                        onRetry = toChapter?.let { ch -> { viewer.activity.requestPreloadChapter(ch) } },
+                    )
+                }
+                else -> {
+                    ChapterTransitionContent(
+                        upperHeader = stringResource(R.string.finished_chapter),
+                        upperTitle = chapterTitle(fromChapter),
+                        lowerHeader = stringResource(R.string.next_title),
+                        lowerTitle = chapterTitle(toChapter),
+                        lowerDownloadIconRes = toDownloadIconRes,
+                        missingChaptersCount = missingCount,
+                        textColor = textColor,
+                        isLoading = isLoading,
+                        errorMessage = errorMessage,
+                        onRetry = toChapter?.let { ch -> { viewer.activity.requestPreloadChapter(ch) } },
+                    )
+                }
+            }
         }
     }
 }

@@ -1,7 +1,7 @@
 package app.akaread.presentation.reader
 
 import android.content.res.Configuration
-import androidx.compose.foundation.clickable
+import androidx.annotation.DrawableRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -12,85 +12,77 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.InlineTextContent
+import androidx.compose.foundation.text.appendInlineContent
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.Placeholder
+import androidx.compose.ui.text.PlaceholderVerticalAlign
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import app.akaread.R
 import app.akaread.util.compose.AppComposeTheme
 
+private const val DOWNLOAD_ICON_ID = "transition_download_icon"
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun ChapterTransitionContent(
-    prevChapterTitle: String?,
-    nextChapterTitle: String?,
     modifier: Modifier = Modifier,
-    currentChapterTitle: String? = null,
-    missingText: String? = null,
-    noPreviousText: String? = null,
-    noNextText: String? = null,
-    onClickPrev: () -> Unit = {},
-    onClickNext: () -> Unit = {},
+    upperHeader: String? = null,
+    upperTitle: String? = null,
+    @DrawableRes upperDownloadIconRes: Int? = null,
+    lowerHeader: String? = null,
+    lowerTitle: String? = null,
+    @DrawableRes lowerDownloadIconRes: Int? = null,
+    emptyMessage: String? = null,
+    missingChaptersCount: Int = 0,
+    textColor: Color = MaterialTheme.colorScheme.onBackground,
+    isLoading: Boolean = false,
+    errorMessage: String? = null,
+    onRetry: (() -> Unit)? = null,
 ) {
-    Box(
-        modifier = modifier.fillMaxSize(),
-        contentAlignment = Alignment.Center,
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Card(
-            shape = RoundedCornerShape(16.dp),
-            colors =
-                CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.95f),
-                    contentColor = MaterialTheme.colorScheme.onSurface,
-                ),
-            modifier =
-                Modifier
-                    .padding(horizontal = 24.dp)
-                    .widthIn(max = 480.dp)
-                    .fillMaxWidth(),
-        ) {
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(16.dp),
-                modifier =
-                    Modifier
-                        .fillMaxWidth()
-                        .padding(24.dp),
-            ) {
-                if (prevChapterTitle != null) {
-                    TransitionBlock(
-                        label = stringResource(R.string.previous_title),
-                        title = prevChapterTitle,
-                        onClick = onClickPrev,
-                    )
-                } else if (noPreviousText != null) {
-                    Text(
-                        text = noPreviousText,
-                        style = MaterialTheme.typography.titleMedium,
-                        textAlign = TextAlign.Center,
+        if (emptyMessage != null) {
+            Text(
+                text = emptyMessage,
+                style = MaterialTheme.typography.titleMedium,
+                color = textColor,
+                textAlign = TextAlign.Center,
+            )
+        } else {
+            Column(horizontalAlignment = Alignment.Start) {
+                if (upperHeader != null && upperTitle != null) {
+                    TransitionChapterBlock(
+                        header = upperHeader,
+                        title = upperTitle,
+                        textColor = textColor,
+                        downloadIconRes = upperDownloadIconRes,
                     )
                 }
-                if (currentChapterTitle != null) {
-                    TransitionBlock(
-                        label = stringResource(R.string.current_chapter),
-                        title = currentChapterTitle,
-                        onClick = null,
-                    )
-                }
-                if (missingText != null) {
+                if (missingChaptersCount > 0) {
+                    Spacer(modifier = Modifier.height(16.dp))
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -102,23 +94,50 @@ fun ChapterTransitionContent(
                             modifier = Modifier.size(18.dp),
                         )
                         Text(
-                            text = missingText,
-                            style = MaterialTheme.typography.titleSmall,
+                            text =
+                                pluralStringResource(
+                                    R.plurals.missing_chapters_warning,
+                                    missingChaptersCount,
+                                    missingChaptersCount,
+                                ),
+                            style = MaterialTheme.typography.titleMedium,
+                            color = textColor,
                         )
                     }
                 }
-                if (nextChapterTitle != null) {
-                    TransitionBlock(
-                        label = stringResource(R.string.next_title),
-                        title = nextChapterTitle,
-                        onClick = onClickNext,
+                if (lowerHeader != null && lowerTitle != null) {
+                    Spacer(modifier = Modifier.height(16.dp))
+                    TransitionChapterBlock(
+                        header = lowerHeader,
+                        title = lowerTitle,
+                        textColor = textColor,
+                        downloadIconRes = lowerDownloadIconRes,
                     )
-                } else if (noNextText != null) {
-                    Text(
-                        text = noNextText,
-                        style = MaterialTheme.typography.titleMedium,
-                        textAlign = TextAlign.Center,
-                    )
+                }
+            }
+        }
+
+        if (isLoading) {
+            Spacer(modifier = Modifier.height(16.dp))
+            LoadingIndicator()
+            Text(
+                text = stringResource(R.string.loading_pages),
+                style = MaterialTheme.typography.bodyMedium,
+                color = textColor,
+                textAlign = TextAlign.Center,
+            )
+        } else if (errorMessage != null) {
+            Spacer(modifier = Modifier.height(16.dp))
+            Text(
+                text = stringResource(R.string.failed_to_load_pages_, errorMessage),
+                style = MaterialTheme.typography.bodyMedium,
+                color = textColor,
+                textAlign = TextAlign.Center,
+            )
+            if (onRetry != null) {
+                Spacer(modifier = Modifier.height(8.dp))
+                Button(onClick = onRetry) {
+                    Text(text = stringResource(R.string.retry))
                 }
             }
         }
@@ -126,31 +145,53 @@ fun ChapterTransitionContent(
 }
 
 @Composable
-private fun TransitionBlock(
-    label: String,
+private fun TransitionChapterBlock(
+    header: String,
     title: String,
-    onClick: (() -> Unit)?,
+    textColor: Color,
+    @DrawableRes downloadIconRes: Int? = null,
 ) {
-    Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
-        modifier =
-            Modifier
-                .fillMaxWidth()
-                .then(if (onClick != null) Modifier.clickable { onClick() } else Modifier)
-                .padding(vertical = 4.dp),
-    ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.Bold,
-            textAlign = TextAlign.Center,
-        )
-        Text(
-            text = title,
-            style = MaterialTheme.typography.titleMedium,
-            textAlign = TextAlign.Center,
-        )
-    }
+    val annotated =
+        buildAnnotatedString {
+            withStyle(SpanStyle(fontWeight = FontWeight.Bold)) {
+                append(header)
+            }
+            append("\n")
+            append(title)
+            if (downloadIconRes != null) {
+                append(" ")
+                appendInlineContent(DOWNLOAD_ICON_ID, "[icon]")
+            }
+        }
+    val inlineContent =
+        if (downloadIconRes != null) {
+            mapOf(
+                DOWNLOAD_ICON_ID to
+                    InlineTextContent(
+                        Placeholder(
+                            width = 20.sp,
+                            height = 20.sp,
+                            placeholderVerticalAlign = PlaceholderVerticalAlign.TextCenter,
+                        ),
+                    ) {
+                        Icon(
+                            painter = painterResource(downloadIconRes),
+                            contentDescription = null,
+                            tint = textColor,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    },
+            )
+        } else {
+            emptyMap()
+        }
+    Text(
+        text = annotated,
+        inlineContent = inlineContent,
+        style = MaterialTheme.typography.titleMedium,
+        color = textColor,
+        textAlign = TextAlign.Start,
+    )
 }
 
 @Composable
@@ -194,10 +235,11 @@ private fun ChapterTransitionPreview() {
     AppComposeTheme {
         Surface(color = MaterialTheme.colorScheme.background) {
             ChapterTransitionContent(
-                prevChapterTitle = null,
-                nextChapterTitle = "Chapter 4",
-                currentChapterTitle = "Chapter 3",
-                missingText = "Missing 1 chapter",
+                upperHeader = stringResource(R.string.finished_chapter),
+                upperTitle = "Chapter 3",
+                lowerHeader = stringResource(R.string.next_title),
+                lowerTitle = "Chapter 4",
+                missingChaptersCount = 1,
             )
         }
     }
@@ -209,10 +251,7 @@ private fun ChapterTransitionNightPreview() {
     AppComposeTheme {
         Surface(color = MaterialTheme.colorScheme.background) {
             ChapterTransitionContent(
-                prevChapterTitle = "Chapter 2",
-                nextChapterTitle = null,
-                currentChapterTitle = "Chapter 3",
-                noNextText = stringResource(R.string.theres_no_next_chapter),
+                emptyMessage = stringResource(R.string.theres_no_next_chapter),
             )
         }
     }
