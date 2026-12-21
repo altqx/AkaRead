@@ -1893,6 +1893,7 @@ class LibraryPresenter(
                 chapters.forEach {
                     it.read = markRead
                     it.last_page_read = 0
+                    it.last_page_scroll_fraction = 0f
                 }
                 allUpdatedChapters.addAll(chapters)
                 mapMangaChapters[manga] = oldChapters

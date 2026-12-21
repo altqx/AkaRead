@@ -22,6 +22,8 @@ data class ReaderChapter(
 
     var requestedPage: Int = 0
 
+    var requestedPageScrollFraction: Float = 0f
+
     private var references = 0
 
     fun ref() {

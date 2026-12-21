@@ -1,5 +1,6 @@
 package app.akaread.data.database
 
+import app.akaread.data.backup.BackupRestorer
 import app.akaread.data.database.models.ChapterImpl
 import app.akaread.data.database.models.MangaImpl
 import app.akaread.source.model.toChapter
@@ -273,5 +274,120 @@ class TachiyomixMetadataCodecTest {
                 volume = "5"
             }
         assertTrue(ChapterUtil.hasMultipleVolumes(listOf(chapter, volFiveChapter)))
+    }
+
+    @Test
+    fun roundtripsChapterScrollFractionClampsBoundsAndKeepsEmptyJsonCompact() {
+        val midStrip =
+            ChapterImpl().apply {
+                url = "/ch/1"
+                name = "Episode 1"
+                last_page_scroll_fraction = 0.625f
+            }
+
+        val encoded = encodeChapterRichMetadata(midStrip)
+        assertEquals("""{"sf":0.625}""", encoded)
+
+        val decoded = ChapterImpl()
+        decodeChapterRichMetadata(encoded, decoded)
+        assertEquals(0.625f, decoded.last_page_scroll_fraction, 0.0001f)
+
+        val copied = ChapterImpl().apply { copyFrom(midStrip) }
+        assertEquals(0.625f, copied.last_page_scroll_fraction, 0.0001f)
+
+        val tiny =
+            ChapterImpl().apply {
+                url = "/ch/2"
+                name = "Episode 2"
+                last_page_scroll_fraction = 0.001f
+            }
+        assertEquals("{}", encodeChapterRichMetadata(tiny))
+
+        val nanChapter =
+            ChapterImpl().apply {
+                url = "/ch/nan"
+                name = "NaN"
+                last_page_scroll_fraction = Float.NaN
+            }
+        assertEquals("{}", encodeChapterRichMetadata(nanChapter))
+
+        val overOne =
+            ChapterImpl().apply {
+                url = "/ch/3"
+                name = "Episode 3"
+                last_page_scroll_fraction = 1.75f
+            }
+        val clampedTarget = ChapterImpl()
+        decodeChapterRichMetadata(encodeChapterRichMetadata(overOne), clampedTarget)
+        assertEquals(1f, clampedTarget.last_page_scroll_fraction, 0.0001f)
+
+        decodeChapterRichMetadata("""{"sf":-0.4}""", clampedTarget)
+        assertEquals(0f, clampedTarget.last_page_scroll_fraction, 0.0001f)
+
+        decodeChapterRichMetadata("""{"sf":2.5}""", clampedTarget)
+        assertEquals(1f, clampedTarget.last_page_scroll_fraction, 0.0001f)
+
+        decodeChapterRichMetadata("{}", clampedTarget)
+        assertEquals(0f, clampedTarget.last_page_scroll_fraction, 0.0001f)
+    }
+
+    @Test
+    fun backupChapterMergePreservesScrollFractionForWinningProgress() {
+        val backupAhead =
+            ChapterImpl().apply {
+                url = "/ch/1"
+                name = "Ch 1"
+                last_page_read = 5
+                last_page_scroll_fraction = 0.72f
+            }
+        val dbBehind =
+            ChapterImpl().apply {
+                id = 10L
+                url = "/ch/1"
+                name = "Ch 1"
+                last_page_read = 2
+                last_page_scroll_fraction = 0.35f
+            }
+        BackupRestorer.mergeBackupChapterWithDb(backupAhead, dbBehind)
+        assertEquals(5, backupAhead.last_page_read)
+        assertEquals(0.72f, backupAhead.last_page_scroll_fraction, 0.0001f)
+
+        val backupZero =
+            ChapterImpl().apply {
+                url = "/ch/2"
+                name = "Ch 2"
+                last_page_read = 0
+                last_page_scroll_fraction = 0f
+            }
+        val dbProgressed =
+            ChapterImpl().apply {
+                id = 11L
+                url = "/ch/2"
+                name = "Ch 2"
+                last_page_read = 4
+                last_page_scroll_fraction = 0.48f
+            }
+        BackupRestorer.mergeBackupChapterWithDb(backupZero, dbProgressed)
+        assertEquals(4, backupZero.last_page_read)
+        assertEquals(0.48f, backupZero.last_page_scroll_fraction, 0.0001f)
+
+        val backupSamePageNoFraction =
+            ChapterImpl().apply {
+                url = "/ch/3"
+                name = "Ch 3"
+                last_page_read = 3
+                last_page_scroll_fraction = 0f
+            }
+        val dbSamePageWithFraction =
+            ChapterImpl().apply {
+                id = 12L
+                url = "/ch/3"
+                name = "Ch 3"
+                last_page_read = 3
+                last_page_scroll_fraction = 0.81f
+            }
+        BackupRestorer.mergeBackupChapterWithDb(backupSamePageNoFraction, dbSamePageWithFraction)
+        assertEquals(3, backupSamePageNoFraction.last_page_read)
+        assertEquals(0.81f, backupSamePageNoFraction.last_page_scroll_fraction, 0.0001f)
     }
 }

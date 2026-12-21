@@ -6,6 +6,7 @@ import app.akaread.data.database.DbProvider
 import app.akaread.data.database.DbPutResult
 import app.akaread.data.database.DbPutResults
 import app.akaread.data.database.SQLITE_BATCH_SIZE
+import app.akaread.data.database.encodeChapterRichMetadata
 import app.akaread.data.database.inTransactionReturn
 import app.akaread.data.database.models.Chapter
 import app.akaread.data.database.models.Manga
@@ -163,6 +164,7 @@ interface ChapterQueries : DbProvider {
                     bookmark = chapter.bookmark,
                     lastPageRead = chapter.last_page_read,
                     pagesLeft = chapter.pages_left,
+                    richMetadata = encodeChapterRichMetadata(chapter),
                 )
             DbPutResult(numberOfRowsUpdated = updated)
         }
@@ -182,6 +184,7 @@ interface ChapterQueries : DbProvider {
                                 bookmark = chapter.bookmark,
                                 lastPageRead = chapter.last_page_read,
                                 pagesLeft = chapter.pages_left,
+                                richMetadata = encodeChapterRichMetadata(chapter),
                             )
                         } else {
                             0

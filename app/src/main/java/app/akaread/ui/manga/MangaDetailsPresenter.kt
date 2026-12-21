@@ -803,6 +803,9 @@ class MangaDetailsPresenter(
                 it.read = read
                 if (!read) {
                     it.last_page_read = lastRead ?: 0
+                    if (lastRead == null) {
+                        it.last_page_scroll_fraction = 0f
+                    }
                     it.pages_left = pagesLeft ?: 0
                 }
             }

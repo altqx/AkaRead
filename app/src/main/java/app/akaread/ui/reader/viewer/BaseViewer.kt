@@ -34,6 +34,15 @@ interface BaseViewer {
         animated: Boolean = true,
     )
 
+    fun currentSubPageScrollPosition(): Pair<Int, Float>? = null
+
+    fun restorePagePosition(
+        page: ReaderPage,
+        scrollFraction: Float,
+    ) {
+        moveToPage(page, animated = false)
+    }
+
     fun seekToChapterProgress(
         pages: List<ReaderPage>,
         progress: Float,

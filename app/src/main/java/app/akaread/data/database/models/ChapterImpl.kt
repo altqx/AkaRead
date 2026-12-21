@@ -33,6 +33,8 @@ class ChapterImpl : Chapter {
 
     override var last_page_read: Int = 0
 
+    override var last_page_scroll_fraction: Float = 0f
+
     override var pages_left: Int = 0
 
     override var date_fetch: Long = 0

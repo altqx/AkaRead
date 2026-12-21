@@ -16,6 +16,8 @@ interface Chapter :
 
     var last_page_read: Int
 
+    var last_page_scroll_fraction: Float
+
     var pages_left: Int
 
     var date_fetch: Long
@@ -48,6 +50,7 @@ interface Chapter :
         read = other.read
         bookmark = other.bookmark
         last_page_read = other.last_page_read
+        last_page_scroll_fraction = other.last_page_scroll_fraction
         pages_left = other.pages_left
         date_fetch = other.date_fetch
         source_order = other.source_order

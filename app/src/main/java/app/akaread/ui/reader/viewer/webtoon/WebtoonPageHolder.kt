@@ -92,6 +92,9 @@ class WebtoonPageHolder(
 
     private var reloadJob: Job? = null
 
+    internal var isImageDecoded: Boolean = false
+        private set
+
     init {
         refreshLayoutParams()
         frame.setBackgroundColor(Color.BLACK)
@@ -107,6 +110,7 @@ class WebtoonPageHolder(
      */
     fun bind(page: ReaderPage) {
         this.page = page
+        isImageDecoded = false
         cancelReloadJob()
         frame.pageColorFilter = viewer.pageColorFilter
         launchLoadJob()
@@ -129,6 +133,7 @@ class WebtoonPageHolder(
      * Called when the view is recycled and added to the view pool.
      */
     override fun recycle() {
+        isImageDecoded = false
         cancelLoadJob()
         cancelProgressJob()
         cancelReloadJob()
@@ -244,6 +249,7 @@ class WebtoonPageHolder(
      * Called when the page is ready.
      */
     private suspend fun setImage() {
+        isImageDecoded = false
         cancelReloadJob()
         progressContainer.isVisible = true
         progressBar.isVisible = true
@@ -546,6 +552,7 @@ class WebtoonPageHolder(
      * Called when the page has an error.
      */
     private fun setError() {
+        isImageDecoded = false
         progressContainer.isVisible = false
         showErrorLayout(false)
     }
@@ -554,13 +561,16 @@ class WebtoonPageHolder(
      * Called when the image is decoded and going to be displayed.
      */
     private fun onImageDecoded() {
+        isImageDecoded = true
         progressContainer.isVisible = false
+        viewer.onPageImageDecoded(page, frame)
     }
 
     /**
      * Called when the image fails to decode.
      */
     private fun onImageDecodeError() {
+        isImageDecoded = false
         progressContainer.isVisible = false
         showErrorLayout(true)
     }

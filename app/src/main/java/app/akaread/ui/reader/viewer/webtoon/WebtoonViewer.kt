@@ -12,6 +12,7 @@ import android.view.ViewConfiguration
 import android.view.ViewGroup
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import androidx.core.view.children
+import androidx.core.view.doOnNextLayout
 import androidx.core.view.isGone
 import androidx.core.view.isVisible
 import androidx.recyclerview.widget.RecyclerView
@@ -139,6 +140,9 @@ class WebtoonViewer(
 
     private val measuredPageHeights = SparseIntArray()
 
+    private var pendingRestorePage: ReaderPage? = null
+    private var pendingRestoreFraction: Float = 0f
+
     var pageColorFilter: ColorFilter? = null
         private set
 
@@ -156,6 +160,7 @@ class WebtoonViewer(
                     newState: Int,
                 ) {
                     if (newState == RecyclerView.SCROLL_STATE_DRAGGING) {
+                        clearPendingRestore()
                         activity.pauseAutoScroll()
                     }
                 }
@@ -263,6 +268,7 @@ class WebtoonViewer(
      */
     override fun destroy() {
         super.destroy()
+        clearPendingRestore()
         scope.cancel()
     }
 
@@ -310,6 +316,9 @@ class WebtoonViewer(
     override fun setChapters(chapters: ViewerChapters) {
         Timber.d("setChapters")
         measuredPageHeights.clear()
+        if (pendingRestorePage != null && pendingRestorePage?.chapter != chapters.currChapter) {
+            clearPendingRestore()
+        }
         val forceTransition = config.alwaysShowChapterTransition || currentPage is ChapterTransition
         adapter.setChapters(chapters, forceTransition)
 
@@ -317,7 +326,8 @@ class WebtoonViewer(
             Timber.d("Recycler first layout")
             val pages = chapters.currChapter.pages
             if (pages.isNullOrEmpty()) return
-            moveToPage(pages[chapters.currChapter.requestedPage.coerceIn(0, pages.lastIndex)])
+            val targetPage = pages[chapters.currChapter.requestedPage.coerceIn(0, pages.lastIndex)]
+            restorePagePosition(targetPage, chapters.currChapter.requestedPageScrollFraction)
             recycler.isVisible = true
         }
     }
@@ -329,6 +339,63 @@ class WebtoonViewer(
         page: ReaderPage,
         animated: Boolean,
     ) {
+        clearPendingRestore()
+        scrollToPageInternal(page)
+    }
+
+    override fun restorePagePosition(
+        page: ReaderPage,
+        scrollFraction: Float,
+    ) {
+        val fraction = if (scrollFraction.isFinite()) scrollFraction.coerceIn(0f, 1f) else 0f
+        if (fraction > 0.001f) {
+            pendingRestorePage = page
+            pendingRestoreFraction = fraction
+        } else {
+            clearPendingRestore()
+        }
+        scrollToPageInternal(page)
+        if (fraction > 0.001f) {
+            applyPendingRestoreIfReady(page)
+        }
+    }
+
+    internal fun onPageImageDecoded(
+        page: ReaderPage?,
+        frame: View,
+    ) {
+        if (page == null || page !== pendingRestorePage || pendingRestoreFraction <= 0.001f) return
+        schedulePendingRestore(page, frame)
+    }
+
+    override fun currentSubPageScrollPosition(): Pair<Int, Float>? {
+        val pendingPage = pendingRestorePage
+        if (pendingPage != null && pendingRestoreFraction > 0.001f) {
+            if (adapter.currentChapter == null || pendingPage.chapter == adapter.currentChapter) {
+                return pendingPage.index to pendingRestoreFraction.coerceIn(0f, 1f)
+            }
+        }
+        val firstVisiblePos = layoutManager.findFirstVisibleItemPosition()
+        if (firstVisiblePos == RecyclerView.NO_POSITION) return null
+        val page = adapter.items.getOrNull(firstVisiblePos) as? ReaderPage ?: return null
+        if (adapter.currentChapter != null && page.chapter != adapter.currentChapter) return null
+        val pages = page.chapter.pages ?: return null
+        if (pages.isEmpty()) return null
+        val child = layoutManager.findViewByPosition(firstVisiblePos) ?: return null
+        val itemHeight = child.height.takeIf { it > 0 } ?: measuredPageHeights.get(firstVisiblePos, 0)
+        if (itemHeight <= 0) return null
+        val scrollOffsetInPage = (-child.top).coerceAtLeast(0)
+        val inPageFraction =
+            computeInPageFraction(
+                scrollOffsetInPagePx = scrollOffsetInPage,
+                itemHeightPx = itemHeight,
+                viewportHeightPx = recycler.height,
+                isLastPage = page.index == pages.lastIndex,
+            )
+        return page.index to inPageFraction
+    }
+
+    private fun scrollToPageInternal(page: ReaderPage) {
         Timber.d("moveToPage")
         val position = adapter.items.indexOf(page)
         if (position != -1) {
@@ -341,10 +408,65 @@ class WebtoonViewer(
         }
     }
 
+    private fun clearPendingRestore() {
+        pendingRestorePage = null
+        pendingRestoreFraction = 0f
+    }
+
+    private fun applyPendingRestoreIfReady(page: ReaderPage) {
+        val position = adapter.items.indexOf(page)
+        if (position == -1) return
+        val holder = recycler.findViewHolderForAdapterPosition(position) as? WebtoonPageHolder ?: return
+        if (holder.isImageDecoded) {
+            schedulePendingRestore(page, holder.itemView)
+        }
+    }
+
+    private fun schedulePendingRestore(
+        page: ReaderPage,
+        frame: View,
+    ) {
+        val apply = { targetView: View ->
+            if (page === pendingRestorePage && pendingRestoreFraction > 0.001f) {
+                val position = adapter.items.indexOf(page)
+                if (position != -1) {
+                    val pages = page.chapter.pages
+                    val height =
+                        targetView.height.takeIf { it > 0 }
+                            ?: layoutManager.findViewByPosition(position)?.height
+                            ?: 0
+                    if (height > 0) {
+                        val offsetPx =
+                            computeContinuousScrollOffsetPx(
+                                itemHeightPx = height,
+                                viewportHeightPx = recycler.height,
+                                inPageFraction = pendingRestoreFraction,
+                                isLastPage = pages != null && page.index == pages.lastIndex,
+                            )
+                        clearPendingRestore()
+                        layoutManager.scrollToPositionWithOffset(position, -offsetPx)
+                    }
+                }
+            }
+        }
+        if (!frame.isLayoutRequested && frame.isLaidOut && frame.height > 0) {
+            if (recycler.isInLayout) {
+                recycler.post { apply(frame) }
+            } else {
+                apply(frame)
+            }
+        } else {
+            frame.doOnNextLayout { laidOutView ->
+                recycler.post { apply(laidOutView) }
+            }
+        }
+    }
+
     override fun seekToChapterProgress(
         pages: List<ReaderPage>,
         progress: Float,
     ): Boolean {
+        clearPendingRestore()
         if (pages.isEmpty()) return false
         val target = computeContinuousSeekTarget(pages.size, progress)
         val page = pages[target.pageIndex]
@@ -391,8 +513,9 @@ class WebtoonViewer(
             val h = layoutManager.findViewByPosition(i)?.height ?: 0
             if (h > 0) measuredPageHeights.put(i, h)
         }
+        val firstVisiblePage = adapter.items.getOrNull(firstVisiblePos) as? ReaderPage
         val activePage =
-            (adapter.items.getOrNull(firstVisiblePos) as? ReaderPage)
+            firstVisiblePage
                 ?: (currentPage as? ReaderPage)
                 ?: return
         val pages = activePage.chapter.pages ?: return
@@ -411,12 +534,41 @@ class WebtoonViewer(
                 viewportHeightPx = recycler.height,
             )
         host.onContinuousProgressChanged(progress)
+        if (pendingRestorePage == null &&
+            firstVisiblePage != null &&
+            (adapter.currentChapter == null || activePage.chapter == adapter.currentChapter)
+        ) {
+            val inPageFraction =
+                computeInPageFraction(
+                    scrollOffsetInPagePx = scrollOffsetInPage,
+                    itemHeightPx = itemHeight,
+                    viewportHeightPx = recycler.height,
+                    isLastPage = activePage.index == pages.lastIndex,
+                )
+            host.onContinuousScrollPositionChanged(activePage, inPageFraction)
+        }
+    }
+
+    private fun computeInPageFraction(
+        scrollOffsetInPagePx: Int,
+        itemHeightPx: Int,
+        viewportHeightPx: Int,
+        isLastPage: Boolean,
+    ): Float {
+        if (itemHeightPx <= 0 || scrollOffsetInPagePx <= 0) return 0f
+        if (isLastPage) {
+            val maxOffset = itemHeightPx - viewportHeightPx
+            if (maxOffset <= 0) return 0f
+            return (scrollOffsetInPagePx.toFloat() / maxOffset.toFloat()).coerceIn(0f, 1f)
+        }
+        return (scrollOffsetInPagePx.toFloat() / itemHeightPx.toFloat()).coerceIn(0f, 1f)
     }
 
     /**
      * Scrolls up by [scrollDistance].
      */
     override fun moveToPrevious() {
+        clearPendingRestore()
         if (config.usePageTransitions) {
             recycler.smoothScrollBy(0, -scrollDistance)
         } else {
@@ -428,6 +580,7 @@ class WebtoonViewer(
      * Scrolls down by [scrollDistance].
      */
     override fun moveToNext() {
+        clearPendingRestore()
         if (config.usePageTransitions) {
             recycler.smoothScrollBy(0, scrollDistance)
         } else {
@@ -443,6 +596,7 @@ class WebtoonViewer(
 
     override fun scrollByPixels(dy: Int) {
         if (dy != 0) {
+            clearPendingRestore()
             recycler.scrollBy(0, dy)
         }
     }
@@ -587,6 +741,7 @@ class WebtoonViewer(
             if (event.metaState and KeyEvent.META_CTRL_ON != 0) {
                 wheelEasing.zoomBy(WHEEL_ZOOM_FACTOR.pow(vScroll), scope)
             } else {
+                clearPendingRestore()
                 val scrollFactor = ViewConfiguration.get(activity).scaledVerticalScrollFactor
                 wheelEasing.scrollBy(-vScroll * scrollFactor, scope)
             }

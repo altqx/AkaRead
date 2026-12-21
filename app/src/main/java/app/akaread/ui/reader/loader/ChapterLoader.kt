@@ -57,6 +57,9 @@ class ChapterLoader(
                 // otherwise use the requested page.
                 if (!chapter.chapter.read) {
                     chapter.requestedPage = chapter.chapter.last_page_read
+                    chapter.requestedPageScrollFraction = chapter.chapter.last_page_scroll_fraction.coerceIn(0f, 1f)
+                } else {
+                    chapter.requestedPageScrollFraction = 0f
                 }
 
                 chapter.state = ReaderChapter.State.Loaded(pages)

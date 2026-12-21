@@ -14,6 +14,11 @@ interface ReaderHost {
 
     fun onContinuousProgressChanged(progress: Float) {}
 
+    fun onContinuousScrollPositionChanged(
+        page: ReaderPage,
+        inPageFraction: Float,
+    ) {}
+
     fun onPageLongTap(
         page: ReaderPage,
         extraPage: ReaderPage? = null,

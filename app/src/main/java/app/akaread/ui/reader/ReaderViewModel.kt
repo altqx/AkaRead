@@ -190,6 +190,14 @@ class ReaderViewModel(
                 chapterId = currentChapter.chapter.id!!
                 if (secondRun || !currentChapter.chapter.read) {
                     currentChapter.requestedPage = currentChapter.chapter.last_page_read
+                    currentChapter.requestedPageScrollFraction =
+                        if (!currentChapter.chapter.read) {
+                            currentChapter.chapter.last_page_scroll_fraction.coerceIn(0f, 1f)
+                        } else {
+                            0f
+                        }
+                } else {
+                    currentChapter.requestedPageScrollFraction = 0f
                 }
                 secondRun = true
             }.launchIn(viewModelScope)
@@ -224,6 +232,7 @@ class ReaderViewModel(
     fun onSaveInstanceState() {
         val currentChapter = getCurrentChapter() ?: return
         currentChapter.requestedPage = currentChapter.chapter.last_page_read
+        currentChapter.requestedPageScrollFraction = currentChapter.chapter.last_page_scroll_fraction.coerceIn(0f, 1f)
         launchIO {
             saveChapterProgressBlocking(currentChapter)
         }
@@ -471,6 +480,7 @@ class ReaderViewModel(
         val currentChapter = getCurrentChapter()
         if (currentChapter != null && currentChapter != chapter) {
             currentChapter.requestedPage = currentChapter.chapter.last_page_read
+            currentChapter.requestedPageScrollFraction = currentChapter.chapter.last_page_scroll_fraction.coerceIn(0f, 1f)
             val incognito = isIncognito()
             val sessionReadDuration = readingSessionTimer.flush(keepRunning = false, incognito = incognito)
             withIOContext {
@@ -480,10 +490,21 @@ class ReaderViewModel(
 
         Timber.d("Loading adjacent ${chapter.chapter.url}")
         var lastPage: Int? = if (chapter.chapter.pages_left <= 1) 0 else chapter.chapter.last_page_read
+        chapter.requestedPageScrollFraction =
+            if (lastPage == 0 && chapter.chapter.pages_left <= 1) {
+                0f
+            } else if (!chapter.chapter.read) {
+                chapter.chapter.last_page_scroll_fraction.coerceIn(0f, 1f)
+            } else {
+                0f
+            }
         mutableState.update { it.copy(isLoadingAdjacentChapter = true) }
         try {
             withIOContext {
                 loadChapter(loader, chapter)
+            }
+            if (lastPage == 0 && chapter.chapter.pages_left <= 1) {
+                chapter.requestedPageScrollFraction = 0f
             }
         } catch (e: Throwable) {
             if (e is CancellationException) {
@@ -591,8 +612,12 @@ class ReaderViewModel(
         activeChapter = selectedChapter
         selectedChapter.pageLoader?.onPageSelected(page)
 
+        val pageChanged = page.index != selectedChapter.chapter.last_page_read
         // Save last page read and mark as read if needed
         selectedChapter.chapter.last_page_read = page.index
+        if (pageChanged && selectedChapter.requestedPage != page.index) {
+            selectedChapter.chapter.last_page_scroll_fraction = 0f
+        }
         selectedChapter.chapter.pages_left = pages.size - page.index
         val shouldTrack = !isIncognitoModeForSource(manga?.source, preferences) || hasTrackers
         if (shouldTrack &&
@@ -603,6 +628,7 @@ class ReaderViewModel(
             )
         ) {
             selectedChapter.chapter.read = true
+            selectedChapter.chapter.last_page_scroll_fraction = 0f
             updateTrackChapterAfterReading(selectedChapter)
             deleteChapterIfNeeded(selectedChapter)
             markDuplicateChaptersAsRead(selectedChapter)
@@ -621,6 +647,36 @@ class ReaderViewModel(
         if (inDownloadRange) {
             downloadNextChapters()
         }
+    }
+
+    fun onContinuousScrollPositionChanged(
+        page: ReaderPage,
+        inPageFraction: Float,
+    ) {
+        val fraction = if (inPageFraction.isFinite()) inPageFraction.coerceIn(0f, 1f) else 0f
+        val readerChapter = page.chapter
+        readerChapter.requestedPage = page.index
+        readerChapter.requestedPageScrollFraction = fraction
+        readerChapter.chapter.last_page_read = page.index
+        readerChapter.chapter.last_page_scroll_fraction = if (readerChapter.chapter.read) 0f else fraction
+    }
+
+    fun updateCurrentSubPagePosition(position: Pair<Int, Float>?) {
+        position ?: return
+        val currChapter = getCurrentChapter() ?: return
+        val (pageIndex, rawFraction) = position
+        val maxIndex = currChapter.pages?.lastIndex
+        val clampedIndex =
+            if (maxIndex != null && maxIndex >= 0) {
+                pageIndex.coerceIn(0, maxIndex)
+            } else {
+                pageIndex.coerceAtLeast(0)
+            }
+        val fraction = if (rawFraction.isFinite()) rawFraction.coerceIn(0f, 1f) else 0f
+        currChapter.requestedPage = clampedIndex
+        currChapter.requestedPageScrollFraction = fraction
+        currChapter.chapter.last_page_read = clampedIndex
+        currChapter.chapter.last_page_scroll_fraction = if (currChapter.chapter.read) 0f else fraction
     }
 
     private fun downloadNextChapters() {
@@ -729,7 +785,10 @@ class ReaderViewModel(
                 }
         if (duplicateUnreadChapters.isEmpty()) return
 
-        duplicateUnreadChapters.forEach { it.read = true }
+        duplicateUnreadChapters.forEach {
+            it.read = true
+            it.last_page_scroll_fraction = 0f
+        }
         db.updateChaptersProgress(duplicateUnreadChapters).executeAsBlocking()
 
         if (preferences.removeAfterReadSlots().get() != -1) {
@@ -742,6 +801,7 @@ class ReaderViewModel(
 
     private fun saveReadingProgress(readerChapter: ReaderChapter) {
         readerChapter.requestedPage = readerChapter.chapter.last_page_read
+        readerChapter.requestedPageScrollFraction = readerChapter.chapter.last_page_scroll_fraction.coerceIn(0f, 1f)
         val incognito = isIncognito()
         val sessionReadDuration = readingSessionTimer.flush(keepRunning = false, incognito = incognito)
         launchIO {
@@ -889,6 +949,12 @@ class ReaderViewModel(
                 // Save current page
                 val currChapter = currChapters.currChapter
                 currChapter.requestedPage = currChapter.chapter.last_page_read
+                currChapter.requestedPageScrollFraction =
+                    if (!currChapter.chapter.read) {
+                        currChapter.chapter.last_page_scroll_fraction.coerceIn(0f, 1f)
+                    } else {
+                        0f
+                    }
 
                 mutableState.update {
                     it.copy(

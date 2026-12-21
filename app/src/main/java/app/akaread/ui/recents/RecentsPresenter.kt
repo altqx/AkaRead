@@ -800,6 +800,9 @@ class RecentsPresenter(
                 this.read = read
                 if (!read) {
                     last_page_read = lastRead ?: 0
+                    if (lastRead == null) {
+                        last_page_scroll_fraction = 0f
+                    }
                     pages_left = pagesLeft ?: 0
                 }
             }
@@ -820,6 +823,7 @@ class RecentsPresenter(
                         this.read = read
                         if (!read) {
                             last_page_read = 0
+                            last_page_scroll_fraction = 0f
                             pages_left = 0
                         }
                     }

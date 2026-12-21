@@ -94,7 +94,7 @@ interface ChapterDao {
     )
 
     @Query(
-        "UPDATE chapters SET read = :read, bookmark = :bookmark, last_page_read = :lastPageRead, pages_left = :pagesLeft WHERE _id = :id",
+        "UPDATE chapters SET read = :read, bookmark = :bookmark, last_page_read = :lastPageRead, pages_left = :pagesLeft, rich_metadata = :richMetadata WHERE _id = :id",
     )
     fun updateProgressByIdBlocking(
         id: Long,
@@ -102,6 +102,7 @@ interface ChapterDao {
         bookmark: Boolean,
         lastPageRead: Int,
         pagesLeft: Int,
+        richMetadata: String,
     ): Int
 
     @Query(

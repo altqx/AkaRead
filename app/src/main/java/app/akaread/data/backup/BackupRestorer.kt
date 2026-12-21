@@ -823,12 +823,19 @@ class BackupRestorer(
             if (dbChapter.read && !backupChapter.read) {
                 backupChapter.read = dbChapter.read
                 backupChapter.last_page_read = dbChapter.last_page_read
+                backupChapter.last_page_scroll_fraction = dbChapter.last_page_scroll_fraction
                 backupChapter.pages_left = dbChapter.pages_left
             } else if (backupChapter.last_page_read == 0 && dbChapter.last_page_read != 0) {
                 backupChapter.last_page_read = dbChapter.last_page_read
+                backupChapter.last_page_scroll_fraction = dbChapter.last_page_scroll_fraction
                 backupChapter.pages_left = dbChapter.pages_left
-            } else if (backupChapter.pages_left == 0 && dbChapter.pages_left != 0 && backupChapter.last_page_read == dbChapter.last_page_read) {
-                backupChapter.pages_left = dbChapter.pages_left
+            } else if (backupChapter.last_page_read == dbChapter.last_page_read) {
+                if (backupChapter.pages_left == 0 && dbChapter.pages_left != 0) {
+                    backupChapter.pages_left = dbChapter.pages_left
+                }
+                if (!backupChapter.read && backupChapter.last_page_scroll_fraction == 0f && dbChapter.last_page_scroll_fraction > 0f) {
+                    backupChapter.last_page_scroll_fraction = dbChapter.last_page_scroll_fraction
+                }
             }
             if (!backupChapter.bookmark && dbChapter.bookmark) {
                 backupChapter.bookmark = dbChapter.bookmark

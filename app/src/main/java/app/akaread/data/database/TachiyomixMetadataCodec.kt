@@ -1,7 +1,9 @@
 package app.akaread.data.database
 
+import app.akaread.data.database.models.Chapter
 import eu.kanade.tachiyomi.source.model.SChapter
 import eu.kanade.tachiyomi.source.model.SManga
+import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlin.time.Instant
@@ -61,6 +63,7 @@ private data class ChapterRichMetadataDto(
     val language: String? = null,
     val note: String? = null,
     val stats: ChapterStatsDto? = null,
+    @SerialName("sf") val lastPageScrollFraction: Float? = null,
 )
 
 @Serializable
@@ -81,13 +84,19 @@ fun encodeChapterRichMetadata(chapter: SChapter): String {
     val number = chapter.number
     val language = chapter.language
     val note = chapter.note
+    val scrollFraction =
+        (chapter as? Chapter)
+            ?.last_page_scroll_fraction
+            ?.takeIf { it.isFinite() && it > 0.001f }
+            ?.coerceIn(0f, 1f)
 
     if (aspectRatio == null &&
         volume == null &&
         number == null &&
         language == null &&
         note == null &&
-        !hasStats
+        !hasStats &&
+        scrollFraction == null
     ) {
         return "{}"
     }
@@ -100,6 +109,7 @@ fun encodeChapterRichMetadata(chapter: SChapter): String {
             language = language,
             note = note,
             stats = if (hasStats) ChapterStatsDto(views = stats.views, likes = stats.likes) else null,
+            lastPageScrollFraction = scrollFraction,
         )
     return richMetadataJson.encodeToString(ChapterRichMetadataDto.serializer(), dto)
 }
@@ -108,7 +118,12 @@ fun decodeChapterRichMetadata(
     raw: String?,
     target: SChapter,
 ) {
-    if (raw.isNullOrBlank() || raw == "{}") return
+    if (raw.isNullOrBlank() || raw == "{}") {
+        if (target is Chapter) {
+            target.last_page_scroll_fraction = 0f
+        }
+        return
+    }
 
     val dto =
         runCatching {
@@ -130,6 +145,13 @@ fun decodeChapterRichMetadata(
     target.stats =
         dto.stats?.let { SChapter.Stats(views = it.views, likes = it.likes) }
             ?: SChapter.Stats()
+    if (target is Chapter) {
+        target.last_page_scroll_fraction =
+            dto.lastPageScrollFraction
+                ?.takeIf { it.isFinite() }
+                ?.coerceIn(0f, 1f)
+                ?: 0f
+    }
 }
 
 fun encodeMangaRichMetadata(manga: SManga): String {
