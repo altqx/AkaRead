@@ -12,6 +12,8 @@ interface ReaderHost {
         hasExtraPage: Boolean,
     )
 
+    fun onContinuousProgressChanged(progress: Float) {}
+
     fun onPageLongTap(
         page: ReaderPage,
         extraPage: ReaderPage? = null,

@@ -106,6 +106,7 @@ import app.akaread.ui.reader.settings.ReaderBottomButton
 import app.akaread.ui.reader.settings.ReadingModeType
 import app.akaread.ui.reader.viewer.BaseViewer
 import app.akaread.ui.reader.viewer.buildPageColorFilter
+import app.akaread.ui.reader.viewer.computeContinuousSeekTarget
 import app.akaread.ui.reader.viewer.usesPagedCropBorders
 import app.akaread.ui.reader.viewer.pager.L2RPagerViewer
 import app.akaread.ui.reader.viewer.pager.PagerViewer
@@ -761,6 +762,7 @@ class ReaderActivity :
         composeChromeState.showShiftInTopBar = showShift && !canShowSplitAtBottom()
         composeChromeState.shiftTopIconRes = composeShiftDoublePageIconRes()
         composeChromeState.isRtl = isR2LViewer(activeViewer)
+        composeChromeState.isContinuous = isWebtoonViewer(activeViewer)
         syncComposeVerticalSeekbarState()
         composeChromeState.selectedReadingModeFlag = viewModel.manga?.readingModeType ?: 0
         composeChromeState.selectedOrientationFlag =
@@ -1816,12 +1818,38 @@ class ReaderActivity :
     }
 
     private fun onComposeSeekProgressChange(progress: Float) {
+        val clamped = progress.coerceIn(0f, 1f)
+        val activeViewer = viewer
+        val pages = viewModel.getCurrentChapter()?.pages
+        if (activeViewer != null && activeViewer.isContinuous && !pages.isNullOrEmpty()) {
+            val target = computeContinuousSeekTarget(pages.size, clamped)
+            val previousIndex = composeChromeState.lastSeekIndex
+            composeChromeState.seekProgress = clamped
+            composeChromeState.lastSeekIndex = target.pageIndex
+            isScrollingThroughPagesOrChapters = true
+            if (activeViewer.seekToChapterProgress(pages, clamped)) {
+                val pageText = (target.pageIndex + 1).toString()
+                if (composeChromeState.isRtl) {
+                    composeChromeState.rightPageText = pageText
+                } else {
+                    composeChromeState.leftPageText = pageText
+                }
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1 &&
+                    previousIndex >= 0 &&
+                    target.pageIndex != previousIndex
+                ) {
+                    composeChromeView?.performHapticFeedback(HapticFeedbackConstants.TEXT_HANDLE_MOVE)
+                }
+                return
+            }
+        }
         val lastIndex = (composeChromeState.seekTotalPages - 1).coerceAtLeast(0)
         val valueTo = max(lastIndex.toFloat(), 1f)
-        val index = (progress * valueTo).roundToInt().coerceIn(0, lastIndex)
+        val index = (clamped * valueTo).roundToInt().coerceIn(0, lastIndex)
         if (index == composeChromeState.lastSeekIndex) return
         val previousIndex = composeChromeState.lastSeekIndex
         composeChromeState.lastSeekIndex = index
+        composeChromeState.seekProgress = clamped
         isScrollingThroughPagesOrChapters = true
         moveToPageIndex(index)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1 && previousIndex >= 0) {
@@ -1831,6 +1859,12 @@ class ReaderActivity :
 
     private fun onComposeSeekFinished() {
         isScrollingThroughPagesOrChapters = false
+    }
+
+    override fun onContinuousProgressChanged(progress: Float) {
+        if (!isScrollingThroughPagesOrChapters) {
+            composeChromeState.seekProgress = progress.coerceIn(0f, 1f)
+        }
     }
 
     private fun loadAdjacentChapterByDirection(next: Boolean) {
@@ -2493,7 +2527,14 @@ class ReaderActivity :
         val composeValueTo = max(pages.lastIndex.toFloat(), 1f)
         val composeValue = if (progress == pages.lastIndex) progress else page.index
         composeChromeState.seekTotalPages = pages.size
-        composeChromeState.seekProgress = composeValue.toFloat() / composeValueTo
+        if (!isScrollingThroughPagesOrChapters || !isWebtoonViewer()) {
+            composeChromeState.seekProgress =
+                if (isWebtoonViewer() && pages.isNotEmpty()) {
+                    (page.index.toFloat() / pages.size.toFloat()).coerceIn(0f, 1f)
+                } else {
+                    composeValue.toFloat() / composeValueTo
+                }
+        }
         composeChromeState.lastSeekIndex = page.index
         if (effectiveR2L) {
             composeChromeState.rightPageText = currentPage

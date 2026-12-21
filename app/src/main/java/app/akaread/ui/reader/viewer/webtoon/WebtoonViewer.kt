@@ -3,6 +3,7 @@ package app.akaread.ui.reader.viewer.webtoon
 import android.graphics.Color
 import android.graphics.ColorFilter
 import android.graphics.PointF
+import android.util.SparseIntArray
 import android.view.InputDevice
 import android.view.KeyEvent
 import android.view.MotionEvent
@@ -24,6 +25,9 @@ import app.akaread.ui.reader.model.ReaderPage
 import app.akaread.ui.reader.model.ViewerChapters
 import app.akaread.ui.reader.viewer.BaseViewer
 import app.akaread.ui.reader.viewer.GamepadHoldLoop
+import app.akaread.ui.reader.viewer.computeContinuousChapterProgress
+import app.akaread.ui.reader.viewer.computeContinuousScrollOffsetPx
+import app.akaread.ui.reader.viewer.computeContinuousSeekTarget
 import app.akaread.ui.reader.viewer.JOYSTICK_DEADZONE
 import app.akaread.ui.reader.viewer.JOYSTICK_PAN_INTERVAL_MS
 import app.akaread.ui.reader.viewer.JOYSTICK_PAN_STEP
@@ -132,6 +136,8 @@ class WebtoonViewer(
             onScroll = { dy -> recycler.scrollBy(0, dy) },
             onZoom = { factor -> recycler.onScale(factor) },
         )
+
+    private val measuredPageHeights = SparseIntArray()
 
     var pageColorFilter: ColorFilter? = null
         private set
@@ -303,6 +309,7 @@ class WebtoonViewer(
      */
     override fun setChapters(chapters: ViewerChapters) {
         Timber.d("setChapters")
+        measuredPageHeights.clear()
         val forceTransition = config.alwaysShowChapterTransition || currentPage is ChapterTransition
         adapter.setChapters(chapters, forceTransition)
 
@@ -325,13 +332,41 @@ class WebtoonViewer(
         Timber.d("moveToPage")
         val position = adapter.items.indexOf(page)
         if (position != -1) {
-            recycler.scrollToPosition(position)
+            layoutManager.scrollToPositionWithOffset(position, 0)
             if (layoutManager.findLastEndVisibleItemPosition() == -1) {
                 onScrolled(position)
             }
         } else {
             Timber.d("Page $page not found in adapter")
         }
+    }
+
+    override fun seekToChapterProgress(
+        pages: List<ReaderPage>,
+        progress: Float,
+    ): Boolean {
+        if (pages.isEmpty()) return false
+        val target = computeContinuousSeekTarget(pages.size, progress)
+        val page = pages[target.pageIndex]
+        val position = adapter.items.indexOf(page)
+        if (position == -1) return false
+        val viewHeight =
+            layoutManager.findViewByPosition(position)?.height?.takeIf { it > 0 }
+                ?: measuredPageHeights.get(position, 0).takeIf { it > 0 }
+                ?: recycler.height.coerceAtLeast(1)
+        val offsetPx =
+            computeContinuousScrollOffsetPx(
+                itemHeightPx = viewHeight,
+                viewportHeightPx = recycler.height,
+                inPageFraction = target.inPageFraction,
+                isLastPage = target.pageIndex == pages.lastIndex,
+            )
+        layoutManager.scrollToPositionWithOffset(position, -offsetPx)
+        if (currentPage != page) {
+            currentPage = page
+            onPageSelected(page, allowPreload = true)
+        }
+        return true
     }
 
     fun onScrolled(pos: Int? = null) {
@@ -345,6 +380,37 @@ class WebtoonViewer(
                 is ChapterTransition -> onTransitionSelected(item)
             }
         }
+        reportContinuousProgress()
+    }
+
+    private fun reportContinuousProgress() {
+        val firstVisiblePos = layoutManager.findFirstVisibleItemPosition()
+        if (firstVisiblePos == RecyclerView.NO_POSITION) return
+        val lastVisiblePos = layoutManager.findLastVisibleItemPosition().coerceAtLeast(firstVisiblePos)
+        for (i in firstVisiblePos..lastVisiblePos) {
+            val h = layoutManager.findViewByPosition(i)?.height ?: 0
+            if (h > 0) measuredPageHeights.put(i, h)
+        }
+        val activePage =
+            (adapter.items.getOrNull(firstVisiblePos) as? ReaderPage)
+                ?: (currentPage as? ReaderPage)
+                ?: return
+        val pages = activePage.chapter.pages ?: return
+        if (pages.isEmpty()) return
+        val pagePos = adapter.items.indexOf(activePage)
+        val child = if (pagePos >= 0) layoutManager.findViewByPosition(pagePos) else null
+        val itemHeight = child?.height?.takeIf { it > 0 } ?: measuredPageHeights.get(pagePos, 0)
+        if (itemHeight <= 0) return
+        val scrollOffsetInPage = (-(child?.top ?: 0)).coerceAtLeast(0)
+        val progress =
+            computeContinuousChapterProgress(
+                pageIndex = activePage.index,
+                pageCount = pages.size,
+                scrollOffsetInPagePx = scrollOffsetInPage,
+                itemHeightPx = itemHeight,
+                viewportHeightPx = recycler.height,
+            )
+        host.onContinuousProgressChanged(progress)
     }
 
     /**

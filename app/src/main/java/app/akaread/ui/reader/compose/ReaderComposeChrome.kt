@@ -92,6 +92,7 @@ class ReaderComposeChromeState {
     var hasPreviousChapter by mutableStateOf(true)
     var hasNextChapter by mutableStateOf(true)
     var isRtl by mutableStateOf(false)
+    var isContinuous by mutableStateOf(false)
     var isPreviousLoading by mutableStateOf(false)
     var isNextLoading by mutableStateOf(false)
     var isLoadingAdjacent by mutableStateOf(false)
@@ -365,13 +366,15 @@ fun ReaderComposeChromeRoot(
                         )
                     },
                     seekBar = {
-                        if (state.hasMultiplePages && !state.useVerticalSeekbar) {
+                        if ((state.hasMultiplePages || state.isContinuous) && !state.useVerticalSeekbar) {
                             ReaderSeekBar(
                                 progress = state.seekProgress,
                                 onProgressChange = handlers.onSeekProgressChange,
                                 onProgressChangeFinished = handlers.onSeekProgressFinished,
                                 leftPageText = state.leftPageText,
                                 rightPageText = state.rightPageText,
+                                totalPages = state.seekTotalPages,
+                                isContinuous = state.isContinuous,
                                 onPreviousChapter = handlers.onPreviousChapter,
                                 onNextChapter = handlers.onNextChapter,
                                 isPreviousLoading = state.isPreviousLoading,
@@ -388,13 +391,18 @@ fun ReaderComposeChromeRoot(
         }
 
         val dockLeft = state.verticalSeekbarDockLeft
+        val verticalSeekbarBottomPadding = if (state.showAutoScrollControls) 144.dp else 72.dp
         AnimatedVisibility(
-            visible = state.bottomBarVisible && !previewEffective && state.hasMultiplePages && state.useVerticalSeekbar,
+            visible =
+                state.bottomBarVisible &&
+                    !previewEffective &&
+                    (state.hasMultiplePages || state.isContinuous) &&
+                    state.useVerticalSeekbar,
             enter = slideInHorizontally(initialOffsetX = { if (dockLeft) -it else it }) + fadeIn(),
             exit = slideOutHorizontally(targetOffsetX = { if (dockLeft) -it else it }) + fadeOut(),
             modifier =
                 Modifier
-                    .align(if (dockLeft) Alignment.CenterStart else Alignment.CenterEnd)
+                    .align(if (dockLeft) Alignment.BottomStart else Alignment.BottomEnd)
                     .windowInsetsPadding(
                         WindowInsets.systemBars
                             .union(WindowInsets.displayCutout)
@@ -403,22 +411,25 @@ fun ReaderComposeChromeRoot(
                                     WindowInsetsSides.Vertical,
                             ),
                     ).padding(
-                        top = 72.dp,
-                        bottom = 84.dp,
+                        top = 76.dp,
+                        bottom = verticalSeekbarBottomPadding,
                         start = if (dockLeft) 12.dp else 0.dp,
                         end = if (dockLeft) 0.dp else 12.dp,
                     ),
         ) {
-            BoxWithConstraints(contentAlignment = Alignment.Center) {
+            BoxWithConstraints(contentAlignment = if (dockLeft) Alignment.BottomStart else Alignment.BottomEnd) {
                 val targetHeight =
                     (maxHeight * (state.verticalSeekbarHeightPercent.coerceIn(30, 90) / 100f))
-                        .coerceIn(minOf(200.dp, maxHeight), maxHeight)
+                        .coerceIn(minOf(220.dp, maxHeight), maxHeight)
                 ReaderVerticalSeekBar(
                     progress = state.seekProgress,
                     onProgressChange = handlers.onSeekProgressChange,
                     onProgressChangeFinished = handlers.onSeekProgressFinished,
                     topPageText = if (state.isRtl) state.rightPageText else state.leftPageText,
                     bottomPageText = if (state.isRtl) state.leftPageText else state.rightPageText,
+                    totalPages = state.seekTotalPages,
+                    isContinuous = state.isContinuous,
+                    dockLeft = dockLeft,
                     onPreviousChapter = handlers.onPreviousChapter,
                     onNextChapter = handlers.onNextChapter,
                     isPreviousLoading = state.isPreviousLoading,

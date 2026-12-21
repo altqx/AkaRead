@@ -7,10 +7,15 @@ import ca.mpreg.webgpuviewer.viewer.ImageViewerContinuous
 import ca.mpreg.webgpuviewer.viewer.ImageViewerContinuousState
 import app.akaread.ui.reader.ReaderActivity
 import app.akaread.ui.reader.model.ReaderPage
+import app.akaread.ui.reader.viewer.computeContinuousChapterProgress
+import app.akaread.ui.reader.viewer.computeContinuousScrollOffsetPx
+import app.akaread.ui.reader.viewer.computeContinuousSeekTarget
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlin.math.abs
 import kotlin.math.max
+import kotlin.math.roundToInt
 
 private const val SCROLL_END_DELAY_MS = 100L
 
@@ -60,6 +65,7 @@ class WebGpuViewerContinuous(
                 lastReadThrough = readThrough
                 readThrough?.let { select(it) }
             }
+            reportContinuousProgress(readThrough)
 
             val page0 = state.getPage(0)
             val edge =
@@ -129,6 +135,57 @@ class WebGpuViewerContinuous(
         wasAtEdge = null
         lastReadThrough = null
         state.resetScroll()
+    }
+
+    override fun seekToChapterProgress(
+        pages: List<ReaderPage>,
+        progress: Float,
+    ): Boolean {
+        if (pages.isEmpty()) return false
+        val target = computeContinuousSeekTarget(pages.size, progress)
+        val page = pages[target.pageIndex]
+        val currentReaderPage = (currentPage as? ViewerReaderPage)?.page
+        if (currentReaderPage !== page) {
+            moveToPage(page, animated = false)
+        }
+        val activeImagePage = state.getPage(0)
+        val pageHeight =
+            if (activeImagePage != null) {
+                state.getPageHeight(activeImagePage).roundToInt().takeIf { it > 0 }
+            } else {
+                null
+            } ?: state.height.coerceAtLeast(1)
+        val targetOffset =
+            computeContinuousScrollOffsetPx(
+                itemHeightPx = pageHeight,
+                viewportHeightPx = state.height,
+                inPageFraction = target.inPageFraction,
+                isLastPage = target.pageIndex == pages.lastIndex,
+            ).toFloat()
+        val delta = targetOffset - state.scrollY
+        if (abs(delta) >= 1f) {
+            state.scrollBy(delta)
+            state.invalidate()
+        }
+        return true
+    }
+
+    private fun reportContinuousProgress(readThrough: ImagePage?) {
+        val anchorPage = state.getPage(0) ?: readThrough ?: return
+        val readerPage = readerPageFor(anchorPage) ?: return
+        val pages = readerPage.chapter.pages ?: return
+        if (pages.isEmpty()) return
+        val pageHeight = state.getPageHeight(anchorPage).roundToInt()
+        if (pageHeight <= 0) return
+        val progress =
+            computeContinuousChapterProgress(
+                pageIndex = readerPage.index,
+                pageCount = pages.size,
+                scrollOffsetInPagePx = state.scrollY.roundToInt().coerceAtLeast(0),
+                itemHeightPx = pageHeight,
+                viewportHeightPx = state.height,
+            )
+        scope.launch { host.onContinuousProgressChanged(progress) }
     }
 
     override fun animateTurn(

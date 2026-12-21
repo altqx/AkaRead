@@ -34,6 +34,11 @@ interface BaseViewer {
         animated: Boolean = true,
     )
 
+    fun seekToChapterProgress(
+        pages: List<ReaderPage>,
+        progress: Float,
+    ): Boolean = false
+
     /**
      * Moves to the next page.
      */
