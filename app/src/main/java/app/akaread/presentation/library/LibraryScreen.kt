@@ -34,6 +34,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -123,6 +124,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import dev.chrisbanes.haze.ExperimentalHazeApi
@@ -679,6 +681,19 @@ fun LibraryScreen(
                 }
             }
 
+            val statusBarTopPx = WindowInsets.statusBars.getTop(density)
+            val topPaddingPx = with(density) { topPadding.toPx() }
+            val collapsibleHeaderPx = (topPaddingPx - statusBarTopPx).coerceAtLeast(0f)
+            val visibleTabRowPx =
+                if (!showTabs) {
+                    0
+                } else if (tabRowHeightPx > 0) {
+                    tabRowHeightPx
+                } else {
+                    with(density) { CategoryTabRowFallbackHeight.roundToPx() }
+                }
+            val indicatorTopOverlapPx = with(density) { 24.dp.roundToPx() }
+
             if (state.refreshEnabled) {
                 val pullToRefreshState = rememberPullToRefreshState()
                 PullToRefreshBox(
@@ -693,7 +708,44 @@ fun LibraryScreen(
                             modifier =
                                 Modifier
                                     .align(Alignment.TopCenter)
-                                    .padding(top = topPadding + tabRowHeight),
+                                    .offset {
+                                        val shell = mainShellState
+                                        val shellBottomPx =
+                                            if (shell != null && shell.visibleTopBarBottomPx > 0) {
+                                                val baseBottom = shell.visibleTopBarBottomPx
+                                                val canHide =
+                                                    !shell.actionModeActive &&
+                                                        shell.appBarVisible &&
+                                                        !shell.searchActive &&
+                                                        shell.appBarContainerColor == null &&
+                                                        !shell.isTablet
+                                                if (!canHide || baseBottom <= shell.statusBarHeightPx) {
+                                                    baseBottom
+                                                } else {
+                                                    val p = shell.appBarScrollProgress.coerceIn(0f, 1f)
+                                                    val hideProgress =
+                                                        if (shell.hasMorphingHeader) {
+                                                            ((p - 0.5f) / 0.5f).coerceIn(0f, 1f)
+                                                        } else {
+                                                            p
+                                                        }
+                                                    shell.statusBarHeightPx +
+                                                        ((baseBottom - shell.statusBarHeightPx) * (1f - hideProgress)).roundToInt()
+                                                }
+                                            } else {
+                                                (topPaddingPx - collapsibleHeaderPx * appBarScrollProgress).roundToInt()
+                                            }
+                                        val visibleHeaderBottomPx =
+                                            if (showTabs) {
+                                                val tabBottomPx =
+                                                    (topPaddingPx - collapsibleHeaderPx * appBarScrollProgress).roundToInt() +
+                                                        visibleTabRowPx
+                                                maxOf(shellBottomPx, tabBottomPx)
+                                            } else {
+                                                shellBottomPx
+                                            }
+                                        IntOffset(0, (visibleHeaderBottomPx - indicatorTopOverlapPx).coerceAtLeast(0))
+                                    },
                         )
                     },
                 ) {
@@ -715,8 +767,6 @@ fun LibraryScreen(
                             )
                         }
                     }
-                val statusBarTopPx = WindowInsets.statusBars.getTop(density)
-                val collapsibleHeaderPx = (with(density) { topPadding.toPx() } - statusBarTopPx).coerceAtLeast(0f)
                 val hairlineColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
                 Surface(
                     color =

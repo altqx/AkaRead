@@ -83,7 +83,10 @@ import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import timber.log.Timber
@@ -177,73 +180,77 @@ class LibraryUpdateJob(
             }
         }
 
-        return withIOContext {
-            instance = WeakReference(this@LibraryUpdateJob)
-            timeoutGuard = DataSyncTimeoutGuard()
-            stoppedByTimeout.set(false)
-            try {
-                Notifications.ensureChannelsCreated(context)
-                if (!tryToSetForeground()) {
-                    notifier.showInitialProgressNotification()
-                }
-                sourceManager.awaitLoaded()
-
-                val target = inputData.getString(KEY_TARGET)?.let { Target.valueOf(it) } ?: Target.CHAPTERS
-
-                if (target == Target.CHAPTERS) {
-                    preferences.libraryUpdateLastTimestamp().set(Date().time)
-                }
-
-                val extraMangaSnapshot =
-                    synchronized(extraMangaLock) {
-                        extraManga.also { extraManga = emptyList() }
+        instance = WeakReference(this@LibraryUpdateJob)
+        _isRunningFlow.value = true
+        return try {
+            withIOContext {
+                timeoutGuard = DataSyncTimeoutGuard()
+                stoppedByTimeout.set(false)
+                try {
+                    Notifications.ensureChannelsCreated(context)
+                    if (!tryToSetForeground()) {
+                        notifier.showInitialProgressNotification()
                     }
-                val savedMangasSet = inputData.getLongArray(KEY_MANGAS)?.asList()?.plus(extraMangaSnapshot)?.toHashSet()
+                    sourceManager.awaitLoaded()
 
-                val mangaList =
-                    (
-                        if (savedMangasSet != null) {
-                            val mangas =
-                                db
-                                    .getLibraryMangas()
-                                    .executeAsBlocking()
-                                    .filter {
-                                        it.id in savedMangasSet
-                                    }.distinctBy { it.id }
-                            val categoryId = inputData.getInt(KEY_CATEGORY, -1)
-                            if (categoryId > -1) categoryIds.add(categoryId)
-                            mangas
-                        } else {
-                            getMangaToUpdate()
+                    val target = inputData.getString(KEY_TARGET)?.let { Target.valueOf(it) } ?: Target.CHAPTERS
+
+                    if (target == Target.CHAPTERS) {
+                        preferences.libraryUpdateLastTimestamp().set(Date().time)
+                    }
+
+                    val extraMangaSnapshot =
+                        synchronized(extraMangaLock) {
+                            extraManga.also { extraManga = emptyList() }
                         }
-                    ).sortedBy { it.title }
+                    val savedMangasSet = inputData.getLongArray(KEY_MANGAS)?.asList()?.plus(extraMangaSnapshot)?.toHashSet()
 
-                launchTarget(target, mangaList)
-                Result.success()
-            } catch (e: Exception) {
-                if (e is CancellationException) {
-                    if (wasStoppedByDataSyncTimeout()) {
-                        Timber.w("LibraryUpdateJob stopped due to dataSync foreground service timeout")
-                    }
-                    finishUpdates(true)
+                    val mangaList =
+                        (
+                            if (savedMangasSet != null) {
+                                val mangas =
+                                    db
+                                        .getLibraryMangas()
+                                        .executeAsBlocking()
+                                        .filter {
+                                            it.id in savedMangasSet
+                                        }.distinctBy { it.id }
+                                val categoryId = inputData.getInt(KEY_CATEGORY, -1)
+                                if (categoryId > -1) categoryIds.add(categoryId)
+                                mangas
+                            } else {
+                                getMangaToUpdate()
+                            }
+                        ).sortedBy { it.title }
+
+                    launchTarget(target, mangaList)
                     Result.success()
-                } else {
-                    Timber.e(e)
-                    Result.failure()
+                } catch (e: Exception) {
+                    if (e is CancellationException) {
+                        if (wasStoppedByDataSyncTimeout()) {
+                            Timber.w("LibraryUpdateJob stopped due to dataSync foreground service timeout")
+                        }
+                        finishUpdates(true)
+                        Result.success()
+                    } else {
+                        Timber.e(e)
+                        Result.failure()
+                    }
                 }
-            } finally {
-                if (instance?.get() === this@LibraryUpdateJob) {
-                    instance = null
-                }
-                updateMutableFlow.tryEmit(null)
-                extraScope.cancel()
-                notifier.cancelProgressNotification()
-                val pendingNotification = resultNotificationJob
-                if (pendingNotification == null || pendingNotification.isCompleted) {
-                    notifier.cancel()
-                } else {
-                    pendingNotification.invokeOnCompletion { notifier.cancel() }
-                }
+            }
+        } finally {
+            if (instance?.get() === this@LibraryUpdateJob) {
+                instance = null
+                _isRunningFlow.value = false
+            }
+            updateMutableFlow.tryEmit(null)
+            extraScope.cancel()
+            notifier.cancelProgressNotification()
+            val pendingNotification = resultNotificationJob
+            if (pendingNotification == null || pendingNotification.isCompleted) {
+                notifier.cancel()
+            } else {
+                pendingNotification.invokeOnCompletion { notifier.cancel() }
             }
         }
     }
@@ -1024,6 +1031,9 @@ class LibraryUpdateJob(
 
         @Volatile
         private var instance: WeakReference<LibraryUpdateJob>? = null
+
+        private val _isRunningFlow = MutableStateFlow(false)
+        val isRunningFlow: StateFlow<Boolean> = _isRunningFlow.asStateFlow()
 
         private val extraMangaLock = Any()
         private var extraManga = emptyList<Long>()

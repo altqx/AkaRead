@@ -100,6 +100,7 @@ import app.akaread.ui.recents.UpdatesFilterState
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
 
 @Composable
 fun RecentsComposeHost(
@@ -292,11 +293,43 @@ fun RecentsComposeHost(
         }
     }
 
+    val topBarBottomPxProvider: () -> Int =
+        remember(shellState) {
+            {
+                val shell = shellState
+                if (shell == null) {
+                    0
+                } else {
+                    val baseBottom = shell.visibleTopBarBottomPx
+                    val canHide =
+                        !shell.actionModeActive &&
+                            shell.appBarVisible &&
+                            !shell.searchActive &&
+                            shell.appBarContainerColor == null &&
+                            !shell.isTablet
+                    if (!canHide || baseBottom <= shell.statusBarHeightPx) {
+                        baseBottom
+                    } else {
+                        val p = shell.appBarScrollProgress.coerceIn(0f, 1f)
+                        val hideProgress =
+                            if (shell.hasMorphingHeader) {
+                                ((p - 0.5f) / 0.5f).coerceIn(0f, 1f)
+                            } else {
+                                p
+                            }
+                        shell.statusBarHeightPx +
+                            ((baseBottom - shell.statusBarHeightPx) * (1f - hideProgress)).roundToInt()
+                    }
+                }
+            }
+        }
+
     Box(modifier = Modifier.fillMaxSize()) {
         RecentsScreen(
             state = state,
             modifier = Modifier.fillMaxSize(),
             contentPadding = listContentPadding,
+            topBarBottomPxProvider = topBarBottomPxProvider,
             nestedScrollConnection = nestedScrollConnection,
             activeDownloadMenuKey = activeDownloadMenuKey,
             onDismissDownloadMenu = onDismissDownloadMenu,

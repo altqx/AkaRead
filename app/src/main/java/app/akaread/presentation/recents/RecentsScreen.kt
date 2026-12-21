@@ -17,6 +17,7 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -25,6 +26,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -88,6 +90,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.colorResource
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -95,6 +98,7 @@ import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import app.akaread.R
 import app.akaread.data.download.DownloadQueueSort
@@ -144,6 +148,7 @@ fun RecentsScreen(
     onDownloadItemClick: (DownloadUiState) -> Unit = {},
     showTabs: Boolean = false,
     contentPadding: PaddingValues = PaddingValues(0.dp),
+    topBarBottomPxProvider: (() -> Int)? = null,
     nestedScrollConnection: NestedScrollConnection? = null,
     listState: LazyListState = rememberLazyListState(),
     activeDownloadMenuKey: String? = null,
@@ -169,6 +174,23 @@ fun RecentsScreen(
     onResetUpdatesFilters: () -> Unit = {},
 ) {
     val pullToRefreshState = rememberPullToRefreshState()
+    val density = LocalDensity.current
+    val defaultTopBarBottomPx = with(density) { contentPadding.calculateTopPadding().roundToPx() }
+    val indicatorTopOverlapPx = with(density) { 24.dp.roundToPx() }
+    val pullRefreshIndicator: @Composable BoxScope.() -> Unit = {
+        PullToRefreshDefaults.LoadingIndicator(
+            state = pullToRefreshState,
+            isRefreshing = state.isRefreshing,
+            modifier =
+                Modifier
+                    .align(Alignment.TopCenter)
+                    .offset {
+                        val visibleTopPx =
+                            topBarBottomPxProvider?.invoke()?.takeIf { it > 0 } ?: defaultTopBarBottomPx
+                        IntOffset(0, (visibleTopPx - indicatorTopOverlapPx).coerceAtLeast(0))
+                    },
+        )
+    }
     val scrollModifier =
         if (nestedScrollConnection != null) {
             Modifier.nestedScroll(nestedScrollConnection)
@@ -246,16 +268,7 @@ fun RecentsScreen(
                             isRefreshing = state.isRefreshing,
                             onRefresh = onRefresh,
                             state = pullToRefreshState,
-                            indicator = {
-                                PullToRefreshDefaults.LoadingIndicator(
-                                    state = pullToRefreshState,
-                                    isRefreshing = state.isRefreshing,
-                                    modifier =
-                                        Modifier
-                                            .align(Alignment.TopCenter)
-                                            .padding(top = contentPadding.calculateTopPadding()),
-                                )
-                            },
+                            indicator = pullRefreshIndicator,
                             modifier = Modifier.fillMaxSize(),
                         ) {
                             emptyContent()
@@ -269,16 +282,7 @@ fun RecentsScreen(
                         isRefreshing = state.isRefreshing,
                         onRefresh = onRefresh,
                         state = pullToRefreshState,
-                        indicator = {
-                            PullToRefreshDefaults.LoadingIndicator(
-                                state = pullToRefreshState,
-                                isRefreshing = state.isRefreshing,
-                                modifier =
-                                    Modifier
-                                        .align(Alignment.TopCenter)
-                                        .padding(top = contentPadding.calculateTopPadding()),
-                            )
-                        },
+                        indicator = pullRefreshIndicator,
                         modifier = Modifier.fillMaxSize().then(scrollModifier),
                     ) {
                         RecentsList(

@@ -366,6 +366,14 @@ open class LibraryController(
         snackView.post(updateOffset)
     }
 
+    private fun setRefreshing(refresh: Boolean) {
+        val next = refresh && pullRefreshEnabled
+        isRefreshingCompose = next
+        if (isBindingInitialized && composeHolder.uiState.isRefreshing != next) {
+            composeHolder.uiState = composeHolder.uiState.copy(isRefreshing = next)
+        }
+    }
+
     private fun rebuildUiState() {
         if (!isBindingInitialized) return
         if (!hasReceivedLibraryUpdate && presenter.categories.isEmpty() && !composeHolder.uiState.isLoading && query.isBlank()) {
@@ -406,7 +414,7 @@ open class LibraryController(
         rebuildJob?.cancel()
         rebuildJob =
             viewScope.launch {
-                val mapped =
+                val mappedBase =
                     withContext(Dispatchers.Default) {
                         buildLibraryUiState(
                             presenter = presenter,
@@ -434,6 +442,7 @@ open class LibraryController(
                         )
                     }
                 if (!isBindingInitialized) return@launch
+                val mapped = mappedBase.copy(isRefreshing = isRefreshingCompose)
                 val prev = composeHolder.uiState
                 val viewChanged =
                     groupTypeState != groupTypeSnapshot ||
@@ -753,6 +762,13 @@ open class LibraryController(
         }
         setupFilterSheet()
         setPreferenceFlows()
+        LibraryUpdateJob.isRunningFlow
+            .onEach { running ->
+                setRefreshing(running)
+                if (!running && isBindingInitialized && composeHolder.uiState.categories.any { it.isRefreshing }) {
+                    rebuildUiState()
+                }
+            }.launchIn(viewScope)
         LibraryUpdateJob.updateFlow
             .debounce(300.milliseconds)
             .onEach(::onUpdateManga)
@@ -911,6 +927,11 @@ open class LibraryController(
         }
     }
 
+    override fun onAttach(view: View) {
+        super.onAttach(view)
+        setRefreshing(LibraryUpdateJob.isRunningFlow.value)
+    }
+
     override fun onDetach(view: View) {
         mainShellState?.subtitle = null
         clearSearchShowAllCategoriesState()
@@ -920,6 +941,7 @@ open class LibraryController(
     override fun onActivityResumed(activity: Activity) {
         super.onActivityResumed(activity)
         if (!isBindingInitialized) return
+        setRefreshing(LibraryUpdateJob.isRunningFlow.value)
         refreshTopPadding()
         updateFilterSheetY()
         if (observeLater) {
@@ -1228,9 +1250,12 @@ open class LibraryController(
     private fun onComposeRefresh() {
         if (!pullRefreshEnabled) return
         val context = view?.context ?: return
+        if (LibraryUpdateJob.isRunningFlow.value) {
+            setRefreshing(true)
+            return
+        }
         if (LibraryUpdateJob.isRunning(context)) return
-        isRefreshingCompose = true
-        rebuildUiState()
+        setRefreshing(true)
         when (
             val target =
                 resolveLibraryRefreshTarget(
@@ -1245,8 +1270,7 @@ open class LibraryController(
             is LibraryRefreshTarget.DefaultCategory -> updateLibrary(target.category)
             is LibraryRefreshTarget.GroupedCategory -> {
                 if (!updateCategoryInternal(target.category)) {
-                    isRefreshingCompose = false
-                    rebuildUiState()
+                    setRefreshing(false)
                 }
             }
         }
@@ -1693,7 +1717,7 @@ open class LibraryController(
     private fun onUpdateManga(mangaId: Long?) {
         if (mangaId == LibraryUpdateJob.STARTING_UPDATE_SOURCE) return
         if (mangaId == null) {
-            isRefreshingCompose = false
+            setRefreshing(false)
             rebuildUiState()
         } else {
             presenter.updateManga()
@@ -1736,36 +1760,44 @@ open class LibraryController(
         val appContext = context.applicationContext
         val startUpdate = {
             val inQueue = LibraryUpdateJob.categoryInQueue(category.id)
-            val message =
-                appContext.getString(
-                    when {
-                        inQueue -> R.string._already_in_queue
-                        LibraryUpdateJob.isRunning(appContext) -> R.string.adding_category_to_queue
-                        else -> R.string.updating_
+            val wasRunning = LibraryUpdateJob.isRunning(appContext)
+            val started =
+                if (!inQueue) {
+                    LibraryUpdateJob.startNow(
+                        appContext,
+                        category,
+                        mangaToUse = dynamicManga,
+                    )
+                } else {
+                    false
+                }
+            if (!started && !LibraryUpdateJob.isRunningFlow.value) {
+                setRefreshing(false)
+            }
+            if (inQueue || wasRunning || started) {
+                val message =
+                    appContext.getString(
+                        when {
+                            inQueue -> R.string._already_in_queue
+                            wasRunning -> R.string.adding_category_to_queue
+                            else -> R.string.updating_
+                        },
+                        category.name,
+                    )
+                showShellSnackbar(
+                    message = message,
+                    actionLabel = appContext.getString(R.string.cancel),
+                    duration = SnackbarDuration.Long,
+                    onAction = {
+                        setRefreshing(false)
+                        viewScope.launch(Dispatchers.IO) {
+                            LibraryUpdateJob.stop(appContext)
+                            NotificationReceiver.dismissNotification(
+                                appContext,
+                                Notifications.ID_LIBRARY_PROGRESS,
+                            )
+                        }
                     },
-                    category.name,
-                )
-            showShellSnackbar(
-                message = message,
-                actionLabel = appContext.getString(R.string.cancel),
-                duration = SnackbarDuration.Long,
-                onAction = {
-                    isRefreshingCompose = false
-                    rebuildUiState()
-                    viewScope.launch(Dispatchers.IO) {
-                        LibraryUpdateJob.stop(appContext)
-                        NotificationReceiver.dismissNotification(
-                            appContext,
-                            Notifications.ID_LIBRARY_PROGRESS,
-                        )
-                    }
-                },
-            )
-            if (!inQueue) {
-                LibraryUpdateJob.startNow(
-                    appContext,
-                    category,
-                    mangaToUse = dynamicManga,
                 )
             }
         }
@@ -1865,29 +1897,33 @@ open class LibraryController(
                 null
             }
         if (dynamicManga != null && dynamicManga.isEmpty()) {
-            isRefreshingCompose = false
-            rebuildUiState()
+            setRefreshing(false)
             return
         }
         val appContext = context.applicationContext
         val startUpdate = {
-            LibraryUpdateJob.startNow(appContext, category, mangaToUse = dynamicManga)
-            showShellSnackbar(
-                message = appContext.getString(R.string.updating_library),
-                actionLabel = appContext.getString(R.string.cancel),
-                duration = SnackbarDuration.Long,
-                onAction = {
-                    isRefreshingCompose = false
-                    rebuildUiState()
-                    viewScope.launch(Dispatchers.IO) {
-                        LibraryUpdateJob.stop(appContext)
-                        NotificationReceiver.dismissNotification(
-                            appContext,
-                            Notifications.ID_LIBRARY_PROGRESS,
-                        )
-                    }
-                },
-            )
+            val started = LibraryUpdateJob.startNow(appContext, category, mangaToUse = dynamicManga)
+            if (!started) {
+                if (!LibraryUpdateJob.isRunningFlow.value) {
+                    setRefreshing(false)
+                }
+            } else {
+                showShellSnackbar(
+                    message = appContext.getString(R.string.updating_library),
+                    actionLabel = appContext.getString(R.string.cancel),
+                    duration = SnackbarDuration.Long,
+                    onAction = {
+                        setRefreshing(false)
+                        viewScope.launch(Dispatchers.IO) {
+                            LibraryUpdateJob.stop(appContext)
+                            NotificationReceiver.dismissNotification(
+                                appContext,
+                                Notifications.ID_LIBRARY_PROGRESS,
+                            )
+                        }
+                    },
+                )
+            }
         }
         val mainActivity = activity as? MainActivity
         if (mainActivity != null) {

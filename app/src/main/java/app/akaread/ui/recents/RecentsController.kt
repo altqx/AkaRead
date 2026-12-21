@@ -360,13 +360,9 @@ class RecentsController(
         }
 
         attachDownloadsSheetOverlay()
-        val appContext = view.context.applicationContext
-        viewScope.launch {
-            val running = withContext(Dispatchers.IO) { LibraryUpdateJob.isRunning(appContext) }
-            if (isBindingInitialized && running != isRefreshingFromLibrary) {
-                setRefreshing(running)
-            }
-        }
+        LibraryUpdateJob.isRunningFlow
+            .onEach { running -> setRefreshing(running) }
+            .launchIn(viewScope)
         requestFilePermissionsSafe(301, presenter.preferences)
     }
 
@@ -457,6 +453,7 @@ class RecentsController(
                 val current = uiState
                 val mapped =
                     mappedBase.copy(
+                        isRefreshing = isRefreshingFromLibrary,
                         downloadsSheetVisible = current.downloadsSheetVisible,
                         updatesFilterSheetVisible = current.updatesFilterSheetVisible,
                         upcomingSheetVisible = current.upcomingSheetVisible,
@@ -503,7 +500,7 @@ class RecentsController(
 
     fun setRefreshing(refresh: Boolean) {
         isRefreshingFromLibrary = refresh
-        if (isBindingInitialized) {
+        if (isBindingInitialized && uiState.isRefreshing != refresh) {
             uiState = uiState.copy(isRefreshing = refresh)
         }
     }
@@ -561,9 +558,15 @@ class RecentsController(
         return false
     }
 
+    override fun onAttach(view: View) {
+        super.onAttach(view)
+        setRefreshing(LibraryUpdateJob.isRunningFlow.value)
+    }
+
     override fun onActivityResumed(activity: Activity) {
         super.onActivityResumed(activity)
         if (!isBindingInitialized) return
+        setRefreshing(LibraryUpdateJob.isRunningFlow.value)
         if (!presenter.isLoading) {
             refresh()
         }
@@ -1065,17 +1068,23 @@ class RecentsController(
         val appContext = view.context.applicationContext
         val launchUpdate: () -> Unit = {
             viewScope.launch {
+                if (LibraryUpdateJob.isRunningFlow.value) {
+                    setRefreshing(true)
+                    return@launch
+                }
                 val wasRunning = withContext(Dispatchers.IO) { LibraryUpdateJob.isRunning(appContext) }
                 if (wasRunning) {
                     setRefreshing(true)
                     return@launch
                 }
+                setRefreshing(true)
                 val started = withContext(Dispatchers.IO) { LibraryUpdateJob.startNow(appContext) }
                 if (!started) {
-                    setRefreshing(false)
+                    if (!LibraryUpdateJob.isRunningFlow.value) {
+                        setRefreshing(false)
+                    }
                     return@launch
                 }
-                setRefreshing(true)
                 showShellSnackbar(
                     message = appContext.getString(R.string.updating_library),
                     actionLabel = appContext.getString(R.string.cancel),
