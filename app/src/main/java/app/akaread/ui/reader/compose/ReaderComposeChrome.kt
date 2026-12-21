@@ -1,6 +1,9 @@
 package app.akaread.ui.reader.compose
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
@@ -36,12 +39,15 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -199,12 +205,18 @@ fun ReaderComposeChromeRoot(
     modifier: Modifier = Modifier,
 ) {
     val previewEffective = state.previewEffective
+    val density = LocalDensity.current
+    var topChromeHeightPx by remember { mutableIntStateOf(0) }
+    var bottomChromeHeightPx by remember { mutableIntStateOf(0) }
     Box(modifier = modifier.fillMaxSize()) {
         AnimatedVisibility(
             visible = state.topBarVisible && !previewEffective,
             enter = slideInVertically(initialOffsetY = { -it }) + fadeIn(),
             exit = slideOutVertically(targetOffsetY = { -it }) + fadeOut(),
-            modifier = Modifier.align(Alignment.TopCenter),
+            modifier =
+                Modifier
+                    .align(Alignment.TopCenter)
+                    .onSizeChanged { if (it.height > 0) topChromeHeightPx = it.height },
         ) {
             ReaderTopBar(
                 title = state.title,
@@ -335,7 +347,10 @@ fun ReaderComposeChromeRoot(
             visible = state.bottomBarVisible && !previewEffective,
             enter = slideInVertically(initialOffsetY = { it }) + fadeIn(),
             exit = slideOutVertically(targetOffsetY = { it }) + fadeOut(),
-            modifier = Modifier.align(Alignment.BottomCenter),
+            modifier =
+                Modifier
+                    .align(Alignment.BottomCenter)
+                    .onSizeChanged { if (it.height > 0) bottomChromeHeightPx = it.height },
         ) {
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -391,7 +406,37 @@ fun ReaderComposeChromeRoot(
         }
 
         val dockLeft = state.verticalSeekbarDockLeft
-        val verticalSeekbarBottomPadding = if (state.showAutoScrollControls) 144.dp else 72.dp
+        val fallbackTopDp =
+            with(density) {
+                WindowInsets.systemBars
+                    .union(WindowInsets.displayCutout)
+                    .getTop(density)
+                    .toDp()
+            } + 68.dp
+        val fallbackBottomDp =
+            with(density) {
+                WindowInsets.systemBars
+                    .union(WindowInsets.displayCutout)
+                    .getBottom(density)
+                    .toDp()
+            } + if (state.showAutoScrollControls) 144.dp else 72.dp
+        val topClearanceDp =
+            if (topChromeHeightPx > 0) {
+                with(density) { topChromeHeightPx.toDp() } + 12.dp
+            } else {
+                fallbackTopDp
+            }
+        val targetBottomClearanceDp =
+            if (bottomChromeHeightPx > 0) {
+                with(density) { bottomChromeHeightPx.toDp() } + 12.dp
+            } else {
+                fallbackBottomDp
+            }
+        val animatedBottomClearanceDp by animateDpAsState(
+            targetValue = targetBottomClearanceDp,
+            animationSpec = spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessMediumLow),
+            label = "verticalSeekbarBottomClearance",
+        )
         AnimatedVisibility(
             visible =
                 state.bottomBarVisible &&
@@ -406,13 +451,10 @@ fun ReaderComposeChromeRoot(
                     .windowInsetsPadding(
                         WindowInsets.systemBars
                             .union(WindowInsets.displayCutout)
-                            .only(
-                                (if (dockLeft) WindowInsetsSides.Start else WindowInsetsSides.End) +
-                                    WindowInsetsSides.Vertical,
-                            ),
+                            .only(if (dockLeft) WindowInsetsSides.Start else WindowInsetsSides.End),
                     ).padding(
-                        top = 76.dp,
-                        bottom = verticalSeekbarBottomPadding,
+                        top = topClearanceDp,
+                        bottom = animatedBottomClearanceDp,
                         start = if (dockLeft) 12.dp else 0.dp,
                         end = if (dockLeft) 0.dp else 12.dp,
                     ),
