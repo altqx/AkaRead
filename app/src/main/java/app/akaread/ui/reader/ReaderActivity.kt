@@ -255,6 +255,7 @@ class ReaderActivity :
         set(value) {
             field = value
             (viewer as? PagerViewer)?.config?.hingeGapSize = value
+            (viewer as? WebGpuViewer)?.hingeGapSize = value
         }
 
     private val composeChromeState = ReaderComposeChromeState()
@@ -574,6 +575,7 @@ class ReaderActivity :
                 }
             }
         }
+        viewModel.updateCurrentSubPagePosition(viewer?.currentSubPageScrollPosition())
         viewModel.onSaveInstanceState()
         super.onSaveInstanceState(outState)
     }
@@ -768,18 +770,24 @@ class ReaderActivity :
         composeChromeState.selectedOrientationFlag =
             viewModel.manga?.orientationType ?: preferences.defaultOrientationType().get()
         composeChromeState.selectedPageLayoutValue =
-            when (val pViewer = activeViewer as? PagerViewer) {
-                null ->
+            when (activeViewer) {
+                is PagerViewer ->
+                    when {
+                        activeViewer.config.doublePages -> PageLayout.DOUBLE_PAGES.value
+                        activeViewer.config.splitPages -> PageLayout.SPLIT_PAGES.value
+                        else -> PageLayout.SINGLE_PAGE.value
+                    }
+                is WebGpuViewer ->
+                    when {
+                        !supportsDoublePages -> PageLayout.SINGLE_PAGE.value
+                        activeViewer.isDualPageMode() -> PageLayout.DOUBLE_PAGES.value
+                        else -> PageLayout.SINGLE_PAGE.value
+                    }
+                else ->
                     if (supportsDoublePages) {
                         preferences.pageLayout().get()
                     } else {
                         PageLayout.SINGLE_PAGE.value
-                    }
-                else ->
-                    when {
-                        pViewer.config.doublePages -> PageLayout.DOUBLE_PAGES.value
-                        pViewer.config.splitPages -> PageLayout.SPLIT_PAGES.value
-                        else -> PageLayout.SINGLE_PAGE.value
                     }
             }
     }
@@ -797,6 +805,13 @@ class ReaderActivity :
                 isDoublePage -> R.drawable.ic_book_open_variant_24dp
                 pagerViewer.config.splitPages -> R.drawable.ic_book_open_split_24dp
                 else -> R.drawable.ic_single_page_24dp
+            }
+        }
+        if (activeViewer is WebGpuViewer) {
+            return if (activeViewer.isDualPageMode()) {
+                R.drawable.ic_book_open_variant_24dp
+            } else {
+                R.drawable.ic_single_page_24dp
             }
         }
         return when (pageLayout) {
@@ -872,12 +887,14 @@ class ReaderActivity :
         if (didTransitionFromChapter && visibleChapterRange.isNotEmpty() && MainActivity.chapterIdToExitTo !in visibleChapterRange) {
             finish()
         } else {
+            viewModel.updateCurrentSubPagePosition(viewer?.currentSubPageScrollPosition())
             viewModel.onBackPressed()
             super.finishAfterTransition()
         }
     }
 
     override fun finish() {
+        viewModel.updateCurrentSubPagePosition(viewer?.currentSubPageScrollPosition())
         viewModel.onBackPressed()
         super.finish()
     }
@@ -1331,6 +1348,7 @@ class ReaderActivity :
             onBottomButtonLongClick = { onComposeBottomButtonLongClick(it) },
             onMenuDismiss = { composeChromeState.activeMenuButton = null },
             onSelectReadingModeFlag = { flagValue ->
+                viewModel.updateCurrentSubPagePosition(viewer?.currentSubPageScrollPosition())
                 viewModel.setMangaReadingMode(flagValue)
                 syncComposeBottomButtons()
                 syncComposeSettingsState()
@@ -1345,14 +1363,21 @@ class ReaderActivity :
             onSelectPageLayoutValue = { layoutValue ->
                 val newLayout = PageLayout.fromPreference(layoutValue)
                 if (preferences.pageLayout().get() == PageLayout.AUTOMATIC.value) {
-                    (viewer as? PagerViewer)?.config?.let { config ->
-                        config.doublePages = newLayout == PageLayout.DOUBLE_PAGES
-                        if (newLayout == PageLayout.SINGLE_PAGE) {
-                            preferences.automaticSplitsPage().set(false)
-                        } else if (newLayout == PageLayout.SPLIT_PAGES) {
-                            preferences.automaticSplitsPage().set(true)
+                    when (val activeViewer = viewer) {
+                        is PagerViewer -> {
+                            activeViewer.config.doublePages = newLayout == PageLayout.DOUBLE_PAGES
+                            if (newLayout == PageLayout.SINGLE_PAGE) {
+                                preferences.automaticSplitsPage().set(false)
+                            } else if (newLayout == PageLayout.SPLIT_PAGES) {
+                                preferences.automaticSplitsPage().set(true)
+                            }
+                            reloadChapters(activeViewer.config.doublePages, true)
                         }
-                        reloadChapters(config.doublePages, true)
+                        is WebGpuViewer -> {
+                            activeViewer.setDualPageOverride(newLayout == PageLayout.DOUBLE_PAGES)
+                            invalidateOptionsMenu()
+                        }
+                        else -> Unit
                     }
                 } else {
                     preferences.pageLayout().set(newLayout.value)
@@ -1545,6 +1570,7 @@ class ReaderActivity :
                 syncComposeSettingsState()
             },
             onReadingModeChange = {
+                viewModel.updateCurrentSubPagePosition(viewer?.currentSubPageScrollPosition())
                 viewModel.setMangaReadingMode(ReadingModeType.fromSpinner(it).flagValue)
                 syncComposeSettingsState()
             },
@@ -1754,10 +1780,22 @@ class ReaderActivity :
                 pref.toggle()
             }
             ReaderBottomButtonId.PageLayout -> {
-                if (preferences.pageLayout().get() == PageLayout.AUTOMATIC.value && viewer is PagerViewer) {
-                    (viewer as? PagerViewer)?.config?.let { config ->
-                        config.doublePages = !config.doublePages
-                        reloadChapters(config.doublePages, true)
+                if (preferences.pageLayout().get() == PageLayout.AUTOMATIC.value) {
+                    when (val activeViewer = viewer) {
+                        is PagerViewer -> {
+                            activeViewer.config.doublePages = !activeViewer.config.doublePages
+                            reloadChapters(activeViewer.config.doublePages, true)
+                        }
+                        is WebGpuViewer -> {
+                            activeViewer.setDualPageOverride(!activeViewer.isDualPageMode())
+                            invalidateOptionsMenu()
+                            syncComposeBottomButtons()
+                            syncComposeSettingsState()
+                        }
+                        else -> {
+                            syncComposeBottomButtons()
+                            composeChromeState.activeMenuButton = ReaderBottomButtonId.PageLayout
+                        }
                     }
                 } else {
                     syncComposeBottomButtons()
@@ -1788,6 +1826,7 @@ class ReaderActivity :
             items = ReadingModeType.entries.map { it.flagValue to it.stringRes },
             selectedItemId = viewModel.manga?.readingModeType,
         ) {
+            viewModel.updateCurrentSubPagePosition(viewer?.currentSubPageScrollPosition())
             viewModel.setMangaReadingMode(itemId)
         }
     }
@@ -1808,9 +1847,16 @@ class ReaderActivity :
 
     private fun onPageLayoutButtonClick() {
         if (preferences.pageLayout().get() == PageLayout.AUTOMATIC.value) {
-            (viewer as? PagerViewer)?.config?.let { config ->
-                config.doublePages = !config.doublePages
-                reloadChapters(config.doublePages, true)
+            when (val activeViewer = viewer) {
+                is PagerViewer -> {
+                    activeViewer.config.doublePages = !activeViewer.config.doublePages
+                    reloadChapters(activeViewer.config.doublePages, true)
+                }
+                is WebGpuViewer -> {
+                    activeViewer.setDualPageOverride(!activeViewer.isDualPageMode())
+                    invalidateOptionsMenu()
+                }
+                else -> showPageLayoutMenu()
             }
         } else {
             showPageLayoutMenu()
@@ -1867,6 +1913,13 @@ class ReaderActivity :
         }
     }
 
+    override fun onContinuousScrollPositionChanged(
+        page: ReaderPage,
+        inPageFraction: Float,
+    ) {
+        viewModel.onContinuousScrollPositionChanged(page, inPageFraction)
+    }
+
     private fun loadAdjacentChapterByDirection(next: Boolean) {
         if (isLoading) {
             return
@@ -1897,6 +1950,7 @@ class ReaderActivity :
     }
 
     private suspend fun loadChapter(chapter: ReaderChapter) {
+        viewModel.updateCurrentSubPagePosition(viewer?.currentSubPageScrollPosition())
         val lastPage = viewModel.loadChapter(chapter)
         if (lastPage == null || lastPage < 0) {
             isScrollingThroughPagesOrChapters = false
@@ -1944,11 +1998,10 @@ class ReaderActivity :
 
     private fun showPageLayoutMenu() {
         with(binding.chaptersSheet.doublePage) {
-            val config = (viewer as? PagerViewer)?.config
             val selectedId =
                 when {
-                    config?.doublePages == true -> PageLayout.DOUBLE_PAGES
-                    config?.splitPages == true -> PageLayout.SPLIT_PAGES
+                    isDoublePageActive(viewer) -> PageLayout.DOUBLE_PAGES
+                    (viewer as? PagerViewer)?.config?.splitPages == true -> PageLayout.SPLIT_PAGES
                     else -> PageLayout.SINGLE_PAGE
                 }
             popupMenu(
@@ -1963,14 +2016,21 @@ class ReaderActivity :
                 val newLayout = PageLayout.fromPreference(itemId)
 
                 if (preferences.pageLayout().get() == PageLayout.AUTOMATIC.value) {
-                    (viewer as? PagerViewer)?.config?.let { config ->
-                        config.doublePages = newLayout == PageLayout.DOUBLE_PAGES
-                        if (newLayout == PageLayout.SINGLE_PAGE) {
-                            preferences.automaticSplitsPage().set(false)
-                        } else if (newLayout == PageLayout.SPLIT_PAGES) {
-                            preferences.automaticSplitsPage().set(true)
+                    when (val activeViewer = viewer) {
+                        is PagerViewer -> {
+                            activeViewer.config.doublePages = newLayout == PageLayout.DOUBLE_PAGES
+                            if (newLayout == PageLayout.SINGLE_PAGE) {
+                                preferences.automaticSplitsPage().set(false)
+                            } else if (newLayout == PageLayout.SPLIT_PAGES) {
+                                preferences.automaticSplitsPage().set(true)
+                            }
+                            reloadChapters(activeViewer.config.doublePages, true)
                         }
-                        reloadChapters(config.doublePages, true)
+                        is WebGpuViewer -> {
+                            activeViewer.setDualPageOverride(newLayout == PageLayout.DOUBLE_PAGES)
+                            invalidateOptionsMenu()
+                        }
+                        else -> Unit
                     }
                 } else {
                     preferences.pageLayout().set(newLayout.value)
@@ -2067,7 +2127,8 @@ class ReaderActivity :
     private fun usesPagedCropBorders(candidate: BaseViewer? = viewer): Boolean = candidate?.usesPagedCropBorders == true
 
     private fun isDoublePageActive(candidate: BaseViewer? = viewer): Boolean =
-        (candidate as? PagerViewer)?.config?.doublePages == true
+        (candidate as? PagerViewer)?.config?.doublePages == true ||
+            (candidate as? WebGpuViewer)?.isDualPageMode() == true
 
     private fun canShiftDoublePage(candidate: BaseViewer? = viewer): Boolean =
         candidate?.supportsShiftDoublePage == true && isDoublePageActive(candidate)
@@ -2097,6 +2158,57 @@ class ReaderActivity :
             toast(R.string.webgpu_renderer_fallback)
         }.getOrElse {
             createStandardViewer(mangaViewer)
+        }
+    }
+
+    fun fallbackFromWebGpuToStandard() {
+        val currentWebGpu = viewer as? WebGpuViewer ?: return
+        if (isFinishing || isDestroyed) return
+
+        viewModel.updateCurrentSubPagePosition(currentWebGpu.currentSubPageScrollPosition())
+        val wasShifted = currentWebGpu.isDoublePageShifted
+        pauseAutoScroll()
+        currentWebGpu.destroy()
+        binding.viewerContainer.removeAllViews()
+
+        toast(R.string.webgpu_renderer_fallback)
+
+        val fallbackViewer = createStandardViewer(viewModel.getMangaReadingMode())
+        viewer = fallbackViewer
+        fallbackViewer.setPageColorFilter(
+            buildPageColorFilter(
+                preferences.grayscale().get(),
+                preferences.invertedColors().get(),
+            ),
+        )
+        binding.viewerContainer.addView(fallbackViewer.getView())
+
+        if (fallbackViewer is PagerViewer) {
+            fallbackViewer.config.hingeGapSize = hingeGapSize
+            if (preferences.pageLayout().get() == PageLayout.AUTOMATIC.value) {
+                setDoublePageMode(fallbackViewer)
+            }
+            fallbackViewer.config.shiftDoublePage = wasShifted
+        }
+
+        binding.navigationOverlay.isLTR = !isR2LViewer(fallbackViewer)
+        binding.viewerContainer.setBackgroundColor(
+            if (isWebtoonViewer(fallbackViewer)) {
+                Color.BLACK
+            } else {
+                getResourceColor(R.attr.background)
+            },
+        )
+        invalidateOptionsMenu()
+        updateCropBordersShortcut()
+        updateBottomShortcuts()
+        syncComposeVerticalSeekbarState()
+        syncComposeSettingsState()
+
+        viewModel.state.value.viewerChapters?.let { chapters ->
+            chapters.currChapter.requestedPage = chapters.currChapter.chapter.last_page_read
+            chapters.currChapter.requestedPageScrollFraction = chapters.currChapter.chapter.last_page_scroll_fraction
+            fallbackViewer.setChapters(chapters)
         }
     }
 
@@ -2141,6 +2253,13 @@ class ReaderActivity :
                 setDoublePageMode(newViewer)
             }
             lastShiftDoubleState?.let { newViewer.config.shiftDoublePage = it }
+        } else if (newViewer is WebGpuViewer) {
+            newViewer.hingeGapSize = hingeGapSize
+            lastShiftDoubleState?.let {
+                if (it != newViewer.isDoublePageShifted) {
+                    newViewer.toggleDoublePageShift()
+                }
+            }
         }
 
         binding.navigationOverlay.isLTR = !isR2LViewer(viewer)
@@ -2176,6 +2295,7 @@ class ReaderActivity :
     override fun onPause() {
         pauseAutoScroll()
         audioController?.onPause()
+        viewModel.updateCurrentSubPagePosition(viewer?.currentSubPageScrollPosition())
         viewModel.saveCurrentChapterReadingProgress()
         super.onPause()
     }
@@ -2441,12 +2561,20 @@ class ReaderActivity :
         animated: Boolean = true,
         chapterChange: Boolean = false,
     ) {
-        val viewer = viewer ?: return
-        val currentChapter = viewModel.getCurrentChapter() ?: return
-        val page = currentChapter.pages?.getOrNull(index) ?: return
-        viewer.moveToPage(page, animated)
-        if (chapterChange) {
-            isScrollingThroughPagesOrChapters = false
+        try {
+            val viewer = viewer ?: return
+            val currentChapter = viewModel.getCurrentChapter() ?: return
+            val page = currentChapter.pages?.getOrNull(index) ?: return
+            val scrollFraction = if (chapterChange) currentChapter.requestedPageScrollFraction else 0f
+            if (chapterChange && scrollFraction > 0.001f) {
+                viewer.restorePagePosition(page, scrollFraction)
+            } else {
+                viewer.moveToPage(page, animated)
+            }
+        } finally {
+            if (chapterChange) {
+                isScrollingThroughPagesOrChapters = false
+            }
         }
     }
 
@@ -2502,7 +2630,9 @@ class ReaderActivity :
         val effectiveR2L = isR2LViewer()
         val currentPage =
             if (hasExtraPage) {
-                val invertDoublePage = (viewer as? PagerViewer)?.config?.invertDoublePages ?: false
+                val invertDoublePage =
+                    (viewer as? PagerViewer)?.config?.invertDoublePages
+                        ?: if (viewer is WebGpuViewer) preferences.invertDoublePages().get() else false
                 if ((!effectiveR2L).xor(invertDoublePage)) {
                     "${page.number}-${page.number + 1}"
                 } else {
@@ -2643,14 +2773,22 @@ class ReaderActivity :
                 9 -> extraPage?.let { copyImage(it) }
                 6, 7 ->
                     extraPage?.let { secondPage ->
-                        (viewer as? PagerViewer)?.let { viewer ->
-                            val isLTR = (!viewer.isReversed).xor(viewer.config.invertDoublePages)
-                            val bg = ThemeUtil.readerBackgroundColor(viewer.config.readerTheme)
-                            if (item == 6) {
-                                viewModel.shareImages(page, secondPage, isLTR, bg)
-                            } else {
-                                viewModel.saveImages(page, secondPage, isLTR, bg)
+                        val isLTR =
+                            when (val activeViewer = viewer) {
+                                is PagerViewer -> (!activeViewer.isReversed).xor(activeViewer.config.invertDoublePages)
+                                is WebGpuViewer -> (!activeViewer.isReversed).xor(preferences.invertDoublePages().get())
+                                else -> return@let
                             }
+                        val bg =
+                            when (val activeViewer = viewer) {
+                                is PagerViewer -> ThemeUtil.readerBackgroundColor(activeViewer.config.readerTheme)
+                                is WebGpuViewer -> activeViewer.readerBackgroundColor()
+                                else -> return@let
+                            }
+                        if (item == 6) {
+                            viewModel.shareImages(page, secondPage, isLTR, bg)
+                        } else {
+                            viewModel.saveImages(page, secondPage, isLTR, bg)
                         }
                     }
             }

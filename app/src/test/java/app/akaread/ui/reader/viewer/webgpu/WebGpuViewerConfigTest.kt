@@ -1,8 +1,11 @@
 package app.akaread.ui.reader.viewer.webgpu
 
 import app.akaread.ui.reader.settings.ReadingModeType
+import app.akaread.ui.reader.viewer.computeContinuousScrollOffsetPx
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class WebGpuViewerConfigTest {
@@ -142,5 +145,134 @@ class WebGpuViewerConfigTest {
         assertEquals(0f to 1f, clampWebGpuTapCoordinate(-0.2f, 1.4f))
         assertNull(clampWebGpuTapCoordinate(Float.NaN, 0.5f))
         assertNull(clampWebGpuTapCoordinate(0.5f, Float.POSITIVE_INFINITY))
+    }
+
+    @Test
+    fun resolvesChapterUpdateActionForInitialLoadSwitchAndReloads() {
+        assertEquals(
+            WebGpuChapterUpdateAction.INITIAL_LOAD,
+            resolveWebGpuChapterUpdate(
+                hasCurrentPage = false,
+                currentReaderChapterId = null,
+                isCurrentPageTransition = false,
+                previousCurrChapterId = null,
+                newCurrChapterId = 10L,
+            ),
+        )
+        assertEquals(
+            WebGpuChapterUpdateAction.SWITCH_CHAPTER,
+            resolveWebGpuChapterUpdate(
+                hasCurrentPage = true,
+                currentReaderChapterId = 10L,
+                isCurrentPageTransition = false,
+                previousCurrChapterId = 10L,
+                newCurrChapterId = 11L,
+            ),
+        )
+        assertEquals(
+            WebGpuChapterUpdateAction.KEEP_CURRENT,
+            resolveWebGpuChapterUpdate(
+                hasCurrentPage = true,
+                currentReaderChapterId = 10L,
+                isCurrentPageTransition = false,
+                previousCurrChapterId = 10L,
+                newCurrChapterId = 10L,
+            ),
+        )
+        assertEquals(
+            WebGpuChapterUpdateAction.KEEP_CURRENT,
+            resolveWebGpuChapterUpdate(
+                hasCurrentPage = true,
+                currentReaderChapterId = 11L,
+                isCurrentPageTransition = false,
+                previousCurrChapterId = 10L,
+                newCurrChapterId = 11L,
+            ),
+        )
+        assertEquals(
+            WebGpuChapterUpdateAction.KEEP_CURRENT,
+            resolveWebGpuChapterUpdate(
+                hasCurrentPage = true,
+                currentReaderChapterId = null,
+                isCurrentPageTransition = true,
+                previousCurrChapterId = 10L,
+                newCurrChapterId = 10L,
+            ),
+        )
+        assertEquals(
+            WebGpuChapterUpdateAction.SWITCH_CHAPTER,
+            resolveWebGpuChapterUpdate(
+                hasCurrentPage = true,
+                currentReaderChapterId = null,
+                isCurrentPageTransition = true,
+                previousCurrChapterId = 10L,
+                newCurrChapterId = 11L,
+            ),
+        )
+    }
+
+    @Test
+    fun insertsTransitionOnPreferenceMissingChaptersOrUnloadedAdjacentPages() {
+        assertFalse(shouldInsertWebGpuTransition(alwaysShowTransition = false, hasMissingChapters = false, adjacentPagesLoaded = true))
+        assertTrue(shouldInsertWebGpuTransition(alwaysShowTransition = true, hasMissingChapters = false, adjacentPagesLoaded = true))
+        assertTrue(shouldInsertWebGpuTransition(alwaysShowTransition = false, hasMissingChapters = true, adjacentPagesLoaded = true))
+        assertTrue(shouldInsertWebGpuTransition(alwaysShowTransition = false, hasMissingChapters = false, adjacentPagesLoaded = false))
+    }
+
+    @Test
+    fun resolvesZoomStartAutoByOrientationAndMinScaleForZoomOut() {
+        assertEquals(2, resolveWebGpuZoomStartPosition(pref = 1, isVertical = false, isReversed = false))
+        assertEquals(3, resolveWebGpuZoomStartPosition(pref = 1, isVertical = false, isReversed = true))
+        assertEquals(4, resolveWebGpuZoomStartPosition(pref = 1, isVertical = true, isReversed = false))
+        assertEquals(2, resolveWebGpuZoomStartPosition(pref = 2, isVertical = true, isReversed = true))
+        assertEquals(3, resolveWebGpuZoomStartPosition(pref = 3, isVertical = false, isReversed = false))
+        assertEquals(4, resolveWebGpuZoomStartPosition(pref = 4, isVertical = false, isReversed = true))
+
+        assertEquals(0.1f, resolveWebGpuContinuousMinScale(enableZoomOut = true), 0.0001f)
+        assertEquals(0f, resolveWebGpuContinuousMinScale(enableZoomOut = false), 0.0001f)
+    }
+
+    @Test
+    fun roundTripsContinuousInPageFractionWithScrollOffsetPx() {
+        val midFraction =
+            computeContinuousInPageFraction(
+                scrollOffsetInPagePx = 1500,
+                itemHeightPx = 3000,
+                viewportHeightPx = 1000,
+                isLastPage = false,
+            )
+        assertEquals(0.5f, midFraction, 0.0001f)
+        assertEquals(1500, computeContinuousScrollOffsetPx(3000, 1000, midFraction, isLastPage = false))
+
+        val lastPageFraction =
+            computeContinuousInPageFraction(
+                scrollOffsetInPagePx = 1000,
+                itemHeightPx = 3000,
+                viewportHeightPx = 1000,
+                isLastPage = true,
+            )
+        assertEquals(0.5f, lastPageFraction, 0.0001f)
+        assertEquals(1000, computeContinuousScrollOffsetPx(3000, 1000, lastPageFraction, isLastPage = true))
+
+        assertEquals(
+            0f,
+            computeContinuousInPageFraction(
+                scrollOffsetInPagePx = 200,
+                itemHeightPx = 600,
+                viewportHeightPx = 1000,
+                isLastPage = true,
+            ),
+            0.0001f,
+        )
+        assertEquals(
+            1f,
+            computeContinuousInPageFraction(
+                scrollOffsetInPagePx = 5000,
+                itemHeightPx = 3000,
+                viewportHeightPx = 1000,
+                isLastPage = false,
+            ),
+            0.0001f,
+        )
     }
 }

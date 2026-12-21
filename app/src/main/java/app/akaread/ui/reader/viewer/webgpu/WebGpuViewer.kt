@@ -1,5 +1,6 @@
 package app.akaread.ui.reader.viewer.webgpu
 
+import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.ColorFilter
 import android.os.SystemClock
@@ -40,6 +41,8 @@ import ca.mpreg.webgpuviewer.viewer.ImageViewer
 import ca.mpreg.webgpuviewer.viewer.ImageViewerContinuousState
 import ca.mpreg.webgpuviewer.viewer.ImageViewerState
 import app.akaread.R
+import app.akaread.data.download.DownloadManager
+import app.akaread.di.fromAppGraph
 import eu.kanade.tachiyomi.source.model.Page
 import app.akaread.ui.reader.ReaderActivity
 import app.akaread.ui.reader.ReaderHost
@@ -53,6 +56,7 @@ import app.akaread.ui.reader.viewer.BaseViewer
 import app.akaread.ui.reader.viewer.PAN_STEP
 import app.akaread.ui.reader.viewer.ViewerNavigation
 import app.akaread.ui.reader.viewer.WHEEL_ZOOM_FACTOR
+import app.akaread.ui.reader.viewer.hasMissingChapters
 import app.akaread.ui.reader.viewer.usesPagedCropBorders
 import app.akaread.ui.reader.viewer.navigation.DisabledNavigation
 import app.akaread.ui.reader.viewer.navigation.EdgeNavigation
@@ -69,7 +73,6 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
@@ -82,12 +85,11 @@ import java.util.concurrent.Executors
 import kotlin.math.abs
 import kotlin.math.min
 import kotlin.math.pow
-import kotlin.time.Duration.Companion.milliseconds
 
 private const val SCALE_TYPE_FIT_WIDTH = 3
 private const val SCALE_TYPE_FIT_HEIGHT = 4
 private const val SCALE_TYPE_ORIGINAL = 5
-private const val ZOOM_STEP_FACTOR = 1.25f
+internal const val ZOOM_STEP_FACTOR = 1.25f
 
 open class WebGpuViewer(
     val activity: ReaderActivity,
@@ -99,6 +101,8 @@ open class WebGpuViewer(
     protected val host: ReaderHost
         get() = activity
 
+    val downloadManager: DownloadManager by fromAppGraph { it.downloadManager }
+
     override val supportsCropBorders: Boolean = true
     override val supportsDoublePages: Boolean
         get() = !isContinuous
@@ -108,10 +112,25 @@ open class WebGpuViewer(
     @Volatile
     private var doublePageShifted: Boolean = false
 
+    @Volatile
+    private var dualPageOverride: Boolean? = null
+
+    @Volatile
+    var hingeGapSize: Int = 0
+        set(value) {
+            if (field != value) {
+                field = value
+                viewerState.invalidate()
+            }
+        }
+
     override val isDoublePageShifted: Boolean
         get() = doublePageShifted
 
     protected val preferences get() = activity.preferences
+
+    @Volatile
+    protected var usePageTransitions: Boolean = activity.preferences.pageTransitions().get()
 
     protected val scope = MainScope()
 
@@ -279,9 +298,15 @@ open class WebGpuViewer(
                     pages.getOrNull(page.index - 1)?.let { getPage(it, currentPage) } ?: run {
                         val prevChapter = prevChapter ?: return@run getPage(null, page.chapter, currentPage)
                         if (prevChapter.state !is ReaderChapter.State.Loaded) {
-                            preloadChapterThenRetry(prevChapter)
+                            requestChapterPreload(prevChapter)
                         }
-                        if (preferences.alwaysShowChapterTransition().get()) {
+                        val mustShowTransition =
+                            shouldInsertWebGpuTransition(
+                                alwaysShowTransition = preferences.alwaysShowChapterTransition().get(),
+                                hasMissingChapters = hasMissingChapters(page.chapter, prevChapter),
+                                adjacentPagesLoaded = prevChapter.pages != null,
+                            )
+                        if (mustShowTransition) {
                             getPage(prevChapter, page.chapter, currentPage)
                         } else {
                             prevChapter.pages?.lastOrNull()?.let { getPage(it, currentPage) }
@@ -295,9 +320,15 @@ open class WebGpuViewer(
                     pages.getOrNull(page.index + 1)?.let { getPage(it, currentPage) } ?: run {
                         val nextChapter = nextChapter ?: return@run getPage(page.chapter, null, currentPage)
                         if (nextChapter.state !is ReaderChapter.State.Loaded) {
-                            preloadChapterThenRetry(nextChapter)
+                            requestChapterPreload(nextChapter)
                         }
-                        if (preferences.alwaysShowChapterTransition().get()) {
+                        val mustShowTransition =
+                            shouldInsertWebGpuTransition(
+                                alwaysShowTransition = preferences.alwaysShowChapterTransition().get(),
+                                hasMissingChapters = hasMissingChapters(nextChapter, page.chapter),
+                                adjacentPagesLoaded = nextChapter.pages != null,
+                            )
+                        if (mustShowTransition) {
                             getPage(page.chapter, nextChapter, currentPage)
                         } else {
                             nextChapter.pages?.firstOrNull()?.let { getPage(it, currentPage) }
@@ -308,6 +339,7 @@ open class WebGpuViewer(
 
     init {
         applyViewerPreferences(resetPages = false)
+        initNavigationOverlay()
 
         viewerState.apply {
             fetchPage = fetch@{ index ->
@@ -323,13 +355,51 @@ open class WebGpuViewer(
                 buildSpreadPage(page)
             }
 
+            onRenderUnavailable = { reason ->
+                Timber.e("WebGPU renderer unavailable: %s", reason)
+                this@WebGpuViewer.scope.launch {
+                    if (!destroyed) {
+                        activity.fallbackFromWebGpuToStandard()
+                    }
+                }
+            }
+
+            onPageChange = onPageChange@{ delta ->
+                val current = currentPage ?: return@onPageChange
+                var next = current
+                val step = if (delta > 0) 1 else -1
+                repeat(abs(delta)) {
+                    next = nextPage(next, step) ?: return@onPageChange
+                }
+                currentPage = next
+
+                val settled = next
+                this@WebGpuViewer.scope.launch {
+                    if (!isContinuous) {
+                        val isEndOfManga = settled is ViewerTransitionPage && settled.nextChapter == null
+                        if (isEndOfManga) {
+                            host.showMenu()
+                        } else if (!activity.isScrollingThroughPagesOrChapters && settled !is ViewerTransitionPage) {
+                            host.hideMenu()
+                        }
+                        reportPageSelected(settled)
+                        if (settled is ViewerTransitionPage) {
+                            onTransitionPageActive(settled.prevChapter, settled.nextChapter)
+                        }
+                    }
+                    preloadPages(settled)
+                }
+            }
+
             onTap = { offset ->
                 handleTap(offset.x, offset.y)
             }
 
             onLongTap = { _ ->
                 if (activity.menuVisible || preferences.readWithLongTap().get()) {
-                    (currentPage as? ViewerReaderPage)?.let { host.onPageLongTap(it.page) }
+                    resolveLongTapPage()?.let { readerPage ->
+                        host.onPageLongTap(readerPage.page, spreadPartner(readerPage)?.page)
+                    }
                 }
             }
         }
@@ -339,6 +409,34 @@ open class WebGpuViewer(
         }
 
         observePreferences()
+    }
+
+    protected open fun resolveLongTapPage(): ViewerReaderPage? = currentPage as? ViewerReaderPage
+
+    protected open fun onPageDecoded(page: ViewerReaderPage) {}
+
+    protected open fun onChapterTargetSelected(
+        targetPage: ReaderPage,
+        requestedScrollFraction: Float,
+    ) {}
+
+    protected open fun onWebtoonSidePaddingChanged(sidePadding: Int) {}
+
+    protected open fun onBackgroundColorChanged(color: Int) {}
+
+    private fun initNavigationOverlay() {
+        val newUserPref =
+            if (isContinuous) {
+                preferences.showNavigationOverlayNewUserWebtoon()
+            } else {
+                preferences.showNavigationOverlayNewUser()
+            }
+        val isNewUser = newUserPref.get()
+        if (isNewUser) {
+            newUserPref.set(false)
+        }
+        val showOnStart = isNewUser || preferences.showNavigationOverlayOnStart().get()
+        activity.binding.navigationOverlay.setNavigation(navigator, showOnStart)
     }
 
     private fun observePreferences() {
@@ -388,8 +486,87 @@ open class WebGpuViewer(
             .pageLayout()
             .asFlow()
             .drop(1)
+            .onEach {
+                if (!isContinuous) {
+                    dualPageOverride = null
+                    if (!isDualPageMode()) {
+                        doublePageShifted = false
+                    }
+                    applyViewerPreferences(resetPages = true)
+                    activity.invalidateOptionsMenu()
+                }
+            }.launchIn(scope)
+        preferences
+            .imageScaleType()
+            .asFlow()
+            .drop(1)
             .onEach { if (!isContinuous) applyViewerPreferences(resetPages = true) }
             .launchIn(scope)
+        preferences
+            .zoomStart()
+            .asFlow()
+            .drop(1)
+            .onEach { if (!isContinuous) applyViewerPreferences(resetPages = true) }
+            .launchIn(scope)
+        preferences
+            .landscapeZoom()
+            .asFlow()
+            .drop(1)
+            .onEach { if (!isContinuous) applyViewerPreferences(resetPages = true) }
+            .launchIn(scope)
+        preferences
+            .webtoonDoubleTapZoomEnabled()
+            .asFlow()
+            .drop(1)
+            .onEach { enabled ->
+                if (isContinuous) {
+                    viewerState.doubleTapGesturesEnabled = enabled
+                }
+            }.launchIn(scope)
+        preferences
+            .webtoonEnableZoomOut()
+            .asFlow()
+            .drop(1)
+            .onEach { enabled ->
+                if (isContinuous) {
+                    (viewerState as? ImageViewerContinuousState)?.let { state ->
+                        state.minScale = resolveWebGpuContinuousMinScale(enabled)
+                        state.invalidate()
+                    }
+                }
+            }.launchIn(scope)
+        preferences
+            .alwaysShowChapterTransition()
+            .asFlow()
+            .drop(1)
+            .onEach {
+                currentPage?.let { preloadPages(it) }
+                viewerState.invalidate()
+            }.launchIn(scope)
+        preferences
+            .webtoonSidePadding()
+            .asFlow()
+            .drop(1)
+            .onEach { padding ->
+                if (isContinuous) {
+                    onWebtoonSidePaddingChanged(padding)
+                }
+            }.launchIn(scope)
+        preferences
+            .pageTransitions()
+            .asFlow()
+            .drop(1)
+            .onEach { usePageTransitions = it }
+            .launchIn(scope)
+        preferences
+            .invertDoublePages()
+            .asFlow()
+            .drop(1)
+            .onEach {
+                if (!isContinuous) {
+                    currentPage?.let { reportPageSelected(it) }
+                }
+            }.launchIn(scope)
         preferences
             .navigationModePager()
             .asFlow()
@@ -478,7 +655,7 @@ open class WebGpuViewer(
             ?: when (ReaderBackgroundColor.fromPreference(preferences.readerTheme().get())) {
                 ReaderBackgroundColor.WHITE -> Color.WHITE
                 ReaderBackgroundColor.BLACK -> Color.BLACK
-                ReaderBackgroundColor.GRAY -> Color.DKGRAY
+                ReaderBackgroundColor.GRAY -> Color.rgb(32, 33, 37)
                 ReaderBackgroundColor.SMART_PAGE, ReaderBackgroundColor.SMART_THEME ->
                     activity.getResourceColor(R.attr.background)
             }.also { cachedBackgroundColor = it }
@@ -540,6 +717,10 @@ open class WebGpuViewer(
 
     private fun applyViewerPreferences(resetPages: Boolean) {
         cachedBackgroundColor = null
+        val bgColor = readerBackgroundColor()
+        if (resetPages) {
+            onBackgroundColorChanged(bgColor)
+        }
         applyTransition()
         applyCutoutMode()
         applySamplers()
@@ -550,9 +731,9 @@ open class WebGpuViewer(
                 true
             }
         (viewerState as? ImageViewerContinuousState)?.let { state ->
-            state.backgroundColor = readerBackgroundColor()
+            state.backgroundColor = bgColor
             state.cropBorders = cropBorders
-            state.minScale = if (preferences.webtoonEnableZoomOut().get()) 0f else 0.1f
+            state.minScale = resolveWebGpuContinuousMinScale(preferences.webtoonEnableZoomOut().get())
             if (this is WebGpuViewerContinuous && useGap) {
                 state.pageGap = 0.02f
             }
@@ -632,7 +813,7 @@ open class WebGpuViewer(
         page.setPos(targetX, targetY, scale)
     }
 
-    private fun applyZoomFactor(factor: Float) {
+    protected open fun applyZoomFactor(factor: Float) {
         if (viewerState.width <= 0 || viewerState.height <= 0) return
         val page = viewerState.getPage(0) ?: return
         val scale = (page.scale * factor).coerceIn(page.homeScale, page.maxScale)
@@ -671,13 +852,13 @@ open class WebGpuViewer(
         colorFilterPass.cleanup()
     }
 
-    open val preloadAhead = 3
+    open val preloadAhead = 5
     open val preloadBehind = 2
 
     open val cacheSize: Int
         get() = 1 + preloadAhead + preloadBehind + if (isDualPageMode()) 3 else 1
 
-    private val cropBorders: Boolean
+    protected val cropBorders: Boolean
         get() =
             if (usesPagedCropBorders) {
                 preferences.cropBorders().get()
@@ -686,26 +867,46 @@ open class WebGpuViewer(
             }
 
     private val zoomStartPosition: Int
-        get() {
-            val pref = preferences.zoomStart().get()
-            return if (pref == 1) {
-                if (isReversed) 3 else 2
-            } else {
-                pref
-            }
-        }
+        get() =
+            resolveWebGpuZoomStartPosition(
+                pref = preferences.zoomStart().get(),
+                isVertical = isVertical,
+                isReversed = isReversed,
+            )
 
     fun isDualPageMode(): Boolean {
         if (isContinuous) return false
+        dualPageOverride?.let { return it }
         return when (preferences.pageLayout().get()) {
             PageLayout.DOUBLE_PAGES.value -> true
             PageLayout.AUTOMATIC.value -> {
                 val width = viewerState.width
                 val height = viewerState.height
-                width > 0 && height > 0 && width.toFloat() / height > 1f
+                if (width > 0 && height > 0) {
+                    width.toFloat() / height > 1f
+                } else {
+                    activity.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+                }
             }
             else -> false
         }
+    }
+
+    fun setDualPageOverride(enabled: Boolean?) {
+        if (isContinuous || dualPageOverride == enabled) return
+        dualPageOverride = enabled
+        if (!isDualPageMode()) {
+            doublePageShifted = false
+        }
+        synchronized(lock) {
+            pageCache.values.forEach { (it as? ViewerReaderPage)?.spreadPage = null }
+            currentPage = currentPage?.let { getSpreadAnchor(it) }
+        }
+        currentPage?.let {
+            reportPageSelected(it)
+            preloadPages(it)
+        }
+        viewerState.invalidate()
     }
 
     private val anchorPosition get() = if (isReversed) SpreadPosition.RIGHT else SpreadPosition.LEFT
@@ -1031,21 +1232,37 @@ open class WebGpuViewer(
         }
     }
 
-    private fun preloadChapterThenRetry(chapter: ReaderChapter) {
+    protected fun onTransitionPageActive(
+        prevChapter: ReaderChapter?,
+        nextChapter: ReaderChapter?,
+    ) {
+        val curr = viewerChapters?.currChapter
+        val toChapter =
+            when {
+                prevChapter == null || nextChapter == null -> null
+                prevChapter == curr -> nextChapter
+                nextChapter == curr -> prevChapter
+                else -> nextChapter
+            } ?: return
+        requestChapterPreload(toChapter, retryError = true)
+    }
+
+    protected fun requestChapterPreload(
+        chapter: ReaderChapter,
+        retryError: Boolean = false,
+    ) {
+        val chapterState = chapter.state
+        val shouldRequest =
+            chapterState is ReaderChapter.State.Wait ||
+                (retryError && chapterState is ReaderChapter.State.Error)
+        if (!shouldRequest) return
         val chapterId = chapter.chapter.id
         synchronized(lock) {
             if (!chapterPreloadsInFlight.add(chapterId)) return
         }
-        scope.launch(Dispatchers.IO) {
+        scope.launch {
             try {
-                activity.viewModel.preloadChapter(chapter)
-                repeat(25) {
-                    if (chapter.state is ReaderChapter.State.Loaded) {
-                        currentPage?.let { preloadPages(it) }
-                        return@launch
-                    }
-                    delay(200.milliseconds)
-                }
+                host.requestPreload(chapter)
             } finally {
                 synchronized(lock) { chapterPreloadsInFlight.remove(chapterId) }
             }
@@ -1235,7 +1452,7 @@ open class WebGpuViewer(
                 }
             val hdrHeadroom = gainmap?.headroomStops ?: dec.hdrHeadroom
             val trimColors =
-                if (!animated && cropBorders && !isDualPageMode()) {
+                if (!animated && cropBorders) {
                     listOf(
                         floatArrayOf(1f, 1f, 1f),
                         floatArrayOf(0f, 0f, 0f),
@@ -1275,6 +1492,7 @@ open class WebGpuViewer(
             val firstDuration = firstFrame.duration
             firstFrame.close()
 
+            var decoded = false
             synchronized(lock) {
                 if (!pageInCache(page) || page.isDecoded || page.imagePage.destroyed) {
                     if (pageInCache(page)) page.state = PageState.IDLE
@@ -1286,7 +1504,7 @@ open class WebGpuViewer(
                 page.imagePage = imagePage
                 cleanupImage(old)
                 if (old.isOnScreen) imagePage.fadeIn()
-                if (!isDualPageMode() && !applyWideZoomIfNeeded(imagePage)) {
+                if (!isContinuous && !isDualPageMode() && !applyWideZoomIfNeeded(imagePage)) {
                     applyFitModeAnchor(imagePage)
                 }
                 page.state = PageState.IDLE
@@ -1306,7 +1524,11 @@ open class WebGpuViewer(
                     }
                 }
                 noteIfLone(page)
+                decoded = true
                 viewerState.invalidate()
+            }
+            if (decoded) {
+                onPageDecoded(page)
             }
         } finally {
             firstFrame.close()
@@ -1466,44 +1688,37 @@ open class WebGpuViewer(
         val pages = chapters.currChapter.pages
         if (pages.isNullOrEmpty()) return
 
+        val previousCurrChapterId = viewerChapters?.currChapter?.chapter?.id
+        val current = currentPage
+        val action =
+            resolveWebGpuChapterUpdate(
+                hasCurrentPage = current != null,
+                currentReaderChapterId = (current as? ViewerReaderPage)?.page?.chapter?.chapter?.id,
+                isCurrentPageTransition = current is ViewerTransitionPage,
+                previousCurrChapterId = previousCurrChapterId,
+                newCurrChapterId = chapters.currChapter.chapter.id,
+            )
+
         viewerChapters = chapters
 
-        val page = currentPage ?: getPage(pages[chapters.currChapter.requestedPage.coerceIn(0, pages.lastIndex)])
-        val anchor = getSpreadAnchor(page)
-        currentPage = anchor
-        reportPageSelected(anchor)
-        preloadPages(anchor)
-
-        viewerState.apply {
-            onPageChange = onPageChange@{ delta ->
-                val current = currentPage ?: return@onPageChange
-                var next = current
-                val step = if (delta > 0) 1 else -1
-                repeat(abs(delta)) {
-                    next = nextPage(next, step) ?: return@onPageChange
+        when (action) {
+            WebGpuChapterUpdateAction.INITIAL_LOAD,
+            WebGpuChapterUpdateAction.SWITCH_CHAPTER,
+            -> {
+                val targetReaderPage = pages[chapters.currChapter.requestedPage.coerceIn(0, pages.lastIndex)]
+                val anchor = getSpreadAnchor(getPage(targetReaderPage))
+                currentPage = anchor
+                onChapterTargetSelected(targetReaderPage, chapters.currChapter.requestedPageScrollFraction)
+                if (action == WebGpuChapterUpdateAction.INITIAL_LOAD) {
+                    reportPageSelected(anchor)
                 }
-                currentPage = next
-
-                val settled = next
-                this@WebGpuViewer.scope.launch {
-                    if (!isContinuous) {
-                        if (!activity.isScrollingThroughPagesOrChapters) {
-                            host.hideMenu()
-                        }
-                        reportPageSelected(settled)
-                    }
-                    preloadPages(settled)
-                    if (!isContinuous) {
-                        (settled as? ViewerTransitionPage)?.let { transitionPage ->
-                            if (transitionPage.prevChapter == null || transitionPage.nextChapter == null) {
-                                host.showMenu()
-                            }
-                        }
-                    }
-                }
+                preloadPages(anchor)
             }
-            invalidate()
+            WebGpuChapterUpdateAction.KEEP_CURRENT -> {
+                current?.let { preloadPages(it) }
+            }
         }
+        viewerState.invalidate()
     }
 
     override fun moveToPage(
@@ -1527,10 +1742,16 @@ open class WebGpuViewer(
         reportPageSelected(newPage)
         preloadPages(newPage)
 
-        (newPage as? ViewerTransitionPage)?.let { transition ->
-            if (transition.prevChapter == null || transition.nextChapter == null) {
+        val isEndOfManga = newPage is ViewerTransitionPage && newPage.nextChapter == null
+        if (!isContinuous) {
+            if (isEndOfManga) {
                 host.showMenu()
+            } else if (!activity.isScrollingThroughPagesOrChapters) {
+                host.hideMenu()
             }
+        }
+        if (newPage is ViewerTransitionPage) {
+            onTransitionPageActive(newPage.prevChapter, newPage.nextChapter)
         }
 
         if (previousPage == null) return
@@ -1635,7 +1856,7 @@ open class WebGpuViewer(
 
     private fun navigateSpread(direction: Int) {
         val target = currentPage?.let { nextPage(it, direction) } ?: return
-        moveToPage(target, animated = true)
+        moveToPage(target, animated = usePageTransitions)
     }
 
     override fun handleKeyEvent(event: KeyEvent): Boolean {
@@ -1681,7 +1902,9 @@ open class WebGpuViewer(
             }
             KeyEvent.KEYCODE_DPAD_DOWN -> {
                 if (activity.menuVisible) return false
-                if (isZoomedIn() && isDown) {
+                if (isContinuous) {
+                    if (isDown) moveToNext()
+                } else if (isZoomedIn() && isDown) {
                     pan(0f, PAN_STEP)
                 } else if (isInitialDown) {
                     moveToNext()
@@ -1689,14 +1912,16 @@ open class WebGpuViewer(
             }
             KeyEvent.KEYCODE_DPAD_UP -> {
                 if (activity.menuVisible) return false
-                if (isZoomedIn() && isDown) {
+                if (isContinuous) {
+                    if (isDown) moveToPrevious()
+                } else if (isZoomedIn() && isDown) {
                     pan(0f, -PAN_STEP)
                 } else if (isInitialDown) {
                     moveToPrevious()
                 }
             }
-            KeyEvent.KEYCODE_PAGE_DOWN -> if (isInitialDown) moveToNext()
-            KeyEvent.KEYCODE_PAGE_UP -> if (isInitialDown) moveToPrevious()
+            KeyEvent.KEYCODE_PAGE_DOWN -> if (isInitialDown || (isContinuous && isDown)) moveToNext()
+            KeyEvent.KEYCODE_PAGE_UP -> if (isInitialDown || (isContinuous && isDown)) moveToPrevious()
             KeyEvent.KEYCODE_BUTTON_L1 -> if (isInitialDown) moveToPrevious()
             KeyEvent.KEYCODE_BUTTON_R1 -> if (isInitialDown) moveToNext()
             KeyEvent.KEYCODE_BUTTON_Y -> if (isDown) zoomIn()

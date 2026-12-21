@@ -175,3 +175,71 @@ internal fun resolveWebGpuTapAction(
     val (x, y) = clampWebGpuTapCoordinate(normalizedX, normalizedY) ?: return ViewerNavigation.NavigationRegion.MENU
     return navigator.getAction(PointF(x, y))
 }
+
+internal enum class WebGpuChapterUpdateAction {
+    INITIAL_LOAD,
+    SWITCH_CHAPTER,
+    KEEP_CURRENT,
+}
+
+internal fun resolveWebGpuChapterUpdate(
+    hasCurrentPage: Boolean,
+    currentReaderChapterId: Long?,
+    isCurrentPageTransition: Boolean,
+    previousCurrChapterId: Long?,
+    newCurrChapterId: Long?,
+): WebGpuChapterUpdateAction {
+    if (!hasCurrentPage) return WebGpuChapterUpdateAction.INITIAL_LOAD
+    val isSameChapter =
+        when {
+            currentReaderChapterId != null -> currentReaderChapterId == newCurrChapterId
+            isCurrentPageTransition -> previousCurrChapterId == newCurrChapterId
+            else -> false
+        }
+    return if (isSameChapter) {
+        WebGpuChapterUpdateAction.KEEP_CURRENT
+    } else {
+        WebGpuChapterUpdateAction.SWITCH_CHAPTER
+    }
+}
+
+internal fun shouldInsertWebGpuTransition(
+    alwaysShowTransition: Boolean,
+    hasMissingChapters: Boolean,
+    adjacentPagesLoaded: Boolean,
+): Boolean = alwaysShowTransition || hasMissingChapters || !adjacentPagesLoaded
+
+internal fun resolveWebGpuZoomStartPosition(
+    pref: Int,
+    isVertical: Boolean,
+    isReversed: Boolean,
+): Int =
+    if (pref == 1) {
+        when {
+            isVertical -> 4
+            isReversed -> 3
+            else -> 2
+        }
+    } else {
+        pref
+    }
+
+// webgpuviewer treats minScale == 0f as locked to homeScale and > 0f as zoom-out enabled.
+internal fun resolveWebGpuContinuousMinScale(enableZoomOut: Boolean): Float = if (enableZoomOut) 0.1f else 0f
+
+internal fun computeContinuousInPageFraction(
+    scrollOffsetInPagePx: Int,
+    itemHeightPx: Int,
+    viewportHeightPx: Int,
+    isLastPage: Boolean,
+): Float {
+    if (itemHeightPx <= 0) return 0f
+    val denominator =
+        if (isLastPage) {
+            (itemHeightPx - viewportHeightPx).coerceAtLeast(0)
+        } else {
+            itemHeightPx
+        }
+    if (denominator <= 0) return 0f
+    return (scrollOffsetInPagePx.toFloat() / denominator.toFloat()).coerceIn(0f, 1f)
+}
