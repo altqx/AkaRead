@@ -1,5 +1,6 @@
 package app.akaread.ui.reader.viewer.pager
 
+import android.graphics.Color
 import android.graphics.ColorFilter
 import android.graphics.PointF
 import android.view.InputDevice
@@ -21,8 +22,11 @@ import app.akaread.ui.reader.model.InsertPage
 import app.akaread.ui.reader.model.ReaderChapter
 import app.akaread.ui.reader.model.ReaderPage
 import app.akaread.ui.reader.model.ViewerChapters
+import app.akaread.ui.reader.settings.ReaderBackgroundColor
 import app.akaread.ui.reader.viewer.BaseViewer
+import app.akaread.ui.reader.viewer.BookCurlRenderConfig
 import app.akaread.ui.reader.viewer.BookFoldPageTransformer
+import app.akaread.util.system.isInNightMode
 import app.akaread.ui.reader.viewer.GamepadHoldLoop
 import app.akaread.ui.reader.viewer.JOYSTICK_DEADZONE
 import app.akaread.ui.reader.viewer.JOYSTICK_PAN_INTERVAL_MS
@@ -220,6 +224,7 @@ abstract class PagerViewer(
         config.imagePropertyChangedListener = {
             activity.isScrollingThroughPagesOrChapters = true
             refreshAdapter()
+            applyBookFoldPageTransformer()
             activity.isScrollingThroughPagesOrChapters = false
         }
 
@@ -239,21 +244,51 @@ abstract class PagerViewer(
 
     private fun applyBookFoldPageTransformer() {
         pager.children.forEach { BookFoldPageTransformer.resetPage(it) }
-        if (config.bookFoldFlipEnabled) {
-            val reverseDrawingOrder = this !is R2LPagerViewer
-            val transformer =
-                BookFoldPageTransformer(
-                    isVertical = this is VerticalPagerViewer,
-                    isReversedProvider = { isReversed },
-                    isDoublePageProvider = { config.doublePages },
-                    intensityProvider = { (config.bookFoldFlipIntensity / 100f).coerceIn(0f, 1f) },
-                )
-            pager.setPageTransformer(reverseDrawingOrder, transformer, View.LAYER_TYPE_NONE)
-        } else {
+        val isVerticalPager = this is VerticalPagerViewer
+        if (config.bookFoldFlipEnabled && !isVerticalPager) {
             pager.setPageTransformer(false, null, View.LAYER_TYPE_NONE)
+            pager.updateBookCurlConfig(
+                BookCurlRenderConfig(
+                    enabled = true,
+                    isReversed = this is R2LPagerViewer,
+                    isDoublePage = config.doublePages,
+                    intensity = (config.bookFoldFlipIntensity / 100f).coerceIn(0f, 1f),
+                    paperBacksideColor = resolveCurlPaperBacksideColor(),
+                    pageColorFilter = pageColorFilter,
+                ),
+            )
+        } else {
+            pager.updateBookCurlConfig(BookCurlRenderConfig(enabled = false))
+            if (config.bookFoldFlipEnabled && isVerticalPager) {
+                val transformer =
+                    BookFoldPageTransformer(
+                        isVertical = true,
+                        isReversedProvider = { isReversed },
+                        isDoublePageProvider = { config.doublePages },
+                        intensityProvider = { (config.bookFoldFlipIntensity / 100f).coerceIn(0f, 1f) },
+                    )
+                pager.setPageTransformer(true, transformer, View.LAYER_TYPE_NONE)
+            } else {
+                pager.setPageTransformer(false, null, View.LAYER_TYPE_NONE)
+            }
         }
         pager.requestLayout()
     }
+
+    private fun resolveCurlPaperBacksideColor(): Int =
+        when (ReaderBackgroundColor.fromPreference(config.readerTheme)) {
+            ReaderBackgroundColor.WHITE -> Color.rgb(248, 246, 241)
+            ReaderBackgroundColor.GRAY -> Color.rgb(44, 46, 52)
+            ReaderBackgroundColor.BLACK -> Color.rgb(24, 24, 28)
+            ReaderBackgroundColor.SMART_PAGE,
+            ReaderBackgroundColor.SMART_THEME,
+            ->
+                if (activity.isInNightMode()) {
+                    Color.rgb(34, 36, 42)
+                } else {
+                    Color.rgb(248, 246, 241)
+                }
+        }
 
     /**
      * Creates a new ViewPager.
@@ -332,6 +367,9 @@ abstract class PagerViewer(
         pager.children
             .filterIsInstance(PagerPageHolder::class.java)
             .forEach { it.pageColorFilter = filter }
+        if (config.bookFoldFlipEnabled && this !is VerticalPagerViewer) {
+            applyBookFoldPageTransformer()
+        }
     }
 
     /**
@@ -507,6 +545,7 @@ abstract class PagerViewer(
                             .currentItem,
                     )?.first is ChapterTransition
         adapter.setChapters(chapters, forceTransition)
+        pager.invalidateBookCurlSnapshots()
 
         // Layout the pager once a chapter is being set
         if (pager.isGone) {

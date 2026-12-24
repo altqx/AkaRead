@@ -1235,7 +1235,7 @@ class ReaderActivity :
             val fullscreen = preferences.fullscreen().get()
             val systemCutoutInsets = insets.getInsetsIgnoringVisibility(systemBars() or displayCutout())
             val cutoutInsets = insets.getInsetsIgnoringVisibility(displayCutout())
-            if (!firstPass && lastVis != vis && fullscreen && !isInMultiWindowMode) {
+            if (!firstPass && lastVis != vis && fullscreen && !isInMultiWindowMode && !composeChromeState.marqueeCropActive) {
                 onVisibilityChange(vis)
             }
             firstPass = false
@@ -2439,7 +2439,11 @@ class ReaderActivity :
             composeChromeState.activeMenuButton = null
             composeChromeState.topBarVisible = false
             composeChromeState.bottomBarVisible = false
-            if (preferences.fullscreen().get() && !isInMultiWindowMode) {
+            if (composeChromeState.marqueeCropActive) {
+                wic.show(systemBars())
+                wic.isAppearanceLightStatusBars = false
+                wic.isAppearanceLightNavigationBars = false
+            } else if (preferences.fullscreen().get() && !isInMultiWindowMode) {
                 wic.hide(systemBars())
                 wic.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_DEFAULT
             } else {
@@ -4007,7 +4011,10 @@ class ReaderActivity :
         composeChromeState.marqueeCropIsWebtoon = isContinuousViewer
         composeChromeState.marqueeCropInitialScrollFraction = pageScrollFraction
         composeChromeState.marqueeCropActive = true
-        setMenuVisibility(false)
+        wic.show(systemBars())
+        wic.isAppearanceLightStatusBars = false
+        wic.isAppearanceLightNavigationBars = false
+        setMenuVisibility(false, animate = false)
         reEnableBackPressedCallBack()
         if (page.stream == null) return
         marqueeCropLoadJob =
@@ -4046,6 +4053,17 @@ class ReaderActivity :
         composeChromeState.marqueeCropInitialScrollFraction = 0f
         composeChromeState.marqueeCropActive = false
         clearMarqueeCropPreview()
+        wic.isAppearanceLightStatusBars = if (menuVisible) themeLightStatusBars else false
+        wic.isAppearanceLightNavigationBars =
+            if (menuVisible) {
+                themeLightStatusBars
+            } else {
+                window.decorView.rootWindowInsetsCompat?.hasSideNavBar() == true
+            }
+        if (!menuVisible && preferences.fullscreen().get() && !isInMultiWindowMode) {
+            wic.hide(systemBars())
+            wic.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_DEFAULT
+        }
         reEnableBackPressedCallBack()
     }
 

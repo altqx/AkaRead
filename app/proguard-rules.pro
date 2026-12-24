@@ -107,6 +107,11 @@
     public void destroy();
 }
 
+# BookCurlScroller injection into bundled DirectionalViewPager
+-keepclassmembers class androidx.viewpager.widget.DirectionalViewPager {
+    android.widget.Scroller mScroller;
+}
+
 # AkaRead kotlinx.serialization
 -keep,includedescriptorclasses class app.akaread.**$$serializer { *; }
 -keepclassmembers class app.akaread.** {

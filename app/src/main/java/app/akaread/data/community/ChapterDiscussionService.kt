@@ -1,5 +1,6 @@
 package app.akaread.data.community
 
+import app.akaread.BuildConfig
 import app.akaread.data.track.myanimelist.MyAnimeListApi
 import eu.kanade.tachiyomi.network.GET
 import eu.kanade.tachiyomi.network.POST
@@ -11,8 +12,6 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
-import kotlinx.serialization.json.jsonArray
-import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.put
@@ -65,6 +64,7 @@ class ChapterDiscussionService(
     private val client: OkHttpClient,
     private val json: Json = DEFAULT_JSON,
     private val malClientId: String = MyAnimeListApi.CLIENT_ID,
+    private val mangaDexUserAgent: String = DEFAULT_MANGADEX_USER_AGENT,
 ) {
     /**
      * Fetches chapter discussion links strictly on explicit user action.
@@ -79,14 +79,15 @@ class ChapterDiscussionService(
         val results = mutableListOf<ChapterDiscussionLink>()
         val cleanTitle = request.seriesTitle.trim()
         val chapterToken = formatChapterToken(request.chapterNumber, request.chapterLabel)
+        val parsedChapterNumber = request.chapterNumber?.takeIf { it.isFinite() && it >= 0f } ?: chapterToken?.toFloatOrNull()
 
+        val mangaDexLinks = mutableListOf<ChapterDiscussionLink>()
         val directChapterUuid = extractMangaDexChapterUuid(request.mangaDexChapterUuid)
-        var foundDirectMangaDexThread = false
         if (directChapterUuid != null) {
             runCatching {
                 val payload =
                     client
-                        .newCall(buildMangaDexStatisticsRequest(directChapterUuid))
+                        .newCall(buildMangaDexStatisticsRequest(directChapterUuid, mangaDexUserAgent))
                         .awaitSuccess()
                         .use { it.body.string() }
                 parseMangaDexChapterStatistics(
@@ -96,72 +97,101 @@ class ChapterDiscussionService(
                     chapterLabel = chapterToken,
                     json = json,
                 )
-            }.getOrNull()?.let {
-                results += it
-                foundDirectMangaDexThread = true
-            }
-        }
-        if (!foundDirectMangaDexThread && chapterToken != null) {
-            val resolvedMangaUuid =
-                extractMangaDexMangaUuid(request.mangaDexMangaUuid)
-                    ?: resolveMangaDexMangaUuidByTitle(cleanTitle)
-            if (resolvedMangaUuid != null) {
-                val threads = fetchMangaDexChapterThreadsByNumber(resolvedMangaUuid, chapterToken, cleanTitle)
-                if (threads.isNotEmpty()) {
-                    results += threads
-                    foundDirectMangaDexThread = true
-                }
-            }
+            }.getOrNull()?.let { mangaDexLinks += it }
         }
 
-        if (!foundDirectMangaDexThread && cleanTitle.isNotEmpty()) {
-            val scrapedThreads =
+        val mangaDexMatch =
+            extractMangaDexMangaUuid(request.mangaDexMangaUuid)?.let { MangaDexMangaMatch(it, null) }
+                ?: resolveMangaDexMangaByTitle(cleanTitle)
+        val canonicalMangaDexTitle = mangaDexMatch?.canonicalTitle?.takeIf { it.isNotBlank() }
+
+        if (mangaDexLinks.isEmpty() && chapterToken != null && mangaDexMatch != null) {
+            mangaDexLinks +=
+                fetchMangaDexChapterThreadsByNumber(
+                    mangaUuid = mangaDexMatch.uuid,
+                    chapterToken = chapterToken,
+                    seriesTitle = canonicalMangaDexTitle ?: cleanTitle,
+                )
+        }
+
+        // Licensed/DMCA'd series often lack English uploads on /chapter while keeping the English forum thread intact.
+        val hasActiveEnglishThread =
+            mangaDexLinks.any { link ->
+                (link.replyCount ?: 0) > 0 && link.title.contains("[EN]", ignoreCase = true)
+            }
+        if (!hasActiveEnglishThread && cleanTitle.isNotEmpty()) {
+            val scraped =
                 fetchMangaDexForumSearchThreads(
-                    seriesTitle = cleanTitle,
-                    chapterNumber = request.chapterNumber,
-                    chapterLabel = request.chapterLabel,
+                    primaryTitle = canonicalMangaDexTitle ?: cleanTitle,
+                    fallbackTitle = cleanTitle.takeIf { it != canonicalMangaDexTitle },
+                    chapterNumber = parsedChapterNumber,
+                    chapterLabel = chapterToken,
                     forSeries = false,
                 )
-            if (scrapedThreads.isNotEmpty()) {
-                results += scrapedThreads
-                foundDirectMangaDexThread = true
-            }
+            mangaDexLinks += scraped
         }
 
-        request.anilistMediaId?.takeIf { it > 0L }?.let { mediaId ->
+        val mergedMangaDexLinks = mergeMangaDexLinks(mangaDexLinks)
+        results += mergedMangaDexLinks
+
+        val resolvedAniList =
+            if (request.anilistMediaId != null && request.anilistMediaId > 0L) {
+                AniListMediaMatch(id = request.anilistMediaId, malId = request.malMediaId)
+            } else {
+                resolveAniListMediaByTitle(cleanTitle)
+            }
+
+        resolvedAniList?.id?.takeIf { it > 0L }?.let { mediaId ->
             runCatching {
+                val searchQuery = chapterToken?.let { "Chapter $it" }
                 val payload =
                     client
-                        .newCall(buildAniListThreadRequest(mediaId))
+                        .newCall(buildAniListThreadRequest(mediaId, search = searchQuery))
                         .awaitSuccess()
                         .use { it.body.string() }
-                parseAniListThreads(payload, request.chapterNumber, json)
+                parseAniListThreads(
+                    payload = payload,
+                    chapterNumber = parsedChapterNumber,
+                    strictChapterMatch = chapterToken != null,
+                    json = json,
+                )
             }.getOrDefault(emptyList()).let { results += it }
         }
 
         if (cleanTitle.isNotEmpty() && malClientId.isNotBlank()) {
+            val malTitle =
+                resolveMalMangaByTitle(cleanTitle)?.title
+                    ?: resolvedAniList?.romajiTitle
+                    ?: canonicalMangaDexTitle
+                    ?: cleanTitle
             runCatching {
                 val payload =
                     client
-                        .newCall(buildMalForumTopicsRequest(cleanTitle, request.chapterNumber, malClientId))
+                        .newCall(buildMalForumTopicsRequest(malTitle, parsedChapterNumber, malClientId))
                         .awaitSuccess()
                         .use { it.body.string() }
-                parseMalForumTopics(payload, json)
+                parseMalForumTopics(
+                    payload = payload,
+                    chapterNumber = parsedChapterNumber,
+                    strictChapterMatch = chapterToken != null,
+                    json = json,
+                )
             }.getOrDefault(emptyList()).let { results += it }
         }
 
-        if (!foundDirectMangaDexThread && cleanTitle.isNotEmpty()) {
+        if (mergedMangaDexLinks.isEmpty() && cleanTitle.isNotEmpty()) {
+            val searchTitle = canonicalMangaDexTitle ?: simplifySearchTitle(cleanTitle)
             val label =
                 if (chapterToken != null) {
-                    "$cleanTitle Ch. $chapterToken"
+                    "$searchTitle Ch. $chapterToken"
                 } else {
-                    cleanTitle
+                    searchTitle
                 }
             results +=
                 ChapterDiscussionLink(
                     provider = DiscussionProvider.MANGADEX,
                     title = label,
-                    url = buildMangaDexForumSearchUrl(cleanTitle, request.chapterNumber, request.chapterLabel),
+                    url = buildMangaDexForumSearchUrl(searchTitle, parsedChapterNumber, chapterToken),
                     isExternalSearch = true,
                 )
         }
@@ -177,12 +207,12 @@ class ChapterDiscussionService(
                 ChapterDiscussionLink(
                     provider = DiscussionProvider.REDDIT,
                     title = label,
-                    url = buildRedditSearchUrl(cleanTitle, request.chapterNumber, request.chapterLabel),
+                    url = buildRedditSearchUrl(cleanTitle, parsedChapterNumber, chapterToken),
                     isExternalSearch = true,
                 )
         }
 
-        return results.distinctBy { it.url }
+        return results.distinctBy { canonicalDedupeKey(it) }
     }
 
     /**
@@ -198,46 +228,50 @@ class ChapterDiscussionService(
         val results = mutableListOf<ChapterDiscussionLink>()
         val cleanTitle = request.seriesTitle.trim()
 
-        val resolvedMangaUuid =
-            extractMangaDexMangaUuid(request.mangaDexMangaUuid)
-                ?: resolveMangaDexMangaUuidByTitle(cleanTitle)
-        var foundDirectMangaDexThread = false
-        if (resolvedMangaUuid != null) {
-            val mangaDexThread =
-                runCatching {
-                    val payload =
-                        client
-                            .newCall(buildMangaDexMangaStatisticsRequest(resolvedMangaUuid))
-                            .awaitSuccess()
-                            .use { it.body.string() }
-                    parseMangaDexMangaStatistics(
-                        payload = payload,
-                        mangaUuid = resolvedMangaUuid,
-                        seriesTitle = cleanTitle,
-                        json = json,
-                    )
-                }.getOrNull()
-            if (mangaDexThread != null) {
-                results += mangaDexThread
-                foundDirectMangaDexThread = true
-            }
+        val mangaDexLinks = mutableListOf<ChapterDiscussionLink>()
+        val mangaDexMatch =
+            extractMangaDexMangaUuid(request.mangaDexMangaUuid)?.let { MangaDexMangaMatch(it, null) }
+                ?: resolveMangaDexMangaByTitle(cleanTitle)
+        val canonicalMangaDexTitle = mangaDexMatch?.canonicalTitle?.takeIf { it.isNotBlank() }
+
+        if (mangaDexMatch != null) {
+            runCatching {
+                val payload =
+                    client
+                        .newCall(buildMangaDexMangaStatisticsRequest(mangaDexMatch.uuid, mangaDexUserAgent))
+                        .awaitSuccess()
+                        .use { it.body.string() }
+                parseMangaDexMangaStatistics(
+                    payload = payload,
+                    mangaUuid = mangaDexMatch.uuid,
+                    seriesTitle = canonicalMangaDexTitle ?: cleanTitle,
+                    json = json,
+                )
+            }.getOrNull()?.let { mangaDexLinks += it }
         }
 
-        if (!foundDirectMangaDexThread && cleanTitle.isNotEmpty()) {
-            val scrapedSeriesThreads =
+        if (mangaDexLinks.isEmpty() && cleanTitle.isNotEmpty()) {
+            mangaDexLinks +=
                 fetchMangaDexForumSearchThreads(
-                    seriesTitle = cleanTitle,
+                    primaryTitle = canonicalMangaDexTitle ?: cleanTitle,
+                    fallbackTitle = cleanTitle.takeIf { it != canonicalMangaDexTitle },
                     chapterNumber = null,
                     chapterLabel = null,
                     forSeries = true,
                 )
-            if (scrapedSeriesThreads.isNotEmpty()) {
-                results += scrapedSeriesThreads
-                foundDirectMangaDexThread = true
-            }
         }
 
-        request.anilistMediaId?.takeIf { it > 0L }?.let { mediaId ->
+        val mergedMangaDexLinks = mergeMangaDexLinks(mangaDexLinks)
+        results += mergedMangaDexLinks
+
+        val resolvedAniList =
+            if (request.anilistMediaId != null && request.anilistMediaId > 0L) {
+                AniListMediaMatch(id = request.anilistMediaId, malId = request.malMediaId)
+            } else {
+                resolveAniListMediaByTitle(cleanTitle)
+            }
+
+        resolvedAniList?.id?.takeIf { it > 0L }?.let { mediaId ->
             runCatching {
                 val payload =
                     client
@@ -248,32 +282,45 @@ class ChapterDiscussionService(
             }.getOrDefault(emptyList()).let { results += it }
         }
 
-        request.malMediaId?.takeIf { it > 0L }?.let { malId ->
+        val malMatch =
+            if (cleanTitle.isNotEmpty() && malClientId.isNotBlank()) {
+                resolveMalMangaByTitle(cleanTitle)
+            } else {
+                null
+            }
+        val resolvedMalId =
+            request.malMediaId?.takeIf { it > 0L }
+                ?: resolvedAniList?.malId?.takeIf { it > 0L }
+                ?: malMatch?.id?.takeIf { it > 0L }
+
+        if (resolvedMalId != null) {
             results +=
                 ChapterDiscussionLink(
                     provider = DiscussionProvider.MYANIMELIST,
                     title = cleanTitle.ifEmpty { "MyAnimeList Forum" },
-                    url = "$MAL_MANGA_FORUM_BASE_URL$malId",
+                    url = "$MAL_MANGA_FORUM_BASE_URL$resolvedMalId",
                 )
         }
 
         if (cleanTitle.isNotEmpty() && malClientId.isNotBlank()) {
+            val malTitle = malMatch?.title ?: resolvedAniList?.romajiTitle ?: canonicalMangaDexTitle ?: cleanTitle
             runCatching {
                 val payload =
                     client
-                        .newCall(buildMalForumTopicsRequest(cleanTitle, chapterNumber = null, clientId = malClientId))
+                        .newCall(buildMalForumTopicsRequest(malTitle, chapterNumber = null, clientId = malClientId))
                         .awaitSuccess()
                         .use { it.body.string() }
-                parseMalForumTopics(payload, json)
+                parseMalForumTopics(payload, chapterNumber = null, json = json)
             }.getOrDefault(emptyList()).let { results += it }
         }
 
-        if (!foundDirectMangaDexThread && cleanTitle.isNotEmpty()) {
+        if (mergedMangaDexLinks.isEmpty() && cleanTitle.isNotEmpty()) {
+            val searchTitle = canonicalMangaDexTitle ?: simplifySearchTitle(cleanTitle)
             results +=
                 ChapterDiscussionLink(
                     provider = DiscussionProvider.MANGADEX,
-                    title = cleanTitle,
-                    url = buildMangaDexForumSearchUrl(cleanTitle, chapterNumber = null, chapterLabel = null),
+                    title = searchTitle,
+                    url = buildMangaDexForumSearchUrl(searchTitle, chapterNumber = null, chapterLabel = null),
                     isExternalSearch = true,
                 )
         }
@@ -288,18 +335,18 @@ class ChapterDiscussionService(
                 )
         }
 
-        return results.distinctBy { it.url }
+        return results.distinctBy { canonicalDedupeKey(it) }
     }
 
-    private suspend fun resolveMangaDexMangaUuidByTitle(seriesTitle: String): String? {
+    private suspend fun resolveMangaDexMangaByTitle(seriesTitle: String): MangaDexMangaMatch? {
         if (seriesTitle.isBlank()) return null
         return runCatching {
             val payload =
                 client
-                    .newCall(buildMangaDexMangaSearchRequest(seriesTitle))
+                    .newCall(buildMangaDexMangaSearchRequest(seriesTitle, userAgent = mangaDexUserAgent))
                     .awaitSuccess()
                     .use { it.body.string() }
-            parseMangaDexMangaSearchMatch(payload, seriesTitle, json)
+            parseMangaDexMangaSearchMatchDetails(payload, seriesTitle, json)
         }.getOrNull()
     }
 
@@ -312,7 +359,7 @@ class ChapterDiscussionService(
             runCatching {
                 val feedPayload =
                     client
-                        .newCall(buildMangaDexChapterFeedRequest(mangaUuid, chapterToken))
+                        .newCall(buildMangaDexChapterFeedRequest(mangaUuid, chapterToken, userAgent = mangaDexUserAgent))
                         .awaitSuccess()
                         .use { it.body.string() }
                 parseMangaDexFeedChapters(feedPayload, json)
@@ -323,7 +370,7 @@ class ChapterDiscussionService(
         return runCatching {
             val statsPayload =
                 client
-                    .newCall(buildMangaDexBatchChapterStatisticsRequest(chapterIds))
+                    .newCall(buildMangaDexBatchChapterStatisticsRequest(chapterIds, userAgent = mangaDexUserAgent))
                     .awaitSuccess()
                     .use { it.body.string() }
             parseMangaDexBatchChapterStatistics(
@@ -338,37 +385,81 @@ class ChapterDiscussionService(
     }
 
     private suspend fun fetchMangaDexForumSearchThreads(
-        seriesTitle: String,
+        primaryTitle: String,
+        fallbackTitle: String?,
         chapterNumber: Float?,
         chapterLabel: String?,
         forSeries: Boolean,
     ): List<ChapterDiscussionLink> {
-        if (seriesTitle.isBlank()) return emptyList()
+        val queries =
+            buildList {
+                if (primaryTitle.isNotBlank()) add(primaryTitle)
+                val simplifiedPrimary = simplifySearchTitle(primaryTitle)
+                if (simplifiedPrimary.isNotBlank() && simplifiedPrimary != primaryTitle) add(simplifiedPrimary)
+                if (!fallbackTitle.isNullOrBlank() && fallbackTitle != primaryTitle) {
+                    add(fallbackTitle)
+                    val simplifiedFallback = simplifySearchTitle(fallbackTitle)
+                    if (simplifiedFallback.isNotBlank() && simplifiedFallback != fallbackTitle) add(simplifiedFallback)
+                }
+            }.distinct()
+
+        for (title in queries) {
+            val found =
+                runCatching {
+                    val req =
+                        buildMangaDexForumSearchRequest(
+                            seriesTitle = title,
+                            chapterNumber = chapterNumber,
+                            chapterLabel = chapterLabel,
+                            userAgent = mangaDexUserAgent,
+                        )
+                    val html =
+                        client
+                            .newCall(req)
+                            .awaitSuccess()
+                            .use { it.body.string() }
+                    parseMangaDexForumSearchHtml(
+                        html = html,
+                        chapterNumber = chapterNumber,
+                        forSeries = forSeries,
+                    )
+                }.getOrDefault(emptyList())
+            if (found.isNotEmpty()) return found
+        }
+        return emptyList()
+    }
+
+    private suspend fun resolveAniListMediaByTitle(seriesTitle: String): AniListMediaMatch? {
+        if (seriesTitle.isBlank()) return null
         return runCatching {
-            val searchUrl =
-                buildMangaDexForumSearchUrl(
-                    seriesTitle = seriesTitle,
-                    chapterNumber = chapterNumber,
-                    chapterLabel = chapterLabel,
-                )
-            val html =
+            val payload =
                 client
-                    .newCall(GET(searchUrl))
+                    .newCall(buildAniListMediaSearchRequest(seriesTitle))
                     .awaitSuccess()
                     .use { it.body.string() }
-            parseMangaDexForumSearchHtml(
-                html = html,
-                chapterNumber = chapterNumber,
-                forSeries = forSeries,
-            )
-        }.getOrDefault(emptyList())
+            parseAniListMediaSearchMatch(payload, seriesTitle, json)
+        }.getOrNull()
+    }
+
+    private suspend fun resolveMalMangaByTitle(seriesTitle: String): MalMangaMatch? {
+        if (seriesTitle.isBlank() || malClientId.isBlank()) return null
+        return runCatching {
+            val payload =
+                client
+                    .newCall(buildMalMangaSearchRequest(seriesTitle, malClientId))
+                    .awaitSuccess()
+                    .use { it.body.string() }
+            parseMalMangaSearchMatch(payload, seriesTitle, json)
+        }.getOrNull()
     }
 
     companion object {
         const val REDDIT_SEARCH_BASE_URL = "https://www.reddit.com/r/manga/search/"
         const val ANILIST_GRAPHQL_URL = "https://graphql.anilist.co/"
         const val MAL_FORUM_TOPICS_URL = "https://api.myanimelist.net/v2/forum/topics"
+        const val MAL_MANGA_SEARCH_URL = "https://api.myanimelist.net/v2/manga"
         const val MAL_MANGA_FORUM_BASE_URL = "https://myanimelist.net/forum/?mangaid="
+        const val MAL_MANGA_SERIES_SUBBOARD_ID = 4
         const val MANGADEX_API_BASE_URL = "https://api.mangadex.org"
         const val MANGADEX_CHAPTER_STATS_URL = "https://api.mangadex.org/statistics/chapter"
         const val MANGADEX_MANGA_STATS_URL = "https://api.mangadex.org/statistics/manga"
@@ -377,7 +468,15 @@ class ChapterDiscussionService(
         const val MANGADEX_FORUM_SEARCH_BASE_URL = "https://forums.mangadex.org/search/search"
         const val MAL_CLIENT_ID_HEADER = "X-MAL-CLIENT-ID"
 
+        // MangaDex POWBlock challenges browser UAs on API/forum endpoints ("if this isn't a browser, don't send a browser UA").
+        val DEFAULT_MANGADEX_USER_AGENT: String = "AkaRead/${BuildConfig.VERSION_NAME} (Android)"
+
         private val REPLIES_COUNT_REGEX = Regex("""(?i)Replies:\s*([\d,]+)""")
+        private val MANGADEX_THREAD_ID_REGEX = Regex("""/threads/(?:[^/]+\.)?(\d+)/?""")
+        private val BARE_NUMBER_REGEX = Regex("""^\d+(?:\.\d+)?$""")
+        private val CHAPTER_LABEL_NUMBER_REGEX = Regex("""(?i)(?:\b(?:ch(?:apter)?\.?|ep(?:isode)?\.?)|#)\s*(\d+(?:\.\d+)?)\b""")
+        private val TRAILING_PARENS_REGEX = Regex("""\s*\([^)]*\)\s*$""")
+        private val SURROUNDING_BRACKETS_REGEX = Regex("""^[\[\u3010]\s*(.+?)\s*[\]\u3011]$""")
 
         private const val MANGADEX_ALL_RATINGS_QUERY =
             "contentRating%5B%5D=safe&contentRating%5B%5D=suggestive&contentRating%5B%5D=erotica&contentRating%5B%5D=pornographic"
@@ -392,6 +491,23 @@ class ChapterDiscussionService(
 
         private val MANGADEX_MANGA_URL_REGEX =
             Regex("""/(?:title|manga)/([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})""")
+
+        private const val ANILIST_MEDIA_SEARCH_QUERY =
+            """
+            query (${"$"}search: String) {
+              Page(page: 1, perPage: 5) {
+                media(search: ${"$"}search, type: MANGA, sort: [SEARCH_MATCH, POPULARITY_DESC]) {
+                  id
+                  idMal
+                  popularity
+                  title {
+                    romaji
+                    english
+                  }
+                }
+              }
+            }
+            """
 
         private const val ANILIST_THREAD_QUERY =
             """
@@ -408,13 +524,53 @@ class ChapterDiscussionService(
             }
             """
 
+        private const val ANILIST_THREAD_SEARCH_QUERY =
+            """
+            query (${"$"}mediaId: Int, ${"$"}search: String, ${"$"}perPage: Int) {
+              Page(page: 1, perPage: ${"$"}perPage) {
+                threads(mediaCategoryId: ${"$"}mediaId, search: ${"$"}search, sort: SEARCH_MATCH) {
+                  id
+                  title
+                  siteUrl
+                  replyCount
+                  createdAt
+                }
+              }
+            }
+            """
+
+        data class MangaDexMangaMatch(
+            val uuid: String,
+            val canonicalTitle: String? = null,
+        )
+
+        data class MangaDexChapterMeta(
+            val uuid: String,
+            val translatedLanguage: String? = null,
+            val title: String? = null,
+        )
+
+        data class AniListMediaMatch(
+            val id: Long,
+            val malId: Long? = null,
+            val romajiTitle: String? = null,
+        )
+
+        data class MalMangaMatch(
+            val id: Long,
+            val title: String,
+        )
+
+        private fun mangaDexHeaders(userAgent: String): Headers =
+            Headers.headersOf("User-Agent", userAgent.ifBlank { DEFAULT_MANGADEX_USER_AGENT })
+
         fun buildMangaDexForumSearchUrl(
             seriesTitle: String,
             chapterNumber: Float? = null,
             chapterLabel: String? = null,
         ): String {
-            val sanitizedTitle = sanitizeQuotedTerm(seriesTitle)
-            val chapterToken = formatChapterToken(chapterNumber, chapterLabel)?.let(::sanitizeQuotedTerm)
+            val sanitizedTitle = sanitizeSearchTerm(seriesTitle)
+            val chapterToken = formatChapterToken(chapterNumber, chapterLabel)
             val keywords =
                 buildString {
                     if (sanitizedTitle.isNotEmpty()) {
@@ -427,45 +583,145 @@ class ChapterDiscussionService(
                     }
                 }.trim()
             val encoded = URLEncoder.encode(keywords, StandardCharsets.UTF_8.name())
-            return "$MANGADEX_FORUM_SEARCH_BASE_URL?keywords=$encoded&t=post&c%5Btitle_only%5D=1"
+            return "$MANGADEX_FORUM_SEARCH_BASE_URL?keywords=$encoded&c%5Btitle_only%5D=1"
         }
 
-        // Reddit blocks unauthenticated .json scraping with HTTP 403; open Custom Tab search instead.
+        fun buildMangaDexForumSearchRequest(
+            seriesTitle: String,
+            chapterNumber: Float? = null,
+            chapterLabel: String? = null,
+            userAgent: String = DEFAULT_MANGADEX_USER_AGENT,
+        ): Request =
+            GET(
+                url = buildMangaDexForumSearchUrl(seriesTitle, chapterNumber, chapterLabel),
+                headers = mangaDexHeaders(userAgent),
+            )
+
+        // Reddit blocks unauthenticated .json (403) and .rss (429); open search in browser using unquoted DISC terms.
         fun buildRedditSearchUrl(
             seriesTitle: String,
             chapterNumber: Float? = null,
             chapterLabel: String? = null,
         ): String {
-            val sanitizedTitle = sanitizeQuotedTerm(seriesTitle)
-            val chapterToken = formatChapterToken(chapterNumber, chapterLabel)?.let(::sanitizeQuotedTerm)
+            val simplifiedTitle = simplifySearchTitle(seriesTitle)
+            val chapterToken = formatChapterToken(chapterNumber, chapterLabel)
             val rawQuery =
                 buildString {
-                    append("flair:DISC")
-                    if (sanitizedTitle.isNotEmpty()) {
-                        append(" \"")
-                        append(sanitizedTitle)
-                        append('"')
+                    append("DISC")
+                    if (simplifiedTitle.isNotEmpty()) {
+                        append(' ')
+                        append(simplifiedTitle)
                     }
                     if (!chapterToken.isNullOrEmpty()) {
-                        append(" \"")
+                        append(' ')
                         append(chapterToken)
-                        append('"')
                     }
                 }
             val encodedQuery = URLEncoder.encode(rawQuery, StandardCharsets.UTF_8.name())
-            return "$REDDIT_SEARCH_BASE_URL?q=$encodedQuery&restrict_sr=1&sort=new"
+            val sort = if (!chapterToken.isNullOrEmpty()) "relevance" else "new"
+            return "$REDDIT_SEARCH_BASE_URL?q=$encodedQuery&restrict_sr=1&sort=$sort"
+        }
+
+        fun simplifySearchTitle(seriesTitle: String): String {
+            var current = sanitizeSearchTerm(seriesTitle)
+            if (current.isEmpty()) return ""
+            SURROUNDING_BRACKETS_REGEX.matchEntire(current)?.let { match ->
+                current = match.groupValues[1].trim()
+            }
+            val withoutParens = TRAILING_PARENS_REGEX.replace(current, "").trim()
+            if (withoutParens.length >= 4) {
+                current = withoutParens
+            }
+            val splitIndex =
+                listOf(":", " — ", " – ", " - ")
+                    .mapNotNull { sep -> current.indexOf(sep).takeIf { it >= 4 } }
+                    .minOrNull()
+            if (splitIndex != null) {
+                current = current.substring(0, splitIndex).trim()
+            }
+            return current
+        }
+
+        fun buildAniListMediaSearchRequest(seriesTitle: String): Request {
+            val payload =
+                buildJsonObject {
+                    put("query", ANILIST_MEDIA_SEARCH_QUERY.trimIndent())
+                    putJsonObject("variables") {
+                        put("search", seriesTitle.trim())
+                    }
+                }
+            return POST(
+                url = ANILIST_GRAPHQL_URL,
+                body = payload.toString().toRequestBody(jsonMime),
+            )
+        }
+
+        fun parseAniListMediaSearchMatch(
+            payload: String,
+            seriesTitle: String,
+            json: Json = DEFAULT_JSON,
+        ): AniListMediaMatch? {
+            val root = runCatching { json.parseToJsonElement(payload) as? JsonObject }.getOrNull() ?: return null
+            val mediaList =
+                (root["data"] as? JsonObject)
+                    ?.get("Page")
+                    ?.let { it as? JsonObject }
+                    ?.get("media")
+                    ?.let { it as? JsonArray }
+                    ?: return null
+            val target = normalizeTitle(seriesTitle)
+            val simpleTarget = normalizeTitle(simplifySearchTitle(seriesTitle))
+            if (target.isEmpty()) return null
+
+            data class Candidate(
+                val match: AniListMediaMatch,
+                val popularity: Int,
+                val exact: Boolean,
+                val related: Boolean,
+            )
+
+            val candidates =
+                mediaList.mapNotNull { element ->
+                    val obj = element as? JsonObject ?: return@mapNotNull null
+                    val id = obj["id"]?.jsonPrimitive?.longOrNull?.takeIf { it > 0L } ?: return@mapNotNull null
+                    val malId = obj["idMal"]?.jsonPrimitive?.longOrNull?.takeIf { it > 0L }
+                    val popularity = obj["popularity"]?.jsonPrimitive?.intOrNull ?: 0
+                    val titleObj = obj["title"] as? JsonObject
+                    val romaji = titleObj?.get("romaji")?.jsonPrimitive?.contentOrNull?.trim()
+                    val english = titleObj?.get("english")?.jsonPrimitive?.contentOrNull?.trim()
+                    val titles = listOfNotNull(romaji, english)
+                    val exact = titles.any { normalizeTitle(it) == target }
+                    val related = exact || titles.any { titlesLooselyMatch(it, target, simpleTarget) }
+                    Candidate(
+                        match = AniListMediaMatch(id = id, malId = malId, romajiTitle = romaji),
+                        popularity = popularity,
+                        exact = exact,
+                        related = related,
+                    )
+                }
+
+            return candidates
+                .filter { it.related }
+                .sortedWith(compareByDescending<Candidate> { it.exact }.thenByDescending { it.popularity })
+                .firstOrNull()
+                ?.match
         }
 
         fun buildAniListThreadRequest(
             mediaId: Long,
             perPage: Int = 10,
+            search: String? = null,
         ): Request {
+            val cleanSearch = search?.trim()?.takeIf { it.isNotEmpty() }
             val payload =
                 buildJsonObject {
-                    put("query", ANILIST_THREAD_QUERY.trimIndent())
+                    put("query", (if (cleanSearch != null) ANILIST_THREAD_SEARCH_QUERY else ANILIST_THREAD_QUERY).trimIndent())
                     putJsonObject("variables") {
                         put("mediaId", mediaId)
                         put("perPage", perPage.coerceIn(1, 25))
+                        if (cleanSearch != null) {
+                            put("search", cleanSearch)
+                        }
                     }
                 }
             return POST(
@@ -477,6 +733,7 @@ class ChapterDiscussionService(
         fun parseAniListThreads(
             payload: String,
             chapterNumber: Float? = null,
+            strictChapterMatch: Boolean = false,
             json: Json = DEFAULT_JSON,
         ): List<ChapterDiscussionLink> {
             val root = runCatching { json.parseToJsonElement(payload) as? JsonObject }.getOrNull() ?: return emptyList()
@@ -506,8 +763,73 @@ class ChapterDiscussionService(
                 }
 
             val chapterToken = formatChapterToken(chapterNumber, null) ?: return parsed
-            val chapterRegex = Regex("""(?i)\b(?:ch(?:apter)?\.?\s*)?${Regex.escape(chapterToken)}\b""")
-            return parsed.sortedByDescending { chapterRegex.containsMatchIn(it.title) }
+            val chapterRegex = buildChapterMatchRegex(chapterToken)
+            return if (strictChapterMatch) {
+                parsed.filter { chapterRegex.containsMatchIn(it.title) }
+            } else {
+                parsed.sortedByDescending { chapterRegex.containsMatchIn(it.title) }
+            }
+        }
+
+        fun buildMalMangaSearchRequest(
+            seriesTitle: String,
+            clientId: String = MyAnimeListApi.CLIENT_ID,
+            limit: Int = 5,
+        ): Request {
+            val encoded = URLEncoder.encode(seriesTitle.trim().take(64), StandardCharsets.UTF_8.name())
+            val url = "$MAL_MANGA_SEARCH_URL?q=$encoded&limit=${limit.coerceIn(1, 10)}&fields=id,title,alternative_titles,num_list_users"
+            return GET(
+                url = url,
+                headers = Headers.headersOf(MAL_CLIENT_ID_HEADER, clientId),
+            )
+        }
+
+        fun parseMalMangaSearchMatch(
+            payload: String,
+            seriesTitle: String,
+            json: Json = DEFAULT_JSON,
+        ): MalMangaMatch? {
+            val root = runCatching { json.parseToJsonElement(payload) as? JsonObject }.getOrNull() ?: return null
+            val data = root["data"] as? JsonArray ?: return null
+            val target = normalizeTitle(seriesTitle)
+            val simpleTarget = normalizeTitle(simplifySearchTitle(seriesTitle))
+            if (target.isEmpty()) return null
+
+            data class Candidate(
+                val match: MalMangaMatch,
+                val users: Int,
+                val exact: Boolean,
+                val related: Boolean,
+            )
+
+            val candidates =
+                data.mapNotNull { element ->
+                    val node = (element as? JsonObject)?.get("node") as? JsonObject ?: return@mapNotNull null
+                    val id = node["id"]?.jsonPrimitive?.longOrNull?.takeIf { it > 0L } ?: return@mapNotNull null
+                    val title = node["title"]?.jsonPrimitive?.contentOrNull?.trim()?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
+                    val users = node["num_list_users"]?.jsonPrimitive?.intOrNull ?: 0
+                    val altTitles = mutableListOf(title)
+                    (node["alternative_titles"] as? JsonObject)?.let { alt ->
+                        alt["en"]?.jsonPrimitive?.contentOrNull?.let(altTitles::add)
+                        (alt["synonyms"] as? JsonArray)?.forEach { syn ->
+                            syn.jsonPrimitive.contentOrNull?.let(altTitles::add)
+                        }
+                    }
+                    val exact = altTitles.any { normalizeTitle(it) == target }
+                    val related = exact || altTitles.any { titlesLooselyMatch(it, target, simpleTarget) }
+                    Candidate(
+                        match = MalMangaMatch(id = id, title = title),
+                        users = users,
+                        exact = exact,
+                        related = related,
+                    )
+                }
+
+            return candidates
+                .filter { it.related }
+                .sortedWith(compareByDescending<Candidate> { it.exact }.thenByDescending { it.users })
+                .firstOrNull()
+                ?.match
         }
 
         fun buildMalForumTopicsRequest(
@@ -521,12 +843,17 @@ class ChapterDiscussionService(
                 buildString {
                     append(seriesTitle.trim())
                     if (chapterToken != null) {
-                        append(" Chapter ")
+                        append(' ')
+                        // MAL full-text search indexes 4+ char tokens; omitting "Chapter" ranks 4-digit chapters accurately.
+                        if (chapterToken.length < 4) {
+                            append("Chapter ")
+                        }
                         append(chapterToken)
                     }
                 }.trim().take(64)
             val encodedQuery = URLEncoder.encode(query, StandardCharsets.UTF_8.name())
-            val url = "$MAL_FORUM_TOPICS_URL?q=$encodedQuery&limit=${limit.coerceIn(1, 25)}"
+            val url =
+                "$MAL_FORUM_TOPICS_URL?q=$encodedQuery&subboard_id=$MAL_MANGA_SERIES_SUBBOARD_ID&limit=${limit.coerceIn(1, 25)}"
             return GET(
                 url = url,
                 headers = Headers.headersOf(MAL_CLIENT_ID_HEADER, clientId),
@@ -535,29 +862,40 @@ class ChapterDiscussionService(
 
         fun parseMalForumTopics(
             payload: String,
+            chapterNumber: Float? = null,
+            strictChapterMatch: Boolean = false,
             json: Json = DEFAULT_JSON,
         ): List<ChapterDiscussionLink> {
             val root = runCatching { json.parseToJsonElement(payload) as? JsonObject }.getOrNull() ?: return emptyList()
             val data = root["data"] as? JsonArray ?: return emptyList()
-            return data.mapNotNull { element ->
-                val obj = element as? JsonObject ?: return@mapNotNull null
-                val id = obj["id"]?.jsonPrimitive?.longOrNull ?: return@mapNotNull null
-                val title = obj["title"]?.jsonPrimitive?.contentOrNull?.trim()?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
-                val createdAt =
-                    obj["created_at"]?.jsonPrimitive?.contentOrNull?.let { iso ->
-                        try {
-                            OffsetDateTime.parse(iso).toEpochSecond()
-                        } catch (_: DateTimeParseException) {
-                            null
+            val parsed =
+                data.mapNotNull { element ->
+                    val obj = element as? JsonObject ?: return@mapNotNull null
+                    val id = obj["id"]?.jsonPrimitive?.longOrNull ?: return@mapNotNull null
+                    val title = obj["title"]?.jsonPrimitive?.contentOrNull?.trim()?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
+                    val createdAt =
+                        obj["created_at"]?.jsonPrimitive?.contentOrNull?.let { iso ->
+                            try {
+                                OffsetDateTime.parse(iso).toEpochSecond()
+                            } catch (_: DateTimeParseException) {
+                                null
+                            }
                         }
-                    }
-                ChapterDiscussionLink(
-                    provider = DiscussionProvider.MYANIMELIST,
-                    title = title,
-                    url = "https://myanimelist.net/forum/?topicid=$id",
-                    replyCount = obj["number_of_posts"]?.jsonPrimitive?.intOrNull,
-                    createdAtEpochSec = createdAt,
-                )
+                    ChapterDiscussionLink(
+                        provider = DiscussionProvider.MYANIMELIST,
+                        title = title,
+                        url = "https://myanimelist.net/forum/?topicid=$id",
+                        replyCount = obj["number_of_posts"]?.jsonPrimitive?.intOrNull,
+                        createdAtEpochSec = createdAt,
+                    )
+                }
+
+            val chapterToken = formatChapterToken(chapterNumber, null) ?: return parsed
+            val chapterRegex = buildChapterMatchRegex(chapterToken)
+            return if (strictChapterMatch) {
+                parsed.filter { chapterRegex.containsMatchIn(it.title) }
+            } else {
+                parsed
             }
         }
 
@@ -588,10 +926,14 @@ class ChapterDiscussionService(
         fun buildMangaDexMangaSearchRequest(
             seriesTitle: String,
             limit: Int = 10,
+            userAgent: String = DEFAULT_MANGADEX_USER_AGENT,
         ): Request {
             val encoded = URLEncoder.encode(seriesTitle.trim(), StandardCharsets.UTF_8.name())
             return GET(
-                "$MANGADEX_API_BASE_URL/manga?title=$encoded&$MANGADEX_ALL_RATINGS_QUERY&order%5BfollowedCount%5D=desc&limit=${limit.coerceIn(1, 20)}",
+                url =
+                    "$MANGADEX_API_BASE_URL/manga?title=$encoded&$MANGADEX_ALL_RATINGS_QUERY" +
+                        "&order%5BfollowedCount%5D=desc&limit=${limit.coerceIn(1, 20)}",
+                headers = mangaDexHeaders(userAgent),
             )
         }
 
@@ -599,18 +941,29 @@ class ChapterDiscussionService(
             payload: String,
             seriesTitle: String,
             json: Json = DEFAULT_JSON,
-        ): String? {
+        ): String? = parseMangaDexMangaSearchMatchDetails(payload, seriesTitle, json)?.uuid
+
+        fun parseMangaDexMangaSearchMatchDetails(
+            payload: String,
+            seriesTitle: String,
+            json: Json = DEFAULT_JSON,
+        ): MangaDexMangaMatch? {
             val root = runCatching { json.parseToJsonElement(payload) as? JsonObject }.getOrNull() ?: return null
             val data = root["data"] as? JsonArray ?: return null
             val target = normalizeTitle(seriesTitle)
+            val simpleTarget = normalizeTitle(simplifySearchTitle(seriesTitle))
             if (target.isEmpty()) return null
-            var fallbackId: String? = null
+            var looseMatch: MangaDexMangaMatch? = null
             for (element in data) {
                 val obj = element as? JsonObject ?: continue
                 val id = obj["id"]?.jsonPrimitive?.contentOrNull?.takeIf { UUID_REGEX.matches(it) } ?: continue
                 val attrs = obj["attributes"] as? JsonObject ?: continue
+                val titleMap = attrs["title"] as? JsonObject
+                val primaryTitle =
+                    titleMap?.get("en")?.jsonPrimitive?.contentOrNull?.trim()?.takeIf { it.isNotEmpty() }
+                        ?: titleMap?.values?.firstNotNullOfOrNull { it.jsonPrimitive.contentOrNull?.trim()?.takeIf { s -> s.isNotEmpty() } }
                 val titles = mutableListOf<String>()
-                (attrs["title"] as? JsonObject)?.values?.forEach { v ->
+                titleMap?.values?.forEach { v ->
                     v.jsonPrimitive.contentOrNull?.let(titles::add)
                 }
                 (attrs["altTitles"] as? JsonArray)?.forEach { alt ->
@@ -619,31 +972,28 @@ class ChapterDiscussionService(
                     }
                 }
                 if (titles.any { normalizeTitle(it) == target }) {
-                    return id
+                    return MangaDexMangaMatch(uuid = id, canonicalTitle = primaryTitle)
                 }
-                if (fallbackId == null) {
-                    fallbackId = id
+                if (looseMatch == null && titles.any { titlesLooselyMatch(it, target, simpleTarget) }) {
+                    looseMatch = MangaDexMangaMatch(uuid = id, canonicalTitle = primaryTitle)
                 }
             }
-            return fallbackId
+            return looseMatch
         }
-
-        data class MangaDexChapterMeta(
-            val uuid: String,
-            val translatedLanguage: String? = null,
-            val title: String? = null,
-        )
 
         fun buildMangaDexChapterFeedRequest(
             mangaUuid: String,
             chapterToken: String,
             limit: Int = 50,
+            userAgent: String = DEFAULT_MANGADEX_USER_AGENT,
         ): Request {
             val encodedChapter = URLEncoder.encode(chapterToken.trim(), StandardCharsets.UTF_8.name())
             return GET(
-                "$MANGADEX_API_BASE_URL/chapter" +
-                    "?manga=${mangaUuid.trim()}&chapter=$encodedChapter&$MANGADEX_ALL_RATINGS_QUERY" +
-                    "&includeUnavailable=1&order%5BreadableAt%5D=desc&limit=${limit.coerceIn(1, 100)}",
+                url =
+                    "$MANGADEX_API_BASE_URL/chapter" +
+                        "?manga=${mangaUuid.trim()}&chapter=$encodedChapter&$MANGADEX_ALL_RATINGS_QUERY" +
+                        "&includeUnavailable=1&order%5BreadableAt%5D=desc&limit=${limit.coerceIn(1, 100)}",
+                headers = mangaDexHeaders(userAgent),
             )
         }
 
@@ -678,8 +1028,7 @@ class ChapterDiscussionService(
             if (html.isBlank()) return emptyList()
             val doc = Jsoup.parse(html, MANGADEX_FORUM_ORIGIN)
             val chapterToken = formatChapterToken(chapterNumber, null)
-            val chapterRegex =
-                chapterToken?.let { Regex("""(?i)\b(?:ch(?:apter)?\.?\s*)${Regex.escape(it)}\b""") }
+            val chapterRegex = chapterToken?.let(::buildChapterMatchRegex)
 
             data class Candidate(
                 val link: ChapterDiscussionLink,
@@ -716,7 +1065,8 @@ class ChapterDiscussionService(
                         row.selectFirst("div.contentRow-minor a[href*=/forums/]")?.attr("href").orEmpty()
                     val isChapterForum = forumHref.contains("chapter-discussions", ignoreCase = true)
                     val isMangaForum =
-                        forumHref.contains("manga-discussions", ignoreCase = true) ||
+                        forumHref.contains("series-discussions", ignoreCase = true) ||
+                            forumHref.contains("manga-discussions", ignoreCase = true) ||
                             forumHref.contains("/forums/manga", ignoreCase = true)
                     val matchesChapter = chapterRegex?.containsMatchIn(title) == true
                     Candidate(
@@ -751,25 +1101,43 @@ class ChapterDiscussionService(
                         .thenByDescending { it.matchesChapter }
                         .thenByDescending { it.link.replyCount ?: -1 },
                 ).map { it.link }
-                .distinctBy { it.url }
+                .distinctBy { canonicalDedupeKey(it) }
                 .take(maxResults.coerceAtLeast(1))
         }
 
-        fun buildMangaDexStatisticsRequest(chapterUuid: String): Request =
-            GET("$MANGADEX_CHAPTER_STATS_URL/${chapterUuid.trim()}")
+        fun buildMangaDexStatisticsRequest(
+            chapterUuid: String,
+            userAgent: String = DEFAULT_MANGADEX_USER_AGENT,
+        ): Request =
+            GET(
+                url = "$MANGADEX_CHAPTER_STATS_URL/${chapterUuid.trim()}",
+                headers = mangaDexHeaders(userAgent),
+            )
 
-        fun buildMangaDexBatchChapterStatisticsRequest(chapterUuids: List<String>): Request {
+        fun buildMangaDexBatchChapterStatisticsRequest(
+            chapterUuids: List<String>,
+            userAgent: String = DEFAULT_MANGADEX_USER_AGENT,
+        ): Request {
             val query =
                 chapterUuids
                     .map { it.trim() }
                     .filter { UUID_REGEX.matches(it) }
                     .distinct()
                     .joinToString("&") { "chapter%5B%5D=$it" }
-            return GET("$MANGADEX_CHAPTER_STATS_URL?$query")
+            return GET(
+                url = "$MANGADEX_CHAPTER_STATS_URL?$query",
+                headers = mangaDexHeaders(userAgent),
+            )
         }
 
-        fun buildMangaDexMangaStatisticsRequest(mangaUuid: String): Request =
-            GET("$MANGADEX_MANGA_STATS_URL/${mangaUuid.trim()}")
+        fun buildMangaDexMangaStatisticsRequest(
+            mangaUuid: String,
+            userAgent: String = DEFAULT_MANGADEX_USER_AGENT,
+        ): Request =
+            GET(
+                url = "$MANGADEX_MANGA_STATS_URL/${mangaUuid.trim()}",
+                headers = mangaDexHeaders(userAgent),
+            )
 
         fun parseMangaDexChapterStatistics(
             payload: String,
@@ -809,7 +1177,7 @@ class ChapterDiscussionService(
                         chapterTitle = meta?.title,
                         translatedLanguage = meta?.translatedLanguage,
                     )
-                }.distinctBy { it.url }
+                }.distinctBy { canonicalDedupeKey(it) }
                 .sortedByDescending { it.replyCount ?: -1 }
         }
 
@@ -881,7 +1249,43 @@ class ChapterDiscussionService(
                     chapterNumber.toBigDecimal().stripTrailingZeros().toPlainString()
                 }
             }
-            return chapterLabel?.trim()?.takeIf { it.isNotEmpty() }
+            val trimmed = chapterLabel?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+            if (BARE_NUMBER_REGEX.matches(trimmed)) return trimmed
+            return CHAPTER_LABEL_NUMBER_REGEX.find(trimmed)?.groupValues?.getOrNull(1)
+        }
+
+        private fun buildChapterMatchRegex(chapterToken: String): Regex =
+            Regex("""(?i)\b(?:ch(?:apter)?\.?\s*)${Regex.escape(chapterToken)}\b""")
+
+        private fun mergeMangaDexLinks(links: List<ChapterDiscussionLink>): List<ChapterDiscussionLink> =
+            links
+                .groupBy { canonicalDedupeKey(it) }
+                .values
+                .map { group ->
+                    group.maxByOrNull { (it.replyCount ?: -1) * 10 + if (it.title.length > 20) 1 else 0 }
+                        ?: group.first()
+                }.sortedByDescending { it.replyCount ?: -1 }
+
+        private fun canonicalDedupeKey(link: ChapterDiscussionLink): String {
+            if (link.provider == DiscussionProvider.MANGADEX) {
+                val threadId = MANGADEX_THREAD_ID_REGEX.find(link.url)?.groupValues?.getOrNull(1)
+                if (threadId != null) return "mangadex:thread:$threadId"
+            }
+            return link.url
+        }
+
+        private fun titlesLooselyMatch(
+            candidateTitle: String,
+            targetNormalized: String,
+            simpleTargetNormalized: String,
+        ): Boolean {
+            val cand = normalizeTitle(candidateTitle)
+            if (cand.isEmpty()) return false
+            if (cand == targetNormalized || cand == simpleTargetNormalized) return true
+            if (simpleTargetNormalized.length >= 5 && (cand.contains(simpleTargetNormalized) || simpleTargetNormalized.contains(cand))) {
+                return true
+            }
+            return false
         }
 
         private fun normalizeTitle(value: String): String =
@@ -890,7 +1294,12 @@ class ChapterDiscussionService(
                 .replace(Regex("[^\\p{L}\\p{N}]+"), " ")
                 .trim()
 
-        private fun sanitizeQuotedTerm(value: String): String =
-            value.replace('"', ' ').replace(Regex("\\s+"), " ").trim()
+        private fun sanitizeSearchTerm(value: String): String =
+            value
+                .replace('"', ' ')
+                .replace('“', ' ')
+                .replace('”', ' ')
+                .replace(Regex("\\s+"), " ")
+                .trim()
     }
 }

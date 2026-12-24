@@ -1,12 +1,24 @@
 package app.akaread.ui.reader.viewer.pager
 
 import android.content.Context
+import android.graphics.Canvas
 import android.os.Parcelable
 import android.view.HapticFeedbackConstants
 import android.view.KeyEvent
 import android.view.MotionEvent
+import android.view.View
+import android.view.animation.Interpolator
+import android.view.animation.PathInterpolator
+import android.widget.Scroller
 import androidx.viewpager.widget.DirectionalViewPager
+import androidx.viewpager.widget.ViewPager
+import app.akaread.ui.reader.viewer.BookCurlGeometry
+import app.akaread.ui.reader.viewer.BookCurlRenderConfig
+import app.akaread.ui.reader.viewer.BookCurlRenderer
 import app.akaread.ui.reader.viewer.GestureDetectorWithLongTap
+import app.akaread.util.system.animatorDurationScale
+import kotlin.math.abs
+import kotlin.math.roundToInt
 
 /**
  * Pager implementation that listens for tap and long tap and allows temporarily disabling touch
@@ -15,7 +27,7 @@ import app.akaread.ui.reader.viewer.GestureDetectorWithLongTap
  */
 open class Pager(
     context: Context,
-    isHorizontal: Boolean = true,
+    private val isHorizontal: Boolean = true,
 ) : DirectionalViewPager(context, isHorizontal) {
     /**
      * Tap listener function to execute when a tap is detected.
@@ -28,6 +40,154 @@ open class Pager(
     var longTapListener: ((MotionEvent) -> Boolean)? = null
 
     var isRestoring = false
+
+    private val curlRenderer = BookCurlRenderer()
+    private var curlConfig = BookCurlRenderConfig()
+    private var curlScrollState: Int = ViewPager.SCROLL_STATE_IDLE
+    private var curlPosition: Int = 0
+    private var curlOffset: Float = 0f
+    private var touchDownY: Float = 0f
+    private var activeDragTiltRadians: Float = 0f
+    private var defaultScroller: Scroller? = null
+    private var curlScrollerInstalled: Boolean = false
+
+    private val curlPageChangeListener =
+        object : ViewPager.OnPageChangeListener {
+            override fun onPageScrolled(
+                position: Int,
+                positionOffset: Float,
+                positionOffsetPixels: Int,
+            ) {
+                curlPosition = position
+                curlOffset = positionOffset
+                if (curlConfig.enabled && isHorizontal && BookCurlGeometry.isCurlActive(positionOffset)) {
+                    invalidate()
+                }
+            }
+
+            override fun onPageSelected(position: Int) = Unit
+
+            override fun onPageScrollStateChanged(state: Int) {
+                curlScrollState = state
+                if (state == ViewPager.SCROLL_STATE_IDLE) {
+                    activeDragTiltRadians = 0f
+                    curlOffset = 0f
+                    curlRenderer.release()
+                } else if (state == ViewPager.SCROLL_STATE_DRAGGING) {
+                    curlRenderer.invalidateSnapshots()
+                }
+            }
+        }
+
+    init {
+        addOnPageChangeListener(curlPageChangeListener)
+    }
+
+    fun updateBookCurlConfig(config: BookCurlRenderConfig) {
+        val wasEnabled = curlConfig.enabled
+        curlConfig = config
+        if (!config.enabled || !isHorizontal) {
+            activeDragTiltRadians = 0f
+            curlRenderer.release()
+            if (curlScrollerInstalled) {
+                restoreDefaultScroller()
+            }
+        } else {
+            curlRenderer.invalidateSnapshots()
+            if (!curlScrollerInstalled) {
+                installBookCurlScroller()
+            }
+        }
+        if (wasEnabled != config.enabled) {
+            invalidate()
+        }
+    }
+
+    fun invalidateBookCurlSnapshots() {
+        curlRenderer.invalidateSnapshots()
+    }
+
+    override fun onDetachedFromWindow() {
+        curlRenderer.release()
+        super.onDetachedFromWindow()
+    }
+
+    override fun dispatchDraw(canvas: Canvas) {
+        val activeCurl =
+            isHorizontal &&
+                curlConfig.enabled &&
+                BookCurlGeometry.isCurlActive(curlOffset)
+        if (activeCurl) {
+            val clientW = (width - paddingLeft - paddingRight).coerceAtLeast(1)
+            val leftView = findChildForPagePosition(curlPosition, clientW)
+            val rightView = findChildForPagePosition(curlPosition + 1, clientW)
+            if (leftView != null && rightView != null) {
+                val effectiveTilt =
+                    if (curlScrollState == ViewPager.SCROLL_STATE_DRAGGING) {
+                        activeDragTiltRadians
+                    } else {
+                        activeDragTiltRadians * 0.45f
+                    }
+                val drawn =
+                    curlRenderer.drawCurl(
+                        canvas = canvas,
+                        scrollX = scrollX,
+                        scrollY = scrollY,
+                        viewportWidth = width,
+                        viewportHeight = height,
+                        leftView = leftView,
+                        rightView = rightView,
+                        leftKey = System.identityHashCode(leftView) xor (curlPosition * 31),
+                        rightKey = System.identityHashCode(rightView) xor ((curlPosition + 1) * 31),
+                        positionOffset = curlOffset,
+                        tiltRadians = effectiveTilt,
+                        config = curlConfig,
+                    )
+                if (drawn) return
+            }
+        }
+        super.dispatchDraw(canvas)
+    }
+
+    private fun findChildForPagePosition(
+        pagePosition: Int,
+        clientWidth: Int,
+    ): View? {
+        val expectedLeft = pagePosition * clientWidth
+        var best: View? = null
+        var bestDist = Int.MAX_VALUE
+        for (i in 0 until childCount) {
+            val child = getChildAt(i)
+            val dist = abs(child.left - expectedLeft)
+            if (dist < bestDist && dist <= clientWidth / 3) {
+                bestDist = dist
+                best = child
+            }
+        }
+        return best
+    }
+
+    private fun installBookCurlScroller() {
+        runCatching {
+            val field = DirectionalViewPager::class.java.getDeclaredField("mScroller")
+            field.isAccessible = true
+            if (defaultScroller == null) {
+                defaultScroller = field.get(this) as? Scroller
+            }
+            field.set(this, BookCurlScroller(context, CURL_INTERPOLATOR))
+            curlScrollerInstalled = true
+        }
+    }
+
+    private fun restoreDefaultScroller() {
+        runCatching {
+            val original = defaultScroller ?: return
+            val field = DirectionalViewPager::class.java.getDeclaredField("mScroller")
+            field.isAccessible = true
+            field.set(this, original)
+            curlScrollerInstalled = false
+        }
+    }
 
     override fun onRestoreInstanceState(state: Parcelable?) {
         isRestoring = true
@@ -69,6 +229,23 @@ open class Pager(
      * Dispatches a touch event.
      */
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        if (isHorizontal && curlConfig.enabled) {
+            when (ev.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    touchDownY = ev.y
+                    activeDragTiltRadians = 0f
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    if (ev.pointerCount == 1) {
+                        activeDragTiltRadians =
+                            BookCurlGeometry.computeTiltRadiansFromDrag(
+                                dragDeltaY = ev.y - touchDownY,
+                                viewportHeight = height.toFloat(),
+                            )
+                    }
+                }
+            }
+        }
         val handled = super.dispatchTouchEvent(ev)
         if (isGestureDetectorEnabled) {
             gestureDetector.onTouchEvent(ev)
@@ -112,5 +289,34 @@ open class Pager(
      */
     fun setGestureDetectorEnabled(enabled: Boolean) {
         isGestureDetectorEnabled = enabled
+    }
+
+    private class BookCurlScroller(
+        private val ctx: Context,
+        interpolator: Interpolator,
+    ) : Scroller(ctx, interpolator) {
+        override fun startScroll(
+            startX: Int,
+            startY: Int,
+            dx: Int,
+            dy: Int,
+            duration: Int,
+        ) {
+            val scale = ctx.animatorDurationScale
+            val targetDuration =
+                if (scale <= 0f) {
+                    1
+                } else {
+                    // DirectionalViewPager passes 200ms for programmatic tap turns; stretch to Apple Books ~380ms sweep.
+                    val base = if (duration <= 210) TAP_CURL_DURATION_MS else duration.coerceIn(240, 460)
+                    (base * scale).roundToInt().coerceAtLeast(1)
+                }
+            super.startScroll(startX, startY, dx, dy, targetDuration)
+        }
+    }
+
+    companion object {
+        private const val TAP_CURL_DURATION_MS = 380
+        private val CURL_INTERPOLATOR: Interpolator = PathInterpolator(0.22f, 0.08f, 0.25f, 1.0f)
     }
 }

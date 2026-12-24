@@ -43,32 +43,57 @@ class CommunityAndFeedsTest {
                 chapterNumber = 12.5f,
             )
 
-        assertTrue(url.startsWith("https://www.reddit.com/r/manga/search/?q=flair%3ADISC+"))
-        assertTrue(url.endsWith("&restrict_sr=1&sort=new"))
+        assertTrue(url.startsWith("https://www.reddit.com/r/manga/search/?q=DISC+"))
+        assertTrue(url.endsWith("&restrict_sr=1&sort=relevance"))
+        assertFalse(url.contains("flair%3A", ignoreCase = true))
+        assertFalse(url.contains("%22", ignoreCase = true))
         assertFalse(url.contains(".json", ignoreCase = true))
-        assertTrue(url.contains("Love+%26+War"))
-        assertTrue(url.contains("%2212.5%22"))
+        assertTrue(url.contains("Kaguya-sama"))
+        assertTrue(url.contains("+12.5"))
 
-        val wholeChapterUrl =
+        val frierenUrl =
             ChapterDiscussionService.buildRedditSearchUrl(
-                seriesTitle = "One Piece",
-                chapterNumber = 1100.0f,
+                seriesTitle = "Frieren: Beyond Journey's End",
+                chapterNumber = 130f,
             )
-        assertTrue(wholeChapterUrl.contains("%221100%22"))
-        assertFalse(wholeChapterUrl.contains("1100.0"))
+        assertEquals(
+            "https://www.reddit.com/r/manga/search/?q=DISC+Frieren+130&restrict_sr=1&sort=relevance",
+            frierenUrl,
+        )
+
+        val seriesUrl =
+            ChapterDiscussionService.buildRedditSearchUrl(
+                seriesTitle = "[Oshi no Ko]",
+                chapterNumber = null,
+            )
+        assertEquals(
+            "https://www.reddit.com/r/manga/search/?q=DISC+Oshi+no+Ko&restrict_sr=1&sort=new",
+            seriesUrl,
+        )
+
+        assertEquals("130", ChapterDiscussionService.formatChapterToken(null, "Vol. 12 Ch. 130 - Beneath the Surface"))
+        assertNull(ChapterDiscussionService.formatChapterToken(null, "Special Extra Oneshot"))
 
         val requestedUrls = mutableListOf<String>()
+        val mangaDexUserAgents = mutableListOf<String?>()
         var malClientIdHeader: String? = null
         var malAuthHeader: String? = null
+        var malSubboardParam: String? = null
         val client =
             OkHttpClient
                 .Builder()
                 .addInterceptor { chain ->
                     val req = chain.request()
                     requestedUrls += req.url.toString()
+                    if (req.url.host.endsWith("mangadex.org")) {
+                        mangaDexUserAgents += req.header("User-Agent")
+                    }
                     if (req.url.host == "api.myanimelist.net") {
                         malClientIdHeader = req.header(ChapterDiscussionService.MAL_CLIENT_ID_HEADER)
                         malAuthHeader = req.header("Authorization")
+                        if (req.url.encodedPath.contains("/forum/topics")) {
+                            malSubboardParam = req.url.queryParameter("subboard_id")
+                        }
                     }
                     jsonResponse(req, "{}")
                 }.build()
@@ -91,8 +116,14 @@ class CommunityAndFeedsTest {
         assertTrue(enabledLinks.none { "mangadex.org/title/" in it.url })
         assertTrue(enabledLinks.any { it.provider == DiscussionProvider.REDDIT && it.isExternalSearch })
         assertTrue(requestedUrls.none { "reddit.com" in it || ".json" in it })
+        assertTrue(mangaDexUserAgents.isNotEmpty())
+        assertTrue(
+            "MangaDex requests must send non-browser AkaRead UA to avoid POWBlock",
+            mangaDexUserAgents.all { it != null && it.startsWith("AkaRead/") && !it.contains("Chrome") },
+        )
         assertEquals("test-mal-client", malClientIdHeader)
         assertNull(malAuthHeader)
+        assertEquals("4", malSubboardParam)
     }
 
     @Test
@@ -273,7 +304,7 @@ class CommunityAndFeedsTest {
                     <div class="contentRow-minor">
                       <ul>
                         <li>Replies: 1,350</li>
-                        <li>Forum: <a href="/forums/manga-discussions.59/">Manga Discussions</a></li>
+                        <li>Forum: <a href="/forums/series-discussions.57/">Series Discussions</a></li>
                       </ul>
                     </div>
                   </div>
@@ -292,6 +323,32 @@ class CommunityAndFeedsTest {
         assertEquals(1, scrapedSeries.size)
         assertEquals("https://forums.mangadex.org/threads/sousou-no-frieren.511107/", scrapedSeries[0].url)
         assertEquals(1350, scrapedSeries[0].replyCount)
+
+        // Verify strict chapter filtering drops future-chapter MAL spoilers when MAL ignores 1-3 digit numbers
+        val spoilerMalPayload =
+            """
+            {
+              "data": [
+                {"id": 1, "title": "Sousou no Frieren Chapter 147 Discussion", "number_of_posts": 90},
+                {"id": 2, "title": "Sousou no Frieren Chapter 130 Discussion", "number_of_posts": 45}
+              ]
+            }
+            """.trimIndent()
+        val filteredMal =
+            ChapterDiscussionService.parseMalForumTopics(
+                payload = spoilerMalPayload,
+                chapterNumber = 130f,
+                strictChapterMatch = true,
+            )
+        assertEquals(1, filteredMal.size)
+        assertEquals("Sousou no Frieren Chapter 130 Discussion", filteredMal.first().title)
+
+        // Verify non-MangaDex series doesn't blindly match unrelated data[0]
+        val unrelatedPayload =
+            """
+            {"data":[{"id":"$mangaUuid","attributes":{"title":{"en":"Completely Unrelated Fantasy"},"altTitles":[]}}]}
+            """.trimIndent()
+        assertNull(ChapterDiscussionService.parseMangaDexMangaSearchMatchDetails(unrelatedPayload, "Totally Different Comic"))
     }
 
     @Test

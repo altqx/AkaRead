@@ -72,9 +72,13 @@ class PagerConfig(
 
     var doublePages = preferences.pageLayout().get() == PageLayout.DOUBLE_PAGES.value
         set(value) {
+            val changed = field != value
             field = value
             if (!value) {
                 shiftDoublePage = false
+            }
+            if (changed) {
+                bookFoldChangedListener?.invoke()
             }
         }
 

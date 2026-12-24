@@ -504,4 +504,136 @@ class OpticalReaderCraftTest {
         assertEquals(ReaderDesktopKeyAction.ESCAPE, resolveReaderDesktopKeyAction(KeyEvent.KEYCODE_ESCAPE))
         assertNull(resolveReaderDesktopKeyAction(KeyEvent.KEYCODE_SLASH, isCtrlPressed = true))
     }
+
+    @Test
+    fun bookCurlGeometryPreservesEndpointFlatnessArcLengthAndDoublePageLanding() {
+        val w = 1000f
+        val h = 1600f
+        val cols = BookCurlGeometry.MESH_COLS
+        val rows = BookCurlGeometry.MESH_ROWS
+        val frontVerts = FloatArray(BookCurlGeometry.VERTEX_COUNT * 2)
+        val frontColors = IntArray(BookCurlGeometry.VERTEX_COUNT)
+        val backVerts = FloatArray(BookCurlGeometry.VERTEX_COUNT * 2)
+        val backColors = IntArray(BookCurlGeometry.VERTEX_COUNT)
+
+        // Endpoint t = 0: completely flat front, zero shadow, no backside
+        val atZero =
+            BookCurlGeometry.computeFrame(
+                progress = 0f,
+                width = w,
+                height = h,
+                isDoublePage = false,
+                isReversed = false,
+                intensity = 0.8f,
+            )
+        assertEquals(0f, atZero.castShadowAlpha, 0.0001f)
+        assertFalse(BookCurlGeometry.hasVisibleBackside(atZero))
+        BookCurlGeometry.fillFrontMesh(atZero, frontVerts, frontColors)
+        for (c in 0..cols) {
+            val expectedX = (c.toFloat() / cols) * w
+            assertEquals(expectedX, frontVerts[c * 2], 0.01f)
+            assertEquals(0f, frontVerts[c * 2 + 1], 0.01f)
+        }
+
+        // Single-page mid-curl: front vertices never leak past crest silhouette, backside mirrors back
+        val midLtr =
+            BookCurlGeometry.computeFrame(
+                progress = 0.45f,
+                width = w,
+                height = h,
+                isDoublePage = false,
+                isReversed = false,
+                intensity = 0.7f,
+            )
+        assertTrue(midLtr.castShadowAlpha > 0f)
+        assertTrue(BookCurlGeometry.hasVisibleBackside(midLtr))
+        BookCurlGeometry.fillFrontMesh(midLtr, frontVerts, frontColors)
+        for (i in 0 until BookCurlGeometry.VERTEX_COUNT) {
+            assertTrue("Front vertex $i exceeded crest", frontVerts[i * 2] <= midLtr.crestScreenX + 0.05f)
+        }
+
+        // R2L mid-curl: front vertices never leak left of crest silhouette
+        val midRtl =
+            BookCurlGeometry.computeFrame(
+                progress = 0.45f,
+                width = w,
+                height = h,
+                isDoublePage = false,
+                isReversed = true,
+                intensity = 0.7f,
+            )
+        BookCurlGeometry.fillFrontMesh(midRtl, frontVerts, frontColors)
+        for (i in 0 until BookCurlGeometry.VERTEX_COUNT) {
+            assertTrue("R2L front vertex $i leaked past crest", frontVerts[i * 2] >= midRtl.crestScreenX - 0.05f)
+        }
+
+        // Inextensibility check: 3D arc length across cylindrical bend matches flat paper length
+        val sampleSteps = 200
+        val arcSpan = (kotlin.math.PI * midLtr.radius).toFloat()
+        val prev = FloatArray(3)
+        val curr = FloatArray(3)
+        BookCurlGeometry.deformPoint(midLtr, midLtr.foldU, h * 0.5f, prev)
+        var measuredArc = 0f
+        for (s in 1..sampleSteps) {
+            val u = midLtr.foldU + arcSpan * (s.toFloat() / sampleSteps)
+            BookCurlGeometry.deformPoint(midLtr, u, h * 0.5f, curr)
+            val dx = curr[0] - prev[0]
+            val dz = curr[2] - prev[2]
+            measuredArc += kotlin.math.hypot(dx.toDouble(), dz.toDouble()).toFloat()
+            prev[0] = curr[0]
+            prev[1] = curr[1]
+            prev[2] = curr[2]
+        }
+        assertEquals(arcSpan, measuredArc, arcSpan * 0.01f)
+
+        // Double-page L2R at t = 1: incoming left half of toBitmap lands 1:1 pixel-exact (screenX == texX)
+        val doubleEndLtr =
+            BookCurlGeometry.computeFrame(
+                progress = 1f,
+                width = w,
+                height = h,
+                isDoublePage = true,
+                isReversed = false,
+                intensity = 0.8f,
+            )
+        assertEquals(0f, doubleEndLtr.castShadowAlpha, 0.0001f)
+        BookCurlGeometry.fillBackMesh(doubleEndLtr, backVerts, backColors)
+        val halfCols = cols / 2
+        for (c in 0..halfCols) {
+            val texX = (c.toFloat() / cols) * w
+            val actualX = backVerts[c * 2]
+            assertEquals("Double-page L2R column $c must land pixel-exact", texX, actualX, 15f)
+        }
+
+        // Double-page R2L at t = 1: incoming right half of toBitmap lands 1:1 pixel-exact
+        val doubleEndRtl =
+            BookCurlGeometry.computeFrame(
+                progress = 1f,
+                width = w,
+                height = h,
+                isDoublePage = true,
+                isReversed = true,
+                intensity = 0.8f,
+            )
+        BookCurlGeometry.fillBackMesh(doubleEndRtl, backVerts, backColors)
+        for (c in halfCols..cols) {
+            val texX = (c.toFloat() / cols) * w
+            val actualX = backVerts[c * 2]
+            assertEquals("Double-page R2L column $c must land pixel-exact", texX, actualX, 15f)
+        }
+
+        // NaN & zero-dimension guard
+        val bad =
+            BookCurlGeometry.computeFrame(
+                progress = Float.NaN,
+                width = 0f,
+                height = -10f,
+                isDoublePage = false,
+                isReversed = false,
+                intensity = Float.POSITIVE_INFINITY,
+                tiltRadians = Float.NaN,
+            )
+        assertTrue(bad.radius.isFinite() && bad.foldU.isFinite() && bad.tiltRadians == 0f)
+        assertEquals(0f, BookCurlGeometry.computeTiltRadiansFromDrag(Float.NaN, h), 0.0001f)
+    }
 }

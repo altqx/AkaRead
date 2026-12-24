@@ -20,7 +20,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -58,13 +57,13 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import app.akaread.R
@@ -643,7 +642,7 @@ fun PanelMarqueeCropOverlay(
             }
         }
 
-    val studioBg = androidx.compose.ui.graphics.Color(0xF70A0B0E)
+    val studioBg = androidx.compose.ui.graphics.Color(0xFF0A0B0E)
     val scrimColor = androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.66f)
     val borderColor = androidx.compose.ui.graphics.Color.White
     val borderShadow = androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.5f)
@@ -830,26 +829,24 @@ fun PanelMarqueeCropOverlay(
             if (imageTiles.isNotEmpty()) {
                 if (scrollableWebtoon) {
                     val totalTilePxHeight = imageTiles.sumOf { it.height }.coerceAtLeast(1)
-                    Column(
-                        modifier =
-                            Modifier
-                                .fillMaxWidth()
-                                .graphicsLayer { translationY = -scrollOffsetPx },
-                    ) {
-                        imageTiles.forEach { tile ->
-                            val tileHeightDp =
-                                with(density) {
-                                    (webtoonMetrics.imageHeightPx * (tile.height.toFloat() / totalTilePxHeight)).toDp()
-                                }
-                            Image(
-                                bitmap = tile,
-                                contentDescription = null,
-                                contentScale = ContentScale.FillBounds,
-                                modifier =
-                                    Modifier
-                                        .fillMaxWidth()
-                                        .height(tileHeightDp),
-                            )
+                    ComposeCanvas(modifier = Modifier.fillMaxSize()) {
+                        val drawWidth = webtoonMetrics.imageWidthPx.roundToInt().coerceAtLeast(1)
+                        val stageH = size.height
+                        var tileTopF = -scrollOffsetPx
+                        for (tile in imageTiles) {
+                            val tileH = webtoonMetrics.imageHeightPx * (tile.height.toFloat() / totalTilePxHeight)
+                            val tileBottomF = tileTopF + tileH
+                            if (tileBottomF >= -2f && tileTopF <= stageH + 2f) {
+                                val dstTop = floor(tileTopF).toInt()
+                                val dstBottom = ceil(tileBottomF).toInt()
+                                val dstHeight = (dstBottom - dstTop).coerceAtLeast(1)
+                                drawImage(
+                                    image = tile,
+                                    dstOffset = IntOffset(0, dstTop),
+                                    dstSize = IntSize(drawWidth, dstHeight),
+                                )
+                            }
+                            tileTopF = tileBottomF
                         }
                     }
                 } else {
