@@ -94,6 +94,102 @@ class CommunityAndFeedsTest {
     }
 
     @Test
+    fun resolvesCrossSourceMangaDexChapterAndSeriesThreadsByUuidAndTitle() {
+        val mangaUuid = "a1b2c3d4-e5f6-4789-abcd-1234567890ab"
+        val chUuidLow = "11111111-2222-3333-4444-555555555555"
+        val chUuidHigh = "66666666-7777-8888-9999-aaaaaaaaaaaa"
+
+        assertEquals(
+            mangaUuid,
+            ChapterDiscussionService.extractMangaDexMangaUuid(
+                mangaUrl = "/manga/other-source-slug",
+                externalLinks = listOf("MangaDex" to "https://mangadex.org/title/$mangaUuid/frieren"),
+            ),
+        )
+
+        val client =
+            OkHttpClient
+                .Builder()
+                .addInterceptor { chain ->
+                    val req = chain.request()
+                    val url = req.url.toString()
+                    when {
+                        url.contains("/manga/$mangaUuid/feed") ->
+                            jsonResponse(
+                                req,
+                                """{"data":[{"id":"$chUuidLow"},{"id":"$chUuidHigh"}]}""",
+                            )
+                        url.contains("/statistics/chapter?") ->
+                            jsonResponse(
+                                req,
+                                """
+                                {
+                                  "statistics": {
+                                    "$chUuidLow": {"comments": {"threadId": 1001, "repliesCount": 5}},
+                                    "$chUuidHigh": {"comments": {"threadId": 1002, "repliesCount": 64}}
+                                  }
+                                }
+                                """.trimIndent(),
+                            )
+                        url.contains("/statistics/manga/$mangaUuid") ->
+                            jsonResponse(
+                                req,
+                                """
+                                {
+                                  "statistics": {
+                                    "$mangaUuid": {"comments": {"threadId": 9999, "repliesCount": 312}}
+                                  }
+                                }
+                                """.trimIndent(),
+                            )
+                        else -> jsonResponse(req, "{}")
+                    }
+                }.build()
+
+        val service = ChapterDiscussionService(client = client, malClientId = "")
+        val chapterLinks =
+            runBlocking {
+                service.fetchDiscussions(
+                    ChapterDiscussionRequest(
+                        seriesTitle = "Frieren",
+                        chapterNumber = 130f,
+                        mangaDexMangaUuid = mangaUuid,
+                    ),
+                    enabled = true,
+                )
+            }
+        assertEquals(DiscussionProvider.MANGADEX, chapterLinks.first().provider)
+        assertEquals("https://forums.mangadex.org/threads/1002", chapterLinks.first().url)
+        assertEquals(64, chapterLinks.first().replyCount)
+
+        val seriesLinks =
+            runBlocking {
+                service.fetchSeriesDiscussions(
+                    SeriesDiscussionRequest(
+                        seriesTitle = "Frieren",
+                        malMediaId = 126287L,
+                        mangaDexMangaUuid = mangaUuid,
+                    ),
+                    enabled = true,
+                )
+            }
+        assertEquals(DiscussionProvider.MANGADEX, seriesLinks[0].provider)
+        assertEquals("https://forums.mangadex.org/threads/9999", seriesLinks[0].url)
+        assertEquals(312, seriesLinks[0].replyCount)
+        assertTrue(seriesLinks.any { it.url == "https://myanimelist.net/forum/?mangaid=126287" })
+        assertTrue(seriesLinks.any { it.provider == DiscussionProvider.REDDIT && it.isExternalSearch })
+
+        val disabledSeriesLinks =
+            runBlocking {
+                service.fetchSeriesDiscussions(
+                    SeriesDiscussionRequest(seriesTitle = "Frieren", mangaDexMangaUuid = mangaUuid),
+                    enabled = false,
+                )
+            }
+        assertTrue(disabledSeriesLinks.isEmpty())
+    }
+
+    @Test
     fun parsesAniListMalAndMangaDexDiscussionPayloads() {
         val anilistPayload =
             """

@@ -1,5 +1,6 @@
 package app.akaread.ui.reader.compose
 
+import android.graphics.Bitmap
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
@@ -81,7 +82,6 @@ import app.akaread.ui.reader.settings.FlashColor
 import app.akaread.ui.reader.settings.OrientationType
 import app.akaread.ui.reader.settings.PageLayout
 import app.akaread.ui.reader.settings.ReadingModeType
-import app.akaread.ui.reader.viewer.BookFoldShadowOverlay
 import app.akaread.ui.reader.viewer.NormalizedCropRect
 import app.akaread.ui.reader.viewer.PanelMarqueeCropOverlay
 import app.akaread.ui.reader.viewer.ReaderMicroStatusBar
@@ -140,6 +140,10 @@ class ReaderComposeChromeState {
 
     var microStatusState by mutableStateOf(ReaderMicroStatusState())
     var marqueeCropActive by mutableStateOf(false)
+    var marqueeCropPreviewBitmap by mutableStateOf<Bitmap?>(null)
+    var marqueeCropOriginalWidth by mutableIntStateOf(0)
+    var marqueeCropOriginalHeight by mutableIntStateOf(0)
+    var marqueeCropForBookmark by mutableStateOf(false)
 
     var currentPageIndex by mutableIntStateOf(0)
     var showPageDogEar by mutableStateOf(true)
@@ -273,15 +277,6 @@ fun ReaderComposeChromeRoot(
     var topChromeHeightPx by remember { mutableIntStateOf(0) }
     var bottomChromeHeightPx by remember { mutableIntStateOf(0) }
     Box(modifier = modifier.fillMaxSize()) {
-        BookFoldShadowOverlay(
-            enabled = state.bookFoldShadowEnabled && !state.isContinuous,
-            intensity = state.bookFoldShadowIntensity,
-            spreadGapPx = state.bookFoldSpreadGapPx,
-            hasDualSpread = state.hasDualSpread,
-            gutterColor = state.bookFoldGutterColor,
-            drawGutterStrip = state.bookFoldDrawGutterStrip,
-        )
-
         if (state.microStatusState.visible &&
             !state.topBarVisible &&
             !state.bottomBarVisible &&
@@ -787,6 +782,10 @@ fun ReaderComposeChromeRoot(
 
         if (state.marqueeCropActive) {
             PanelMarqueeCropOverlay(
+                previewBitmap = state.marqueeCropPreviewBitmap,
+                originalWidth = state.marqueeCropOriginalWidth,
+                originalHeight = state.marqueeCropOriginalHeight,
+                forBookmark = state.marqueeCropForBookmark,
                 onConfirm = handlers.onMarqueeCropConfirm,
                 onDismiss = handlers.onMarqueeCropDismiss,
             )

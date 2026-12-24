@@ -45,8 +45,13 @@ class PagerConfig(
     var readerTheme = 0
         private set
 
-    var ambientEdgeBackground = false
+    var bookFoldFlipEnabled = preferences.bookFoldShadowEnabled().get()
         private set
+
+    var bookFoldFlipIntensity = preferences.bookFoldShadowIntensity().get()
+        private set
+
+    var bookFoldChangedListener: (() -> Unit)? = null
 
     var spreadGapDp = 0
         private set
@@ -143,8 +148,12 @@ class PagerConfig(
             .registerSkipInitial({ readerTheme = it }, { imagePropertyChangedListener?.invoke() })
 
         preferences
-            .ambientEdgeBackground()
-            .registerSkipInitial({ ambientEdgeBackground = it }, { imagePropertyChangedListener?.invoke() })
+            .bookFoldShadowEnabled()
+            .registerSkipInitial({ bookFoldFlipEnabled = it }, { bookFoldChangedListener?.invoke() })
+
+        preferences
+            .bookFoldShadowIntensity()
+            .registerSkipInitial({ bookFoldFlipIntensity = it }, { bookFoldChangedListener?.invoke() })
 
         preferences
             .doublePageSpreadGapDp()

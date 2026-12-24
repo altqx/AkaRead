@@ -10,6 +10,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.res.Configuration
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.drawable.BitmapDrawable
@@ -85,6 +86,7 @@ import app.akaread.data.preference.asImmediateFlowIn
 import app.akaread.data.preference.toggle
 import app.akaread.data.track.TrackService
 import app.akaread.databinding.ReaderActivityBinding
+import ca.mpreg.imagedecoder.ImageDecoder
 import app.akaread.presentation.reader.ReaderBottomButtonId
 import app.akaread.presentation.reader.ReaderBottomButtonUi
 import app.akaread.presentation.reader.ReaderSettingsState
@@ -314,6 +316,7 @@ class ReaderActivity :
     private var microStatusTickerJob: Job? = null
     private var marqueeCropTargetPage: ReaderPage? = null
     private var marqueeCropForBookmark: Boolean = false
+    private var marqueeCropLoadJob: Job? = null
 
     private val pageBookmarkManager by lazy { applicationContext.appGraph.pageBookmarkManager }
     private var chapterPageBookmarks: List<PageBookmark> = emptyList()
@@ -617,6 +620,7 @@ class ReaderActivity :
      * Called when the activity is destroyed. Cleans up the viewer, configuration and any view.
      */
     override fun onDestroy() {
+        clearMarqueeCropPreview()
         pauseAutoScroll()
         audioController?.release()
         audioController = null
@@ -1426,7 +1430,6 @@ class ReaderActivity :
             preferences.readerVerticalSeekbarModes().asFlow(),
             preferences.readerVerticalSeekbarDockLeft().asFlow(),
             preferences.readerVerticalSeekbarHeightPercent().asFlow(),
-            preferences.ambientEdgeBackground().asFlow(),
             preferences.magnifyingLoupeEnabled().asFlow(),
             preferences.magnifyingLoupeZoom().asFlow(),
             preferences.bookFoldShadowEnabled().asFlow(),
@@ -1746,10 +1749,6 @@ class ReaderActivity :
                 preferences.webtoonPageLayout().set(it)
                 syncComposeSettingsState()
             },
-            onAmbientEdgeBackgroundChange = {
-                preferences.ambientEdgeBackground().set(it)
-                syncComposeSettingsState()
-            },
             onMagnifyingLoupeEnabledChange = {
                 preferences.magnifyingLoupeEnabled().set(it)
                 if (!it) dismissMagnifyingLoupe()
@@ -2044,7 +2043,6 @@ class ReaderActivity :
                 webtoonDoubleTapZoomEnabled = preferences.webtoonDoubleTapZoomEnabled().get(),
                 webtoonEnableZoomOut = preferences.webtoonEnableZoomOut().get(),
                 webtoonPageLayout = preferences.webtoonPageLayout().get(),
-                ambientEdgeBackground = preferences.ambientEdgeBackground().get(),
                 magnifyingLoupeEnabled = preferences.magnifyingLoupeEnabled().get(),
                 magnifyingLoupeZoom = preferences.magnifyingLoupeZoom().get(),
                 bookFoldShadowEnabled = preferences.bookFoldShadowEnabled().get(),
@@ -3540,21 +3538,29 @@ class ReaderActivity :
         val manga = viewModel.manga ?: return
         val chapterNumber = chapter?.chapter_number?.takeIf { it >= 0f }
         val chapterLabel = chapter?.preferredChapterName(this, manga, preferences)
-        val mangaDexUuid =
-            chapter
-                ?.url
-                ?.substringAfter("/chapter/", "")
-                ?.substringBefore('/')
-                ?.substringBefore('?')
-                ?.takeIf { it.isNotBlank() }
-        val request =
-            app.akaread.data.community.ChapterDiscussionRequest(
-                seriesTitle = manga.title,
-                chapterNumber = chapterNumber,
-                chapterLabel = chapterLabel,
-                mangaDexChapterUuid = mangaDexUuid,
+        val mangaDexChapterUuid = ChapterDiscussionService.extractMangaDexChapterUuid(chapter?.url)
+        val mangaDexMangaUuid =
+            ChapterDiscussionService.extractMangaDexMangaUuid(
+                mangaUrl = manga.url,
+                externalLinks = manga.externalLinks.map { it.name to it.url },
             )
         lifecycleScope.launch {
+            val tracks =
+                withContext(Dispatchers.IO) {
+                    manga.id?.let { appGraph.trackRepository.getBySeriesId(it) }.orEmpty()
+                }
+            val anilistMediaId = tracks.firstOrNull { it.syncId == app.akaread.data.track.TrackManager.ANILIST }?.remoteId
+            val malMediaId = tracks.firstOrNull { it.syncId == app.akaread.data.track.TrackManager.MYANIMELIST }?.remoteId
+            val request =
+                app.akaread.data.community.ChapterDiscussionRequest(
+                    seriesTitle = manga.title,
+                    chapterNumber = chapterNumber,
+                    chapterLabel = chapterLabel,
+                    anilistMediaId = anilistMediaId,
+                    malMediaId = malMediaId,
+                    mangaDexChapterUuid = mangaDexChapterUuid,
+                    mangaDexMangaUuid = mangaDexMangaUuid,
+                )
             val links =
                 withContext(Dispatchers.IO) {
                     appGraph.chapterDiscussionService.fetchDiscussions(request, enabled = true)
@@ -3572,7 +3578,15 @@ class ReaderActivity :
                 }
                 links.size == 1 -> openInBrowser(links.first().url)
                 else -> {
-                    val labels = links.map { "${it.provider.name}: ${it.title}" }.toTypedArray()
+                    val labels =
+                        links
+                            .map { link ->
+                                val replies =
+                                    link.replyCount?.takeIf { it > 0 }?.let {
+                                        " (${resources.getQuantityString(R.plurals.discussion_replies_count, it, it)})"
+                                    }.orEmpty()
+                                "${link.title}$replies"
+                            }.toTypedArray()
                     materialAlertDialog()
                         .setTitle(R.string.chapter_discussions)
                         .setItems(labels) { _, which ->
@@ -3937,17 +3951,87 @@ class ReaderActivity :
     }
 
     private fun openMarqueeCrop(page: ReaderPage) {
+        clearMarqueeCropPreview()
         marqueeCropTargetPage = page
+        composeChromeState.marqueeCropForBookmark = marqueeCropForBookmark
         composeChromeState.marqueeCropActive = true
         setMenuVisibility(false)
         reEnableBackPressedCallBack()
+        val streamProvider = page.stream ?: return
+        marqueeCropLoadJob =
+            lifecycleScope.launch(Dispatchers.IO) {
+                val decoded = runCatching { decodeMarqueePreview(streamProvider) }.getOrNull()
+                withContext(Dispatchers.Main) {
+                    if (!composeChromeState.marqueeCropActive || marqueeCropTargetPage !== page) {
+                        decoded?.first?.takeIf { !it.isRecycled }?.recycle()
+                        return@withContext
+                    }
+                    composeChromeState.marqueeCropPreviewBitmap = decoded?.first
+                    composeChromeState.marqueeCropOriginalWidth = decoded?.second ?: 0
+                    composeChromeState.marqueeCropOriginalHeight = decoded?.third ?: 0
+                }
+            }
     }
 
     private fun dismissMarqueeCrop() {
         marqueeCropTargetPage = null
         marqueeCropForBookmark = false
+        composeChromeState.marqueeCropForBookmark = false
         composeChromeState.marqueeCropActive = false
+        clearMarqueeCropPreview()
         reEnableBackPressedCallBack()
+    }
+
+    private fun clearMarqueeCropPreview() {
+        marqueeCropLoadJob?.cancel()
+        marqueeCropLoadJob = null
+        val previous = composeChromeState.marqueeCropPreviewBitmap
+        composeChromeState.marqueeCropPreviewBitmap = null
+        composeChromeState.marqueeCropOriginalWidth = 0
+        composeChromeState.marqueeCropOriginalHeight = 0
+        previous?.takeIf { !it.isRecycled }?.recycle()
+    }
+
+    private fun decodeMarqueePreview(
+        streamProvider: () -> java.io.InputStream,
+    ): Triple<Bitmap, Int, Int>? {
+        val bytes = streamProvider().use { it.readBytes() }
+        val maxEdge = 2048
+        val boundsOpts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, boundsOpts)
+        if (boundsOpts.outWidth > 0 && boundsOpts.outHeight > 0) {
+            var sampleSize = 1
+            while (
+                boundsOpts.outWidth / (sampleSize * 2) >= maxEdge ||
+                boundsOpts.outHeight / (sampleSize * 2) >= maxEdge
+            ) {
+                sampleSize *= 2
+            }
+            val decodeOpts = BitmapFactory.Options().apply { inSampleSize = sampleSize }
+            val bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, decodeOpts)
+            if (bmp != null) {
+                return Triple(bmp, boundsOpts.outWidth, boundsOpts.outHeight)
+            }
+        }
+        val full = ImageDecoder.open(java.io.ByteArrayInputStream(bytes)).use { it.decodeToBitmap() }
+        val origW = full.width
+        val origH = full.height
+        val longest = maxOf(origW, origH)
+        if (longest <= maxEdge) {
+            return Triple(full, origW, origH)
+        }
+        val scale = maxEdge.toFloat() / longest.toFloat()
+        val scaled =
+            Bitmap.createScaledBitmap(
+                full,
+                (origW * scale).toInt().coerceAtLeast(1),
+                (origH * scale).toInt().coerceAtLeast(1),
+                true,
+            )
+        if (scaled !== full) {
+            full.recycle()
+        }
+        return Triple(scaled, origW, origH)
     }
 
     private fun resolveViewerShareParams(activeViewer: BaseViewer?): Pair<Boolean, Int> {

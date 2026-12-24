@@ -151,8 +151,6 @@ fun ReaderSettingsScreen(
     val webgpuEinkPreset by webgpuEinkPresetPref.collectAsState()
     val readerShowFullMenuOnTapPref = remember { preferences.readerShowFullMenuOnTap() }
     val readerShowFullMenuOnTap by readerShowFullMenuOnTapPref.collectAsState()
-    val showChapterDiscussionsPref = remember { preferences.showChapterDiscussions() }
-    val showChapterDiscussions by showChapterDiscussionsPref.collectAsState()
     val readerBottomButtonsDefaults =
         remember(context) {
             ReaderBottomButton.BUTTONS_DEFAULTS
@@ -173,8 +171,6 @@ fun ReaderSettingsScreen(
     val defaultOrientationType by defaultOrientationTypePref.collectAsState()
     val readerThemePref = remember { preferences.readerTheme() }
     val readerTheme by readerThemePref.collectAsState()
-    val ambientEdgeBackgroundPref = remember { preferences.ambientEdgeBackground() }
-    val ambientEdgeBackground by ambientEdgeBackgroundPref.collectAsState()
     val magnifyingLoupeEnabledPref = remember { preferences.magnifyingLoupeEnabled() }
     val magnifyingLoupeEnabled by magnifyingLoupeEnabledPref.collectAsState()
     val magnifyingLoupeZoomPref = remember { preferences.magnifyingLoupeZoom() }
@@ -466,13 +462,11 @@ fun ReaderSettingsScreen(
                 put(Keys.webgpuColorizationPreset, 0)
                 put(Keys.webgpuEinkPreset, 0)
                 put(Keys.readerShowFullMenuOnTap, 0)
-                put(Keys.showChapterDiscussions, 0)
                 put(Keys.readerBottomButtons, 0)
                 put("info_certain_buttons_can_be_found", 1)
                 put("category_display", 2)
                 put(Keys.defaultOrientationType, 2)
                 put(Keys.readerTheme, 2)
-                put(Keys.ambientEdgeBackground, 2)
                 put(Keys.magnifyingLoupeEnabled, 2)
                 put(Keys.magnifyingLoupeZoom, 2)
                 put(Keys.readerMicroStatusBar, 2)
@@ -749,16 +743,6 @@ fun ReaderSettingsScreen(
                     )
                 }
                 item { shapes ->
-                    SwitchPreferenceRow(
-                        title = stringResource(R.string.pref_show_chapter_discussions),
-                        summary = stringResource(R.string.pref_show_chapter_discussions_summary),
-                        checked = showChapterDiscussions,
-                        onCheckedChange = { showChapterDiscussionsPref.set(it) },
-                        shapes = shapes,
-                        highlighted = highlightedKey == Keys.showChapterDiscussions,
-                    )
-                }
-                item { shapes ->
                     val title = stringResource(R.string.display_buttons_bottom_reader)
                     val allSelection = stringResource(R.string.display_options)
                     ListPreferenceRow(
@@ -852,16 +836,6 @@ fun ReaderSettingsScreen(
                         onCheckedChange = { showPageNumberPref.set(it) },
                         shapes = shapes,
                         highlighted = highlightedKey == Keys.showPageNumber,
-                    )
-                }
-                item { shapes ->
-                    SwitchPreferenceRow(
-                        title = stringResource(R.string.ambient_edge_background_long),
-                        summary = stringResource(R.string.ambient_edge_background_summary),
-                        checked = ambientEdgeBackground,
-                        onCheckedChange = { ambientEdgeBackgroundPref.set(it) },
-                        shapes = shapes,
-                        highlighted = highlightedKey == Keys.ambientEdgeBackground,
                     )
                 }
                 item { shapes ->
@@ -1297,6 +1271,30 @@ fun ReaderSettingsScreen(
                         )
                     }
                 }
+                item { shapes ->
+                    SwitchPreferenceRow(
+                        title = stringResource(R.string.book_fold_shadow),
+                        summary = stringResource(R.string.book_fold_shadow_summary),
+                        checked = bookFoldShadowEnabled,
+                        onCheckedChange = { bookFoldShadowEnabledPref.set(it) },
+                        shapes = shapes,
+                        highlighted = highlightedKey == Keys.bookFoldShadowEnabled,
+                    )
+                }
+                if (bookFoldShadowEnabled) {
+                    item { shapes ->
+                        SliderPreferenceRow(
+                            title = stringResource(R.string.book_fold_shadow_intensity),
+                            value = bookFoldShadowIntensity.toFloat(),
+                            valueRange = 10f..100f,
+                            steps = 8,
+                            valueLabel = "$bookFoldShadowIntensity%",
+                            onValueChange = { bookFoldShadowIntensityPref.set(((it / 10f).roundToInt() * 10).coerceIn(10, 100)) },
+                            shapes = shapes,
+                            highlighted = highlightedKey == Keys.bookFoldShadowIntensity,
+                        )
+                    }
+                }
                 if (pageLayout != PageLayout.SINGLE_PAGE.value) {
                     item { shapes ->
                         SwitchPreferenceRow(
@@ -1316,30 +1314,6 @@ fun ReaderSettingsScreen(
                             shapes = shapes,
                             highlighted = highlightedKey == Keys.virtualBlankPageAtStart,
                         )
-                    }
-                    item { shapes ->
-                        SwitchPreferenceRow(
-                            title = stringResource(R.string.book_fold_shadow),
-                            summary = stringResource(R.string.book_fold_shadow_summary),
-                            checked = bookFoldShadowEnabled,
-                            onCheckedChange = { bookFoldShadowEnabledPref.set(it) },
-                            shapes = shapes,
-                            highlighted = highlightedKey == Keys.bookFoldShadowEnabled,
-                        )
-                    }
-                    if (bookFoldShadowEnabled) {
-                        item { shapes ->
-                            SliderPreferenceRow(
-                                title = stringResource(R.string.book_fold_shadow_intensity),
-                                value = bookFoldShadowIntensity.toFloat(),
-                                valueRange = 10f..100f,
-                                steps = 8,
-                                valueLabel = "$bookFoldShadowIntensity%",
-                                onValueChange = { bookFoldShadowIntensityPref.set(((it / 10f).roundToInt() * 10).coerceIn(10, 100)) },
-                                shapes = shapes,
-                                highlighted = highlightedKey == Keys.bookFoldShadowIntensity,
-                            )
-                        }
                     }
                     item { shapes ->
                         SliderPreferenceRow(

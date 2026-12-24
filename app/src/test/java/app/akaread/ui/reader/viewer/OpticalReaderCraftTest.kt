@@ -88,9 +88,10 @@ class OpticalReaderCraftTest {
         assertEquals(fallback, AmbientEdgeColorSampler.sampleEdgeColor(IntArray(0), 0, 0, fallback))
         assertEquals(fallback, AmbientEdgeColorSampler.sampleRgbaBuffer(ByteBuffer.allocate(4), 10, 10, fallback))
 
-        assertTrue(AmbientEdgeColorSampler.isEnabled(ReaderBackgroundColor.AMBIENT_EDGE.prefValue, false))
-        assertTrue(AmbientEdgeColorSampler.isEnabled(ReaderBackgroundColor.BLACK.prefValue, true))
-        assertFalse(AmbientEdgeColorSampler.isEnabled(ReaderBackgroundColor.BLACK.prefValue, false))
+        assertTrue(AmbientEdgeColorSampler.isEnabled(ReaderBackgroundColor.SMART_PAGE.prefValue))
+        assertFalse(AmbientEdgeColorSampler.isEnabled(ReaderBackgroundColor.SMART_THEME.prefValue))
+        assertFalse(AmbientEdgeColorSampler.isEnabled(ReaderBackgroundColor.BLACK.prefValue))
+        assertEquals(ReaderBackgroundColor.SMART_PAGE, ReaderBackgroundColor.fromPreference(5))
     }
 
     @Test
@@ -162,26 +163,78 @@ class OpticalReaderCraftTest {
     }
 
     @Test
-    fun bookFoldShadowGeometryAndSpreadPairingEnforceSpineSymmetryAndBlankShift() {
-        val disabled = BookFoldShadowGeometry.compute(1200f, 0, 0.6f, hasDualSpread = false)
-        assertFalse(disabled.enabled)
-        assertTrue(disabled.stops.isEmpty())
+    fun bookFoldFlipMathAndSpreadPairingAnimateTurnsWithoutStaticRestOverlay() {
+        val atRest =
+            BookFoldFlipMath.compute(
+                position = 0f,
+                width = 1200f,
+                height = 1800f,
+                isDoublePage = true,
+                isReversed = false,
+                isVertical = false,
+                intensity = 0.8f,
+            )
+        assertTrue(atRest.visible)
+        assertEquals(0f, atRest.rotationY, 0.001f)
+        assertEquals(0f, atRest.translationX, 0.001f)
+        assertEquals(0f, atRest.foldShadeFactor, 0.0001f)
 
-        val zeroIntensity = BookFoldShadowGeometry.compute(1200f, 16, 0f, hasDualSpread = true)
-        assertFalse(zeroIntensity.enabled)
+        val singleLtrTurn =
+            BookFoldFlipMath.compute(
+                position = -0.5f,
+                width = 1200f,
+                height = 1800f,
+                isDoublePage = false,
+                isReversed = false,
+                isVertical = false,
+                intensity = 0.8f,
+            )
+        assertTrue(singleLtrTurn.visible)
+        assertEquals(0f, singleLtrTurn.pivotX, 0.01f)
+        assertEquals(-45f, singleLtrTurn.rotationY, 0.01f)
+        assertEquals(600f, singleLtrTurn.translationX, 0.01f)
+        assertTrue(singleLtrTurn.foldShadeFactor > 0f)
 
-        val normal = BookFoldShadowGeometry.compute(1200f, spreadGapPx = 0, intensity = 0.8f, hasDualSpread = true)
-        val gapped = BookFoldShadowGeometry.compute(1200f, spreadGapPx = 32, intensity = 0.8f, hasDualSpread = true)
-        assertTrue(normal.enabled)
-        assertEquals(600f, normal.spineCenterX, 0.01f)
-        assertTrue("Spread gap should widen shadow band", gapped.shadowHalfWidthPx > normal.shadowHalfWidthPx)
-        assertEquals(0f, normal.stops.first().second, 0.0001f)
-        assertEquals(0f, normal.stops.last().second, 0.0001f)
-        val centerStop = normal.stops.first { abs(it.first - 0.5f) < 0.001f }
-        assertTrue(normal.stops.all { it.second <= centerStop.second + 1e-6f })
-        for (i in 0 until normal.stops.size / 2) {
-            assertEquals(normal.stops[i].second, normal.stops[normal.stops.lastIndex - i].second, 1e-5f)
-        }
+        val singleRtlTurn =
+            BookFoldFlipMath.compute(
+                position = 0.5f,
+                width = 1200f,
+                height = 1800f,
+                isDoublePage = false,
+                isReversed = true,
+                isVertical = false,
+                intensity = 0.8f,
+            )
+        assertTrue(singleRtlTurn.visible)
+        assertEquals(1200f, singleRtlTurn.pivotX, 0.01f)
+        assertEquals(45f, singleRtlTurn.rotationY, 0.01f)
+
+        val doubleSpreadMidTurn =
+            BookFoldFlipMath.compute(
+                position = -0.25f,
+                width = 1200f,
+                height = 1800f,
+                isDoublePage = true,
+                isReversed = false,
+                isVertical = false,
+                intensity = 0.8f,
+            )
+        assertTrue(doubleSpreadMidTurn.visible)
+        assertEquals(600f, doubleSpreadMidTurn.pivotX, 0.01f)
+        assertEquals(45f, doubleSpreadMidTurn.rotationY, 0.01f)
+
+        val doubleSpreadBackface =
+            BookFoldFlipMath.compute(
+                position = -0.6f,
+                width = 1200f,
+                height = 1800f,
+                isDoublePage = true,
+                isReversed = false,
+                isVertical = false,
+                intensity = 0.8f,
+            )
+        assertFalse(doubleSpreadBackface.visible)
+        assertEquals(0f, doubleSpreadBackface.alpha, 0.001f)
 
         assertEquals(
             listOf(0 to 1, 2 to 3, 4 to null),
@@ -317,6 +370,55 @@ class OpticalReaderCraftTest {
         assertEquals(500, capped.targetWidth)
         assertEquals(6000, capped.totalHeight)
         assertNull(PanelCropAndStitch.computeVerticalStitchPlan(listOf(0 to 100, -1 to 50)))
+
+        val fittedPortrait =
+            PanelCropAndStitch.computeFittedImageBounds(
+                containerWidth = 1000f,
+                containerHeight = 1000f,
+                imageWidth = 500,
+                imageHeight = 1000,
+            )
+        assertEquals(250f, fittedPortrait.left, 0.01f)
+        assertEquals(0f, fittedPortrait.top, 0.01f)
+        assertEquals(500f, fittedPortrait.width, 0.01f)
+        assertEquals(1000f, fittedPortrait.height, 0.01f)
+
+        val baseRect = NormalizedCropRect(0.2f, 0.2f, 0.8f, 0.8f)
+        assertEquals(
+            CropDragHandle.TOP_LEFT,
+            PanelCropAndStitch.detectDragHandle(350f, 200f, baseRect, fittedPortrait, touchSlopPx = 32f),
+        )
+        assertEquals(
+            CropDragHandle.BOTTOM_RIGHT,
+            PanelCropAndStitch.detectDragHandle(650f, 800f, baseRect, fittedPortrait, touchSlopPx = 32f),
+        )
+        assertEquals(
+            CropDragHandle.LEFT_EDGE,
+            PanelCropAndStitch.detectDragHandle(350f, 500f, baseRect, fittedPortrait, touchSlopPx = 32f),
+        )
+        assertEquals(
+            CropDragHandle.MOVE,
+            PanelCropAndStitch.detectDragHandle(500f, 500f, baseRect, fittedPortrait, touchSlopPx = 32f),
+        )
+        assertEquals(
+            CropDragHandle.NEW_RECT,
+            PanelCropAndStitch.detectDragHandle(270f, 50f, baseRect, fittedPortrait, touchSlopPx = 32f),
+        )
+
+        val movedClamped = PanelCropAndStitch.applyHandleDrag(baseRect, CropDragHandle.MOVE, dxNorm = 0.5f, dyNorm = -0.5f)
+        assertEquals(0.4f, movedClamped.left, 0.0001f)
+        assertEquals(1f, movedClamped.right, 0.0001f)
+        assertEquals(0f, movedClamped.top, 0.0001f)
+        assertEquals(0.6f, movedClamped.bottom, 0.0001f)
+
+        val resizedMin = PanelCropAndStitch.applyHandleDrag(baseRect, CropDragHandle.LEFT_EDGE, dxNorm = 0.9f, dyNorm = 0f, minSpan = 0.1f)
+        assertEquals(0.7f, resizedMin.left, 0.0001f)
+        assertEquals(0.8f, resizedMin.right, 0.0001f)
+
+        val squarePreset = PanelCropAndStitch.applyAspectPreset(baseRect, aspectRatio = 1f, imageWidth = 800, imageHeight = 1600)
+        val squarePx = PanelCropAndStitch.clampPixelCropRect(squarePreset, 800, 1600)!!
+        assertTrue(abs(squarePx.width - squarePx.height) <= 2)
+        assertEquals(PanelCropAndStitch.FULL_PAGE_RECT, PanelCropAndStitch.applyAspectPreset(baseRect, null, 800, 1600))
     }
 
     @Test

@@ -449,12 +449,6 @@ private fun GeneralTab(
             )
             SheetCardDivider()
             SheetSwitchRow(
-                stringResource(R.string.ambient_edge_background_long),
-                state.ambientEdgeBackground,
-                onAmbientEdgeBackgroundChange,
-            )
-            SheetCardDivider()
-            SheetSwitchRow(
                 stringResource(R.string.magnifying_loupe),
                 state.magnifyingLoupeEnabled,
                 onMagnifyingLoupeEnabledChange,
@@ -822,6 +816,29 @@ private fun ViewerTab(
                 SheetSwitchRow(stringResource(R.string.crop_borders), state.cropBorders, onCropBordersChange)
                 SheetCardDivider()
                 SheetSwitchRow(stringResource(R.string.animate_page_transitions), state.pageTransitions, onPageTransitionsChange)
+                SheetCardDivider()
+                SheetSwitchRow(
+                    stringResource(R.string.book_fold_shadow),
+                    state.bookFoldShadowEnabled,
+                    onBookFoldShadowEnabledChange,
+                )
+                AnimatedVisibility(
+                    visible = state.bookFoldShadowEnabled,
+                    enter = expandVertically(spring(stiffness = Spring.StiffnessMediumLow)) + fadeIn(),
+                    exit = shrinkVertically(spring(stiffness = Spring.StiffnessMediumLow)) + fadeOut(),
+                ) {
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        SheetCardDivider()
+                        SliderRow(
+                            label = stringResource(R.string.book_fold_shadow_intensity),
+                            valueText = "${state.bookFoldShadowIntensity}%",
+                            value = state.bookFoldShadowIntensity.toFloat(),
+                            valueRange = 10f..100f,
+                            steps = 8,
+                            onValueChange = { onBookFoldShadowIntensityChange(((it / 10f).roundToInt() * 10).coerceIn(10, 100)) },
+                        )
+                    }
+                }
                 AnimatedVisibility(
                     visible = state.pageLayout != PageLayout.SINGLE_PAGE.value,
                     enter = expandVertically(spring(stiffness = Spring.StiffnessMediumLow)) + fadeIn(),
@@ -836,29 +853,6 @@ private fun ViewerTab(
                             state.virtualBlankPageAtStart,
                             onVirtualBlankPageAtStartChange,
                         )
-                        SheetCardDivider()
-                        SheetSwitchRow(
-                            stringResource(R.string.book_fold_shadow),
-                            state.bookFoldShadowEnabled,
-                            onBookFoldShadowEnabledChange,
-                        )
-                        AnimatedVisibility(
-                            visible = state.bookFoldShadowEnabled,
-                            enter = expandVertically(spring(stiffness = Spring.StiffnessMediumLow)) + fadeIn(),
-                            exit = shrinkVertically(spring(stiffness = Spring.StiffnessMediumLow)) + fadeOut(),
-                        ) {
-                            Column(modifier = Modifier.fillMaxWidth()) {
-                                SheetCardDivider()
-                                SliderRow(
-                                    label = stringResource(R.string.book_fold_shadow_intensity),
-                                    valueText = "${state.bookFoldShadowIntensity}%",
-                                    value = state.bookFoldShadowIntensity.toFloat(),
-                                    valueRange = 10f..100f,
-                                    steps = 8,
-                                    onValueChange = { onBookFoldShadowIntensityChange(((it / 10f).roundToInt() * 10).coerceIn(10, 100)) },
-                                )
-                            }
-                        }
                         SheetCardDivider()
                         SliderRow(
                             label = stringResource(R.string.double_page_spread_gap),

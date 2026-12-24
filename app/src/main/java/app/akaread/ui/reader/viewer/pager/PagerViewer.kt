@@ -22,6 +22,7 @@ import app.akaread.ui.reader.model.ReaderChapter
 import app.akaread.ui.reader.model.ReaderPage
 import app.akaread.ui.reader.model.ViewerChapters
 import app.akaread.ui.reader.viewer.BaseViewer
+import app.akaread.ui.reader.viewer.BookFoldPageTransformer
 import app.akaread.ui.reader.viewer.GamepadHoldLoop
 import app.akaread.ui.reader.viewer.JOYSTICK_DEADZONE
 import app.akaread.ui.reader.viewer.JOYSTICK_PAN_INTERVAL_MS
@@ -231,6 +232,26 @@ abstract class PagerViewer(
             activity.binding.navigationOverlay.setNavigation(config.navigator, showOnStart)
         }
         config.navigationModeInvertedListener = { activity.binding.navigationOverlay.showNavigationAgain() }
+
+        config.bookFoldChangedListener = { applyBookFoldPageTransformer() }
+        applyBookFoldPageTransformer()
+    }
+
+    private fun applyBookFoldPageTransformer() {
+        if (config.bookFoldFlipEnabled) {
+            val transformer =
+                BookFoldPageTransformer(
+                    isVertical = this is VerticalPagerViewer,
+                    isReversed = isReversed,
+                    isDoublePageProvider = { config.doublePages },
+                    intensityProvider = { (config.bookFoldFlipIntensity / 100f).coerceIn(0f, 1f) },
+                    isZoomedProvider = { isZoomedIn() },
+                )
+            pager.setPageTransformer(true, transformer)
+        } else {
+            pager.setPageTransformer(false, null)
+            pager.children.forEach { BookFoldPageTransformer.resetPage(it) }
+        }
     }
 
     /**

@@ -13,12 +13,8 @@ object AmbientEdgeColorSampler {
     private const val MAX_EDGE_SAMPLES = 96
     private const val MAX_BORDER_DEPTH = 3
 
-    fun isEnabled(
-        readerTheme: Int,
-        ambientPreferenceEnabled: Boolean,
-    ): Boolean =
-        ambientPreferenceEnabled ||
-            ReaderBackgroundColor.fromPreference(readerTheme) == ReaderBackgroundColor.AMBIENT_EDGE
+    fun isEnabled(readerTheme: Int): Boolean =
+        ReaderBackgroundColor.fromPreference(readerTheme) == ReaderBackgroundColor.SMART_PAGE
 
     fun sampleEdgeColor(
         pixels: IntArray,

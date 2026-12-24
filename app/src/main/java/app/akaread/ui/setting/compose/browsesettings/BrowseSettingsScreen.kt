@@ -55,6 +55,7 @@ fun BrowseSettingsScreen(
     val hideInLibraryItems by preferences.hideInLibraryItems().collectAsState()
     val showDuplicateInLibraryItems by preferences.showDuplicateInLibraryItems().collectAsState()
     val expandSourceMangaDescription by preferences.expandSourceMangaDescription().collectAsState()
+    val showChapterDiscussions by preferences.showChapterDiscussions().collectAsState()
     val automaticExtUpdates by preferences.automaticExtUpdates().collectAsState()
     val extensionRepos by preferences.extensionRepos().collectAsState()
     val canAutoInstallUpdates = remember { ExtensionManager.canAutoInstallUpdates() }
@@ -117,12 +118,14 @@ fun BrowseSettingsScreen(
                 put("browse_hide_in_library_items", 0)
                 put("browse_show_duplicate_in_library_items", 0)
                 put(PreferenceKeys.expandSourceMangaDescription, 0)
-                put("category_extensions", 1)
-                put(PreferenceKeys.automaticExtUpdates, 1)
-                put("pref_edit_extension_repos", 1)
-                put(PreferenceKeys.autoUpdateExtensions, 1)
-                put("notify_ext_updated", 1)
-                var nextIdx = 2
+                put("category_discussions", 1)
+                put(PreferenceKeys.showChapterDiscussions, 1)
+                put("category_extensions", 2)
+                put(PreferenceKeys.automaticExtUpdates, 2)
+                put("pref_edit_extension_repos", 2)
+                put(PreferenceKeys.autoUpdateExtensions, 2)
+                put("notify_ext_updated", 2)
+                var nextIdx = 3
                 if (showExtUpdateInfo) {
                     put("some_extensions_may_not_update", nextIdx++)
                 }
@@ -185,6 +188,24 @@ fun BrowseSettingsScreen(
                         onCheckedChange = { preferences.expandSourceMangaDescription().set(it) },
                         shapes = shapes,
                         highlighted = highlightedKey == PreferenceKeys.expandSourceMangaDescription,
+                    )
+                }
+            }
+        }
+
+        item(key = "group_discussions") {
+            SegmentedPreferenceGroup(
+                title = stringResource(R.string.category_discussions),
+                headerHighlighted = highlightedKey == "category_discussions",
+            ) {
+                item { shapes ->
+                    SwitchPreferenceRow(
+                        title = stringResource(R.string.pref_show_chapter_discussions),
+                        summary = stringResource(R.string.pref_show_chapter_discussions_summary),
+                        checked = showChapterDiscussions,
+                        onCheckedChange = { preferences.showChapterDiscussions().set(it) },
+                        shapes = shapes,
+                        highlighted = highlightedKey == PreferenceKeys.showChapterDiscussions,
                     )
                 }
             }

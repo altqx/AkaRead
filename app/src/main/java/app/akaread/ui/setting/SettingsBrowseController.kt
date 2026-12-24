@@ -141,6 +141,15 @@ class SettingsBrowseController : ComposeSettingsController() {
             }
 
             preferenceCategory {
+                titleRes = R.string.category_discussions
+                switchPreference {
+                    bindTo(preferences.showChapterDiscussions())
+                    titleRes = R.string.pref_show_chapter_discussions
+                    summaryRes = R.string.pref_show_chapter_discussions_summary
+                }
+            }
+
+            preferenceCategory {
                 titleRes = R.string.extensions
                 switchPreference {
                     key = PreferenceKeys.automaticExtUpdates

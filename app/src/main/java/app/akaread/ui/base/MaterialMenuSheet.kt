@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.DialogInterface
 import android.graphics.Color
 import android.view.View
+import android.view.ViewGroup
 import androidx.activity.ComponentActivity
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
@@ -24,6 +25,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -116,14 +119,32 @@ class MaterialMenuSheet(
             }
         }
 
-        setContentView(composeView)
+        setContentView(
+            composeView,
+            ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+            ),
+        )
+
+        findViewById<View>(com.google.android.material.R.id.design_bottom_sheet)
+            ?.setBackgroundColor(Color.TRANSPARENT)
+
+        behavior.apply {
+            isFitToContents = true
+            skipCollapsed = true
+            state = BottomSheetBehavior.STATE_EXPANDED
+        }
 
         super.setOnShowListener { dialog ->
             findViewById<View>(com.google.android.material.R.id.design_bottom_sheet)?.let { sheet ->
                 sheet.setBackgroundColor(Color.TRANSPARENT)
                 BottomSheetBehavior.from(sheet).apply {
+                    isFitToContents = true
                     skipCollapsed = true
-                    expand()
+                    if (state != BottomSheetBehavior.STATE_EXPANDED) {
+                        expand()
+                    }
                 }
             }
             acquireBlur()
@@ -278,25 +299,49 @@ private fun MaterialMenuSheetContent(
         }
 
         SheetCardGroup(modifier = Modifier.heightIn(max = listMaxHeight)) {
-            LazyColumn(
-                state = listState,
-                modifier =
-                    Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 6.dp),
-            ) {
-                itemsIndexed(items, key = { _, item -> item.id }) { index, item ->
-                    val isSelected = item.id in selectedIds
-                    val prevSelected = index > 0 && items[index - 1].id in selectedIds
-                    if (index > 0 && !isSelected && !prevSelected) {
-                        SheetCardDivider()
+            if (items.size <= 32) {
+                Column(
+                    modifier =
+                        Modifier
+                            .fillMaxWidth()
+                            .verticalScroll(rememberScrollState())
+                            .padding(vertical = 6.dp),
+                ) {
+                    items.forEachIndexed { index, item ->
+                        val isSelected = item.id in selectedIds
+                        val prevSelected = index > 0 && items[index - 1].id in selectedIds
+                        if (index > 0 && !isSelected && !prevSelected) {
+                            SheetCardDivider()
+                        }
+                        MaterialMenuRow(
+                            item = item,
+                            isSelected = isSelected,
+                            endDrawableRes = endDrawables[item.id] ?: item.endDrawableRes,
+                            onClick = { onItemClick(item.id) },
+                        )
                     }
-                    MaterialMenuRow(
-                        item = item,
-                        isSelected = isSelected,
-                        endDrawableRes = endDrawables[item.id] ?: item.endDrawableRes,
-                        onClick = { onItemClick(item.id) },
-                    )
+                }
+            } else {
+                LazyColumn(
+                    state = listState,
+                    modifier =
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 6.dp),
+                ) {
+                    itemsIndexed(items, key = { _, item -> item.id }) { index, item ->
+                        val isSelected = item.id in selectedIds
+                        val prevSelected = index > 0 && items[index - 1].id in selectedIds
+                        if (index > 0 && !isSelected && !prevSelected) {
+                            SheetCardDivider()
+                        }
+                        MaterialMenuRow(
+                            item = item,
+                            isSelected = isSelected,
+                            endDrawableRes = endDrawables[item.id] ?: item.endDrawableRes,
+                            onClick = { onItemClick(item.id) },
+                        )
+                    }
                 }
             }
         }

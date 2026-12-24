@@ -358,6 +358,7 @@ object MangaDetailsUiMapper {
             showEditButton = manga.favorite && !presenter.isLockedFromSearch,
             showNotesButton = manga.id != null && !presenter.isLockedFromSearch,
             showWebViewButton = presenter.source is HttpSource && !manga.isLocal(),
+            showDiscussionsButton = presenter.preferences.showChapterDiscussions().get() && !presenter.isLockedFromSearch,
             startReadingText =
                 if (presenter.chapters.isEmpty() || locked || query.isNotEmpty()) {
                     null

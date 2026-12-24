@@ -455,10 +455,10 @@ open class WebGpuViewer(
             .onEach { applyViewerPreferences(resetPages = true) }
             .launchIn(scope)
         preferences
-            .ambientEdgeBackground()
+            .bookFoldShadowEnabled()
             .asFlow()
             .drop(1)
-            .onEach { applyViewerPreferences(resetPages = true) }
+            .onEach { applyTransition() }
             .launchIn(scope)
         preferences
             .virtualBlankPageAtStart()
@@ -726,7 +726,6 @@ open class WebGpuViewer(
                 ReaderBackgroundColor.GRAY -> Color.rgb(32, 33, 37)
                 ReaderBackgroundColor.SMART_PAGE,
                 ReaderBackgroundColor.SMART_THEME,
-                ReaderBackgroundColor.AMBIENT_EDGE,
                 ->
                     activity.getResourceColor(R.attr.background)
             }.also { cachedBackgroundColor = it }
@@ -771,6 +770,15 @@ open class WebGpuViewer(
     }
 
     private fun applyTransition() {
+        if (!isContinuous && !isVertical && preferences.bookFoldShadowEnabled().get()) {
+            viewerState.transition =
+                when {
+                    isDualPageMode() -> TransitionFlip
+                    isReversed -> TransitionFlipLeft
+                    else -> TransitionFlipRight
+                }
+            return
+        }
         val transition = WebGpuTransitionAnimation.fromPreference(preferences.webgpuTransitionAnimation().get())
         viewerState.transition =
             when (transition) {
@@ -1530,8 +1538,7 @@ open class WebGpuViewer(
         }
 
         val themePref = preferences.readerTheme().get()
-        val useAmbientEdge =
-            AmbientEdgeColorSampler.isEnabled(themePref, preferences.ambientEdgeBackground().get())
+        val useAmbientEdge = AmbientEdgeColorSampler.isEnabled(themePref)
         val isSmartBg = ReaderBackgroundColor.fromPreference(themePref).isSmartColor
 
         val firstFrame = dec.decodeNext()
@@ -1544,7 +1551,7 @@ open class WebGpuViewer(
                         height = firstFrame.height,
                         fallbackColor = readerBackgroundColor(),
                     )
-                isSmartBg || useAmbientEdge -> null
+                isSmartBg -> null
                 else -> readerBackgroundColor()
             }
         var orphan: Image? = null

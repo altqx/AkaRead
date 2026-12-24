@@ -176,6 +176,7 @@ data class MangaDetailsUiState(
     val showEditButton: Boolean = false,
     val showNotesButton: Boolean = false,
     val showWebViewButton: Boolean = false,
+    val showDiscussionsButton: Boolean = false,
     val startReadingText: String? = null,
     val descriptionExpanded: Boolean = false,
     val scrollOffsetPx: Float = 0f,

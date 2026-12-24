@@ -42,6 +42,7 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material.icons.outlined.EditNote
+import androidx.compose.material.icons.outlined.Forum
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -116,6 +117,7 @@ fun MangaDetailsScreen(
     onEditNotesClick: () -> Unit = {},
     onWebViewClick: () -> Unit = {},
     onWebViewLongClick: (() -> Unit)? = null,
+    onDiscussionsClick: () -> Unit = {},
     onStartReadingClick: () -> Unit = {},
     onChapterFilterClick: () -> Unit = {},
     onToggleDescription: (() -> Unit)? = null,
@@ -232,6 +234,7 @@ fun MangaDetailsScreen(
                                     onEditNotesClick = onEditNotesClick,
                                     onWebViewClick = onWebViewClick,
                                     onWebViewLongClick = onWebViewLongClick,
+                                    onDiscussionsClick = onDiscussionsClick,
                                 )
                             },
                         )
@@ -294,6 +297,7 @@ fun MangaDetailsScreen(
                     onEditNotesClick = onEditNotesClick,
                     onWebViewClick = onWebViewClick,
                     onWebViewLongClick = onWebViewLongClick,
+                    onDiscussionsClick = onDiscussionsClick,
                     onStartReadingClick = onStartReadingClick,
                     onChapterFilterClick = onChapterFilterClick,
                     onToggleDescription = onToggleDescription,
@@ -381,6 +385,7 @@ private fun MangaDetailsPhoneList(
     onEditNotesClick: () -> Unit,
     onWebViewClick: () -> Unit,
     onWebViewLongClick: (() -> Unit)?,
+    onDiscussionsClick: () -> Unit,
     onStartReadingClick: () -> Unit,
     onChapterFilterClick: () -> Unit,
     onToggleDescription: (() -> Unit)?,
@@ -435,6 +440,7 @@ private fun MangaDetailsPhoneList(
                         onEditNotesClick = onEditNotesClick,
                         onWebViewClick = onWebViewClick,
                         onWebViewLongClick = onWebViewLongClick,
+                        onDiscussionsClick = onDiscussionsClick,
                     )
                 },
             )
@@ -834,6 +840,7 @@ private fun MangaDetailsActionGroup(
     onEditNotesClick: () -> Unit,
     onWebViewClick: () -> Unit,
     onWebViewLongClick: (() -> Unit)? = null,
+    onDiscussionsClick: () -> Unit = {},
 ) {
     val accent = state.header.accentColor ?: MaterialTheme.colorScheme.primary
     val onAccent = accent.contentColorForBackground()
@@ -966,6 +973,9 @@ private fun MangaDetailsActionGroup(
                             onWebViewLongClick,
                         ),
                     )
+                }
+                if (state.showDiscussionsButton) {
+                    add(ActionButtonItem(Icons.Outlined.Forum, R.string.series_discussions, onDiscussionsClick))
                 }
                 if (state.showShareButton) {
                     add(ActionButtonItem(Icons.Filled.Share, R.string.share, onShareClick))

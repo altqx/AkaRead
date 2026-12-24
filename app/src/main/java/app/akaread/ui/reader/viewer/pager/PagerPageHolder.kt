@@ -139,11 +139,10 @@ class PagerPageHolder(
         }
         launchLoadJob()
         setBackgroundColor(
-            when {
-                AmbientEdgeColorSampler.isEnabled(viewer.config.readerTheme, viewer.config.ambientEdgeBackground) ->
-                    Color.TRANSPARENT
-                viewer.config.readerTheme == ReaderBackgroundColor.SMART_THEME.prefValue ->
-                    Color.TRANSPARENT
+            when (ReaderBackgroundColor.fromPreference(viewer.config.readerTheme)) {
+                ReaderBackgroundColor.SMART_PAGE,
+                ReaderBackgroundColor.SMART_THEME,
+                -> Color.TRANSPARENT
                 else -> ThemeUtil.readerBackgroundColor(viewer.config.readerTheme)
             },
         )
@@ -619,9 +618,8 @@ class PagerPageHolder(
                     val isAnimated = ImageUtil.isAnimatedAndSupported(openedStream)
                     openStream = this@PagerPageHolder.mergeOrSplitPages(openedStream, openedStream2, isAnimated)
                     val bgColor = ReaderBackgroundColor.fromPreference(viewer.config.readerTheme)
-                    val useAmbientEdge =
-                        AmbientEdgeColorSampler.isEnabled(viewer.config.readerTheme, viewer.config.ambientEdgeBackground)
-                    val useDynamicBg = useAmbientEdge || bgColor.isSmartColor
+                    val useAmbientEdge = AmbientEdgeColorSampler.isEnabled(viewer.config.readerTheme)
+                    val useDynamicBg = bgColor.isSmartColor
                     if (isAnimated) {
                         val animatedBuffer = ByteBuffer.wrap(openStream.use { it.readBytes() })
                         withUIContext {
