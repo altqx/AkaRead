@@ -475,4 +475,14 @@ object PreferenceKeys {
     const val readerDefaultBookmarkTag = "reader_default_bookmark_tag"
 
     const val readerThumbnailGridColumns = "reader_thumbnail_grid_columns"
+
+    const val groupChaptersByVolume = "group_chapters_by_volume"
+
+    const val guidedViewEnabled = "guided_view_enabled"
+
+    const val smartWebtoonGutterSplit = "smart_webtoon_gutter_split"
+
+    val owOcrEndpointUrl = Preference.privateKey("owocr_endpoint_url")
+
+    const val pdfRenderScale = "pdf_render_scale"
 }

@@ -4,6 +4,7 @@ import eu.kanade.tachiyomi.source.model.SChapter
 import eu.kanade.tachiyomi.source.model.SManga
 import org.jsoup.Jsoup
 import org.jsoup.nodes.Document
+import org.jsoup.parser.Parser
 import java.io.ByteArrayOutputStream
 import java.io.Closeable
 import java.io.File
@@ -14,6 +15,34 @@ import java.text.SimpleDateFormat
 import java.util.Locale
 import java.util.zip.ZipEntry
 import java.util.zip.ZipFile
+
+enum class EpubRenditionLayout {
+    PRE_PAGINATED,
+    REFLOWABLE,
+}
+
+enum class EpubPageProgression {
+    LTR,
+    RTL,
+    DEFAULT,
+}
+
+enum class EpubRenditionSpread {
+    NONE,
+    LANDSCAPE,
+    PORTRAIT,
+    BOTH,
+    AUTO,
+}
+
+data class EpubFixedLayoutMetadata(
+    val layout: EpubRenditionLayout = EpubRenditionLayout.REFLOWABLE,
+    val pageProgression: EpubPageProgression = EpubPageProgression.DEFAULT,
+    val spread: EpubRenditionSpread = EpubRenditionSpread.AUTO,
+) {
+    val isFixedLayout: Boolean
+        get() = layout == EpubRenditionLayout.PRE_PAGINATED
+}
 
 /**
  * Wrapper over [ZipFile] to load files in epub format.
@@ -77,6 +106,12 @@ class EpubFile(
         }
     }
 
+    fun getFixedLayoutMetadata(): EpubFixedLayoutMetadata {
+        val ref = getPackageHref()
+        val doc = getPackageDocument(ref)
+        return parseFixedLayoutMetadata(doc)
+    }
+
     fun getImagesFromPages(): List<String> {
         val ref = getPackageHref()
         val doc = getPackageDocument(ref)
@@ -90,7 +125,11 @@ class EpubFile(
             val metaDoc = zip.getInputStream(meta).use { Jsoup.parse(it, null, "") }
             val path = metaDoc.getElementsByTag("rootfile").first()?.attr("full-path")
             if (!path.isNullOrBlank()) {
-                return resolveZipPath("", path)
+                val resolved = resolveZipPath("", path)
+                if (resolved.isEmpty()) {
+                    throw IOException("EPUB package path escapes archive root: $path")
+                }
+                return resolved
             }
         }
         return resolveZipPath("OEBPS", "content.opf")
@@ -100,7 +139,7 @@ class EpubFile(
         val entry =
             zip.getEntry(ref)
                 ?: throw IOException("EPUB package document not found: $ref")
-        return zip.getInputStream(entry).use { Jsoup.parse(it, null, "") }
+        return zip.getInputStream(entry).use { Jsoup.parse(it, null, "", Parser.xmlParser()) }
     }
 
     private fun getPagesFromDocument(document: Document): List<String> {
@@ -122,6 +161,7 @@ class EpubFile(
         val basePath = getParentDirectory(packageHref)
         pages.forEach { page ->
             val entryPath = resolveZipPath(basePath, page)
+            if (entryPath.isEmpty()) return@forEach
             val entry = zip.getEntry(entryPath) ?: return@forEach
             val document = zip.getInputStream(entry).use { Jsoup.parse(it, null, "") }
             val imageBasePath = getParentDirectory(entryPath)
@@ -174,6 +214,67 @@ class EpubFile(
     }
 
     companion object {
+        internal fun parseFixedLayoutMetadata(document: Document): EpubFixedLayoutMetadata {
+            val layoutRaw =
+                document
+                    .select("meta[property=rendition:layout]")
+                    .firstOrNull()
+                    ?.text()
+                    ?.trim()
+                    ?.lowercase(Locale.ROOT)
+            val legacyFixedLayout =
+                document
+                    .select("meta[name=fixed-layout]")
+                    .firstOrNull()
+                    ?.attr("content")
+                    ?.trim()
+                    ?.equals("true", ignoreCase = true) == true
+
+            val layout =
+                when {
+                    layoutRaw == "pre-paginated" -> EpubRenditionLayout.PRE_PAGINATED
+                    layoutRaw == "reflowable" -> EpubRenditionLayout.REFLOWABLE
+                    legacyFixedLayout -> EpubRenditionLayout.PRE_PAGINATED
+                    else -> EpubRenditionLayout.REFLOWABLE
+                }
+
+            val progressionRaw =
+                document
+                    .select("spine")
+                    .firstOrNull()
+                    ?.attr("page-progression-direction")
+                    ?.trim()
+                    ?.lowercase(Locale.ROOT)
+            val pageProgression =
+                when (progressionRaw) {
+                    "rtl" -> EpubPageProgression.RTL
+                    "ltr" -> EpubPageProgression.LTR
+                    else -> EpubPageProgression.DEFAULT
+                }
+
+            val spreadRaw =
+                document
+                    .select("meta[property=rendition:spread]")
+                    .firstOrNull()
+                    ?.text()
+                    ?.trim()
+                    ?.lowercase(Locale.ROOT)
+            val spread =
+                when (spreadRaw) {
+                    "none" -> EpubRenditionSpread.NONE
+                    "landscape" -> EpubRenditionSpread.LANDSCAPE
+                    "portrait" -> EpubRenditionSpread.PORTRAIT
+                    "both" -> EpubRenditionSpread.BOTH
+                    else -> EpubRenditionSpread.AUTO
+                }
+
+            return EpubFixedLayoutMetadata(
+                layout = layout,
+                pageProgression = pageProgression,
+                spread = spread,
+            )
+        }
+
         internal fun isExternalOrDataUri(href: String): Boolean {
             val lower = href.trim().lowercase(Locale.ROOT)
             return lower.startsWith("http://") ||
@@ -188,31 +289,47 @@ class EpubFile(
             entryExists: ((String) -> Boolean)? = null,
         ): String {
             val cleanedRelative = relativePath.substringBefore('#').substringBefore('?')
-            val normalized = normalizeZipPath(basePath, cleanedRelative, pathSeparator)
-            if (entryExists == null || entryExists(normalized)) {
-                return normalized
+            if ('\u0000' in cleanedRelative || '\u0000' in basePath) return ""
+
+            val normalized = normalizeConfinedZipPath(basePath, cleanedRelative, pathSeparator)
+            if (normalized != null && (entryExists == null || entryExists(normalized))) {
+                val decodedCheck = decodePercentEncoded(cleanedRelative)
+                if (decodedCheck == cleanedRelative || normalizeConfinedZipPath(basePath, decodedCheck, pathSeparator) != null) {
+                    return normalized
+                }
+                return ""
             }
+
             val decodedRelative = decodePercentEncoded(cleanedRelative)
+            if ('\u0000' in decodedRelative) return ""
             if (decodedRelative != cleanedRelative) {
-                val decodedNormalized = normalizeZipPath(basePath, decodedRelative, pathSeparator)
-                if (entryExists(decodedNormalized)) {
+                val decodedNormalized = normalizeConfinedZipPath(basePath, decodedRelative, pathSeparator)
+                    ?: return ""
+                if (entryExists == null || entryExists(decodedNormalized)) {
                     return decodedNormalized
                 }
+                return normalized ?: decodedNormalized
             }
+
+            if (normalized == null) return ""
             val decodedFull = decodePercentEncoded(normalized)
-            if (decodedFull != normalized && entryExists(decodedFull)) {
-                return decodedFull
+            if (decodedFull != normalized && '\u0000' !in decodedFull && entryExists != null && entryExists(decodedFull)) {
+                return normalizeConfinedZipPath("", decodedFull, pathSeparator).orEmpty()
             }
             return normalized
         }
 
-        private fun normalizeZipPath(
+        internal fun normalizeConfinedZipPath(
             basePath: String,
             relativePath: String,
-            pathSeparator: String,
-        ): String {
+            pathSeparator: String = "/",
+        ): String? {
+            if ('\u0000' in basePath || '\u0000' in relativePath) return null
             val relUnified = relativePath.replace('\\', '/')
             val baseUnified = basePath.replace('\\', '/')
+            if (relUnified.length >= 2 && relUnified[0].isLetter() && relUnified[1] == ':') {
+                return null
+            }
             val combined =
                 if (relUnified.startsWith('/')) {
                     relUnified
@@ -226,7 +343,10 @@ class EpubFile(
             for (segment in combined.split('/')) {
                 when (segment) {
                     "", "." -> continue
-                    ".." -> if (segments.isNotEmpty()) segments.removeAt(segments.lastIndex)
+                    ".." -> {
+                        if (segments.isEmpty()) return null
+                        segments.removeAt(segments.lastIndex)
+                    }
                     else -> segments.add(segment)
                 }
             }

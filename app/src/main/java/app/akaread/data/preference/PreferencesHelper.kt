@@ -977,4 +977,14 @@ class PreferencesHelper(
     fun readerDefaultBookmarkTag() = flowPrefs.getString(Keys.readerDefaultBookmarkTag, "favorite")
 
     fun readerThumbnailGridColumns() = flowPrefs.getInt(Keys.readerThumbnailGridColumns, 3)
+
+    fun groupChaptersByVolume() = flowPrefs.getBoolean(Keys.groupChaptersByVolume, false)
+
+    fun guidedViewEnabled() = flowPrefs.getBoolean(Keys.guidedViewEnabled, false)
+
+    fun smartWebtoonGutterSplit() = flowPrefs.getBoolean(Keys.smartWebtoonGutterSplit, true)
+
+    fun owOcrEndpointUrl() = flowPrefs.getString(Keys.owOcrEndpointUrl, "")
+
+    fun pdfRenderScale() = flowPrefs.getFloat(Keys.pdfRenderScale, 2.0f)
 }

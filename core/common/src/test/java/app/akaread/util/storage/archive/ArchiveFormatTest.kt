@@ -21,7 +21,11 @@ class ArchiveFormatTest {
         assertTrue(ArchiveFormat.isEpubExtension("EPUB"))
         assertTrue(ArchiveFormat.isSupportedLocalChapterExtension("epub"))
 
-        val unsupported = listOf("pdf", "txt", "jpg", "gz", "", null)
+        assertFalse(ArchiveFormat.isSupportedArchiveExtension("pdf"))
+        assertTrue(ArchiveFormat.isPdfExtension("PDF"))
+        assertTrue(ArchiveFormat.isSupportedLocalChapterExtension("pdf"))
+
+        val unsupported = listOf("txt", "jpg", "gz", "", null)
         for (ext in unsupported) {
             assertFalse(ext.toString(), ArchiveFormat.isSupportedArchiveExtension(ext))
             assertFalse(ext.toString(), ArchiveFormat.isSupportedLocalChapterExtension(ext))

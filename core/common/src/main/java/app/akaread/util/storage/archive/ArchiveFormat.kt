@@ -7,6 +7,7 @@ private const val COMIC_INFO_FILE = "ComicInfo.xml"
 object ArchiveFormat {
     val SUPPORTED_ARCHIVE_EXTENSIONS = setOf("zip", "cbz", "rar", "cbr", "7z", "cb7", "tar", "cbt")
     const val EPUB_EXTENSION = "epub"
+    const val PDF_EXTENSION = "pdf"
 
     fun extensionOf(fileName: String): String {
         val baseName = fileName.substringAfterLast('/').substringAfterLast('\\')
@@ -21,7 +22,10 @@ object ArchiveFormat {
 
     fun isEpubExtension(extension: String?): Boolean = extension?.equals(EPUB_EXTENSION, ignoreCase = true) == true
 
-    fun isSupportedLocalChapterExtension(extension: String?): Boolean = isSupportedArchiveExtension(extension) || isEpubExtension(extension)
+    fun isPdfExtension(extension: String?): Boolean = extension?.equals(PDF_EXTENSION, ignoreCase = true) == true
+
+    fun isSupportedLocalChapterExtension(extension: String?): Boolean =
+        isSupportedArchiveExtension(extension) || isEpubExtension(extension) || isPdfExtension(extension)
 
     fun isHiddenEntry(path: String): Boolean = path.split('/', '\\').any { it.startsWith('.') }
 

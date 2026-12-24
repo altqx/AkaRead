@@ -44,6 +44,9 @@ import app.akaread.data.library.CustomMangaManager
 import app.akaread.data.library.UpdateErrorTriageStore
 import app.akaread.data.merged.MergedSeriesManager
 import app.akaread.data.merged.MergedSource
+import app.akaread.data.ocr.OwOcrHttpBackend
+import app.akaread.data.ocr.SrsVocabBuilder
+import app.akaread.data.ocr.YomitanDictionaryStore
 import app.akaread.data.preference.AndroidPreferenceStore
 import app.akaread.data.preference.PreferenceStore
 import app.akaread.data.preference.PreferencesHelper
@@ -156,6 +159,9 @@ interface AkaReadAppGraph {
     val epdWaveformController: EpdWaveformController
     val frontlightController: FrontlightController
     val paginatedLibraryController: PaginatedLibraryController
+    val yomitanDictionaryStore: YomitanDictionaryStore
+    val srsVocabBuilder: SrsVocabBuilder
+    val owOcrHttpBackend: OwOcrHttpBackend
 
     @Provides
     @SingleIn(AppScope::class)
@@ -563,6 +569,30 @@ interface AkaReadAppGraph {
     @SingleIn(AppScope::class)
     fun providePaginatedLibraryController(): PaginatedLibraryController = PaginatedLibraryController()
 
+    @Provides
+    @SingleIn(AppScope::class)
+    fun provideYomitanDictionaryStore(json: Json): YomitanDictionaryStore = YomitanDictionaryStore(json)
+
+    @Provides
+    @SingleIn(AppScope::class)
+    fun provideSrsVocabBuilder(
+        preferenceStore: PreferenceStore,
+        json: Json,
+        clock: Clock,
+    ): SrsVocabBuilder = SrsVocabBuilder(preferenceStore, json, clock)
+
+    @Provides
+    @SingleIn(AppScope::class)
+    fun provideOwOcrHttpBackend(
+        networkHelper: NetworkHelper,
+        preferencesHelper: PreferencesHelper,
+        json: Json,
+    ): OwOcrHttpBackend =
+        OwOcrHttpBackend(
+            client = networkHelper.client,
+            endpointUrlProvider = { preferencesHelper.owOcrEndpointUrl().get() },
+            json = json,
+        )
     @DependencyGraph.Factory
     fun interface Factory {
         fun create(

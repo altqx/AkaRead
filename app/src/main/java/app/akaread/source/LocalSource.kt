@@ -15,6 +15,7 @@ import eu.kanade.tachiyomi.source.model.FilterList
 import eu.kanade.tachiyomi.source.model.MangasPage
 import eu.kanade.tachiyomi.source.model.SChapter
 import eu.kanade.tachiyomi.source.model.SManga
+import app.akaread.ui.reader.loader.PdfPageLoader
 import app.akaread.util.chapter.ChapterRecognition
 import app.akaread.util.lang.compareToCaseInsensitiveNaturalOrder
 import app.akaread.util.storage.DiskUtil
@@ -420,6 +421,7 @@ class LocalSource(
                 file.isDirectory -> Format.Directory(file)
                 ArchiveFormat.isSupportedArchiveExtension(file.extension) -> Format.Archive(file)
                 ArchiveFormat.isEpubExtension(file.extension) -> Format.Epub(file)
+                ArchiveFormat.isPdfExtension(file.extension) -> Format.Pdf(file)
                 else -> null
             }
 
@@ -441,7 +443,7 @@ class LocalSource(
                     EpubFile(format.file).use { epub ->
                         epub.getEntry(COMIC_INFO_FILE)?.let { entry -> epub.getInputStream(entry).use { it.readBytesCapped() } }
                     }
-                null -> null
+                is Format.Pdf, null -> null
             }
 
         private fun InputStream.readBytesCapped(maxBytes: Int = MAX_COMIC_INFO_BYTES): ByteArray? {
@@ -774,6 +776,7 @@ class LocalSource(
                         ?.let { epub.getEntry(it) }
                         ?.let { epub.getInputStream(it).use(block) }
                 }
+            is Format.Pdf -> PdfPageLoader.openFirstPageStream(format.file)?.use(block)
         }
 
     private fun isArchiveImageEntry(
@@ -808,6 +811,10 @@ class LocalSource(
         ) : Format()
 
         data class Epub(
+            val file: File,
+        ) : Format()
+
+        data class Pdf(
             val file: File,
         ) : Format()
     }

@@ -1800,4 +1800,10 @@
     <string name="go_to_page">Go to page</string>
     <string name="go_to_page_range_hint">Enter a page number between 1 and %1$d</string>
     <string name="go_to_page_confirm">Jump</string>
+    <string name="pref_group_chapters_by_volume">Group chapters by volume</string>
+    <string name="pref_guided_view">Guided View (panel-by-panel zoom)</string>
+    <string name="pref_smart_webtoon_gutter_split">Smart webtoon gutter splitting</string>
+    <string name="pref_owocr_endpoint">Self-hosted OwOCR endpoint</string>
+    <string name="pref_yomitan_dictionaries">Yomitan dictionaries</string>
+    <string name="pref_srs_vocab_builder">SRS vocabulary builder</string>
 </resources>

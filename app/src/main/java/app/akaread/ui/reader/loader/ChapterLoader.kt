@@ -100,6 +100,7 @@ class ChapterLoader(
                         is LocalSource.Format.Directory -> DirectoryPageLoader(format.file)
                         is LocalSource.Format.Archive -> ArchivePageLoader(format.file.archiveReader(), context.cacheDir)
                         is LocalSource.Format.Epub -> EpubPageLoader(format.file)
+                        is LocalSource.Format.Pdf -> PdfPageLoader(format.file)
                     }
                 }
             else -> error(context.getString(R.string.source_not_installed))

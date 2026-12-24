@@ -1,6 +1,8 @@
 package app.akaread.util.storage
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Rule
@@ -21,7 +23,10 @@ class EpubFileTest {
         assertEquals("OEBPS/Images/01.jpg", EpubFile.resolveZipPath("OEBPS/Text", "../Images/01.jpg"))
         assertEquals("OEBPS/Text/01.jpg", EpubFile.resolveZipPath("OEBPS/Text", "./01.jpg"))
         assertEquals("Images/01.jpg", EpubFile.resolveZipPath("OEBPS/Text", "/Images/01.jpg"))
-        assertEquals("etc/passwd", EpubFile.resolveZipPath("OEBPS/Text", "../../../../etc/passwd"))
+        assertEquals("", EpubFile.resolveZipPath("OEBPS/Text", "../../../../etc/passwd"))
+        assertEquals("", EpubFile.resolveZipPath("OEBPS/Text", "%2e%2e/%2e%2e/%2e%2e/etc/passwd"))
+        assertNull(EpubFile.normalizeConfinedZipPath("OEBPS", "../../outside.jpg"))
+        assertNull(EpubFile.normalizeConfinedZipPath("OEBPS", "C:/Windows/win.ini"))
         assertEquals("OEBPS\\Images\\01.jpg", EpubFile.resolveZipPath("OEBPS\\Text", "..\\Images\\01.jpg", "\\"))
         assertEquals("OEBPS/Images/01.jpg", EpubFile.resolveZipPath("OEBPS/Text", "../Images/01.jpg?v=1#frag"))
 
@@ -108,6 +113,103 @@ class EpubFileTest {
                 fail("Expected IOException for missing package document")
             } catch (e: IOException) {
                 assertTrue(e.message.orEmpty().contains("OEBPS/missing.opf"))
+            }
+        }
+    }
+
+    @Test
+    fun parsesEpub33FixedLayoutMetadataDecodesCjkHrefsAndRejectsPathTraversal() {
+        val fxlEpub = tempFolder.newFile("fxl-manga.epub")
+        writeZip(
+            fxlEpub,
+            mapOf(
+                "META-INF/container.xml" to
+                    """
+                    <container><rootfiles><rootfile full-path="OEBPS/content.opf"/></rootfiles></container>
+                    """.trimIndent(),
+                "OEBPS/content.opf" to
+                    """
+                    <package version="3.0">
+                      <metadata>
+                        <meta property="rendition:layout">pre-paginated</meta>
+                        <meta property="rendition:spread">landscape</meta>
+                      </metadata>
+                      <manifest>
+                        <item id="p1" href="Text/%E7%AC%AC1%E8%A9%B1.xhtml" media-type="application/xhtml+xml"/>
+                      </manifest>
+                      <spine page-progression-direction="rtl">
+                        <itemref idref="p1"/>
+                      </spine>
+                    </package>
+                    """.trimIndent(),
+                "OEBPS/Text/第1話.xhtml" to
+                    """
+                    <html><body>
+                      <img src="../Images/%E7%AC%AC1%E8%A9%B1_01.jpg"/>
+                      <img src="../../../etc/passwd"/>
+                      <img src="../%2e%2e/%2e%2e/secret.jpg"/>
+                    </body></html>
+                    """.trimIndent(),
+                "OEBPS/Images/第1話_01.jpg" to "cjk-img",
+            ),
+        )
+
+        EpubFile(fxlEpub).use { epub ->
+            val fxl = epub.getFixedLayoutMetadata()
+            assertTrue(fxl.isFixedLayout)
+            assertEquals(EpubRenditionLayout.PRE_PAGINATED, fxl.layout)
+            assertEquals(EpubPageProgression.RTL, fxl.pageProgression)
+            assertEquals(EpubRenditionSpread.LANDSCAPE, fxl.spread)
+            assertEquals(listOf("OEBPS/Images/第1話_01.jpg"), epub.getImagesFromPages())
+        }
+
+        val reflowableEpub = tempFolder.newFile("reflowable.epub")
+        writeZip(
+            reflowableEpub,
+            mapOf(
+                "META-INF/container.xml" to
+                    """
+                    <container><rootfiles><rootfile full-path="OEBPS/content.opf"/></rootfiles></container>
+                    """.trimIndent(),
+                "OEBPS/content.opf" to
+                    """
+                    <package version="3.0">
+                      <metadata>
+                        <meta property="rendition:layout">reflowable</meta>
+                        <meta property="rendition:spread">none</meta>
+                      </metadata>
+                      <manifest/>
+                      <spine page-progression-direction="ltr"/>
+                    </package>
+                    """.trimIndent(),
+            ),
+        )
+
+        EpubFile(reflowableEpub).use { epub ->
+            val meta = epub.getFixedLayoutMetadata()
+            assertFalse(meta.isFixedLayout)
+            assertEquals(EpubRenditionLayout.REFLOWABLE, meta.layout)
+            assertEquals(EpubPageProgression.LTR, meta.pageProgression)
+            assertEquals(EpubRenditionSpread.NONE, meta.spread)
+        }
+
+        val escapingRootEpub = tempFolder.newFile("escaping-root.epub")
+        writeZip(
+            escapingRootEpub,
+            mapOf(
+                "META-INF/container.xml" to
+                    """
+                    <container><rootfiles><rootfile full-path="../../etc/passwd"/></rootfiles></container>
+                    """.trimIndent(),
+            ),
+        )
+
+        EpubFile(escapingRootEpub).use { epub ->
+            try {
+                epub.getImagesFromPages()
+                fail("Expected IOException for escaping rootfile path")
+            } catch (e: IOException) {
+                assertTrue(e.message.orEmpty().contains("escapes archive root"))
             }
         }
     }

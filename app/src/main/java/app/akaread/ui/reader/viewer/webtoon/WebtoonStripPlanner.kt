@@ -1,5 +1,6 @@
 package app.akaread.ui.reader.viewer.webtoon
 
+import app.akaread.ui.reader.viewer.SmartGutterSplitter
 import kotlin.math.roundToInt
 
 const val DEFAULT_MAX_STRIP_HEIGHT = 2048
@@ -88,6 +89,33 @@ fun createStripPlan(
         sampleSize = sampleSize,
         maxStripHeight = maxStripHeight,
         slices = planStrips(width = width, height = height, maxStripHeight = maxStripHeight, sampleSize = sampleSize),
+    )
+}
+
+fun createSmartStripPlan(
+    width: Int,
+    height: Int,
+    targetWidth: Int,
+    rowEnergies: FloatArray,
+    maxStripHeight: Int = DEFAULT_MAX_STRIP_HEIGHT,
+    searchWindowPx: Int = SmartGutterSplitter.DEFAULT_SEARCH_WINDOW_PX,
+): StripPlan {
+    val sampleSize = computeSampleSize(sourceWidth = width, targetWidth = targetWidth)
+    val slices =
+        SmartGutterSplitter.planSmartStrips(
+            width = width,
+            height = height,
+            rowEnergies = rowEnergies,
+            maxStripHeight = maxStripHeight,
+            sampleSize = sampleSize,
+            searchWindowPx = searchWindowPx,
+        )
+    return StripPlan(
+        sourceWidth = width,
+        sourceHeight = height,
+        sampleSize = sampleSize,
+        maxStripHeight = maxStripHeight,
+        slices = slices,
     )
 }
 
