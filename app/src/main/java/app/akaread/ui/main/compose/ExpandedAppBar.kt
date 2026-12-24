@@ -927,8 +927,9 @@ private fun SearchFieldRow(
     val focusRequester = remember { FocusRequester() }
     val focusManager = LocalFocusManager.current
     val keyboardController = LocalSoftwareKeyboardController.current
+    val isRestoredSearch = remember { query.isNotEmpty() }
     LaunchedEffect(Unit) {
-        runCatching { focusRequester.requestFocus() }
+        if (!isRestoredSearch) runCatching { focusRequester.requestFocus() }
     }
     val pillColor =
         if (blurActive) {

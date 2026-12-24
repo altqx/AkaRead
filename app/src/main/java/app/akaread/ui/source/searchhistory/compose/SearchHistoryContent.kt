@@ -49,6 +49,7 @@ import androidx.compose.ui.res.colorResource
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontStyle
@@ -354,7 +355,7 @@ private fun SearchHistoryRow(
                                 }
                             if (summary.isNotBlank()) {
                                 Text(
-                                    text = summary.italicizeArrowsExcept(),
+                                    text = summary.italicizeExceptArrows(),
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 1,
@@ -432,29 +433,18 @@ private fun SearchHistoryRow(
     }
 }
 
-private fun String.italicizeArrowsExcept() =
-    buildAnnotatedString {
-        var index = 0
-        while (index < length) {
-            val char = this@italicizeArrowsExcept[index]
+internal fun String.italicizeExceptArrows(): AnnotatedString {
+    val text = this
+    return buildAnnotatedString {
+        withStyle(SpanStyle(fontStyle = FontStyle.Italic)) { append(text) }
+        text.forEachIndexed { index, char ->
             if (char == SavedFilter.ASCENDING_ARROW || char == SavedFilter.DESCENDING_ARROW) {
-                withStyle(
+                addStyle(
                     SpanStyle(fontWeight = FontWeight.Bold, fontStyle = FontStyle.Normal),
-                ) {
-                    append(char.toString())
-                }
-                index++
-            } else {
-                val start = index
-                while (index < length &&
-                    this@italicizeArrowsExcept[index] != SavedFilter.ASCENDING_ARROW &&
-                    this@italicizeArrowsExcept[index] != SavedFilter.DESCENDING_ARROW
-                ) {
-                    index++
-                }
-                withStyle(SpanStyle(fontStyle = FontStyle.Italic)) {
-                    append(this@italicizeArrowsExcept.substring(start, index))
-                }
+                    index,
+                    index + 1,
+                )
             }
         }
     }
+}

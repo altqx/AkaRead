@@ -141,8 +141,7 @@ class SearchHistoryDelegate(
         // have loaded yet the first time this ran
         val showFilterSnapshots = showFilterSnapshots()
         val sourceId = currentSourceId()
-        historyView.showFilterSnapshots = showFilterSnapshots
-        historyView.currentSourceId = sourceId
+        historyView.setHistoryScope(showFilterSnapshots, sourceId)
         val shouldShow =
             show &&
                 extraShouldShow() &&

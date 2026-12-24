@@ -76,8 +76,8 @@ class SearchHistoryView
         var onHistoryEmptied: () -> Unit = { }
         var onSaveHistoryEntry: (SearchHistoryEntry) -> Unit = { _ -> }
         var onEditSavedSearch: (SearchHistoryEntry) -> Unit = { _ -> }
-        var showFilterSnapshots: Boolean = true
-        var currentSourceId: Long? = null
+        private var showFilterSnapshots: Boolean = true
+        private var currentSourceId: Long? = null
 
         init {
             orientation = VERTICAL
@@ -191,6 +191,16 @@ class SearchHistoryView
                     .setDuration(FADE_DURATION)
                     .withEndAction { visibilityAnimator = null }
             visibilityAnimator?.start()
+        }
+
+        fun setHistoryScope(
+            showFilterSnapshots: Boolean,
+            sourceId: Long?,
+        ) {
+            if (this.showFilterSnapshots == showFilterSnapshots && currentSourceId == sourceId) return
+            this.showFilterSnapshots = showFilterSnapshots
+            currentSourceId = sourceId
+            setHistory(lastHistory, lastSaved)
         }
 
         fun setContentPadding(
