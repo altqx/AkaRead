@@ -68,6 +68,8 @@ data class CategoryUi(
     val total: Int = 0,
     val unread: Int = 0,
     val isHidden: Boolean = false,
+    val isIncognito: Boolean = false,
+    val isBiometricLocked: Boolean = false,
     val sortLabel: String? = null,
     val sortArrowDown: Boolean? = null,
     val isRandomSort: Boolean = false,

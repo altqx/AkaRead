@@ -119,6 +119,8 @@ import app.akaread.presentation.manga.ChapterAccessUiState
 import app.akaread.presentation.manga.ChapterDownloadButton
 import app.akaread.presentation.manga.ChapterDownloadUiState
 import app.akaread.ui.main.compose.rememberBlurBarsEnabled
+import app.akaread.ui.recents.UpNextEntry
+import app.akaread.ui.recents.UpNextShelf
 import app.akaread.ui.recents.UpdatesFilterState
 import app.akaread.util.compose.AppComposeTheme
 import coil3.compose.AsyncImage
@@ -172,6 +174,8 @@ fun RecentsScreen(
     onDismissUpdatesFilterSheet: () -> Unit = {},
     onUpdatesFilterChange: (UpdatesFilterState) -> Unit = {},
     onResetUpdatesFilters: () -> Unit = {},
+    onUpNextClick: (UpNextEntry) -> Unit = {},
+    onUpNextSeriesClick: (Long) -> Unit = {},
 ) {
     val pullToRefreshState = rememberPullToRefreshState()
     val density = LocalDensity.current
@@ -306,6 +310,8 @@ fun RecentsScreen(
                             onSwipeMarkRead = onSwipeMarkRead,
                             onUpdatesFilterClick = onUpdatesFilterClick,
                             onUpdatesFilterChange = onUpdatesFilterChange,
+                            onUpNextClick = onUpNextClick,
+                            onUpNextSeriesClick = onUpNextSeriesClick,
                         )
                     }
                 }
@@ -332,6 +338,8 @@ fun RecentsScreen(
                         onSwipeMarkRead = onSwipeMarkRead,
                         onUpdatesFilterClick = onUpdatesFilterClick,
                         onUpdatesFilterChange = onUpdatesFilterChange,
+                        onUpNextClick = onUpNextClick,
+                        onUpNextSeriesClick = onUpNextSeriesClick,
                     )
                 }
             }
@@ -519,6 +527,7 @@ private fun UpdatesFilterSheetContent(
     }
 }
 
+private const val CONTENT_TYPE_UP_NEXT_SHELF = "recents-up-next-shelf"
 private const val CONTENT_TYPE_UPDATES_FILTER = "recents-updates-filter"
 private const val CONTENT_TYPE_SECTION_HEADER = "recents-section-header"
 private const val CONTENT_TYPE_CHAPTER_ROW = "recents-chapter-row"
@@ -562,6 +571,8 @@ private fun RecentsList(
     onSwipeMarkRead: ((RecentChapterUiState) -> Unit)?,
     onUpdatesFilterClick: () -> Unit,
     onUpdatesFilterChange: (UpdatesFilterState) -> Unit,
+    onUpNextClick: (UpNextEntry) -> Unit,
+    onUpNextSeriesClick: (Long) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val sectionKeys =
@@ -577,6 +588,16 @@ private fun RecentsList(
         contentPadding = contentPadding,
         modifier = modifier.fillMaxSize(),
     ) {
+        if (!state.viewType.isUpdates && state.upNextEntries.isNotEmpty()) {
+            item(key = "up-next-shelf", contentType = CONTENT_TYPE_UP_NEXT_SHELF) {
+                UpNextShelf(
+                    entries = state.upNextEntries,
+                    onEntryClick = onUpNextClick,
+                    onSeriesClick = onUpNextSeriesClick,
+                    modifier = Modifier.animateItem(),
+                )
+            }
+        }
         if (state.viewType.isUpdates) {
             item(key = "updates-filter-bar", contentType = CONTENT_TYPE_UPDATES_FILTER) {
                 UpdatesFilterBar(

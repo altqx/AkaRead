@@ -42,6 +42,7 @@ import app.akaread.ui.manga.track.TrackingBottomSheet
 import app.akaread.ui.reader.viewer.ChapterGap
 import app.akaread.ui.reader.viewer.chapterGaps
 import app.akaread.ui.security.SecureActivityDelegate
+import app.akaread.ui.library.smart.CategoryAutoMoveEngine
 import app.akaread.util.chapter.ChapterFilter
 import app.akaread.util.chapter.ChapterSort
 import app.akaread.util.chapter.ChapterUtil
@@ -89,6 +90,7 @@ class MangaDetailsPresenter(
     DownloadQueue.DownloadListener {
     private val customMangaManager: CustomMangaManager by fromAppGraph { it.customMangaManager }
     private val mangaShortcutManager: MangaShortcutManager by fromAppGraph { it.mangaShortcutManager }
+    private val categoryAutoMoveEngine: CategoryAutoMoveEngine by fromAppGraph { it.categoryAutoMoveEngine }
     val sourceManager: SourceManager by fromAppGraph { it.sourceManager }
 
     private val chapterSort = ChapterSort(manga, chapterFilter, preferences)
@@ -810,6 +812,9 @@ class MangaDetailsPresenter(
                 }
             }
             db.updateChaptersProgress(selectedChapters).executeAsBlocking()
+            if (read) {
+                categoryAutoMoveEngine.applyIfNeeded(db, manga)
+            }
             if (read && deleteNow && preferences.removeAfterMarkedAsRead()) {
                 deleteChapters(selectedChapters, false)
             }

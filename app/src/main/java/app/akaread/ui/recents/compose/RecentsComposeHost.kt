@@ -97,6 +97,7 @@ import app.akaread.presentation.recents.RecentsViewTab
 import app.akaread.ui.main.compose.MainShellState
 import app.akaread.ui.main.compose.blurBarBackground
 import app.akaread.ui.main.compose.slideBlurBarVertically
+import app.akaread.ui.recents.UpNextEntry
 import app.akaread.ui.recents.UpdatesFilterState
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -151,6 +152,8 @@ fun RecentsComposeHost(
     onDismissUpdatesFilterSheet: () -> Unit = {},
     onUpdatesFilterChange: (UpdatesFilterState) -> Unit = {},
     onResetUpdatesFilters: () -> Unit = {},
+    onUpNextClick: (UpNextEntry) -> Unit = {},
+    onUpNextSeriesClick: (Long) -> Unit = {},
     bulkActions: List<BulkActionItem> = emptyList(),
     onBulkActionClick: (String) -> Unit = {},
 ) {
@@ -341,6 +344,8 @@ fun RecentsComposeHost(
             onDismissUpdatesFilterSheet = onDismissUpdatesFilterSheet,
             onUpdatesFilterChange = onUpdatesFilterChange,
             onResetUpdatesFilters = onResetUpdatesFilters,
+            onUpNextClick = onUpNextClick,
+            onUpNextSeriesClick = onUpNextSeriesClick,
         )
         FastListScrollbar(
             listState = listState,

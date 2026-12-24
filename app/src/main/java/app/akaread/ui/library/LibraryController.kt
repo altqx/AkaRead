@@ -87,9 +87,20 @@ import app.akaread.ui.library.compose.createLibraryComposeBinding
 import app.akaread.ui.library.compose.setOwnersFrom
 import app.akaread.ui.library.display.TabbedLibraryDisplaySheet
 import app.akaread.ui.library.filter.FilterBottomSheet
+import androidx.biometric.BiometricPrompt
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ModalBottomSheet
+import androidx.fragment.app.FragmentActivity
+import app.akaread.presentation.core.components.HostWindowBlurEffect
 import app.akaread.ui.library.search.compose.LibrarySearchFieldOption
 import app.akaread.ui.library.search.compose.LibrarySearchFilterSheetContent
 import app.akaread.ui.library.search.compose.SearchCombinator
+import app.akaread.ui.library.smart.CategoryPrivacyFlags
+import app.akaread.ui.library.smart.CategoryTreeBuilder
+import app.akaread.ui.library.smart.CategoryTreePickerSheetContent
+import app.akaread.util.system.AuthenticatorUtil
+import app.akaread.util.system.AuthenticatorUtil.isAuthenticationSupported
+import app.akaread.util.system.AuthenticatorUtil.startAuthentication
 import app.akaread.ui.main.BottomSheetController
 import app.akaread.ui.main.FloatingSearchInterface
 import app.akaread.ui.main.MainActivity
@@ -192,6 +203,8 @@ open class LibraryController(
 
     private var lastClickPosition = -1
     private var lastClickCategoryIndex = -1
+    private val unlockedCategoryIds = mutableSetOf<Int>()
+    private var showCategoryTreePicker by mutableStateOf(false)
 
     private var lastItemPosition: Int? = null
     private var lastItem: IFlexible<*>? = null
@@ -758,6 +771,36 @@ open class LibraryController(
                     appBarRangePxProvider = { shellState?.actualAppBarHeightPx?.toFloat() ?: 0f },
                     twoStageAppBarProvider = { shellState?.hasMorphingHeader == true },
                 )
+                if (showCategoryTreePicker) {
+                    HostWindowBlurEffect()
+                    @OptIn(ExperimentalMaterial3Api::class)
+                    ModalBottomSheet(
+                        onDismissRequest = { showCategoryTreePicker = false },
+                        dragHandle = null,
+                    ) {
+                        val unreadTotals =
+                            state.categories
+                                .mapNotNull { ui -> ui.id?.let { it to ui.unread } }
+                                .toMap()
+                        val seriesTotals =
+                            state.categories
+                                .mapNotNull { ui -> ui.id?.let { it to ui.total } }
+                                .toMap()
+                        CategoryTreePickerSheetContent(
+                            categories = presenter.categories,
+                            unreadChaptersByCategoryId = unreadTotals,
+                            seriesCountByCategoryId = seriesTotals,
+                            selectedCategoryId = state.selectedCategory?.id,
+                            onSelectCategory = { picked ->
+                                showCategoryTreePicker = false
+                                val targetIndex = presenter.categories.indexOfFirst { it.id == picked.id }
+                                if (targetIndex >= 0) {
+                                    onComposeCategorySelected(targetIndex)
+                                }
+                            },
+                        )
+                    }
+                }
             }
         }
         setupFilterSheet()
@@ -1090,6 +1133,23 @@ open class LibraryController(
 
     private fun onComposeCategorySelected(index: Int) {
         val category = presenter.categories.getOrNull(index) ?: return
+        if (CategoryPrivacyFlags.requiresBiometricUnlock(category, unlockedCategoryIds)) {
+            val fragmentActivity = activity as? FragmentActivity
+            if (fragmentActivity != null && fragmentActivity.isAuthenticationSupported()) {
+                fragmentActivity.startAuthentication(
+                    title = fragmentActivity.getString(R.string.category_unlock_title, category.name),
+                    callback =
+                        object : AuthenticatorUtil.AuthenticationCallback() {
+                            override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
+                                super.onAuthenticationSucceeded(result)
+                                category.id?.let { unlockedCategoryIds.add(it) }
+                                onComposeCategorySelected(index)
+                            }
+                        },
+                )
+                return
+            }
+        }
         activeCategory = category.order
         lastUsedCategory = category.order
         lastUsedCategoryAtTop = index == 0
@@ -1216,6 +1276,10 @@ open class LibraryController(
     }
 
     private fun onComposeCategoryLongPress(index: Int) {
+        if (CategoryTreeBuilder.hasHierarchy(presenter.categories)) {
+            showCategoryTreePicker = true
+            return
+        }
         when (preferences.hopperLongPressAction().get()) {
             4 -> openRandomManga()
             3 -> showGroupOptions()

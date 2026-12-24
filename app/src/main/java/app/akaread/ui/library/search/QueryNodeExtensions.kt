@@ -8,6 +8,7 @@ import eu.kanade.tachiyomi.source.model.SManga
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
+import java.time.temporal.ChronoUnit
 import java.util.Locale
 
 private val ORIGINAL_LANGUAGE_PREFIXES =
@@ -17,7 +18,10 @@ private val CONTENT_RATING_PREFIXES =
 private val EXTRA_INFO_PREFIXES =
     setOf("info", "extrainfo", "extra")
 
-fun QueryNode.matches(item: LibraryItem): Boolean =
+fun QueryNode.matches(
+    item: LibraryItem,
+    nowMillis: Long = System.currentTimeMillis(),
+): Boolean =
     matches(
         manga = item.manga,
         fallbackLanguage = item::searchLanguage,
@@ -25,6 +29,7 @@ fun QueryNode.matches(item: LibraryItem): Boolean =
         matchesSource = item::matchesSourceName,
         sourceName = { item.sourceName },
         matchesSeriesType = item::matchesSeriesType,
+        nowMillis = nowMillis,
     )
 
 internal fun QueryNode.matches(
@@ -36,22 +41,23 @@ internal fun QueryNode.matches(
     matchesSource: (String) -> Boolean = { false },
     sourceName: () -> String = { "" },
     matchesSeriesType: (String) -> Boolean = { false },
+    nowMillis: Long = System.currentTimeMillis(),
 ): Boolean =
     when (this) {
         is AndNode ->
             children.all {
-                it.matches(manga, fallbackLanguage, matchesGenre, matchesSource, sourceName, matchesSeriesType)
+                it.matches(manga, fallbackLanguage, matchesGenre, matchesSource, sourceName, matchesSeriesType, nowMillis)
             }
         is OrNode ->
             children.any {
-                it.matches(manga, fallbackLanguage, matchesGenre, matchesSource, sourceName, matchesSeriesType)
+                it.matches(manga, fallbackLanguage, matchesGenre, matchesSource, sourceName, matchesSeriesType, nowMillis)
             }
         is NotNode ->
-            !child.matches(manga, fallbackLanguage, matchesGenre, matchesSource, sourceName, matchesSeriesType)
+            !child.matches(manga, fallbackLanguage, matchesGenre, matchesSource, sourceName, matchesSeriesType, nowMillis)
         is EmptyQueryNode -> true
         is GeneralQueryNode -> matches(manga, matchesGenre, matchesSource)
         is FieldQueryNode -> matchesField(manga, fallbackLanguage, matchesGenre, matchesSource, sourceName, matchesSeriesType)
-        is ComparisonQueryNode -> matches(manga)
+        is ComparisonQueryNode -> matches(manga, nowMillis)
     }
 
 private fun GeneralQueryNode.matches(
@@ -348,14 +354,33 @@ internal fun matchesStatus(
     return label.contains(query.toNormalized(), ignoreCase = true)
 }
 
-private fun ComparisonQueryNode.matches(manga: LibraryManga): Boolean {
+private fun ComparisonQueryNode.matches(
+    manga: LibraryManga,
+    nowMillis: Long,
+): Boolean {
+    val zoneId = ZoneId.systemDefault()
+
     fun compareDates(
         timestamp: Long,
         value: String,
     ): Boolean? {
         val inputDate = runCatching { LocalDate.parse(value) }.getOrNull() ?: return null
-        val mangaDate = Instant.ofEpochMilli(timestamp).atZone(ZoneId.systemDefault()).toLocalDate()
+        val mangaDate = Instant.ofEpochMilli(timestamp).atZone(zoneId).toLocalDate()
         return queryComparator.apply(mangaDate, inputDate)
+    }
+
+    fun compareNextUpdate(
+        timestamp: Long,
+        value: String,
+    ): Boolean? {
+        val relativeDays = value.toLongOrNull()
+        if (relativeDays != null) {
+            val today = Instant.ofEpochMilli(nowMillis).atZone(zoneId).toLocalDate()
+            val targetDate = Instant.ofEpochMilli(timestamp).atZone(zoneId).toLocalDate()
+            val daysUntil = ChronoUnit.DAYS.between(today, targetDate)
+            return queryComparator.apply(daysUntil, relativeDays)
+        }
+        return compareDates(timestamp, value)
     }
 
     val match =
@@ -388,7 +413,7 @@ private fun ComparisonQueryNode.matches(manga: LibraryManga): Boolean {
                 if (manga.next_update <= 0L) {
                     false
                 } else {
-                    compareDates(manga.next_update, value)
+                    compareNextUpdate(manga.next_update, value)
                 }
         } ?: false
 

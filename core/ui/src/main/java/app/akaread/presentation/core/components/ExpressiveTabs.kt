@@ -3,8 +3,10 @@ package app.akaread.presentation.core.components
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
@@ -113,12 +115,14 @@ fun ExpressiveSegmentedTabRow(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun ExpressivePillTabRow(
     tabs: List<ExpressiveTabItem>,
     selectedIndex: Int,
     onTabSelected: (Int) -> Unit,
     modifier: Modifier = Modifier,
+    onTabLongClick: ((Int) -> Unit)? = null,
     contentPadding: PaddingValues = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
 ) {
     if (tabs.isEmpty()) return
@@ -160,6 +164,16 @@ fun ExpressivePillTabRow(
                 animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
                 label = "pillTabFg",
             )
+            val tabClickModifier =
+                if (onTabLongClick != null) {
+                    Modifier.combinedClickable(
+                        role = Role.Tab,
+                        onClick = { onTabSelected(index) },
+                        onLongClick = { onTabLongClick(index) },
+                    )
+                } else {
+                    Modifier.clickable(role = Role.Tab) { onTabSelected(index) }
+                }
             Surface(
                 shape = RoundedCornerShape(20.dp),
                 color = pillBg,
@@ -169,7 +183,7 @@ fun ExpressivePillTabRow(
                         .heightIn(min = 36.dp)
                         .clip(RoundedCornerShape(20.dp))
                         .semantics { selected = isSelected }
-                        .clickable(role = Role.Tab) { onTabSelected(index) },
+                        .then(tabClickModifier),
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,

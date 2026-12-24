@@ -19,6 +19,8 @@ import app.akaread.ui.library.LibrarySort
 import app.akaread.ui.library.LibrarySourceIconCache
 import app.akaread.ui.library.search.QueryNode
 import app.akaread.ui.library.search.matches
+import app.akaread.ui.library.smart.isBiometricLocked
+import app.akaread.ui.library.smart.isIncognito
 import app.akaread.util.isLocal
 
 fun buildLibraryUiState(
@@ -97,6 +99,8 @@ fun buildLibraryUiState(
                 total = maxOf(totalCount, items.size),
                 unread = items.sumOf { it.manga.unread },
                 isHidden = category.isHidden,
+                isIncognito = category.isIncognito,
+                isBiometricLocked = category.isBiometricLocked,
                 sortLabel = context.getString(category.sortRes()),
                 sortArrowDown = sortArrowDown,
                 isRandomSort = sortMode == LibrarySort.Random,

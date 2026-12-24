@@ -5,6 +5,7 @@ import androidx.compose.runtime.Immutable
 import app.akaread.R
 import app.akaread.presentation.manga.ChapterAccessUiState
 import app.akaread.presentation.manga.ChapterDownloadUiState
+import app.akaread.ui.recents.UpNextEntry
 import app.akaread.ui.recents.UpdatesFilterState
 
 enum class RecentsViewTab(
@@ -117,4 +118,5 @@ data class RecentsUiState(
     val updatesFilter: UpdatesFilterState = UpdatesFilterState.DEFAULT,
     val updatesFilterSheetVisible: Boolean = false,
     val selectionMode: Boolean = false,
+    val upNextEntries: List<UpNextEntry> = emptyList(),
 )

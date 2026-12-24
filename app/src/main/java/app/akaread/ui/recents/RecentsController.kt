@@ -352,6 +352,8 @@ class RecentsController(
                         onDismissUpdatesFilterSheet = { setUpdatesFilterSheetVisible(false) },
                         onUpdatesFilterChange = ::onUpdatesFilterChange,
                         onResetUpdatesFilters = { onUpdatesFilterChange(UpdatesFilterState.DEFAULT) },
+                        onUpNextClick = ::onUpNextClick,
+                        onUpNextSeriesClick = ::onUpcomingMangaClick,
                         bulkActions = bulkActions,
                         onBulkActionClick = ::onBulkActionClick,
                     )
@@ -449,6 +451,14 @@ class RecentsController(
                             updatesFilterSheetVisible = false,
                         )
                     }
+                val upNextEntries =
+                    if (!viewTypeSnapshot.isUpdates && !searchingSnapshot) {
+                        withContext(Dispatchers.IO) {
+                            runCatching { UpNextQueueBuilder.loadFromDatabase(presenter.db) }.getOrDefault(emptyList())
+                        }
+                    } else {
+                        emptyList()
+                    }
                 if (!isBindingInitialized) return@launch
                 val current = uiState
                 val mapped =
@@ -458,6 +468,7 @@ class RecentsController(
                         updatesFilterSheetVisible = current.updatesFilterSheetVisible,
                         upcomingSheetVisible = current.upcomingSheetVisible,
                         upcomingGroups = current.upcomingGroups,
+                        upNextEntries = upNextEntries,
                     )
                 uiState = applySelectionToState(mapped)
                 if (hasLoadedOnce && !searchingSnapshot) {
@@ -787,6 +798,20 @@ class RecentsController(
             LocatedRecent(item, extra, extra.history, true)
         } else {
             LocatedRecent(item, item.chapter, item.mch.history, false)
+        }
+    }
+
+    private fun onUpNextClick(entry: UpNextEntry) {
+        viewScope.launch {
+            val (series, chapter) =
+                withContext(Dispatchers.IO) {
+                    val manga = presenter.db.getManga(entry.seriesId).executeAsBlocking()
+                    val ch = presenter.db.getChapter(entry.chapterId).executeAsBlocking()
+                    manga to ch
+                }
+            if (series != null && chapter != null) {
+                openChapter(null, series, chapter)
+            }
         }
     }
 

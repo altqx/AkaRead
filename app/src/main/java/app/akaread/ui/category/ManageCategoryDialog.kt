@@ -13,6 +13,10 @@ import app.akaread.data.library.LibraryUpdateJob
 import app.akaread.ui.base.controller.compose.ComposeDialogController
 import app.akaread.ui.category.compose.ManageCategoryDialogContent
 import app.akaread.ui.library.LibrarySort
+import app.akaread.ui.library.smart.isBiometricLocked
+import app.akaread.ui.library.smart.isIncognito
+import app.akaread.ui.library.smart.setBiometricLocked
+import app.akaread.ui.library.smart.setIncognito
 import app.akaread.util.view.withFadeTransaction
 import app.akaread.widget.TriStateCheckBox
 
@@ -39,6 +43,7 @@ class ManageCategoryDialog(
         val context = LocalContext.current
         val downloadInitial = remember { downloadNewInitial() }
         val includeInitial = remember { includeGlobalInitial() }
+        val privacyVisible = (category?.id ?: 1) > 0
         ManageCategoryDialogContent(
             titleRes = if (category == null) R.string.new_category else R.string.manage_category,
             initialName = category?.name ?: "",
@@ -48,6 +53,9 @@ class ManageCategoryDialog(
             initialDownloadNewState = downloadInitial.state,
             includeGlobalVisible = includeInitial.visible,
             initialIncludeGlobalState = includeInitial.state,
+            privacyVisible = privacyVisible,
+            initialIncognito = category?.isIncognito ?: false,
+            initialBiometricLocked = category?.isBiometricLocked ?: false,
             showEditCategories = category != null && router != null,
             onEditCategoriesClick = {
                 val navRouter = router ?: return@ManageCategoryDialogContent
@@ -55,13 +63,16 @@ class ManageCategoryDialog(
                 navRouter.pushController(CategoryController().withFadeTransaction())
             },
             onDismiss = { dismissShowingDialog() },
-            onSave = { name, downloadState, includeState ->
+            onSave = { name, downloadState, includeState, incognito, biometricLocked ->
                 saveCategory(
                     nameText = name,
                     downloadState = downloadState,
                     downloadVisible = downloadInitial.visible,
                     includeState = includeState,
                     includeVisible = includeInitial.visible,
+                    incognito = incognito,
+                    biometricLocked = biometricLocked,
+                    privacyVisible = privacyVisible,
                 )
             },
         )
@@ -73,13 +84,22 @@ class ManageCategoryDialog(
         downloadVisible: Boolean,
         includeState: TriStateCheckBox.State,
         includeVisible: Boolean,
+        incognito: Boolean,
+        biometricLocked: Boolean,
+        privacyVisible: Boolean,
     ): Int? {
         val categoryExists = categoryExists(nameText)
         val editedCategory = category ?: Category.create(nameText)
+        val previousFlags = editedCategory.flags
+        if (privacyVisible) {
+            editedCategory.setIncognito(incognito)
+            editedCategory.setBiometricLocked(biometricLocked)
+        }
+        val flagsChanged = editedCategory.flags != previousFlags
         if (editedCategory.id != 0) {
             if (nameText.isNotBlank() &&
                 !categoryExists &&
-                !nameText.equals(category?.name ?: "", ignoreCase = false)
+                (!nameText.equals(category?.name ?: "", ignoreCase = false) || flagsChanged)
             ) {
                 editedCategory.name = nameText
                 if (category == null) {

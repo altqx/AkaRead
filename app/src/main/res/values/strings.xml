@@ -1698,4 +1698,15 @@
     <string name="crop_and_share_panel">Crop &amp; share panel</string>
     <string name="stitch_and_share_strips">Stitch &amp; share strips</string>
     <string name="returned_to_previous_position">Returned to previous page</string>
+    <string name="category_incognito_mode">Incognito category</string>
+    <string name="category_incognito_mode_summary">Pause History recording for Series in this Category</string>
+    <string name="category_biometric_lock">Biometric lock</string>
+    <string name="category_biometric_lock_summary">Require unlock to open this Category and hide it from Up Next</string>
+    <string name="category_unlock_title">Unlock %1$s</string>
+    <string name="category_tree_picker_title">Categories</string>
+    <string name="up_next_shelf_title">Up Next</string>
+    <string name="up_next_reason_resume">Resume</string>
+    <string name="up_next_reason_fresh_drop">Fresh drop</string>
+    <string name="up_next_reason_binge">Continue binge</string>
+    <string name="up_next_reason_hiatus_return">Back from hiatus</string>
 </resources>

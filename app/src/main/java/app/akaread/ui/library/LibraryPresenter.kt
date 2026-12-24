@@ -47,6 +47,7 @@ import app.akaread.util.lang.capitalizeWords
 import app.akaread.util.lang.chopByWords
 import app.akaread.util.lang.removeArticles
 import app.akaread.util.manga.MangaCoverMetadata
+import app.akaread.ui.library.smart.CategoryAutoMoveEngine
 import app.akaread.util.mapStatus
 import app.akaread.util.system.executeOnIO
 import app.akaread.util.system.launchIO
@@ -92,6 +93,7 @@ class LibraryPresenter(
     private val chapterFilter: ChapterFilter = AppGraph.get().chapterFilter,
     private val trackManager: TrackManager = AppGraph.get().trackManager,
     private val customMangaManager: CustomMangaManager = AppGraph.get().customMangaManager,
+    private val categoryAutoMoveEngine: CategoryAutoMoveEngine = AppGraph.get().categoryAutoMoveEngine,
 ) : BaseCoroutinePresenter<LibraryController>(),
     DownloadQueue.DownloadListener {
     private val context = preferences.context
@@ -1900,6 +1902,11 @@ class LibraryPresenter(
             }
             if (allUpdatedChapters.isNotEmpty()) {
                 db.updateChaptersProgress(allUpdatedChapters).executeAsBlocking()
+                if (markRead) {
+                    mangaList.forEach { series ->
+                        categoryAutoMoveEngine.applyIfNeeded(db, series)
+                    }
+                }
             }
             getLibrary()
         }

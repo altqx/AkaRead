@@ -777,6 +777,7 @@ fun LibraryScreen(
                         tabs = tabItems,
                         selectedIndex = safeSelectedIndex,
                         onTabSelected = handleTabClick,
+                        onTabLongClick = onCategoryLongPress,
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                     )
                 }

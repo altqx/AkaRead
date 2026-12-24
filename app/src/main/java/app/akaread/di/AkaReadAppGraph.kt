@@ -41,6 +41,9 @@ import app.akaread.extension.ExtensionManager
 import app.akaread.extension.util.TrustExtension
 import app.akaread.network.AppNetworkFactory
 import app.akaread.source.SourceManager
+import app.akaread.ui.library.smart.CategoryAutoMoveEngine
+import app.akaread.ui.library.smart.CategorySubFolderManager
+import app.akaread.ui.library.smart.SmartCategoryManager
 import app.akaread.util.chapter.ChapterFilter
 import app.akaread.util.manga.MangaShortcutManager
 import dev.zacsweers.metro.AppScope
@@ -99,6 +102,9 @@ interface AkaReadAppGraph {
     val trackManager: TrackManager
     val chapterFilter: ChapterFilter
     val mangaShortcutManager: MangaShortcutManager
+    val smartCategoryManager: SmartCategoryManager
+    val categorySubFolderManager: CategorySubFolderManager
+    val categoryAutoMoveEngine: CategoryAutoMoveEngine
 
     @Provides
     @SingleIn(AppScope::class)
@@ -315,6 +321,27 @@ interface AkaReadAppGraph {
         coverCache: CoverCache,
         sourceManager: SourceManager,
     ): MangaShortcutManager = MangaShortcutManager(preferencesHelper, databaseHelper, coverCache, sourceManager)
+
+    @Provides
+    @SingleIn(AppScope::class)
+    fun provideSmartCategoryManager(
+        preferenceStore: PreferenceStore,
+        json: Json,
+    ): SmartCategoryManager = SmartCategoryManager(preferenceStore, json)
+
+    @Provides
+    @SingleIn(AppScope::class)
+    fun provideCategorySubFolderManager(
+        preferenceStore: PreferenceStore,
+        json: Json,
+    ): CategorySubFolderManager = CategorySubFolderManager(preferenceStore, json)
+
+    @Provides
+    @SingleIn(AppScope::class)
+    fun provideCategoryAutoMoveEngine(
+        preferenceStore: PreferenceStore,
+        json: Json,
+    ): CategoryAutoMoveEngine = CategoryAutoMoveEngine(preferenceStore, json)
 
     @DependencyGraph.Factory
     fun interface Factory {

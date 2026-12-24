@@ -42,6 +42,8 @@ import app.akaread.ui.reader.loader.ChapterLoader
 import app.akaread.ui.reader.loader.DownloadPageLoader
 import app.akaread.ui.reader.loader.HttpPageLoader
 import app.akaread.ui.reader.loader.PageLoadScheduler
+import app.akaread.ui.library.smart.CategoryAutoMoveEngine
+import app.akaread.ui.library.smart.CategoryPrivacyFlags
 import app.akaread.ui.reader.model.ReaderChapter
 import app.akaread.ui.reader.model.ReaderPage
 import app.akaread.ui.reader.model.ViewerChapters
@@ -104,6 +106,7 @@ class ReaderViewModel(
     private val coverCache: CoverCache = AppGraph.get().coverCache,
     private val preferences: PreferencesHelper = AppGraph.get().preferencesHelper,
     private val chapterFilter: ChapterFilter = AppGraph.get().chapterFilter,
+    private val categoryAutoMoveEngine: CategoryAutoMoveEngine = AppGraph.get().categoryAutoMoveEngine,
 ) : ViewModel() {
     private val mutableState = MutableStateFlow(State())
     val state = mutableState.asStateFlow()
@@ -175,6 +178,10 @@ class ReaderViewModel(
     private var chapterItems = emptyList<ReaderChapterItem>()
 
     private var hasTrackers: Boolean = false
+
+    @Volatile
+    private var isInIncognitoCategory: Boolean = false
+
     private val checkTrackers: (Manga) -> Unit = { manga ->
         val tracks = db.getTracks(manga).executeAsBlocking()
 
@@ -264,6 +271,7 @@ class ReaderViewModel(
                     }
 
                     checkTrackers(manga)
+                    isInIncognitoCategory = CategoryPrivacyFlags.isSeriesInIncognitoCategory(db, manga)
 
                     NotificationReceiver.dismissNotification(
                         preferences.context,
@@ -529,6 +537,7 @@ class ReaderViewModel(
         chapter.read = !chapter.read
         db.updateChapterProgress(chapter).executeAsBlocking()
         if (chapter.read) {
+            categoryAutoMoveEngine.applyIfNeeded(db, manga)
             if (preferences.removeAfterMarkedAsRead()) {
                 enqueueDeleteReadChapters(ReaderChapter(chapter))
             } else {
@@ -621,7 +630,7 @@ class ReaderViewModel(
             selectedChapter.chapter.last_page_scroll_fraction = 0f
         }
         selectedChapter.chapter.pages_left = pages.size - page.index
-        val shouldTrack = !isIncognitoModeForSource(manga?.source, preferences) || hasTrackers
+        val shouldTrack = !isIncognito() || hasTrackers
         if (shouldTrack &&
             // For double pages, check if the second to last page is doubled up
             (
@@ -772,7 +781,7 @@ class ReaderViewModel(
      */
     private fun markDuplicateChaptersAsRead(readerChapter: ReaderChapter) {
         val manga = manga ?: return
-        if (isIncognitoModeForSource(manga.source, preferences)) return
+        if (isIncognito()) return
         val markDuplicateAsRead =
             preferences.markDuplicateReadChapterAsRead().get().contains(MARK_DUPLICATE_CHAPTER_READ_EXISTING)
         if (!markDuplicateAsRead || !readerChapter.chapter.isRecognizedNumber) return
@@ -836,8 +845,11 @@ class ReaderViewModel(
         db.getChapter(readerChapter.chapter.id!!).executeAsBlocking()?.let { dbChapter ->
             readerChapter.chapter.bookmark = dbChapter.bookmark
         }
-        if (!isIncognitoModeForSource(manga?.source, preferences) || hasTrackers) {
+        if (!isIncognito() || hasTrackers) {
             db.updateChapterProgress(readerChapter.chapter).executeAsBlocking()
+            if (readerChapter.chapter.read) {
+                categoryAutoMoveEngine.applyIfNeeded(db, manga)
+            }
         }
     }
 
@@ -874,7 +886,11 @@ class ReaderViewModel(
         }
     }
 
-    private fun isIncognito(): Boolean = isIncognitoModeForSource(manga?.source, preferences)
+    private fun isIncognito(): Boolean =
+        CategoryPrivacyFlags.shouldSuppressHistory(
+            globalOrSourceIncognito = isIncognitoModeForSource(manga?.source, preferences),
+            isInIncognitoCategory = isInIncognitoCategory,
+        )
 
     /**
      * Called from the activity to preload the given [chapter].

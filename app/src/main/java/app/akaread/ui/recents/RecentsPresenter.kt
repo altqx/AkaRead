@@ -17,6 +17,7 @@ import app.akaread.data.preference.PreferencesHelper
 import app.akaread.di.AppGraph
 import app.akaread.presentation.browse.TriStateFilterState
 import app.akaread.ui.base.presenter.BaseCoroutinePresenter
+import app.akaread.ui.library.smart.CategoryAutoMoveEngine
 import app.akaread.util.chapter.ChapterFilter
 import app.akaread.util.chapter.ChapterFilter.Companion.filterChaptersByScanlators
 import app.akaread.util.chapter.ChapterSort
@@ -47,6 +48,7 @@ class RecentsPresenter(
     val downloadManager: DownloadManager = AppGraph.get().downloadManager,
     val db: DatabaseHelper = AppGraph.get().databaseHelper,
     private val chapterFilter: ChapterFilter = AppGraph.get().chapterFilter,
+    private val categoryAutoMoveEngine: CategoryAutoMoveEngine = AppGraph.get().categoryAutoMoveEngine,
 ) : BaseCoroutinePresenter<RecentsController>(),
     DownloadQueue.DownloadListener {
     private var recentsJob: Job? = null
@@ -807,6 +809,12 @@ class RecentsPresenter(
                 }
             }
             db.updateChaptersProgress(listOf(chapter)).executeAsBlocking()
+            if (read) {
+                chapter.manga_id?.let { mangaId ->
+                    val series = db.getManga(mangaId).executeAsBlocking()
+                    categoryAutoMoveEngine.applyIfNeeded(db, series)
+                }
+            }
             getRecents()
         }
     }
@@ -829,6 +837,11 @@ class RecentsPresenter(
                     }
                 }
             db.updateChaptersProgress(chapters).executeAsBlocking()
+            if (read) {
+                entries.distinctBy { it.first.id }.forEach { (series, _) ->
+                    categoryAutoMoveEngine.applyIfNeeded(db, series)
+                }
+            }
             if (read && preferences.removeAfterMarkedAsRead()) {
                 val sourceManager = AppGraph.get().sourceManager
                 entries.groupBy { it.first.id }.values.forEach { group ->
