@@ -40,6 +40,7 @@ import app.akaread.data.merged.MergedSource
 import app.akaread.data.preference.AndroidPreferenceStore
 import app.akaread.data.preference.PreferenceStore
 import app.akaread.data.preference.PreferencesHelper
+import app.akaread.data.readinglist.ReadingListManager
 import app.akaread.data.storage.LocalSourceFileSystem
 import app.akaread.data.storage.StorageManager
 import app.akaread.data.sync.GoogleDrivePkceSyncService
@@ -52,6 +53,9 @@ import app.akaread.extension.ExtensionManager
 import app.akaread.extension.util.TrustExtension
 import app.akaread.network.AppNetworkFactory
 import app.akaread.source.SourceManager
+import app.akaread.source.selfhosted.SelfHostedServerStore
+import app.akaread.source.selfhosted.WebDavArchiveLruCache
+import app.akaread.source.selfhosted.WebDavRemoteLibraryProvider
 import app.akaread.ui.library.smart.CategoryAutoMoveEngine
 import app.akaread.ui.library.smart.CategorySubFolderManager
 import app.akaread.ui.library.smart.SmartCategoryManager
@@ -130,6 +134,9 @@ interface AkaReadAppGraph {
     val mergedSource: MergedSource
     val scanlatorPriorityStore: ScanlatorPriorityStore
     val downloadFallbackResolver: DownloadFallbackResolver
+    val readingListManager: ReadingListManager
+    val selfHostedServerStore: SelfHostedServerStore
+    val webDavRemoteLibraryProvider: WebDavRemoteLibraryProvider
 
     @Provides
     @SingleIn(AppScope::class)
@@ -460,6 +467,32 @@ interface AkaReadAppGraph {
     @Provides
     @SingleIn(AppScope::class)
     fun provideDownloadFallbackResolver(): DownloadFallbackResolver = DownloadFallbackResolver()
+
+    @Provides
+    @SingleIn(AppScope::class)
+    fun provideReadingListManager(
+        preferenceStore: PreferenceStore,
+        json: Json,
+        clock: Clock,
+    ): ReadingListManager = ReadingListManager(preferenceStore, json, clock)
+
+    @Provides
+    @SingleIn(AppScope::class)
+    fun provideSelfHostedServerStore(
+        preferenceStore: PreferenceStore,
+        json: Json,
+    ): SelfHostedServerStore = SelfHostedServerStore(preferenceStore, json)
+
+    @Provides
+    @SingleIn(AppScope::class)
+    fun provideWebDavRemoteLibraryProvider(
+        context: Context,
+        networkHelper: NetworkHelper,
+    ): WebDavRemoteLibraryProvider =
+        WebDavRemoteLibraryProvider(
+            client = networkHelper.client,
+            archiveCache = WebDavArchiveLruCache(java.io.File(context.cacheDir, "webdav_archives")),
+        )
 
     @DependencyGraph.Factory
     fun interface Factory {

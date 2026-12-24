@@ -347,9 +347,24 @@ class MigrationProcessAdapter(
                 prevManga.favorite = false
                 db.updateMangaFavorite(prevManga).executeAsBlocking()
             }
-            if (replace && MigrationFlags.hasRemoveDownload(flags) && prevSource != null) {
-                launchIO {
-                    downloadManager.deleteManga(prevManga, prevSource)
+            if (replace && prevSource != null) {
+                if (MigrationFlags.hasRemoveDownload(flags)) {
+                    launchIO {
+                        downloadManager.deleteManga(prevManga, prevSource)
+                    }
+                } else {
+                    val prevChaptersSnapshot = db.getChapters(prevManga).executeAsBlocking()
+                    val newChaptersSnapshot = db.getChapters(manga).executeAsBlocking()
+                    launchIO {
+                        downloadManager.migrateDownloadsInPlace(
+                            prevManga = prevManga,
+                            prevSource = prevSource,
+                            newManga = manga,
+                            newSource = source,
+                            prevChapters = prevChaptersSnapshot,
+                            newChapters = newChaptersSnapshot,
+                        )
+                    }
                 }
             }
             manga.favorite = true

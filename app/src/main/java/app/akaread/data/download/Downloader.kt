@@ -1049,17 +1049,21 @@ class Downloader(
                 ?: throw IOException("Failed to create chapter archive")
         try {
             val hasSubdirectories = tmpDir.listFiles()?.any { it.isDirectory } == true
-            val zipPfd = if (hasSubdirectories) null else zip.openFileDescriptorOrNull(context, "wt")
-            if (zipPfd != null) {
-                ZipWriter(context, zipPfd).use { writer ->
-                    tmpDir.listFiles()?.forEach { file ->
-                        if (file.isFile) {
-                            writer.write(file)
+            if (!hasSubdirectories && preferences.inMemoryCbzPacking().get()) {
+                archiveChapterInMemory(zip, tmpDir)
+            } else {
+                val zipPfd = if (hasSubdirectories) null else zip.openFileDescriptorOrNull(context, "wt")
+                if (zipPfd != null) {
+                    ZipWriter(context, zipPfd).use { writer ->
+                        tmpDir.listFiles()?.forEach { file ->
+                            if (file.isFile) {
+                                writer.write(file)
+                            }
                         }
                     }
+                } else {
+                    archiveChapterWithZipOutputStream(zip, tmpDir)
                 }
-            } else {
-                archiveChapterWithZipOutputStream(zip, tmpDir)
             }
             mangaDir.findFile(finalArchiveName)?.delete()
             if (!zip.renameTo(finalArchiveName)) {
@@ -1070,6 +1074,25 @@ class Downloader(
             throw e
         }
         tmpDir.delete()
+    }
+
+    private fun archiveChapterInMemory(
+        zip: UniFile,
+        tmpDir: UniFile,
+    ) {
+        val spillDir = java.io.File(context.cacheDir, "cbz_in_memory_spill")
+        InMemoryCbzBuilder(spillDir = spillDir, budget = SharedCbzMemoryBudget.DEFAULT).use { builder ->
+            tmpDir.listFiles()?.forEach { child ->
+                val name = child.name ?: return@forEach
+                if (!child.isFile) return@forEach
+                child.openInputStream().use { input ->
+                    builder.addEntry(name, input)
+                }
+            }
+            zip.openOutputStream().use { out ->
+                builder.writeTo(out)
+            }
+        }
     }
 
     private fun archiveChapterWithZipOutputStream(

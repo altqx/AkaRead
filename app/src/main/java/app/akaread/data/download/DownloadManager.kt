@@ -15,6 +15,9 @@ import app.akaread.data.preference.PreferencesHelper
 import eu.kanade.tachiyomi.source.Source
 import app.akaread.source.LocalSource
 import app.akaread.source.SourceManager
+import app.akaread.ui.migration.DownloadMigrationHelper
+import app.akaread.ui.migration.DownloadMigrationHelper.toMatchCandidate
+import app.akaread.ui.migration.DownloadMigrationResult
 import app.akaread.di.fromAppGraph
 import app.akaread.util.chapter.ScanlatorPriorityStore
 import app.akaread.util.chapter.isAccessible
@@ -556,6 +559,44 @@ class DownloadManager(
         provider.findMangaDir(manga, source)?.delete()
         cache.removeManga(manga)
         queue.updateListeners()
+    }
+
+    fun migrateDownloadsInPlace(
+        prevManga: Manga,
+        prevSource: Source,
+        newManga: Manga,
+        newSource: Source,
+        prevChapters: List<Chapter>,
+        newChapters: List<Chapter>,
+    ): DownloadMigrationResult {
+        val oldCandidates = prevChapters.map { it.toMatchCandidate() }
+        val newCandidates = newChapters.map { it.toMatchCandidate() }
+        val plan = DownloadMigrationHelper.planMigration(oldCandidates, newCandidates)
+        val oldDir = provider.findMangaDir(prevManga, prevSource)
+            ?: return DownloadMigrationResult(movedCount = 0, failedCount = 0, plan = plan)
+        if (plan.matches.isEmpty()) {
+            return DownloadMigrationResult(movedCount = 0, failedCount = 0, plan = plan)
+        }
+        val newDir = provider.getMangaDir(newManga, newSource)
+        val prevById = prevChapters.associateBy { it.id ?: -1L }
+        val newById = newChapters.associateBy { it.id ?: -1L }
+        val result =
+            DownloadMigrationHelper.migrateUniFileDownloadsInPlace(
+                oldSeriesDir = oldDir,
+                newSeriesDir = newDir,
+                plan = plan,
+                oldArtifactNames = { candidate ->
+                    prevById[candidate.id]?.let { provider.getValidChapterDirNames(it) }.orEmpty()
+                },
+                newArtifactName = { candidate ->
+                    newById[candidate.id]?.let { provider.getChapterDirName(it) } ?: candidate.name
+                },
+            )
+        if (result.movedCount > 0) {
+            cache.removeManga(prevManga)
+            refreshCache()
+        }
+        return result
     }
 
     /**

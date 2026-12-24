@@ -1744,4 +1744,11 @@
     <string name="pref_backup_encryption_summary">Protect .akabk files with a passphrase</string>
     <string name="pref_separate_backups_directory">Separate backups folder</string>
     <string name="pref_separate_backups_directory_summary">Store automatic backups independently of Chapter Artifacts</string>
+    <string name="reading_lists_title">Reading Lists</string>
+    <string name="reading_list_core_only">Core issues only</string>
+    <string name="reading_list_ghost_placeholder">Missing from Library</string>
+    <string name="self_hosted_sources_title">Self-Hosted Sources</string>
+    <string name="self_hosted_qr_onboarding">Scan Server QR Code</string>
+    <string name="pref_in_memory_cbz_packing">In-memory CBZ packing</string>
+    <string name="pref_migrate_downloads_in_place">Migrate downloaded chapters in-place</string>
 </resources>

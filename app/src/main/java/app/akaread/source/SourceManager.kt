@@ -11,6 +11,7 @@ import eu.kanade.tachiyomi.source.model.Page
 import eu.kanade.tachiyomi.source.model.SChapter
 import eu.kanade.tachiyomi.source.model.SManga
 import app.akaread.source.online.DelegatedHttpSource
+import app.akaread.source.selfhosted.SelfHostedServerStore
 import eu.kanade.tachiyomi.source.online.HttpSource
 import app.akaread.source.online.all.Cubari
 import kotlinx.coroutines.CompletableDeferred
@@ -34,6 +35,7 @@ class SourceManager(
     private val extensionManager: ExtensionManager,
 ) {
     private val db: DatabaseHelper by fromAppGraph { it.databaseHelper }
+    private val selfHostedServerStore: SelfHostedServerStore by fromAppGraph { it.selfHostedServerStore }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
@@ -84,7 +86,11 @@ class SourceManager(
         }
 
         scope.launch {
-            combine(extensionManager.isInitialized, extensionManager.installedExtensionsFlow) { initialized, _ ->
+            combine(
+                extensionManager.isInitialized,
+                extensionManager.installedExtensionsFlow,
+                selfHostedServerStore.serversFlow,
+            ) { initialized, _, _ ->
                 initialized to extensionManager.installedExtensionsFlow.value
             }.collectLatest { (initialized, extensions) ->
                 val mutableMap = ConcurrentHashMap<Long, Source>(mapOf(LocalSource.ID to localSource))
@@ -94,6 +100,10 @@ class SourceManager(
                         mutableMap[it.id] = it
                         stubs += DbStubSource(id = it.id, lang = it.lang, name = it.name)
                     }
+                }
+                selfHostedServerStore.getEnabledSources().forEach { source ->
+                    mutableMap[source.id] = source
+                    stubs += DbStubSource(id = source.id, lang = source.lang, name = source.name)
                 }
                 delegatedSources.forEach { (sourceId, delegated) ->
                     delegated.delegatedHttpSource.delegate = mutableMap[sourceId] as? HttpSource

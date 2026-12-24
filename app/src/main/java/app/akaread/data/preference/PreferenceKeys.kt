@@ -331,6 +331,10 @@ object PreferenceKeys {
 
     const val showChapterDiscussions = "show_chapter_discussions"
 
+    const val inMemoryCbzPacking = "in_memory_cbz_packing"
+
+    const val migrateDownloadsInPlace = "migrate_downloads_in_place"
+
     const val hideBottomNavOnScroll = "hide_bottom_nav_on_scroll"
 
     const val sideNavIconAlignment = "pref_side_nav_icon_alignment"

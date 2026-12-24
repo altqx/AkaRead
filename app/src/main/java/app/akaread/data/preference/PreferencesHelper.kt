@@ -609,6 +609,10 @@ class PreferencesHelper(
 
     fun saveChaptersAsCBZ() = flowPrefs.getBoolean("save_chapter_as_cbz", true)
 
+    fun inMemoryCbzPacking() = flowPrefs.getBoolean(Keys.inMemoryCbzPacking, true)
+
+    fun migrateDownloadsInPlace() = flowPrefs.getBoolean(Keys.migrateDownloadsInPlace, true)
+
     fun splitTallImages() = flowPrefs.getBoolean("split_tall_images", true)
 
     fun saveComicInfo() = flowPrefs.getBoolean("save_comic_info", true)
