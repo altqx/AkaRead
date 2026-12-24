@@ -16,8 +16,8 @@ compileSdkMinor = "2"
 minSdk = "26"
 targetSdk = "37"
 ndk = "23.1.7779620"
-versionCode = "15"
-versionName = "0.3.2"
+versionCode = "16"
+versionName = "0.3.3"
 
 # Core Kotlin / Coroutines / Serialization
 coroutines = "1.11.0"
