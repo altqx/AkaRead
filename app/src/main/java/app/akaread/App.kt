@@ -19,6 +19,7 @@ import app.akaread.appwidget.AkaReadWidgetManager
 import app.akaread.crash.CrashActivity
 import app.akaread.crash.GlobalExceptionHandler
 import app.akaread.data.image.coil.CoilSetup
+import app.akaread.data.library.LibraryUpdateJob
 import app.akaread.data.notification.NotificationReceiver
 import app.akaread.data.notification.Notifications
 import app.akaread.data.preference.PreferencesHelper
@@ -132,6 +133,7 @@ open class App :
             appGraph.sourceManager
             appGraph.downloadManager
             appGraph.customMangaManager
+            LibraryUpdateJob.ensureScheduled(this@App)
         }
 
         registerCurrentActivityTracker()

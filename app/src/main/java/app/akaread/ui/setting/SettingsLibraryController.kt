@@ -67,13 +67,10 @@ class SettingsLibraryController : ComposeSettingsController() {
 
     private fun onLibraryUpdateIntervalChange(interval: Int) {
         val ctx = activity ?: applicationContext ?: return
-        // Always cancel the previous task, it seems that sometimes they are not updated.
-        LibraryUpdateJob.setupTask(ctx, 0)
-
         if (interval > 0) {
             (activity as? MainActivity)?.showNotificationPermissionPrompt(true)
-            LibraryUpdateJob.setupTask(ctx, interval)
         }
+        LibraryUpdateJob.setupTask(ctx, interval)
     }
 
     private fun onLibraryUpdateDeviceRestrictionChange() {
@@ -256,14 +253,11 @@ class SettingsLibraryController : ComposeSettingsController() {
                     defaultValue = 24
 
                     onChange { newValue ->
-                        // Always cancel the previous task, it seems that sometimes they are not updated.
-                        LibraryUpdateJob.setupTask(context, 0)
-
                         val interval = newValue as Int
                         if (interval > 0) {
                             (activity as? MainActivity)?.showNotificationPermissionPrompt(true)
-                            LibraryUpdateJob.setupTask(context, interval)
                         }
+                        LibraryUpdateJob.setupTask(context, interval)
                         true
                     }
                 }

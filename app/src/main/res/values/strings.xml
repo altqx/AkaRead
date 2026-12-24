@@ -1749,6 +1749,9 @@
     <string name="export_to_calendar_ics">Export to Calendar (.ics)</string>
     <string name="upcoming_export_calendar_no_app">No calendar app found to open .ics file</string>
     <string name="upcoming_export_calendar_error">Failed to export release schedule</string>
+    <string name="upcoming_check_due_count">Check due (%1$d)</string>
+    <string name="upcoming_check_due_started">Checking %1$d due series…</string>
+    <string name="upcoming_nothing_due">No series are due right now</string>
     <string name="pref_category_sync">Cross-device sync</string>
     <string name="pref_sync_syncyomi_v2">SyncYomi v2</string>
     <string name="pref_sync_webdav">WebDAV sync</string>

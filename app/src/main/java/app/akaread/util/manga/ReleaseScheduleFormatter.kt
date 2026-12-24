@@ -19,20 +19,28 @@ import java.util.Locale
 object ReleaseScheduleFormatter {
     private val headerDateFormatter = DateTimeFormatter.ofPattern("EEE, MMM d", Locale.getDefault())
     private val shortDateFormatter = DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM)
-    private val NON_UPCOMING_STATUSES =
-        setOf(
-            SManga.COMPLETED,
-            SManga.CANCELLED,
-            SManga.PUBLISHING_FINISHED,
-            SManga.DROPPED,
-        )
 
     internal fun isUpcomingEligible(manga: Manga): Boolean =
         manga.id != null &&
             manga.favorite &&
             manga.next_update > 0L &&
             manga.update_strategy == UpdateStrategy.ALWAYS_UPDATE &&
-            manga.status !in NON_UPCOMING_STATUSES
+            manga.status !in FetchInterval.NON_SCHEDULED_STATUSES
+
+    fun selectDueSeriesIds(
+        mangas: List<Manga>,
+        today: LocalDate = LocalDate.now(),
+        zone: ZoneId = ZoneId.systemDefault(),
+    ): List<Long> {
+        val upperBound = FetchInterval.getWindow(today, zone).last
+        return mangas
+            .asSequence()
+            .filter(::isUpcomingEligible)
+            .filter { FetchInterval.isDueOrOverdue(it.next_update, upperBound) }
+            .sortedBy { it.next_update }
+            .mapNotNull { it.id }
+            .toList()
+    }
 
     fun formatNextUpdateBadge(
         context: Context,

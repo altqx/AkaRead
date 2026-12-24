@@ -115,6 +115,7 @@ data class RecentsUiState(
     val isIndexingDownloads: Boolean = false,
     val upcomingSheetVisible: Boolean = false,
     val upcomingGroups: List<UpcomingDateGroupUiState> = emptyList(),
+    val upcomingDueCount: Int = 0,
     val updatesFilter: UpdatesFilterState = UpdatesFilterState.DEFAULT,
     val updatesFilterSheetVisible: Boolean = false,
     val selectionMode: Boolean = false,

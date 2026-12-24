@@ -170,6 +170,7 @@ fun RecentsScreen(
     onSortDownloads: ((DownloadQueueSort) -> Unit)? = null,
     onDismissUpcomingSheet: () -> Unit = {},
     onUpcomingMangaClick: (Long) -> Unit = {},
+    onCheckDueUpcoming: (() -> Unit)? = null,
     onExportUpcomingCalendar: (() -> Unit)? = null,
     onUpdatesFilterClick: () -> Unit = {},
     onDismissUpdatesFilterSheet: () -> Unit = {},
@@ -362,6 +363,9 @@ fun RecentsScreen(
             UpcomingSheetContent(
                 groups = state.upcomingGroups,
                 onMangaClick = onUpcomingMangaClick,
+                dueCount = state.upcomingDueCount,
+                isRefreshing = state.isRefreshing,
+                onCheckDueClick = onCheckDueUpcoming,
                 onExportCalendarClick = onExportUpcomingCalendar,
             )
         }

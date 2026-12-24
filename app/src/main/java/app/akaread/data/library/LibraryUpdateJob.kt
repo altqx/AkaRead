@@ -2,8 +2,6 @@ package app.akaread.data.library
 
 import android.content.Context
 import android.content.pm.ServiceInfo
-import android.net.NetworkCapabilities
-import android.net.NetworkRequest
 import android.os.Build
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
@@ -164,12 +162,12 @@ class LibraryUpdateJob(
     private lateinit var loggedServices: List<TrackService>
 
     override suspend fun doWork(): Result {
-        if (tags.contains(WORK_NAME_AUTO)) {
+        val isAutoUpdate = tags.contains(WORK_NAME_AUTO)
+        if (isAutoUpdate) {
             val preferences = AppGraph.get().preferencesHelper
             val restrictions = preferences.libraryUpdateDeviceRestriction().get()
             if (
                 shouldRetryForNetworkRestrictions(
-                    sdkInt = Build.VERSION.SDK_INT,
                     restrictions = restrictions,
                     isConnectedToWifi = { context.isConnectedToWifi() },
                     isActiveNetworkMetered = { context.connectivityManager.isActiveNetworkMetered },
@@ -198,16 +196,18 @@ class LibraryUpdateJob(
                     sourceManager.awaitLoaded()
 
                     val target = inputData.getString(KEY_TARGET)?.let { Target.valueOf(it) } ?: Target.CHAPTERS
-
-                    if (target == Target.CHAPTERS) {
-                        preferences.libraryUpdateLastTimestamp().set(Date().time)
-                    }
+                    val ignoreRestrictions = inputData.getBoolean(KEY_IGNORE_RESTRICTIONS, false)
+                    val categoryId = inputData.getInt(KEY_CATEGORY, -1)
 
                     val extraMangaSnapshot =
                         synchronized(extraMangaLock) {
                             extraManga.also { extraManga = emptyList() }
                         }
                     val savedMangasSet = inputData.getLongArray(KEY_MANGAS)?.asList()?.plus(extraMangaSnapshot)?.toHashSet()
+
+                    if (target == Target.CHAPTERS && savedMangasSet == null && categoryId == -1) {
+                        preferences.libraryUpdateLastTimestamp().set(Date().time)
+                    }
 
                     val mangaList =
                         (
@@ -219,7 +219,6 @@ class LibraryUpdateJob(
                                         .filter {
                                             it.id in savedMangasSet
                                         }.distinctBy { it.id }
-                                val categoryId = inputData.getInt(KEY_CATEGORY, -1)
                                 if (categoryId > -1) categoryIds.add(categoryId)
                                 mangas
                             } else {
@@ -227,7 +226,7 @@ class LibraryUpdateJob(
                             }
                         ).sortedBy { it.title }
 
-                    launchTarget(target, mangaList)
+                    launchTarget(target, mangaList, isAutoUpdate = isAutoUpdate, ignoreRestrictions = ignoreRestrictions)
                     Result.success()
                 } catch (e: Exception) {
                     if (e is CancellationException) {
@@ -269,19 +268,27 @@ class LibraryUpdateJob(
     private suspend fun launchTarget(
         target: Target,
         mangaToAdd: List<LibraryManga>,
+        isAutoUpdate: Boolean = false,
+        ignoreRestrictions: Boolean = false,
     ) {
         if (target == Target.CHAPTERS) {
             sendUpdate(STARTING_UPDATE_SOURCE)
         }
         when (target) {
             Target.CHAPTERS -> {
-                updateChaptersJob(filterMangaToUpdate(mangaToAdd))
-                populateMissingReleaseSchedules(mangaToAdd)
+                updateChaptersJob(
+                    filterMangaToUpdate(
+                        mangaToAdd = mangaToAdd,
+                        isAutoUpdate = isAutoUpdate,
+                        ignoreRestrictions = ignoreRestrictions,
+                    ),
+                )
+                syncReleaseSchedules(mangaToAdd)
             }
             Target.DETAILS -> {
                 updateDetails(mangaToAdd)
                 emitStatusAlertNotifications()
-                populateMissingReleaseSchedules(mangaToAdd)
+                syncReleaseSchedules(mangaToAdd)
             }
             else -> updateTrackings(mangaToAdd)
         }
@@ -297,16 +304,13 @@ class LibraryUpdateJob(
         return false
     }
 
-    private fun populateMissingReleaseSchedules(mangaList: List<LibraryManga>) {
+    private fun syncReleaseSchedules(mangaList: List<LibraryManga>) {
         if (isStopped || hasReachedDataSyncTimeout()) return
         val today = LocalDate.now()
         val zone = ZoneId.systemDefault()
         for (manga in mangaList) {
             if (isStopped || hasReachedDataSyncTimeout()) break
-            if (manga.id == null || !manga.favorite) continue
-            if (manga.next_update > 0L) continue
-            if (manga.update_strategy != UpdateStrategy.ALWAYS_UPDATE) continue
-            if (manga.status in NON_SCHEDULED_STATUSES) continue
+            if (!FetchInterval.shouldReconcileSchedule(manga)) continue
             val chapters = db.getChapters(manga).executeAsBlocking()
             if (chapters.isEmpty()) continue
             val result =
@@ -330,7 +334,8 @@ class LibraryUpdateJob(
     }
 
     private suspend fun updateChaptersJob(mangaToAdd: List<LibraryManga>) {
-        val orderedGroups = orderLibraryUpdateGroups(mangaToAdd)
+        val fetchWindowUpperBound = FetchInterval.getWindow(LocalDate.now(), ZoneId.systemDefault()).last
+        val orderedGroups = orderLibraryUpdateGroups(mangaToAdd, fetchWindowUpperBound)
         synchronized(queueLock) {
             mangaToUpdate.addAll(mangaToAdd)
             totalToUpdate.set(mangaToUpdate.size)
@@ -929,7 +934,14 @@ class LibraryUpdateJob(
         downloadManager.downloadChapters(manga, chapters, false)
     }
 
-    private fun filterMangaToUpdate(mangaToAdd: List<LibraryManga>): List<LibraryManga> {
+    private fun filterMangaToUpdate(
+        mangaToAdd: List<LibraryManga>,
+        isAutoUpdate: Boolean = false,
+        ignoreRestrictions: Boolean = false,
+    ): List<LibraryManga> {
+        if (ignoreRestrictions) {
+            return mangaToAdd.filter { it.update_strategy == UpdateStrategy.ALWAYS_UPDATE }
+        }
         val restrictions = preferences.libraryUpdateMangaRestriction().get()
         val fetchWindowUpperBound = FetchInterval.getWindow(LocalDate.now(), ZoneId.systemDefault()).last
         return mangaToAdd.filter { manga ->
@@ -943,8 +955,12 @@ class LibraryUpdateJob(
                 MANGA_NON_READ in restrictions && manga.totalChapters > 0 && !manga.hasRead -> {
                     skippedUpdates[manga] = context.getString(R.string.skipped_reason_not_started)
                 }
-                MANGA_OUTSIDE_RELEASE_PERIOD in restrictions &&
-                    FetchInterval.isOutsideReleasePeriod(manga.next_update, fetchWindowUpperBound) -> {
+                shouldSkipOutsideReleasePeriod(
+                    isAutoUpdate = isAutoUpdate,
+                    restrictions = restrictions,
+                    nextUpdate = manga.next_update,
+                    fetchWindowUpperBound = fetchWindowUpperBound,
+                ) -> {
                     skippedUpdates[manga] = context.getString(R.string.skipped_reason_not_in_release_period)
                 }
                 manga.update_strategy != UpdateStrategy.ALWAYS_UPDATE -> {
@@ -1045,14 +1061,15 @@ class LibraryUpdateJob(
     private fun addMangaToQueue(
         categoryId: Int?,
         manga: List<LibraryManga>,
+        ignoreRestrictions: Boolean = false,
     ) {
-        val mangas = filterMangaToUpdate(manga).sortedBy { it.title }
+        val mangas = filterMangaToUpdate(manga, isAutoUpdate = false, ignoreRestrictions = ignoreRestrictions).sortedBy { it.title }
         categoryId?.let { categoryIds.add(it) }
         addManga(mangas)
     }
 
     private fun addCategory(categoryId: Int) {
-        val mangas = filterMangaToUpdate(getMangaToUpdate(categoryId)).sortedBy { it.title }
+        val mangas = filterMangaToUpdate(getMangaToUpdate(categoryId), isAutoUpdate = false).sortedBy { it.title }
         categoryIds.add(categoryId)
         addManga(mangas)
     }
@@ -1100,6 +1117,7 @@ class LibraryUpdateJob(
     companion object {
         private const val TAG = "LibraryUpdate"
         private const val WORK_NAME_AUTO = "LibraryUpdate-auto"
+        private const val WORK_TAG_SCHEDULER_V2 = "LibraryUpdate-auto-v2"
         private const val WORK_NAME_MANUAL = "LibraryUpdate-manual"
 
         private const val ERROR_LOG_HELP_URL = "https://mihon.app/docs/guides/troubleshooting/"
@@ -1119,13 +1137,7 @@ class LibraryUpdateJob(
 
         private const val KEY_MANGAS = "mangas"
 
-        private val NON_SCHEDULED_STATUSES =
-            setOf(
-                SManga.COMPLETED,
-                SManga.CANCELLED,
-                SManga.PUBLISHING_FINISHED,
-                SManga.DROPPED,
-            )
+        private const val KEY_IGNORE_RESTRICTIONS = "ignore_restrictions"
 
         @Volatile
         private var instance: WeakReference<LibraryUpdateJob>? = null
@@ -1149,56 +1161,78 @@ class LibraryUpdateJob(
             runExtensionUpdatesAfter = true
         }
 
+        fun ensureScheduled(context: Context) {
+            val preferences = AppGraph.get().preferencesHelper
+            val interval = preferences.libraryUpdateInterval().get()
+            val workManager = WorkManager.getInstance(context)
+            if (interval <= 0) {
+                workManager.cancelUniqueWork(WORK_NAME_AUTO)
+                workManager.cancelAllWorkByTag(WORK_NAME_AUTO)
+                return
+            }
+            val activeV2 =
+                runCatching {
+                    workManager
+                        .getWorkInfosForUniqueWork(WORK_NAME_AUTO)
+                        .get()
+                        .any {
+                            (it.state == WorkInfo.State.ENQUEUED || it.state == WorkInfo.State.RUNNING) &&
+                                WORK_TAG_SCHEDULER_V2 in it.tags
+                        }
+                }.getOrDefault(false)
+            if (!activeV2) {
+                setupTask(context, interval, updateExisting = true)
+            }
+        }
+
         fun setupTask(
             context: Context,
             prefInterval: Int? = null,
+            updateExisting: Boolean = true,
         ) {
             val preferences = AppGraph.get().preferencesHelper
             val interval = prefInterval ?: preferences.libraryUpdateInterval().get()
+            val workManager = WorkManager.getInstance(context)
             if (interval > 0) {
                 val restrictions = preferences.libraryUpdateDeviceRestriction().get()
                 val spec = resolveLibraryUpdateConstraints(restrictions)
-                val networkRequest =
-                    NetworkRequest
-                        .Builder()
-                        .apply {
-                            addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
-                            removeCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)
-                            if (spec.requireWifi) {
-                                addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
-                            }
-                            if (spec.requireUnmetered) {
-                                addCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
-                            }
-                        }.build()
-
                 val constraints =
                     Constraints
                         .Builder()
-                        // WorkManager applies networkRequest on API 28+ and falls back to networkType on older APIs.
-                        .setRequiredNetworkRequest(networkRequest, spec.fallbackNetworkType)
+                        .setRequiredNetworkType(spec.fallbackNetworkType)
                         .setRequiresCharging(spec.requiresCharging)
                         .setRequiresBatteryNotLow(spec.requiresBatteryNotLow)
                         .build()
+
+                val initialDelayMs =
+                    computeAutoUpdateInitialDelayMs(
+                        intervalHours = interval,
+                        lastUpdateTimestampMs = preferences.libraryUpdateLastTimestamp().get(),
+                        nowMs = System.currentTimeMillis(),
+                    )
 
                 val request =
                     PeriodicWorkRequestBuilder<LibraryUpdateJob>(
                         interval.toLong(),
                         TimeUnit.HOURS,
-                        10,
-                        TimeUnit.MINUTES,
-                    ).addTag(TAG)
+                    ).apply {
+                        if (initialDelayMs > 0L) {
+                            setInitialDelay(initialDelayMs, TimeUnit.MILLISECONDS)
+                        }
+                    }.addTag(TAG)
                         .addTag(WORK_NAME_AUTO)
+                        .addTag(WORK_TAG_SCHEDULER_V2)
                         .setConstraints(constraints)
                         .build()
 
-                WorkManager.getInstance(context).enqueueUniquePeriodicWork(
+                workManager.enqueueUniquePeriodicWork(
                     WORK_NAME_AUTO,
-                    ExistingPeriodicWorkPolicy.CANCEL_AND_REENQUEUE,
+                    if (updateExisting) ExistingPeriodicWorkPolicy.UPDATE else ExistingPeriodicWorkPolicy.KEEP,
                     request,
                 )
             } else {
-                WorkManager.getInstance(context).cancelAllWorkByTag(WORK_NAME_AUTO)
+                workManager.cancelUniqueWork(WORK_NAME_AUTO)
+                workManager.cancelAllWorkByTag(WORK_NAME_AUTO)
             }
         }
 
@@ -1218,6 +1252,7 @@ class LibraryUpdateJob(
             category: Category? = null,
             target: Target = Target.CHAPTERS,
             mangaToUse: List<LibraryManga>? = null,
+            ignoreRestrictions: Boolean = false,
         ): Boolean {
             if (mangaToUse != null && mangaToUse.isEmpty()) {
                 return false
@@ -1227,7 +1262,7 @@ class LibraryUpdateJob(
                 if (target == Target.CHAPTERS) {
                     val runningJob = instance?.get()
                     when {
-                        mangaToUse != null -> runningJob?.addMangaToQueue(category?.id, mangaToUse)
+                        mangaToUse != null -> runningJob?.addMangaToQueue(category?.id, mangaToUse, ignoreRestrictions)
                         category?.id != null -> runningJob?.addCategory(category.id!!)
                     }
                 }
@@ -1236,6 +1271,7 @@ class LibraryUpdateJob(
 
             val builder = Data.Builder()
             builder.putString(KEY_TARGET, target.name)
+            builder.putBoolean(KEY_IGNORE_RESTRICTIONS, ignoreRestrictions)
             category?.id?.let { id ->
                 builder.putInt(KEY_CATEGORY, id)
             }
@@ -1310,23 +1346,66 @@ internal fun resolveLibraryUpdateConstraints(restrictions: Set<String>): Library
     )
 
 internal fun shouldRetryForNetworkRestrictions(
-    sdkInt: Int,
     restrictions: Set<String>,
     isConnectedToWifi: () -> Boolean,
     isActiveNetworkMetered: () -> Boolean,
 ): Boolean {
-    if (sdkInt >= Build.VERSION_CODES.P) return false
     if (DEVICE_ONLY_ON_WIFI in restrictions && !isConnectedToWifi()) return true
     if (DEVICE_NETWORK_NOT_METERED in restrictions && isActiveNetworkMetered()) return true
     return false
 }
 
-internal fun <T : Manga> orderLibraryUpdateGroups(mangaList: List<T>): List<Pair<Long, List<T>>> =
+internal fun computeAutoUpdateInitialDelayMs(
+    intervalHours: Int,
+    lastUpdateTimestampMs: Long,
+    nowMs: Long,
+): Long {
+    if (intervalHours <= 0) return 0L
+    val intervalMs = TimeUnit.HOURS.toMillis(intervalHours.toLong())
+    if (lastUpdateTimestampMs <= 0L) {
+        return TimeUnit.MINUTES.toMillis(15).coerceAtMost(intervalMs)
+    }
+    val elapsedMs = (nowMs - lastUpdateTimestampMs).coerceAtLeast(0L)
+    return (intervalMs - elapsedMs).coerceIn(0L, intervalMs)
+}
+
+internal fun shouldSkipOutsideReleasePeriod(
+    isAutoUpdate: Boolean,
+    restrictions: Set<String>,
+    nextUpdate: Long,
+    fetchWindowUpperBound: Long,
+): Boolean = isAutoUpdate && FetchInterval.shouldSkipForReleasePeriod(restrictions, nextUpdate, fetchWindowUpperBound)
+
+internal fun <T : Manga> orderLibraryUpdateGroups(
+    mangaList: List<T>,
+    fetchWindowUpperBound: Long = 0L,
+): List<Pair<Long, List<T>>> =
     mangaList
         .groupBy { it.source }
         .entries
         .sortedByDescending { it.value.size }
-        .map { it.key to it.value }
+        .map { (sourceId, list) ->
+            val prioritized =
+                if (fetchWindowUpperBound > 0L) {
+                    list.sortedWith(
+                        compareBy(
+                            { manga ->
+                                when {
+                                    FetchInterval.isDueOrOverdue(manga.next_update, fetchWindowUpperBound) -> 0
+                                    manga.next_update <= 0L -> 1
+                                    else -> 2
+                                }
+                            },
+                            { manga ->
+                                if (manga.next_update > 0L) manga.next_update else Long.MAX_VALUE
+                            },
+                        ),
+                    )
+                } else {
+                    list
+                }
+            sourceId to prioritized
+        }
 
 internal fun shouldFetchDetailsDuringChapterUpdate(
     autoUpdateMetadata: Boolean,

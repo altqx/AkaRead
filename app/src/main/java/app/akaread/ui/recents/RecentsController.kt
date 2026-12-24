@@ -350,6 +350,7 @@ class RecentsController(
                         onSortDownloads = ::onSortDownloads,
                         onDismissUpcomingSheet = { setUpcomingSheetVisible(false) },
                         onUpcomingMangaClick = ::onUpcomingMangaClick,
+                        onCheckDueUpcoming = ::onCheckDueUpcoming,
                         onExportUpcomingCalendar = ::onExportUpcomingCalendar,
                         onUpdatesFilterClick = { setUpdatesFilterSheetVisible(true) },
                         onDismissUpdatesFilterSheet = { setUpdatesFilterSheetVisible(false) },
@@ -366,8 +367,12 @@ class RecentsController(
 
         attachDownloadsSheetOverlay()
         LibraryUpdateJob.isRunningFlow
-            .onEach { running -> setRefreshing(running) }
-            .launchIn(viewScope)
+            .onEach { running ->
+                setRefreshing(running)
+                if (!running && uiState.upcomingSheetVisible) {
+                    refreshUpcomingSheetData()
+                }
+            }.launchIn(viewScope)
         requestFilePermissionsSafe(301, presenter.preferences)
     }
 
@@ -471,6 +476,7 @@ class RecentsController(
                         updatesFilterSheetVisible = current.updatesFilterSheetVisible,
                         upcomingSheetVisible = current.upcomingSheetVisible,
                         upcomingGroups = current.upcomingGroups,
+                        upcomingDueCount = current.upcomingDueCount,
                         upNextEntries = upNextEntries,
                     )
                 uiState = applySelectionToState(mapped)
@@ -1383,17 +1389,17 @@ class RecentsController(
             uiState = uiState.copy(upcomingSheetVisible = false)
             return
         }
+        refreshUpcomingSheetData(openSheet = true)
+    }
+
+    private fun refreshUpcomingSheetData(openSheet: Boolean = false) {
         val context = view?.context ?: return
         viewScope.launchIO {
             val favorites = presenter.db.getFavoriteMangas().executeAsBlocking()
             val today = LocalDate.now()
             val zone = ZoneId.systemDefault()
             favorites.forEach { manga ->
-                if (manga.id != null &&
-                    manga.next_update <= 0L &&
-                    manga.update_strategy == UpdateStrategy.ALWAYS_UPDATE &&
-                    manga.status != SManga.COMPLETED
-                ) {
+                if (FetchInterval.shouldReconcileSchedule(manga)) {
                     val chapters = presenter.db.getChapters(manga).executeAsBlocking()
                     if (chapters.isNotEmpty()) {
                         val result =
@@ -1417,17 +1423,57 @@ class RecentsController(
                     context = context,
                     mangas = favorites,
                     sourceManager = AppGraph.get().sourceManager,
+                    today = today,
+                    zone = zone,
                 )
+            val dueCount = ReleaseScheduleFormatter.selectDueSeriesIds(favorites, today = today, zone = zone).size
             withUIContext {
                 if (!isBindingInitialized) return@withUIContext
-                mainShellState?.clearSheetBackdrop()
+                if (openSheet) {
+                    mainShellState?.clearSheetBackdrop()
+                }
                 uiState =
                     uiState.copy(
-                        downloadsSheetVisible = false,
-                        updatesFilterSheetVisible = false,
-                        upcomingSheetVisible = true,
+                        downloadsSheetVisible = if (openSheet) false else uiState.downloadsSheetVisible,
+                        updatesFilterSheetVisible = if (openSheet) false else uiState.updatesFilterSheetVisible,
+                        upcomingSheetVisible = if (openSheet) true else uiState.upcomingSheetVisible,
                         upcomingGroups = groups,
+                        upcomingDueCount = dueCount,
                     )
+            }
+        }
+    }
+
+    private fun onCheckDueUpcoming() {
+        val context = view?.context ?: return
+        val appContext = context.applicationContext
+        viewScope.launchIO {
+            val today = LocalDate.now()
+            val zone = ZoneId.systemDefault()
+            val favorites = presenter.db.getFavoriteMangas().executeAsBlocking()
+            val dueIds = ReleaseScheduleFormatter.selectDueSeriesIds(favorites, today = today, zone = zone).toHashSet()
+            if (dueIds.isEmpty()) {
+                withUIContext {
+                    context.toast(R.string.upcoming_nothing_due)
+                }
+                return@launchIO
+            }
+            val dueLibraryManga =
+                presenter.db
+                    .getLibraryMangas()
+                    .executeAsBlocking()
+                    .filter { it.id in dueIds }
+                    .distinctBy { it.id }
+            val started =
+                LibraryUpdateJob.startNow(
+                    context = appContext,
+                    mangaToUse = dueLibraryManga,
+                    ignoreRestrictions = true,
+                )
+            withUIContext {
+                if (started) {
+                    context.toast(context.getString(R.string.upcoming_check_due_started, dueLibraryManga.size))
+                }
             }
         }
     }

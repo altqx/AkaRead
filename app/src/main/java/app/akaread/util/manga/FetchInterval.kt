@@ -4,6 +4,8 @@ import app.akaread.data.database.models.Chapter
 import app.akaread.data.database.models.Manga
 import app.akaread.data.preference.MANGA_OUTSIDE_RELEASE_PERIOD
 import app.akaread.util.chapter.ChapterFilter.Companion.filterChaptersByScanlators
+import eu.kanade.tachiyomi.source.model.SManga
+import eu.kanade.tachiyomi.source.model.UpdateStrategy
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -19,6 +21,43 @@ object FetchInterval {
     const val MAX_INTERVAL = 28
     const val DEFAULT_INTERVAL = ReleaseSchedule.DEFAULT_INTERVAL
     private const val GRACE_PERIOD_DAYS = 1L
+    private const val MAX_LATE_GRACE_DAYS = 3
+
+    val NON_SCHEDULED_STATUSES =
+        setOf(
+            SManga.COMPLETED,
+            SManga.CANCELLED,
+            SManga.PUBLISHING_FINISHED,
+            SManga.DROPPED,
+        )
+
+    fun computeLateGraceDays(intervalDays: Int): Long =
+        (intervalDays / 2).coerceIn(1, MAX_LATE_GRACE_DAYS).toLong()
+
+    fun shouldReconcileSchedule(manga: Manga): Boolean =
+        shouldReconcileSchedule(
+            id = manga.id,
+            favorite = manga.favorite,
+            status = manga.status,
+            updateStrategy = manga.update_strategy,
+            nextUpdate = manga.next_update,
+            lastUpdate = manga.last_update,
+        )
+
+    fun shouldReconcileSchedule(
+        id: Long?,
+        favorite: Boolean,
+        status: Int,
+        updateStrategy: UpdateStrategy,
+        nextUpdate: Long,
+        lastUpdate: Long,
+    ): Boolean {
+        if (id == null || !favorite) return false
+        if (updateStrategy != UpdateStrategy.ALWAYS_UPDATE) return false
+        if (status in NON_SCHEDULED_STATUSES) return false
+        if (nextUpdate <= 0L) return true
+        return lastUpdate > 0L && lastUpdate >= nextUpdate
+    }
 
     fun calculate(
         manga: Manga,
@@ -67,10 +106,17 @@ object FetchInterval {
 
         val expected = currentNextUpdate.takeIf { it > 0L }
         val expectedDay = expected?.let { Instant.ofEpochMilli(it).atZone(zone).toLocalDate() }
+        val lateGraceStart =
+            today
+                .minusDays(computeLateGraceDays(schedule.interval))
+                .atStartOfDay(zone)
+                .toInstant()
+                .toEpochMilli()
+        val awaitingLowerBound = minOf(currentWindow.first, lateGraceStart)
         val isAwaitingRelease =
             expected != null &&
                 expectedDay != null &&
-                expected in currentWindow.first..currentWindow.last + 1L &&
+                expected in awaitingLowerBound..currentWindow.last + 1L &&
                 (schedule.lastRelease == null || schedule.lastRelease < expectedDay)
 
         val nextUpdate =
@@ -160,6 +206,11 @@ object FetchInterval {
         nextUpdate: Long,
         fetchWindowUpperBound: Long,
     ): Boolean = nextUpdate > 0L && nextUpdate > fetchWindowUpperBound
+
+    fun isDueOrOverdue(
+        nextUpdate: Long,
+        fetchWindowUpperBound: Long,
+    ): Boolean = nextUpdate in 1L..fetchWindowUpperBound
 
     fun shouldSkipForReleasePeriod(
         restrictions: Set<String>,

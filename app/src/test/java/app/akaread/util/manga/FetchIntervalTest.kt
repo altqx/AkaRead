@@ -5,6 +5,8 @@ import app.akaread.data.database.models.ChapterImpl
 import app.akaread.data.database.models.MangaImpl
 import app.akaread.data.preference.MANGA_HAS_UNREAD
 import app.akaread.data.preference.MANGA_OUTSIDE_RELEASE_PERIOD
+import eu.kanade.tachiyomi.source.model.SManga
+import eu.kanade.tachiyomi.source.model.UpdateStrategy
 import kotlinx.serialization.decodeFromByteArray
 import kotlinx.serialization.encodeToByteArray
 import kotlinx.serialization.protobuf.ProtoBuf
@@ -354,5 +356,84 @@ class FetchIntervalTest {
         val manga = restored.getMangaImpl()
         assertEquals(-5, manga.fetch_interval)
         assertEquals(nextUpdateEpoch, manga.next_update)
+    }
+
+    @Test
+    fun keepsLateReleasesAwaitingWithinGraceWindowAndReconcilesMissingOrStaleSchedules() {
+        val expected = epoch(LocalDate.of(2026, 1, 12))
+        val history =
+            chapterDates(
+                LocalDate.of(2025, 12, 22),
+                LocalDate.of(2025, 12, 29),
+                LocalDate.of(2026, 1, 5),
+            )
+        val twoDaysLate = LocalDate.of(2026, 1, 14)
+        val stillAwaiting =
+            FetchInterval.calculateForDates(
+                currentFetchInterval = 7,
+                currentNextUpdate = expected,
+                lastUpdate = epoch(LocalDate.of(2026, 1, 5)),
+                chapters = history,
+                today = twoDaysLate,
+                zone = zone,
+                window = FetchInterval.getWindow(twoDaysLate, zone),
+                foundRelease = false,
+            )
+        assertEquals(expected, stillAwaiting.nextUpdate)
+
+        val fourDaysLate = LocalDate.of(2026, 1, 16)
+        val rolledForward =
+            FetchInterval.calculateForDates(
+                currentFetchInterval = 7,
+                currentNextUpdate = expected,
+                lastUpdate = epoch(LocalDate.of(2026, 1, 5)),
+                chapters = history,
+                today = fourDaysLate,
+                zone = zone,
+                window = FetchInterval.getWindow(fourDaysLate, zone),
+                foundRelease = false,
+            )
+        assertTrue(rolledForward.nextUpdate > expected)
+
+        assertTrue(
+            FetchInterval.shouldReconcileSchedule(
+                id = 1L,
+                favorite = true,
+                status = SManga.ONGOING,
+                updateStrategy = UpdateStrategy.ALWAYS_UPDATE,
+                nextUpdate = 0L,
+                lastUpdate = 0L,
+            ),
+        )
+        assertTrue(
+            FetchInterval.shouldReconcileSchedule(
+                id = 2L,
+                favorite = true,
+                status = SManga.ONGOING,
+                updateStrategy = UpdateStrategy.ALWAYS_UPDATE,
+                nextUpdate = epoch(LocalDate.of(2026, 1, 10)),
+                lastUpdate = epoch(LocalDate.of(2026, 1, 12)),
+            ),
+        )
+        assertFalse(
+            FetchInterval.shouldReconcileSchedule(
+                id = 3L,
+                favorite = true,
+                status = SManga.ONGOING,
+                updateStrategy = UpdateStrategy.ALWAYS_UPDATE,
+                nextUpdate = epoch(LocalDate.of(2026, 1, 10)),
+                lastUpdate = epoch(LocalDate.of(2026, 1, 3)),
+            ),
+        )
+        assertFalse(
+            FetchInterval.shouldReconcileSchedule(
+                id = 4L,
+                favorite = true,
+                status = SManga.CANCELLED,
+                updateStrategy = UpdateStrategy.ALWAYS_UPDATE,
+                nextUpdate = 0L,
+                lastUpdate = 0L,
+            ),
+        )
     }
 }

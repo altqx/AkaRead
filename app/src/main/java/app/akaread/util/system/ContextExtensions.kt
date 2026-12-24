@@ -369,11 +369,29 @@ fun Context.isConnectedToWifi(): Boolean {
     if (!wifiManager.isWifiEnabled) return false
 
     return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-        val activeNetwork = connectivityManager.activeNetwork ?: return false
-        val networkCapabilities = connectivityManager.getNetworkCapabilities(activeNetwork) ?: return false
-
-        networkCapabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) &&
-            networkCapabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+        val cm = connectivityManager
+        val activeNetwork = cm.activeNetwork ?: return false
+        val activeCaps = cm.getNetworkCapabilities(activeNetwork) ?: return false
+        if (activeCaps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) &&
+            activeCaps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+        ) {
+            return true
+        }
+        if (activeCaps.hasTransport(NetworkCapabilities.TRANSPORT_VPN) &&
+            activeCaps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+            !activeCaps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR)
+        ) {
+            if (activeCaps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)) {
+                return true
+            }
+            @Suppress("DEPRECATION")
+            return cm.allNetworks.any { network ->
+                val caps = cm.getNetworkCapabilities(network) ?: return@any false
+                caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) &&
+                    caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+            }
+        }
+        false
     } else {
         @Suppress("DEPRECATION")
         wifiManager.connectionInfo.bssid != null

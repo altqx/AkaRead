@@ -20,6 +20,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Event
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material3.Button
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -61,6 +63,9 @@ fun UpcomingSheetContent(
     groups: List<UpcomingDateGroupUiState>,
     onMangaClick: (Long) -> Unit,
     modifier: Modifier = Modifier,
+    dueCount: Int = 0,
+    isRefreshing: Boolean = false,
+    onCheckDueClick: (() -> Unit)? = null,
     onExportCalendarClick: (() -> Unit)? = null,
 ) {
     Column(
@@ -106,28 +111,49 @@ fun UpcomingSheetContent(
         }
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
 
-        if (groups.isNotEmpty() && onExportCalendarClick != null) {
+        if (groups.isNotEmpty() && (onCheckDueClick != null || onExportCalendarClick != null)) {
             Row(
                 modifier =
                     Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 20.dp, vertical = 10.dp),
-                horizontalArrangement = Arrangement.End,
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                FilledTonalButton(
-                    onClick = onExportCalendarClick,
-                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.Event,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp),
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = stringResource(R.string.export_to_calendar_ics),
-                        style = MaterialTheme.typography.labelLarge,
-                    )
+                if (dueCount > 0 && onCheckDueClick != null) {
+                    Button(
+                        onClick = onCheckDueClick,
+                        enabled = !isRefreshing,
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Refresh,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = stringResource(R.string.upcoming_check_due_count, dueCount),
+                            style = MaterialTheme.typography.labelLarge,
+                        )
+                    }
+                }
+                if (onExportCalendarClick != null) {
+                    FilledTonalButton(
+                        onClick = onExportCalendarClick,
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Event,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = stringResource(R.string.export_to_calendar_ics),
+                            style = MaterialTheme.typography.labelLarge,
+                        )
+                    }
                 }
             }
         }

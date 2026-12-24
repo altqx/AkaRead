@@ -1,6 +1,5 @@
 package app.akaread.data.library
 
-import android.os.Build
 import androidx.work.NetworkType
 import app.akaread.data.database.models.LibraryManga
 import app.akaread.data.database.models.MangaImpl
@@ -8,12 +7,14 @@ import app.akaread.data.preference.DEVICE_BATTERY_NOT_LOW
 import app.akaread.data.preference.DEVICE_CHARGING
 import app.akaread.data.preference.DEVICE_NETWORK_NOT_METERED
 import app.akaread.data.preference.DEVICE_ONLY_ON_WIFI
+import app.akaread.data.preference.MANGA_OUTSIDE_RELEASE_PERIOD
 import eu.kanade.tachiyomi.source.model.SManga
 import eu.kanade.tachiyomi.source.model.UpdateStrategy
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.util.concurrent.TimeUnit
 
 class LibraryUpdateTest {
     @Test
@@ -53,30 +54,9 @@ class LibraryUpdateTest {
     }
 
     @Test
-    fun retriesForNetworkRestrictionsOnlyBelowApi28() {
-        var wifiChecked = false
-        var meteredChecked = false
-
-        assertFalse(
-            shouldRetryForNetworkRestrictions(
-                sdkInt = Build.VERSION_CODES.P,
-                restrictions = setOf(DEVICE_ONLY_ON_WIFI, DEVICE_NETWORK_NOT_METERED),
-                isConnectedToWifi = {
-                    wifiChecked = true
-                    false
-                },
-                isActiveNetworkMetered = {
-                    meteredChecked = true
-                    true
-                },
-            ),
-        )
-        assertFalse(wifiChecked)
-        assertFalse(meteredChecked)
-
+    fun retriesForNetworkRestrictionsOnAllApiLevels() {
         assertTrue(
             shouldRetryForNetworkRestrictions(
-                sdkInt = Build.VERSION_CODES.O_MR1,
                 restrictions = setOf(DEVICE_ONLY_ON_WIFI),
                 isConnectedToWifi = { false },
                 isActiveNetworkMetered = { false },
@@ -84,7 +64,6 @@ class LibraryUpdateTest {
         )
         assertTrue(
             shouldRetryForNetworkRestrictions(
-                sdkInt = Build.VERSION_CODES.O_MR1,
                 restrictions = setOf(DEVICE_NETWORK_NOT_METERED),
                 isConnectedToWifi = { true },
                 isActiveNetworkMetered = { true },
@@ -92,10 +71,63 @@ class LibraryUpdateTest {
         )
         assertFalse(
             shouldRetryForNetworkRestrictions(
-                sdkInt = Build.VERSION_CODES.O_MR1,
                 restrictions = setOf(DEVICE_ONLY_ON_WIFI, DEVICE_NETWORK_NOT_METERED),
                 isConnectedToWifi = { true },
                 isActiveNetworkMetered = { false },
+            ),
+        )
+        assertFalse(
+            shouldRetryForNetworkRestrictions(
+                restrictions = emptySet(),
+                isConnectedToWifi = { false },
+                isActiveNetworkMetered = { true },
+            ),
+        )
+    }
+
+    @Test
+    fun computesAutoUpdateInitialDelayAndCalendarMiddleGroundPolicy() {
+        val hour = TimeUnit.HOURS.toMillis(1)
+        val min = TimeUnit.MINUTES.toMillis(1)
+        val now = 100 * hour
+
+        assertEquals(15 * min, computeAutoUpdateInitialDelayMs(intervalHours = 24, lastUpdateTimestampMs = 0L, nowMs = now))
+        assertEquals(0L, computeAutoUpdateInitialDelayMs(intervalHours = 12, lastUpdateTimestampMs = now - 15 * hour, nowMs = now))
+        assertEquals(4 * hour, computeAutoUpdateInitialDelayMs(intervalHours = 12, lastUpdateTimestampMs = now - 8 * hour, nowMs = now))
+        assertEquals(0L, computeAutoUpdateInitialDelayMs(intervalHours = 0, lastUpdateTimestampMs = 0L, nowMs = now))
+
+        val restrictions = setOf(MANGA_OUTSIDE_RELEASE_PERIOD)
+        val windowUpper = 10_000L
+        assertTrue(
+            shouldSkipOutsideReleasePeriod(
+                isAutoUpdate = true,
+                restrictions = restrictions,
+                nextUpdate = 20_000L,
+                fetchWindowUpperBound = windowUpper,
+            ),
+        )
+        assertFalse(
+            shouldSkipOutsideReleasePeriod(
+                isAutoUpdate = false,
+                restrictions = restrictions,
+                nextUpdate = 20_000L,
+                fetchWindowUpperBound = windowUpper,
+            ),
+        )
+        assertFalse(
+            shouldSkipOutsideReleasePeriod(
+                isAutoUpdate = true,
+                restrictions = restrictions,
+                nextUpdate = 5_000L,
+                fetchWindowUpperBound = windowUpper,
+            ),
+        )
+        assertFalse(
+            shouldSkipOutsideReleasePeriod(
+                isAutoUpdate = true,
+                restrictions = restrictions,
+                nextUpdate = 0L,
+                fetchWindowUpperBound = windowUpper,
             ),
         )
     }
@@ -131,6 +163,13 @@ class LibraryUpdateTest {
         assertEquals(listOf(3L, 6L), ordered[2].second.map { it.id })
         assertEquals(listOf(1L), ordered[3].second.map { it.id })
         assertEquals(emptyList<Pair<Long, List<LibraryManga>>>(), orderLibraryUpdateGroups(emptyList<LibraryManga>()))
+
+        val future = libraryManga(id = 10L, source = 99L).apply { next_update = 50_000L }
+        val unscheduled = libraryManga(id = 11L, source = 99L).apply { next_update = 0L }
+        val overdue = libraryManga(id = 12L, source = 99L).apply { next_update = 1_000L }
+        val dueToday = libraryManga(id = 13L, source = 99L).apply { next_update = 8_000L }
+        val prioritized = orderLibraryUpdateGroups(listOf(future, unscheduled, dueToday, overdue), fetchWindowUpperBound = 10_000L)
+        assertEquals(listOf(12L, 13L, 11L, 10L), prioritized.single().second.map { it.id })
     }
 
     @Test
