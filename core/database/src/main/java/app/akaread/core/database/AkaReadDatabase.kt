@@ -7,6 +7,7 @@ import app.akaread.core.database.dao.CategoryDao
 import app.akaread.core.database.dao.ChapterDao
 import app.akaread.core.database.dao.HistoryDao
 import app.akaread.core.database.dao.MangaDao
+import app.akaread.core.database.dao.ReadingSessionDao
 import app.akaread.core.database.dao.StubSourceDao
 import app.akaread.core.database.dao.TrackDao
 import app.akaread.core.database.entity.CategoryEntity
@@ -15,6 +16,7 @@ import app.akaread.core.database.entity.DatabaseTypeConverters
 import app.akaread.core.database.entity.HistoryEntity
 import app.akaread.core.database.entity.MangaCategoryEntity
 import app.akaread.core.database.entity.MangaEntity
+import app.akaread.core.database.entity.ReadingSessionEntity
 import app.akaread.core.database.entity.StubSourceEntity
 import app.akaread.core.database.entity.TrackEntity
 
@@ -27,6 +29,7 @@ import app.akaread.core.database.entity.TrackEntity
         MangaCategoryEntity::class,
         HistoryEntity::class,
         StubSourceEntity::class,
+        ReadingSessionEntity::class,
     ],
     version = AkaReadMigrations.DATABASE_VERSION,
     exportSchema = true,
@@ -44,4 +47,6 @@ abstract class AkaReadDatabase : RoomDatabase() {
     abstract fun historyDao(): HistoryDao
 
     abstract fun stubSourceDao(): StubSourceDao
+
+    abstract fun readingSessionDao(): ReadingSessionDao
 }

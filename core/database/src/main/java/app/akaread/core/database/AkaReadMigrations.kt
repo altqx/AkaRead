@@ -7,7 +7,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 object AkaReadMigrations {
     const val DATABASE_NAME = "akaread.db"
     const val LEGACY_DATABASE_NAME = "tachiyomi.db"
-    const val DATABASE_VERSION = 27
+    const val DATABASE_VERSION = 28
 
     private const val MANGA_UPDATES_SYNC_ID = 7
 
@@ -43,6 +43,37 @@ object AkaReadMigrations {
             }
         }
 
+    val MIGRATION_27_28: Migration =
+        object : Migration(27, 28) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                dropPartialPerformanceIndexes(db)
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS reading_sessions(
+                        id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        series_id INTEGER NOT NULL,
+                        chapter_id INTEGER NOT NULL,
+                        started_at INTEGER NOT NULL,
+                        ended_at INTEGER NOT NULL,
+                        duration_ms INTEGER NOT NULL,
+                        pages_turned INTEGER NOT NULL,
+                        FOREIGN KEY(series_id) REFERENCES mangas(_id) ON UPDATE NO ACTION ON DELETE CASCADE,
+                        FOREIGN KEY(chapter_id) REFERENCES chapters(_id) ON UPDATE NO ACTION ON DELETE CASCADE
+                    )
+                    """.trimIndent(),
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS reading_sessions_series_id_index ON reading_sessions(series_id)",
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS reading_sessions_chapter_id_index ON reading_sessions(chapter_id)",
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS reading_sessions_started_at_index ON reading_sessions(started_at)",
+                )
+            }
+        }
+
     val MIGRATIONS_PRE_24: Array<Migration> =
         (1 until 24)
             .map { fromVersion ->
@@ -53,7 +84,7 @@ object AkaReadMigrations {
                 }
             }.toTypedArray()
 
-    val ALL: Array<Migration> = MIGRATIONS_PRE_24 + MIGRATION_24_25 + MIGRATION_25_26 + MIGRATION_26_27
+    val ALL: Array<Migration> = MIGRATIONS_PRE_24 + MIGRATION_24_25 + MIGRATION_25_26 + MIGRATION_26_27 + MIGRATION_27_28
 
     /**
      * Creates partial performance indexes outside Room's schema validation step.

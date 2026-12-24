@@ -636,6 +636,80 @@ class AkaReadDatabaseMigrationTest {
         }
     }
 
+    @Test
+    fun migratesExportedV27SchemaDirectlyToV28WithReadingSessionsAndCascade() {
+        withConnection { conn ->
+            createSchemaFromExportedJson(conn, version = 27)
+            conn.createStatement().use { st ->
+                st.execute(
+                    """
+                    INSERT INTO mangas(
+                        _id, source, url, title, status, favorite, last_update, initialized,
+                        viewer, hideTitle, chapter_flags, date_added, update_strategy, memo,
+                        notes, fetch_interval, next_update, rich_metadata, source_migrator_version
+                    ) VALUES
+                        (1, 55, '/m/1', 'Series One', 1, 1, 100, 1, 0, 0, 0, 200, 0, '{}', '', 0, 0, '{}', 0),
+                        (2, 55, '/m/2', 'Series Two', 2, 1, 100, 1, 0, 0, 0, 200, 0, '{}', '', 0, 0, '{}', 0)
+                    """.trimIndent(),
+                )
+                st.execute(
+                    """
+                    INSERT INTO chapters(
+                        _id, manga_id, url, name, read, bookmark, last_page_read, pages_left,
+                        chapter_number, source_order, date_fetch, date_upload, memo, has_music,
+                        content_access, rich_metadata
+                    ) VALUES
+                        (10, 1, '/c/10', 'Ch 1', 0, 0, 0, 0, 1.0, 0, 300, 400, '{}', 0, 'open', '{}'),
+                        (20, 2, '/c/20', 'Ch 1', 1, 0, 12, 0, 1.0, 0, 300, 400, '{}', 0, 'open', '{}')
+                    """.trimIndent(),
+                )
+            }
+
+            val db = conn.asSupportSQLiteDatabase()
+            AkaReadMigrations.createPartialPerformanceIndexes(db)
+            assertPartialIndexesExist(conn)
+
+            runInTransaction(conn) { migrationDb ->
+                AkaReadMigrations.MIGRATION_27_28.migrate(migrationDb)
+            }
+
+            assertZeroForeignKeyViolations(conn)
+            assertMatchesExportedRoomSchema(conn, version = 28)
+            assertExactRoomIndexes(conn)
+            assertEquals(
+                setOf(
+                    "reading_sessions_series_id_index",
+                    "reading_sessions_chapter_id_index",
+                    "reading_sessions_started_at_index",
+                ),
+                readCreatedIndexNames(conn, "reading_sessions"),
+            )
+
+            conn.createStatement().use { st ->
+                st.execute(
+                    """
+                    INSERT INTO reading_sessions(series_id, chapter_id, started_at, ended_at, duration_ms, pages_turned)
+                    VALUES
+                        (1, 10, 1000, 61000, 60000, 8),
+                        (2, 20, 2000, 122000, 120000, 15)
+                    """.trimIndent(),
+                )
+            }
+            assertRowCount(conn, "reading_sessions", 2)
+
+            conn.createStatement().use { st ->
+                st.execute("DELETE FROM chapters WHERE _id = 10")
+            }
+            assertRowCount(conn, "reading_sessions", 1)
+
+            conn.createStatement().use { st ->
+                st.execute("DELETE FROM mangas WHERE _id = 2")
+            }
+            assertRowCount(conn, "reading_sessions", 0)
+            assertZeroForeignKeyViolations(conn)
+        }
+    }
+
     private fun withConnection(block: (Connection) -> Unit) {
         val dbFile = tempFolder.newFile("test-${System.nanoTime()}.db")
         DriverManager.getConnection("jdbc:sqlite:${dbFile.absolutePath}").use { conn ->

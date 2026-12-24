@@ -1751,4 +1751,13 @@
     <string name="self_hosted_qr_onboarding">Scan Server QR Code</string>
     <string name="pref_in_memory_cbz_packing">In-memory CBZ packing</string>
     <string name="pref_migrate_downloads_in_place">Migrate downloaded chapters in-place</string>
+    <string name="pref_freeze_finished_series_stats">Freeze statistics for completed Series</string>
+    <string name="pref_freeze_finished_series_stats_summary">Stop recording new reading sessions when re-reading completed Series</string>
+    <string name="pref_daily_reading_goal_minutes">Daily reading goal (minutes)</string>
+    <string name="stats_activity_heatmap">Activity heatmap</string>
+    <string name="stats_hourly_timeline">Hourly timeline</string>
+    <string name="stats_rolling_30_day_goal">Rolling 30-day goal</string>
+    <string name="stats_catch_up_eta">Estimated catch-up time</string>
+    <string name="stats_year_in_review">Year in review</string>
+    <string name="stats_export_privacy_safe_csv">Export privacy-safe CSV</string>
 </resources>

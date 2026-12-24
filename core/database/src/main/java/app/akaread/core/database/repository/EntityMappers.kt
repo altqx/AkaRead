@@ -4,11 +4,13 @@ import app.akaread.core.database.entity.CategoryEntity
 import app.akaread.core.database.entity.ChapterEntity
 import app.akaread.core.database.entity.HistoryEntity
 import app.akaread.core.database.entity.MangaEntity
+import app.akaread.core.database.entity.ReadingSessionEntity
 import app.akaread.core.database.entity.StubSourceEntity
 import app.akaread.core.database.entity.TrackEntity
 import app.akaread.core.model.Category
 import app.akaread.core.model.Chapter
 import app.akaread.core.model.History
+import app.akaread.core.model.ReadingSession
 import app.akaread.core.model.Series
 import app.akaread.core.model.StubSource
 import app.akaread.core.model.Track
@@ -189,6 +191,28 @@ internal fun History.toEntity(): HistoryEntity =
         chapterId = chapterId,
         lastRead = lastRead,
         timeRead = timeRead,
+    )
+
+internal fun ReadingSessionEntity.toDomain(): ReadingSession =
+    ReadingSession(
+        id = id,
+        seriesId = seriesId,
+        chapterId = chapterId,
+        startedAt = startedAt,
+        endedAt = endedAt,
+        durationMs = durationMs,
+        pagesTurned = pagesTurned,
+    )
+
+internal fun ReadingSession.toEntity(): ReadingSessionEntity =
+    ReadingSessionEntity(
+        id = id,
+        seriesId = seriesId,
+        chapterId = chapterId,
+        startedAt = startedAt,
+        endedAt = endedAt,
+        durationMs = durationMs,
+        pagesTurned = pagesTurned,
     )
 
 internal fun StubSourceEntity.toDomain(): StubSource =

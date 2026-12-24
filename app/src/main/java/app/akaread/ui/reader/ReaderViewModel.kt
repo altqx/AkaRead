@@ -15,6 +15,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import ca.mpreg.imagedecoder.ImageDecoder
 import app.akaread.R
+import app.akaread.core.database.repository.ReadingSessionRepository
+import app.akaread.core.model.ReadingSession
 import app.akaread.data.cache.CoverCache
 import app.akaread.data.database.DatabaseHelper
 import app.akaread.data.database.models.Chapter
@@ -35,6 +37,7 @@ import eu.kanade.tachiyomi.source.Source
 import app.akaread.source.SourceManager
 import app.akaread.source.isIncognitoModeForSource
 import eu.kanade.tachiyomi.source.model.Page
+import eu.kanade.tachiyomi.source.model.SManga
 import eu.kanade.tachiyomi.source.online.HttpSource
 import app.akaread.ui.manga.chapter.ChapterItem
 import app.akaread.ui.reader.chapter.ReaderChapterItem
@@ -110,6 +113,7 @@ class ReaderViewModel(
     private val chapterFilter: ChapterFilter = AppGraph.get().chapterFilter,
     private val categoryAutoMoveEngine: CategoryAutoMoveEngine = AppGraph.get().categoryAutoMoveEngine,
     private val mergedSeriesManager: MergedSeriesManager = AppGraph.get().mergedSeriesManager,
+    private val readingSessionRepository: ReadingSessionRepository = AppGraph.get().readingSessionRepository,
 ) : ViewModel() {
     private val mutableState = MutableStateFlow(State())
     val state = mutableState.asStateFlow()
@@ -150,6 +154,12 @@ class ReaderViewModel(
     private var nextChapterPreloadJob: Job? = null
 
     private val readingSessionTimer = ReadingSessionTimer(clockMs = { SystemClock.elapsedRealtime() })
+
+    private val outlierSessionTracker =
+        OutlierClampedSessionTracker(
+            monotonicClockMs = { SystemClock.elapsedRealtime() },
+            onBatchFlush = { session -> persistReadingSessionAsync(session) },
+        )
 
     @Volatile
     private var isActivityResumed = false
@@ -234,6 +244,7 @@ class ReaderViewModel(
             }
         } else {
             readingSessionTimer.reset()
+            outlierSessionTracker.reset()
         }
     }
 
@@ -477,8 +488,10 @@ class ReaderViewModel(
             }
             if (isActivityResumed && !isIncognito()) {
                 readingSessionTimer.restart()
+                startOutlierSession(newChapters.currChapter)
             } else {
                 readingSessionTimer.reset()
+                outlierSessionTracker.reset()
             }
         }
         return newChapters
@@ -496,8 +509,9 @@ class ReaderViewModel(
             currentChapter.requestedPageScrollFraction = currentChapter.chapter.last_page_scroll_fraction.coerceIn(0f, 1f)
             val incognito = isIncognito()
             val sessionReadDuration = readingSessionTimer.flush(keepRunning = false, incognito = incognito)
+            val clampedSession = outlierSessionTracker.flush(keepRunning = false, incognito = incognito)
             withIOContext {
-                saveReadingProgressBlocking(currentChapter, incognito, sessionReadDuration)
+                saveReadingProgressBlocking(currentChapter, incognito, sessionReadDuration, clampedSession)
             }
         }
 
@@ -627,6 +641,9 @@ class ReaderViewModel(
         selectedChapter.pageLoader?.onPageSelected(page)
 
         val pageChanged = page.index != selectedChapter.chapter.last_page_read
+        if (pageChanged && selectedChapter == currentChapters.currChapter) {
+            outlierSessionTracker.onPageSelected(page.index)
+        }
         // Save last page read and mark as read if needed
         selectedChapter.chapter.last_page_read = page.index
         if (pageChanged && selectedChapter.requestedPage != page.index) {
@@ -828,8 +845,9 @@ class ReaderViewModel(
         readerChapter.requestedPageScrollFraction = readerChapter.chapter.last_page_scroll_fraction.coerceIn(0f, 1f)
         val incognito = isIncognito()
         val sessionReadDuration = readingSessionTimer.flush(keepRunning = false, incognito = incognito)
+        val clampedSession = outlierSessionTracker.flush(keepRunning = false, incognito = incognito)
         launchIO {
-            saveReadingProgressBlocking(readerChapter, incognito, sessionReadDuration)
+            saveReadingProgressBlocking(readerChapter, incognito, sessionReadDuration, clampedSession)
         }
     }
 
@@ -837,10 +855,11 @@ class ReaderViewModel(
         readerChapter: ReaderChapter,
         incognito: Boolean,
         sessionReadDuration: Long,
+        clampedSession: ReadingSession? = null,
     ) {
         db.inTransaction {
             saveChapterProgressBlocking(readerChapter)
-            saveChapterHistoryBlocking(readerChapter, incognito, sessionReadDuration)
+            saveChapterHistoryBlocking(readerChapter, incognito, sessionReadDuration, clampedSession)
         }
     }
 
@@ -851,6 +870,7 @@ class ReaderViewModel(
             saveReadingProgress(currentChapter)
         } else {
             readingSessionTimer.pause()
+            outlierSessionTracker.pause()
         }
     }
 
@@ -870,6 +890,7 @@ class ReaderViewModel(
         readerChapter: ReaderChapter,
         incognito: Boolean,
         sessionReadDuration: Long,
+        clampedSession: ReadingSession? = null,
     ) {
         if (!incognito) {
             val readAt = Date().time
@@ -879,23 +900,55 @@ class ReaderViewModel(
                     time_read = sessionReadDuration
                 }
             db.upsertHistoryReadingProgress(history).executeAsBlocking()
+            if (clampedSession != null) {
+                readingSessionRepository.insertBlocking(clampedSession)
+            }
+        }
+    }
+
+    private fun startOutlierSession(readerChapter: ReaderChapter) {
+        val seriesId = manga?.id ?: return
+        val chapterId = readerChapter.chapter.id ?: return
+        val previous =
+            outlierSessionTracker.startChapter(
+                seriesId = seriesId,
+                chapterId = chapterId,
+                initialPageIndex = readerChapter.chapter.last_page_read,
+                isSeriesCompleted = manga?.status == SManga.COMPLETED,
+                freezeFinishedSeries = preferences.freezeFinishedSeriesStats().get(),
+                incognito = isIncognito(),
+            )
+        if (previous != null) {
+            persistReadingSessionAsync(previous)
+        }
+    }
+
+    private fun persistReadingSessionAsync(session: ReadingSession) {
+        if (isIncognito()) return
+        launchIO {
+            readingSessionRepository.insert(session)
         }
     }
 
     fun onReaderResumed() {
         isActivityResumed = true
-        if (getCurrentChapter() != null && !isIncognito()) {
+        val currentChapter = getCurrentChapter()
+        if (currentChapter != null && !isIncognito()) {
             readingSessionTimer.resume()
+            outlierSessionTracker.resume()
         } else if (isIncognito()) {
             readingSessionTimer.reset()
+            outlierSessionTracker.reset()
         }
     }
 
     fun onIncognitoModeChanged() {
         if (isIncognito()) {
             readingSessionTimer.reset()
+            outlierSessionTracker.reset()
         } else if (isActivityResumed && getCurrentChapter() != null) {
             readingSessionTimer.resume()
+            outlierSessionTracker.resume()
         }
     }
 

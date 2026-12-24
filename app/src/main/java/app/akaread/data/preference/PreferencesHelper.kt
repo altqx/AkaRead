@@ -953,4 +953,8 @@ class PreferencesHelper(
     fun syncReadAcrossDuplicateChapters() = flowPrefs.getBoolean(Keys.syncReadAcrossDuplicateChapters, true)
 
     fun enableDownloadFallback() = flowPrefs.getBoolean(Keys.enableDownloadFallback, true)
+
+    fun freezeFinishedSeriesStats() = flowPrefs.getBoolean(Keys.freezeFinishedSeriesStats, false)
+
+    fun dailyReadingGoalMinutes() = flowPrefs.getInt(Keys.dailyReadingGoalMinutes, 15)
 }

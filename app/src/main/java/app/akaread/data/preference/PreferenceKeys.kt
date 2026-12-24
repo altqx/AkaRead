@@ -451,4 +451,8 @@ object PreferenceKeys {
     const val syncReadAcrossDuplicateChapters = "sync_read_across_duplicate_chapters"
 
     const val enableDownloadFallback = "enable_download_fallback"
+
+    const val freezeFinishedSeriesStats = "freeze_finished_series_stats"
+
+    const val dailyReadingGoalMinutes = "daily_reading_goal_minutes"
 }
