@@ -7,7 +7,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 object AkaReadMigrations {
     const val DATABASE_NAME = "akaread.db"
     const val LEGACY_DATABASE_NAME = "tachiyomi.db"
-    const val DATABASE_VERSION = 28
+    const val DATABASE_VERSION = 29
 
     private const val MANGA_UPDATES_SYNC_ID = 7
 
@@ -74,6 +74,43 @@ object AkaReadMigrations {
             }
         }
 
+    val MIGRATION_28_29: Migration =
+        object : Migration(28, 29) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                dropPartialPerformanceIndexes(db)
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS page_bookmarks(
+                        id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        series_id INTEGER NOT NULL,
+                        chapter_id INTEGER NOT NULL,
+                        page_index INTEGER NOT NULL,
+                        scroll_offset_ratio REAL NOT NULL DEFAULT 0.0,
+                        crop_x REAL,
+                        crop_y REAL,
+                        crop_w REAL,
+                        crop_h REAL,
+                        tag TEXT NOT NULL DEFAULT 'favorite',
+                        note_markdown TEXT NOT NULL DEFAULT '',
+                        color INTEGER NOT NULL DEFAULT 0,
+                        created_at INTEGER NOT NULL,
+                        FOREIGN KEY(series_id) REFERENCES mangas(_id) ON UPDATE NO ACTION ON DELETE CASCADE,
+                        FOREIGN KEY(chapter_id) REFERENCES chapters(_id) ON UPDATE NO ACTION ON DELETE CASCADE
+                    )
+                    """.trimIndent(),
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS page_bookmarks_series_id_index ON page_bookmarks(series_id)",
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS page_bookmarks_chapter_id_index ON page_bookmarks(chapter_id)",
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS page_bookmarks_created_at_index ON page_bookmarks(created_at)",
+                )
+            }
+        }
+
     val MIGRATIONS_PRE_24: Array<Migration> =
         (1 until 24)
             .map { fromVersion ->
@@ -84,7 +121,13 @@ object AkaReadMigrations {
                 }
             }.toTypedArray()
 
-    val ALL: Array<Migration> = MIGRATIONS_PRE_24 + MIGRATION_24_25 + MIGRATION_25_26 + MIGRATION_26_27 + MIGRATION_27_28
+    val ALL: Array<Migration> =
+        MIGRATIONS_PRE_24 +
+            MIGRATION_24_25 +
+            MIGRATION_25_26 +
+            MIGRATION_26_27 +
+            MIGRATION_27_28 +
+            MIGRATION_28_29
 
     /**
      * Creates partial performance indexes outside Room's schema validation step.

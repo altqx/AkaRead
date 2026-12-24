@@ -4,12 +4,14 @@ import app.akaread.core.database.entity.CategoryEntity
 import app.akaread.core.database.entity.ChapterEntity
 import app.akaread.core.database.entity.HistoryEntity
 import app.akaread.core.database.entity.MangaEntity
+import app.akaread.core.database.entity.PageBookmarkEntity
 import app.akaread.core.database.entity.ReadingSessionEntity
 import app.akaread.core.database.entity.StubSourceEntity
 import app.akaread.core.database.entity.TrackEntity
 import app.akaread.core.model.Category
 import app.akaread.core.model.Chapter
 import app.akaread.core.model.History
+import app.akaread.core.model.PageBookmark
 import app.akaread.core.model.ReadingSession
 import app.akaread.core.model.Series
 import app.akaread.core.model.StubSource
@@ -227,6 +229,40 @@ internal fun StubSource.toEntity(): StubSourceEntity =
         id = id,
         lang = lang,
         name = name,
+    )
+
+internal fun PageBookmarkEntity.toDomain(): PageBookmark =
+    PageBookmark(
+        id = id,
+        seriesId = seriesId,
+        chapterId = chapterId,
+        pageIndex = pageIndex,
+        scrollOffsetRatio = scrollOffsetRatio,
+        cropX = cropX,
+        cropY = cropY,
+        cropW = cropW,
+        cropH = cropH,
+        tag = tag,
+        noteMarkdown = noteMarkdown,
+        color = color,
+        createdAt = createdAt,
+    )
+
+internal fun PageBookmark.toEntity(): PageBookmarkEntity =
+    PageBookmarkEntity(
+        id = id,
+        seriesId = seriesId,
+        chapterId = chapterId,
+        pageIndex = pageIndex,
+        scrollOffsetRatio = scrollOffsetRatio,
+        cropX = cropX,
+        cropY = cropY,
+        cropW = cropW,
+        cropH = cropH,
+        tag = tag,
+        noteMarkdown = noteMarkdown,
+        color = color,
+        createdAt = createdAt,
     )
 
 private fun parseGenres(raw: String?): List<String> =

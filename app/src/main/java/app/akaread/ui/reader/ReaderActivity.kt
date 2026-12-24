@@ -99,9 +99,16 @@ import app.akaread.ui.reader.ReaderViewModel.SetAsCoverResult.Error
 import app.akaread.ui.reader.ReaderViewModel.SetAsCoverResult.Success
 import app.akaread.ui.reader.settings.ScheduledColorFilter
 import app.akaread.ui.reader.audio.ReaderAudioController
+import app.akaread.core.model.PageBookmark
+import app.akaread.data.bookmark.BookmarkTag
+import app.akaread.data.bookmark.PanelCropRect
+import app.akaread.di.appGraph
+import app.akaread.ui.reader.bookmark.PageBookmarkDraft
+import app.akaread.ui.reader.bookmark.ThumbnailScrubberPage
 import app.akaread.ui.reader.compose.ReaderChromeHandlers
 import app.akaread.ui.reader.compose.ReaderComposeChromeRoot
 import app.akaread.ui.reader.compose.ReaderComposeChromeState
+import app.akaread.ui.reader.loader.HttpPageLoader
 import app.akaread.ui.reader.model.ReaderChapter
 import app.akaread.ui.reader.model.ReaderPage
 import app.akaread.ui.reader.model.ViewerChapters
@@ -302,6 +309,12 @@ class ReaderActivity :
     private var sessionPagesTurned: Int = 0
     private var microStatusTickerJob: Job? = null
     private var marqueeCropTargetPage: ReaderPage? = null
+    private var marqueeCropForBookmark: Boolean = false
+
+    private val pageBookmarkManager by lazy { applicationContext.appGraph.pageBookmarkManager }
+    private var chapterPageBookmarks: List<PageBookmark> = emptyList()
+    private var chapterBookmarkJob: Job? = null
+    private var observedBookmarkChapterId: Long? = null
 
     companion object {
         const val SHIFT_DOUBLE_PAGES = "shiftingDoublePages"
@@ -1773,15 +1786,143 @@ class ReaderActivity :
             },
             onMarqueeCropConfirm = { rect ->
                 val target = marqueeCropTargetPage
+                val forBookmark = marqueeCropForBookmark
                 dismissMarqueeCrop()
-                if (target != null) {
+                if (forBookmark) {
+                    composeChromeState.pendingBookmarkPanelCrop =
+                        PanelCropRect.fromCornersOrNull(rect.left, rect.top, rect.right, rect.bottom)
+                    composeChromeState.bookmarkNoteSheetVisible = true
+                } else if (target != null) {
                     viewModel.shareCroppedPage(target, rect)
                 }
             },
             onMarqueeCropDismiss = {
+                val forBookmark = marqueeCropForBookmark
                 dismissMarqueeCrop()
+                if (forBookmark) {
+                    composeChromeState.bookmarkNoteSheetVisible = true
+                }
+            },
+            onDogEarClick = { openPageBookmarkSheet() },
+            onOpenPageBookmarkSheet = { openPageBookmarkSheet() },
+            onSavePageBookmark = { draft -> savePageBookmarkDraft(draft) },
+            onDeletePageBookmark = { bookmarkId -> deletePageBookmarkById(bookmarkId) },
+            onDismissPageBookmarkSheet = {
+                composeChromeState.bookmarkNoteSheetVisible = false
+                composeChromeState.pendingBookmarkPanelCrop = null
+            },
+            onStartPanelBookmarkCrop = {
+                composeChromeState.bookmarkNoteSheetVisible = false
+                val currentPage = viewModel.getCurrentChapter()?.pages?.getOrNull(currentPageIndexForJump)
+                if (currentPage != null) {
+                    marqueeCropForBookmark = true
+                    openMarqueeCrop(currentPage)
+                }
+            },
+            onClearPanelBookmarkCrop = {
+                composeChromeState.pendingBookmarkPanelCrop = null
+            },
+            onOpenThumbnailScrubber = { openChapterThumbnailScrubber() },
+            onDismissThumbnailScrubber = { composeChromeState.thumbnailScrubberVisible = false },
+            onThumbnailScrubPageSelected = { pageIndex ->
+                jumpToPageIndexWithBackStack(pageIndex)
+            },
+            onOpenGoToPageDialog = { composeChromeState.goToPageDialogVisible = true },
+            onDismissGoToPageDialog = { composeChromeState.goToPageDialogVisible = false },
+            onGoToPageConfirmed = { pageIndex ->
+                composeChromeState.goToPageDialogVisible = false
+                jumpToPageIndexWithBackStack(pageIndex)
             },
         )
+
+    private fun openPageBookmarkSheet() {
+        val pageIndex = currentPageIndexForJump
+        val existing = chapterPageBookmarks.firstOrNull { it.pageIndex == pageIndex }
+        composeChromeState.currentPageIndex = pageIndex
+        composeChromeState.editingBookmark = existing
+        composeChromeState.defaultBookmarkTag =
+            BookmarkTag.fromWireValue(preferences.readerDefaultBookmarkTag().get())
+        composeChromeState.bookmarkNoteSheetVisible = true
+    }
+
+    private fun savePageBookmarkDraft(draft: PageBookmarkDraft) {
+        val seriesId = viewModel.manga?.id ?: return
+        val chapterId = viewModel.getCurrentChapter()?.chapter?.id ?: return
+        val scrollOffset = viewer?.currentSubPageScrollPosition()?.second ?: 0f
+        composeChromeState.bookmarkNoteSheetVisible = false
+        composeChromeState.pendingBookmarkPanelCrop = null
+        lifecycleScope.launch {
+            pageBookmarkManager.saveBookmark(
+                seriesId = seriesId,
+                chapterId = chapterId,
+                pageIndex = draft.pageIndex,
+                scrollOffsetRatio = scrollOffset,
+                panelCrop = draft.panelCrop,
+                tag = draft.tag,
+                noteMarkdown = draft.noteMarkdown,
+                color = draft.color,
+                existingId = draft.existingId,
+            )
+        }
+    }
+
+    private fun deletePageBookmarkById(bookmarkId: Long) {
+        composeChromeState.bookmarkNoteSheetVisible = false
+        composeChromeState.pendingBookmarkPanelCrop = null
+        lifecycleScope.launch {
+            pageBookmarkManager.deleteBookmark(bookmarkId)
+        }
+    }
+
+    private fun openChapterThumbnailScrubber() {
+        val currentChapter = viewModel.getCurrentChapter() ?: return
+        val pages = currentChapter.pages.orEmpty()
+        if (pages.isEmpty()) return
+        val bookmarksByPage = chapterPageBookmarks.associateBy { it.pageIndex }
+        composeChromeState.currentPageIndex = currentPageIndexForJump
+        composeChromeState.thumbnailScrubberIsOffline = currentChapter.pageLoader !is HttpPageLoader
+        composeChromeState.thumbnailGridColumns = preferences.readerThumbnailGridColumns().get().coerceIn(2, 5)
+        composeChromeState.thumbnailScrubberPages =
+            pages.map { page ->
+                val bookmark = bookmarksByPage[page.index]
+                ThumbnailScrubberPage(
+                    index = page.index,
+                    imageModel = page.imageUrl,
+                    isBookmarked = bookmark != null,
+                    bookmarkAccentColor = bookmark?.color ?: 0,
+                )
+            }
+        composeChromeState.thumbnailScrubberVisible = true
+    }
+
+    private fun jumpToPageIndexWithBackStack(pageIndex: Int) {
+        val chapterId = viewModel.getCurrentChapter()?.chapter?.id
+        if (chapterId != null && pageIndex != currentPageIndexForJump) {
+            recordBackJumpIfNeeded(chapterId, pageIndex)
+        }
+        moveToPageIndex(pageIndex)
+    }
+
+    private fun observePageBookmarksForChapter(chapterId: Long?) {
+        if (chapterId == null || observedBookmarkChapterId == chapterId) return
+        observedBookmarkChapterId = chapterId
+        chapterBookmarkJob?.cancel()
+        chapterBookmarkJob =
+            lifecycleScope.launch {
+                pageBookmarkManager.observeForChapter(chapterId).collect { bookmarks ->
+                    chapterPageBookmarks = bookmarks
+                    syncCurrentPageBookmarkIndicator()
+                }
+            }
+    }
+
+    private fun syncCurrentPageBookmarkIndicator() {
+        composeChromeState.showPageDogEar = preferences.readerShowPageDogEar().get()
+        composeChromeState.currentPageIndex = currentPageIndexForJump
+        val currentBookmark = chapterPageBookmarks.firstOrNull { it.pageIndex == currentPageIndexForJump }
+        composeChromeState.isCurrentPageBookmarked = currentBookmark != null
+        composeChromeState.currentPageBookmarkColor = currentBookmark?.color ?: 0
+    }
 
     private fun openComposeSettings(tab: ReaderSettingsTab) {
         pauseAutoScroll()
@@ -2817,6 +2958,8 @@ class ReaderActivity :
         val chapterId = page.chapter.chapter.id
         currentChapterIdForJump = chapterId
         currentPageIndexForJump = page.index
+        observePageBookmarksForChapter(chapterId)
+        syncCurrentPageBookmarkIndicator()
         composeChromeState.hasDualSpread = hasExtraPage
         if (sessionStartChapterId != chapterId) {
             sessionStartChapterId = chapterId
@@ -3758,6 +3901,7 @@ class ReaderActivity :
 
     private fun dismissMarqueeCrop() {
         marqueeCropTargetPage = null
+        marqueeCropForBookmark = false
         composeChromeState.marqueeCropActive = false
         reEnableBackPressedCallBack()
     }

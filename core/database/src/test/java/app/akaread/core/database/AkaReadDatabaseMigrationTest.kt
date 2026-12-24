@@ -710,6 +710,107 @@ class AkaReadDatabaseMigrationTest {
         }
     }
 
+    @Test
+    fun migratesExportedV28SchemaToV29WithPageBookmarksTableIndexesAndFkCascade() {
+        withConnection { conn ->
+            createSchemaFromExportedJson(conn, version = 28)
+            conn.createStatement().use { st ->
+                st.execute(
+                    """
+                    INSERT INTO mangas(
+                        _id, source, url, title, status, favorite, last_update, initialized,
+                        viewer, hideTitle, chapter_flags, date_added, update_strategy, memo,
+                        notes, fetch_interval, next_update, rich_metadata, source_migrator_version
+                    ) VALUES
+                        (1, 55, '/m/v28-a', 'Series A', 1, 1, 100, 1, 0, 0, 0, 200, 0, '{}', '', 0, 0, '{}', 0),
+                        (2, 55, '/m/v28-b', 'Series B', 1, 1, 100, 1, 0, 0, 0, 200, 0, '{}', '', 0, 0, '{}', 0)
+                    """.trimIndent(),
+                )
+                st.execute(
+                    """
+                    INSERT INTO chapters(
+                        _id, manga_id, url, name, read, bookmark, last_page_read, pages_left,
+                        chapter_number, source_order, date_fetch, date_upload, memo, has_music,
+                        content_access, rich_metadata
+                    ) VALUES
+                        (10, 1, '/c/a-1', 'Ch 1', 0, 0, 0, 0, 1.0, 0, 300, 400, '{}', 0, 'open', '{}'),
+                        (11, 1, '/c/a-2', 'Ch 2', 0, 0, 0, 0, 2.0, 1, 301, 401, '{}', 0, 'open', '{}'),
+                        (20, 2, '/c/b-1', 'Ch 1', 0, 0, 0, 0, 1.0, 0, 302, 402, '{}', 0, 'open', '{}')
+                    """.trimIndent(),
+                )
+            }
+
+            val db = conn.asSupportSQLiteDatabase()
+            AkaReadMigrations.createPartialPerformanceIndexes(db)
+            assertPartialIndexesExist(conn)
+
+            runInTransaction(conn) { migrationDb ->
+                AkaReadMigrations.MIGRATION_28_29.migrate(migrationDb)
+            }
+
+            assertZeroForeignKeyViolations(conn)
+            assertMatchesExportedRoomSchema(conn, version = 29)
+            assertEquals(
+                setOf(
+                    "page_bookmarks_series_id_index",
+                    "page_bookmarks_chapter_id_index",
+                    "page_bookmarks_created_at_index",
+                ),
+                readCreatedIndexNames(conn, "page_bookmarks"),
+            )
+
+            AkaReadMigrations.createPartialPerformanceIndexes(db)
+            assertPartialIndexesExist(conn)
+
+            conn.createStatement().use { st ->
+                st.execute(
+                    """
+                    INSERT INTO page_bookmarks(series_id, chapter_id, page_index, created_at)
+                    VALUES (1, 10, 4, 1700000000000)
+                    """.trimIndent(),
+                )
+                st.execute(
+                    """
+                    INSERT INTO page_bookmarks(
+                        series_id, chapter_id, page_index, scroll_offset_ratio,
+                        crop_x, crop_y, crop_w, crop_h, tag, note_markdown, color, created_at
+                    ) VALUES (
+                        1, 11, 9, 0.42, 0.1, 0.2, 0.5, 0.3, 'theory', '**Clue** here', -65536, 1700000001000
+                    )
+                    """.trimIndent(),
+                )
+                st.execute(
+                    """
+                    INSERT INTO page_bookmarks(series_id, chapter_id, page_index, created_at)
+                    VALUES (2, 20, 0, 1700000002000)
+                    """.trimIndent(),
+                )
+            }
+
+            conn.createStatement().executeQuery(
+                "SELECT scroll_offset_ratio, crop_x, tag, note_markdown, color FROM page_bookmarks WHERE chapter_id = 10",
+            ).use { rs ->
+                assertTrue(rs.next())
+                assertEquals(0.0f, rs.getFloat("scroll_offset_ratio"), 0.0001f)
+                assertEquals(null, rs.getObject("crop_x"))
+                assertEquals("favorite", rs.getString("tag"))
+                assertEquals("", rs.getString("note_markdown"))
+                assertEquals(0, rs.getInt("color"))
+            }
+
+            conn.createStatement().use { st ->
+                st.execute("DELETE FROM chapters WHERE _id = 10")
+            }
+            assertRowCount(conn, "page_bookmarks", 2)
+
+            conn.createStatement().use { st ->
+                st.execute("DELETE FROM mangas WHERE _id = 1")
+            }
+            assertRowCount(conn, "page_bookmarks", 1)
+            assertZeroForeignKeyViolations(conn)
+        }
+    }
+
     private fun withConnection(block: (Connection) -> Unit) {
         val dbFile = tempFolder.newFile("test-${System.nanoTime()}.db")
         DriverManager.getConnection("jdbc:sqlite:${dbFile.absolutePath}").use { conn ->

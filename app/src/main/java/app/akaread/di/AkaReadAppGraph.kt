@@ -12,6 +12,7 @@ import app.akaread.core.database.dao.CategoryDao
 import app.akaread.core.database.dao.ChapterDao
 import app.akaread.core.database.dao.HistoryDao
 import app.akaread.core.database.dao.MangaDao
+import app.akaread.core.database.dao.PageBookmarkDao
 import app.akaread.core.database.dao.ReadingSessionDao
 import app.akaread.core.database.dao.StubSourceDao
 import app.akaread.core.database.dao.TrackDao
@@ -19,6 +20,7 @@ import app.akaread.core.database.repository.CategoryRepository
 import app.akaread.core.database.repository.ChapterRepository
 import app.akaread.core.database.repository.HistoryRepository
 import app.akaread.core.database.repository.MangaRepository
+import app.akaread.core.database.repository.PageBookmarkRepository
 import app.akaread.core.database.repository.ReadingSessionRepository
 import app.akaread.core.database.repository.StubSourceRepository
 import app.akaread.core.database.repository.TrackRepository
@@ -28,6 +30,8 @@ import app.akaread.core.preferences.SecurityPreferences
 import app.akaread.core.preferences.StoragePreferences
 import app.akaread.core.preferences.UpdatePreferences
 import app.akaread.data.analytics.ReadingAnalyticsEngine
+import app.akaread.data.bookmark.PageBookmarkBackupCodec
+import app.akaread.data.bookmark.PageBookmarkManager
 import app.akaread.data.cache.ChapterCache
 import app.akaread.data.cache.CoverCache
 import app.akaread.data.community.ChapterDiscussionService
@@ -101,6 +105,7 @@ interface AkaReadAppGraph {
     val historyDao: HistoryDao
     val stubSourceDao: StubSourceDao
     val readingSessionDao: ReadingSessionDao
+    val pageBookmarkDao: PageBookmarkDao
     val mangaRepository: MangaRepository
     val chapterRepository: ChapterRepository
     val trackRepository: TrackRepository
@@ -109,6 +114,8 @@ interface AkaReadAppGraph {
     val stubSourceRepository: StubSourceRepository
     val readingSessionRepository: ReadingSessionRepository
     val readingAnalyticsEngine: ReadingAnalyticsEngine
+    val pageBookmarkRepository: PageBookmarkRepository
+    val pageBookmarkManager: PageBookmarkManager
     val databaseHelper: DatabaseHelper
     val storageManager: StorageManager
     val localSourceFileSystem: LocalSourceFileSystem
@@ -234,6 +241,10 @@ interface AkaReadAppGraph {
 
     @Provides
     @SingleIn(AppScope::class)
+    fun providePageBookmarkDao(database: AkaReadDatabase): PageBookmarkDao = database.pageBookmarkDao()
+
+    @Provides
+    @SingleIn(AppScope::class)
     fun provideMangaRepository(database: AkaReadDatabase): MangaRepository = MangaRepository(database)
 
     @Provides
@@ -264,6 +275,23 @@ interface AkaReadAppGraph {
     @Provides
     @SingleIn(AppScope::class)
     fun provideReadingAnalyticsEngine(): ReadingAnalyticsEngine = ReadingAnalyticsEngine()
+
+    @Provides
+    @SingleIn(AppScope::class)
+    fun providePageBookmarkRepository(database: AkaReadDatabase): PageBookmarkRepository = PageBookmarkRepository(database)
+
+    @Provides
+    @SingleIn(AppScope::class)
+    fun providePageBookmarkManager(
+        pageBookmarkRepository: PageBookmarkRepository,
+        json: Json,
+        clock: Clock,
+    ): PageBookmarkManager =
+        PageBookmarkManager(
+            repository = pageBookmarkRepository,
+            codec = PageBookmarkBackupCodec(json),
+            clock = clock,
+        )
 
     @Provides
     @SingleIn(AppScope::class)

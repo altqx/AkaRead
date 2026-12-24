@@ -957,4 +957,10 @@ class PreferencesHelper(
     fun freezeFinishedSeriesStats() = flowPrefs.getBoolean(Keys.freezeFinishedSeriesStats, false)
 
     fun dailyReadingGoalMinutes() = flowPrefs.getInt(Keys.dailyReadingGoalMinutes, 15)
+
+    fun readerShowPageDogEar() = flowPrefs.getBoolean(Keys.readerShowPageDogEar, true)
+
+    fun readerDefaultBookmarkTag() = flowPrefs.getString(Keys.readerDefaultBookmarkTag, "favorite")
+
+    fun readerThumbnailGridColumns() = flowPrefs.getInt(Keys.readerThumbnailGridColumns, 3)
 }

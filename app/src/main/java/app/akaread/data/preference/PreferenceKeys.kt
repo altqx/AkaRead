@@ -455,4 +455,10 @@ object PreferenceKeys {
     const val freezeFinishedSeriesStats = "freeze_finished_series_stats"
 
     const val dailyReadingGoalMinutes = "daily_reading_goal_minutes"
+
+    const val readerShowPageDogEar = "reader_show_page_dog_ear"
+
+    const val readerDefaultBookmarkTag = "reader_default_bookmark_tag"
+
+    const val readerThumbnailGridColumns = "reader_thumbnail_grid_columns"
 }

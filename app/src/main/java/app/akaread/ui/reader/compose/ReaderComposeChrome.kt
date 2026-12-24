@@ -52,6 +52,9 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import app.akaread.R
+import app.akaread.core.model.PageBookmark
+import app.akaread.data.bookmark.BookmarkTag
+import app.akaread.data.bookmark.PanelCropRect
 import app.akaread.presentation.core.components.AkaDropdownMenu
 import app.akaread.presentation.core.components.AkaDropdownMenuItem
 import app.akaread.presentation.core.components.HostWindowBlurEffect
@@ -68,6 +71,12 @@ import app.akaread.presentation.reader.ReaderTopBar
 import app.akaread.presentation.reader.ReaderVerticalSeekBar
 import app.akaread.ui.main.compose.rememberBlurBarsEnabled
 import app.akaread.ui.reader.AutoScrollSpeed
+import app.akaread.ui.reader.bookmark.ChapterThumbnailScrubberSheetContent
+import app.akaread.ui.reader.bookmark.GoToPageDialog
+import app.akaread.ui.reader.bookmark.PageBookmarkDraft
+import app.akaread.ui.reader.bookmark.PageBookmarkNoteSheetContent
+import app.akaread.ui.reader.bookmark.PageDogEarIndicator
+import app.akaread.ui.reader.bookmark.ThumbnailScrubberPage
 import app.akaread.ui.reader.settings.FlashColor
 import app.akaread.ui.reader.settings.OrientationType
 import app.akaread.ui.reader.settings.PageLayout
@@ -131,6 +140,20 @@ class ReaderComposeChromeState {
 
     var microStatusState by mutableStateOf(ReaderMicroStatusState())
     var marqueeCropActive by mutableStateOf(false)
+
+    var currentPageIndex by mutableIntStateOf(0)
+    var showPageDogEar by mutableStateOf(true)
+    var isCurrentPageBookmarked by mutableStateOf(false)
+    var currentPageBookmarkColor by mutableIntStateOf(0)
+    var bookmarkNoteSheetVisible by mutableStateOf(false)
+    var editingBookmark by mutableStateOf<PageBookmark?>(null)
+    var pendingBookmarkPanelCrop by mutableStateOf<PanelCropRect?>(null)
+    var defaultBookmarkTag by mutableStateOf(BookmarkTag.FAVORITE)
+    var thumbnailScrubberVisible by mutableStateOf(false)
+    var thumbnailScrubberPages by mutableStateOf<List<ThumbnailScrubberPage>>(emptyList())
+    var thumbnailScrubberIsOffline by mutableStateOf(false)
+    var thumbnailGridColumns by mutableIntStateOf(3)
+    var goToPageDialogVisible by mutableStateOf(false)
 
     var lastSeekIndex: Int = -1
 
@@ -223,6 +246,19 @@ data class ReaderChromeHandlers(
     val onReaderMicroStatusBatteryThresholdChange: (Int) -> Unit = {},
     val onMarqueeCropConfirm: (NormalizedCropRect) -> Unit = {},
     val onMarqueeCropDismiss: () -> Unit = {},
+    val onDogEarClick: () -> Unit = {},
+    val onOpenPageBookmarkSheet: () -> Unit = {},
+    val onSavePageBookmark: (PageBookmarkDraft) -> Unit = {},
+    val onDeletePageBookmark: (Long) -> Unit = {},
+    val onDismissPageBookmarkSheet: () -> Unit = {},
+    val onStartPanelBookmarkCrop: () -> Unit = {},
+    val onClearPanelBookmarkCrop: () -> Unit = {},
+    val onOpenThumbnailScrubber: () -> Unit = {},
+    val onDismissThumbnailScrubber: () -> Unit = {},
+    val onThumbnailScrubPageSelected: (Int) -> Unit = {},
+    val onOpenGoToPageDialog: () -> Unit = {},
+    val onDismissGoToPageDialog: () -> Unit = {},
+    val onGoToPageConfirmed: (Int) -> Unit = {},
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -257,6 +293,25 @@ fun ReaderComposeChromeRoot(
                 modifier = Modifier.align(Alignment.BottomCenter),
             )
         }
+
+        PageDogEarIndicator(
+            visible =
+                state.showPageDogEar &&
+                    state.isCurrentPageBookmarked &&
+                    !state.topBarVisible &&
+                    !state.settingsVisible &&
+                    !state.marqueeCropActive,
+            accentColorArgb = state.currentPageBookmarkColor,
+            onClick = handlers.onDogEarClick,
+            modifier =
+                Modifier
+                    .align(Alignment.TopEnd)
+                    .windowInsetsPadding(
+                        WindowInsets.systemBars
+                            .union(WindowInsets.displayCutout)
+                            .only(WindowInsetsSides.Top + WindowInsetsSides.End),
+                    ),
+        )
 
         AnimatedVisibility(
             visible = state.topBarVisible && !previewEffective,
@@ -359,7 +414,7 @@ fun ReaderComposeChromeRoot(
                             },
                     )
                 }
-                if (state.canOpenChapterInBrowser || state.showChapterDiscussions) {
+                run {
                     var overflowExpanded by remember { mutableStateOf(false) }
                     Box {
                         IconButton(onClick = { overflowExpanded = true }) {
@@ -372,6 +427,27 @@ fun ReaderComposeChromeRoot(
                             expanded = overflowExpanded,
                             onDismissRequest = { overflowExpanded = false },
                         ) {
+                            AkaDropdownMenuItem(
+                                text = stringResource(R.string.page_bookmark_menu_action),
+                                onClick = {
+                                    overflowExpanded = false
+                                    handlers.onOpenPageBookmarkSheet()
+                                },
+                            )
+                            AkaDropdownMenuItem(
+                                text = stringResource(R.string.chapter_thumbnail_scrubber_title),
+                                onClick = {
+                                    overflowExpanded = false
+                                    handlers.onOpenThumbnailScrubber()
+                                },
+                            )
+                            AkaDropdownMenuItem(
+                                text = stringResource(R.string.go_to_page),
+                                onClick = {
+                                    overflowExpanded = false
+                                    handlers.onOpenGoToPageDialog()
+                                },
+                            )
                             if (state.canOpenChapterInBrowser) {
                                 AkaDropdownMenuItem(
                                     text = stringResource(R.string.open_in_browser),
@@ -657,6 +733,56 @@ fun ReaderComposeChromeRoot(
                     }
                 }
             }
+        }
+
+        if (state.bookmarkNoteSheetVisible) {
+            val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+            ModalBottomSheet(
+                onDismissRequest = handlers.onDismissPageBookmarkSheet,
+                sheetState = sheetState,
+            ) {
+                PageBookmarkNoteSheetContent(
+                    pageIndex = state.currentPageIndex,
+                    existingBookmark = state.editingBookmark,
+                    pendingPanelCrop = state.pendingBookmarkPanelCrop,
+                    defaultTag = state.defaultBookmarkTag,
+                    onSave = handlers.onSavePageBookmark,
+                    onDelete = handlers.onDeletePageBookmark,
+                    onSelectPanelCrop = handlers.onStartPanelBookmarkCrop,
+                    onClearPanelCrop = handlers.onClearPanelBookmarkCrop,
+                    onDismiss = handlers.onDismissPageBookmarkSheet,
+                )
+            }
+        }
+
+        if (state.thumbnailScrubberVisible) {
+            val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+            ModalBottomSheet(
+                onDismissRequest = handlers.onDismissThumbnailScrubber,
+                sheetState = sheetState,
+            ) {
+                ChapterThumbnailScrubberSheetContent(
+                    pages = state.thumbnailScrubberPages,
+                    currentPageIndex = state.currentPageIndex,
+                    isOffline = state.thumbnailScrubberIsOffline,
+                    gridColumns = state.thumbnailGridColumns,
+                    onSeekToPage = handlers.onThumbnailScrubPageSelected,
+                    onOpenGoToPage = {
+                        handlers.onDismissThumbnailScrubber()
+                        handlers.onOpenGoToPageDialog()
+                    },
+                    onDismiss = handlers.onDismissThumbnailScrubber,
+                )
+            }
+        }
+
+        if (state.goToPageDialogVisible) {
+            GoToPageDialog(
+                currentPageIndex = state.currentPageIndex,
+                totalPages = state.seekTotalPages,
+                onConfirmPageIndex = handlers.onGoToPageConfirmed,
+                onDismiss = handlers.onDismissGoToPageDialog,
+            )
         }
 
         if (state.marqueeCropActive) {
