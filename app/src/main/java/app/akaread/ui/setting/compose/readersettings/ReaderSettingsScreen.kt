@@ -151,6 +151,8 @@ fun ReaderSettingsScreen(
     val webgpuEinkPreset by webgpuEinkPresetPref.collectAsState()
     val readerShowFullMenuOnTapPref = remember { preferences.readerShowFullMenuOnTap() }
     val readerShowFullMenuOnTap by readerShowFullMenuOnTapPref.collectAsState()
+    val showChapterDiscussionsPref = remember { preferences.showChapterDiscussions() }
+    val showChapterDiscussions by showChapterDiscussionsPref.collectAsState()
     val readerBottomButtonsDefaults =
         remember(context) {
             ReaderBottomButton.BUTTONS_DEFAULTS
@@ -464,6 +466,7 @@ fun ReaderSettingsScreen(
                 put(Keys.webgpuColorizationPreset, 0)
                 put(Keys.webgpuEinkPreset, 0)
                 put(Keys.readerShowFullMenuOnTap, 0)
+                put(Keys.showChapterDiscussions, 0)
                 put(Keys.readerBottomButtons, 0)
                 put("info_certain_buttons_can_be_found", 1)
                 put("category_display", 2)
@@ -743,6 +746,16 @@ fun ReaderSettingsScreen(
                         onCheckedChange = { readerShowFullMenuOnTapPref.set(it) },
                         shapes = shapes,
                         highlighted = highlightedKey == Keys.readerShowFullMenuOnTap,
+                    )
+                }
+                item { shapes ->
+                    SwitchPreferenceRow(
+                        title = stringResource(R.string.pref_show_chapter_discussions),
+                        summary = stringResource(R.string.pref_show_chapter_discussions_summary),
+                        checked = showChapterDiscussions,
+                        onCheckedChange = { showChapterDiscussionsPref.set(it) },
+                        shapes = shapes,
+                        highlighted = highlightedKey == Keys.showChapterDiscussions,
                     )
                 }
                 item { shapes ->

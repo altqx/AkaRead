@@ -35,6 +35,10 @@ class PdfPageLoader(
 ) : PageLoader() {
     // PdfRenderer allows only a single open PdfRenderer.Page at a time across the process.
     private val renderMutex = Mutex()
+    private val closeLock = Any()
+    private var activeUses = 0
+    private var closeRequested = false
+    private var closed = false
     private val fileDescriptor: ParcelFileDescriptor
     private val pdfRenderer: PdfRenderer
 
@@ -51,13 +55,17 @@ class PdfPageLoader(
 
     override suspend fun getPages(): List<ReaderPage> =
         renderMutex.withLock {
-            check(!isRecycled)
-            val count = pdfRenderer.pageCount
-            (0 until count).map { index ->
-                ReaderPage(index, pageFileName = "page_${index + 1}.png").apply {
-                    stream = { ByteArrayInputStream(runBlocking { renderPagePngBytes(index) }) }
-                    status = Page.State.READY
+            check(tryAcquireUse()) { "PdfPageLoader has been recycled" }
+            try {
+                val count = pdfRenderer.pageCount
+                (0 until count).map { index ->
+                    ReaderPage(index, pageFileName = "page_${index + 1}.png").apply {
+                        stream = { ByteArrayInputStream(runBlocking { renderPagePngBytes(index) }) }
+                        status = Page.State.READY
+                    }
                 }
+            } finally {
+                releaseUse()
             }
         }
 
@@ -67,39 +75,81 @@ class PdfPageLoader(
 
     suspend fun renderPagePngBytes(pageIndex: Int): ByteArray =
         renderMutex.withLock {
-            if (isRecycled) throw IOException("PdfPageLoader has been recycled")
-            if (pageIndex < 0 || pageIndex >= pdfRenderer.pageCount) {
-                throw IOException("PDF page index out of bounds: $pageIndex")
-            }
-            pdfRenderer.openPage(pageIndex).use { page ->
-                val (targetWidth, targetHeight) =
-                    computeRenderDimensions(
-                        pageWidthPt = page.width,
-                        pageHeightPt = page.height,
-                        scale = config.scale,
-                        maxDimensionPx = config.maxDimensionPx,
-                    )
-                val bitmap = Bitmap.createBitmap(targetWidth, targetHeight, Bitmap.Config.ARGB_8888)
-                try {
-                    Canvas(bitmap).drawColor(config.backgroundColor)
-                    page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
-                    val out = ByteArrayOutputStream()
-                    bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
-                    out.toByteArray()
-                } finally {
-                    bitmap.recycle()
+            if (!tryAcquireUse()) throw IOException("PdfPageLoader has been recycled")
+            try {
+                if (pageIndex < 0 || pageIndex >= pdfRenderer.pageCount) {
+                    throw IOException("PDF page index out of bounds: $pageIndex")
                 }
+                pdfRenderer.openPage(pageIndex).use { page ->
+                    val (targetWidth, targetHeight) =
+                        computeRenderDimensions(
+                            pageWidthPt = page.width,
+                            pageHeightPt = page.height,
+                            scale = config.scale,
+                            maxDimensionPx = config.maxDimensionPx,
+                        )
+                    val bitmap = Bitmap.createBitmap(targetWidth, targetHeight, Bitmap.Config.ARGB_8888)
+                    try {
+                        Canvas(bitmap).drawColor(config.backgroundColor)
+                        page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                        val out = ByteArrayOutputStream()
+                        bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
+                        out.toByteArray()
+                    } finally {
+                        bitmap.recycle()
+                    }
+                }
+            } finally {
+                releaseUse()
             }
         }
 
     override fun recycle() {
         super.recycle()
-        runBlocking {
-            renderMutex.withLock {
-                runCatching { pdfRenderer.close() }
-                runCatching { fileDescriptor.close() }
+        val shouldCloseNow =
+            synchronized(closeLock) {
+                closeRequested = true
+                if (activeUses == 0 && !closed) {
+                    closed = true
+                    true
+                } else {
+                    false
+                }
+            }
+        if (shouldCloseNow) {
+            closeResources()
+        }
+    }
+
+    private fun tryAcquireUse(): Boolean =
+        synchronized(closeLock) {
+            if (isRecycled || closeRequested || closed) {
+                false
+            } else {
+                activeUses++
+                true
             }
         }
+
+    private fun releaseUse() {
+        val shouldCloseNow =
+            synchronized(closeLock) {
+                activeUses--
+                if (activeUses == 0 && closeRequested && !closed) {
+                    closed = true
+                    true
+                } else {
+                    false
+                }
+            }
+        if (shouldCloseNow) {
+            closeResources()
+        }
+    }
+
+    private fun closeResources() {
+        runCatching { pdfRenderer.close() }
+        runCatching { fileDescriptor.close() }
     }
 
     companion object {

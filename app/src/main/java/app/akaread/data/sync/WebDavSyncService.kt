@@ -152,7 +152,7 @@ class WebDavSyncService(
         statusCode: Int,
         location: String?,
     ) {
-        if (statusCode in 300..399) {
+        if (statusCode in 300..399 && statusCode != 304) {
             throw SyncRedirectRejectedException(statusCode, location)
         }
     }

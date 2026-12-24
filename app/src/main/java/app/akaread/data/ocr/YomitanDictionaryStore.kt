@@ -14,8 +14,10 @@ import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
 import java.io.InputStream
-import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.locks.ReentrantReadWriteLock
 import java.util.zip.ZipInputStream
+import kotlin.concurrent.read
+import kotlin.concurrent.write
 import kotlin.math.min
 
 @Serializable
@@ -62,15 +64,16 @@ data class PopupRect(
 class YomitanDictionaryStore(
     private val json: Json = defaultJson,
 ) {
+    private val lock = ReentrantReadWriteLock()
     private val dictionaries = mutableListOf<YomitanDictionaryMeta>()
-    private val byExpression = ConcurrentHashMap<String, MutableList<YomitanTermEntry>>()
-    private val byReading = ConcurrentHashMap<String, MutableList<YomitanTermEntry>>()
+    private val byExpression = HashMap<String, MutableList<YomitanTermEntry>>()
+    private val byReading = HashMap<String, MutableList<YomitanTermEntry>>()
 
     val loadedDictionaries: List<YomitanDictionaryMeta>
-        get() = synchronized(dictionaries) { dictionaries.toList() }
+        get() = lock.read { dictionaries.toList() }
 
     val termCount: Int
-        get() = byExpression.values.sumOf { it.size }
+        get() = lock.read { byExpression.values.sumOf { it.size } }
 
     fun importZip(zipFile: File): YomitanDictionaryMeta =
         zipFile.inputStream().buffered().use { importZipStream(it) }
@@ -102,10 +105,15 @@ class YomitanDictionaryStore(
         }
 
         val resolvedMeta = meta ?: throw IOException("Yomitan archive missing index.json")
-        for (payload in termBankPayloads) {
-            parseTermBank(payload, resolvedMeta.title)
-        }
-        synchronized(dictionaries) {
+        val parsedEntries = termBankPayloads.flatMap { parseTermBank(it, resolvedMeta.title) }
+        lock.write {
+            purgeDictionaryEntriesLocked(resolvedMeta.title)
+            for (entry in parsedEntries) {
+                byExpression.getOrPut(entry.expression) { mutableListOf() }.add(entry)
+                if (entry.reading.isNotEmpty() && entry.reading != entry.expression) {
+                    byReading.getOrPut(entry.reading) { mutableListOf() }.add(entry)
+                }
+            }
             dictionaries.removeAll { it.title == resolvedMeta.title }
             dictionaries.add(resolvedMeta)
         }
@@ -147,24 +155,45 @@ class YomitanDictionaryStore(
     }
 
     fun clear() {
-        synchronized(dictionaries) { dictionaries.clear() }
-        byExpression.clear()
-        byReading.clear()
+        lock.write {
+            dictionaries.clear()
+            byExpression.clear()
+            byReading.clear()
+        }
     }
 
-    private fun findEntries(key: String): List<YomitanTermEntry> {
-        val exact = byExpression[key].orEmpty()
-        val reading = byReading[key].orEmpty()
-        if (exact.isEmpty()) return reading
-        if (reading.isEmpty()) return exact
-        return (exact + reading).distinct()
+    private fun purgeDictionaryEntriesLocked(dictionaryTitle: String) {
+        val exprIter = byExpression.entries.iterator()
+        while (exprIter.hasNext()) {
+            val list = exprIter.next().value
+            list.removeAll { it.dictionaryTitle == dictionaryTitle }
+            if (list.isEmpty()) exprIter.remove()
+        }
+        val readIter = byReading.entries.iterator()
+        while (readIter.hasNext()) {
+            val list = readIter.next().value
+            list.removeAll { it.dictionaryTitle == dictionaryTitle }
+            if (list.isEmpty()) readIter.remove()
+        }
     }
+
+    private fun findEntries(key: String): List<YomitanTermEntry> =
+        lock.read {
+            val exact = byExpression[key].orEmpty()
+            val reading = byReading[key].orEmpty()
+            when {
+                exact.isEmpty() -> reading.toList()
+                reading.isEmpty() -> exact.toList()
+                else -> (exact + reading).distinct()
+            }
+        }
 
     private fun parseTermBank(
         payload: String,
         dictionaryTitle: String,
-    ) {
+    ): List<YomitanTermEntry> {
         val root = json.parseToJsonElement(payload).jsonArray
+        val entries = ArrayList<YomitanTermEntry>(root.size)
         for (item in root) {
             val tuple = item as? JsonArray ?: continue
             if (tuple.size < 6) continue
@@ -183,7 +212,7 @@ class YomitanDictionaryStore(
             val score = tuple[4].jsonPrimitive.intOrNull ?: 0
             val glossary = extractGlossaryStrings(tuple[5])
 
-            val entry =
+            entries.add(
                 YomitanTermEntry(
                     expression = expression,
                     reading = reading,
@@ -192,12 +221,10 @@ class YomitanDictionaryStore(
                     score = score,
                     glossary = glossary,
                     dictionaryTitle = dictionaryTitle,
-                )
-            byExpression.computeIfAbsent(expression) { mutableListOf() }.add(entry)
-            if (reading.isNotEmpty() && reading != expression) {
-                byReading.computeIfAbsent(reading) { mutableListOf() }.add(entry)
-            }
+                ),
+            )
         }
+        return entries
     }
 
     private fun extractGlossaryStrings(element: JsonElement): List<String> =

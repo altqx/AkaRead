@@ -3,9 +3,12 @@ package app.akaread.data.sync
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import okhttp3.FormBody
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.MultipartBody
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
@@ -122,28 +125,43 @@ class GoogleDrivePkceSyncService(
         existingFileId: String? = null,
         uploadBaseUrl: String = GOOGLE_DRIVE_UPLOAD_BASE,
     ): DriveFileEntry {
+        val isCreate = existingFileId.isNullOrBlank()
         val builder =
             uploadBaseUrl
                 .trimEnd('/')
                 .toHttpUrl()
                 .newBuilder()
                 .addPathSegments("upload/drive/v3/files")
-        if (!existingFileId.isNullOrBlank()) {
-            builder.addPathSegment(existingFileId)
+        if (!isCreate) {
+            builder.addPathSegment(existingFileId!!)
         }
         val url =
             builder
-                .addQueryParameter("uploadType", "media")
-                .addQueryParameter("name", filename)
+                .addQueryParameter("uploadType", if (isCreate) "multipart" else "media")
                 .build()
-        val requestBody = payload.toRequestBody(MEDIA_TYPE_OCTET_STREAM)
+        val requestBody =
+            if (isCreate) {
+                val metadataJson =
+                    buildJsonObject {
+                        put("name", filename)
+                        put("mimeType", "application/octet-stream")
+                    }.toString()
+                MultipartBody
+                    .Builder()
+                    .setType(MEDIA_TYPE_MULTIPART_RELATED)
+                    .addPart(metadataJson.toRequestBody(MEDIA_TYPE_JSON))
+                    .addPart(payload.toRequestBody(MEDIA_TYPE_OCTET_STREAM))
+                    .build()
+            } else {
+                payload.toRequestBody(MEDIA_TYPE_OCTET_STREAM)
+            }
         val request =
             Request
                 .Builder()
                 .url(url)
                 .header("Authorization", "Bearer $accessToken")
                 .apply {
-                    if (existingFileId.isNullOrBlank()) post(requestBody) else patch(requestBody)
+                    if (isCreate) post(requestBody) else patch(requestBody)
                 }.build()
         return client.newCall(request).execute().use { response ->
             rejectRedirects(response.code, response.header("Location"))
@@ -228,6 +246,8 @@ class GoogleDrivePkceSyncService(
         private val DEVICE_ID_SAFE_REGEX = Regex("[^a-zA-Z0-9_-]")
         private val DELTA_FILENAME_REGEX = Regex("^series_([0-9a-f]{16})_([a-zA-Z0-9_-]+)\\.akabk$")
         private val MEDIA_TYPE_OCTET_STREAM = "application/octet-stream".toMediaType()
+        private val MEDIA_TYPE_JSON = "application/json; charset=utf-8".toMediaType()
+        private val MEDIA_TYPE_MULTIPART_RELATED = "multipart/related".toMediaType()
         private val DefaultJson =
             Json {
                 ignoreUnknownKeys = true

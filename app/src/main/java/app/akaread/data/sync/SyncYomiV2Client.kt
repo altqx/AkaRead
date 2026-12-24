@@ -178,7 +178,13 @@ class SyncYomiV2Client(
 
                 override fun writeTo(sink: BufferedSink) {
                     val encoded = protoBuf.encodeToByteArray(Backup.serializer(), backup)
-                    GzipSink(sink).buffer().use { gzipped ->
+                    val nonClosingSink =
+                        object : okio.ForwardingSink(sink) {
+                            override fun close() {
+                                flush()
+                            }
+                        }
+                    GzipSink(nonClosingSink).buffer().use { gzipped ->
                         gzipped.write(encoded)
                         gzipped.flush()
                     }

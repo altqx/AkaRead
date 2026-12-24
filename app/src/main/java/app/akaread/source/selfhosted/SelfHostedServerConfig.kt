@@ -13,6 +13,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.Credentials
 import okhttp3.Headers
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import java.net.URI
 import java.net.URLDecoder
@@ -269,7 +270,7 @@ class SelfHostedServerStore(
     }
 
     companion object {
-        private const val KEY_SELF_HOSTED_SERVERS = "pref_self_hosted_servers"
+        val KEY_SELF_HOSTED_SERVERS = app.akaread.data.preference.Preference.privateKey("self_hosted_servers")
         private val DEFAULT_JSON =
             Json {
                 ignoreUnknownKeys = true
@@ -309,8 +310,13 @@ abstract class BaseSelfHostedHttpSource(
         generateId("selfhosted:${config.type.name.lowercase(Locale.ROOT)}:${config.id}", lang, versionId)
     }
 
-    override val client: OkHttpClient
-        get() = customClient ?: super.client
+    override val client: OkHttpClient by lazy {
+        (customClient ?: super.client)
+            .newBuilder()
+            .followRedirects(false)
+            .followSslRedirects(false)
+            .build()
+    }
 
     override fun headersBuilder(): Headers.Builder {
         val builder = Headers.Builder()
@@ -328,5 +334,36 @@ abstract class BaseSelfHostedHttpSource(
         return builder
     }
 
+    fun headersForUrl(targetUrl: String): Headers {
+        val baseParsed = baseUrl.toHttpUrlOrNull()
+        val targetParsed = targetUrl.toHttpUrlOrNull()
+        val sameOrigin =
+            baseParsed != null &&
+                targetParsed != null &&
+                baseParsed.scheme.equals(targetParsed.scheme, ignoreCase = true) &&
+                baseParsed.host.equals(targetParsed.host, ignoreCase = true) &&
+                baseParsed.port == targetParsed.port
+        if (sameOrigin) return headers
+        val filtered = Headers.Builder()
+        for (i in 0 until headers.size) {
+            val headerName = headers.name(i)
+            if (headerName.lowercase(Locale.ROOT) !in SENSITIVE_AUTH_HEADERS) {
+                filtered.add(headerName, headers.value(i))
+            }
+        }
+        return filtered.build()
+    }
+
     fun remapUrl(url: String): String = config.remapUrl(url)
+
+    private companion object {
+        val SENSITIVE_AUTH_HEADERS =
+            setOf(
+                "authorization",
+                "x-auth-token",
+                "cf-access-client-id",
+                "cf-access-client-secret",
+                "cookie",
+            )
+    }
 }

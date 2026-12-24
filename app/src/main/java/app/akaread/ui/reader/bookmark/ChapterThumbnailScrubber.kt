@@ -39,8 +39,12 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.io.InputStream
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -60,6 +64,7 @@ import kotlin.math.roundToInt
 data class ThumbnailScrubberPage(
     val index: Int,
     val imageModel: Any? = null,
+    val streamProvider: (() -> InputStream)? = null,
     val isBookmarked: Boolean = false,
     val bookmarkAccentColor: Int = 0,
 )
@@ -371,9 +376,20 @@ private fun ThumbnailPageCard(
                 ).clickable(onClick = onClick),
     ) {
         Box(modifier = Modifier.fillMaxSize()) {
-            if (page.imageModel != null) {
+            val streamBytes by produceState<ByteArray?>(initialValue = null, page.index, page.imageModel, page.streamProvider) {
+                value =
+                    if (page.imageModel == null && page.streamProvider != null) {
+                        withContext(Dispatchers.IO) {
+                            runCatching { page.streamProvider.invoke().use { it.readBytes() } }.getOrNull()
+                        }
+                    } else {
+                        null
+                    }
+            }
+            val resolvedModel: Any? = page.imageModel ?: streamBytes
+            if (resolvedModel != null) {
                 AsyncImage(
-                    model = page.imageModel,
+                    model = resolvedModel,
                     contentDescription = stringResource(R.string.page_number_label, page.index + 1),
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize(),

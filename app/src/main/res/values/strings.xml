@@ -1806,4 +1806,6 @@
     <string name="pref_owocr_endpoint">Self-hosted OwOCR endpoint</string>
     <string name="pref_yomitan_dictionaries">Yomitan dictionaries</string>
     <string name="pref_srs_vocab_builder">SRS vocabulary builder</string>
+    <string name="pref_show_chapter_discussions">Show chapter discussions</string>
+    <string name="pref_show_chapter_discussions_summary">Show opt-in discussion links in chapter transitions and Reader menu (zero background requests)</string>
 </resources>

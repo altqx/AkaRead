@@ -78,6 +78,7 @@ object BackupConst {
         setOf(
             PreferenceKeys.browseSearchHistory,
             PreferenceKeys.librarySearchSuggestion,
+            "pref_self_hosted_servers",
         )
 
     private val APP_STATE_PREFERENCE_KEYS =

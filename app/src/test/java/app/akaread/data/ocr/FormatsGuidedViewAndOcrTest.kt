@@ -88,7 +88,6 @@ class FormatsGuidedViewAndOcrTest {
         listOf(topLeft, topRight, bottomLeft, bottomRight).forEach { rect ->
             fillRect(pixels, width, rect, darkPanel)
         }
-        // Tiny speckle outside panels must be filtered out by minimum panel area.
         fillRect(pixels, width, PanelRect(98, 2, 101, 4), darkPanel)
 
         val rtlPanels =
@@ -258,6 +257,10 @@ class FormatsGuidedViewAndOcrTest {
         val store = YomitanDictionaryStore()
         val meta = store.importZipStream(ByteArrayInputStream(zipBytes))
         assertEquals("JMdict Mini", meta.title)
+        assertEquals(3, store.termCount)
+
+        store.importZipStream(ByteArrayInputStream(zipBytes))
+        assertEquals(1, store.loadedDictionaries.size)
         assertEquals(3, store.termCount)
 
         val direct = store.lookupLongestPrefix("図書館に行く")

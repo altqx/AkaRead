@@ -58,22 +58,28 @@ class OpdsBuiltInSource(
     override fun searchMangaParse(response: Response): MangasPage =
         parseFeed(response.body.string(), config, json)
 
-    override fun mangaDetailsRequest(manga: SManga): Request =
-        GET(remapUrl(manga.url), headers)
+    override fun mangaDetailsRequest(manga: SManga): Request {
+        val target = remapUrl(manga.url)
+        return GET(target, headersForUrl(target))
+    }
 
     override fun mangaDetailsParse(response: Response): SManga {
         val page = parseFeed(response.body.string(), config, json)
         return page.mangas.firstOrNull() ?: SManga.create()
     }
 
-    override fun chapterListRequest(manga: SManga): Request =
-        GET(remapUrl(manga.url), headers)
+    override fun chapterListRequest(manga: SManga): Request {
+        val target = remapUrl(manga.url)
+        return GET(target, headersForUrl(target))
+    }
 
     override fun chapterListParse(response: Response): List<SChapter> =
         parseChaptersFromFeed(response.body.string(), config, json)
 
-    override fun pageListRequest(chapter: SChapter): Request =
-        GET(remapUrl(chapter.url), headers)
+    override fun pageListRequest(chapter: SChapter): Request {
+        val target = remapUrl(chapter.url)
+        return GET(target, headersForUrl(target))
+    }
 
     override fun pageListParse(response: Response): List<Page> {
         val body = response.body.string()

@@ -346,6 +346,46 @@ class SyncAndBackupCryptoTest {
         assertEquals(WebDavUploadResult.Conflict("\"etag-2\"", 412), conflict)
         assertEquals(null to "\"etag-1\"", seenHeaders[1])
 
+        val webDav304 =
+            WebDavSyncService(
+                fakeOkHttpClient { request ->
+                    Response
+                        .Builder()
+                        .request(request)
+                        .protocol(Protocol.HTTP_1_1)
+                        .code(304)
+                        .message("Not Modified")
+                        .header("ETag", "\"etag-2\"")
+                        .body(byteArrayOf().toResponseBody(null))
+                        .build()
+                },
+            )
+        assertEquals(
+            WebDavFetchResult.NotModified("\"etag-2\""),
+            webDav304.fetch(config, ifNoneMatch = "\"etag-2\""),
+        )
+
+        var seenDriveUploadUrl: String? = null
+        var seenDriveContentType: String? = null
+        val driveService =
+            GoogleDrivePkceSyncService(
+                fakeOkHttpClient { request ->
+                    seenDriveUploadUrl = request.url.toString()
+                    seenDriveContentType = request.body?.contentType()?.toString()
+                    jsonResponse(request, 200, """{"id":"file-1","name":"series_test_dev.akabk"}""")
+                },
+            )
+        val createdEntry =
+            driveService.uploadSeriesDelta(
+                accessToken = "tok",
+                filename = "series_test_dev.akabk",
+                payload = byteArrayOf(1, 2, 3),
+                uploadBaseUrl = "https://drive.test",
+            )
+        assertEquals("file-1", createdEntry.id)
+        assertTrue(seenDriveUploadUrl!!.contains("uploadType=multipart"))
+        assertTrue(seenDriveContentType!!.startsWith("multipart/related"))
+
         val verifier = GoogleDrivePkceSyncService.generateCodeVerifier(SecureRandom.getInstance("SHA1PRNG").apply { setSeed(42L) })
         assertTrue(verifier.length in 43..128)
         assertFalse(verifier.contains('='))

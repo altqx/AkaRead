@@ -57,10 +57,10 @@ object BackupCrypto {
         require(passphrase.isNotEmpty()) { "Passphrase must not be empty" }
         val salt = ByteArray(SALT_BYTES).also(random::nextBytes)
         val iv = ByteArray(IV_BYTES).also(random::nextBytes)
-        val key = deriveKey(passphrase, salt)
+        val keyBytes = deriveKeyBytes(passphrase, salt)
         return try {
             val cipher = Cipher.getInstance(CIPHER_TRANSFORMATION)
-            cipher.init(Cipher.ENCRYPT_MODE, key, GCMParameterSpec(GCM_TAG_BITS, iv))
+            cipher.init(Cipher.ENCRYPT_MODE, SecretKeySpec(keyBytes, "AES"), GCMParameterSpec(GCM_TAG_BITS, iv))
             cipher.updateAAD(MAGIC_HEADER)
             cipher.updateAAD(salt)
             val ciphertext = cipher.doFinal(plaintext)
@@ -73,7 +73,7 @@ object BackupCrypto {
         } catch (e: GeneralSecurityException) {
             throw IOException("Failed to encrypt backup payload", e)
         } finally {
-            key.encoded?.fill(0)
+            keyBytes.fill(0)
         }
     }
 
@@ -90,17 +90,17 @@ object BackupCrypto {
         val salt = payload.copyOfRange(MAGIC_HEADER.size, MAGIC_HEADER.size + SALT_BYTES)
         val iv = payload.copyOfRange(MAGIC_HEADER.size + SALT_BYTES, HEADER_PREFIX_BYTES)
         val ciphertext = payload.copyOfRange(HEADER_PREFIX_BYTES, payload.size)
-        val key = deriveKey(passphrase, salt)
+        val keyBytes = deriveKeyBytes(passphrase, salt)
         return try {
             val cipher = Cipher.getInstance(CIPHER_TRANSFORMATION)
-            cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(GCM_TAG_BITS, iv))
+            cipher.init(Cipher.DECRYPT_MODE, SecretKeySpec(keyBytes, "AES"), GCMParameterSpec(GCM_TAG_BITS, iv))
             cipher.updateAAD(MAGIC_HEADER)
             cipher.updateAAD(salt)
             cipher.doFinal(ciphertext)
         } catch (e: GeneralSecurityException) {
             throw BackupDecryptionException("Backup decryption failed: wrong passphrase or tampered data", e)
         } finally {
-            key.encoded?.fill(0)
+            keyBytes.fill(0)
         }
     }
 
@@ -148,19 +148,14 @@ object BackupCrypto {
         return Buffer().write(decrypted)
     }
 
-    private fun deriveKey(
+    private fun deriveKeyBytes(
         passphrase: CharArray,
         salt: ByteArray,
-    ): SecretKeySpec {
+    ): ByteArray {
         val spec = PBEKeySpec(passphrase, salt, PBKDF2_ITERATIONS, KEY_BITS)
         return try {
             val factory = SecretKeyFactory.getInstance(KDF_ALGORITHM)
-            val keyBytes = factory.generateSecret(spec).encoded
-            try {
-                SecretKeySpec(keyBytes, "AES")
-            } finally {
-                keyBytes.fill(0)
-            }
+            factory.generateSecret(spec).encoded
         } finally {
             spec.clearPassword()
         }

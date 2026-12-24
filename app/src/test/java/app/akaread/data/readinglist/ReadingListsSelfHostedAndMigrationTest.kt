@@ -359,6 +359,27 @@ class ReadingListsSelfHostedAndMigrationTest {
         val builtInSources = store.getEnabledSources(client = OkHttpClient())
         assertEquals(2, builtInSources.size)
         assertEquals(2, builtInSources.map { it.id }.distinct().size)
+        assertTrue(app.akaread.data.backup.BackupConst.isPrivatePreference(SelfHostedServerStore.KEY_SELF_HOSTED_SERVERS))
+
+        val opdsAuthSource =
+            OpdsBuiltInSource(
+                opdsConfig.copy(
+                    username = "alice",
+                    password = "secret",
+                    authToken = "tok-123",
+                    cfAccessClientId = "cf-id",
+                    cfAccessClientSecret = "cf-secret",
+                ),
+                customClient = OkHttpClient(),
+            )
+        val sameOriginHeaders = opdsAuthSource.headersForUrl(opdsAuthSource.remapUrl("/feed/ch1"))
+        assertEquals("tok-123", sameOriginHeaders["X-Auth-Token"])
+        assertEquals("cf-secret", sameOriginHeaders["CF-Access-Client-Secret"])
+        val thirdPartyHeaders = opdsAuthSource.headersForUrl("https://evil.example.net/feed/ch1")
+        assertNull(thirdPartyHeaders["Authorization"])
+        assertNull(thirdPartyHeaders["X-Auth-Token"])
+        assertNull(thirdPartyHeaders["CF-Access-Client-Id"])
+        assertNull(thirdPartyHeaders["CF-Access-Client-Secret"])
     }
 
     @Test

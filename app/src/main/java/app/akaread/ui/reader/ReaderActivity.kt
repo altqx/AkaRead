@@ -1892,6 +1892,7 @@ class ReaderActivity :
                 ThumbnailScrubberPage(
                     index = page.index,
                     imageModel = page.imageUrl,
+                    streamProvider = if (page.imageUrl == null) page.stream else null,
                     isBookmarked = bookmark != null,
                     bookmarkAccentColor = bookmark?.color ?: 0,
                 )
@@ -3539,13 +3540,47 @@ class ReaderActivity :
         val manga = viewModel.manga ?: return
         val chapterNumber = chapter?.chapter_number?.takeIf { it >= 0f }
         val chapterLabel = chapter?.preferredChapterName(this, manga, preferences)
-        val url =
-            ChapterDiscussionService.buildRedditSearchUrl(
+        val mangaDexUuid =
+            chapter
+                ?.url
+                ?.substringAfter("/chapter/", "")
+                ?.substringBefore('/')
+                ?.substringBefore('?')
+                ?.takeIf { it.isNotBlank() }
+        val request =
+            app.akaread.data.community.ChapterDiscussionRequest(
                 seriesTitle = manga.title,
                 chapterNumber = chapterNumber,
                 chapterLabel = chapterLabel,
+                mangaDexChapterUuid = mangaDexUuid,
             )
-        openInBrowser(url)
+        lifecycleScope.launch {
+            val links =
+                withContext(Dispatchers.IO) {
+                    appGraph.chapterDiscussionService.fetchDiscussions(request, enabled = true)
+                }
+            if (isFinishing || isDestroyed) return@launch
+            when {
+                links.isEmpty() -> {
+                    val fallbackUrl =
+                        ChapterDiscussionService.buildRedditSearchUrl(
+                            seriesTitle = manga.title,
+                            chapterNumber = chapterNumber,
+                            chapterLabel = chapterLabel,
+                        )
+                    openInBrowser(fallbackUrl)
+                }
+                links.size == 1 -> openInBrowser(links.first().url)
+                else -> {
+                    val labels = links.map { "${it.provider.name}: ${it.title}" }.toTypedArray()
+                    materialAlertDialog()
+                        .setTitle(R.string.chapter_discussions)
+                        .setItems(labels) { _, which ->
+                            openInBrowser(links[which].url)
+                        }.show()
+                }
+            }
+        }
     }
 
     private fun shareChapterUrl() {
