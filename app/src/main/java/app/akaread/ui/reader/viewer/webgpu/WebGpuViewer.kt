@@ -20,6 +20,7 @@ import ca.mpreg.webgpuviewer.closeTo
 import ca.mpreg.webgpuviewer.filter.FilterLut3d
 import ca.mpreg.webgpuviewer.renderer.GainmapInput
 import ca.mpreg.webgpuviewer.renderer.Image
+import ca.mpreg.webgpuviewer.renderer.ImageFilter
 import ca.mpreg.webgpuviewer.renderer.Sampler
 import ca.mpreg.webgpuviewer.transition.TransitionBasic
 import ca.mpreg.webgpuviewer.transition.TransitionCube
@@ -163,6 +164,8 @@ open class WebGpuViewer(
         private set
 
     private val colorFilterPass = FilterLut3d()
+
+    private var activeImageFilters: List<ImageFilter> = emptyList()
 
     private var navigator: ViewerNavigation = buildNavigator()
 
@@ -339,6 +342,7 @@ open class WebGpuViewer(
 
     init {
         applyViewerPreferences(resetPages = false)
+        applyImageFilters()
         initNavigationOverlay()
 
         viewerState.apply {
@@ -475,6 +479,42 @@ open class WebGpuViewer(
             .asFlow()
             .drop(1)
             .onEach { applyTransition() }
+            .launchIn(scope)
+        preferences
+            .webgpuAnime4k()
+            .asFlow()
+            .drop(1)
+            .onEach { applyImageFilters() }
+            .launchIn(scope)
+        preferences
+            .webgpuAutoLevels()
+            .asFlow()
+            .drop(1)
+            .onEach { applyImageFilters() }
+            .launchIn(scope)
+        preferences
+            .webgpuAutoLevelsWhiteThreshold()
+            .asFlow()
+            .drop(1)
+            .onEach { applyImageFilters() }
+            .launchIn(scope)
+        preferences
+            .webgpuAutoLevelsStrength()
+            .asFlow()
+            .drop(1)
+            .onEach { applyImageFilters() }
+            .launchIn(scope)
+        preferences
+            .webgpuColorizationPreset()
+            .asFlow()
+            .drop(1)
+            .onEach { applyImageFilters() }
+            .launchIn(scope)
+        preferences
+            .webgpuEinkPreset()
+            .asFlow()
+            .drop(1)
+            .onEach { applyImageFilters() }
             .launchIn(scope)
         preferences
             .pagerCutoutBehavior()
@@ -680,6 +720,25 @@ open class WebGpuViewer(
         viewerState.invalidate()
     }
 
+    private fun applyImageFilters() {
+        val nextFilters =
+            buildWebGpuImageFilters(
+                WebGpuShaderSettings(
+                    anime4kEnabled = preferences.webgpuAnime4k().get(),
+                    autoLevelsEnabled = preferences.webgpuAutoLevels().get(),
+                    autoLevelsWhiteThresholdPercent = preferences.webgpuAutoLevelsWhiteThreshold().get(),
+                    autoLevelsStrengthPercent = preferences.webgpuAutoLevelsStrength().get(),
+                    colorizationPreset = WebGpuColorizationPreset.fromPreference(preferences.webgpuColorizationPreset().get()),
+                    einkPreset = WebGpuEinkPreset.fromPreference(preferences.webgpuEinkPreset().get()),
+                ),
+            )
+        val previousFilters = activeImageFilters
+        activeImageFilters = nextFilters
+        viewerState.imageFilters = nextFilters
+        previousFilters.forEach { it.cleanup() }
+        viewerState.invalidate()
+    }
+
     private fun applyTransition() {
         val transition = WebGpuTransitionAnimation.fromPreference(preferences.webgpuTransitionAnimation().get())
         viewerState.transition =
@@ -849,6 +908,9 @@ open class WebGpuViewer(
             chapterPreloadsInFlight.clear()
             lock.notifyAll()
         }
+        viewerState.imageFilters = emptyList()
+        activeImageFilters.forEach { it.cleanup() }
+        activeImageFilters = emptyList()
         colorFilterPass.cleanup()
     }
 

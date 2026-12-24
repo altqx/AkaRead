@@ -2,6 +2,7 @@ package app.akaread.util.system
 
 import android.content.Context
 import android.webkit.WebView
+import app.akaread.core.preferences.NetworkPreferences
 import app.akaread.network.interceptor.MINIMUM_WEBVIEW_VERSION as NETWORK_MINIMUM_WEBVIEW_VERSION
 import app.akaread.network.interceptor.chromeBrandVersions as networkChromeBrandVersions
 import app.akaread.network.interceptor.currentWebViewVersion as networkCurrentWebViewVersion
@@ -16,17 +17,12 @@ import okhttp3.HttpUrl
 
 object WebViewUtil {
     const val MINIMUM_WEBVIEW_VERSION = NETWORK_MINIMUM_WEBVIEW_VERSION
-    private const val FALLBACK_USER_AGENT_CHROME_VERSION = 134
 
     private const val CHROME_PACKAGE = "com.android.chrome"
     private const val YOUTUBE_FOR_TV_PACKAGE = "com.google.android.youtube.tv"
     private const val SYSTEM_SETTINGS_PACKAGE = "com.android.settings"
 
-    fun getDefaultUserAgent(): String {
-        val chromeVersion = currentWebViewVersion()?.takeIf { it > 0 } ?: FALLBACK_USER_AGENT_CHROME_VERSION
-        return "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) " +
-            "Chrome/$chromeVersion.0.0.0 Mobile Safari/537.36"
-    }
+    fun getDefaultUserAgent(): String = NetworkPreferences.resolveDefaultUserAgent(currentWebViewVersion())
 
     internal fun currentWebViewVersion(): Int? = networkCurrentWebViewVersion()
 

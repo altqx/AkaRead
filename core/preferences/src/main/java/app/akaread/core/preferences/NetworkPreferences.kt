@@ -26,8 +26,15 @@ class NetworkPreferences(
         const val KEY_REDACT_SENSITIVE_HEADERS = "redact_sensitive_headers"
         const val KEY_DOH_PROVIDER = "doh_provider"
         const val KEY_DEFAULT_USER_AGENT = "default_user_agent"
-        const val DEFAULT_USER_AGENT =
-            "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/149.0.0.0 Mobile Safari/537.36"
+        const val MINIMUM_USER_AGENT_CHROME_MAJOR = 149
+
+        fun resolveDefaultUserAgent(installedMajor: Int?): String {
+            val chromeMajor = maxOf(installedMajor ?: MINIMUM_USER_AGENT_CHROME_MAJOR, MINIMUM_USER_AGENT_CHROME_MAJOR)
+            return "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) " +
+                "Chrome/$chromeMajor.0.0.0 Mobile Safari/537.36"
+        }
+
+        val DEFAULT_USER_AGENT: String = resolveDefaultUserAgent(null)
 
         val KEY_USE_FLARE_SOLVERR = Preference.privateKey("use_flaresolverr")
         val KEY_FLARE_SOLVERR_URL = Preference.privateKey("flaresolverr_url")

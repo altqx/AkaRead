@@ -19,8 +19,11 @@ import app.akaread.ui.reader.settings.PageLayout
 import app.akaread.ui.reader.settings.ReaderBackgroundColor
 import app.akaread.ui.reader.settings.ReaderBottomButton
 import app.akaread.ui.reader.settings.ReadingModeType
+import app.akaread.ui.reader.settings.ScheduledColorFilter
 import app.akaread.ui.reader.viewer.ViewerNavigation
+import app.akaread.ui.reader.viewer.webgpu.WebGpuColorizationPreset
 import app.akaread.ui.reader.viewer.webgpu.WebGpuDownscaler
+import app.akaread.ui.reader.viewer.webgpu.WebGpuEinkPreset
 import app.akaread.ui.reader.viewer.webgpu.WebGpuTransitionAnimation
 import app.akaread.ui.reader.viewer.webgpu.WebGpuUpscaler
 import app.akaread.ui.setting.compose.ComposeSettingsController
@@ -145,6 +148,57 @@ class SettingsReaderController : ComposeSettingsController() {
                     visibleIf(preferences.highQualityRenderer()) { it }
                 }
                 switchPreference {
+                    bindTo(preferences.webgpuAnime4k())
+                    titleRes = R.string.webgpu_anime4k
+                    summaryRes = R.string.webgpu_anime4k_summary
+                    visibleIf(preferences.highQualityRenderer()) { it }
+                }
+                switchPreference {
+                    bindTo(preferences.webgpuAutoLevels())
+                    titleRes = R.string.webgpu_auto_levels
+                    summaryRes = R.string.webgpu_auto_levels_summary
+                    visibleIf(preferences.highQualityRenderer()) { it }
+                }
+                sliderPreference {
+                    bindTo(preferences.webgpuAutoLevelsWhiteThreshold())
+                    titleRes = R.string.webgpu_auto_levels_white_threshold
+                    entryValues = (76..100 step 2).toList()
+                    valueFormatter = { "$it%" }
+                    visibleIf(preferences.highQualityRenderer()) { it }
+                }
+                sliderPreference {
+                    bindTo(preferences.webgpuAutoLevelsStrength())
+                    titleRes = R.string.webgpu_auto_levels_strength
+                    entryValues = (10..100 step 10).toList()
+                    valueFormatter = { "$it%" }
+                    visibleIf(preferences.highQualityRenderer()) { it }
+                }
+                listPreference(activity) {
+                    bindTo(preferences.webgpuColorizationPreset())
+                    titleRes = R.string.webgpu_colorization_preset
+                    entriesRes =
+                        arrayOf(
+                            R.string.webgpu_colorization_none,
+                            R.string.webgpu_colorization_pale_yellow_brown,
+                            R.string.webgpu_colorization_blue_carnation,
+                            R.string.webgpu_colorization_violet_brown,
+                        )
+                    entryValues = WebGpuColorizationPreset.entries.map { it.prefValue }
+                    visibleIf(preferences.highQualityRenderer()) { it }
+                }
+                listPreference(activity) {
+                    bindTo(preferences.webgpuEinkPreset())
+                    titleRes = R.string.webgpu_eink_preset
+                    entriesRes =
+                        arrayOf(
+                            R.string.webgpu_eink_none,
+                            R.string.webgpu_eink_kaleido_3,
+                            R.string.webgpu_eink_grayscale_dither,
+                        )
+                    entryValues = WebGpuEinkPreset.entries.map { it.prefValue }
+                    visibleIf(preferences.highQualityRenderer()) { it }
+                }
+                switchPreference {
                     key = Keys.readerShowFullMenuOnTap
                     titleRes = R.string.show_full_menu_on_tap
                     summaryRes = R.string.show_full_menu_on_tap_summary
@@ -221,6 +275,26 @@ class SettingsReaderController : ComposeSettingsController() {
                         } else {
                             Build.VERSION.SDK_INT >= Build.VERSION_CODES.P
                         }
+                }
+                switchPreference {
+                    bindTo(preferences.scheduledColorFilter())
+                    titleRes = R.string.scheduled_night_color_filter
+                    summaryRes = R.string.scheduled_night_color_filter_summary
+                }
+                val scheduleOptions = ScheduledColorFilter.halfHourOptions()
+                intListPreference(activity) {
+                    bindTo(preferences.scheduledColorFilterStart())
+                    titleRes = R.string.scheduled_night_color_filter_start
+                    entries = scheduleOptions.map { it.second }
+                    entryValues = scheduleOptions.map { it.first }
+                    visibleIf(preferences.scheduledColorFilter()) { it }
+                }
+                intListPreference(activity) {
+                    bindTo(preferences.scheduledColorFilterEnd())
+                    titleRes = R.string.scheduled_night_color_filter_end
+                    entries = scheduleOptions.map { it.second }
+                    entryValues = scheduleOptions.map { it.first }
+                    visibleIf(preferences.scheduledColorFilter()) { it }
                 }
             }
 

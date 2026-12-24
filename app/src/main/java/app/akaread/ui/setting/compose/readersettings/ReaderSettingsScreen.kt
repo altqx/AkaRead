@@ -31,8 +31,11 @@ import app.akaread.ui.reader.settings.PageLayout
 import app.akaread.ui.reader.settings.ReaderBackgroundColor
 import app.akaread.ui.reader.settings.ReaderBottomButton
 import app.akaread.ui.reader.settings.ReadingModeType
+import app.akaread.ui.reader.settings.ScheduledColorFilter
 import app.akaread.ui.reader.viewer.ViewerNavigation
+import app.akaread.ui.reader.viewer.webgpu.WebGpuColorizationPreset
 import app.akaread.ui.reader.viewer.webgpu.WebGpuDownscaler
+import app.akaread.ui.reader.viewer.webgpu.WebGpuEinkPreset
 import app.akaread.ui.reader.viewer.webgpu.WebGpuTransitionAnimation
 import app.akaread.ui.reader.viewer.webgpu.WebGpuUpscaler
 import app.akaread.ui.setting.compose.ConnectedTogglePreferenceRow
@@ -134,6 +137,18 @@ fun ReaderSettingsScreen(
     val webgpuDownscaler by webgpuDownscalerPref.collectAsState()
     val webgpuTransitionAnimationPref = remember { preferences.webgpuTransitionAnimation() }
     val webgpuTransitionAnimation by webgpuTransitionAnimationPref.collectAsState()
+    val webgpuAnime4kPref = remember { preferences.webgpuAnime4k() }
+    val webgpuAnime4k by webgpuAnime4kPref.collectAsState()
+    val webgpuAutoLevelsPref = remember { preferences.webgpuAutoLevels() }
+    val webgpuAutoLevels by webgpuAutoLevelsPref.collectAsState()
+    val webgpuAutoLevelsWhiteThresholdPref = remember { preferences.webgpuAutoLevelsWhiteThreshold() }
+    val webgpuAutoLevelsWhiteThreshold by webgpuAutoLevelsWhiteThresholdPref.collectAsState()
+    val webgpuAutoLevelsStrengthPref = remember { preferences.webgpuAutoLevelsStrength() }
+    val webgpuAutoLevelsStrength by webgpuAutoLevelsStrengthPref.collectAsState()
+    val webgpuColorizationPresetPref = remember { preferences.webgpuColorizationPreset() }
+    val webgpuColorizationPreset by webgpuColorizationPresetPref.collectAsState()
+    val webgpuEinkPresetPref = remember { preferences.webgpuEinkPreset() }
+    val webgpuEinkPreset by webgpuEinkPresetPref.collectAsState()
     val readerShowFullMenuOnTapPref = remember { preferences.readerShowFullMenuOnTap() }
     val readerShowFullMenuOnTap by readerShowFullMenuOnTapPref.collectAsState()
     val readerBottomButtonsDefaults =
@@ -164,6 +179,12 @@ fun ReaderSettingsScreen(
     val showPageNumber by showPageNumberPref.collectAsState()
     val landscapeCutoutBehaviorPref = remember { preferences.landscapeCutoutBehavior() }
     val landscapeCutoutBehavior by landscapeCutoutBehaviorPref.collectAsState()
+    val scheduledColorFilterPref = remember { preferences.scheduledColorFilter() }
+    val scheduledColorFilter by scheduledColorFilterPref.collectAsState()
+    val scheduledColorFilterStartPref = remember { preferences.scheduledColorFilterStart() }
+    val scheduledColorFilterStart by scheduledColorFilterStartPref.collectAsState()
+    val scheduledColorFilterEndPref = remember { preferences.scheduledColorFilterEnd() }
+    val scheduledColorFilterEnd by scheduledColorFilterEndPref.collectAsState()
 
     val flashOnPageChangePref = remember { preferences.flashOnPageChange() }
     val flashOnPageChange by flashOnPageChangePref.collectAsState()
@@ -382,6 +403,20 @@ fun ReaderSettingsScreen(
                 stringResource(R.string.webgpu_transition_none),
             ),
         )
+    val webgpuColorizationOptions =
+        listOf(
+            WebGpuColorizationPreset.NONE.prefValue to stringResource(R.string.webgpu_colorization_none),
+            WebGpuColorizationPreset.PALE_YELLOW_BROWN.prefValue to stringResource(R.string.webgpu_colorization_pale_yellow_brown),
+            WebGpuColorizationPreset.BLUE_CARNATION.prefValue to stringResource(R.string.webgpu_colorization_blue_carnation),
+            WebGpuColorizationPreset.VIOLET_BROWN.prefValue to stringResource(R.string.webgpu_colorization_violet_brown),
+        )
+    val webgpuEinkOptions =
+        listOf(
+            WebGpuEinkPreset.NONE.prefValue to stringResource(R.string.webgpu_eink_none),
+            WebGpuEinkPreset.KALEIDO_3.prefValue to stringResource(R.string.webgpu_eink_kaleido_3),
+            WebGpuEinkPreset.GRAYSCALE_DITHER.prefValue to stringResource(R.string.webgpu_eink_grayscale_dither),
+        )
+    val scheduleTimeOptions = remember { ScheduledColorFilter.halfHourOptions() }
 
     val listState = rememberLazyListState()
     val keyToIndex =
@@ -396,6 +431,12 @@ fun ReaderSettingsScreen(
                 put(Keys.webgpuUpscaler, 0)
                 put(Keys.webgpuDownscaler, 0)
                 put(Keys.webgpuTransitionAnimation, 0)
+                put(Keys.webgpuAnime4k, 0)
+                put(Keys.webgpuAutoLevels, 0)
+                put(Keys.webgpuAutoLevelsWhiteThreshold, 0)
+                put(Keys.webgpuAutoLevelsStrength, 0)
+                put(Keys.webgpuColorizationPreset, 0)
+                put(Keys.webgpuEinkPreset, 0)
                 put(Keys.readerShowFullMenuOnTap, 0)
                 put(Keys.readerBottomButtons, 0)
                 put("info_certain_buttons_can_be_found", 1)
@@ -406,6 +447,9 @@ fun ReaderSettingsScreen(
                 put(Keys.keepScreenOn, 2)
                 put(Keys.showPageNumber, 2)
                 put("landscape_cutout_behavior", 2)
+                put(Keys.scheduledColorFilter, 2)
+                put(Keys.scheduledColorFilterStart, 2)
+                put(Keys.scheduledColorFilterEnd, 2)
                 put("category_e_ink", 3)
                 put(Keys.flashOnPageChange, 3)
                 put(Keys.flashDurationMillis, 3)
@@ -571,6 +615,86 @@ fun ReaderSettingsScreen(
                             highlighted = highlightedKey == Keys.webgpuTransitionAnimation,
                         )
                     }
+                    item { shapes ->
+                        SwitchPreferenceRow(
+                            title = stringResource(R.string.webgpu_anime4k),
+                            summary = stringResource(R.string.webgpu_anime4k_summary),
+                            checked = webgpuAnime4k,
+                            onCheckedChange = { webgpuAnime4kPref.set(it) },
+                            shapes = shapes,
+                            highlighted = highlightedKey == Keys.webgpuAnime4k,
+                        )
+                    }
+                    item { shapes ->
+                        SwitchPreferenceRow(
+                            title = stringResource(R.string.webgpu_auto_levels),
+                            summary = stringResource(R.string.webgpu_auto_levels_summary),
+                            checked = webgpuAutoLevels,
+                            onCheckedChange = { webgpuAutoLevelsPref.set(it) },
+                            shapes = shapes,
+                            highlighted = highlightedKey == Keys.webgpuAutoLevels,
+                        )
+                    }
+                    if (webgpuAutoLevels) {
+                        item { shapes ->
+                            SliderPreferenceRow(
+                                title = stringResource(R.string.webgpu_auto_levels_white_threshold),
+                                value = webgpuAutoLevelsWhiteThreshold.toFloat(),
+                                valueRange = 76f..100f,
+                                steps = 11,
+                                valueLabel = "$webgpuAutoLevelsWhiteThreshold%",
+                                onValueChange = { webgpuAutoLevelsWhiteThresholdPref.set(((it / 2f).roundToInt() * 2).coerceIn(76, 100)) },
+                                shapes = shapes,
+                                highlighted = highlightedKey == Keys.webgpuAutoLevelsWhiteThreshold,
+                            )
+                        }
+                        item { shapes ->
+                            SliderPreferenceRow(
+                                title = stringResource(R.string.webgpu_auto_levels_strength),
+                                value = webgpuAutoLevelsStrength.toFloat(),
+                                valueRange = 10f..100f,
+                                steps = 8,
+                                valueLabel = "$webgpuAutoLevelsStrength%",
+                                onValueChange = { webgpuAutoLevelsStrengthPref.set(((it / 10f).roundToInt() * 10).coerceIn(10, 100)) },
+                                shapes = shapes,
+                                highlighted = highlightedKey == Keys.webgpuAutoLevelsStrength,
+                            )
+                        }
+                    }
+                    item { shapes ->
+                        val title = stringResource(R.string.webgpu_colorization_preset)
+                        ListPreferenceRow(
+                            title = title,
+                            summary = webgpuColorizationOptions.firstOrNull { it.first == webgpuColorizationPreset }?.second.orEmpty(),
+                            onClick = {
+                                activeDialog =
+                                    ReaderPickerDialog.StringSingle(
+                                        title,
+                                        webgpuColorizationOptions,
+                                        webgpuColorizationPreset,
+                                    ) { webgpuColorizationPresetPref.set(it) }
+                            },
+                            shapes = shapes,
+                            highlighted = highlightedKey == Keys.webgpuColorizationPreset,
+                        )
+                    }
+                    item { shapes ->
+                        val title = stringResource(R.string.webgpu_eink_preset)
+                        ListPreferenceRow(
+                            title = title,
+                            summary = webgpuEinkOptions.firstOrNull { it.first == webgpuEinkPreset }?.second.orEmpty(),
+                            onClick = {
+                                activeDialog =
+                                    ReaderPickerDialog.StringSingle(
+                                        title,
+                                        webgpuEinkOptions,
+                                        webgpuEinkPreset,
+                                    ) { webgpuEinkPresetPref.set(it) }
+                            },
+                            shapes = shapes,
+                            highlighted = highlightedKey == Keys.webgpuEinkPreset,
+                        )
+                    }
                 }
                 item { shapes ->
                     SwitchPreferenceRow(
@@ -689,6 +813,52 @@ fun ReaderSettingsScreen(
                             onSelect = { landscapeCutoutBehaviorPref.set(it) },
                             shapes = shapes,
                             highlighted = highlightedKey == "landscape_cutout_behavior",
+                        )
+                    }
+                }
+                item { shapes ->
+                    SwitchPreferenceRow(
+                        title = stringResource(R.string.scheduled_night_color_filter),
+                        summary = stringResource(R.string.scheduled_night_color_filter_summary),
+                        checked = scheduledColorFilter,
+                        onCheckedChange = { scheduledColorFilterPref.set(it) },
+                        shapes = shapes,
+                        highlighted = highlightedKey == Keys.scheduledColorFilter,
+                    )
+                }
+                if (scheduledColorFilter) {
+                    item { shapes ->
+                        val title = stringResource(R.string.scheduled_night_color_filter_start)
+                        ListPreferenceRow(
+                            title = title,
+                            summary = ScheduledColorFilter.formatMinutesOfDay(scheduledColorFilterStart),
+                            onClick = {
+                                activeDialog =
+                                    ReaderPickerDialog.IntSingle(
+                                        title,
+                                        scheduleTimeOptions,
+                                        scheduledColorFilterStart,
+                                    ) { scheduledColorFilterStartPref.set(it) }
+                            },
+                            shapes = shapes,
+                            highlighted = highlightedKey == Keys.scheduledColorFilterStart,
+                        )
+                    }
+                    item { shapes ->
+                        val title = stringResource(R.string.scheduled_night_color_filter_end)
+                        ListPreferenceRow(
+                            title = title,
+                            summary = ScheduledColorFilter.formatMinutesOfDay(scheduledColorFilterEnd),
+                            onClick = {
+                                activeDialog =
+                                    ReaderPickerDialog.IntSingle(
+                                        title,
+                                        scheduleTimeOptions,
+                                        scheduledColorFilterEnd,
+                                    ) { scheduledColorFilterEndPref.set(it) }
+                            },
+                            shapes = shapes,
+                            highlighted = highlightedKey == Keys.scheduledColorFilterEnd,
                         )
                     }
                 }

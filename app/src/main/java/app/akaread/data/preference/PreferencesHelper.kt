@@ -33,7 +33,11 @@ import app.akaread.ui.reader.settings.OrientationType
 import app.akaread.ui.reader.settings.PageLayout
 import app.akaread.ui.reader.settings.ReaderBottomButton
 import app.akaread.ui.reader.settings.ReadingModeType
+import app.akaread.ui.reader.settings.ScheduledColorFilter
 import app.akaread.ui.reader.viewer.ViewerNavigation
+import app.akaread.ui.reader.viewer.webgpu.WebGpuColorizationPreset
+import app.akaread.ui.reader.viewer.webgpu.WebGpuEinkPreset
+import app.akaread.ui.reader.viewer.webgpu.WebGpuShaderSettings
 import app.akaread.ui.recents.RecentMangaAdapter
 import app.akaread.ui.recents.RecentsPresenter
 import app.akaread.ui.recents.UpdatesFilterState
@@ -166,6 +170,20 @@ class PreferencesHelper(
 
     fun webgpuTransitionAnimation() = flowPrefs.getString(Keys.webgpuTransitionAnimation, "basic")
 
+    fun webgpuAnime4k() = flowPrefs.getBoolean(Keys.webgpuAnime4k, false)
+
+    fun webgpuAutoLevels() = flowPrefs.getBoolean(Keys.webgpuAutoLevels, false)
+
+    fun webgpuAutoLevelsWhiteThreshold() =
+        flowPrefs.getInt(Keys.webgpuAutoLevelsWhiteThreshold, WebGpuShaderSettings.DEFAULT_AUTO_LEVELS_WHITE_THRESHOLD_PERCENT)
+
+    fun webgpuAutoLevelsStrength() =
+        flowPrefs.getInt(Keys.webgpuAutoLevelsStrength, WebGpuShaderSettings.DEFAULT_AUTO_LEVELS_STRENGTH_PERCENT)
+
+    fun webgpuColorizationPreset() = flowPrefs.getString(Keys.webgpuColorizationPreset, WebGpuColorizationPreset.NONE.prefValue)
+
+    fun webgpuEinkPreset() = flowPrefs.getString(Keys.webgpuEinkPreset, WebGpuEinkPreset.NONE.prefValue)
+
     fun pagerCutoutBehavior() = flowPrefs.getInt(Keys.pagerCutoutBehavior, 0)
 
     fun landscapeCutoutBehavior() = flowPrefs.getInt("landscape_cutout_behavior", 0)
@@ -199,6 +217,12 @@ class PreferencesHelper(
     fun colorFilterValue() = flowPrefs.getInt(Keys.colorFilterValue, 0)
 
     fun colorFilterMode() = flowPrefs.getInt(Keys.colorFilterMode, 0)
+
+    fun scheduledColorFilter() = flowPrefs.getBoolean(Keys.scheduledColorFilter, false)
+
+    fun scheduledColorFilterStart() = flowPrefs.getInt(Keys.scheduledColorFilterStart, ScheduledColorFilter.DEFAULT_START_MINUTES)
+
+    fun scheduledColorFilterEnd() = flowPrefs.getInt(Keys.scheduledColorFilterEnd, ScheduledColorFilter.DEFAULT_END_MINUTES)
 
     fun defaultReadingMode() = prefs.getInt(Keys.defaultReadingMode, ReadingModeType.RIGHT_TO_LEFT.flagValue)
 

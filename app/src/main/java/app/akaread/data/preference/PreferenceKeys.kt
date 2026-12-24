@@ -23,6 +23,12 @@ object PreferenceKeys {
     const val webgpuUpscaler = "pref_webgpu_upscaler"
     const val webgpuDownscaler = "pref_webgpu_downscaler"
     const val webgpuTransitionAnimation = "pref_webgpu_transition_animation"
+    const val webgpuAnime4k = "pref_webgpu_anime4k"
+    const val webgpuAutoLevels = "pref_webgpu_auto_levels"
+    const val webgpuAutoLevelsWhiteThreshold = "pref_webgpu_auto_levels_white_threshold"
+    const val webgpuAutoLevelsStrength = "pref_webgpu_auto_levels_strength"
+    const val webgpuColorizationPreset = "pref_webgpu_colorization_preset"
+    const val webgpuEinkPreset = "pref_webgpu_eink_preset"
 
     const val pagerCutoutBehavior = "pager_cutout_behavior"
 
@@ -55,6 +61,12 @@ object PreferenceKeys {
     const val colorFilterValue = "color_filter_value"
 
     const val colorFilterMode = "color_filter_mode"
+
+    const val scheduledColorFilter = "pref_scheduled_color_filter"
+
+    const val scheduledColorFilterStart = "pref_scheduled_color_filter_start"
+
+    const val scheduledColorFilterEnd = "pref_scheduled_color_filter_end"
 
     const val defaultReadingMode = "pref_default_reading_mode_key"
 

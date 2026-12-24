@@ -92,6 +92,7 @@ import app.akaread.ui.main.SearchActivity
 import app.akaread.ui.reader.ReaderViewModel.SetAsCoverResult.AddToLibraryFirst
 import app.akaread.ui.reader.ReaderViewModel.SetAsCoverResult.Error
 import app.akaread.ui.reader.ReaderViewModel.SetAsCoverResult.Success
+import app.akaread.ui.reader.settings.ScheduledColorFilter
 import app.akaread.ui.reader.audio.ReaderAudioController
 import app.akaread.ui.reader.compose.ReaderChromeHandlers
 import app.akaread.ui.reader.compose.ReaderComposeChromeRoot
@@ -2394,6 +2395,7 @@ class ReaderActivity :
     override fun onResume() {
         super.onResume()
         audioController?.onResume()
+        config?.refreshColorFilter()
         viewModel.onReaderResumed()
     }
 
@@ -3187,6 +3189,7 @@ class ReaderActivity :
         var showNewChapter = false
         private var brightnessJob: Job? = null
         private var colorFilterJob: Job? = null
+        private var scheduledColorFilterJob: Job? = null
 
         /**
          * Initializes the reader subscriptions.
@@ -3230,11 +3233,15 @@ class ReaderActivity :
 
             preferences.customBrightness().asImmediateFlowIn(scope) { setCustomBrightness(it) }
 
-            preferences.colorFilter().asImmediateFlowIn(scope) { setColorFilter(it) }
+            preferences.colorFilter().asImmediateFlowIn(scope) { refreshColorFilter() }
 
-            preferences.colorFilterMode().asImmediateFlowIn(scope) {
-                setColorFilter(preferences.colorFilter().get())
-            }
+            preferences.colorFilterMode().asImmediateFlowIn(scope) { refreshColorFilter() }
+
+            preferences.scheduledColorFilter().asImmediateFlowIn(scope) { refreshColorFilter() }
+
+            preferences.scheduledColorFilterStart().asImmediateFlowIn(scope) { refreshColorFilter() }
+
+            preferences.scheduledColorFilterEnd().asImmediateFlowIn(scope) { refreshColorFilter() }
 
             merge(preferences.grayscale().asFlow(), preferences.invertedColors().asFlow())
                 .onEach { setLayerPaint(preferences.grayscale().get(), preferences.invertedColors().get()) }
@@ -3298,10 +3305,49 @@ class ReaderActivity :
             }
         }
 
-        /**
-         * Sets the color filter overlay according to [enabled].
-         */
-        private fun setColorFilter(enabled: Boolean) {
+        fun refreshColorFilter() {
+            val manualEnabled = preferences.colorFilter().get()
+            val scheduleEnabled = preferences.scheduledColorFilter().get()
+            val startMinutes = preferences.scheduledColorFilterStart().get()
+            val endMinutes = preferences.scheduledColorFilterEnd().get()
+            val calendar = java.util.Calendar.getInstance()
+            val nowMinutes = ScheduledColorFilter.currentMinutesOfDay(calendar)
+            val scheduledActive =
+                scheduleEnabled && ScheduledColorFilter.isWithinWindow(nowMinutes, startMinutes, endMinutes)
+            val effectiveEnabled =
+                ScheduledColorFilter.shouldEnableColorFilter(
+                    manualEnabled = manualEnabled,
+                    scheduleEnabled = scheduleEnabled,
+                    nowMinutes = nowMinutes,
+                    startMinutes = startMinutes,
+                    endMinutes = endMinutes,
+                )
+            setColorFilter(effectiveEnabled, manualEnabled = manualEnabled, scheduledActive = scheduledActive)
+
+            scheduledColorFilterJob?.cancel()
+            scheduledColorFilterJob =
+                if (scheduleEnabled && startMinutes != endMinutes) {
+                    val delayMs =
+                        ScheduledColorFilter.millisUntilNextBoundary(
+                            nowMinutes = nowMinutes,
+                            nowSecond = calendar.get(java.util.Calendar.SECOND),
+                            startMinutes = startMinutes,
+                            endMinutes = endMinutes,
+                        )
+                    scope.launch {
+                        delay(delayMs)
+                        refreshColorFilter()
+                    }
+                } else {
+                    null
+                }
+        }
+
+        private fun setColorFilter(
+            enabled: Boolean,
+            manualEnabled: Boolean,
+            scheduledActive: Boolean,
+        ) {
             colorFilterJob?.cancel()
             if (enabled) {
                 colorFilterJob =
@@ -3309,8 +3355,15 @@ class ReaderActivity :
                         .colorFilterValue()
                         .asFlow()
                         .sample(100.milliseconds)
-                        .onEach { setColorFilterValue(it) }
-                        .launchIn(scope)
+                        .onEach { value ->
+                            val effectiveValue =
+                                ScheduledColorFilter.resolveEffectiveColorFilterValue(
+                                    configuredColor = value,
+                                    manualEnabled = manualEnabled,
+                                    scheduledActive = scheduledActive,
+                                )
+                            setColorFilterValue(effectiveValue)
+                        }.launchIn(scope)
             } else {
                 colorFilterJob = null
                 binding.colorOverlay.isVisible = false
