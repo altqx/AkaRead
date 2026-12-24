@@ -190,6 +190,7 @@ class OpticalReaderCraftTest {
                 intensity = 0.8f,
             )
         assertTrue(singleLtrTurn.visible)
+        assertTrue(singleLtrTurn.isOnTop)
         assertEquals(0f, singleLtrTurn.pivotX, 0.01f)
         assertEquals(-45f, singleLtrTurn.rotationY, 0.01f)
         assertEquals(600f, singleLtrTurn.translationX, 0.01f)
@@ -206,8 +207,24 @@ class OpticalReaderCraftTest {
                 intensity = 0.8f,
             )
         assertTrue(singleRtlTurn.visible)
+        assertTrue(singleRtlTurn.isOnTop)
         assertEquals(1200f, singleRtlTurn.pivotX, 0.01f)
         assertEquals(45f, singleRtlTurn.rotationY, 0.01f)
+
+        val singleRtlUnderlying =
+            BookFoldFlipMath.compute(
+                position = -0.5f,
+                width = 1200f,
+                height = 1800f,
+                isDoublePage = false,
+                isReversed = true,
+                isVertical = false,
+                intensity = 0.8f,
+            )
+        assertTrue(singleRtlUnderlying.visible)
+        assertFalse(singleRtlUnderlying.isOnTop)
+        assertEquals(0f, singleRtlUnderlying.rotationY, 0.01f)
+        assertTrue(singleRtlUnderlying.foldShadeFactor > 0f)
 
         val doubleSpreadMidTurn =
             BookFoldFlipMath.compute(
@@ -220,8 +237,9 @@ class OpticalReaderCraftTest {
                 intensity = 0.8f,
             )
         assertTrue(doubleSpreadMidTurn.visible)
+        assertTrue(doubleSpreadMidTurn.isOnTop)
         assertEquals(600f, doubleSpreadMidTurn.pivotX, 0.01f)
-        assertEquals(45f, doubleSpreadMidTurn.rotationY, 0.01f)
+        assertEquals(-45f, doubleSpreadMidTurn.rotationY, 0.01f)
 
         val doubleSpreadBackface =
             BookFoldFlipMath.compute(
@@ -234,6 +252,7 @@ class OpticalReaderCraftTest {
                 intensity = 0.8f,
             )
         assertFalse(doubleSpreadBackface.visible)
+        assertFalse(doubleSpreadBackface.isOnTop)
         assertEquals(0f, doubleSpreadBackface.alpha, 0.001f)
 
         assertEquals(
@@ -419,6 +438,47 @@ class OpticalReaderCraftTest {
         val squarePx = PanelCropAndStitch.clampPixelCropRect(squarePreset, 800, 1600)!!
         assertTrue(abs(squarePx.width - squarePx.height) <= 2)
         assertEquals(PanelCropAndStitch.FULL_PAGE_RECT, PanelCropAndStitch.applyAspectPreset(baseRect, null, 800, 1600))
+
+        assertTrue(PanelCropAndStitch.isTallStrip(800, 6000))
+        assertFalse(PanelCropAndStitch.isTallStrip(1000, 1400))
+        val wtMetrics =
+            PanelCropAndStitch.computeWebtoonStageMetrics(
+                stageWidth = 1000f,
+                stageHeight = 1600f,
+                imageWidth = 800,
+                imageHeight = 6400,
+            )
+        assertTrue(wtMetrics.isScrollable)
+        assertEquals(8000f, wtMetrics.imageHeightPx, 0.1f)
+        assertEquals(6400f, wtMetrics.maxScrollPx, 0.1f)
+
+        val initialScroll =
+            PanelCropAndStitch.computeInitialScrollOffsetPx(
+                scrollFraction = 0.5f,
+                stageHeight = 1600f,
+                totalImageHeightPx = 8000f,
+            )
+        assertEquals(3200f, initialScroll, 0.1f)
+
+        val visibleViewport =
+            PanelCropAndStitch.computeVisibleViewportRect(
+                scrollOffsetPx = initialScroll,
+                stageHeight = 1600f,
+                totalImageHeightPx = 8000f,
+            )
+        assertEquals(0f, visibleViewport.left, 0.0001f)
+        assertEquals(1f, visibleViewport.right, 0.0001f)
+        assertEquals(0.4f, visibleViewport.top, 0.001f)
+        assertEquals(0.6f, visibleViewport.bottom, 0.001f)
+
+        val initialWtRect =
+            PanelCropAndStitch.computeInitialViewportCropRect(
+                scrollOffsetPx = initialScroll,
+                stageHeight = 1600f,
+                totalImageHeightPx = 8000f,
+            )
+        assertTrue(initialWtRect.top > visibleViewport.top)
+        assertTrue(initialWtRect.bottom < visibleViewport.bottom)
     }
 
     @Test

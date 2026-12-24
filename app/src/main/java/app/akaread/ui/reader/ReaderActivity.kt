@@ -315,8 +315,12 @@ class ReaderActivity :
     private var sessionPagesTurned: Int = 0
     private var microStatusTickerJob: Job? = null
     private var marqueeCropTargetPage: ReaderPage? = null
+    private var marqueeCropTargetPages: List<ReaderPage> = emptyList()
     private var marqueeCropForBookmark: Boolean = false
     private var marqueeCropLoadJob: Job? = null
+    private var pageActionTargetPage: ReaderPage? = null
+    private var pageActionExtraPage: ReaderPage? = null
+    private var chapterDiscussionJob: Job? = null
 
     private val pageBookmarkManager by lazy { applicationContext.appGraph.pageBookmarkManager }
     private var chapterPageBookmarks: List<PageBookmark> = emptyList()
@@ -1788,15 +1792,16 @@ class ReaderActivity :
                 refreshMicroStatusBar()
             },
             onMarqueeCropConfirm = { rect ->
-                val target = marqueeCropTargetPage
+                val targets = marqueeCropTargetPages.ifEmpty { listOfNotNull(marqueeCropTargetPage) }
                 val forBookmark = marqueeCropForBookmark
+                val (_, bg) = resolveViewerShareParams(viewer)
                 dismissMarqueeCrop()
                 if (forBookmark) {
                     composeChromeState.pendingBookmarkPanelCrop =
                         PanelCropRect.fromCornersOrNull(rect.left, rect.top, rect.right, rect.bottom)
                     composeChromeState.bookmarkNoteSheetVisible = true
-                } else if (target != null) {
-                    viewModel.shareCroppedPage(target, rect)
+                } else if (targets.isNotEmpty()) {
+                    viewModel.shareCroppedPages(targets, rect, bg)
                 }
             },
             onMarqueeCropDismiss = {
@@ -1835,6 +1840,19 @@ class ReaderActivity :
             onGoToPageConfirmed = { pageIndex ->
                 composeChromeState.goToPageDialogVisible = false
                 jumpToPageIndexWithBackStack(pageIndex)
+            },
+            onPageActionSelected = { actionId ->
+                handlePageActionSelected(actionId)
+            },
+            onDismissPageActionSheet = {
+                dismissPageActionSheet()
+            },
+            onDiscussionLinkClick = { link ->
+                dismissChapterDiscussionSheet()
+                openInBrowser(link.url)
+            },
+            onDismissDiscussionSheet = {
+                dismissChapterDiscussionSheet()
             },
         )
 
@@ -3142,39 +3160,54 @@ class ReaderActivity :
                     )
                 }
             }
-        MaterialMenuSheet(this, items) { _, item ->
-            when (item) {
-                0 -> shareImage(page)
-                1 -> saveImage(page)
-                2 -> showSetCoverPrompt(page)
-                3 -> extraPage?.let { shareImage(it) }
-                4 -> extraPage?.let { saveImage(it) }
-                5 -> extraPage?.let { showSetCoverPrompt(it) }
-                8 -> copyImage(page)
-                9 -> extraPage?.let { copyImage(it) }
-                10 -> openMarqueeCrop(page)
-                11 -> {
-                    val strips = chapterPages.drop(page.index).take(PanelCropAndStitch.DEFAULT_MAX_STRIPS)
-                    val (_, bg) = resolveViewerShareParams(viewer)
-                    viewModel.shareStitchedPages(strips, bg)
-                }
-                6, 7 ->
-                    extraPage?.let { secondPage ->
-                        val (isLTR, bg) = resolveViewerShareParams(viewer)
-                        if (item == 6) {
-                            viewModel.shareImages(page, secondPage, isLTR, bg)
-                        } else {
-                            viewModel.saveImages(page, secondPage, isLTR, bg)
-                        }
-                    }
-            }
-            true
-        }.show()
+        pageActionTargetPage = page
+        pageActionExtraPage = extraPage
+        composeChromeState.pageActionSheetItems = items
+        composeChromeState.pageActionSheetVisible = true
         if (binding.chaptersSheet.root.sheetBehavior
                 .isExpanded()
         ) {
             binding.chaptersSheet.root.sheetBehavior
                 ?.collapse()
+        }
+    }
+
+    private fun dismissPageActionSheet() {
+        composeChromeState.pageActionSheetVisible = false
+        composeChromeState.pageActionSheetItems = emptyList()
+        pageActionTargetPage = null
+        pageActionExtraPage = null
+    }
+
+    private fun handlePageActionSelected(item: Int) {
+        val page = pageActionTargetPage ?: return
+        val extraPage = pageActionExtraPage
+        val chapterPages = page.chapter.pages.orEmpty()
+        dismissPageActionSheet()
+        when (item) {
+            0 -> shareImage(page)
+            1 -> saveImage(page)
+            2 -> showSetCoverPrompt(page)
+            3 -> extraPage?.let { shareImage(it) }
+            4 -> extraPage?.let { saveImage(it) }
+            5 -> extraPage?.let { showSetCoverPrompt(it) }
+            8 -> copyImage(page)
+            9 -> extraPage?.let { copyImage(it) }
+            10 -> openMarqueeCrop(page)
+            11 -> {
+                val strips = chapterPages.drop(page.index).take(PanelCropAndStitch.DEFAULT_MAX_STRIPS)
+                val (_, bg) = resolveViewerShareParams(viewer)
+                viewModel.shareStitchedPages(strips, bg)
+            }
+            6, 7 ->
+                extraPage?.let { secondPage ->
+                    val (isLTR, bg) = resolveViewerShareParams(viewer)
+                    if (item == 6) {
+                        viewModel.shareImages(page, secondPage, isLTR, bg)
+                    } else {
+                        viewModel.saveImages(page, secondPage, isLTR, bg)
+                    }
+                }
         }
     }
 
@@ -3544,57 +3577,56 @@ class ReaderActivity :
                 mangaUrl = manga.url,
                 externalLinks = manga.externalLinks.map { it.name to it.url },
             )
-        lifecycleScope.launch {
-            val tracks =
-                withContext(Dispatchers.IO) {
-                    manga.id?.let { appGraph.trackRepository.getBySeriesId(it) }.orEmpty()
-                }
-            val anilistMediaId = tracks.firstOrNull { it.syncId == app.akaread.data.track.TrackManager.ANILIST }?.remoteId
-            val malMediaId = tracks.firstOrNull { it.syncId == app.akaread.data.track.TrackManager.MYANIMELIST }?.remoteId
-            val request =
-                app.akaread.data.community.ChapterDiscussionRequest(
-                    seriesTitle = manga.title,
-                    chapterNumber = chapterNumber,
-                    chapterLabel = chapterLabel,
-                    anilistMediaId = anilistMediaId,
-                    malMediaId = malMediaId,
-                    mangaDexChapterUuid = mangaDexChapterUuid,
-                    mangaDexMangaUuid = mangaDexMangaUuid,
-                )
-            val links =
-                withContext(Dispatchers.IO) {
-                    appGraph.chapterDiscussionService.fetchDiscussions(request, enabled = true)
-                }
-            if (isFinishing || isDestroyed) return@launch
-            when {
-                links.isEmpty() -> {
-                    val fallbackUrl =
-                        ChapterDiscussionService.buildRedditSearchUrl(
-                            seriesTitle = manga.title,
-                            chapterNumber = chapterNumber,
-                            chapterLabel = chapterLabel,
-                        )
-                    openInBrowser(fallbackUrl)
-                }
-                links.size == 1 -> openInBrowser(links.first().url)
-                else -> {
-                    val labels =
-                        links
-                            .map { link ->
-                                val replies =
-                                    link.replyCount?.takeIf { it > 0 }?.let {
-                                        " (${resources.getQuantityString(R.plurals.discussion_replies_count, it, it)})"
-                                    }.orEmpty()
-                                "${link.title}$replies"
-                            }.toTypedArray()
-                    materialAlertDialog()
-                        .setTitle(R.string.chapter_discussions)
-                        .setItems(labels) { _, which ->
-                            openInBrowser(links[which].url)
-                        }.show()
-                }
+        val subtitle =
+            if (!chapterLabel.isNullOrBlank()) {
+                "${manga.title} · $chapterLabel"
+            } else {
+                manga.title
             }
-        }
+        chapterDiscussionJob?.cancel()
+        composeChromeState.discussionSheet =
+            app.akaread.presentation.community.DiscussionSheetState(
+                visible = true,
+                title = getString(R.string.chapter_discussions),
+                subtitle = subtitle,
+                loading = true,
+                links = emptyList(),
+            )
+        chapterDiscussionJob =
+            lifecycleScope.launch {
+                val tracks =
+                    withContext(Dispatchers.IO) {
+                        manga.id?.let { appGraph.trackRepository.getBySeriesId(it) }.orEmpty()
+                    }
+                val anilistMediaId = tracks.firstOrNull { it.syncId == app.akaread.data.track.TrackManager.ANILIST }?.remoteId
+                val malMediaId = tracks.firstOrNull { it.syncId == app.akaread.data.track.TrackManager.MYANIMELIST }?.remoteId
+                val request =
+                    app.akaread.data.community.ChapterDiscussionRequest(
+                        seriesTitle = manga.title,
+                        chapterNumber = chapterNumber,
+                        chapterLabel = chapterLabel,
+                        anilistMediaId = anilistMediaId,
+                        malMediaId = malMediaId,
+                        mangaDexChapterUuid = mangaDexChapterUuid,
+                        mangaDexMangaUuid = mangaDexMangaUuid,
+                    )
+                val links =
+                    withContext(Dispatchers.IO) {
+                        appGraph.chapterDiscussionService.fetchDiscussions(request, enabled = true)
+                    }
+                if (isFinishing || isDestroyed || !composeChromeState.discussionSheet.visible) return@launch
+                composeChromeState.discussionSheet =
+                    composeChromeState.discussionSheet.copy(
+                        loading = false,
+                        links = links,
+                    )
+            }
+    }
+
+    private fun dismissChapterDiscussionSheet() {
+        chapterDiscussionJob?.cancel()
+        chapterDiscussionJob = null
+        composeChromeState.discussionSheet = app.akaread.presentation.community.DiscussionSheetState()
     }
 
     private fun shareChapterUrl() {
@@ -3950,33 +3982,68 @@ class ReaderActivity :
         return true
     }
 
+    private data class DecodedMarqueePreview(
+        val tiles: List<Bitmap>,
+        val targetPages: List<ReaderPage>,
+        val originalWidth: Int,
+        val originalHeight: Int,
+        val initialScrollFraction: Float,
+    )
+
     private fun openMarqueeCrop(page: ReaderPage) {
         clearMarqueeCropPreview()
+        val isContinuousViewer = viewer?.isContinuous == true
+        val subPagePos = viewer?.currentSubPageScrollPosition()
+        val pageScrollFraction =
+            if (subPagePos != null && subPagePos.first == page.index) {
+                subPagePos.second.coerceIn(0f, 1f)
+            } else {
+                0f
+            }
+        val includeAdjacentWebtoonSlices = isContinuousViewer && !marqueeCropForBookmark
         marqueeCropTargetPage = page
+        marqueeCropTargetPages = listOf(page)
         composeChromeState.marqueeCropForBookmark = marqueeCropForBookmark
+        composeChromeState.marqueeCropIsWebtoon = isContinuousViewer
+        composeChromeState.marqueeCropInitialScrollFraction = pageScrollFraction
         composeChromeState.marqueeCropActive = true
         setMenuVisibility(false)
         reEnableBackPressedCallBack()
-        val streamProvider = page.stream ?: return
+        if (page.stream == null) return
         marqueeCropLoadJob =
             lifecycleScope.launch(Dispatchers.IO) {
-                val decoded = runCatching { decodeMarqueePreview(streamProvider) }.getOrNull()
+                val decoded =
+                    runCatching {
+                        decodeMarqueePreviewBundle(
+                            anchorPage = page,
+                            isWebtoon = isContinuousViewer,
+                            includeAdjacentSlices = includeAdjacentWebtoonSlices,
+                            anchorScrollFraction = pageScrollFraction,
+                        )
+                    }.getOrNull()
                 withContext(Dispatchers.Main) {
                     if (!composeChromeState.marqueeCropActive || marqueeCropTargetPage !== page) {
-                        decoded?.first?.takeIf { !it.isRecycled }?.recycle()
+                        decoded?.tiles?.forEach { if (!it.isRecycled) it.recycle() }
                         return@withContext
                     }
-                    composeChromeState.marqueeCropPreviewBitmap = decoded?.first
-                    composeChromeState.marqueeCropOriginalWidth = decoded?.second ?: 0
-                    composeChromeState.marqueeCropOriginalHeight = decoded?.third ?: 0
+                    if (decoded != null) {
+                        marqueeCropTargetPages = decoded.targetPages
+                        composeChromeState.marqueeCropPreviewTiles = decoded.tiles
+                        composeChromeState.marqueeCropOriginalWidth = decoded.originalWidth
+                        composeChromeState.marqueeCropOriginalHeight = decoded.originalHeight
+                        composeChromeState.marqueeCropInitialScrollFraction = decoded.initialScrollFraction
+                    }
                 }
             }
     }
 
     private fun dismissMarqueeCrop() {
         marqueeCropTargetPage = null
+        marqueeCropTargetPages = emptyList()
         marqueeCropForBookmark = false
         composeChromeState.marqueeCropForBookmark = false
+        composeChromeState.marqueeCropIsWebtoon = false
+        composeChromeState.marqueeCropInitialScrollFraction = 0f
         composeChromeState.marqueeCropActive = false
         clearMarqueeCropPreview()
         reEnableBackPressedCallBack()
@@ -3985,40 +4052,205 @@ class ReaderActivity :
     private fun clearMarqueeCropPreview() {
         marqueeCropLoadJob?.cancel()
         marqueeCropLoadJob = null
-        val previous = composeChromeState.marqueeCropPreviewBitmap
-        composeChromeState.marqueeCropPreviewBitmap = null
+        val previous = composeChromeState.marqueeCropPreviewTiles
+        composeChromeState.marqueeCropPreviewTiles = emptyList()
         composeChromeState.marqueeCropOriginalWidth = 0
         composeChromeState.marqueeCropOriginalHeight = 0
-        previous?.takeIf { !it.isRecycled }?.recycle()
+        previous.forEach { if (!it.isRecycled) it.recycle() }
     }
 
-    private fun decodeMarqueePreview(
-        streamProvider: () -> java.io.InputStream,
-    ): Triple<Bitmap, Int, Int>? {
-        val bytes = streamProvider().use { it.readBytes() }
+    private fun decodeMarqueePreviewBundle(
+        anchorPage: ReaderPage,
+        isWebtoon: Boolean,
+        includeAdjacentSlices: Boolean,
+        anchorScrollFraction: Float,
+    ): DecodedMarqueePreview? {
+        val anchorBytes = anchorPage.stream?.invoke()?.use { it.readBytes() } ?: return null
+        val anchorDims = readImageBounds(anchorBytes)
+        val isShortWebtoonSlice =
+            includeAdjacentSlices &&
+                anchorDims != null &&
+                anchorDims.first > 0 &&
+                anchorDims.second.toFloat() / anchorDims.first.toFloat() < 2.5f
+
+        val pagesToDecode =
+            if (isShortWebtoonSlice) {
+                val chapterPages = anchorPage.chapter.pages.orEmpty()
+                buildList {
+                    chapterPages
+                        .getOrNull(anchorPage.index - 1)
+                        ?.takeIf { it.status == Page.State.READY && it.stream != null }
+                        ?.let(::add)
+                    add(anchorPage)
+                    chapterPages
+                        .getOrNull(anchorPage.index + 1)
+                        ?.takeIf { it.status == Page.State.READY && it.stream != null }
+                        ?.let(::add)
+                }
+            } else {
+                listOf(anchorPage)
+            }
+
+        if (pagesToDecode.size == 1) {
+            val (tiles, origW, origH) = decodeMarqueePageTiles(anchorBytes, isWebtoon) ?: return null
+            return DecodedMarqueePreview(
+                tiles = tiles,
+                targetPages = pagesToDecode,
+                originalWidth = origW,
+                originalHeight = origH,
+                initialScrollFraction = anchorScrollFraction,
+            )
+        }
+
+        val byteEntries = mutableListOf<Pair<ReaderPage, ByteArray>>()
+        val sizeList = mutableListOf<Pair<Int, Int>>()
+        for (p in pagesToDecode) {
+            val bytes = if (p === anchorPage) anchorBytes else p.stream?.invoke()?.use { it.readBytes() } ?: continue
+            val dims = readImageBounds(bytes) ?: continue
+            byteEntries.add(p to bytes)
+            sizeList.add(dims)
+        }
+        val stitchPlan = PanelCropAndStitch.computeVerticalStitchPlan(sizeList) ?: return null
+        val allTiles = mutableListOf<Bitmap>()
+        var anchorStartY = 0
+        var anchorScaledH = stitchPlan.totalHeight
+        for (placement in stitchPlan.placements) {
+            val (pageItem, bytes) = byteEntries[placement.sourceIndex]
+            if (pageItem === anchorPage) {
+                anchorStartY = placement.destTop
+                anchorScaledH = placement.destHeight
+            }
+            val decoded = decodeMarqueePageTiles(bytes, isWebtoon = true)
+            if (decoded != null) {
+                allTiles.addAll(decoded.first)
+            }
+        }
+        if (allTiles.isEmpty()) return null
+        val combinedFraction =
+            if (stitchPlan.totalHeight > 0) {
+                ((anchorStartY + anchorScrollFraction * anchorScaledH) / stitchPlan.totalHeight.toFloat()).coerceIn(0f, 1f)
+            } else {
+                anchorScrollFraction
+            }
+        return DecodedMarqueePreview(
+            tiles = allTiles,
+            targetPages = byteEntries.map { it.first },
+            originalWidth = stitchPlan.targetWidth,
+            originalHeight = stitchPlan.totalHeight,
+            initialScrollFraction = combinedFraction,
+        )
+    }
+
+    private fun readImageBounds(bytes: ByteArray): Pair<Int, Int>? {
+        val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
+        if (opts.outWidth > 0 && opts.outHeight > 0) {
+            return opts.outWidth to opts.outHeight
+        }
+        return null
+    }
+
+    @Suppress("DEPRECATION")
+    private fun decodeMarqueePageTiles(
+        bytes: ByteArray,
+        isWebtoon: Boolean,
+    ): Triple<List<Bitmap>, Int, Int>? {
+        val tileHeightMax = 2048
+        val maxDisplayWidth = resources.displayMetrics.widthPixels.coerceIn(720, 1280)
+        val bounds = readImageBounds(bytes)
+        val isTall =
+            bounds != null &&
+                PanelCropAndStitch.isTallStrip(bounds.first, bounds.second, forceWebtoon = isWebtoon)
+
+        if (bounds != null && isTall) {
+            val origW = bounds.first
+            val origH = bounds.second
+            var sampleSize = 1
+            while (origW / (sampleSize * 2) >= maxDisplayWidth) {
+                sampleSize *= 2
+            }
+            val regionDecoder =
+                runCatching {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                        android.graphics.BitmapRegionDecoder.newInstance(bytes, 0, bytes.size)
+                    } else {
+                        android.graphics.BitmapRegionDecoder.newInstance(bytes, 0, bytes.size, false)
+                    }
+                }.getOrNull()
+            if (regionDecoder != null) {
+                val tiles = mutableListOf<Bitmap>()
+                try {
+                    val stepSrcH = (tileHeightMax * sampleSize).coerceAtLeast(512)
+                    val decodeOpts = BitmapFactory.Options().apply { inSampleSize = sampleSize }
+                    var top = 0
+                    while (top < origH) {
+                        val bottom = (top + stepSrcH).coerceAtMost(origH)
+                        val tile =
+                            regionDecoder.decodeRegion(
+                                android.graphics.Rect(0, top, origW, bottom),
+                                decodeOpts,
+                            )
+                        if (tile != null) {
+                            tiles.add(tile)
+                        }
+                        top = bottom
+                    }
+                } finally {
+                    regionDecoder.recycle()
+                }
+                if (tiles.isNotEmpty()) {
+                    return Triple(tiles, origW, origH)
+                }
+            }
+        }
+
         val maxEdge = 2048
-        val boundsOpts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, boundsOpts)
-        if (boundsOpts.outWidth > 0 && boundsOpts.outHeight > 0) {
+        if (bounds != null && !isTall) {
             var sampleSize = 1
             while (
-                boundsOpts.outWidth / (sampleSize * 2) >= maxEdge ||
-                boundsOpts.outHeight / (sampleSize * 2) >= maxEdge
+                bounds.first / (sampleSize * 2) >= maxEdge ||
+                bounds.second / (sampleSize * 2) >= maxEdge
             ) {
                 sampleSize *= 2
             }
-            val decodeOpts = BitmapFactory.Options().apply { inSampleSize = sampleSize }
-            val bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, decodeOpts)
+            val bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sampleSize })
             if (bmp != null) {
-                return Triple(bmp, boundsOpts.outWidth, boundsOpts.outHeight)
+                return Triple(listOf(bmp), bounds.first, bounds.second)
             }
         }
+
         val full = ImageDecoder.open(java.io.ByteArrayInputStream(bytes)).use { it.decodeToBitmap() }
         val origW = full.width
         val origH = full.height
+        val tallDecoded = PanelCropAndStitch.isTallStrip(origW, origH, forceWebtoon = isWebtoon)
+        if (tallDecoded) {
+            val scale = if (origW > maxDisplayWidth) maxDisplayWidth.toFloat() / origW.toFloat() else 1f
+            val scaledW = (origW * scale).toInt().coerceAtLeast(1)
+            val scaledH = (origH * scale).toInt().coerceAtLeast(1)
+            val working =
+                if (scale < 0.99f) {
+                    Bitmap.createScaledBitmap(full, scaledW, scaledH, true).also {
+                        if (it !== full) full.recycle()
+                    }
+                } else {
+                    full
+                }
+            if (working.height <= tileHeightMax) {
+                return Triple(listOf(working), origW, origH)
+            }
+            val tiles = mutableListOf<Bitmap>()
+            var y = 0
+            while (y < working.height) {
+                val h = (working.height - y).coerceAtMost(tileHeightMax)
+                tiles.add(Bitmap.createBitmap(working, 0, y, working.width, h))
+                y += h
+            }
+            working.recycle()
+            return Triple(tiles, origW, origH)
+        }
         val longest = maxOf(origW, origH)
         if (longest <= maxEdge) {
-            return Triple(full, origW, origH)
+            return Triple(listOf(full), origW, origH)
         }
         val scale = maxEdge.toFloat() / longest.toFloat()
         val scaled =
@@ -4031,7 +4263,7 @@ class ReaderActivity :
         if (scaled !== full) {
             full.recycle()
         }
-        return Triple(scaled, origW, origH)
+        return Triple(listOf(scaled), origW, origH)
     }
 
     private fun resolveViewerShareParams(activeViewer: BaseViewer?): Pair<Boolean, Int> {
@@ -4056,6 +4288,8 @@ class ReaderActivity :
             preferences.magnifyingLoupeEnabled().get() &&
                 !menuVisible &&
                 !composeChromeState.settingsVisible &&
+                !composeChromeState.pageActionSheetVisible &&
+                !composeChromeState.discussionSheet.visible &&
                 !composeChromeState.marqueeCropActive &&
                 !binding.chaptersSheet.root.sheetBehavior
                     .isExpanded()

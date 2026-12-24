@@ -87,6 +87,8 @@ class CommunityAndFeedsTest {
         assertTrue(requestedUrls.isEmpty())
 
         val enabledLinks = runBlocking { service.fetchDiscussions(request, enabled = true) }
+        assertTrue(enabledLinks.any { it.provider == DiscussionProvider.MANGADEX && it.url.startsWith("https://forums.mangadex.org/") })
+        assertTrue(enabledLinks.none { "mangadex.org/title/" in it.url })
         assertTrue(enabledLinks.any { it.provider == DiscussionProvider.REDDIT && it.isExternalSearch })
         assertTrue(requestedUrls.none { "reddit.com" in it || ".json" in it })
         assertEquals("test-mal-client", malClientIdHeader)
@@ -114,10 +116,17 @@ class CommunityAndFeedsTest {
                     val req = chain.request()
                     val url = req.url.toString()
                     when {
-                        url.contains("/manga/$mangaUuid/feed") ->
+                        url.contains("/chapter?manga=$mangaUuid") ->
                             jsonResponse(
                                 req,
-                                """{"data":[{"id":"$chUuidLow"},{"id":"$chUuidHigh"}]}""",
+                                """
+                                {
+                                  "data": [
+                                    {"id": "$chUuidLow", "attributes": {"translatedLanguage": "fr", "title": "Sous la surface"}},
+                                    {"id": "$chUuidHigh", "attributes": {"translatedLanguage": "en", "title": "Beneath the Surface"}}
+                                  ]
+                                }
+                                """.trimIndent(),
                             )
                         url.contains("/statistics/chapter?") ->
                             jsonResponse(
@@ -187,6 +196,102 @@ class CommunityAndFeedsTest {
                 )
             }
         assertTrue(disabledSeriesLinks.isEmpty())
+
+        val emptyStatsClient =
+            OkHttpClient
+                .Builder()
+                .addInterceptor { chain -> jsonResponse(chain.request(), """{"statistics":{}}""") }
+                .build()
+        val fallbackService = ChapterDiscussionService(client = emptyStatsClient, malClientId = "")
+        val fallbackSeriesLinks =
+            runBlocking {
+                fallbackService.fetchSeriesDiscussions(
+                    SeriesDiscussionRequest(seriesTitle = "Frieren", mangaDexMangaUuid = mangaUuid),
+                    enabled = true,
+                )
+            }
+        assertTrue(fallbackSeriesLinks.none { "mangadex.org/title/" in it.url })
+        assertTrue(
+            fallbackSeriesLinks.any {
+                it.provider == DiscussionProvider.MANGADEX &&
+                    it.url.startsWith(ChapterDiscussionService.MANGADEX_FORUM_SEARCH_BASE_URL) &&
+                    it.isExternalSearch
+            },
+        )
+        assertTrue(fallbackSeriesLinks.any { it.provider == DiscussionProvider.REDDIT && it.isExternalSearch })
+
+        val feedReqUrl = ChapterDiscussionService.buildMangaDexChapterFeedRequest(mangaUuid, "130").url.toString()
+        assertTrue(feedReqUrl.startsWith("https://api.mangadex.org/chapter?manga=$mangaUuid"))
+        assertTrue(feedReqUrl.contains("includeUnavailable=1"))
+        assertTrue(feedReqUrl.contains("limit=50"))
+        assertTrue(feedReqUrl.contains("contentRating%5B%5D=pornographic"))
+
+        val searchReqUrl = ChapterDiscussionService.buildMangaDexMangaSearchRequest("Frieren").url.toString()
+        assertTrue(searchReqUrl.contains("order%5BfollowedCount%5D=desc"))
+
+        val forumHtml =
+            """
+            <html><body><ol>
+              <li class="block-row">
+                <div class="contentRow">
+                  <div class="contentRow-main">
+                    <h3 class="contentRow-title">
+                      <a href="/threads/sousou-no-frieren-ch-130-sous-la-surface.1754642/">Sousou no Frieren - Ch. 130 - Sous la surface</a>
+                    </h3>
+                    <div class="contentRow-minor">
+                      <ul>
+                        <li><time data-time="1715415477">May 11, 2024</time></li>
+                        <li>Replies: 4</li>
+                        <li>Forum: <a href="/forums/chapter-discussions.60/">Chapter Discussions</a></li>
+                      </ul>
+                    </div>
+                  </div>
+                </div>
+              </li>
+              <li class="block-row">
+                <div class="contentRow">
+                  <div class="contentRow-main">
+                    <h3 class="contentRow-title">
+                      <a href="/threads/sousou-no-frieren-ch-130-beneath-the-surface.1730186/">Sousou no Frieren - Ch. 130 - Beneath the Surface</a>
+                    </h3>
+                    <div class="contentRow-minor">
+                      <ul>
+                        <li><time data-time="1715416000">May 11, 2024</time></li>
+                        <li>Replies: 156</li>
+                        <li>Forum: <a href="/forums/chapter-discussions.60/">Chapter Discussions</a></li>
+                      </ul>
+                    </div>
+                  </div>
+                </div>
+              </li>
+              <li class="block-row">
+                <div class="contentRow">
+                  <div class="contentRow-main">
+                    <h3 class="contentRow-title">
+                      <a href="/threads/sousou-no-frieren.511107/">Sousou no Frieren</a>
+                    </h3>
+                    <div class="contentRow-minor">
+                      <ul>
+                        <li>Replies: 1,350</li>
+                        <li>Forum: <a href="/forums/manga-discussions.59/">Manga Discussions</a></li>
+                      </ul>
+                    </div>
+                  </div>
+                </div>
+              </li>
+            </ol></body></html>
+            """.trimIndent()
+
+        val scrapedChapter = ChapterDiscussionService.parseMangaDexForumSearchHtml(forumHtml, chapterNumber = 130f, forSeries = false)
+        assertEquals(2, scrapedChapter.size)
+        assertEquals("https://forums.mangadex.org/threads/sousou-no-frieren-ch-130-beneath-the-surface.1730186/", scrapedChapter[0].url)
+        assertEquals(156, scrapedChapter[0].replyCount)
+        assertEquals(1715416000L, scrapedChapter[0].createdAtEpochSec)
+
+        val scrapedSeries = ChapterDiscussionService.parseMangaDexForumSearchHtml(forumHtml, chapterNumber = null, forSeries = true)
+        assertEquals(1, scrapedSeries.size)
+        assertEquals("https://forums.mangadex.org/threads/sousou-no-frieren.511107/", scrapedSeries[0].url)
+        assertEquals(1350, scrapedSeries[0].replyCount)
     }
 
     @Test

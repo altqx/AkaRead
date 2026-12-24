@@ -70,6 +70,7 @@ import app.akaread.ui.base.controller.compose.clearDialogWindowBlur
 import app.akaread.ui.main.compose.rememberBlurBarsEnabled
 import app.akaread.util.compose.AppComposeTheme
 import app.akaread.util.view.expand
+import app.akaread.widget.revealBottomSheetFromBottom
 
 class MaterialMenuSheet(
     private val activity: Activity,
@@ -146,6 +147,7 @@ class MaterialMenuSheet(
                         expand()
                     }
                 }
+                revealBottomSheetFromBottom(sheet)
             }
             acquireBlur()
             externalShowListener?.onShow(dialog)

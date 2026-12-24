@@ -1688,7 +1688,7 @@ class MangaDetailsController :
     }
 
     private fun openSeriesDiscussions() {
-        val currentActivity = activity ?: return
+        val currentActivity = activity as? androidx.activity.ComponentActivity ?: return
         if (!presenter.preferences.showChapterDiscussions().get()) return
         val series = presenter.manga
         val mangaDexMangaUuid =
@@ -1696,55 +1696,40 @@ class MangaDetailsController :
                 mangaUrl = series.url,
                 externalLinks = series.externalLinks.map { it.name to it.url },
             )
-        viewScope.launch {
-            val tracks =
-                withContext(Dispatchers.IO) {
-                    series.id?.let { AppGraph.get().trackRepository.getBySeriesId(it) }.orEmpty()
-                }
-            val anilistMediaId = tracks.firstOrNull { it.syncId == app.akaread.data.track.TrackManager.ANILIST }?.remoteId
-            val malMediaId = tracks.firstOrNull { it.syncId == app.akaread.data.track.TrackManager.MYANIMELIST }?.remoteId
-            val request =
-                app.akaread.data.community.SeriesDiscussionRequest(
-                    seriesTitle = series.title,
-                    anilistMediaId = anilistMediaId,
-                    malMediaId = malMediaId,
-                    mangaDexMangaUuid = mangaDexMangaUuid,
-                )
-            val links =
-                withContext(Dispatchers.IO) {
-                    AppGraph.get().chapterDiscussionService.fetchSeriesDiscussions(request, enabled = true)
-                }
-            val activeActivity = activity ?: return@launch
-            if (activeActivity.isFinishing || activeActivity.isDestroyed) return@launch
-            when {
-                links.isEmpty() -> {
-                    val fallbackUrl =
-                        app.akaread.data.community.ChapterDiscussionService.buildRedditSearchUrl(
-                            seriesTitle = series.title,
-                            chapterNumber = null,
-                        )
-                    activeActivity.openInBrowser(fallbackUrl)
-                }
-                links.size == 1 -> activeActivity.openInBrowser(links.first().url)
-                else -> {
-                    val labels =
-                        links
-                            .map { link ->
-                                val replies =
-                                    link.replyCount?.takeIf { it > 0 }?.let {
-                                        " (${activeActivity.resources.getQuantityString(R.plurals.discussion_replies_count, it, it)})"
-                                    }.orEmpty()
-                                "${link.title}$replies"
-                            }.toTypedArray()
-                    activeActivity
-                        .materialAlertDialog()
-                        .setTitle(R.string.series_discussions)
-                        .setItems(labels) { _, which ->
-                            activeActivity.openInBrowser(links[which].url)
-                        }.show()
-                }
+        val sheet =
+            app.akaread.presentation.community.DiscussionBottomSheetDialog(
+                activity = currentActivity,
+                title = currentActivity.getString(R.string.series_discussions),
+                subtitle = series.title,
+                onLinkClick = { link ->
+                    activity?.openInBrowser(link.url)
+                },
+            )
+        sheet.show()
+        val fetchJob =
+            viewScope.launch {
+                val tracks =
+                    withContext(Dispatchers.IO) {
+                        series.id?.let { AppGraph.get().trackRepository.getBySeriesId(it) }.orEmpty()
+                    }
+                val anilistMediaId = tracks.firstOrNull { it.syncId == app.akaread.data.track.TrackManager.ANILIST }?.remoteId
+                val malMediaId = tracks.firstOrNull { it.syncId == app.akaread.data.track.TrackManager.MYANIMELIST }?.remoteId
+                val request =
+                    app.akaread.data.community.SeriesDiscussionRequest(
+                        seriesTitle = series.title,
+                        anilistMediaId = anilistMediaId,
+                        malMediaId = malMediaId,
+                        mangaDexMangaUuid = mangaDexMangaUuid,
+                    )
+                val links =
+                    withContext(Dispatchers.IO) {
+                        AppGraph.get().chapterDiscussionService.fetchSeriesDiscussions(request, enabled = true)
+                    }
+                val activeActivity = activity ?: return@launch
+                if (activeActivity.isFinishing || activeActivity.isDestroyed || !sheet.isShowing) return@launch
+                sheet.updateResults(links)
             }
-        }
+        sheet.setOnDismissListener { fetchJob.cancel() }
     }
 
     private fun copyMangaUrl() {

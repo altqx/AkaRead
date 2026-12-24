@@ -238,20 +238,21 @@ abstract class PagerViewer(
     }
 
     private fun applyBookFoldPageTransformer() {
+        pager.children.forEach { BookFoldPageTransformer.resetPage(it) }
         if (config.bookFoldFlipEnabled) {
+            val reverseDrawingOrder = this !is R2LPagerViewer
             val transformer =
                 BookFoldPageTransformer(
                     isVertical = this is VerticalPagerViewer,
-                    isReversed = isReversed,
+                    isReversedProvider = { isReversed },
                     isDoublePageProvider = { config.doublePages },
                     intensityProvider = { (config.bookFoldFlipIntensity / 100f).coerceIn(0f, 1f) },
-                    isZoomedProvider = { isZoomedIn() },
                 )
-            pager.setPageTransformer(true, transformer)
+            pager.setPageTransformer(reverseDrawingOrder, transformer, View.LAYER_TYPE_NONE)
         } else {
-            pager.setPageTransformer(false, null)
-            pager.children.forEach { BookFoldPageTransformer.resetPage(it) }
+            pager.setPageTransformer(false, null, View.LAYER_TYPE_NONE)
         }
+        pager.requestLayout()
     }
 
     /**
@@ -575,7 +576,7 @@ abstract class PagerViewer(
             if (holder != null && config.navigateToPan && holder.canPanRight()) {
                 holder.panRight()
             } else {
-                pager.setCurrentItem(pager.currentItem + 1, config.usePageTransitions)
+                pager.setCurrentItem(pager.currentItem + 1, config.usePageTransitions || config.bookFoldFlipEnabled)
             }
         }
     }
@@ -590,7 +591,7 @@ abstract class PagerViewer(
             if (holder != null && config.navigateToPan && holder.canPanLeft()) {
                 holder.panLeft()
             } else {
-                pager.setCurrentItem(pager.currentItem - 1, config.usePageTransitions)
+                pager.setCurrentItem(pager.currentItem - 1, config.usePageTransitions || config.bookFoldFlipEnabled)
             }
         }
     }

@@ -11,9 +11,13 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.displayCutout
@@ -21,12 +25,19 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.outlined.MusicNote
@@ -37,28 +48,40 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.akaread.R
 import app.akaread.core.model.PageBookmark
 import app.akaread.data.bookmark.BookmarkTag
 import app.akaread.data.bookmark.PanelCropRect
+import app.akaread.data.community.ChapterDiscussionLink
+import app.akaread.presentation.community.DiscussionSheetContent
+import app.akaread.presentation.community.DiscussionSheetState
 import app.akaread.presentation.core.components.AkaDropdownMenu
 import app.akaread.presentation.core.components.AkaDropdownMenuItem
 import app.akaread.presentation.core.components.HostWindowBlurEffect
+import app.akaread.presentation.core.components.SheetCardDivider
+import app.akaread.presentation.core.components.SheetCardGroup
 import app.akaread.presentation.reader.ReaderAutoScrollControls
 import app.akaread.presentation.reader.ReaderBottomBar
 import app.akaread.presentation.reader.ReaderBottomButtonId
@@ -70,6 +93,7 @@ import app.akaread.presentation.reader.ReaderSettingsState
 import app.akaread.presentation.reader.ReaderSettingsTab
 import app.akaread.presentation.reader.ReaderTopBar
 import app.akaread.presentation.reader.ReaderVerticalSeekBar
+import app.akaread.ui.base.MaterialMenuSheet
 import app.akaread.ui.main.compose.rememberBlurBarsEnabled
 import app.akaread.ui.reader.AutoScrollSpeed
 import app.akaread.ui.reader.bookmark.ChapterThumbnailScrubberSheetContent
@@ -140,10 +164,16 @@ class ReaderComposeChromeState {
 
     var microStatusState by mutableStateOf(ReaderMicroStatusState())
     var marqueeCropActive by mutableStateOf(false)
-    var marqueeCropPreviewBitmap by mutableStateOf<Bitmap?>(null)
+    var marqueeCropPreviewTiles by mutableStateOf<List<Bitmap>>(emptyList())
     var marqueeCropOriginalWidth by mutableIntStateOf(0)
     var marqueeCropOriginalHeight by mutableIntStateOf(0)
+    var marqueeCropIsWebtoon by mutableStateOf(false)
+    var marqueeCropInitialScrollFraction by mutableFloatStateOf(0f)
     var marqueeCropForBookmark by mutableStateOf(false)
+
+    var pageActionSheetVisible by mutableStateOf(false)
+    var pageActionSheetItems by mutableStateOf<List<MaterialMenuSheet.MenuSheetItem>>(emptyList())
+    var discussionSheet by mutableStateOf(DiscussionSheetState())
 
     var currentPageIndex by mutableIntStateOf(0)
     var showPageDogEar by mutableStateOf(true)
@@ -263,6 +293,10 @@ data class ReaderChromeHandlers(
     val onOpenGoToPageDialog: () -> Unit = {},
     val onDismissGoToPageDialog: () -> Unit = {},
     val onGoToPageConfirmed: (Int) -> Unit = {},
+    val onPageActionSelected: (Int) -> Unit = {},
+    val onDismissPageActionSheet: () -> Unit = {},
+    val onDiscussionLinkClick: (ChapterDiscussionLink) -> Unit = {},
+    val onDismissDiscussionSheet: () -> Unit = {},
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -780,15 +814,134 @@ fun ReaderComposeChromeRoot(
             )
         }
 
+        if (state.pageActionSheetVisible && state.pageActionSheetItems.isNotEmpty()) {
+            HostWindowBlurEffect(enabled = true)
+            val blurEnabled = rememberBlurBarsEnabled()
+            val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+            ModalBottomSheet(
+                onDismissRequest = handlers.onDismissPageActionSheet,
+                sheetState = sheetState,
+                containerColor =
+                    if (blurEnabled) {
+                        MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.9f)
+                    } else {
+                        MaterialTheme.colorScheme.surfaceContainerLow
+                    },
+            ) {
+                ReaderPageActionSheetContent(
+                    items = state.pageActionSheetItems,
+                    onItemClick = handlers.onPageActionSelected,
+                )
+            }
+        }
+
+        if (state.discussionSheet.visible) {
+            HostWindowBlurEffect(enabled = true)
+            val blurEnabled = rememberBlurBarsEnabled()
+            val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+            ModalBottomSheet(
+                onDismissRequest = handlers.onDismissDiscussionSheet,
+                sheetState = sheetState,
+                containerColor =
+                    if (blurEnabled) {
+                        MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.9f)
+                    } else {
+                        MaterialTheme.colorScheme.surfaceContainerLow
+                    },
+            ) {
+                DiscussionSheetContent(
+                    title = state.discussionSheet.title,
+                    subtitle = state.discussionSheet.subtitle,
+                    loading = state.discussionSheet.loading,
+                    links = state.discussionSheet.links,
+                    onLinkClick = handlers.onDiscussionLinkClick,
+                    showDragHandle = false,
+                )
+            }
+        }
+
         if (state.marqueeCropActive) {
             PanelMarqueeCropOverlay(
-                previewBitmap = state.marqueeCropPreviewBitmap,
+                previewTiles = state.marqueeCropPreviewTiles,
                 originalWidth = state.marqueeCropOriginalWidth,
                 originalHeight = state.marqueeCropOriginalHeight,
+                isWebtoon = state.marqueeCropIsWebtoon,
+                initialScrollFraction = state.marqueeCropInitialScrollFraction,
                 forBookmark = state.marqueeCropForBookmark,
                 onConfirm = handlers.onMarqueeCropConfirm,
                 onDismiss = handlers.onMarqueeCropDismiss,
             )
+        }
+    }
+}
+
+@Composable
+private fun ReaderPageActionSheetContent(
+    items: List<MaterialMenuSheet.MenuSheetItem>,
+    onItemClick: (Int) -> Unit,
+) {
+    val maxListHeight = (LocalConfiguration.current.screenHeightDp * 0.6f).dp.coerceAtLeast(220.dp)
+    Column(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(bottom = 20.dp),
+    ) {
+        SheetCardGroup(modifier = Modifier.heightIn(max = maxListHeight)) {
+            Column(
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState())
+                        .padding(vertical = 6.dp),
+            ) {
+                items.forEachIndexed { index, item ->
+                    if (index > 0) {
+                        SheetCardDivider()
+                    }
+                    val label = item.text ?: if (item.textRes != 0) stringResource(item.textRes) else ""
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier =
+                            Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 50.dp)
+                                .padding(horizontal = 8.dp, vertical = 2.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .clickable(role = Role.Button, onClick = { onItemClick(item.id) })
+                                .padding(horizontal = 10.dp, vertical = 8.dp),
+                    ) {
+                        if (item.drawable != 0) {
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier =
+                                    Modifier
+                                        .size(34.dp)
+                                        .clip(CircleShape)
+                                        .background(MaterialTheme.colorScheme.surfaceContainerHighest),
+                            ) {
+                                Icon(
+                                    painter = painterResource(item.drawable),
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(12.dp))
+                        }
+                        Text(
+                            text = label,
+                            style = MaterialTheme.typography.bodyLarge,
+                            fontWeight = FontWeight.Medium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                }
+            }
         }
     }
 }

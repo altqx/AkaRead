@@ -1,12 +1,13 @@
 package app.akaread.ui.reader.viewer
 
-import android.graphics.ColorMatrix
-import android.graphics.ColorMatrixColorFilter
-import android.graphics.Paint
+import android.graphics.Color
+import android.graphics.drawable.ColorDrawable
 import android.view.View
 import androidx.viewpager.widget.ViewPager
+import java.util.WeakHashMap
 import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.roundToInt
 import kotlin.math.sin
 
 data class BookFoldTransform(
@@ -19,12 +20,14 @@ data class BookFoldTransform(
     val rotationX: Float,
     val alpha: Float,
     val foldShadeFactor: Float,
+    val isOnTop: Boolean = false,
 )
 
 object BookFoldFlipMath {
     private const val MAX_SINGLE_PAGE_ANGLE = 90f
     private const val MAX_DOUBLE_PAGE_ANGLE = 180f
-    private const val MAX_SHADE_DARKEN = 0.38f
+    private const val MAX_LEAF_SHADE = 0.34f
+    private const val MAX_UNDER_SHADE = 0.42f
 
     fun compute(
         position: Float,
@@ -50,6 +53,7 @@ object BookFoldFlipMath {
                 rotationX = 0f,
                 alpha = 0f,
                 foldShadeFactor = 0f,
+                isOnTop = false,
             )
         }
         if (abs(position) < 0.0005f) {
@@ -57,27 +61,44 @@ object BookFoldFlipMath {
         }
 
         val absPos = abs(position).coerceIn(0f, 1f)
-        val shade = (sin(absPos * PI).toFloat() * MAX_SHADE_DARKEN * clampedIntensity).coerceIn(0f, MAX_SHADE_DARKEN)
 
         if (isVertical) {
-            val pivotY = if (position < 0f) 0f else height
-            val rotationX = (position * MAX_SINGLE_PAGE_ANGLE).coerceIn(-MAX_SINGLE_PAGE_ANGLE, MAX_SINGLE_PAGE_ANGLE)
-            return BookFoldTransform(
-                visible = true,
-                translationX = 0f,
-                translationY = -position * height,
-                pivotX = width * 0.5f,
-                pivotY = pivotY,
-                rotationY = 0f,
-                rotationX = rotationX,
-                alpha = 1f,
-                foldShadeFactor = shade,
-            )
+            val turningOut = position < 0f
+            return if (turningOut) {
+                val shade = (sin(absPos * PI * 0.5).toFloat() * MAX_LEAF_SHADE * clampedIntensity).coerceIn(0f, MAX_LEAF_SHADE)
+                BookFoldTransform(
+                    visible = true,
+                    translationX = 0f,
+                    translationY = -position * height,
+                    pivotX = width * 0.5f,
+                    pivotY = 0f,
+                    rotationY = 0f,
+                    rotationX = (-position * MAX_SINGLE_PAGE_ANGLE).coerceIn(0f, MAX_SINGLE_PAGE_ANGLE),
+                    alpha = 1f,
+                    foldShadeFactor = shade,
+                    isOnTop = true,
+                )
+            } else {
+                val underShade = (absPos * MAX_UNDER_SHADE * clampedIntensity).coerceIn(0f, MAX_UNDER_SHADE)
+                BookFoldTransform(
+                    visible = true,
+                    translationX = 0f,
+                    translationY = -position * height,
+                    pivotX = width * 0.5f,
+                    pivotY = height * 0.5f,
+                    rotationY = 0f,
+                    rotationX = 0f,
+                    alpha = 1f,
+                    foldShadeFactor = underShade,
+                    isOnTop = false,
+                )
+            }
         }
 
         if (isDoublePage) {
-            val angle = -position * MAX_DOUBLE_PAGE_ANGLE
             val visible = absPos < 0.5f
+            val angle = position * MAX_DOUBLE_PAGE_ANGLE
+            val shade = (sin(absPos * PI).toFloat() * MAX_LEAF_SHADE * clampedIntensity).coerceIn(0f, MAX_LEAF_SHADE)
             return BookFoldTransform(
                 visible = visible,
                 translationX = -position * width,
@@ -88,6 +109,7 @@ object BookFoldFlipMath {
                 rotationX = 0f,
                 alpha = if (visible) 1f else 0f,
                 foldShadeFactor = if (visible) shade else 0f,
+                isOnTop = visible,
             )
         }
 
@@ -95,12 +117,8 @@ object BookFoldFlipMath {
         val turningOut = if (spineOnRight) position > 0f else position < 0f
         return if (turningOut) {
             val pivotX = if (spineOnRight) width else 0f
-            val rotationY =
-                if (spineOnRight) {
-                    (absPos * MAX_SINGLE_PAGE_ANGLE).coerceIn(0f, MAX_SINGLE_PAGE_ANGLE)
-                } else {
-                    -(absPos * MAX_SINGLE_PAGE_ANGLE).coerceIn(0f, MAX_SINGLE_PAGE_ANGLE)
-                }
+            val rotationY = (position * MAX_SINGLE_PAGE_ANGLE).coerceIn(-MAX_SINGLE_PAGE_ANGLE, MAX_SINGLE_PAGE_ANGLE)
+            val shade = (sin(absPos * PI * 0.5).toFloat() * MAX_LEAF_SHADE * clampedIntensity).coerceIn(0f, MAX_LEAF_SHADE)
             BookFoldTransform(
                 visible = true,
                 translationX = -position * width,
@@ -111,8 +129,10 @@ object BookFoldFlipMath {
                 rotationX = 0f,
                 alpha = 1f,
                 foldShadeFactor = shade,
+                isOnTop = true,
             )
         } else {
+            val underShade = (absPos * MAX_UNDER_SHADE * clampedIntensity).coerceIn(0f, MAX_UNDER_SHADE)
             BookFoldTransform(
                 visible = true,
                 translationX = -position * width,
@@ -122,7 +142,8 @@ object BookFoldFlipMath {
                 rotationY = 0f,
                 rotationX = 0f,
                 alpha = 1f,
-                foldShadeFactor = shade * 0.65f,
+                foldShadeFactor = underShade,
+                isOnTop = false,
             )
         }
     }
@@ -141,15 +162,15 @@ object BookFoldFlipMath {
             rotationX = 0f,
             alpha = 1f,
             foldShadeFactor = 0f,
+            isOnTop = false,
         )
 }
 
 class BookFoldPageTransformer(
     private val isVertical: Boolean,
-    private val isReversed: Boolean,
+    private val isReversedProvider: () -> Boolean,
     private val isDoublePageProvider: () -> Boolean,
     private val intensityProvider: () -> Float,
-    private val isZoomedProvider: () -> Boolean = { false },
 ) : ViewPager.PageTransformer {
     override fun transformPage(
         page: View,
@@ -158,10 +179,6 @@ class BookFoldPageTransformer(
         val width = page.width.toFloat()
         val height = page.height.toFloat()
         if (width <= 0f || height <= 0f) return
-        if (isZoomedProvider()) {
-            resetPage(page)
-            return
-        }
 
         val density = page.resources.displayMetrics.density.coerceAtLeast(1f)
         page.cameraDistance = maxOf(width, height) * CAMERA_DISTANCE_MULTIPLIER * density
@@ -172,7 +189,7 @@ class BookFoldPageTransformer(
                 width = width,
                 height = height,
                 isDoublePage = isDoublePageProvider(),
-                isReversed = isReversed,
+                isReversed = isReversedProvider(),
                 isVertical = isVertical,
                 intensity = intensityProvider(),
             )
@@ -180,35 +197,51 @@ class BookFoldPageTransformer(
         page.visibility = if (transform.visible) View.VISIBLE else View.INVISIBLE
         page.translationX = transform.translationX
         page.translationY = transform.translationY
+        page.translationZ = if (transform.isOnTop) 1f else 0f
         page.pivotX = transform.pivotX
         page.pivotY = transform.pivotY
         page.rotationY = transform.rotationY
         page.rotationX = transform.rotationX
         page.alpha = transform.alpha
 
-        if (transform.foldShadeFactor > 0.005f) {
-            val scale = (1f - transform.foldShadeFactor).coerceIn(0.4f, 1f)
-            val matrix = ColorMatrix().apply { setScale(scale, scale, scale, 1f) }
-            val paint = Paint().apply { colorFilter = ColorMatrixColorFilter(matrix) }
-            page.setLayerType(View.LAYER_TYPE_HARDWARE, paint)
-        } else if (page.layerType != View.LAYER_TYPE_NONE) {
-            page.setLayerType(View.LAYER_TYPE_NONE, null)
-        }
+        applyFoldShade(page, transform.foldShadeFactor)
     }
 
     companion object {
         private const val CAMERA_DISTANCE_MULTIPLIER = 16f
+        private val shadeDrawables = WeakHashMap<View, ColorDrawable>()
+
+        private fun applyFoldShade(
+            page: View,
+            foldShadeFactor: Float,
+        ) {
+            if (foldShadeFactor > 0.005f) {
+                val drawable = shadeDrawables.getOrPut(page) { ColorDrawable(Color.BLACK) }
+                drawable.alpha = (foldShadeFactor.coerceIn(0f, 0.7f) * 255f).roundToInt()
+                if (page.foreground !== drawable) {
+                    page.foreground = drawable
+                }
+            } else {
+                clearFoldShade(page)
+            }
+        }
+
+        private fun clearFoldShade(page: View) {
+            val drawable = shadeDrawables[page] ?: return
+            if (page.foreground === drawable) {
+                page.foreground = null
+            }
+        }
 
         fun resetPage(page: View) {
             page.visibility = View.VISIBLE
             page.translationX = 0f
             page.translationY = 0f
+            page.translationZ = 0f
             page.rotationY = 0f
             page.rotationX = 0f
             page.alpha = 1f
-            if (page.layerType != View.LAYER_TYPE_NONE) {
-                page.setLayerType(View.LAYER_TYPE_NONE, null)
-            }
+            clearFoldShade(page)
         }
     }
 }

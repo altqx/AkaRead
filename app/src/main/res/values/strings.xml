@@ -1815,7 +1815,15 @@
     <string name="pref_show_chapter_discussions">Show discussions</string>
     <string name="pref_show_chapter_discussions_summary">Show opt-in discussion threads for Series and Chapters (MangaDex Forums, AniList, MyAnimeList, Reddit r/manga). No background requests.</string>
     <string name="series_discussions">Discussions</string>
-    <string name="discussions_loading">Loading discussions…</string>
+    <string name="discussions_loading">Finding discussion threads…</string>
+    <string name="discussions_empty">No discussion threads found</string>
+    <string name="discussions_search_label">Search forum</string>
+    <string name="discussion_provider_mangadex">MangaDex Forums</string>
+    <string name="discussion_provider_anilist">AniList</string>
+    <string name="discussion_provider_mal">MyAnimeList</string>
+    <string name="discussion_provider_reddit">Reddit r/manga</string>
+    <string name="crop_preset_view">View</string>
+    <string name="crop_webtoon_hint">Drag frame to crop · Drag outside to scroll</string>
     <plurals name="discussion_replies_count">
         <item quantity="one">%1$d reply</item>
         <item quantity="other">%1$d replies</item>

@@ -458,8 +458,10 @@ open class WebGpuViewer(
             .bookFoldShadowEnabled()
             .asFlow()
             .drop(1)
-            .onEach { applyTransition() }
-            .launchIn(scope)
+            .onEach {
+                applyTransition()
+                viewerState.invalidate()
+            }.launchIn(scope)
         preferences
             .virtualBlankPageAtStart()
             .asFlow()
@@ -774,8 +776,8 @@ open class WebGpuViewer(
             viewerState.transition =
                 when {
                     isDualPageMode() -> TransitionFlip
-                    isReversed -> TransitionFlipLeft
-                    else -> TransitionFlipRight
+                    isReversed -> TransitionFlipRight
+                    else -> TransitionFlipLeft
                 }
             return
         }
@@ -999,6 +1001,7 @@ open class WebGpuViewer(
         if (!isDualPageMode()) {
             doublePageShifted = false
         }
+        applyTransition()
         synchronized(lock) {
             pageCache.values.forEach { (it as? ViewerReaderPage)?.spreadPage = null }
             currentPage = currentPage?.let { getSpreadAnchor(it) }
@@ -1970,7 +1973,8 @@ open class WebGpuViewer(
 
     private fun navigateSpread(direction: Int) {
         val target = currentPage?.let { nextPage(it, direction) } ?: return
-        moveToPage(target, animated = usePageTransitions)
+        val shouldAnimate = usePageTransitions || (!isContinuous && !isVertical && preferences.bookFoldShadowEnabled().get())
+        moveToPage(target, animated = shouldAnimate)
     }
 
     override fun handleKeyEvent(event: KeyEvent): Boolean {

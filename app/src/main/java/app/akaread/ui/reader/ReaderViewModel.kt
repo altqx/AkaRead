@@ -4,6 +4,7 @@ import android.content.ContentValues
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Color
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
@@ -1387,39 +1388,97 @@ class ReaderViewModel(
     fun shareCroppedPage(
         page: ReaderPage,
         cropRect: NormalizedCropRect,
+        @ColorInt bg: Int = Color.BLACK,
     ) {
-        if (page.status != Page.State.READY) return
+        shareCroppedPages(listOf(page), cropRect, bg)
+    }
+
+    fun shareCroppedPages(
+        pages: List<ReaderPage>,
+        cropRect: NormalizedCropRect,
+        @ColorInt bg: Int = Color.BLACK,
+    ) {
+        val readyPages =
+            pages
+                .filter { it.status == Page.State.READY && it.stream != null }
+                .take(PanelCropAndStitch.DEFAULT_MAX_STRIPS)
+        if (readyPages.isEmpty()) return
         val manga = manga ?: return
         val context = AppGraph.get().application
-        val stream = page.stream ?: return
         val destDir = File(context.cacheDir, "shared_image")
 
         viewModelScope.launchNonCancellable {
-            var sourceBitmap: Bitmap? = null
+            val decoded = mutableListOf<Bitmap>()
+            var stitched: Bitmap? = null
             var croppedBitmap: Bitmap? = null
             try {
                 destDir.deleteRecursively()
                 destDir.mkdirs()
-                val bytes = stream().use { it.readBytes() }
-                sourceBitmap = decodePageBitmap(bytes)
-                croppedBitmap = PanelCropAndStitch.cropBitmap(sourceBitmap, cropRect)
-                    ?: throw IOException("Failed to crop panel")
-                val filename =
-                    buildPageFilename(context, manga, page.chapter.chapter, "${page.number}-crop", "png")
+                if (readyPages.size == 1) {
+                    val page = readyPages.first()
+                    val bytes = page.stream?.invoke()?.use { it.readBytes() } ?: throw IOException("Missing page stream")
+                    croppedBitmap = decodeCroppedRegionOrNull(bytes, cropRect)
+                    if (croppedBitmap == null) {
+                        val source = decodePageBitmap(bytes)
+                        decoded.add(source)
+                        croppedBitmap = PanelCropAndStitch.cropBitmap(source, cropRect)
+                    }
+                } else {
+                    for (page in readyPages) {
+                        val bytes = page.stream?.invoke()?.use { it.readBytes() } ?: continue
+                        decoded.add(decodePageBitmap(bytes))
+                    }
+                    stitched = PanelCropAndStitch.stitchBitmapsVertically(decoded, backgroundColor = bg)
+                        ?: throw IOException("Failed to stitch strips")
+                    croppedBitmap = PanelCropAndStitch.cropBitmap(stitched, cropRect)
+                }
+                val finalBitmap = croppedBitmap ?: throw IOException("Failed to crop panel")
+                val first = readyPages.first()
+                val last = readyPages.last()
+                val pageTag = if (readyPages.size == 1) "${first.number}-crop" else "${first.number}-${last.number}-crop"
+                val filename = buildPageFilename(context, manga, first.chapter.chapter, pageTag, "png")
                 val destFile = File(destDir, filename)
                 destFile.outputStream().use { out ->
-                    croppedBitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
+                    finalBitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
                 }
-                eventChannel.send(Event.ShareImage(destFile, page))
+                eventChannel.send(Event.ShareImage(destFile, first, if (readyPages.size > 1) last else null))
             } catch (e: Exception) {
                 Timber.e(e)
                 eventChannel.send(Event.ShareImageError(e))
             } finally {
-                croppedBitmap?.let { if (!it.isRecycled && it !== sourceBitmap) it.recycle() }
-                sourceBitmap?.let { if (!it.isRecycled) it.recycle() }
+                croppedBitmap?.let { bmp ->
+                    if (!bmp.isRecycled && bmp !== stitched && decoded.none { it === bmp }) {
+                        bmp.recycle()
+                    }
+                }
+                stitched?.let { if (!it.isRecycled) it.recycle() }
+                decoded.forEach { if (!it.isRecycled) it.recycle() }
             }
         }
     }
+
+    @Suppress("DEPRECATION")
+    private fun decodeCroppedRegionOrNull(
+        bytes: ByteArray,
+        cropRect: NormalizedCropRect,
+    ): Bitmap? =
+        runCatching {
+            val decoder =
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    android.graphics.BitmapRegionDecoder.newInstance(bytes, 0, bytes.size)
+                } else {
+                    android.graphics.BitmapRegionDecoder.newInstance(bytes, 0, bytes.size, false)
+                } ?: return null
+            try {
+                val pixelRect = PanelCropAndStitch.clampPixelCropRect(cropRect, decoder.width, decoder.height) ?: return null
+                decoder.decodeRegion(
+                    android.graphics.Rect(pixelRect.left, pixelRect.top, pixelRect.right, pixelRect.bottom),
+                    BitmapFactory.Options(),
+                )
+            } finally {
+                decoder.recycle()
+            }
+        }.getOrNull()
 
     fun shareStitchedPages(
         pages: List<ReaderPage>,

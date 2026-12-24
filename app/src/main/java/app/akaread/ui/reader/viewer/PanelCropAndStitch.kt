@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -41,18 +42,23 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
@@ -95,6 +101,13 @@ data class FittedImageBounds(
     val bottom: Float
         get() = top + height
 }
+
+data class WebtoonStageMetrics(
+    val imageWidthPx: Float,
+    val imageHeightPx: Float,
+    val maxScrollPx: Float,
+    val isScrollable: Boolean,
+)
 
 enum class CropDragHandle {
     TOP_LEFT,
@@ -139,8 +152,83 @@ object PanelCropAndStitch {
     const val DEFAULT_MIN_SPAN = 0.05f
     const val DEFAULT_MAX_STRIPS = 3
     const val DEFAULT_MAX_STITCH_HEIGHT = 16384
+    const val WEBTOON_ASPECT_THRESHOLD = 1.8f
     val DEFAULT_INITIAL_RECT = NormalizedCropRect(0.1f, 0.15f, 0.9f, 0.78f)
     val FULL_PAGE_RECT = NormalizedCropRect(0f, 0f, 1f, 1f)
+
+    fun isTallStrip(
+        imageWidth: Int,
+        imageHeight: Int,
+        forceWebtoon: Boolean = false,
+    ): Boolean {
+        if (imageWidth <= 0 || imageHeight <= 0) return forceWebtoon
+        return forceWebtoon || (imageHeight.toFloat() / imageWidth.toFloat()) > WEBTOON_ASPECT_THRESHOLD
+    }
+
+    fun computeWebtoonStageMetrics(
+        stageWidth: Float,
+        stageHeight: Float,
+        imageWidth: Int,
+        imageHeight: Int,
+    ): WebtoonStageMetrics {
+        if (stageWidth <= 0f || stageHeight <= 0f || imageWidth <= 0 || imageHeight <= 0) {
+            return WebtoonStageMetrics(0f, 0f, 0f, isScrollable = false)
+        }
+        val renderedHeight = stageWidth * (imageHeight.toFloat() / imageWidth.toFloat())
+        val maxScroll = (renderedHeight - stageHeight).coerceAtLeast(0f)
+        return WebtoonStageMetrics(
+            imageWidthPx = stageWidth,
+            imageHeightPx = renderedHeight,
+            maxScrollPx = maxScroll,
+            isScrollable = maxScroll > 4f,
+        )
+    }
+
+    fun computeInitialScrollOffsetPx(
+        scrollFraction: Float,
+        stageHeight: Float,
+        totalImageHeightPx: Float,
+    ): Float {
+        if (stageHeight <= 0f || totalImageHeightPx <= 0f) return 0f
+        val maxScroll = (totalImageHeightPx - stageHeight).coerceAtLeast(0f)
+        val safeFraction = if (scrollFraction.isFinite()) scrollFraction.coerceIn(0f, 1f) else 0f
+        return (safeFraction * maxScroll).coerceIn(0f, maxScroll)
+    }
+
+    fun computeVisibleViewportRect(
+        scrollOffsetPx: Float,
+        stageHeight: Float,
+        totalImageHeightPx: Float,
+    ): NormalizedCropRect {
+        if (stageHeight <= 0f || totalImageHeightPx <= 0f) return FULL_PAGE_RECT
+        val visTop = (scrollOffsetPx / totalImageHeightPx).coerceIn(0f, 1f)
+        val visBottom = ((scrollOffsetPx + stageHeight) / totalImageHeightPx).coerceIn(visTop, 1f)
+        return normalizeCropRect(0f, visTop, 1f, visBottom, minSpan = 0.01f)
+    }
+
+    fun computeInitialViewportCropRect(
+        scrollOffsetPx: Float,
+        stageHeight: Float,
+        totalImageHeightPx: Float,
+        horizontalMargin: Float = 0.06f,
+        verticalMarginFraction: Float = 0.14f,
+    ): NormalizedCropRect {
+        if (stageHeight <= 0f || totalImageHeightPx <= 0f) return DEFAULT_INITIAL_RECT
+        val visTop = (scrollOffsetPx / totalImageHeightPx).coerceIn(0f, 1f)
+        val visBottom = ((scrollOffsetPx + stageHeight) / totalImageHeightPx).coerceIn(visTop, 1f)
+        val visSpan = (visBottom - visTop).coerceAtLeast(0.02f)
+        val inset = visSpan * verticalMarginFraction.coerceIn(0f, 0.35f)
+        val minVerticalSpan = min(DEFAULT_MIN_SPAN, visSpan * 0.5f).coerceAtLeast(0.01f)
+        val top = (visTop + inset).coerceIn(0f, (1f - minVerticalSpan).coerceAtLeast(0f))
+        val bottom = (visBottom - inset).coerceIn((top + minVerticalSpan).coerceAtMost(1f), 1f)
+        val hMargin = horizontalMargin.coerceIn(0f, 0.4f)
+        return NormalizedCropRect(
+            left = hMargin,
+            top = top,
+            right = (1f - hMargin).coerceAtLeast(hMargin + DEFAULT_MIN_SPAN),
+            bottom = bottom,
+        )
+    }
 
     fun computeFittedImageBounds(
         containerWidth: Float,
@@ -209,7 +297,7 @@ object PanelCropAndStitch {
         val centerY = (current.top + current.bottom) * 0.5f
 
         val currentPxW = (current.width * imgW).coerceAtLeast(imgW * 0.25f)
-        val currentPxH = (current.height * imgH).coerceAtLeast(imgH * 0.25f)
+        val currentPxH = (current.height * imgH).coerceAtLeast(min(imgW, imgH) * 0.25f)
         var targetPxW = currentPxW
         var targetPxH = targetPxW / aspectRatio
         if (targetPxH > currentPxH * 1.25f) {
@@ -217,8 +305,9 @@ object PanelCropAndStitch {
             targetPxW = targetPxH * aspectRatio
         }
         val fitScale = min(1f, min(imgW / targetPxW, imgH / targetPxH))
+        val minNormH = min(DEFAULT_MIN_SPAN, (imgW / imgH) * DEFAULT_MIN_SPAN).coerceAtLeast(0.005f)
         val normW = ((targetPxW * fitScale) / imgW).coerceIn(DEFAULT_MIN_SPAN, 1f)
-        val normH = ((targetPxH * fitScale) / imgH).coerceIn(DEFAULT_MIN_SPAN, 1f)
+        val normH = ((targetPxH * fitScale) / imgH).coerceIn(minNormH, 1f)
 
         val left = (centerX - normW * 0.5f).coerceIn(0f, (1f - normW).coerceAtLeast(0f))
         val top = (centerY - normH * 0.5f).coerceIn(0f, (1f - normH).coerceAtLeast(0f))
@@ -277,37 +366,39 @@ object PanelCropAndStitch {
         dxNorm: Float,
         dyNorm: Float,
         minSpan: Float = DEFAULT_MIN_SPAN,
+        minVerticalSpan: Float = minSpan,
     ): NormalizedCropRect {
-        val span = minSpan.coerceIn(0.01f, 0.9f)
+        val hSpan = minSpan.coerceIn(0.01f, 0.9f)
+        val vSpan = minVerticalSpan.coerceIn(0.005f, 0.9f)
         return when (handle) {
             CropDragHandle.TOP_LEFT ->
                 rect.copy(
-                    left = (rect.left + dxNorm).coerceIn(0f, rect.right - span),
-                    top = (rect.top + dyNorm).coerceIn(0f, rect.bottom - span),
+                    left = (rect.left + dxNorm).coerceIn(0f, rect.right - hSpan),
+                    top = (rect.top + dyNorm).coerceIn(0f, rect.bottom - vSpan),
                 )
             CropDragHandle.TOP_RIGHT ->
                 rect.copy(
-                    right = (rect.right + dxNorm).coerceIn(rect.left + span, 1f),
-                    top = (rect.top + dyNorm).coerceIn(0f, rect.bottom - span),
+                    right = (rect.right + dxNorm).coerceIn(rect.left + hSpan, 1f),
+                    top = (rect.top + dyNorm).coerceIn(0f, rect.bottom - vSpan),
                 )
             CropDragHandle.BOTTOM_LEFT ->
                 rect.copy(
-                    left = (rect.left + dxNorm).coerceIn(0f, rect.right - span),
-                    bottom = (rect.bottom + dyNorm).coerceIn(rect.top + span, 1f),
+                    left = (rect.left + dxNorm).coerceIn(0f, rect.right - hSpan),
+                    bottom = (rect.bottom + dyNorm).coerceIn(rect.top + vSpan, 1f),
                 )
             CropDragHandle.BOTTOM_RIGHT ->
                 rect.copy(
-                    right = (rect.right + dxNorm).coerceIn(rect.left + span, 1f),
-                    bottom = (rect.bottom + dyNorm).coerceIn(rect.top + span, 1f),
+                    right = (rect.right + dxNorm).coerceIn(rect.left + hSpan, 1f),
+                    bottom = (rect.bottom + dyNorm).coerceIn(rect.top + vSpan, 1f),
                 )
             CropDragHandle.LEFT_EDGE ->
-                rect.copy(left = (rect.left + dxNorm).coerceIn(0f, rect.right - span))
+                rect.copy(left = (rect.left + dxNorm).coerceIn(0f, rect.right - hSpan))
             CropDragHandle.RIGHT_EDGE ->
-                rect.copy(right = (rect.right + dxNorm).coerceIn(rect.left + span, 1f))
+                rect.copy(right = (rect.right + dxNorm).coerceIn(rect.left + hSpan, 1f))
             CropDragHandle.TOP_EDGE ->
-                rect.copy(top = (rect.top + dyNorm).coerceIn(0f, rect.bottom - span))
+                rect.copy(top = (rect.top + dyNorm).coerceIn(0f, rect.bottom - vSpan))
             CropDragHandle.BOTTOM_EDGE ->
-                rect.copy(bottom = (rect.bottom + dyNorm).coerceIn(rect.top + span, 1f))
+                rect.copy(bottom = (rect.bottom + dyNorm).coerceIn(rect.top + vSpan, 1f))
             CropDragHandle.MOVE -> {
                 val w = rect.width
                 val h = rect.height
@@ -436,9 +527,11 @@ object PanelCropAndStitch {
 
 @Composable
 fun PanelMarqueeCropOverlay(
-    previewBitmap: Bitmap?,
+    previewTiles: List<Bitmap>,
     originalWidth: Int,
     originalHeight: Int,
+    isWebtoon: Boolean,
+    initialScrollFraction: Float,
     forBookmark: Boolean,
     onConfirm: (NormalizedCropRect) -> Unit,
     onDismiss: () -> Unit,
@@ -446,9 +539,13 @@ fun PanelMarqueeCropOverlay(
 ) {
     val density = LocalDensity.current
     val touchSlopPx = with(density) { 32.dp.toPx() }
+    val autoScrollEdgePx = with(density) { 48.dp.toPx() }
     var stageSize by remember { mutableStateOf(IntSize.Zero) }
     var rect by remember { mutableStateOf(PanelCropAndStitch.DEFAULT_INITIAL_RECT) }
+    var scrollOffsetPx by remember { mutableFloatStateOf(0f) }
+    var initializedWebtoonStage by remember(previewTiles, originalWidth, originalHeight) { mutableStateOf(false) }
     var activeHandle by remember { mutableStateOf<CropDragHandle?>(null) }
+    var isScrollingStrip by remember { mutableStateOf(false) }
     var newRectOrigin by remember { mutableStateOf<Offset?>(null) }
     val gridAlpha by animateFloatAsState(
         targetValue = if (activeHandle != null) 0.55f else 0.16f,
@@ -456,30 +553,82 @@ fun PanelMarqueeCropOverlay(
         label = "cropGridAlpha",
     )
 
-    val imageBitmap =
-        remember(previewBitmap) {
-            previewBitmap?.takeIf { !it.isRecycled }?.asImageBitmap()
+    val imageTiles =
+        remember(previewTiles) {
+            previewTiles
+                .filter { !it.isRecycled && it.width > 0 && it.height > 0 }
+                .map { it.asImageBitmap() }
         }
     val effectiveW =
         when {
             originalWidth > 0 -> originalWidth
-            previewBitmap != null && !previewBitmap.isRecycled -> previewBitmap.width
+            imageTiles.isNotEmpty() -> imageTiles.first().width
             else -> 0
         }
     val effectiveH =
         when {
             originalHeight > 0 -> originalHeight
-            previewBitmap != null && !previewBitmap.isRecycled -> previewBitmap.height
+            imageTiles.isNotEmpty() -> imageTiles.sumOf { it.height }
             else -> 0
         }
-    val fittedBounds =
-        remember(stageSize, effectiveW, effectiveH) {
+
+    val preferWebtoonLayout = PanelCropAndStitch.isTallStrip(effectiveW, effectiveH, forceWebtoon = isWebtoon)
+    val webtoonMetrics =
+        remember(stageSize, effectiveW, effectiveH, preferWebtoonLayout) {
+            if (preferWebtoonLayout) {
+                PanelCropAndStitch.computeWebtoonStageMetrics(
+                    stageWidth = stageSize.width.toFloat(),
+                    stageHeight = stageSize.height.toFloat(),
+                    imageWidth = effectiveW,
+                    imageHeight = effectiveH,
+                )
+            } else {
+                WebtoonStageMetrics(0f, 0f, 0f, isScrollable = false)
+            }
+        }
+    val scrollableWebtoon = preferWebtoonLayout && webtoonMetrics.isScrollable
+
+    LaunchedEffect(scrollableWebtoon, stageSize, webtoonMetrics.imageHeightPx, initialScrollFraction) {
+        if (scrollableWebtoon && !initializedWebtoonStage && stageSize.height > 0 && webtoonMetrics.imageHeightPx > 0f) {
+            val initialScroll =
+                PanelCropAndStitch.computeInitialScrollOffsetPx(
+                    scrollFraction = initialScrollFraction,
+                    stageHeight = stageSize.height.toFloat(),
+                    totalImageHeightPx = webtoonMetrics.imageHeightPx,
+                )
+            scrollOffsetPx = initialScroll
+            rect =
+                PanelCropAndStitch.computeInitialViewportCropRect(
+                    scrollOffsetPx = initialScroll,
+                    stageHeight = stageSize.height.toFloat(),
+                    totalImageHeightPx = webtoonMetrics.imageHeightPx,
+                )
+            initializedWebtoonStage = true
+        }
+    }
+
+    val activeImageBounds =
+        if (scrollableWebtoon) {
+            FittedImageBounds(
+                left = 0f,
+                top = -scrollOffsetPx,
+                width = webtoonMetrics.imageWidthPx,
+                height = webtoonMetrics.imageHeightPx,
+            )
+        } else {
             PanelCropAndStitch.computeFittedImageBounds(
                 containerWidth = stageSize.width.toFloat(),
                 containerHeight = stageSize.height.toFloat(),
                 imageWidth = effectiveW,
                 imageHeight = effectiveH,
             )
+        }
+
+    val minVerticalSpan =
+        if (scrollableWebtoon && webtoonMetrics.imageHeightPx > 0f) {
+            (with(density) { 44.dp.toPx() } / webtoonMetrics.imageHeightPx).coerceIn(0.005f, PanelCropAndStitch.DEFAULT_MIN_SPAN)
+        } else {
+            PanelCropAndStitch.DEFAULT_MIN_SPAN
         }
 
     val pixelReadout =
@@ -537,7 +686,20 @@ fun PanelMarqueeCropOverlay(
                     color = androidx.compose.ui.graphics.Color.White.copy(alpha = 0.7f),
                 )
             }
-            IconButton(onClick = { rect = PanelCropAndStitch.DEFAULT_INITIAL_RECT }) {
+            IconButton(
+                onClick = {
+                    rect =
+                        if (scrollableWebtoon) {
+                            PanelCropAndStitch.computeInitialViewportCropRect(
+                                scrollOffsetPx = scrollOffsetPx,
+                                stageHeight = stageSize.height.toFloat(),
+                                totalImageHeightPx = webtoonMetrics.imageHeightPx,
+                            )
+                        } else {
+                            PanelCropAndStitch.DEFAULT_INITIAL_RECT
+                        }
+                },
+            ) {
                 Icon(
                     imageVector = Icons.Filled.Refresh,
                     contentDescription = stringResource(R.string.reset),
@@ -547,68 +709,157 @@ fun PanelMarqueeCropOverlay(
         }
 
         Box(
-            contentAlignment = Alignment.Center,
+            contentAlignment = if (scrollableWebtoon) Alignment.TopCenter else Alignment.Center,
             modifier =
                 Modifier
                     .weight(1f)
                     .fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 12.dp)
+                    .padding(horizontal = if (scrollableWebtoon) 6.dp else 20.dp, vertical = 8.dp)
+                    .clipToBounds()
                     .onSizeChanged { stageSize = it }
-                    .pointerInput(fittedBounds, touchSlopPx) {
+                    .pointerInput(scrollableWebtoon, webtoonMetrics, stageSize, touchSlopPx, minVerticalSpan) {
                         detectDragGestures(
                             onDragStart = { start ->
+                                val bounds =
+                                    if (scrollableWebtoon) {
+                                        FittedImageBounds(
+                                            left = 0f,
+                                            top = -scrollOffsetPx,
+                                            width = webtoonMetrics.imageWidthPx,
+                                            height = webtoonMetrics.imageHeightPx,
+                                        )
+                                    } else {
+                                        PanelCropAndStitch.computeFittedImageBounds(
+                                            containerWidth = stageSize.width.toFloat(),
+                                            containerHeight = stageSize.height.toFloat(),
+                                            imageWidth = effectiveW,
+                                            imageHeight = effectiveH,
+                                        )
+                                    }
                                 val handle =
                                     PanelCropAndStitch.detectDragHandle(
                                         touchX = start.x,
                                         touchY = start.y,
                                         rect = rect,
-                                        bounds = fittedBounds,
+                                        bounds = bounds,
                                         touchSlopPx = touchSlopPx,
                                     )
-                                activeHandle = handle
-                                newRectOrigin = if (handle == CropDragHandle.NEW_RECT) start else null
+                                if (scrollableWebtoon && handle == CropDragHandle.NEW_RECT) {
+                                    isScrollingStrip = true
+                                    activeHandle = null
+                                    newRectOrigin = null
+                                } else {
+                                    isScrollingStrip = false
+                                    activeHandle = handle
+                                    newRectOrigin = if (handle == CropDragHandle.NEW_RECT) start else null
+                                }
                             },
                             onDrag = { change, dragAmount ->
                                 change.consume()
-                                if (fittedBounds.width <= 0f || fittedBounds.height <= 0f) return@detectDragGestures
+                                if (isScrollingStrip && scrollableWebtoon) {
+                                    scrollOffsetPx =
+                                        (scrollOffsetPx - dragAmount.y)
+                                            .coerceIn(0f, webtoonMetrics.maxScrollPx)
+                                    return@detectDragGestures
+                                }
+                                val bounds =
+                                    if (scrollableWebtoon) {
+                                        FittedImageBounds(
+                                            left = 0f,
+                                            top = -scrollOffsetPx,
+                                            width = webtoonMetrics.imageWidthPx,
+                                            height = webtoonMetrics.imageHeightPx,
+                                        )
+                                    } else {
+                                        PanelCropAndStitch.computeFittedImageBounds(
+                                            containerWidth = stageSize.width.toFloat(),
+                                            containerHeight = stageSize.height.toFloat(),
+                                            imageWidth = effectiveW,
+                                            imageHeight = effectiveH,
+                                        )
+                                    }
+                                if (bounds.width <= 0f || bounds.height <= 0f) return@detectDragGestures
                                 val handle = activeHandle ?: return@detectDragGestures
                                 if (handle == CropDragHandle.NEW_RECT) {
                                     val origin = newRectOrigin ?: return@detectDragGestures
                                     rect =
                                         PanelCropAndStitch.normalizeCropRect(
-                                            x1 = (origin.x - fittedBounds.left) / fittedBounds.width,
-                                            y1 = (origin.y - fittedBounds.top) / fittedBounds.height,
-                                            x2 = (change.position.x - fittedBounds.left) / fittedBounds.width,
-                                            y2 = (change.position.y - fittedBounds.top) / fittedBounds.height,
+                                            x1 = (origin.x - bounds.left) / bounds.width,
+                                            y1 = (origin.y - bounds.top) / bounds.height,
+                                            x2 = (change.position.x - bounds.left) / bounds.width,
+                                            y2 = (change.position.y - bounds.top) / bounds.height,
                                         )
                                 } else {
+                                    var scrollDeltaPx = 0f
+                                    if (scrollableWebtoon && stageSize.height > 0) {
+                                        val touchY = change.position.y
+                                        val stageH = stageSize.height.toFloat()
+                                        if (touchY > stageH - autoScrollEdgePx && dragAmount.y > 0f) {
+                                            val prev = scrollOffsetPx
+                                            scrollOffsetPx = (prev + dragAmount.y * 1.4f).coerceIn(0f, webtoonMetrics.maxScrollPx)
+                                            scrollDeltaPx = scrollOffsetPx - prev
+                                        } else if (touchY < autoScrollEdgePx && dragAmount.y < 0f) {
+                                            val prev = scrollOffsetPx
+                                            scrollOffsetPx = (prev + dragAmount.y * 1.4f).coerceIn(0f, webtoonMetrics.maxScrollPx)
+                                            scrollDeltaPx = scrollOffsetPx - prev
+                                        }
+                                    }
                                     rect =
                                         PanelCropAndStitch.applyHandleDrag(
                                             rect = rect,
                                             handle = handle,
-                                            dxNorm = dragAmount.x / fittedBounds.width,
-                                            dyNorm = dragAmount.y / fittedBounds.height,
+                                            dxNorm = dragAmount.x / bounds.width,
+                                            dyNorm = (dragAmount.y + scrollDeltaPx) / bounds.height,
+                                            minVerticalSpan = minVerticalSpan,
                                         )
                                 }
                             },
                             onDragEnd = {
                                 activeHandle = null
+                                isScrollingStrip = false
                                 newRectOrigin = null
                             },
                             onDragCancel = {
                                 activeHandle = null
+                                isScrollingStrip = false
                                 newRectOrigin = null
                             },
                         )
                     },
         ) {
-            if (imageBitmap != null) {
-                Image(
-                    bitmap = imageBitmap,
-                    contentDescription = null,
-                    contentScale = ContentScale.Fit,
-                    modifier = Modifier.fillMaxSize(),
-                )
+            if (imageTiles.isNotEmpty()) {
+                if (scrollableWebtoon) {
+                    val totalTilePxHeight = imageTiles.sumOf { it.height }.coerceAtLeast(1)
+                    Column(
+                        modifier =
+                            Modifier
+                                .fillMaxWidth()
+                                .graphicsLayer { translationY = -scrollOffsetPx },
+                    ) {
+                        imageTiles.forEach { tile ->
+                            val tileHeightDp =
+                                with(density) {
+                                    (webtoonMetrics.imageHeightPx * (tile.height.toFloat() / totalTilePxHeight)).toDp()
+                                }
+                            Image(
+                                bitmap = tile,
+                                contentDescription = null,
+                                contentScale = ContentScale.FillBounds,
+                                modifier =
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .height(tileHeightDp),
+                            )
+                        }
+                    }
+                } else {
+                    Image(
+                        bitmap = imageTiles.first(),
+                        contentDescription = null,
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
             } else {
                 CircularProgressIndicator(
                     color = accentColor,
@@ -616,25 +867,33 @@ fun PanelMarqueeCropOverlay(
                 )
             }
 
-            if (fittedBounds.width > 0f && fittedBounds.height > 0f) {
+            if (activeImageBounds.width > 0f && activeImageBounds.height > 0f) {
                 ComposeCanvas(modifier = Modifier.fillMaxSize()) {
-                    val imgL = fittedBounds.left
-                    val imgT = fittedBounds.top
-                    val imgR = fittedBounds.right
-                    val imgB = fittedBounds.bottom
+                    val stageW = size.width
+                    val stageH = size.height
+                    val imgL = activeImageBounds.left.coerceIn(0f, stageW)
+                    val imgR = activeImageBounds.right.coerceIn(imgL, stageW)
+                    val imgT = activeImageBounds.top.coerceIn(0f, stageH)
+                    val imgB = activeImageBounds.bottom.coerceIn(imgT, stageH)
 
-                    val l = (imgL + rect.left * fittedBounds.width).coerceIn(imgL, imgR)
-                    val t = (imgT + rect.top * fittedBounds.height).coerceIn(imgT, imgB)
-                    val r = (imgL + rect.right * fittedBounds.width).coerceIn(l, imgR)
-                    val b = (imgT + rect.bottom * fittedBounds.height).coerceIn(t, imgB)
+                    val rawL = activeImageBounds.left + rect.left * activeImageBounds.width
+                    val rawT = activeImageBounds.top + rect.top * activeImageBounds.height
+                    val rawR = activeImageBounds.left + rect.right * activeImageBounds.width
+                    val rawB = activeImageBounds.top + rect.bottom * activeImageBounds.height
+
+                    val l = rawL.coerceIn(imgL, imgR)
+                    val t = rawT.coerceIn(imgT, imgB)
+                    val r = rawR.coerceIn(l, imgR)
+                    val b = rawB.coerceIn(t, imgB)
                     val w = r - l
                     val h = b - t
+                    val imgSpanW = imgR - imgL
 
                     if (t > imgT) {
-                        drawRect(scrimColor, Offset(imgL, imgT), Size(fittedBounds.width, t - imgT))
+                        drawRect(scrimColor, Offset(imgL, imgT), Size(imgSpanW, t - imgT))
                     }
                     if (b < imgB) {
-                        drawRect(scrimColor, Offset(imgL, b), Size(fittedBounds.width, imgB - b))
+                        drawRect(scrimColor, Offset(imgL, b), Size(imgSpanW, imgB - b))
                     }
                     if (l > imgL && h > 0f) {
                         drawRect(scrimColor, Offset(imgL, t), Size(l - imgL, h))
@@ -643,64 +902,99 @@ fun PanelMarqueeCropOverlay(
                         drawRect(scrimColor, Offset(r, t), Size(imgR - r, h))
                     }
 
-                    val gridStroke = 0.85.dp.toPx()
-                    val gridColor = borderColor.copy(alpha = gridAlpha)
-                    if (w > 24f && h > 24f) {
-                        for (i in 1..2) {
-                            val x = l + w * (i / 3f)
-                            val y = t + h * (i / 3f)
-                            drawLine(gridColor, Offset(x, t), Offset(x, b), strokeWidth = gridStroke)
-                            drawLine(gridColor, Offset(l, y), Offset(r, y), strokeWidth = gridStroke)
+                    if (w > 2f && h > 2f) {
+                        val gridStroke = 0.85.dp.toPx()
+                        val gridColor = borderColor.copy(alpha = gridAlpha)
+                        if (w > 24f && h > 24f) {
+                            for (i in 1..2) {
+                                val x = l + w * (i / 3f)
+                                val y = t + h * (i / 3f)
+                                drawLine(gridColor, Offset(x, t), Offset(x, b), strokeWidth = gridStroke)
+                                drawLine(gridColor, Offset(l, y), Offset(r, y), strokeWidth = gridStroke)
+                            }
                         }
-                    }
 
-                    drawRect(
-                        color = borderShadow,
-                        topLeft = Offset(l, t),
-                        size = Size(w, h),
-                        style = Stroke(width = 2.5.dp.toPx()),
-                    )
-                    drawRect(
-                        color = borderColor,
-                        topLeft = Offset(l, t),
-                        size = Size(w, h),
-                        style = Stroke(width = 1.25.dp.toPx()),
-                    )
-
-                    val arm = min(22.dp.toPx(), min(w, h) * 0.35f).coerceAtLeast(8.dp.toPx())
-                    val handleStroke = 3.5.dp.toPx()
-                    val handleColor = if (activeHandle != null) accentColor else borderColor
-                    val cornerSegments =
-                        listOf(
-                            Offset(l, t) to Offset(l + arm, t),
-                            Offset(l, t) to Offset(l, t + arm),
-                            Offset(r, t) to Offset(r - arm, t),
-                            Offset(r, t) to Offset(r, t + arm),
-                            Offset(l, b) to Offset(l + arm, b),
-                            Offset(l, b) to Offset(l, b - arm),
-                            Offset(r, b) to Offset(r - arm, b),
-                            Offset(r, b) to Offset(r, b - arm),
+                        drawRect(
+                            color = borderShadow,
+                            topLeft = Offset(l, t),
+                            size = Size(w, h),
+                            style = Stroke(width = 2.5.dp.toPx()),
                         )
-                    for ((startPt, endPt) in cornerSegments) {
-                        drawLine(borderShadow, startPt, endPt, strokeWidth = handleStroke + 2.dp.toPx(), cap = StrokeCap.Round)
-                        drawLine(handleColor, startPt, endPt, strokeWidth = handleStroke, cap = StrokeCap.Round)
+                        drawRect(
+                            color = borderColor,
+                            topLeft = Offset(l, t),
+                            size = Size(w, h),
+                            style = Stroke(width = 1.25.dp.toPx()),
+                        )
+
+                        val arm = min(22.dp.toPx(), min(w, h) * 0.35f).coerceAtLeast(8.dp.toPx())
+                        val handleStroke = 3.5.dp.toPx()
+                        val handleColor = if (activeHandle != null) accentColor else borderColor
+                        val showTopHandles = rawT >= -touchSlopPx && rawT <= stageH + touchSlopPx
+                        val showBottomHandles = rawB >= -touchSlopPx && rawB <= stageH + touchSlopPx
+                        val cornerSegments =
+                            buildList {
+                                if (showTopHandles) {
+                                    add(Offset(l, t) to Offset(l + arm, t))
+                                    add(Offset(l, t) to Offset(l, t + arm))
+                                    add(Offset(r, t) to Offset(r - arm, t))
+                                    add(Offset(r, t) to Offset(r, t + arm))
+                                }
+                                if (showBottomHandles) {
+                                    add(Offset(l, b) to Offset(l + arm, b))
+                                    add(Offset(l, b) to Offset(l, b - arm))
+                                    add(Offset(r, b) to Offset(r - arm, b))
+                                    add(Offset(r, b) to Offset(r, b - arm))
+                                }
+                            }
+                        for ((startPt, endPt) in cornerSegments) {
+                            drawLine(borderShadow, startPt, endPt, strokeWidth = handleStroke + 2.dp.toPx(), cap = StrokeCap.Round)
+                            drawLine(handleColor, startPt, endPt, strokeWidth = handleStroke, cap = StrokeCap.Round)
+                        }
+
+                        val edgePill = min(26.dp.toPx(), min(w, h) * 0.25f)
+                        if (edgePill >= 10.dp.toPx()) {
+                            val midX = (l + r) * 0.5f
+                            val midY = (t + b) * 0.5f
+                            val edgeSegments =
+                                buildList {
+                                    if (showTopHandles) {
+                                        add(Offset(midX - edgePill * 0.5f, t) to Offset(midX + edgePill * 0.5f, t))
+                                    }
+                                    if (showBottomHandles) {
+                                        add(Offset(midX - edgePill * 0.5f, b) to Offset(midX + edgePill * 0.5f, b))
+                                    }
+                                    add(Offset(l, midY - edgePill * 0.5f) to Offset(l, midY + edgePill * 0.5f))
+                                    add(Offset(r, midY - edgePill * 0.5f) to Offset(r, midY + edgePill * 0.5f))
+                                }
+                            for ((startPt, endPt) in edgeSegments) {
+                                drawLine(borderShadow, startPt, endPt, strokeWidth = 4.dp.toPx(), cap = StrokeCap.Round)
+                                drawLine(borderColor, startPt, endPt, strokeWidth = 2.5.dp.toPx(), cap = StrokeCap.Round)
+                            }
+                        }
                     }
 
-                    val edgePill = min(26.dp.toPx(), min(w, h) * 0.25f)
-                    if (edgePill >= 10.dp.toPx()) {
-                        val midX = (l + r) * 0.5f
-                        val midY = (t + b) * 0.5f
-                        val edgeSegments =
-                            listOf(
-                                Offset(midX - edgePill * 0.5f, t) to Offset(midX + edgePill * 0.5f, t),
-                                Offset(midX - edgePill * 0.5f, b) to Offset(midX + edgePill * 0.5f, b),
-                                Offset(l, midY - edgePill * 0.5f) to Offset(l, midY + edgePill * 0.5f),
-                                Offset(r, midY - edgePill * 0.5f) to Offset(r, midY + edgePill * 0.5f),
-                            )
-                        for ((startPt, endPt) in edgeSegments) {
-                            drawLine(borderShadow, startPt, endPt, strokeWidth = 4.dp.toPx(), cap = StrokeCap.Round)
-                            drawLine(borderColor, startPt, endPt, strokeWidth = 2.5.dp.toPx(), cap = StrokeCap.Round)
-                        }
+                    if (scrollableWebtoon && webtoonMetrics.maxScrollPx > 0f && stageH > 40f) {
+                        val trackPad = 6.dp.toPx()
+                        val trackW = 3.dp.toPx()
+                        val trackH = (stageH - trackPad * 2f).coerceAtLeast(24f)
+                        val thumbFrac = (stageH / webtoonMetrics.imageHeightPx).coerceIn(0.08f, 1f)
+                        val thumbH = (trackH * thumbFrac).coerceAtLeast(24.dp.toPx())
+                        val scrollFrac = (scrollOffsetPx / webtoonMetrics.maxScrollPx).coerceIn(0f, 1f)
+                        val thumbY = trackPad + (trackH - thumbH) * scrollFrac
+                        val thumbX = stageW - trackW - 2.dp.toPx()
+                        drawRoundRect(
+                            color = borderColor.copy(alpha = 0.2f),
+                            topLeft = Offset(thumbX, trackPad),
+                            size = Size(trackW, trackH),
+                            cornerRadius = CornerRadius(trackW, trackW),
+                        )
+                        drawRoundRect(
+                            color = borderColor.copy(alpha = 0.72f),
+                            topLeft = Offset(thumbX, thumbY),
+                            size = Size(trackW, thumbH),
+                            cornerRadius = CornerRadius(trackW, trackW),
+                        )
                     }
                 }
             }
@@ -708,17 +1002,37 @@ fun PanelMarqueeCropOverlay(
 
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
             modifier =
                 Modifier
                     .fillMaxWidth()
                     .windowInsetsPadding(WindowInsets.navigationBars)
-                    .padding(horizontal = 20.dp, vertical = 14.dp),
+                    .padding(horizontal = 20.dp, vertical = 12.dp),
         ) {
+            if (scrollableWebtoon) {
+                Text(
+                    text = stringResource(R.string.crop_webtoon_hint),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = androidx.compose.ui.graphics.Color.White.copy(alpha = 0.65f),
+                )
+            }
             Row(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+                if (scrollableWebtoon) {
+                    CropAspectPresetChip(
+                        label = stringResource(R.string.crop_preset_view),
+                        onClick = {
+                            rect =
+                                PanelCropAndStitch.computeVisibleViewportRect(
+                                    scrollOffsetPx = scrollOffsetPx,
+                                    stageHeight = stageSize.height.toFloat(),
+                                    totalImageHeightPx = webtoonMetrics.imageHeightPx,
+                                )
+                        },
+                    )
+                }
                 CropAspectPresetChip(
                     label = stringResource(R.string.crop_preset_full),
                     onClick = { rect = PanelCropAndStitch.FULL_PAGE_RECT },
