@@ -35,6 +35,7 @@ class BackupFileValidator(
     fun validate(
         context: Context,
         uri: Uri,
+        passphrase: CharArray? = null,
     ): Results {
         var hasManga = false
         val trackerIds = mutableSetOf<Int>()
@@ -47,7 +48,7 @@ class BackupFileValidator(
                     ).source()
                         .buffer()
                 BackupUtil
-                    .openBackupSource(rawSource) {
+                    .openBackupSource(rawSource, passphrase) {
                         context.getString(R.string.invalid_backup_file_json)
                     }.use { source ->
                         val reader = BackupReader(source, BackupProtoBuf)
@@ -122,6 +123,7 @@ class BackupFileValidator(
                 backup.backupCategories.isNotEmpty() ||
                 backup.backupPreferences.isNotEmpty() ||
                 backup.backupSourcePreferences.any { it.prefs.isNotEmpty() } ||
-                backup.backupExtensionStores.isNotEmpty()
+                backup.backupExtensionStores.isNotEmpty() ||
+                backup.items.isNotEmpty()
     }
 }

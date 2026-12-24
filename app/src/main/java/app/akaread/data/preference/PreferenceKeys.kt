@@ -409,4 +409,32 @@ object PreferenceKeys {
     const val readerVerticalSeekbarDockLeft = "reader_vertical_seekbar_dock_left"
 
     const val readerVerticalSeekbarHeightPercent = "reader_vertical_seekbar_height_percent"
+
+    const val separateBackupsDirectory = "pref_backups_location"
+
+    const val backupEncryptionEnabled = "pref_backup_encryption_enabled"
+    val backupEncryptionPassphrase = Preference.privateKey("backup_encryption_passphrase")
+
+    const val syncExcludeDevicePreferences = "pref_sync_exclude_device_preferences"
+    const val syncDeviceSkipKeys = "pref_sync_device_skip_keys"
+
+    const val syncYomiHost = "pref_syncyomi_host"
+    val syncYomiApiKey = Preference.privateKey("syncyomi_api_key")
+    const val syncYomiCursor = "pref_syncyomi_cursor"
+    const val syncDeviceId = "pref_sync_device_id"
+
+    const val webDavUrl = "pref_webdav_url"
+    val webDavUsername = Preference.privateKey("webdav_username")
+    val webDavPassword = Preference.privateKey("webdav_password")
+    const val webDavRemotePath = "pref_webdav_remote_path"
+    const val webDavLastEtag = "pref_webdav_last_etag"
+
+    const val googleDriveClientId = "pref_gdrive_client_id"
+    val googleDriveAccessToken = Preference.privateKey("gdrive_access_token")
+    val googleDriveRefreshToken = Preference.privateKey("gdrive_refresh_token")
+
+    const val koSyncServerUrl = "pref_kosync_server_url"
+    val koSyncUsername = Preference.privateKey("kosync_username")
+    val koSyncPasswordHash = Preference.privateKey("kosync_password_hash")
+    const val koSyncDeviceName = "pref_kosync_device_name"
 }

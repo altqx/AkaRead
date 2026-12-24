@@ -53,6 +53,7 @@ import app.akaread.data.database.models.Track
 import app.akaread.data.library.CustomMangaManager
 import app.akaread.data.preference.PreferenceStore
 import app.akaread.data.preference.PreferencesHelper
+import app.akaread.data.sync.SyncDeviceSkipList
 import eu.kanade.tachiyomi.source.ConfigurableSource
 import app.akaread.source.SourceManager
 import eu.kanade.tachiyomi.source.preferenceKey
@@ -86,6 +87,9 @@ class BackupCreator(
         flags: Int,
         isAutoBackup: Boolean,
         createAutomaticSubdir: Boolean = true,
+        passphrase: CharArray? = null,
+        excludeDeviceSpecificPrefs: Boolean = false,
+        extraSkipKeys: Set<String> = emptySet(),
     ): String {
         var file: UniFile? = null
         var autoBackupDir: UniFile? = null
@@ -108,13 +112,14 @@ class BackupCreator(
                 throw IllegalStateException("Failed to get handle on file")
             }
 
-            file
-                .openOutputStream()
-                .also {
-                    (it as? FileOutputStream)?.channel?.truncate(0)
-                }.sink()
-                .gzip()
-                .buffer()
+            val rawSink =
+                file
+                    .openOutputStream()
+                    .also {
+                        (it as? FileOutputStream)?.channel?.truncate(0)
+                    }.sink()
+                    .buffer()
+            openBackupWriteSink(rawSink, passphrase)
                 .use { sink ->
                     val writer = BackupWriter(sink, parser)
                     val databaseManga =
@@ -138,7 +143,9 @@ class BackupCreator(
                         Backup(
                             backupManga = emptyList(),
                             backupCategories = categories.map { BackupCategory.copyFrom(it) },
-                            backupPreferences = backupAppPreferences(flags) + backupExtensionRepoPreferences(flags),
+                            backupPreferences =
+                                backupAppPreferences(flags, excludeDeviceSpecificPrefs, extraSkipKeys) +
+                                    backupExtensionRepoPreferences(flags),
                             backupSourcePreferences = backupSourcePreferences(flags),
                             backupExtensionStores = backupExtensionStores(flags),
                         )
@@ -208,7 +215,7 @@ class BackupCreator(
                 }
             val fileUri = file.uri
 
-            BackupFileValidator().validate(context, fileUri)
+            BackupFileValidator().validate(context, fileUri, passphrase)
 
             if (isAutoBackup) {
                 val numberOfBackups = preferences.numberOfBackups().get()
@@ -324,13 +331,23 @@ class BackupCreator(
         return mangaObject
     }
 
-    private fun backupAppPreferences(flags: Int): List<BackupPreference> {
+    private fun backupAppPreferences(
+        flags: Int,
+        excludeDeviceSpecificPrefs: Boolean = false,
+        extraSkipKeys: Set<String> = emptySet(),
+    ): List<BackupPreference> {
         if (flags and BACKUP_APP_PREFS_MASK != BACKUP_APP_PREFS) return emptyList()
         val includePrivate = flags and BACKUP_PRIVATE_PREFS_MASK == BACKUP_PRIVATE_PREFS
-        return preferenceStore
-            .getAll()
-            .filterKeys(BackupConst::isAppPreference)
-            .toBackupPreferences(includePrivate)
+        val exported =
+            preferenceStore
+                .getAll()
+                .filterKeys(BackupConst::isAppPreference)
+                .toBackupPreferences(includePrivate)
+        return if (excludeDeviceSpecificPrefs) {
+            SyncDeviceSkipList.filterForSyncExport(exported, includePrivate, extraSkipKeys)
+        } else {
+            exported
+        }
     }
 
     private fun backupExtensionRepoPreferences(flags: Int): List<BackupPreference> {

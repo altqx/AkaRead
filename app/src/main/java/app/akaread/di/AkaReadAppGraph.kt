@@ -39,6 +39,10 @@ import app.akaread.data.preference.PreferenceStore
 import app.akaread.data.preference.PreferencesHelper
 import app.akaread.data.storage.LocalSourceFileSystem
 import app.akaread.data.storage.StorageManager
+import app.akaread.data.sync.GoogleDrivePkceSyncService
+import app.akaread.data.sync.KoSyncClient
+import app.akaread.data.sync.SyncYomiV2Client
+import app.akaread.data.sync.WebDavSyncService
 import app.akaread.data.track.TrackManager
 import app.akaread.data.track.TrackPreferences
 import app.akaread.extension.ExtensionManager
@@ -114,6 +118,10 @@ interface AkaReadAppGraph {
     val franchiseRelationGraph: FranchiseRelationGraph
     val savedSearchFeedManager: SavedSearchFeedManager
     val updateErrorTriageStore: UpdateErrorTriageStore
+    val syncYomiV2Client: SyncYomiV2Client
+    val webDavSyncService: WebDavSyncService
+    val googleDrivePkceSyncService: GoogleDrivePkceSyncService
+    val koSyncClient: KoSyncClient
 
     @Provides
     @SingleIn(AppScope::class)
@@ -232,11 +240,13 @@ interface AkaReadAppGraph {
     fun provideStorageManager(
         context: Context,
         preferencesHelper: PreferencesHelper,
+        storagePreferences: StoragePreferences,
         dispatchers: AppDispatchers,
     ): StorageManager =
         StorageManager(
             context = context,
             preferences = preferencesHelper,
+            storagePreferences = storagePreferences,
             scope = CoroutineScope(SupervisorJob() + dispatchers.io),
         )
 
@@ -390,6 +400,33 @@ interface AkaReadAppGraph {
         clock: Clock,
         json: Json,
     ): UpdateErrorTriageStore = UpdateErrorTriageStore(preferenceStore, clock, json)
+
+    @Provides
+    @SingleIn(AppScope::class)
+    fun provideSyncYomiV2Client(
+        networkHelper: NetworkHelper,
+        json: Json,
+        protoBuf: ProtoBuf,
+    ): SyncYomiV2Client = SyncYomiV2Client(networkHelper.client, json, protoBuf)
+
+    @Provides
+    @SingleIn(AppScope::class)
+    fun provideWebDavSyncService(networkHelper: NetworkHelper): WebDavSyncService =
+        WebDavSyncService(networkHelper.client)
+
+    @Provides
+    @SingleIn(AppScope::class)
+    fun provideGoogleDrivePkceSyncService(
+        networkHelper: NetworkHelper,
+        json: Json,
+    ): GoogleDrivePkceSyncService = GoogleDrivePkceSyncService(networkHelper.client, json)
+
+    @Provides
+    @SingleIn(AppScope::class)
+    fun provideKoSyncClient(
+        networkHelper: NetworkHelper,
+        json: Json,
+    ): KoSyncClient = KoSyncClient(networkHelper.client, json)
 
     @DependencyGraph.Factory
     fun interface Factory {

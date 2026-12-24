@@ -71,6 +71,7 @@ object BackupConst {
                 PreferenceKeys.backupDirectory,
                 PreferenceKeys.downloadsDirectory,
                 PreferenceKeys.deniedA11FilePermission,
+                PreferenceKeys.syncDeviceId,
             )
 
     private val PRIVATE_PREFERENCE_KEYS =
@@ -98,6 +99,8 @@ object BackupConst {
                 "last_used_sources",
                 "last_version_code",
                 PreferenceKeys.shownOnboardingFlow,
+                PreferenceKeys.syncYomiCursor,
+                PreferenceKeys.webDavLastEtag,
             )
 
     val EXTENSION_REPO_PREFERENCE_KEYS = setOf("extension_repos", "extension_repo_metadata")

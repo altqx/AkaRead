@@ -1725,4 +1725,15 @@
     <string name="export_to_calendar_ics">Export to Calendar (.ics)</string>
     <string name="upcoming_export_calendar_no_app">No calendar app found to open .ics file</string>
     <string name="upcoming_export_calendar_error">Failed to export release schedule</string>
+    <string name="pref_category_sync">Cross-device sync</string>
+    <string name="pref_sync_syncyomi_v2">SyncYomi v2</string>
+    <string name="pref_sync_webdav">WebDAV sync</string>
+    <string name="pref_sync_google_drive">Google Drive sync</string>
+    <string name="pref_sync_kosync">KOSync (KOReader / Komga / Kavita)</string>
+    <string name="pref_sync_exclude_device_prefs">Keep device-specific settings local</string>
+    <string name="pref_sync_exclude_device_prefs_summary">Do not overwrite grid, reader layout, or e-ink settings across devices</string>
+    <string name="pref_backup_encryption">Encrypt backups (AES-256-GCM)</string>
+    <string name="pref_backup_encryption_summary">Protect .akabk files with a passphrase</string>
+    <string name="pref_separate_backups_directory">Separate backups folder</string>
+    <string name="pref_separate_backups_directory_summary">Store automatic backups independently of Chapter Artifacts</string>
 </resources>

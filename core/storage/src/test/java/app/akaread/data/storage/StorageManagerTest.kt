@@ -198,6 +198,51 @@ class StorageManagerTest {
         }
     }
 
+    @Test
+    fun separateBackupsDirectoryOverridesBaseStorageAndFallsBackWhenUnset() {
+        val baseDir = tempFolder.newFolder("unified_root")
+        val separateBackups = tempFolder.newFolder("syncthing_backups")
+        val legacyDownloads = tempFolder.newFolder("legacy_dl")
+        val legacyBackups = tempFolder.newFolder("legacy_bk")
+        val changeCount = AtomicInteger(0)
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        try {
+            val baseFlow = MutableStateFlow(baseDir.absolutePath)
+            val backupsFlow = MutableStateFlow(separateBackups.absolutePath)
+            val manager =
+                StorageManager(
+                    scope = scope,
+                    baseStorageDirectoryChanges = baseFlow,
+                    getBaseStorageDirectoryUri = { baseFlow.value },
+                    resolveDir = { path -> File(path).takeIf { it.isDirectory }?.let { UniFile.fromFile(it) } },
+                    resolveLegacyDownloadsDir = { UniFile.fromFile(legacyDownloads) },
+                    resolveLegacyBackupsDir = { UniFile.fromFile(legacyBackups) },
+                    onCreateNoMediaFile = {},
+                    createChildDir = { parent, name ->
+                        val child = File(parent.filePath!!, name)
+                        if (child.isDirectory || child.mkdirs()) UniFile.fromFile(child) else null
+                    },
+                    backupsDirectoryChanges = backupsFlow,
+                    getBackupsDirectoryUri = { backupsFlow.value },
+                )
+            manager.changes.onEach { changeCount.incrementAndGet() }.launchIn(scope)
+
+            assertEquals(separateBackups.absolutePath, manager.getAutomaticBackupsDirectory()?.filePath)
+            assertEquals(File(baseDir, StorageManager.DOWNLOADS_PATH).absolutePath, manager.getDownloadsDirectory()?.filePath)
+
+            backupsFlow.value = ""
+            assertEquals(1, changeCount.get())
+            assertNull(manager.getSeparateBackupsDirectory())
+            assertEquals(
+                File(baseDir, StorageManager.AUTOMATIC_BACKUPS_PATH).absolutePath,
+                manager.getAutomaticBackupsDirectory()?.filePath,
+            )
+            assertEquals(File(baseDir, StorageManager.DOWNLOADS_PATH).absolutePath, manager.getDownloadsDirectory()?.filePath)
+        } finally {
+            scope.cancel()
+        }
+    }
+
     private fun createManager(
         scope: CoroutineScope,
         uriFlow: MutableStateFlow<String>,

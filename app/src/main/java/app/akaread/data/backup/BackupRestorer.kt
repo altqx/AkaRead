@@ -35,6 +35,7 @@ import app.akaread.data.preference.AndroidPreferenceStore
 import app.akaread.data.preference.PreferenceKeys
 import app.akaread.data.preference.PreferenceStore
 import app.akaread.data.preference.PreferencesHelper
+import app.akaread.data.sync.SyncDeviceSkipList
 import app.akaread.extension.ExtensionManager
 import app.akaread.extension.ExtensionUpdateJob
 import app.akaread.extension.model.RepoMetadata
@@ -89,12 +90,15 @@ class BackupRestorer(
     suspend fun restoreBackup(
         uri: Uri,
         flags: Int,
+        passphrase: CharArray? = null,
+        excludeDeviceSpecificPrefs: Boolean = false,
+        extraSkipKeys: Set<String> = emptySet(),
     ): Boolean {
         val startTime = System.currentTimeMillis()
         restoreProgress = 0
         errors.clear()
 
-        if (!performRestore(uri, flags)) {
+        if (!performRestore(uri, flags, passphrase, excludeDeviceSpecificPrefs, extraSkipKeys)) {
             return false
         }
 
@@ -117,6 +121,7 @@ class BackupRestorer(
     @SuppressLint("Recycle")
     private fun <T> withBackupReader(
         uri: Uri,
+        passphrase: CharArray? = null,
         block: (BackupReader) -> T,
     ): T {
         val rawSource =
@@ -126,7 +131,7 @@ class BackupRestorer(
             ).source()
                 .buffer()
         return BackupUtil
-            .openBackupSource(rawSource) {
+            .openBackupSource(rawSource, passphrase) {
                 context.getString(R.string.invalid_backup_file_json)
             }.use { source ->
                 block(BackupReader(source, parser))
@@ -136,10 +141,13 @@ class BackupRestorer(
     private suspend fun performRestore(
         uri: Uri,
         flags: Int,
+        passphrase: CharArray? = null,
+        excludeDeviceSpecificPrefs: Boolean = false,
+        extraSkipKeys: Set<String> = emptySet(),
     ): Boolean {
         var mangaCount = 0
         val backup =
-            withBackupReader(uri) { reader ->
+            withBackupReader(uri, passphrase) { reader ->
                 while (reader.nextEntry()) {
                     mangaCount++
                     reader.skipEntry()
@@ -176,7 +184,14 @@ class BackupRestorer(
         )
 
         return coroutineScope {
-            if (restoreAppPrefs) restoreAppPreferences(backup.backupPreferences, backup.backupCategories)
+            if (restoreAppPrefs) {
+                restoreAppPreferences(
+                    backup.backupPreferences,
+                    backup.backupCategories,
+                    excludeDeviceSpecificPrefs,
+                    extraSkipKeys,
+                )
+            }
             if (restoreExtensionRepos) {
                 restoreExtensionRepoPreferences(backup.backupPreferences, backup.backupExtensionStores)
             }
@@ -186,7 +201,7 @@ class BackupRestorer(
                 val categoriesForManga = if (restoreCategories) backup.backupCategories else emptyList()
                 val mangaChunk = ArrayList<BackupManga>(100)
                 val cancelled =
-                    withBackupReader(uri) { reader ->
+                    withBackupReader(uri, passphrase) { reader ->
                         while (reader.nextEntry()) {
                             if (!isActive) {
                                 return@withBackupReader true
@@ -612,8 +627,15 @@ class BackupRestorer(
     private fun restoreAppPreferences(
         preferences: List<BackupPreference>,
         backupCategories: List<BackupCategory>,
+        excludeDeviceSpecificPrefs: Boolean = false,
+        extraSkipKeys: Set<String> = emptySet(),
     ) {
-        val filtered = preferences.filter { BackupConst.isAppPreference(it.key) }
+        val filtered =
+            if (excludeDeviceSpecificPrefs) {
+                SyncDeviceSkipList.filterForSyncImport(preferences, extraExcludedKeys = extraSkipKeys)
+            } else {
+                preferences.filter { BackupConst.isAppPreference(it.key) }
+            }
         val localCategoryIdsByName =
             db
                 .getCategories()

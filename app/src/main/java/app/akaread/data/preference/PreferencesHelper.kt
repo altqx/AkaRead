@@ -901,4 +901,46 @@ class PreferencesHelper(
     fun coverColors() = flowPrefs.getStringSet(Keys.coverColors, emptySet())
 
     fun useStaggeredGrid() = flowPrefs.getBoolean("use_staggered_grid", false)
+
+    fun separateBackupsDirectory() = flowPrefs.getString(Keys.separateBackupsDirectory, "")
+
+    fun backupEncryptionEnabled() = flowPrefs.getBoolean(Keys.backupEncryptionEnabled, false)
+
+    fun backupEncryptionPassphrase() = flowPrefs.getString(Keys.backupEncryptionPassphrase, "")
+
+    fun syncExcludeDevicePreferences() = flowPrefs.getBoolean(Keys.syncExcludeDevicePreferences, true)
+
+    fun syncDeviceSkipKeys() = flowPrefs.getStringSet(Keys.syncDeviceSkipKeys, emptySet())
+
+    fun syncYomiHost() = flowPrefs.getString(Keys.syncYomiHost, "")
+
+    fun syncYomiApiKey() = flowPrefs.getString(Keys.syncYomiApiKey, "")
+
+    fun syncYomiCursor() = flowPrefs.getString(Keys.syncYomiCursor, "")
+
+    fun syncDeviceId() = flowPrefs.getString(Keys.syncDeviceId, "")
+
+    fun webDavUrl() = flowPrefs.getString(Keys.webDavUrl, "")
+
+    fun webDavUsername() = flowPrefs.getString(Keys.webDavUsername, "")
+
+    fun webDavPassword() = flowPrefs.getString(Keys.webDavPassword, "")
+
+    fun webDavRemotePath() = flowPrefs.getString(Keys.webDavRemotePath, "akaread-sync.akabk")
+
+    fun webDavLastEtag() = flowPrefs.getString(Keys.webDavLastEtag, "")
+
+    fun googleDriveClientId() = flowPrefs.getString(Keys.googleDriveClientId, "")
+
+    fun googleDriveAccessToken() = flowPrefs.getString(Keys.googleDriveAccessToken, "")
+
+    fun googleDriveRefreshToken() = flowPrefs.getString(Keys.googleDriveRefreshToken, "")
+
+    fun koSyncServerUrl() = flowPrefs.getString(Keys.koSyncServerUrl, "")
+
+    fun koSyncUsername() = flowPrefs.getString(Keys.koSyncUsername, "")
+
+    fun koSyncPasswordHash() = flowPrefs.getString(Keys.koSyncPasswordHash, "")
+
+    fun koSyncDeviceName() = flowPrefs.getString(Keys.koSyncDeviceName, "")
 }

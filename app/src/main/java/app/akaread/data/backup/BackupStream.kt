@@ -8,6 +8,8 @@ import kotlinx.serialization.protobuf.ProtoBuf
 import okio.Buffer
 import okio.BufferedSink
 import okio.BufferedSource
+import okio.buffer
+import okio.gzip
 import java.io.IOException
 
 /**
@@ -182,3 +184,21 @@ private const val WIRE_TYPE_FIXED32 = 5
 private const val ENTRY_TAG = (1L shl 3) or WIRE_TYPE_LENGTH_DELIMITED.toLong()
 
 private const val NO_ENTRY = -1L
+
+fun openBackupWriteSink(
+    sink: BufferedSink,
+    passphrase: CharArray? = null,
+): BufferedSink {
+    val target =
+        if (passphrase != null && passphrase.isNotEmpty()) {
+            BackupCrypto.encryptingSink(sink, passphrase)
+        } else {
+            sink
+        }
+    return target.gzip().buffer()
+}
+
+fun openBackupReadSource(
+    source: BufferedSource,
+    passphrase: CharArray? = null,
+): BufferedSource = BackupCrypto.decryptingSource(source, passphrase)

@@ -14,6 +14,7 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.receiveAsFlow
@@ -28,6 +29,8 @@ class StorageManager(
     private val resolveLegacyBackupsDir: () -> UniFile?,
     private val onCreateNoMediaFile: (UniFile?) -> Unit,
     private val createChildDir: (UniFile, String) -> UniFile? = { parent, name -> parent.createDirectory(name) },
+    backupsDirectoryChanges: Flow<String> = emptyFlow(),
+    private val getBackupsDirectoryUri: () -> String = { "" },
 ) {
     constructor(
         context: Context,
@@ -36,6 +39,8 @@ class StorageManager(
         legacyDownloadsDirProvider: () -> String,
         legacyBackupsDirProvider: () -> String,
         scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
+        backupsDirProvider: () -> String = { "" },
+        backupsDirChanges: Flow<String> = emptyFlow(),
     ) : this(
         scope = scope,
         baseStorageDirectoryChanges = baseStorageDirChanges,
@@ -74,11 +79,15 @@ class StorageManager(
             }
         },
         onCreateNoMediaFile = { dir -> DiskUtil.createNoMediaFile(dir, context) },
+        backupsDirectoryChanges = backupsDirChanges,
+        getBackupsDirectoryUri = backupsDirProvider,
     )
 
     private val lock = Any()
     private var baseDirInitialized = false
     private var baseDir: UniFile? = null
+    private var backupsDirInitialized = false
+    private var backupsDir: UniFile? = null
 
     // On SAF, createDirectory lists the whole base directory to find an existing child, so a resolved child
     // is reused while it's under the current base directory and still exists; it can be deleted outside the app.
@@ -126,6 +135,34 @@ class StorageManager(
                     _changes.send(Unit)
                 }
             }.launchIn(scope)
+
+        backupsDirectoryChanges
+            .drop(1)
+            .distinctUntilChanged()
+            .onEach { uri ->
+                try {
+                    val resolved = resolveBaseDir(uri)
+                    synchronized(lock) {
+                        backupsDir = resolved
+                        backupsDirInitialized = true
+                    }
+                    _changes.send(Unit)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: SecurityException) {
+                    synchronized(lock) {
+                        backupsDir = null
+                        backupsDirInitialized = true
+                    }
+                    _changes.send(Unit)
+                } catch (_: IllegalArgumentException) {
+                    synchronized(lock) {
+                        backupsDir = null
+                        backupsDirInitialized = true
+                    }
+                    _changes.send(Unit)
+                }
+            }.launchIn(scope)
     }
 
     private fun resolveBaseDir(uri: String): UniFile? =
@@ -148,9 +185,22 @@ class StorageManager(
             baseDir
         }
 
+    private fun currentBackupsDir(): UniFile? =
+        synchronized(lock) {
+            val cached = backupsDir
+            if (!backupsDirInitialized || (cached != null && !cached.exists())) {
+                backupsDir = resolveBaseDir(getBackupsDirectoryUri())
+                backupsDirInitialized = true
+            }
+            backupsDir
+        }
+
     fun getBaseDirectory(): UniFile? = currentBaseDir()
 
+    fun getSeparateBackupsDirectory(): UniFile? = currentBackupsDir()
+
     fun getAutomaticBackupsDirectory(): UniFile? {
+        currentBackupsDir()?.let { return it }
         val parent = currentBaseDir() ?: return resolveLegacyBackupsDir()
         return getOrCreateChildDirectory(parent, AUTOMATIC_BACKUPS_PATH)
     }
