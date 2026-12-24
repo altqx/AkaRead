@@ -96,11 +96,11 @@ import app.akaread.presentation.recents.RecentsUiState
 import app.akaread.presentation.recents.RecentsViewTab
 import app.akaread.ui.main.compose.MainShellState
 import app.akaread.ui.main.compose.blurBarBackground
+import app.akaread.ui.main.compose.slideBlurBarVertically
 import app.akaread.ui.recents.UpdatesFilterState
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
-import kotlin.math.roundToInt
 
 @Composable
 fun RecentsComposeHost(
@@ -229,9 +229,8 @@ fun RecentsComposeHost(
                         modifier =
                             Modifier
                                 .padding(bottom = restingBottomDpState.value)
-                                .graphicsLayer {
-                                    translationY =
-                                        navSlideRangePxState.value *
+                                .slideBlurBarVertically {
+                                    navSlideRangePxState.value *
                                         bottomBarHiddenProgressProviderState.value().coerceIn(0f, 1f)
                                 },
                     )
@@ -293,36 +292,7 @@ fun RecentsComposeHost(
         }
     }
 
-    val topBarBottomPxProvider: () -> Int =
-        remember(shellState) {
-            {
-                val shell = shellState
-                if (shell == null) {
-                    0
-                } else {
-                    val baseBottom = shell.visibleTopBarBottomPx
-                    val canHide =
-                        !shell.actionModeActive &&
-                            shell.appBarVisible &&
-                            !shell.searchActive &&
-                            shell.appBarContainerColor == null &&
-                            !shell.isTablet
-                    if (!canHide || baseBottom <= shell.statusBarHeightPx) {
-                        baseBottom
-                    } else {
-                        val p = shell.appBarScrollProgress.coerceIn(0f, 1f)
-                        val hideProgress =
-                            if (shell.hasMorphingHeader) {
-                                ((p - 0.5f) / 0.5f).coerceIn(0f, 1f)
-                            } else {
-                                p
-                            }
-                        shell.statusBarHeightPx +
-                            ((baseBottom - shell.statusBarHeightPx) * (1f - hideProgress)).roundToInt()
-                    }
-                }
-            }
-        }
+    val topBarBottomPxProvider: () -> Int = remember(shellState) { { shellState?.visibleTopBarBottomPx ?: 0 } }
 
     Box(modifier = Modifier.fillMaxSize()) {
         RecentsScreen(

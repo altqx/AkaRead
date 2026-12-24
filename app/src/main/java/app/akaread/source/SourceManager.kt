@@ -84,9 +84,9 @@ class SourceManager(
         }
 
         scope.launch {
-            combine(extensionManager.installedExtensionsFlow, extensionManager.isInitialized) { extensions, initialized ->
-                extensions to initialized
-            }.collectLatest { (extensions, initialized) ->
+            combine(extensionManager.isInitialized, extensionManager.installedExtensionsFlow) { initialized, _ ->
+                initialized to extensionManager.installedExtensionsFlow.value
+            }.collectLatest { (initialized, extensions) ->
                 val mutableMap = ConcurrentHashMap<Long, Source>(mapOf(LocalSource.ID to localSource))
                 val stubs = mutableListOf<DbStubSource>()
                 extensions.forEach { extension ->

@@ -63,7 +63,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -199,20 +198,12 @@ fun MainShellHost(
         }
     val restingBarPx = with(density) { restingBarDp.roundToPx() }
     val collapseScrollRangePx = with(density) { collapseScrollRangeDp.roundToPx() }
-    var measuredHeaderHeightPx by remember { mutableIntStateOf(0) }
     SideEffect {
         if (state.statusBarHeightPx != statusBarTopPx) state.statusBarHeightPx = statusBarTopPx
         if (state.navBarHeightPx != navBarBottomPx) state.navBarHeightPx = navBarBottomPx
         if (state.restingAppBarHeightPx != restingBarPx) state.restingAppBarHeightPx = restingBarPx
         if (state.actualAppBarHeightPx != collapseScrollRangePx) state.actualAppBarHeightPx = collapseScrollRangePx
         if (state.hasMorphingHeader != hasMorphingHeader) state.hasMorphingHeader = hasMorphingHeader
-        val visibleBottom =
-            if (!state.actionModeActive && !state.appBarVisible) {
-                statusBarTopPx
-            } else {
-                measuredHeaderHeightPx.takeIf { it > 0 } ?: (statusBarTopPx + restingBarPx)
-            }
-        if (state.visibleTopBarBottomPx != visibleBottom) state.visibleTopBarBottomPx = visibleBottom
     }
 
     val blurBarsEnabled = rememberBlurBarsEnabled()
@@ -361,7 +352,7 @@ fun MainShellHost(
                                 Modifier
                                     .align(Alignment.TopCenter)
                                     .fillMaxWidth()
-                                    .onSizeChanged { measuredHeaderHeightPx = it.height }
+                                    .onSizeChanged { state.measuredTopBarHeightPx = it.height }
                                     .blurBarBackground(
                                         blurState,
                                         MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.72f),
@@ -427,7 +418,7 @@ fun MainShellHost(
                                 Modifier
                                     .align(Alignment.TopCenter)
                                     .fillMaxWidth()
-                                    .onSizeChanged { measuredHeaderHeightPx = it.height },
+                                    .onSizeChanged { state.measuredTopBarHeightPx = it.height },
                         ) {
                             if (statusTopDp > 0.dp) {
                                 val transparentStatus =
@@ -555,16 +546,17 @@ fun MainShellHost(
                                     searchHint = state.searchHint.ifEmpty { state.searchTitleText.orEmpty() },
                                     blurState = blurState,
                                     modifier =
-                                        Modifier.graphicsLayer {
-                                            if (!canCollapseAppBar || state.isTablet) {
-                                                translationY = 0f
-                                                alpha = 1f
-                                                return@graphicsLayer
-                                            }
-                                            val h = hideProgressProvider()
-                                            translationY = -size.height * h
-                                            alpha = (1f - h * 1.15f).coerceIn(0f, 1f)
-                                        },
+                                        Modifier
+                                            .slideBlurBarVertically { heightPx ->
+                                                if (state.isTablet) 0f else -heightPx * hideProgressProvider()
+                                            }.graphicsLayer {
+                                                alpha =
+                                                    if (state.isTablet) {
+                                                        1f
+                                                    } else {
+                                                        (1f - hideProgressProvider() * 1.15f).coerceIn(0f, 1f)
+                                                    }
+                                            },
                                     trailingActions = {
                                         if (effectiveMode == AppBarMode.COMPACT && state.hasSearch && !state.searchActive) {
                                             IconButton(onClick = { activity.expandSearchNow() }) {
@@ -624,10 +616,7 @@ fun MainShellHost(
                                 Modifier
                                     .align(Alignment.BottomCenter)
                                     .fillMaxWidth()
-                                    .graphicsLayer {
-                                        val barPx = state.bottomBarHeightPx.takeIf { it > 0 } ?: 0
-                                        translationY = barPx * state.bottomBarHiddenProgress
-                                    },
+                                    .slideBlurBarVertically { state.bottomBarHeightPx * state.bottomBarHiddenProgress },
                         ) {
                             if (state.bottomNavVisible) {
                                 state.bottomPeekOverlay?.let { peek ->
@@ -700,14 +689,7 @@ fun MainShellHost(
                                     end = 16.dp,
                                     top = 8.dp,
                                     bottom = restingBottomBarVisibleDp + 12.dp,
-                                ).graphicsLayer {
-                                    translationY =
-                                        if (restingBottomBarVisiblePx > 0) {
-                                            restingBottomBarVisiblePx * state.bottomBarHiddenProgress
-                                        } else {
-                                            0f
-                                        }
-                                },
+                                ).slideBlurBarVertically { restingBottomBarVisiblePx * state.bottomBarHiddenProgress },
                     ) { data ->
                         key(data) {
                             val dismissState = rememberSwipeToDismissBoxState()

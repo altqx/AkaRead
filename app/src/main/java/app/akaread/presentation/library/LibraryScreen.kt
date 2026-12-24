@@ -709,32 +709,9 @@ fun LibraryScreen(
                                 Modifier
                                     .align(Alignment.TopCenter)
                                     .offset {
-                                        val shell = mainShellState
                                         val shellBottomPx =
-                                            if (shell != null && shell.visibleTopBarBottomPx > 0) {
-                                                val baseBottom = shell.visibleTopBarBottomPx
-                                                val canHide =
-                                                    !shell.actionModeActive &&
-                                                        shell.appBarVisible &&
-                                                        !shell.searchActive &&
-                                                        shell.appBarContainerColor == null &&
-                                                        !shell.isTablet
-                                                if (!canHide || baseBottom <= shell.statusBarHeightPx) {
-                                                    baseBottom
-                                                } else {
-                                                    val p = shell.appBarScrollProgress.coerceIn(0f, 1f)
-                                                    val hideProgress =
-                                                        if (shell.hasMorphingHeader) {
-                                                            ((p - 0.5f) / 0.5f).coerceIn(0f, 1f)
-                                                        } else {
-                                                            p
-                                                        }
-                                                    shell.statusBarHeightPx +
-                                                        ((baseBottom - shell.statusBarHeightPx) * (1f - hideProgress)).roundToInt()
-                                                }
-                                            } else {
-                                                (topPaddingPx - collapsibleHeaderPx * appBarScrollProgress).roundToInt()
-                                            }
+                                            mainShellState?.visibleTopBarBottomPx?.takeIf { it > 0 }
+                                                ?: (topPaddingPx - collapsibleHeaderPx * appBarScrollProgress).roundToInt()
                                         val visibleHeaderBottomPx =
                                             if (showTabs) {
                                                 val tabBottomPx =

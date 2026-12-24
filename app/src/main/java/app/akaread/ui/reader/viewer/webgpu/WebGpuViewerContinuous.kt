@@ -1,6 +1,11 @@
 package app.akaread.ui.reader.viewer.webgpu
 
+import androidx.compose.animation.core.Easing
+import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -10,6 +15,8 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import ca.mpreg.webgpuviewer.viewer.ImagePage
 import ca.mpreg.webgpuviewer.viewer.ImageViewerContinuous
 import ca.mpreg.webgpuviewer.viewer.ImageViewerContinuousState
@@ -18,15 +25,20 @@ import app.akaread.ui.reader.model.ReaderPage
 import app.akaread.ui.reader.viewer.computeContinuousChapterProgress
 import app.akaread.ui.reader.viewer.computeContinuousScrollOffsetPx
 import app.akaread.ui.reader.viewer.computeContinuousSeekTarget
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.max
+import kotlin.math.pow
 import kotlin.math.roundToInt
 
 private const val SCROLL_END_DELAY_MS = 100L
 private const val SCROLL_STEP_FRACTION = 0.75f
+private const val SCROLL_STEP_DURATION_MS = 525
+
+private val ScrollStepEasing = Easing { fraction -> 1f - (1f - fraction).pow(5) }
 
 class WebGpuViewerContinuous(
     activity: ReaderActivity,
@@ -152,11 +164,21 @@ class WebGpuViewerContinuous(
                 modifier =
                     Modifier
                         .fillMaxSize()
-                        .padding(horizontal = horizontalPadding),
+                        .padding(horizontal = horizontalPadding)
+                        .keepTapsWhileFlinging(),
                 state = state,
             )
         }
     }
+
+    // webgpuviewer drops the tap that lands while isFlinging is set; its own down handler still stops the motion.
+    private fun Modifier.keepTapsWhileFlinging(): Modifier =
+        pointerInput(state) {
+            awaitEachGesture {
+                awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                state.isFlinging = false
+            }
+        }
 
     override fun onWebtoonSidePaddingChanged(sidePadding: Int) {
         sidePaddingPercent = sidePadding
@@ -257,12 +279,39 @@ class WebGpuViewerContinuous(
     private fun scrollStep(direction: Int) {
         pendingSubPageRestore = null
         val delta = direction * state.height * SCROLL_STEP_FRACTION
-        if (usePageTransitions) {
-            state.animateScroll(delta)
+        val animationScope = state.scope
+        if (usePageTransitions && animationScope != null) {
+            animateScrollStep(delta, animationScope)
         } else {
             state.scrollBy(delta)
             state.invalidate()
         }
+    }
+
+    private fun animateScrollStep(
+        delta: Float,
+        animationScope: CoroutineScope,
+    ) {
+        state.animationJob?.cancel()
+        state.animationJob =
+            animationScope.launch {
+                state.isFlinging = true
+                try {
+                    var applied = 0f
+                    animate(
+                        initialValue = 0f,
+                        targetValue = delta,
+                        animationSpec = tween(SCROLL_STEP_DURATION_MS, easing = ScrollStepEasing),
+                    ) { value, _ ->
+                        state.scrollBy(value - applied)
+                        applied = value
+                        state.invalidate()
+                    }
+                } finally {
+                    if (state.animationJob === coroutineContext[Job]) state.isFlinging = false
+                    state.invalidate()
+                }
+            }
     }
 
     override fun moveRight() = scrollStep(1)

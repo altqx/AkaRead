@@ -13,6 +13,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
 import app.akaread.ui.navigation.AkaNavKey
 import dev.chrisbanes.haze.HazeState
+import kotlin.math.roundToInt
 
 data class ShellMenuItem(
     val id: Int,
@@ -113,11 +114,27 @@ class MainShellState {
 
     var statusBarHeightPx by mutableIntStateOf(0)
     var actualAppBarHeightPx by mutableIntStateOf(0)
-    var visibleTopBarBottomPx by mutableIntStateOf(0)
+    var measuredTopBarHeightPx by mutableIntStateOf(0)
     var restingAppBarHeightPx by mutableIntStateOf(0)
     var bottomBarHeightPx by mutableIntStateOf(0)
     var navBarHeightPx by mutableIntStateOf(0)
     var filterButtonAnchorBottomPx by mutableIntStateOf(0)
+
+    val visibleTopBarBottomPx: Int
+        get() {
+            val expandedBottomPx =
+                when {
+                    !actionModeActive && !appBarVisible -> statusBarHeightPx
+                    measuredTopBarHeightPx > 0 -> measuredTopBarHeightPx
+                    else -> statusBarHeightPx + restingAppBarHeightPx
+                }
+            val canCollapse =
+                !actionModeActive && appBarVisible && !searchActive && appBarContainerColor == null && !isTablet
+            if (!canCollapse || expandedBottomPx <= statusBarHeightPx) return expandedBottomPx
+            val progress = appBarScrollProgress.coerceIn(0f, 1f)
+            val hiddenFraction = if (hasMorphingHeader) ((progress - 0.5f) / 0.5f).coerceIn(0f, 1f) else progress
+            return statusBarHeightPx + ((expandedBottomPx - statusBarHeightPx) * (1f - hiddenFraction)).roundToInt()
+        }
 
     val restingTopPaddingPx: Int
         get() = statusBarHeightPx + if (appBarVisible) restingAppBarHeightPx else 0

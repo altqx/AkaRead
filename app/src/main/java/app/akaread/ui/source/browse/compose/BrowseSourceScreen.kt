@@ -59,7 +59,6 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -88,6 +87,7 @@ import app.akaread.ui.library.LibraryItem
 import app.akaread.ui.main.compose.LocalBlurBarsEnabled
 import app.akaread.ui.main.compose.blurBarBackground
 import app.akaread.ui.main.compose.blurBarSource
+import app.akaread.ui.main.compose.slideBlurBarVertically
 import app.akaread.util.view.numberOfRowsForValue
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -323,9 +323,8 @@ fun BrowseSourceScreen(
                         .align(Alignment.BottomCenter)
                         .fillMaxWidth()
                         .padding(bottom = bottomPadding + 8.dp)
-                        .graphicsLayer {
-                            val progress = bottomBarHiddenProgressProvider().coerceIn(0f, 1f)
-                            translationY = (floatingBarHeightPx + bottomOffsetPx) * progress
+                        .slideBlurBarVertically {
+                            (floatingBarHeightPx + bottomOffsetPx) * bottomBarHiddenProgressProvider().coerceIn(0f, 1f)
                         },
                 contentAlignment = Alignment.Center,
             ) {
