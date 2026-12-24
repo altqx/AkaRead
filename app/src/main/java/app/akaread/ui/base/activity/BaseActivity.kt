@@ -6,6 +6,7 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.viewbinding.ViewBinding
 import app.akaread.data.preference.PreferencesHelper
 import app.akaread.di.fromAppGraph
+import app.akaread.ui.eink.TrueEinkActivityHelper
 import app.akaread.ui.main.SearchActivity
 import app.akaread.ui.security.SecureActivityDelegate
 import app.akaread.util.system.getThemeWithExtras
@@ -24,6 +25,7 @@ abstract class BaseActivity<VB : ViewBinding> : AppCompatActivity() {
         updatedTheme = null
         setThemeByPref(preferences)
         super.onCreate(savedInstanceState)
+        TrueEinkActivityHelper.applyToActivity(this, preferences.trueEinkMode().get())
         SecureActivityDelegate.setSecure(this)
     }
 

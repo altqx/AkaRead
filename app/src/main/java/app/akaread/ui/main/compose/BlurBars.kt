@@ -21,8 +21,11 @@ import app.akaread.util.system.powerManager
 @Composable
 fun rememberBlurBarsEnabled(): Boolean {
     val context = LocalContext.current
-    val pref = remember { AppGraph.get().preferencesHelper.blurBarsEnabled() }
+    val prefs = remember { AppGraph.get().preferencesHelper }
+    val pref = remember(prefs) { prefs.blurBarsEnabled() }
     val enabled by pref.asFlow().collectAsState(initial = pref.get())
+    val trueEinkPref = remember(prefs) { prefs.trueEinkMode() }
+    val trueEinkEnabled by trueEinkPref.asFlow().collectAsState(initial = trueEinkPref.get())
     var powerSave by remember(context) { mutableStateOf(context.powerManager.isPowerSaveMode) }
     DisposableEffect(context) {
         val receiver =
@@ -38,5 +41,5 @@ fun rememberBlurBarsEnabled(): Boolean {
         ContextCompat.registerReceiver(context, receiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
         onDispose { context.unregisterReceiver(receiver) }
     }
-    return enabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !powerSave
+    return enabled && !trueEinkEnabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !powerSave
 }

@@ -74,6 +74,21 @@ fun resolveSettingsSurfacePalette(
         )
     }
 
+    val isTrueEink =
+        surface == Color.White &&
+            background == Color.White &&
+            surfaceContainer == Color.White &&
+            outlineVariant == Color.Black
+    if (isTrueEink) {
+        return SettingsSurfacePalette(
+            canvas = Color.White,
+            card = Color.White,
+            cardElevated = Color.White,
+            cardBorder = Color.Black,
+            isAmoled = false,
+        )
+    }
+
     val isLight = surface.luminance() > 0.5f
     if (isLight) {
         val card = surfaceContainerLowest

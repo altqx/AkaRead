@@ -57,6 +57,9 @@ class SettingsAppearanceController : ComposeSettingsController() {
         val lightTheme by preferences.lightTheme().collectAsState()
         val darkTheme by preferences.darkTheme().collectAsState()
         val themeDarkAmoled by preferences.themeDarkAmoled().collectAsState()
+        val trueEinkMode by preferences.trueEinkMode().collectAsState()
+        val trueEinkBoldTypography by preferences.trueEinkBoldTypography().collectAsState()
+        val paginatedLibraryMode by preferences.paginatedLibraryMode().collectAsState()
         val useLargeToolbar by preferences.useLargeToolbar().collectAsState()
         val showChapterMissingWarnings by preferences.showChapterMissingWarnings().collectAsState()
         val renderDescriptionImages by preferences.renderDescriptionImages().collectAsState()
@@ -101,6 +104,9 @@ class SettingsAppearanceController : ComposeSettingsController() {
             nightMode = nightMode,
             followSystemTheme = nightMode == AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM,
             themeDarkAmoled = themeDarkAmoled,
+            trueEinkMode = trueEinkMode,
+            trueEinkBoldTypography = trueEinkBoldTypography,
+            paginatedLibraryMode = paginatedLibraryMode,
             systemInDarkTheme = context.isInNightMode(),
             useLargeToolbar = useLargeToolbar,
             showChapterMissingWarnings = showChapterMissingWarnings,
@@ -120,6 +126,12 @@ class SettingsAppearanceController : ComposeSettingsController() {
             onNightModeChange = { onNightModeChange(it, context) },
             onFollowSystemThemeChange = { onFollowSystemChange(it, context) },
             onThemeDarkAmoledChange = { onThemeDarkAmoledChange(it, context) },
+            onTrueEinkModeChange = { enabled ->
+                preferences.trueEinkMode().set(enabled)
+                recreateActivity()
+            },
+            onTrueEinkBoldTypographyChange = { preferences.trueEinkBoldTypography().set(it) },
+            onPaginatedLibraryModeChange = { preferences.paginatedLibraryMode().set(it) },
             onUseLargeToolbarChange = ::onUseLargeToolbarChange,
             onShowChapterMissingWarningsChange = { preferences.showChapterMissingWarnings().set(it) },
             onThemeMangaDetailsChange = { value ->
@@ -308,6 +320,23 @@ class SettingsAppearanceController : ComposeSettingsController() {
                         }
                         true
                     }
+                }
+                switchPreference {
+                    bindTo(preferences.trueEinkMode())
+                    titleRes = R.string.true_eink_mode
+                    summaryRes = R.string.true_eink_mode_summary
+                }
+
+                switchPreference {
+                    bindTo(preferences.trueEinkBoldTypography())
+                    titleRes = R.string.true_eink_bold_typography
+                    summaryRes = R.string.true_eink_bold_typography_summary
+                }
+
+                switchPreference {
+                    bindTo(preferences.paginatedLibraryMode())
+                    titleRes = R.string.paginated_library_mode
+                    summaryRes = R.string.paginated_library_mode_summary
                 }
             }
 

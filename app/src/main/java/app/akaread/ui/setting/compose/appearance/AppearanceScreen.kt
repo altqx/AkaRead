@@ -42,6 +42,9 @@ fun AppearanceScreen(
     nightMode: Int,
     followSystemTheme: Boolean,
     themeDarkAmoled: Boolean,
+    trueEinkMode: Boolean = false,
+    trueEinkBoldTypography: Boolean = false,
+    paginatedLibraryMode: Boolean = false,
     systemInDarkTheme: Boolean,
     useLargeToolbar: Boolean,
     showChapterMissingWarnings: Boolean,
@@ -61,6 +64,9 @@ fun AppearanceScreen(
     onNightModeChange: (Int) -> Unit = {},
     onFollowSystemThemeChange: (Boolean) -> Unit,
     onThemeDarkAmoledChange: (Boolean) -> Unit,
+    onTrueEinkModeChange: (Boolean) -> Unit = {},
+    onTrueEinkBoldTypographyChange: (Boolean) -> Unit = {},
+    onPaginatedLibraryModeChange: (Boolean) -> Unit = {},
     onUseLargeToolbarChange: (Boolean) -> Unit,
     onShowChapterMissingWarningsChange: (Boolean) -> Unit,
     onThemeMangaDetailsChange: (Boolean) -> Unit,
@@ -126,6 +132,9 @@ fun AppearanceScreen(
                     put("theme_preference", 0)
                     put("night_mode_switch", 0)
                     put(Keys.themeDarkAmoled, 0)
+                    put(Keys.trueEinkMode, 0)
+                    put(Keys.trueEinkBoldTypography, 0)
+                    put(Keys.paginatedLibraryMode, 0)
                     put("use_large_toolbar", 0)
                     put("pref_category_details_page", 1)
                     put(Keys.showChapterMissingWarnings, 1)
@@ -205,6 +214,38 @@ fun AppearanceScreen(
                                 highlighted = highlightedKey == Keys.themeDarkAmoled,
                             )
                         }
+                    }
+                    item { shapes ->
+                        SwitchPreferenceRow(
+                            title = stringResource(R.string.true_eink_mode),
+                            summary = stringResource(R.string.true_eink_mode_summary),
+                            checked = trueEinkMode,
+                            onCheckedChange = onTrueEinkModeChange,
+                            shapes = shapes,
+                            highlighted = highlightedKey == Keys.trueEinkMode,
+                        )
+                    }
+                    if (trueEinkMode) {
+                        item { shapes ->
+                            SwitchPreferenceRow(
+                                title = stringResource(R.string.true_eink_bold_typography),
+                                summary = stringResource(R.string.true_eink_bold_typography_summary),
+                                checked = trueEinkBoldTypography,
+                                onCheckedChange = onTrueEinkBoldTypographyChange,
+                                shapes = shapes,
+                                highlighted = highlightedKey == Keys.trueEinkBoldTypography,
+                            )
+                        }
+                    }
+                    item { shapes ->
+                        SwitchPreferenceRow(
+                            title = stringResource(R.string.paginated_library_mode),
+                            summary = stringResource(R.string.paginated_library_mode_summary),
+                            checked = paginatedLibraryMode,
+                            onCheckedChange = onPaginatedLibraryModeChange,
+                            shapes = shapes,
+                            highlighted = highlightedKey == Keys.paginatedLibraryMode,
+                        )
                     }
                     item { shapes ->
                         SwitchPreferenceRow(

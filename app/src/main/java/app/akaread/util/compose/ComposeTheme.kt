@@ -2,13 +2,17 @@ package app.akaread.util.compose
 
 import android.content.Context
 import android.util.TypedValue
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialExpressiveTheme
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
@@ -17,6 +21,12 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
 import androidx.core.graphics.ColorUtils
 import app.akaread.R
+import app.akaread.di.AppGraph
+import app.akaread.ui.eink.LocalTrueEinkUiPolicy
+import app.akaread.ui.eink.NoRippleIndication
+import app.akaread.ui.eink.TrueEinkUiPolicy
+import app.akaread.ui.eink.trueEinkColorScheme
+import app.akaread.ui.eink.trueEinkTypography
 import app.akaread.ui.main.compose.LocalBlurBarsEnabled
 import app.akaread.ui.main.compose.rememberBlurBarsEnabled
 
@@ -100,13 +110,37 @@ fun Context.toComposeColorScheme(): ColorScheme {
 fun AppComposeTheme(content: @Composable () -> Unit) {
     val context = LocalContext.current
     val uiMode = LocalConfiguration.current.uiMode
-    val colorScheme = remember(context, uiMode) { context.toComposeColorScheme() }
-    val blurBarsEnabled = rememberBlurBarsEnabled()
-    MaterialExpressiveTheme(colorScheme = colorScheme) {
-        CompositionLocalProvider(
-            LocalContentColor provides colorScheme.onSurface,
-            LocalBlurBarsEnabled provides blurBarsEnabled,
-        ) {
+    val prefs = remember { AppGraph.get().preferencesHelper }
+    val trueEinkPref = remember(prefs) { prefs.trueEinkMode() }
+    val trueEinkEnabled by trueEinkPref.asFlow().collectAsState(initial = trueEinkPref.get())
+    val boldTypographyPref = remember(prefs) { prefs.trueEinkBoldTypography() }
+    val boldTypography by boldTypographyPref.asFlow().collectAsState(initial = boldTypographyPref.get())
+    val einkPolicy =
+        remember(trueEinkEnabled, boldTypography) {
+            TrueEinkUiPolicy.create(enabled = trueEinkEnabled, boldTypography = boldTypography)
+        }
+    val baseColorScheme = remember(context, uiMode) { context.toComposeColorScheme() }
+    val colorScheme = if (einkPolicy.enabled) remember { trueEinkColorScheme() } else baseColorScheme
+    val blurBarsEnabled = if (einkPolicy.enabled) false else rememberBlurBarsEnabled()
+    val baseTypography = MaterialTheme.typography
+    val typography =
+        remember(baseTypography, einkPolicy) {
+            trueEinkTypography(baseTypography, einkPolicy)
+        }
+    MaterialExpressiveTheme(
+        colorScheme = colorScheme,
+        typography = typography,
+    ) {
+        val providers =
+            buildList {
+                add(LocalContentColor provides colorScheme.onSurface)
+                add(LocalBlurBarsEnabled provides blurBarsEnabled)
+                add(LocalTrueEinkUiPolicy provides einkPolicy)
+                if (!einkPolicy.ripplesEnabled) {
+                    add(LocalIndication provides NoRippleIndication)
+                }
+            }
+        CompositionLocalProvider(*providers.toTypedArray()) {
             content()
         }
     }

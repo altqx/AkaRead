@@ -114,6 +114,9 @@ import app.akaread.ui.reader.model.ReaderPage
 import app.akaread.ui.reader.model.ViewerChapters
 import app.akaread.ui.reader.settings.FlashColor
 import app.akaread.ui.reader.settings.OrientationType
+import app.akaread.di.fromAppGraph
+import app.akaread.ui.eink.EpdAction
+import app.akaread.ui.eink.EpdWaveformController
 import app.akaread.ui.reader.settings.PageLayout
 import app.akaread.ui.reader.settings.ReaderBottomButton
 import app.akaread.ui.reader.settings.ReadingModeType
@@ -278,6 +281,7 @@ class ReaderActivity :
         }
 
     private val composeChromeState = ReaderComposeChromeState()
+    private val epdWaveformController: EpdWaveformController by fromAppGraph { it.epdWaveformController }
     private var composeChromeView: ComposeView? = null
     private var needsReaderRecreateOnSettingsDismiss = false
     private var audioController: ReaderAudioController? = null
@@ -2952,6 +2956,11 @@ class ReaderActivity :
     ) {
         viewModel.onPageSelected(page, hasExtraPage)
         flashPage()
+        if (preferences.epdWaveformControl().get()) {
+            epdWaveformController.preferRegalForPageTurns = preferences.epdPreferRegal().get()
+            epdWaveformController.fullRefreshEveryNPages = preferences.epdFullRefreshInterval().get()
+            epdWaveformController.dispatch(EpdAction.PAGE_TURN, binding.viewerContainer)
+        }
         syncChapterAudioState(page.chapter)
         audioController?.onPageSelected(page)
         val pages = page.chapter.pages ?: return

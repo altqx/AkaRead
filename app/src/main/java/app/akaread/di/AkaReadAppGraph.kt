@@ -63,6 +63,9 @@ import app.akaread.source.SourceManager
 import app.akaread.source.selfhosted.SelfHostedServerStore
 import app.akaread.source.selfhosted.WebDavArchiveLruCache
 import app.akaread.source.selfhosted.WebDavRemoteLibraryProvider
+import app.akaread.ui.eink.EpdWaveformController
+import app.akaread.ui.eink.FrontlightController
+import app.akaread.ui.eink.PaginatedLibraryController
 import app.akaread.ui.library.smart.CategoryAutoMoveEngine
 import app.akaread.ui.library.smart.CategorySubFolderManager
 import app.akaread.ui.library.smart.SmartCategoryManager
@@ -150,6 +153,9 @@ interface AkaReadAppGraph {
     val readingListManager: ReadingListManager
     val selfHostedServerStore: SelfHostedServerStore
     val webDavRemoteLibraryProvider: WebDavRemoteLibraryProvider
+    val epdWaveformController: EpdWaveformController
+    val frontlightController: FrontlightController
+    val paginatedLibraryController: PaginatedLibraryController
 
     @Provides
     @SingleIn(AppScope::class)
@@ -540,6 +546,22 @@ interface AkaReadAppGraph {
             client = networkHelper.client,
             archiveCache = WebDavArchiveLruCache(java.io.File(context.cacheDir, "webdav_archives")),
         )
+
+    @Provides
+    @SingleIn(AppScope::class)
+    fun provideEpdWaveformController(preferencesHelper: PreferencesHelper): EpdWaveformController =
+        EpdWaveformController(
+            preferRegalForPageTurns = preferencesHelper.epdPreferRegal().get(),
+            fullRefreshEveryNPages = preferencesHelper.epdFullRefreshInterval().get(),
+        )
+
+    @Provides
+    @SingleIn(AppScope::class)
+    fun provideFrontlightController(): FrontlightController = FrontlightController()
+
+    @Provides
+    @SingleIn(AppScope::class)
+    fun providePaginatedLibraryController(): PaginatedLibraryController = PaginatedLibraryController()
 
     @DependencyGraph.Factory
     fun interface Factory {

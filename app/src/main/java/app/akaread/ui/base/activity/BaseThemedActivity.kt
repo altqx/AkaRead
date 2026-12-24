@@ -5,6 +5,7 @@ import android.os.Bundle
 import androidx.appcompat.app.AppCompatActivity
 import app.akaread.data.preference.PreferencesHelper
 import app.akaread.di.fromAppGraph
+import app.akaread.ui.eink.TrueEinkActivityHelper
 import app.akaread.util.system.getThemeWithExtras
 import app.akaread.util.system.setLocaleByAppCompat
 import app.akaread.util.system.setThemeByPref
@@ -18,6 +19,7 @@ abstract class BaseThemedActivity : AppCompatActivity() {
         updatedTheme = null
         setThemeByPref(preferences)
         super.onCreate(savedInstanceState)
+        TrueEinkActivityHelper.applyToActivity(this, preferences.trueEinkMode().get())
     }
 
     override fun getTheme(): Resources.Theme {

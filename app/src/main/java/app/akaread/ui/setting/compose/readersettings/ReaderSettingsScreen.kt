@@ -204,6 +204,14 @@ fun ReaderSettingsScreen(
     val flashPageInterval by flashPageIntervalPref.collectAsState()
     val flashColorPref = remember { preferences.flashColor() }
     val flashColor by flashColorPref.collectAsState()
+    val epdWaveformControlPref = remember { preferences.epdWaveformControl() }
+    val epdWaveformControl by epdWaveformControlPref.collectAsState()
+    val epdPreferRegalPref = remember { preferences.epdPreferRegal() }
+    val epdPreferRegal by epdPreferRegalPref.collectAsState()
+    val epdFullRefreshIntervalPref = remember { preferences.epdFullRefreshInterval() }
+    val epdFullRefreshInterval by epdFullRefreshIntervalPref.collectAsState()
+    val frontlightEdgeGesturesPref = remember { preferences.frontlightEdgeGestures() }
+    val frontlightEdgeGestures by frontlightEdgeGesturesPref.collectAsState()
 
     val readerBackgroundMusicEnabledPref = remember { preferences.readerBackgroundMusicEnabled() }
     val readerBackgroundMusicEnabled by readerBackgroundMusicEnabledPref.collectAsState()
@@ -478,6 +486,10 @@ fun ReaderSettingsScreen(
                 put(Keys.flashDurationMillis, 3)
                 put(Keys.flashPageInterval, 3)
                 put(Keys.flashColor, 3)
+                put(Keys.epdWaveformControl, 3)
+                put(Keys.epdPreferRegal, 3)
+                put(Keys.epdFullRefreshInterval, 3)
+                put(Keys.frontlightEdgeGestures, 3)
                 put("category_audio", 4)
                 put(Keys.readerBackgroundMusicEnabled, 4)
                 put(Keys.readerBackgroundMusicVolume, 4)
@@ -1001,6 +1013,59 @@ fun ReaderSettingsScreen(
                             highlighted = highlightedKey == Keys.flashColor,
                         )
                     }
+                }
+                item { shapes ->
+                    SwitchPreferenceRow(
+                        title = stringResource(R.string.epd_waveform_control),
+                        summary = stringResource(R.string.epd_waveform_control_summary),
+                        checked = epdWaveformControl,
+                        onCheckedChange = { epdWaveformControlPref.set(it) },
+                        shapes = shapes,
+                        highlighted = highlightedKey == Keys.epdWaveformControl,
+                    )
+                }
+                if (epdWaveformControl) {
+                    item { shapes ->
+                        SwitchPreferenceRow(
+                            title = stringResource(R.string.epd_prefer_regal),
+                            summary = stringResource(R.string.epd_prefer_regal_summary),
+                            checked = epdPreferRegal,
+                            onCheckedChange = { epdPreferRegalPref.set(it) },
+                            shapes = shapes,
+                            highlighted = highlightedKey == Keys.epdPreferRegal,
+                        )
+                    }
+                    item { shapes ->
+                        SliderPreferenceRow(
+                            title = stringResource(R.string.epd_full_refresh_interval),
+                            value = epdFullRefreshInterval.toFloat(),
+                            valueRange = 0f..20f,
+                            steps = 19,
+                            valueLabel =
+                                if (epdFullRefreshInterval == 0) {
+                                    stringResource(R.string.epd_full_refresh_off)
+                                } else {
+                                    context.resources.getQuantityString(
+                                        R.plurals.pages_plural,
+                                        epdFullRefreshInterval,
+                                        epdFullRefreshInterval,
+                                    )
+                                },
+                            onValueChange = { epdFullRefreshIntervalPref.set(it.roundToInt().coerceIn(0, 20)) },
+                            shapes = shapes,
+                            highlighted = highlightedKey == Keys.epdFullRefreshInterval,
+                        )
+                    }
+                }
+                item { shapes ->
+                    SwitchPreferenceRow(
+                        title = stringResource(R.string.frontlight_edge_gestures),
+                        summary = stringResource(R.string.frontlight_edge_gestures_summary),
+                        checked = frontlightEdgeGestures,
+                        onCheckedChange = { frontlightEdgeGesturesPref.set(it) },
+                        shapes = shapes,
+                        highlighted = highlightedKey == Keys.frontlightEdgeGestures,
+                    )
                 }
             }
         }

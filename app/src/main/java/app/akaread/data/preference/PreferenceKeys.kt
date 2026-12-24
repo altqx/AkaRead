@@ -48,6 +48,20 @@ object PreferenceKeys {
 
     const val flashColor = "pref_reader_flash_color"
 
+    const val trueEinkMode = "pref_true_eink_mode"
+
+    const val trueEinkBoldTypography = "pref_true_eink_bold_typography"
+
+    const val paginatedLibraryMode = "pref_paginated_library_mode"
+
+    const val epdWaveformControl = "pref_epd_waveform_control"
+
+    const val epdPreferRegal = "pref_epd_prefer_regal"
+
+    const val epdFullRefreshInterval = "pref_epd_full_refresh_interval"
+
+    const val frontlightEdgeGestures = "pref_frontlight_edge_gestures"
+
     const val readerBackgroundMusicEnabled = "pref_reader_background_music_enabled"
 
     const val readerBackgroundMusicVolume = "pref_reader_background_music_volume"

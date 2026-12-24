@@ -204,6 +204,20 @@ class PreferencesHelper(
 
     fun flashColor() = flowPrefs.getEnum(Keys.flashColor, FlashColor.BLACK)
 
+    fun trueEinkMode() = flowPrefs.getBoolean(Keys.trueEinkMode, false)
+
+    fun trueEinkBoldTypography() = flowPrefs.getBoolean(Keys.trueEinkBoldTypography, false)
+
+    fun paginatedLibraryMode() = flowPrefs.getBoolean(Keys.paginatedLibraryMode, false)
+
+    fun epdWaveformControl() = flowPrefs.getBoolean(Keys.epdWaveformControl, false)
+
+    fun epdPreferRegal() = flowPrefs.getBoolean(Keys.epdPreferRegal, false)
+
+    fun epdFullRefreshInterval() = flowPrefs.getInt(Keys.epdFullRefreshInterval, 6)
+
+    fun frontlightEdgeGestures() = flowPrefs.getBoolean(Keys.frontlightEdgeGestures, false)
+
     fun readerBackgroundMusicEnabled() = flowPrefs.getBoolean(Keys.readerBackgroundMusicEnabled, true)
 
     fun readerBackgroundMusicVolume() = flowPrefs.getInt(Keys.readerBackgroundMusicVolume, 80)

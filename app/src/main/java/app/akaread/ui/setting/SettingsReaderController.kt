@@ -337,6 +337,35 @@ class SettingsReaderController : ComposeSettingsController() {
                         )
                     visibleIf(preferences.flashOnPageChange()) { it }
                 }
+                switchPreference {
+                    bindTo(preferences.epdWaveformControl())
+                    titleRes = R.string.epd_waveform_control
+                    summaryRes = R.string.epd_waveform_control_summary
+                }
+                switchPreference {
+                    bindTo(preferences.epdPreferRegal())
+                    titleRes = R.string.epd_prefer_regal
+                    summaryRes = R.string.epd_prefer_regal_summary
+                    visibleIf(preferences.epdWaveformControl()) { it }
+                }
+                sliderPreference {
+                    bindTo(preferences.epdFullRefreshInterval())
+                    titleRes = R.string.epd_full_refresh_interval
+                    entryValues = (0..20).toList()
+                    valueFormatter = { count ->
+                        if (count == 0) {
+                            context.getString(R.string.epd_full_refresh_off)
+                        } else {
+                            context.resources.getQuantityString(R.plurals.pages_plural, count, count)
+                        }
+                    }
+                    visibleIf(preferences.epdWaveformControl()) { it }
+                }
+                switchPreference {
+                    bindTo(preferences.frontlightEdgeGestures())
+                    titleRes = R.string.frontlight_edge_gestures
+                    summaryRes = R.string.frontlight_edge_gestures_summary
+                }
             }
 
             preferenceCategory {
