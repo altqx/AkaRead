@@ -3,43 +3,33 @@ package app.akaread.ui.setting.compose
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -75,7 +65,6 @@ fun SettingsMainScreen(
     entries: List<SettingsMainEntry>,
     modifier: Modifier = Modifier,
     contentPadding: PaddingValues = PaddingValues(),
-    onSearchClick: (() -> Unit)? = null,
     twoPane: Boolean = false,
     selectedTitleRes: Int? = null,
     listPaneWidth: Dp = 280.dp,
@@ -89,17 +78,14 @@ fun SettingsMainScreen(
                 if (groupEntries.isEmpty()) null else group to groupEntries
             }
         }
-    val hasSearchHeader = onSearchClick != null
     val listState = rememberLazyListState()
     val keyToIndex =
-        remember(groupedSections, hasSearchHeader) {
+        remember(groupedSections) {
             buildMap {
-                var lazyIndex = if (hasSearchHeader) 1 else 0
-                groupedSections.forEach { (_, sectionEntries) ->
+                groupedSections.forEachIndexed { lazyIndex, (_, sectionEntries) ->
                     sectionEntries.forEach { entry ->
                         put(entry.titleRes.toString(), lazyIndex)
                     }
-                    lazyIndex++
                 }
             }
         }
@@ -116,14 +102,6 @@ fun SettingsMainScreen(
                     bottom = contentPadding.calculateBottomPadding() + 20.dp,
                 ),
         ) {
-            if (onSearchClick != null) {
-                item(key = "settings_search_pill") {
-                    SettingsSearchPill(
-                        onClick = onSearchClick,
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
-                    )
-                }
-            }
             items(groupedSections, key = { it.first.name }) { (group, sectionEntries) ->
                 SettingsHubSectionCard(
                     group = group,
@@ -153,14 +131,6 @@ fun SettingsMainScreen(
                     bottom = bottomPadding + 16.dp,
                 ),
         ) {
-            if (onSearchClick != null) {
-                item(key = "settings_search_pill") {
-                    SettingsSearchPill(
-                        onClick = onSearchClick,
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
-                    )
-                }
-            }
             items(groupedSections, key = { it.first.name }) { (group, sectionEntries) ->
                 SettingsHubSectionCard(
                     group = group,
@@ -213,48 +183,6 @@ fun SettingsMainScreen(
                     detailContent()
                 }
             }
-        }
-    }
-}
-
-@Composable
-private fun SettingsSearchPill(
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val palette = rememberSettingsSurfacePalette()
-    val shape = CircleShape
-    Surface(
-        shape = shape,
-        color = palette.cardElevated,
-        contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-        border = palette.cardBorder?.let { BorderStroke(1.dp, it) },
-        modifier = modifier.fillMaxWidth(),
-    ) {
-        Row(
-            modifier =
-                Modifier
-                    .fillMaxWidth()
-                    .defaultMinSize(minHeight = 52.dp)
-                    .clip(shape)
-                    .clickable(role = Role.Button, onClick = onClick)
-                    .padding(horizontal = 18.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Icon(
-                imageVector = Icons.Rounded.Search,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(22.dp),
-            )
-            Spacer(modifier = Modifier.width(12.dp))
-            Text(
-                text = stringResource(R.string.search_settings),
-                style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
         }
     }
 }

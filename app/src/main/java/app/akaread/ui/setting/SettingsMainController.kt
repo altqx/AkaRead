@@ -215,7 +215,6 @@ class SettingsMainController :
                     )
                 },
             contentPadding = contentPaddingValues(),
-            onSearchClick = ::openSearch,
             twoPane = useTwoPane,
             selectedTitleRes = selectedCategory.titleRes,
             listPaneWidth = SettingsLayoutPolicy.listPaneWidthDp(screenWidthDp).dp,
