@@ -43,7 +43,9 @@ import app.akaread.ui.reader.viewer.ChapterGap
 import app.akaread.ui.reader.viewer.chapterGaps
 import app.akaread.ui.security.SecureActivityDelegate
 import app.akaread.ui.library.smart.CategoryAutoMoveEngine
+import app.akaread.data.merged.MergedSeriesManager
 import app.akaread.util.chapter.ChapterFilter
+import app.akaread.util.chapter.ScanlatorPriorityEngine
 import app.akaread.util.chapter.ChapterSort
 import app.akaread.util.chapter.ChapterUtil
 import app.akaread.util.chapter.isRestricted
@@ -91,6 +93,7 @@ class MangaDetailsPresenter(
     private val customMangaManager: CustomMangaManager by fromAppGraph { it.customMangaManager }
     private val mangaShortcutManager: MangaShortcutManager by fromAppGraph { it.mangaShortcutManager }
     private val categoryAutoMoveEngine: CategoryAutoMoveEngine by fromAppGraph { it.categoryAutoMoveEngine }
+    private val mergedSeriesManager: MergedSeriesManager by fromAppGraph { it.mergedSeriesManager }
     val sourceManager: SourceManager by fromAppGraph { it.sourceManager }
 
     private val chapterSort = ChapterSort(manga, chapterFilter, preferences)
@@ -812,6 +815,30 @@ class MangaDetailsPresenter(
                 }
             }
             db.updateChaptersProgress(selectedChapters).executeAsBlocking()
+            if (preferences.syncReadAcrossDuplicateChapters().get()) {
+                val peerChapters = db.getChapters(manga).executeAsBlocking().toMutableList()
+                val mergedConfig = mergedSeriesManager.findConfigContaining(manga.url, manga.source)
+                if (mergedConfig != null && mergedConfig.settings.syncReadAcrossMerged) {
+                    val linkedTargets =
+                        buildList {
+                            add(mergedConfig.primaryUrl to mergedConfig.primarySourceId)
+                            mergedConfig.references.forEach { add(it.url to it.sourceId) }
+                        }
+                    linkedTargets.forEach { (url, sourceId) ->
+                        if (url == manga.url && sourceId == manga.source) return@forEach
+                        val linkedManga = db.getManga(url, sourceId).executeAsBlocking() ?: return@forEach
+                        peerChapters += db.getChapters(linkedManga).executeAsBlocking()
+                    }
+                }
+                val syncedDuplicates =
+                    ScanlatorPriorityEngine.syncReadFlagsAcrossDuplicates(
+                        updatedChapters = selectedChapters,
+                        allSeriesChapters = peerChapters,
+                    )
+                if (syncedDuplicates.isNotEmpty()) {
+                    db.updateChaptersProgress(syncedDuplicates).executeAsBlocking()
+                }
+            }
             if (read) {
                 categoryAutoMoveEngine.applyIfNeeded(db, manga)
             }

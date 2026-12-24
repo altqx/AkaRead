@@ -678,6 +678,14 @@
     <string name="action_remove_bookmark">Remove bookmark</string>
     <string name="share_chapter">Share chapter</string>
     <string name="chapter_discussions">Discussions</string>
+    <string name="merged_series">Merged series</string>
+    <string name="merged_series_source_priority">Source priority order</string>
+    <string name="scanlator_priority">Scanlator priority</string>
+    <string name="scanlator_filter_whitelist">Whitelist mode</string>
+    <string name="scanlator_filter_blacklist">Blacklist mode</string>
+    <string name="exclude_blank_scanlators">Exclude blank-scanlator chapters</string>
+    <string name="sync_read_across_duplicate_chapters">Sync read status across duplicate chapters</string>
+    <string name="enable_download_fallback">Download fallback on failure</string>
     <string name="source_not_installed_">Source not installed: %1$s</string>
     <string name="no_description">No description</string>
     <string name="mark_all_chapters_as_read">Mark all chapters as read?</string>

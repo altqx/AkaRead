@@ -11,7 +11,14 @@ import kotlin.time.Instant
 class ChapterFilter(
     val preferences: PreferencesHelper = AppGraph.get().preferencesHelper,
     val downloadManager: DownloadManager = AppGraph.get().downloadManager,
+    val scanlatorPriorityStore: ScanlatorPriorityStore = AppGraph.get().scanlatorPriorityStore,
 ) {
+    private fun scanlatorConfigFor(manga: Manga): ScanlatorPriorityConfig =
+        scanlatorPriorityStore.getConfig(
+            seriesKey = ScanlatorPriorityStore.seriesKey(manga.source, manga.url),
+            fallbackGlobalExcludeBlank = preferences.excludeBlankScanlators().get(),
+        )
+
     fun <T : Chapter> filterChapters(
         chapters: List<T>,
         manga: Manga,
@@ -25,6 +32,7 @@ class ChapterFilter(
             bookmarkedFilter = manga.bookmarkedFilter(preferences),
             accessFilter = manga.accessFilter(preferences),
             allowedLanguages = allowedLanguages,
+            scanlatorPriorityConfig = scanlatorConfigFor(manga),
             isDownloaded = { chapter -> downloadManager.isChapterDownloaded(chapter, manga) },
         )
 
@@ -40,6 +48,7 @@ class ChapterFilter(
             skipRead = preferences.skipRead(),
             skipFiltered = preferences.skipFiltered(),
             skipDupe = preferences.skipDupe().get(),
+            scanlatorPriorityConfig = scanlatorConfigFor(manga),
             applyChapterFilters = { list -> filterChapters(list, manga) },
         )
 
@@ -96,6 +105,7 @@ internal fun <T : Chapter> filterChaptersByFlags(
     bookmarkedFilter: Int = manga.bookmarkedFilter,
     accessFilter: Int = manga.accessFilter,
     allowedLanguages: Set<String> = emptySet(),
+    scanlatorPriorityConfig: ScanlatorPriorityConfig = ScanlatorPriorityConfig(),
     isDownloaded: (T) -> Boolean = { false },
     now: Instant = Clock.System.now(),
 ): List<T> {
@@ -113,7 +123,7 @@ internal fun <T : Chapter> filterChaptersByFlags(
             chapters
                 .filterChaptersByScanlators(manga)
                 .filterChaptersByLanguages(allowedLanguages)
-        }
+        }.let { ScanlatorPriorityEngine.filterByScanlatorPriority(it, scanlatorPriorityConfig) }
     return if (
         readEnabled ||
         unreadEnabled ||
@@ -151,11 +161,13 @@ internal fun <T : Chapter> filterChaptersForReaderInternal(
     skipRead: Boolean = false,
     skipFiltered: Boolean = false,
     skipDupe: Boolean = false,
+    scanlatorPriorityConfig: ScanlatorPriorityConfig = ScanlatorPriorityConfig(),
     applyChapterFilters: (List<T>) -> List<T> = { it },
     now: Instant = Clock.System.now(),
 ): List<T> {
     var filteredChapters =
         with(ChapterFilter) { chapters.filterChaptersByScanlators(manga) }
+            .let { ScanlatorPriorityEngine.filterByScanlatorPriority(it, scanlatorPriorityConfig) }
             .filterNot { it.isRestricted(now) }
 
     if (skipRead) {
@@ -165,10 +177,29 @@ internal fun <T : Chapter> filterChaptersForReaderInternal(
         filteredChapters = applyChapterFilters(filteredChapters)
     }
     if (skipDupe) {
-        filteredChapters =
-            filteredChapters
-                .groupBy { it.chapter_number }
-                .map { (_, grouped) ->
+        val deduped = mutableListOf<T>()
+        val recognizedGroups = LinkedHashMap<Float, MutableList<T>>()
+        val resultOrder = mutableListOf<Any>()
+
+        filteredChapters.forEach { chapter ->
+            if (!chapter.isRecognizedNumber) {
+                resultOrder += chapter
+            } else {
+                val group = recognizedGroups[chapter.chapter_number]
+                if (group == null) {
+                    recognizedGroups[chapter.chapter_number] = mutableListOf(chapter)
+                    resultOrder += chapter.chapter_number
+                } else {
+                    group += chapter
+                }
+            }
+        }
+
+        resultOrder.forEach { item ->
+            @Suppress("UNCHECKED_CAST")
+            if (item is Float) {
+                val grouped = recognizedGroups.getValue(item)
+                val chosen =
                     grouped.find { it.id == selectedChapter?.id }
                         ?: grouped.find { it.scanlator == selectedChapter?.scanlator }
                         ?: grouped.find {
@@ -176,8 +207,16 @@ internal fun <T : Chapter> filterChaptersForReaderInternal(
                             val currScans = ChapterUtil.getScanlators(selectedChapter?.scanlator)
                             mainScans.isNotEmpty() && currScans.isNotEmpty() && mainScans.any { scanlator -> currScans.contains(scanlator) }
                         }
+                        ?: grouped.minByOrNull {
+                            ScanlatorPriorityEngine.priorityFor(it.scanlator, scanlatorPriorityConfig)
+                        }
                         ?: grouped.first()
-                }
+                deduped += chosen
+            } else {
+                deduped += item as T
+            }
+        }
+        filteredChapters = deduped
     }
 
     if (selectedChapter != null) {

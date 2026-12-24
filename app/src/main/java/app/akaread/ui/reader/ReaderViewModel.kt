@@ -51,7 +51,9 @@ import app.akaread.ui.reader.settings.OrientationType
 import app.akaread.ui.reader.settings.ReadingModeType
 import app.akaread.ui.reader.viewer.NormalizedCropRect
 import app.akaread.ui.reader.viewer.PanelCropAndStitch
+import app.akaread.data.merged.MergedSeriesManager
 import app.akaread.util.chapter.ChapterFilter
+import app.akaread.util.chapter.ScanlatorPriorityEngine
 import app.akaread.util.chapter.ChapterSort
 import app.akaread.util.chapter.ChapterUtil.Companion.preferredChapterName
 import app.akaread.util.chapter.syncChaptersWithSource
@@ -107,6 +109,7 @@ class ReaderViewModel(
     private val preferences: PreferencesHelper = AppGraph.get().preferencesHelper,
     private val chapterFilter: ChapterFilter = AppGraph.get().chapterFilter,
     private val categoryAutoMoveEngine: CategoryAutoMoveEngine = AppGraph.get().categoryAutoMoveEngine,
+    private val mergedSeriesManager: MergedSeriesManager = AppGraph.get().mergedSeriesManager,
 ) : ViewModel() {
     private val mutableState = MutableStateFlow(State())
     val state = mutableState.asStateFlow()
@@ -783,27 +786,37 @@ class ReaderViewModel(
         val manga = manga ?: return
         if (isIncognito()) return
         val markDuplicateAsRead =
-            preferences.markDuplicateReadChapterAsRead().get().contains(MARK_DUPLICATE_CHAPTER_READ_EXISTING)
+            preferences.syncReadAcrossDuplicateChapters().get() ||
+                preferences.markDuplicateReadChapterAsRead().get().contains(MARK_DUPLICATE_CHAPTER_READ_EXISTING)
         if (!markDuplicateAsRead || !readerChapter.chapter.isRecognizedNumber) return
 
-        val chapterNumber = readerChapter.chapter.chapter_number
-        val duplicateUnreadChapters =
-            db
-                .getChapters(manga)
-                .executeAsBlocking()
-                .filter { chapter ->
-                    !chapter.read && chapter.isRecognizedNumber && chapter.chapter_number == chapterNumber
+        val allChapters = db.getChapters(manga).executeAsBlocking().toMutableList()
+        val mergedConfig = mergedSeriesManager.findConfigContaining(manga.url, manga.source)
+        if (mergedConfig != null && mergedConfig.settings.syncReadAcrossMerged) {
+            val linkedTargets =
+                buildList {
+                    add(mergedConfig.primaryUrl to mergedConfig.primarySourceId)
+                    mergedConfig.references.forEach { add(it.url to it.sourceId) }
                 }
+            linkedTargets.forEach { (url, sourceId) ->
+                if (url == manga.url && sourceId == manga.source) return@forEach
+                val linkedManga = db.getManga(url, sourceId).executeAsBlocking() ?: return@forEach
+                allChapters += db.getChapters(linkedManga).executeAsBlocking()
+            }
+        }
+
+        val duplicateUnreadChapters =
+            ScanlatorPriorityEngine.syncReadFlagsAcrossDuplicates(
+                updatedChapters = listOf(readerChapter.chapter),
+                allSeriesChapters = allChapters,
+            )
         if (duplicateUnreadChapters.isEmpty()) return
 
-        duplicateUnreadChapters.forEach {
-            it.read = true
-            it.last_page_scroll_fraction = 0f
-        }
         db.updateChaptersProgress(duplicateUnreadChapters).executeAsBlocking()
 
         if (preferences.removeAfterReadSlots().get() != -1) {
-            val downloadedDuplicates = duplicateUnreadChapters.filter { downloadManager.isChapterDownloaded(it, manga) }
+            val downloadedDuplicates =
+                duplicateUnreadChapters.filter { it.manga_id == manga.id && downloadManager.isChapterDownloaded(it, manga) }
             if (downloadedDuplicates.isNotEmpty()) {
                 downloadManager.enqueueDeleteChapters(downloadedDuplicates, manga)
             }

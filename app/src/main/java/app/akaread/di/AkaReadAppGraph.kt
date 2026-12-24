@@ -31,9 +31,12 @@ import app.akaread.data.community.ChapterDiscussionService
 import app.akaread.data.community.FranchiseRelationCache
 import app.akaread.data.community.FranchiseRelationGraph
 import app.akaread.data.database.DatabaseHelper
+import app.akaread.data.download.DownloadFallbackResolver
 import app.akaread.data.download.DownloadManager
 import app.akaread.data.library.CustomMangaManager
 import app.akaread.data.library.UpdateErrorTriageStore
+import app.akaread.data.merged.MergedSeriesManager
+import app.akaread.data.merged.MergedSource
 import app.akaread.data.preference.AndroidPreferenceStore
 import app.akaread.data.preference.PreferenceStore
 import app.akaread.data.preference.PreferencesHelper
@@ -54,6 +57,7 @@ import app.akaread.ui.library.smart.CategorySubFolderManager
 import app.akaread.ui.library.smart.SmartCategoryManager
 import app.akaread.ui.source.feeds.SavedSearchFeedManager
 import app.akaread.util.chapter.ChapterFilter
+import app.akaread.util.chapter.ScanlatorPriorityStore
 import app.akaread.util.manga.MangaShortcutManager
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.DependencyGraph
@@ -122,6 +126,10 @@ interface AkaReadAppGraph {
     val webDavSyncService: WebDavSyncService
     val googleDrivePkceSyncService: GoogleDrivePkceSyncService
     val koSyncClient: KoSyncClient
+    val mergedSeriesManager: MergedSeriesManager
+    val mergedSource: MergedSource
+    val scanlatorPriorityStore: ScanlatorPriorityStore
+    val downloadFallbackResolver: DownloadFallbackResolver
 
     @Provides
     @SingleIn(AppScope::class)
@@ -427,6 +435,31 @@ interface AkaReadAppGraph {
         networkHelper: NetworkHelper,
         json: Json,
     ): KoSyncClient = KoSyncClient(networkHelper.client, json)
+
+    @Provides
+    @SingleIn(AppScope::class)
+    fun provideMergedSeriesManager(
+        preferenceStore: PreferenceStore,
+        json: Json,
+    ): MergedSeriesManager = MergedSeriesManager(preferenceStore, json)
+
+    @Provides
+    @SingleIn(AppScope::class)
+    fun provideMergedSource(
+        sourceManager: SourceManager,
+        mergedSeriesManager: MergedSeriesManager,
+    ): MergedSource = MergedSource(sourceManager, mergedSeriesManager)
+
+    @Provides
+    @SingleIn(AppScope::class)
+    fun provideScanlatorPriorityStore(
+        preferenceStore: PreferenceStore,
+        json: Json,
+    ): ScanlatorPriorityStore = ScanlatorPriorityStore(preferenceStore, json)
+
+    @Provides
+    @SingleIn(AppScope::class)
+    fun provideDownloadFallbackResolver(): DownloadFallbackResolver = DownloadFallbackResolver()
 
     @DependencyGraph.Factory
     fun interface Factory {

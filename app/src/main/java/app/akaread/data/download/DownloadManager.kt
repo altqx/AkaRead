@@ -3,15 +3,20 @@ package app.akaread.data.download
 import android.content.Context
 import com.hippo.unifile.UniFile
 import app.akaread.R
+import app.akaread.data.database.DatabaseHelper
 import app.akaread.data.database.models.Chapter
 import app.akaread.data.database.models.Manga
 import app.akaread.data.download.model.Download
 import app.akaread.data.download.model.DownloadQueue
+import app.akaread.data.merged.MergeSettings
+import app.akaread.data.merged.MergedChapterEntry
+import app.akaread.data.merged.MergedSeriesManager
 import app.akaread.data.preference.PreferencesHelper
 import eu.kanade.tachiyomi.source.Source
 import app.akaread.source.LocalSource
 import app.akaread.source.SourceManager
 import app.akaread.di.fromAppGraph
+import app.akaread.util.chapter.ScanlatorPriorityStore
 import app.akaread.util.chapter.isAccessible
 import app.akaread.util.system.ImageUtil
 import eu.kanade.tachiyomi.source.model.Page
@@ -39,6 +44,14 @@ class DownloadManager(
     private val sourceManager by fromAppGraph { it.sourceManager }
 
     private val preferences by fromAppGraph { it.preferencesHelper }
+
+    private val db: DatabaseHelper by fromAppGraph { it.databaseHelper }
+
+    private val mergedSeriesManager: MergedSeriesManager by fromAppGraph { it.mergedSeriesManager }
+
+    private val scanlatorPriorityStore: ScanlatorPriorityStore by fromAppGraph { it.scanlatorPriorityStore }
+
+    private val downloadFallbackResolver: DownloadFallbackResolver by fromAppGraph { it.downloadFallbackResolver }
 
     /**
      * Downloads provider, used to retrieve the folders where the chapters are or should be stored.
@@ -236,6 +249,58 @@ class DownloadManager(
         val accessible = chapters.filter { it.isAccessible() }
         if (accessible.isEmpty()) return
         downloader.queueChapters(manga, accessible, autoStart)
+    }
+
+    fun resolveFallbackCandidates(
+        manga: Manga,
+        failedChapter: Chapter,
+        attemptedKeys: Set<FallbackAttemptKey> = emptySet(),
+    ): List<DownloadFallbackCandidate<Chapter>> {
+        val mergedConfig = mergedSeriesManager.findConfigContaining(manga.url, manga.source)
+        val mergeSettings = mergedConfig?.settings ?: MergeSettings()
+        val scanlatorConfig =
+            scanlatorPriorityStore.getConfig(
+                seriesKey = ScanlatorPriorityStore.seriesKey(manga.source, manga.url),
+                fallbackGlobalExcludeBlank = preferences.excludeBlankScanlators().get(),
+            )
+        val entries = mutableListOf<MergedChapterEntry<Chapter>>()
+        db.getChapters(manga).executeAsBlocking().forEach { chapter ->
+            entries +=
+                MergedChapterEntry(
+                    chapter = chapter,
+                    sourceId = manga.source,
+                    seriesUrl = manga.url,
+                    sourcePriorityIndex = mergeSettings.priorityIndexOf(manga.source, 0),
+                )
+        }
+        if (mergedConfig != null && mergeSettings.downloadFallbackEnabled) {
+            val linkedTargets =
+                buildList {
+                    add(mergedConfig.primaryUrl to mergedConfig.primarySourceId)
+                    mergedConfig.orderedEnabledReferences().forEach { add(it.url to it.sourceId) }
+                }
+            linkedTargets.forEachIndexed { index, (url, sourceId) ->
+                if (url == manga.url && sourceId == manga.source) return@forEachIndexed
+                val linkedManga = db.getManga(url, sourceId).executeAsBlocking() ?: return@forEachIndexed
+                db.getChapters(linkedManga).executeAsBlocking().forEach { chapter ->
+                    entries +=
+                        MergedChapterEntry(
+                            chapter = chapter,
+                            sourceId = sourceId,
+                            seriesUrl = url,
+                            sourcePriorityIndex = mergeSettings.priorityIndexOf(sourceId, index + 1),
+                        )
+                }
+            }
+        }
+        return downloadFallbackResolver.resolveCandidates(
+            failedChapter = failedChapter,
+            primarySourceId = manga.source,
+            availableEntries = entries,
+            attemptedKeys = attemptedKeys,
+            mergeSettings = mergeSettings,
+            scanlatorConfig = scanlatorConfig,
+        )
     }
 
     /**

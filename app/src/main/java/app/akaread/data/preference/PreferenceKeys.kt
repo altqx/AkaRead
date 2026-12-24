@@ -437,4 +437,14 @@ object PreferenceKeys {
     val koSyncUsername = Preference.privateKey("kosync_username")
     val koSyncPasswordHash = Preference.privateKey("kosync_password_hash")
     const val koSyncDeviceName = "pref_kosync_device_name"
+
+    const val mergedSeriesConfigs = "merged_series_configs"
+
+    const val scanlatorPriorityConfigs = "scanlator_priority_configs"
+
+    const val excludeBlankScanlators = "exclude_blank_scanlators"
+
+    const val syncReadAcrossDuplicateChapters = "sync_read_across_duplicate_chapters"
+
+    const val enableDownloadFallback = "enable_download_fallback"
 }

@@ -31,6 +31,7 @@ import app.akaread.data.database.models.Track
 import app.akaread.data.download.DownloadManager
 import app.akaread.data.library.CustomMangaManager
 import app.akaread.data.library.LibraryUpdateJob
+import app.akaread.data.merged.MergedSeriesManager
 import app.akaread.data.preference.AndroidPreferenceStore
 import app.akaread.data.preference.PreferenceKeys
 import app.akaread.data.preference.PreferenceStore
@@ -70,6 +71,7 @@ class BackupRestorer(
 ) {
     private val db: DatabaseHelper by fromAppGraph { it.databaseHelper }
     private val customMangaManager: CustomMangaManager by fromAppGraph { it.customMangaManager }
+    private val mergedSeriesManager: MergedSeriesManager by fromAppGraph { it.mergedSeriesManager }
     private val downloadManager: DownloadManager by fromAppGraph { it.downloadManager }
     private val extensionManager: ExtensionManager by fromAppGraph { it.extensionManager }
     private val preferenceStore: PreferenceStore = AppGraph.get().preferenceStore
@@ -198,6 +200,9 @@ class BackupRestorer(
             if (restoreSourcePrefs) restoreSourcePreferences(backup.backupSourcePreferences)
 
             if (restoreLibrary) {
+                if (backup.backupMergedSeries.isNotEmpty()) {
+                    mergedSeriesManager.restoreBackupEntries(backup.backupMergedSeries)
+                }
                 val categoriesForManga = if (restoreCategories) backup.backupCategories else emptyList()
                 val mangaChunk = ArrayList<BackupManga>(100)
                 val cancelled =

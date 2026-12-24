@@ -1,6 +1,7 @@
 package app.akaread.data.backup.models
 
 import app.akaread.BuildConfig
+import app.akaread.data.merged.BackupMergedEntry
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.protobuf.ProtoNumber
 import java.text.SimpleDateFormat
@@ -47,6 +48,7 @@ data class Backup(
     @ProtoNumber(104) var backupPreferences: List<BackupPreference> = emptyList(),
     @ProtoNumber(105) var backupSourcePreferences: List<BackupSourcePreferences> = emptyList(),
     @ProtoNumber(106) var backupExtensionStores: List<BackupExtensionStore> = emptyList(),
+    @ProtoNumber(107) var backupMergedSeries: List<BackupMergedEntry> = emptyList(),
     @ProtoNumber(11001) var items: List<BackupExtensionItem> = emptyList(),
 ) {
     companion object {

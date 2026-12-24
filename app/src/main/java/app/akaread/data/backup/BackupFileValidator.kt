@@ -124,6 +124,7 @@ class BackupFileValidator(
                 backup.backupPreferences.isNotEmpty() ||
                 backup.backupSourcePreferences.any { it.prefs.isNotEmpty() } ||
                 backup.backupExtensionStores.isNotEmpty() ||
-                backup.items.isNotEmpty()
+                backup.items.isNotEmpty() ||
+                backup.backupMergedSeries.isNotEmpty()
     }
 }

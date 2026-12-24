@@ -51,6 +51,7 @@ import app.akaread.data.database.models.Manga
 import app.akaread.data.database.models.MangaCategory
 import app.akaread.data.database.models.Track
 import app.akaread.data.library.CustomMangaManager
+import app.akaread.data.merged.MergedSeriesManager
 import app.akaread.data.preference.PreferenceStore
 import app.akaread.data.preference.PreferencesHelper
 import app.akaread.data.sync.SyncDeviceSkipList
@@ -75,6 +76,7 @@ class BackupCreator(
     private val sourceManager: SourceManager = AppGraph.get().sourceManager
     private val preferences: PreferencesHelper = AppGraph.get().preferencesHelper
     private val customMangaManager: CustomMangaManager = AppGraph.get().customMangaManager
+    private val mergedSeriesManager: MergedSeriesManager = AppGraph.get().mergedSeriesManager
 
     /**
      * Create backup Json file from database
@@ -148,6 +150,12 @@ class BackupCreator(
                                     backupExtensionRepoPreferences(flags),
                             backupSourcePreferences = backupSourcePreferences(flags),
                             backupExtensionStores = backupExtensionStores(flags),
+                            backupMergedSeries =
+                                if (flags and BACKUP_LIBRARY_MASK == BACKUP_LIBRARY) {
+                                    mergedSeriesManager.exportBackupEntries()
+                                } else {
+                                    emptyList()
+                                },
                         )
                     if (!BackupFileValidator.hasRestorableContent(metadataPreview, databaseManga.isNotEmpty())) {
                         throw IllegalStateException(context.getString(R.string.empty_backup_error))

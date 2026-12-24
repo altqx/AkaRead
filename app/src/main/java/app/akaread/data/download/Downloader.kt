@@ -15,6 +15,9 @@ import app.akaread.data.database.models.Manga
 import app.akaread.data.download.model.Download
 import app.akaread.data.download.model.DownloadQueue
 import app.akaread.data.library.LibraryUpdateJob
+import app.akaread.data.merged.MergeSettings
+import app.akaread.data.merged.MergedChapterEntry
+import app.akaread.data.merged.MergedSeriesManager
 import app.akaread.data.metadata.COMIC_INFO_FILE
 import app.akaread.data.metadata.getComicInfo
 import app.akaread.data.preference.PreferencesHelper
@@ -24,6 +27,7 @@ import eu.kanade.tachiyomi.source.model.Page
 import eu.kanade.tachiyomi.source.online.HttpSource
 import app.akaread.ui.reader.audio.ReaderAudioManifest
 import app.akaread.util.chapter.ChapterUtil.Companion.preferredChapterName
+import app.akaread.util.chapter.ScanlatorPriorityStore
 import app.akaread.util.chapter.isAccessible
 import app.akaread.util.storage.DiskUtil
 import app.akaread.util.storage.DiskUtil.NOMEDIA_FILE
@@ -96,6 +100,11 @@ class Downloader(
     private val preferences: PreferencesHelper by fromAppGraph { it.preferencesHelper }
     private val chapterCache: ChapterCache by fromAppGraph { it.chapterCache }
     private val db: DatabaseHelper by fromAppGraph { it.databaseHelper }
+    private val mergedSeriesManager: MergedSeriesManager by fromAppGraph { it.mergedSeriesManager }
+    private val scanlatorPriorityStore: ScanlatorPriorityStore by fromAppGraph { it.scanlatorPriorityStore }
+    private val downloadFallbackResolver: DownloadFallbackResolver by fromAppGraph { it.downloadFallbackResolver }
+
+    private val attemptedFallbackKeys = ConcurrentHashMap<Pair<String, Float>, MutableSet<FallbackAttemptKey>>()
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
@@ -253,6 +262,7 @@ class Downloader(
                 .forEach { it.status = Download.State.NOT_DOWNLOADED }
         }
         queue.clear()
+        attemptedFallbackKeys.clear()
         eventSink.onQueueEmpty()
     }
 
@@ -350,13 +360,122 @@ class Downloader(
     ) = launch(Dispatchers.IO) {
         try {
             downloadChapter(download, pageSlots, pageLimit)
-            withContext(NonCancellable + Dispatchers.Main.immediate) { completeDownload(download) }
+            val fallbackDownload =
+                if (download.status == Download.State.ERROR) {
+                    resolveFallbackDownload(download)
+                } else {
+                    null
+                }
+            withContext(NonCancellable + Dispatchers.Main.immediate) {
+                if (fallbackDownload != null) {
+                    queue.remove(download)
+                    if (queue.findByChapterId(fallbackDownload.chapter.id) == null) {
+                        queue.addAll(listOf(fallbackDownload))
+                    }
+                } else {
+                    if (download.status == Download.State.DOWNLOADED) {
+                        clearFallbackAttempts(download)
+                    }
+                    completeDownload(download)
+                }
+            }
         } catch (e: Throwable) {
             if (e is CancellationException) throw e
             Timber.e(e)
             eventSink.onError(e.message)
             stop()
         }
+    }
+
+    private fun fallbackTrackingKey(download: Download): Pair<String, Float> {
+        val mergedConfig = mergedSeriesManager.findConfigContaining(download.manga.url, download.manga.source)
+        val groupKey =
+            if (mergedConfig != null) {
+                "${mergedConfig.primarySourceId}:${mergedConfig.primaryUrl}"
+            } else {
+                "${download.manga.source}:${download.manga.url}"
+            }
+        return groupKey to download.chapter.chapter_number
+    }
+
+    private fun clearFallbackAttempts(download: Download) {
+        if (!download.chapter.isRecognizedNumber) return
+        attemptedFallbackKeys.remove(fallbackTrackingKey(download))
+    }
+
+    private fun resolveFallbackDownload(failedDownload: Download): Download? {
+        if (!preferences.enableDownloadFallback().get()) return null
+        if (!failedDownload.chapter.isRecognizedNumber) return null
+
+        val trackingKey = fallbackTrackingKey(failedDownload)
+        val attempted =
+            attemptedFallbackKeys.computeIfAbsent(trackingKey) { ConcurrentHashMap.newKeySet() }
+        attempted.add(FallbackAttemptKey(failedDownload.source.id, failedDownload.chapter.url))
+
+        val mergedConfig =
+            mergedSeriesManager.findConfigContaining(failedDownload.manga.url, failedDownload.manga.source)
+        val mergeSettings = mergedConfig?.settings ?: MergeSettings()
+        val seriesKey = ScanlatorPriorityStore.seriesKey(failedDownload.manga.source, failedDownload.manga.url)
+        val scanlatorConfig =
+            scanlatorPriorityStore.getConfig(
+                seriesKey = seriesKey,
+                fallbackGlobalExcludeBlank = preferences.excludeBlankScanlators().get(),
+            )
+
+        val entries = mutableListOf<MergedChapterEntry<Chapter>>()
+        val mangaBySourceAndUrl = HashMap<Pair<Long, String>, Manga>()
+
+        mangaBySourceAndUrl[failedDownload.manga.source to failedDownload.manga.url] = failedDownload.manga
+        db.getChapters(failedDownload.manga).executeAsBlocking().forEach { chapter ->
+            entries +=
+                MergedChapterEntry(
+                    chapter = chapter,
+                    sourceId = failedDownload.manga.source,
+                    seriesUrl = failedDownload.manga.url,
+                    sourcePriorityIndex = mergeSettings.priorityIndexOf(failedDownload.manga.source, 0),
+                )
+        }
+
+        if (mergedConfig != null && mergeSettings.downloadFallbackEnabled) {
+            val linkedTargets =
+                buildList {
+                    add(mergedConfig.primaryUrl to mergedConfig.primarySourceId)
+                    mergedConfig.orderedEnabledReferences().forEach { add(it.url to it.sourceId) }
+                }
+            linkedTargets.forEachIndexed { index, (url, sourceId) ->
+                if (url == failedDownload.manga.url && sourceId == failedDownload.manga.source) return@forEachIndexed
+                val linkedManga = db.getManga(url, sourceId).executeAsBlocking() ?: return@forEachIndexed
+                mangaBySourceAndUrl[sourceId to url] = linkedManga
+                db.getChapters(linkedManga).executeAsBlocking().forEach { chapter ->
+                    entries +=
+                        MergedChapterEntry(
+                            chapter = chapter,
+                            sourceId = sourceId,
+                            seriesUrl = url,
+                            sourcePriorityIndex = mergeSettings.priorityIndexOf(sourceId, index + 1),
+                        )
+                }
+            }
+        }
+
+        val candidates =
+            downloadFallbackResolver.resolveCandidates(
+                failedChapter = failedDownload.chapter,
+                primarySourceId = failedDownload.source.id,
+                availableEntries = entries,
+                attemptedKeys = attempted,
+                mergeSettings = mergeSettings,
+                scanlatorConfig = scanlatorConfig,
+            )
+
+        for (candidate in candidates) {
+            val candidateSource = sourceManager.get(candidate.sourceId) as? HttpSource ?: continue
+            val candidateManga = mangaBySourceAndUrl[candidate.sourceId to candidate.seriesUrl] ?: continue
+            if (provider.findChapterDir(candidate.chapter, candidateManga, candidateSource) != null) continue
+            attempted.add(candidate.attemptKey)
+            return Download(candidateSource, candidateManga, candidate.chapter)
+        }
+        return null
     }
 
     internal suspend fun cancelActiveDownloads(chapters: List<Chapter>) {

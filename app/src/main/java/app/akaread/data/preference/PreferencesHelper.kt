@@ -943,4 +943,10 @@ class PreferencesHelper(
     fun koSyncPasswordHash() = flowPrefs.getString(Keys.koSyncPasswordHash, "")
 
     fun koSyncDeviceName() = flowPrefs.getString(Keys.koSyncDeviceName, "")
+
+    fun excludeBlankScanlators() = flowPrefs.getBoolean(Keys.excludeBlankScanlators, false)
+
+    fun syncReadAcrossDuplicateChapters() = flowPrefs.getBoolean(Keys.syncReadAcrossDuplicateChapters, true)
+
+    fun enableDownloadFallback() = flowPrefs.getBoolean(Keys.enableDownloadFallback, true)
 }
