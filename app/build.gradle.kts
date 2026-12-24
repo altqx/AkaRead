@@ -119,6 +119,12 @@ android {
             initWith(getByName("release"))
             buildConfigField("boolean", "BETA", "true")
             versionNameSuffix = "-b${getBetaCount()}"
+            if (hasGoogleServicesConfig) {
+                configure<CrashlyticsExtension> {
+                    mappingFileUploadEnabled = true
+                    nativeSymbolUploadEnabled = true
+                }
+            }
         }
     }
 

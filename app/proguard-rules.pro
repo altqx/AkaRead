@@ -1,4 +1,5 @@
 -dontobfuscate
+-keepattributes SourceFile,LineNumberTable
 
 -keep class eu.kanade.tachiyomi.source.** { public protected *; } # Avoid access modification
 -keep,allowoptimization class eu.kanade.** { public protected *; }

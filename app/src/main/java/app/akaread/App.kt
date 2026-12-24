@@ -114,24 +114,25 @@ open class App :
 
         setupNotificationChannels()
 
+        val defaultPrefs = PreferenceManager.getDefaultSharedPreferences(this)
+        TelemetryManager.initialize(
+            this,
+            crashReportsEnabled = defaultPrefs.getBoolean(TelemetryManager.PREF_CRASH_REPORTS, true),
+            analyticsEnabled = defaultPrefs.getBoolean(TelemetryManager.PREF_ANALYTICS, true),
+        )
+
+        GlobalExceptionHandler.initialize(applicationContext, CrashActivity::class.java)
+
         ProcessLifecycleOwner.get().lifecycleScope.launch(appGraph.dispatchers.io) {
             appGraph.database
             appGraph.databaseHelper
             MangaCoverMetadata.load()
-            val defaultPrefs = PreferenceManager.getDefaultSharedPreferences(this@App)
-            TelemetryManager.initialize(
-                this@App,
-                crashReportsEnabled = defaultPrefs.getBoolean(TelemetryManager.PREF_CRASH_REPORTS, true),
-                analyticsEnabled = defaultPrefs.getBoolean(TelemetryManager.PREF_ANALYTICS, true),
-            )
             delay(1500)
             appGraph.networkHelper
             appGraph.sourceManager
             appGraph.downloadManager
             appGraph.customMangaManager
         }
-
-        GlobalExceptionHandler.initialize(applicationContext, CrashActivity::class.java)
 
         registerCurrentActivityTracker()
 
