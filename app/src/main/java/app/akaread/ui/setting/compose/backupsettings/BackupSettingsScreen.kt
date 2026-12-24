@@ -1,7 +1,5 @@
 package app.akaread.ui.setting.compose.backupsettings
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -16,12 +14,18 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Backup
+import androidx.compose.material.icons.rounded.Restore
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
+import androidx.compose.material3.SegmentedListItem
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -30,25 +34,22 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.akaread.R
 import app.akaread.data.export.LibraryExporter
 import app.akaread.data.preference.PreferenceKeys
 import app.akaread.presentation.core.components.HostWindowBlurEffect
 import app.akaread.ui.main.compose.rememberBlurBarsEnabled
-import app.akaread.ui.setting.compose.AnimatedPreferenceVisibility
-import app.akaread.ui.setting.compose.CategoryHeader
 import app.akaread.ui.setting.compose.ClickPreferenceRow
+import app.akaread.ui.setting.compose.InfoBannerCard
 import app.akaread.ui.setting.compose.ListPreferenceRow
+import app.akaread.ui.setting.compose.SegmentedPreferenceGroup
 import app.akaread.ui.setting.compose.SingleChoiceDialog
 import app.akaread.ui.setting.compose.rememberScrollToKeyEffect
 import app.akaread.util.storage.DiskUtil
@@ -103,131 +104,168 @@ fun BackupSettingsScreen(
             168 to stringResource(R.string.weekly),
         )
     val numberOfBackupsOptions = (1..12).map { it to it.toString() }
+    val intervalSummary = intervalOptions.firstOrNull { it.first == backupInterval }?.second
 
     val listState = rememberLazyListState()
-    val hasStorageUsages = storageUsages.isNotEmpty()
     val keyToIndex =
         remember {
             buildMap {
-                var index = 0
-                put("storage", index++)
-                put(PreferenceKeys.baseStorageDirectory, index++)
-                put("storage_disk_usage", index++)
-                put("storage_info", index++)
-                put("pref_create_backup", index++)
-                put("pref_restore_backup", index++)
-                put("pref_export_library_csv", index++)
-                put("automatic_backups", index++)
-                put("backup_interval", index++)
-                put("backup_directory", index++)
-                put("backup_slots", index++)
-                put("backup_info", index++)
+                put("pref_create_backup", 0)
+                put("pref_restore_backup", 0)
+                put("storage", 1)
+                put(PreferenceKeys.baseStorageDirectory, 1)
+                put("storage_disk_usage", 1)
+                put("storage_info", 2)
+                put("automatic_backups", 3)
+                put("backup_interval", 3)
+                put("backup_directory", 3)
+                put("backup_slots", 3)
+                put("pref_export_library_csv", 3)
+                put("backup_info", 4)
             }
         }
     val highlightedKey = rememberScrollToKeyEffect(listState, keyToIndex)
-    val highlightedBackground = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f)
 
     LazyColumn(
         state = listState,
         modifier = modifier.fillMaxSize(),
-        contentPadding = contentPadding,
+        contentPadding =
+            PaddingValues(
+                top = contentPadding.calculateTopPadding() + 8.dp,
+                bottom = contentPadding.calculateBottomPadding() + 24.dp,
+            ),
     ) {
-        item(key = "storage") {
-            CategoryHeader(
-                modifier = if (highlightedKey == "storage") Modifier.background(highlightedBackground) else Modifier,
+        item(key = "backup_primary_actions") {
+            Row(
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Button(
+                    onClick = onCreateBackupClick,
+                    shapes = ButtonDefaults.shapes(),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                    modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Backup,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = stringResource(R.string.create_backup),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                FilledTonalButton(
+                    onClick = onRestoreBackupClick,
+                    shapes = ButtonDefaults.shapes(),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                    modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Restore,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = stringResource(R.string.restore_backup),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
+
+        item(key = "group_storage") {
+            SegmentedPreferenceGroup(
                 title = stringResource(R.string.storage),
-            )
-        }
-        item(key = PreferenceKeys.baseStorageDirectory) {
-            ClickPreferenceRow(
-                modifier =
-                    if (highlightedKey == PreferenceKeys.baseStorageDirectory) {
-                        Modifier.background(highlightedBackground)
-                    } else {
-                        Modifier
-                    },
-                title = stringResource(R.string.storage_location),
-                summary = storageLocationSummary,
-                onClick = onStorageLocationClick,
-            )
-        }
-        item(key = "storage_disk_usage") {
-            AnimatedPreferenceVisibility(visible = hasStorageUsages) {
-                StorageInfo(usages = storageUsages)
+                headerHighlighted = highlightedKey == "storage",
+            ) {
+                storageUsages.forEach { usage ->
+                    item { shapes ->
+                        StorageUsageCard(
+                            usage = usage,
+                            shape = shapes.shape,
+                        )
+                    }
+                }
+                item { shapes ->
+                    ClickPreferenceRow(
+                        title = stringResource(R.string.storage_location),
+                        summary = storageLocationSummary,
+                        onClick = onStorageLocationClick,
+                        showChevron = true,
+                        shapes = shapes,
+                        highlighted = highlightedKey == PreferenceKeys.baseStorageDirectory,
+                    )
+                }
             }
         }
+
         item(key = "storage_info") {
-            BackupInfoRow(
-                summary = stringResource(R.string.storage_location_info),
-            )
+            InfoBannerCard(text = stringResource(R.string.storage_location_info))
         }
-        item(key = "pref_create_backup") {
-            ClickPreferenceRow(
-                modifier = if (highlightedKey == "pref_create_backup") Modifier.background(highlightedBackground) else Modifier,
-                title = stringResource(R.string.create_backup),
-                summary = stringResource(R.string.can_be_used_to_restore),
-                onClick = onCreateBackupClick,
-            )
-        }
-        item(key = "pref_restore_backup") {
-            ClickPreferenceRow(
-                modifier = if (highlightedKey == "pref_restore_backup") Modifier.background(highlightedBackground) else Modifier,
-                title = stringResource(R.string.restore_backup),
-                summary = stringResource(R.string.restore_from_backup_file),
-                onClick = onRestoreBackupClick,
-            )
-        }
-        item(key = "pref_export_library_csv") {
-            ClickPreferenceRow(
-                modifier =
-                    if (highlightedKey == "pref_export_library_csv") {
-                        Modifier.background(highlightedBackground)
-                    } else {
-                        Modifier
-                    },
-                title = stringResource(R.string.export_library_csv),
-                summary = stringResource(R.string.export_library_csv_summary),
-                onClick = { showExportDialog = true },
-            )
-        }
-        item(key = "automatic_backups") {
-            CategoryHeader(
-                modifier = if (highlightedKey == "automatic_backups") Modifier.background(highlightedBackground) else Modifier,
+
+        item(key = "group_automatic_backups") {
+            SegmentedPreferenceGroup(
                 title = stringResource(R.string.automatic_backups),
-            )
-        }
-        item(key = "backup_interval") {
-            ListPreferenceRow(
-                modifier = if (highlightedKey == "backup_interval") Modifier.background(highlightedBackground) else Modifier,
-                title = stringResource(R.string.backup_frequency),
-                summary = intervalOptions.firstOrNull { it.first == backupInterval }?.second,
-                onClick = { showIntervalDialog = true },
-            )
-        }
-        item(key = "backup_directory") {
-            AnimatedPreferenceVisibility(visible = backupInterval > 0) {
-                ClickPreferenceRow(
-                    modifier = if (highlightedKey == "backup_directory") Modifier.background(highlightedBackground) else Modifier,
-                    title = stringResource(R.string.backup_location),
-                    summary = backupsDirectorySummary,
-                    onClick = onBackupsDirectoryClick,
-                    enabled = backupsDirectoryEnabled,
-                )
+                headerHighlighted = highlightedKey == "automatic_backups",
+            ) {
+                item { shapes ->
+                    ListPreferenceRow(
+                        title = stringResource(R.string.backup_frequency),
+                        summary = intervalSummary,
+                        valueBadge = intervalSummary,
+                        onClick = { showIntervalDialog = true },
+                        shapes = shapes,
+                        highlighted = highlightedKey == "backup_interval",
+                    )
+                }
+                if (backupInterval > 0) {
+                    item { shapes ->
+                        ClickPreferenceRow(
+                            title = stringResource(R.string.backup_location),
+                            summary = backupsDirectorySummary,
+                            onClick = onBackupsDirectoryClick,
+                            enabled = backupsDirectoryEnabled,
+                            showChevron = backupsDirectoryEnabled,
+                            shapes = shapes,
+                            highlighted = highlightedKey == "backup_directory",
+                        )
+                    }
+                    item { shapes ->
+                        ListPreferenceRow(
+                            title = stringResource(R.string.max_auto_backups),
+                            summary = numberOfBackups.toString(),
+                            valueBadge = numberOfBackups.toString(),
+                            onClick = { showNumberOfBackupsDialog = true },
+                            shapes = shapes,
+                            highlighted = highlightedKey == "backup_slots",
+                        )
+                    }
+                }
+                item { shapes ->
+                    ClickPreferenceRow(
+                        title = stringResource(R.string.export_library_csv),
+                        summary = stringResource(R.string.export_library_csv_summary),
+                        onClick = { showExportDialog = true },
+                        showChevron = true,
+                        shapes = shapes,
+                        highlighted = highlightedKey == "pref_export_library_csv",
+                    )
+                }
             }
         }
-        item(key = "backup_slots") {
-            AnimatedPreferenceVisibility(visible = backupInterval > 0) {
-                ListPreferenceRow(
-                    modifier = if (highlightedKey == "backup_slots") Modifier.background(highlightedBackground) else Modifier,
-                    title = stringResource(R.string.max_auto_backups),
-                    summary = numberOfBackupsOptions.firstOrNull { it.first == numberOfBackups }?.second,
-                    onClick = { showNumberOfBackupsDialog = true },
-                )
-            }
-        }
+
         item(key = "backup_info") {
-            BackupInfoRow(
-                summary =
+            InfoBannerCard(
+                text =
                     stringResource(R.string.backup_info) + "\n\n" +
                         stringResource(R.string.last_auto_backup_info, lastAutoBackupSummary),
             )
@@ -275,6 +313,24 @@ private fun LibraryExportDialog(
     onDismiss: () -> Unit,
 ) {
     var options by remember { mutableStateOf(LibraryExporter.ExportOptions()) }
+    val rows =
+        listOf(
+            Triple(stringResource(R.string.title), options.includeTitle) {
+                options = options.copy(includeTitle = !options.includeTitle)
+            },
+            Triple(stringResource(R.string.author), options.includeAuthor) {
+                options = options.copy(includeAuthor = !options.includeAuthor)
+            },
+            Triple(stringResource(R.string.artist), options.includeArtist) {
+                options = options.copy(includeArtist = !options.includeArtist)
+            },
+            Triple(stringResource(R.string.source), options.includeSource) {
+                options = options.copy(includeSource = !options.includeSource)
+            },
+            Triple(stringResource(R.string.webview_url_label), options.includeUrl) {
+                options = options.copy(includeUrl = !options.includeUrl)
+            },
+        )
 
     HostWindowBlurEffect()
     val blurEnabled = rememberBlurBarsEnabled()
@@ -283,54 +339,55 @@ private fun LibraryExportDialog(
         shape = RoundedCornerShape(28.dp),
         containerColor =
             if (blurEnabled) {
-                MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.9f)
+                MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.92f)
             } else {
                 MaterialTheme.colorScheme.surfaceContainerHigh
             },
         title = {
             Text(
                 text = stringResource(R.string.export_library_csv),
-                style = MaterialTheme.typography.headlineSmall,
-                fontWeight = FontWeight.SemiBold,
+                style = MaterialTheme.typography.headlineSmallEmphasized,
             )
         },
         text = {
             Column(
                 modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
+                verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap),
             ) {
-                ExportOptionRow(
-                    label = stringResource(R.string.title),
-                    checked = options.includeTitle,
-                    onToggle = { options = options.copy(includeTitle = !options.includeTitle) },
-                )
-                ExportOptionRow(
-                    label = stringResource(R.string.author),
-                    checked = options.includeAuthor,
-                    onToggle = { options = options.copy(includeAuthor = !options.includeAuthor) },
-                )
-                ExportOptionRow(
-                    label = stringResource(R.string.artist),
-                    checked = options.includeArtist,
-                    onToggle = { options = options.copy(includeArtist = !options.includeArtist) },
-                )
-                ExportOptionRow(
-                    label = stringResource(R.string.source),
-                    checked = options.includeSource,
-                    onToggle = { options = options.copy(includeSource = !options.includeSource) },
-                )
-                ExportOptionRow(
-                    label = stringResource(R.string.webview_url_label),
-                    checked = options.includeUrl,
-                    onToggle = { options = options.copy(includeUrl = !options.includeUrl) },
-                )
+                rows.forEachIndexed { index, (label, checked, onToggle) ->
+                    SegmentedListItem(
+                        checked = checked,
+                        onCheckedChange = { onToggle() },
+                        shapes = ListItemDefaults.segmentedShapes(index, rows.size),
+                        colors =
+                            ListItemDefaults.segmentedColors(
+                                containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                                selectedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
+                                selectedContentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                            ),
+                        leadingContent = {
+                            Checkbox(
+                                checked = checked,
+                                onCheckedChange = null,
+                                modifier = Modifier.clearAndSetSemantics {},
+                            )
+                        },
+                        content = {
+                            Text(
+                                text = label,
+                                style = MaterialTheme.typography.bodyLarge,
+                                fontWeight = if (checked) FontWeight.SemiBold else FontWeight.Normal,
+                            )
+                        },
+                    )
+                }
             }
         },
         confirmButton = {
             Button(
                 onClick = { onConfirm(options) },
                 enabled = options.hasSelectedColumn,
-                shape = RoundedCornerShape(20.dp),
+                shapes = ButtonDefaults.shapes(),
             ) {
                 Text(stringResource(R.string.export_library_confirm))
             }
@@ -338,83 +395,10 @@ private fun LibraryExportDialog(
         dismissButton = {
             TextButton(
                 onClick = onDismiss,
-                shape = RoundedCornerShape(20.dp),
+                shapes = ButtonDefaults.shapes(),
             ) {
                 Text(stringResource(android.R.string.cancel))
             }
         },
     )
-}
-
-@Composable
-private fun ExportOptionRow(
-    label: String,
-    checked: Boolean,
-    onToggle: () -> Unit,
-) {
-    val rowShape = RoundedCornerShape(14.dp)
-    Surface(
-        shape = rowShape,
-        color =
-            if (checked) {
-                MaterialTheme.colorScheme.secondaryContainer
-            } else {
-                Color.Transparent
-            },
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Row(
-            modifier =
-                Modifier
-                    .fillMaxWidth()
-                    .defaultMinSize(minHeight = 48.dp)
-                    .clip(rowShape)
-                    .clickable(role = Role.Checkbox, onClick = onToggle)
-                    .padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Checkbox(
-                checked = checked,
-                onCheckedChange = null,
-            )
-            Spacer(modifier = Modifier.width(12.dp))
-            Text(
-                text = label,
-                style = MaterialTheme.typography.bodyLarge,
-                fontWeight = if (checked) FontWeight.SemiBold else FontWeight.Normal,
-                color =
-                    if (checked) {
-                        MaterialTheme.colorScheme.onSecondaryContainer
-                    } else {
-                        MaterialTheme.colorScheme.onSurface
-                    },
-                modifier = Modifier.weight(1f),
-            )
-        }
-    }
-}
-
-@Composable
-private fun BackupInfoRow(summary: String) {
-    Row(
-        modifier =
-            Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(
-            painter = painterResource(R.drawable.ic_info_outline_24dp),
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.size(24.dp),
-        )
-        Spacer(modifier = Modifier.width(16.dp))
-        Text(
-            text = summary,
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.weight(1f),
-        )
-    }
 }

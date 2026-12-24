@@ -1,35 +1,25 @@
 package app.akaread.ui.setting.compose.securitysettings
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import app.akaread.R
 import app.akaread.data.preference.PreferenceValues
-import app.akaread.ui.setting.compose.AnimatedPreferenceVisibility
-import app.akaread.ui.setting.compose.CategoryHeader
+import app.akaread.ui.setting.compose.ConnectedTogglePreferenceRow
+import app.akaread.ui.setting.compose.InfoBannerCard
 import app.akaread.ui.setting.compose.ListPreferenceRow
+import app.akaread.ui.setting.compose.MainSwitchCard
+import app.akaread.ui.setting.compose.SegmentedPreferenceGroup
 import app.akaread.ui.setting.compose.SingleChoiceDialog
 import app.akaread.ui.setting.compose.SwitchPreferenceRow
 import app.akaread.ui.setting.compose.rememberScrollToKeyEffect
@@ -53,7 +43,6 @@ fun SecuritySettingsScreen(
     contentPadding: PaddingValues = PaddingValues(),
 ) {
     var showLockAfterDialog by remember { mutableStateOf(false) }
-    var showSecureScreenDialog by remember { mutableStateOf(false) }
 
     val lockAfterOptions =
         listOf(
@@ -68,102 +57,120 @@ fun SecuritySettingsScreen(
             120 to pluralStringResource(R.plurals.after_minutes, 120, 120),
             -1 to stringResource(R.string.never),
         )
-    val secureScreenOptions = mutableListOf<Pair<PreferenceValues.SecureScreenMode, String>>()
-    for (mode in PreferenceValues.SecureScreenMode.entries) {
-        secureScreenOptions.add(mode to stringResource(mode.titleResId))
-    }
+    val secureScreenOptions =
+        PreferenceValues.SecureScreenMode.entries.map { mode ->
+            mode to stringResource(mode.titleResId)
+        }
 
     val listState = rememberLazyListState()
     val keyToIndex =
         remember(isAuthenticationSupported) {
             buildMap {
-                var index = 0
+                var idx = 0
                 if (isAuthenticationSupported) {
-                    put("use_biometrics", index++)
-                    put("lock_after", index++)
+                    put("use_biometrics", idx++)
                 }
-                put("hide_notification_content", index++)
-                put("secure_screen_v2", index++)
-                put("secure_screen_summary", index++)
-                put("pref_firebase", index++)
-                put("acra.enable", index++)
-                put("enable_analytics", index++)
-                put("firebase_summary", index++)
+                put("lock_after", idx)
+                put("hide_notification_content", idx)
+                put("secure_screen_v2", idx++)
+                put("secure_screen_summary", idx++)
+                put("pref_firebase", idx)
+                put("acra.enable", idx)
+                put("enable_analytics", idx++)
+                put("firebase_summary", idx)
             }
         }
     val highlightedKey = rememberScrollToKeyEffect(listState, keyToIndex)
-    val highlightedBackground = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f)
 
     LazyColumn(
         state = listState,
         modifier = modifier.fillMaxSize(),
-        contentPadding = contentPadding,
+        contentPadding =
+            PaddingValues(
+                top = contentPadding.calculateTopPadding() + 8.dp,
+                bottom = contentPadding.calculateBottomPadding() + 24.dp,
+            ),
     ) {
         if (isAuthenticationSupported) {
             item(key = "use_biometrics") {
-                SwitchPreferenceRow(
-                    modifier = if (highlightedKey == "use_biometrics") Modifier.background(highlightedBackground) else Modifier,
+                MainSwitchCard(
                     title = stringResource(R.string.lock_with_biometrics),
                     checked = useBiometrics,
                     onCheckedChange = onUseBiometricsChange,
+                    highlighted = highlightedKey == "use_biometrics",
                 )
             }
-            item(key = "lock_after") {
-                AnimatedPreferenceVisibility(visible = useBiometrics) {
-                    ListPreferenceRow(
-                        modifier = if (highlightedKey == "lock_after") Modifier.background(highlightedBackground) else Modifier,
-                        title = stringResource(R.string.lock_when_idle),
-                        summary = lockAfterOptions.firstOrNull { it.first == lockAfter }?.second,
-                        onClick = { showLockAfterDialog = true },
+        }
+
+        item(key = "group_security_privacy") {
+            SegmentedPreferenceGroup {
+                if (isAuthenticationSupported && useBiometrics) {
+                    item { shapes ->
+                        ListPreferenceRow(
+                            title = stringResource(R.string.lock_when_idle),
+                            summary = lockAfterOptions.firstOrNull { it.first == lockAfter }?.second,
+                            onClick = { showLockAfterDialog = true },
+                            shapes = shapes,
+                            highlighted = highlightedKey == "lock_after",
+                        )
+                    }
+                }
+                item { shapes ->
+                    SwitchPreferenceRow(
+                        title = stringResource(R.string.hide_notification_content),
+                        checked = hideNotificationContent,
+                        onCheckedChange = onHideNotificationContentChange,
+                        shapes = shapes,
+                        highlighted = highlightedKey == "hide_notification_content",
+                    )
+                }
+                item { shapes ->
+                    ConnectedTogglePreferenceRow(
+                        title = stringResource(R.string.secure_screen),
+                        options = secureScreenOptions,
+                        selectedValue = secureScreenMode,
+                        onSelect = onSecureScreenModeChange,
+                        shapes = shapes,
+                        highlighted = highlightedKey == "secure_screen_v2",
                     )
                 }
             }
         }
-        item(key = "hide_notification_content") {
-            SwitchPreferenceRow(
-                modifier = if (highlightedKey == "hide_notification_content") Modifier.background(highlightedBackground) else Modifier,
-                title = stringResource(R.string.hide_notification_content),
-                checked = hideNotificationContent,
-                onCheckedChange = onHideNotificationContentChange,
-            )
-        }
-        item(key = "secure_screen_v2") {
-            ListPreferenceRow(
-                modifier = if (highlightedKey == "secure_screen_v2") Modifier.background(highlightedBackground) else Modifier,
-                title = stringResource(R.string.secure_screen),
-                summary = secureScreenOptions.firstOrNull { it.first == secureScreenMode }?.second,
-                onClick = { showSecureScreenDialog = true },
-            )
-        }
+
         item(key = "secure_screen_summary") {
-            SecurityInfoRow(summary = stringResource(R.string.secure_screen_summary))
+            InfoBannerCard(text = stringResource(R.string.secure_screen_summary))
         }
-        item(key = "pref_firebase") {
-            CategoryHeader(
-                modifier = if (highlightedKey == "pref_firebase") Modifier.background(highlightedBackground) else Modifier,
+
+        item(key = "group_telemetry") {
+            SegmentedPreferenceGroup(
                 title = stringResource(R.string.pref_firebase),
-            )
+                headerHighlighted = highlightedKey == "pref_firebase",
+            ) {
+                item { shapes ->
+                    SwitchPreferenceRow(
+                        title = stringResource(R.string.send_crash_report),
+                        summary = stringResource(R.string.helps_fix_bugs),
+                        checked = crashReportEnabled,
+                        onCheckedChange = onCrashReportChange,
+                        shapes = shapes,
+                        highlighted = highlightedKey == "acra.enable",
+                    )
+                }
+                item { shapes ->
+                    SwitchPreferenceRow(
+                        title = stringResource(R.string.enable_analytics),
+                        summary = stringResource(R.string.enable_analytics_summary),
+                        checked = analyticsEnabled,
+                        onCheckedChange = onAnalyticsChange,
+                        shapes = shapes,
+                        highlighted = highlightedKey == "enable_analytics",
+                    )
+                }
+            }
         }
-        item(key = "acra.enable") {
-            SwitchPreferenceRow(
-                modifier = if (highlightedKey == "acra.enable") Modifier.background(highlightedBackground) else Modifier,
-                title = stringResource(R.string.send_crash_report),
-                summary = stringResource(R.string.helps_fix_bugs),
-                checked = crashReportEnabled,
-                onCheckedChange = onCrashReportChange,
-            )
-        }
-        item(key = "enable_analytics") {
-            SwitchPreferenceRow(
-                modifier = if (highlightedKey == "enable_analytics") Modifier.background(highlightedBackground) else Modifier,
-                title = stringResource(R.string.enable_analytics),
-                summary = stringResource(R.string.enable_analytics_summary),
-                checked = analyticsEnabled,
-                onCheckedChange = onAnalyticsChange,
-            )
-        }
+
         item(key = "firebase_summary") {
-            SecurityInfoRow(summary = stringResource(R.string.firebase_summary))
+            InfoBannerCard(text = stringResource(R.string.firebase_summary))
         }
     }
 
@@ -177,43 +184,6 @@ fun SecuritySettingsScreen(
                 onLockAfterChange(value)
                 showLockAfterDialog = false
             },
-        )
-    }
-    if (showSecureScreenDialog) {
-        SingleChoiceDialog(
-            title = stringResource(R.string.secure_screen),
-            options = secureScreenOptions,
-            selectedValue = secureScreenMode,
-            onDismiss = { showSecureScreenDialog = false },
-            onSelect = { value ->
-                onSecureScreenModeChange(value)
-                showSecureScreenDialog = false
-            },
-        )
-    }
-}
-
-@Composable
-private fun SecurityInfoRow(summary: String) {
-    Row(
-        modifier =
-            Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(
-            painter = painterResource(R.drawable.ic_info_outline_24dp),
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.size(24.dp),
-        )
-        Spacer(modifier = Modifier.width(16.dp))
-        Text(
-            text = summary,
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.weight(1f),
         )
     }
 }

@@ -92,13 +92,13 @@ fun ThemePickerSection(
     Column(modifier = modifier.fillMaxWidth()) {
         Text(
             text = stringResource(R.string.light_theme),
-            style = MaterialTheme.typography.bodyLarge,
-            color = MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier.padding(start = 16.dp, top = 4.dp, bottom = 4.dp),
+            style = MaterialTheme.typography.labelLargeEmphasized,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(start = 16.dp, top = 2.dp, bottom = 4.dp),
         )
         LazyRow(
             state = lightListState,
-            contentPadding = PaddingValues(start = 4.dp),
+            contentPadding = PaddingValues(horizontal = 10.dp),
         ) {
             items(lightThemes, key = { it.name }) { theme ->
                 ThemePreviewCard(
@@ -113,13 +113,13 @@ fun ThemePickerSection(
         }
         Text(
             text = stringResource(R.string.dark_theme),
-            style = MaterialTheme.typography.bodyLarge,
-            color = MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier.padding(start = 16.dp, top = 8.dp, bottom = 4.dp),
+            style = MaterialTheme.typography.labelLargeEmphasized,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(start = 16.dp, top = 10.dp, bottom = 4.dp),
         )
         LazyRow(
             state = darkListState,
-            contentPadding = PaddingValues(start = 4.dp),
+            contentPadding = PaddingValues(horizontal = 10.dp),
         ) {
             items(darkThemes, key = { it.name }) { theme ->
                 ThemePreviewCard(

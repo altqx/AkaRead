@@ -1,40 +1,34 @@
 package app.akaread.ui.setting.compose.appearance
 
 import androidx.appcompat.app.AppCompatDelegate
-import androidx.compose.foundation.background
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
+import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import app.akaread.R
 import app.akaread.data.preference.PreferenceValues.RelativeTime
 import app.akaread.data.preference.PreferenceValues.TimeFormat
-import app.akaread.ui.setting.compose.AnimatedPreferenceVisibility
-import app.akaread.ui.setting.compose.CategoryHeader
+import app.akaread.ui.setting.compose.ConnectedTogglePreferenceRow
+import app.akaread.ui.setting.compose.InfoBannerCard
 import app.akaread.ui.setting.compose.ListPreferenceRow
+import app.akaread.ui.setting.compose.SegmentedPreferenceGroup
 import app.akaread.ui.setting.compose.SingleChoiceDialog
 import app.akaread.ui.setting.compose.SwitchPreferenceRow
 import app.akaread.ui.setting.compose.rememberScrollToKeyEffect
+import app.akaread.ui.setting.compose.rememberSettingsSurfacePalette
 import app.akaread.util.system.SideNavMode
 import app.akaread.util.system.Themes
 import app.akaread.data.preference.PreferenceKeys as Keys
@@ -64,6 +58,7 @@ fun AppearanceScreen(
     formattedDateNow: String,
     onLightThemeClick: (Themes) -> Unit,
     onDarkThemeClick: (Themes) -> Unit,
+    onNightModeChange: (Int) -> Unit = {},
     onFollowSystemThemeChange: (Boolean) -> Unit,
     onThemeDarkAmoledChange: (Boolean) -> Unit,
     onUseLargeToolbarChange: (Boolean) -> Unit,
@@ -91,6 +86,17 @@ fun AppearanceScreen(
             stringResource(R.string.center),
             stringResource(R.string.bottom),
         )
+    val themeModeOptions =
+        listOf(
+            AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM to stringResource(R.string.settings_theme_mode_system),
+            AppCompatDelegate.MODE_NIGHT_NO to stringResource(R.string.settings_theme_mode_light),
+            AppCompatDelegate.MODE_NIGHT_YES to stringResource(R.string.settings_theme_mode_dark),
+        )
+    val normalizedNightMode =
+        when (nightMode) {
+            AppCompatDelegate.MODE_NIGHT_NO, AppCompatDelegate.MODE_NIGHT_YES -> nightMode
+            else -> AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM
+        }
     val sideNavModeSummary =
         SideNavMode.entries.firstOrNull { it.prefValue == sideNavMode }?.let { sideNavEntry ->
             stringResource(sideNavEntry.stringRes)
@@ -109,203 +115,223 @@ fun AppearanceScreen(
             "$relativeTimeLabel • $example"
         }
 
+    val palette = rememberSettingsSurfacePalette()
+
     Box(modifier = modifier.fillMaxSize()) {
         val listState = rememberLazyListState()
         val keyToIndex =
             remember {
                 buildMap {
-                    var index = 0
-                    put("pref_category_app_theme", index++)
-                    put("theme_preference", index++)
-                    put("night_mode_switch", index++)
-                    put(Keys.themeDarkAmoled, index++)
-                    put("use_large_toolbar", index++)
-                    put("pref_category_details_page", index++)
-                    put(Keys.showChapterMissingWarnings, index++)
-                    put(Keys.themeMangaDetails, index++)
-                    put(Keys.renderDescriptionImages, index++)
-                    put("pref_category_navigation", index++)
-                    put(Keys.hideBottomNavOnScroll, index++)
-                    put("blur_bars", index++)
-                    put(Keys.sideNavIconAlignment, index++)
-                    put(Keys.sideNavMode, index++)
-                    put("by_default_side_nav_info", index++)
-                    put("pref_category_date_time", index++)
-                    put(Keys.timeFormat, index++)
-                    put(Keys.relativeTime, index++)
+                    put("pref_category_app_theme", 0)
+                    put("theme_preference", 0)
+                    put("night_mode_switch", 0)
+                    put(Keys.themeDarkAmoled, 0)
+                    put("use_large_toolbar", 0)
+                    put("pref_category_details_page", 1)
+                    put(Keys.showChapterMissingWarnings, 1)
+                    put(Keys.themeMangaDetails, 1)
+                    put(Keys.renderDescriptionImages, 1)
+                    put("pref_category_navigation", 2)
+                    put(Keys.hideBottomNavOnScroll, 2)
+                    put("blur_bars", 2)
+                    put(Keys.sideNavIconAlignment, 2)
+                    put(Keys.sideNavMode, 2)
+                    put("by_default_side_nav_info", 3)
+                    put("pref_category_date_time", 4)
+                    put(Keys.timeFormat, 4)
+                    put(Keys.relativeTime, 4)
                 }
             }
         val highlightedKey = rememberScrollToKeyEffect(listState, keyToIndex)
-        val highlightedBackground = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f)
 
         LazyColumn(
             state = listState,
             modifier = Modifier.fillMaxSize(),
-            contentPadding = contentPadding,
+            contentPadding =
+                PaddingValues(
+                    top = contentPadding.calculateTopPadding() + 4.dp,
+                    bottom = contentPadding.calculateBottomPadding() + 24.dp,
+                ),
         ) {
-            item(key = "pref_category_app_theme") {
-                CategoryHeader(
-                    modifier = if (highlightedKey == "pref_category_app_theme") Modifier.background(highlightedBackground) else Modifier,
+            item(key = "group_app_theme") {
+                SegmentedPreferenceGroup(
                     title = stringResource(R.string.app_theme),
-                )
-            }
-            item(key = "theme_preference") {
-                ThemePickerSection(
-                    lightThemes = lightThemes,
-                    darkThemes = darkThemes,
-                    lightTheme = lightTheme,
-                    darkTheme = darkTheme,
-                    nightMode = nightMode,
-                    systemInDarkTheme = systemInDarkTheme,
-                    amoledDark = themeDarkAmoled,
-                    onLightThemeClick = onLightThemeClick,
-                    onDarkThemeClick = onDarkThemeClick,
-                )
-            }
-            item(key = "night_mode_switch") {
-                SwitchPreferenceRow(
-                    modifier = if (highlightedKey == "night_mode_switch") Modifier.background(highlightedBackground) else Modifier,
-                    title = stringResource(R.string.follow_system_theme),
-                    checked = followSystemTheme,
-                    onCheckedChange = onFollowSystemThemeChange,
-                )
-            }
-            item(key = Keys.themeDarkAmoled) {
-                AnimatedPreferenceVisibility(visible = nightMode != AppCompatDelegate.MODE_NIGHT_NO) {
-                    SwitchPreferenceRow(
-                        modifier = if (highlightedKey == Keys.themeDarkAmoled) Modifier.background(highlightedBackground) else Modifier,
-                        title = stringResource(R.string.pure_black_dark_mode),
-                        checked = themeDarkAmoled,
-                        onCheckedChange = onThemeDarkAmoledChange,
-                    )
-                }
-            }
-            item(key = "use_large_toolbar") {
-                SwitchPreferenceRow(
-                    modifier = if (highlightedKey == "use_large_toolbar") Modifier.background(highlightedBackground) else Modifier,
-                    title = stringResource(R.string.expanded_toolbar),
-                    summary = stringResource(R.string.show_larger_toolbar),
-                    checked = useLargeToolbar,
-                    onCheckedChange = onUseLargeToolbarChange,
-                )
-            }
-            item(key = "pref_category_details_page") {
-                CategoryHeader(
-                    modifier = if (highlightedKey == "pref_category_details_page") Modifier.background(highlightedBackground) else Modifier,
-                    title = stringResource(R.string.details_page),
-                )
-            }
-            item(key = Keys.showChapterMissingWarnings) {
-                SwitchPreferenceRow(
-                    modifier =
-                        if (highlightedKey ==
-                            Keys.showChapterMissingWarnings
-                        ) {
-                            Modifier.background(highlightedBackground)
-                        } else {
-                            Modifier
-                        },
-                    title = stringResource(R.string.show_missing_chapters),
-                    summary = stringResource(R.string.show_missing_chapters_summary),
-                    checked = showChapterMissingWarnings,
-                    onCheckedChange = onShowChapterMissingWarningsChange,
-                )
-            }
-            item(key = Keys.themeMangaDetails) {
-                SwitchPreferenceRow(
-                    modifier = if (highlightedKey == Keys.themeMangaDetails) Modifier.background(highlightedBackground) else Modifier,
-                    title = stringResource(R.string.theme_buttons_based_on_cover),
-                    checked = themeMangaDetails,
-                    onCheckedChange = onThemeMangaDetailsChange,
-                )
-            }
-            item(key = Keys.renderDescriptionImages) {
-                SwitchPreferenceRow(
-                    modifier = if (highlightedKey == Keys.renderDescriptionImages) Modifier.background(highlightedBackground) else Modifier,
-                    title = stringResource(R.string.render_description_images),
-                    summary = stringResource(R.string.render_description_images_summary),
-                    checked = renderDescriptionImages,
-                    onCheckedChange = onRenderDescriptionImagesChange,
-                )
-            }
-            item(key = "pref_category_navigation") {
-                CategoryHeader(
-                    modifier = if (highlightedKey == "pref_category_navigation") Modifier.background(highlightedBackground) else Modifier,
-                    title = stringResource(R.string.navigation),
-                )
-            }
-            item(key = Keys.hideBottomNavOnScroll) {
-                SwitchPreferenceRow(
-                    modifier = if (highlightedKey == Keys.hideBottomNavOnScroll) Modifier.background(highlightedBackground) else Modifier,
-                    title = stringResource(R.string.hide_bottom_nav),
-                    summary = stringResource(R.string.hides_on_scroll),
-                    checked = hideBottomNavOnScroll,
-                    onCheckedChange = onHideBottomNavOnScrollChange,
-                )
-            }
-            item(key = "blur_bars") {
-                SwitchPreferenceRow(
-                    modifier = if (highlightedKey == "blur_bars") Modifier.background(highlightedBackground) else Modifier,
-                    title = stringResource(R.string.pref_blur_bars),
-                    summary = stringResource(R.string.pref_blur_bars_summary),
-                    checked = blurBarsEnabled,
-                    onCheckedChange = onBlurBarsEnabledChange,
-                )
-            }
-            item(key = Keys.sideNavIconAlignment) {
-                AnimatedPreferenceVisibility(visible = showSideNavIconAlignment) {
-                    ListPreferenceRow(
-                        modifier =
-                            if (highlightedKey ==
-                                Keys.sideNavIconAlignment
-                            ) {
-                                Modifier.background(highlightedBackground)
-                            } else {
-                                Modifier
+                    headerHighlighted = highlightedKey == "pref_category_app_theme",
+                ) {
+                    item { shapes ->
+                        ConnectedTogglePreferenceRow(
+                            title = stringResource(R.string.settings_theme_mode),
+                            options = themeModeOptions,
+                            selectedValue = normalizedNightMode,
+                            onSelect = { selectedMode ->
+                                if (selectedMode == AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM) {
+                                    onFollowSystemThemeChange(true)
+                                } else {
+                                    onNightModeChange(selectedMode)
+                                }
                             },
-                        title = stringResource(R.string.side_nav_icon_alignment),
-                        summary = alignmentLabels.getOrNull(alignmentValues.indexOf(sideNavIconAlignment)),
-                        onClick = { showAlignmentDialog = true },
-                    )
+                            shapes = shapes,
+                            highlighted = highlightedKey == "night_mode_switch",
+                        )
+                    }
+                    item { shapes ->
+                        Surface(
+                            shape = shapes.shape,
+                            color = palette.card,
+                            border = palette.cardBorder?.let { BorderStroke(1.dp, it) },
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            ThemePickerSection(
+                                lightThemes = lightThemes,
+                                darkThemes = darkThemes,
+                                lightTheme = lightTheme,
+                                darkTheme = darkTheme,
+                                nightMode = nightMode,
+                                systemInDarkTheme = systemInDarkTheme,
+                                amoledDark = themeDarkAmoled,
+                                onLightThemeClick = onLightThemeClick,
+                                onDarkThemeClick = onDarkThemeClick,
+                                modifier = Modifier.padding(vertical = 10.dp),
+                            )
+                        }
+                    }
+                    if (nightMode != AppCompatDelegate.MODE_NIGHT_NO) {
+                        item { shapes ->
+                            SwitchPreferenceRow(
+                                title = stringResource(R.string.pure_black_dark_mode),
+                                checked = themeDarkAmoled,
+                                onCheckedChange = onThemeDarkAmoledChange,
+                                shapes = shapes,
+                                highlighted = highlightedKey == Keys.themeDarkAmoled,
+                            )
+                        }
+                    }
+                    item { shapes ->
+                        SwitchPreferenceRow(
+                            title = stringResource(R.string.expanded_toolbar),
+                            summary = stringResource(R.string.show_larger_toolbar),
+                            checked = useLargeToolbar,
+                            onCheckedChange = onUseLargeToolbarChange,
+                            shapes = shapes,
+                            highlighted = highlightedKey == "use_large_toolbar",
+                        )
+                    }
                 }
             }
-            item(key = Keys.sideNavMode) {
-                ListPreferenceRow(
-                    modifier = if (highlightedKey == Keys.sideNavMode) Modifier.background(highlightedBackground) else Modifier,
-                    title = stringResource(R.string.use_side_navigation),
-                    summary = sideNavModeSummary,
-                    onClick = { showSideNavModeDialog = true },
-                )
+
+            item(key = "group_details_page") {
+                SegmentedPreferenceGroup(
+                    title = stringResource(R.string.details_page),
+                    headerHighlighted = highlightedKey == "pref_category_details_page",
+                ) {
+                    item { shapes ->
+                        SwitchPreferenceRow(
+                            title = stringResource(R.string.show_missing_chapters),
+                            summary = stringResource(R.string.show_missing_chapters_summary),
+                            checked = showChapterMissingWarnings,
+                            onCheckedChange = onShowChapterMissingWarningsChange,
+                            shapes = shapes,
+                            highlighted = highlightedKey == Keys.showChapterMissingWarnings,
+                        )
+                    }
+                    item { shapes ->
+                        SwitchPreferenceRow(
+                            title = stringResource(R.string.theme_buttons_based_on_cover),
+                            checked = themeMangaDetails,
+                            onCheckedChange = onThemeMangaDetailsChange,
+                            shapes = shapes,
+                            highlighted = highlightedKey == Keys.themeMangaDetails,
+                        )
+                    }
+                    item { shapes ->
+                        SwitchPreferenceRow(
+                            title = stringResource(R.string.render_description_images),
+                            summary = stringResource(R.string.render_description_images_summary),
+                            checked = renderDescriptionImages,
+                            onCheckedChange = onRenderDescriptionImagesChange,
+                            shapes = shapes,
+                            highlighted = highlightedKey == Keys.renderDescriptionImages,
+                        )
+                    }
+                }
             }
+
+            item(key = "group_navigation") {
+                SegmentedPreferenceGroup(
+                    title = stringResource(R.string.navigation),
+                    headerHighlighted = highlightedKey == "pref_category_navigation",
+                ) {
+                    item { shapes ->
+                        SwitchPreferenceRow(
+                            title = stringResource(R.string.hide_bottom_nav),
+                            summary = stringResource(R.string.hides_on_scroll),
+                            checked = hideBottomNavOnScroll,
+                            onCheckedChange = onHideBottomNavOnScrollChange,
+                            shapes = shapes,
+                            highlighted = highlightedKey == Keys.hideBottomNavOnScroll,
+                        )
+                    }
+                    item { shapes ->
+                        SwitchPreferenceRow(
+                            title = stringResource(R.string.pref_blur_bars),
+                            summary = stringResource(R.string.pref_blur_bars_summary),
+                            checked = blurBarsEnabled,
+                            onCheckedChange = onBlurBarsEnabledChange,
+                            shapes = shapes,
+                            highlighted = highlightedKey == "blur_bars",
+                        )
+                    }
+                    if (showSideNavIconAlignment) {
+                        item { shapes ->
+                            ListPreferenceRow(
+                                title = stringResource(R.string.side_nav_icon_alignment),
+                                summary = alignmentLabels.getOrNull(alignmentValues.indexOf(sideNavIconAlignment)),
+                                onClick = { showAlignmentDialog = true },
+                                shapes = shapes,
+                                highlighted = highlightedKey == Keys.sideNavIconAlignment,
+                            )
+                        }
+                    }
+                    item { shapes ->
+                        ListPreferenceRow(
+                            title = stringResource(R.string.use_side_navigation),
+                            summary = sideNavModeSummary,
+                            onClick = { showSideNavModeDialog = true },
+                            shapes = shapes,
+                            highlighted = highlightedKey == Keys.sideNavMode,
+                        )
+                    }
+                }
+            }
+
             item(key = "by_default_side_nav_info") {
-                InfoPreferenceRow(text = stringResource(R.string.by_default_side_nav_info))
+                InfoBannerCard(text = stringResource(R.string.by_default_side_nav_info))
             }
-            item(key = "pref_category_date_time") {
-                CategoryHeader(
-                    modifier =
-                        if (highlightedKey == "pref_category_date_time") {
-                            Modifier.background(highlightedBackground)
-                        } else {
-                            Modifier
-                        },
+
+            item(key = "group_date_time") {
+                SegmentedPreferenceGroup(
                     title = stringResource(R.string.pref_date_time),
-                )
-            }
-            item(key = Keys.timeFormat) {
-                ListPreferenceRow(
-                    modifier = if (highlightedKey == Keys.timeFormat) Modifier.background(highlightedBackground) else Modifier,
-                    title = stringResource(R.string.pref_time_format),
-                    summary = timeFormatLabels[timeFormat],
-                    onClick = { showTimeFormatDialog = true },
-                )
-            }
-            item(key = Keys.relativeTime) {
-                ListPreferenceRow(
-                    modifier = if (highlightedKey == Keys.relativeTime) Modifier.background(highlightedBackground) else Modifier,
-                    title = stringResource(R.string.pref_relative_format),
-                    summary = relativeTimeSummary,
-                    onClick = { showRelativeTimeDialog = true },
-                )
+                    headerHighlighted = highlightedKey == "pref_category_date_time",
+                ) {
+                    item { shapes ->
+                        ListPreferenceRow(
+                            title = stringResource(R.string.pref_time_format),
+                            summary = timeFormatLabels[timeFormat],
+                            onClick = { showTimeFormatDialog = true },
+                            shapes = shapes,
+                            highlighted = highlightedKey == Keys.timeFormat,
+                        )
+                    }
+                    item { shapes ->
+                        ListPreferenceRow(
+                            title = stringResource(R.string.pref_relative_format),
+                            summary = relativeTimeSummary,
+                            onClick = { showRelativeTimeDialog = true },
+                            shapes = shapes,
+                            highlighted = highlightedKey == Keys.relativeTime,
+                        )
+                    }
+                }
             }
         }
 
@@ -357,29 +383,5 @@ fun AppearanceScreen(
                 onDismiss = { showRelativeTimeDialog = false },
             )
         }
-    }
-}
-
-@Composable
-private fun InfoPreferenceRow(text: String) {
-    Row(
-        modifier =
-            Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(
-            painter = painterResource(R.drawable.ic_info_outline_24dp),
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.size(24.dp),
-        )
-        Spacer(modifier = Modifier.width(16.dp))
-        Text(
-            text = text,
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
     }
 }

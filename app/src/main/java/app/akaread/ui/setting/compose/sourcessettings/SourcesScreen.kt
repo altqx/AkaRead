@@ -3,48 +3,49 @@ package app.akaread.ui.setting.compose.sourcessettings
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Icon
+import androidx.compose.material3.ListItemDefaults
+import androidx.compose.material3.ListItemShapes
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Switch
+import androidx.compose.material3.SegmentedListItem
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.painter.BitmapPainter
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.dp
 import androidx.core.graphics.drawable.toBitmap
 import app.akaread.R
 import app.akaread.source.icon
-import eu.kanade.tachiyomi.source.online.HttpSource
 import app.akaread.ui.setting.SettingsSourcesController
+import app.akaread.ui.setting.compose.ExpressiveSwitch
 import app.akaread.ui.setting.compose.collectAsState
+import app.akaread.ui.setting.compose.expressiveSegmentedColors
 import app.akaread.ui.setting.compose.rememberScrollToKeyEffect
+import app.akaread.ui.setting.compose.rememberSettingsSurfacePalette
 import app.akaread.util.system.LocaleHelper
-import java.util.TreeMap
 import com.fredporciuncula.flow.preferences.Preference as FlowPreference
+import eu.kanade.tachiyomi.source.online.HttpSource
+import java.util.TreeMap
 
 @Composable
 fun SourcesScreen(
@@ -99,93 +100,88 @@ fun SourcesScreen(
             }
         }
     val highlightedKey = rememberScrollToKeyEffect(listState, keyToIndex)
-    val highlightedBackground = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f)
 
     LazyColumn(
         state = listState,
         modifier = modifier.fillMaxSize(),
-        contentPadding = contentPadding,
+        contentPadding =
+            PaddingValues(
+                top = contentPadding.calculateTopPadding() + 8.dp,
+                bottom = contentPadding.calculateBottomPadding() + 24.dp,
+            ),
     ) {
         orderedLangs.forEach { lang ->
             val langKey = "source_lang_$lang"
+            val isLangEnabled = lang in enabledLangs
+            val langSources =
+                if (isLangEnabled) {
+                    val sorted = sortedSources(sourcesByLang[lang], hidden, sorting)
+                    if (query.isEmpty()) sorted else sorted.filter { it.name.contains(query, ignoreCase = true) }
+                } else {
+                    emptyList()
+                }
+            val showAllRow = isLangEnabled && query.isEmpty()
+            val groupCount = 1 + (if (showAllRow) 1 else 0) + langSources.size
+
             item(key = langKey) {
                 LanguageHeaderRow(
                     lang = lang,
-                    checked = lang in enabledLangs,
+                    checked = isLangEnabled,
+                    shapes = ListItemDefaults.segmentedShapes(index = 0, count = groupCount),
+                    highlighted = highlightedKey == langKey,
                     modifier =
                         Modifier
+                            .padding(start = 16.dp, end = 16.dp, top = 10.dp)
                             .animateItem(
                                 fadeInSpec = tween(180),
                                 placementSpec = spring(stiffness = Spring.StiffnessMediumLow),
                                 fadeOutSpec = tween(140),
-                            ).then(
-                                if (highlightedKey == langKey) Modifier.background(highlightedBackground) else Modifier,
                             ),
                     onCheckedChange = { onLanguageCheckedChange(lang, it) },
                 )
             }
-            if (lang in enabledLangs) {
-                val langSources = sortedSources(sourcesByLang[lang], hidden, sorting)
-                if (query.isEmpty()) {
+            if (isLangEnabled) {
+                if (showAllRow) {
                     val allKey = "all_$lang"
                     item(key = allKey) {
                         CheckPreferenceRow(
                             title = stringResource(R.string.all_sources),
                             checked = langSources.all { it.id.toString() !in hidden },
+                            shapes = ListItemDefaults.segmentedShapes(index = 1, count = groupCount),
+                            highlighted = highlightedKey == allKey,
                             modifier =
                                 Modifier
+                                    .padding(start = 16.dp, end = 16.dp, top = ListItemDefaults.SegmentedGap)
                                     .animateItem(
                                         fadeInSpec = tween(180),
                                         placementSpec = spring(stiffness = Spring.StiffnessMediumLow),
                                         fadeOutSpec = tween(140),
-                                    ).then(
-                                        if (highlightedKey == allKey) Modifier.background(highlightedBackground) else Modifier,
                                     ),
                             onCheckedChange = { onAllSourcesCheckedChange(langSources, it) },
-                            titleStartPadding = 32.dp,
                         )
                     }
-                    itemsIndexed(
-                        langSources,
-                        key = { index, source -> "source_${lang}_${source.id}_$index" },
-                    ) { _, source ->
-                        val sourceKey = "source_${source.id}"
-                        SourceRow(
-                            source = source,
-                            checked = source.id.toString() !in hidden,
-                            modifier =
-                                Modifier
-                                    .animateItem(
-                                        fadeInSpec = tween(180),
-                                        placementSpec = spring(stiffness = Spring.StiffnessMediumLow),
-                                        fadeOutSpec = tween(140),
-                                    ).then(
-                                        if (highlightedKey == sourceKey) Modifier.background(highlightedBackground) else Modifier,
-                                    ),
-                            onCheckedChange = { onSourceCheckedChange(source, it) },
-                        )
-                    }
-                } else {
-                    itemsIndexed(
-                        langSources.filter { it.name.contains(query, ignoreCase = true) },
-                        key = { index, source -> "source_${lang}_${source.id}_$index" },
-                    ) { _, source ->
-                        val sourceKey = "source_${source.id}"
-                        SourceRow(
-                            source = source,
-                            checked = source.id.toString() !in hidden,
-                            modifier =
-                                Modifier
-                                    .animateItem(
-                                        fadeInSpec = tween(180),
-                                        placementSpec = spring(stiffness = Spring.StiffnessMediumLow),
-                                        fadeOutSpec = tween(140),
-                                    ).then(
-                                        if (highlightedKey == sourceKey) Modifier.background(highlightedBackground) else Modifier,
-                                    ),
-                            onCheckedChange = { onSourceCheckedChange(source, it) },
-                        )
-                    }
+                }
+                val sourceBaseIndex = if (showAllRow) 2 else 1
+                itemsIndexed(
+                    langSources,
+                    key = { index, source -> "source_${lang}_${source.id}_$index" },
+                ) { idx, source ->
+                    val sourceKey = "source_${source.id}"
+                    SourceRow(
+                        source = source,
+                        checked = source.id.toString() !in hidden,
+                        shapes = ListItemDefaults.segmentedShapes(index = sourceBaseIndex + idx, count = groupCount),
+                        highlighted = highlightedKey == sourceKey,
+                        modifier =
+                            Modifier
+                                .padding(start = 16.dp, end = 16.dp, top = ListItemDefaults.SegmentedGap)
+                                .animateItem(
+                                    fadeInSpec = tween(180),
+                                    placementSpec = spring(stiffness = Spring.StiffnessMediumLow),
+                                    fadeOutSpec = tween(140),
+                                ),
+                        onCheckedChange = { onSourceCheckedChange(source, it) },
+                    )
                 }
             }
         }
@@ -210,38 +206,50 @@ private fun sortedSources(
 private fun LanguageHeaderRow(
     lang: String,
     checked: Boolean,
+    shapes: ListItemShapes,
+    highlighted: Boolean,
     onCheckedChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
+    val palette = rememberSettingsSurfacePalette()
     val title = remember(lang, context) { LocaleHelper.getSourceDisplayName(lang, context) }
-    Row(
+    SegmentedListItem(
+        checked = checked,
+        onCheckedChange = onCheckedChange,
+        shapes = shapes,
+        colors = expressiveSegmentedColors(highlighted = highlighted),
         modifier =
             modifier
                 .fillMaxWidth()
-                .clickable { onCheckedChange(!checked) }
-                .defaultMinSize(minHeight = 56.dp)
-                .padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            text = title,
-            style = MaterialTheme.typography.titleMedium,
-            color = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.weight(1f),
-        )
-        Spacer(modifier = Modifier.width(16.dp))
-        Switch(
-            checked = checked,
-            onCheckedChange = onCheckedChange,
-        )
-    }
+                .then(
+                    palette.cardBorder?.let { borderColor ->
+                        Modifier.border(1.dp, borderColor, shapes.shape)
+                    } ?: Modifier,
+                ),
+        trailingContent = {
+            ExpressiveSwitch(
+                checked = checked,
+                onCheckedChange = null,
+                modifier = Modifier.clearAndSetSemantics {},
+            )
+        },
+        content = {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleMediumEmphasized,
+                color = MaterialTheme.colorScheme.primary,
+            )
+        },
+    )
 }
 
 @Composable
 private fun SourceRow(
     source: HttpSource,
     checked: Boolean,
+    shapes: ListItemShapes,
+    highlighted: Boolean,
     onCheckedChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -252,6 +260,8 @@ private fun SourceRow(
     CheckPreferenceRow(
         title = source.name,
         checked = checked,
+        shapes = shapes,
+        highlighted = highlighted,
         onCheckedChange = onCheckedChange,
         modifier = modifier,
         icon = iconPainter,
@@ -262,41 +272,49 @@ private fun SourceRow(
 private fun CheckPreferenceRow(
     title: String,
     checked: Boolean,
+    shapes: ListItemShapes,
+    highlighted: Boolean,
     onCheckedChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
     icon: Painter? = null,
-    titleStartPadding: Dp = 0.dp,
 ) {
-    Row(
+    val palette = rememberSettingsSurfacePalette()
+    SegmentedListItem(
+        checked = checked,
+        onCheckedChange = onCheckedChange,
+        shapes = shapes,
+        colors = expressiveSegmentedColors(highlighted = highlighted),
         modifier =
             modifier
                 .fillMaxWidth()
-                .clickable { onCheckedChange(!checked) }
-                .defaultMinSize(minHeight = 56.dp)
-                .padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        if (icon != null) {
-            Icon(
-                painter = icon,
-                contentDescription = null,
-                tint = Color.Unspecified,
-                modifier = Modifier.size(24.dp),
+                .then(
+                    palette.cardBorder?.let { borderColor ->
+                        Modifier.border(1.dp, borderColor, shapes.shape)
+                    } ?: Modifier,
+                ),
+        leadingContent =
+            icon?.let { painter ->
+                {
+                    Icon(
+                        painter = painter,
+                        contentDescription = null,
+                        tint = Color.Unspecified,
+                        modifier = Modifier.size(28.dp).clip(RoundedCornerShape(8.dp)),
+                    )
+                }
+            },
+        trailingContent = {
+            Checkbox(
+                checked = checked,
+                onCheckedChange = null,
+                modifier = Modifier.clearAndSetSemantics {},
             )
-            Spacer(modifier = Modifier.width(16.dp))
-        }
-        Text(
-            text = title,
-            style = MaterialTheme.typography.bodyLarge,
-            color = MaterialTheme.colorScheme.onSurface,
-            modifier =
-                Modifier
-                    .weight(1f)
-                    .padding(start = titleStartPadding),
-        )
-        Checkbox(
-            checked = checked,
-            onCheckedChange = onCheckedChange,
-        )
-    }
+        },
+        content = {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleMedium,
+            )
+        },
+    )
 }

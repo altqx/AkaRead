@@ -117,6 +117,7 @@ class SettingsAppearanceController : ComposeSettingsController() {
             formattedDateNow = formattedDateNow,
             onLightThemeClick = { onThemeClicked(it, isDarkList = false, context) },
             onDarkThemeClick = { onThemeClicked(it, isDarkList = true, context) },
+            onNightModeChange = { onNightModeChange(it, context) },
             onFollowSystemThemeChange = { onFollowSystemChange(it, context) },
             onThemeDarkAmoledChange = { onThemeDarkAmoledChange(it, context) },
             onUseLargeToolbarChange = ::onUseLargeToolbarChange,
@@ -143,6 +144,19 @@ class SettingsAppearanceController : ComposeSettingsController() {
 
     private fun recreateActivity() {
         (activity as? MainActivity)?.recreateFully() ?: activity?.recreate()
+    }
+
+    private fun onNightModeChange(
+        mode: Int,
+        context: Context,
+    ) {
+        if (preferences.nightMode().get() == mode) return
+        preferences.nightMode().set(mode)
+        val systemMode = context.appDelegateNightMode()
+        if (mode == AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM || mode != systemMode || !isThemeRecreating) {
+            isThemeRecreating = true
+            recreateActivity()
+        }
     }
 
     private fun onFollowSystemChange(

@@ -1622,4 +1622,43 @@
     <string name="content_rating_suggestive">Suggestive</string>
     <string name="content_rating_erotica">Erotica</string>
     <string name="content_rating_adult">Adult</string>
+
+    <!-- Material 3 Expressive Settings & About -->
+    <string name="settings_group_personalization">Personalization &amp; Reading</string>
+    <string name="settings_group_collection">Collection &amp; Discovery</string>
+    <string name="settings_group_storage">Storage &amp; Protection</string>
+    <string name="settings_group_system">System</string>
+    <string name="settings_hub_general_summary">Start screen, notifications, language</string>
+    <string name="settings_hub_reader_summary">Viewer defaults, gestures, display</string>
+    <string name="settings_hub_library_summary">Categories, updates, Release Schedule</string>
+    <string name="settings_hub_browse_summary">Sources, Extensions, content ratings</string>
+    <string name="settings_hub_tracking_summary">External Tracker sync &amp; bindings</string>
+    <string name="settings_hub_downloads_summary">Download Queue, Chapter Artifacts</string>
+    <string name="settings_hub_backup_summary">Storage, Backups, CSV export</string>
+    <string name="settings_hub_security_summary">App lock, secure screen, telemetry</string>
+    <string name="settings_hub_advanced_summary">Cache, networking, WebView, diagnostics</string>
+    <string name="settings_theme_mode">Theme mode</string>
+    <string name="settings_theme_mode_system">System</string>
+    <string name="settings_theme_mode_light">Light</string>
+    <string name="settings_theme_mode_dark">Dark</string>
+    <string name="settings_danger_zone">Danger zone</string>
+    <string name="settings_search_prompt">Search by setting name, value, or category</string>
+    <string name="settings_search_quick_categories">Browse categories</string>
+    <string name="about_tagline">Open-source Android reader</string>
+    <string name="about_channel_dev">Dev</string>
+    <string name="about_channel_stable">Stable</string>
+    <string name="about_checking_updates">Checking…</string>
+    <string name="about_up_to_date">Up to date</string>
+    <string name="about_update_available">Update available</string>
+    <string name="about_build_details">Build details</string>
+    <string name="about_project_and_legal">Project &amp; Legal</string>
+    <string name="about_tap_to_copy_debug_info">%1$s • Tap to copy debug info</string>
+    <string name="about_copy_debug_info">Copy debug info</string>
+    <string name="about_report_issue">Report an issue</string>
+    <string name="about_report_issue_summary">Bug reports &amp; feature requests on GitHub</string>
+    <string name="about_open_source_licenses_summary">Third-party notices &amp; licenses</string>
+    <string name="about_upstream_credits">Upstream credits</string>
+    <string name="about_upstream_credits_summary">Built upon Mihon &amp; TachiyomiJ2K</string>
+    <string name="about_releases">Releases</string>
+    <string name="about_changelog">Changelog</string>
 </resources>

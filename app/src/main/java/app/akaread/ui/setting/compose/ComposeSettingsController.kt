@@ -122,9 +122,10 @@ abstract class ComposeSettingsController : SettingsController() {
                     } else {
                         Modifier
                     }
+                val surfacePalette = rememberSettingsSurfacePalette()
                 Surface(
                     modifier = Modifier.fillMaxSize().then(scrollModifier),
-                    color = if (isEmbeddedInPane) Color.Transparent else MaterialTheme.colorScheme.background,
+                    color = if (isEmbeddedInPane) Color.Transparent else surfacePalette.canvas,
                 ) {
                     CompositionLocalProvider(LocalScrollToKeyState provides scrollToKeyState) {
                         ComposeContent()

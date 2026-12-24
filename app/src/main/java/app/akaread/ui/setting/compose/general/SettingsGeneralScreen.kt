@@ -1,32 +1,33 @@
 package app.akaread.ui.setting.compose.general
 
-import android.content.Context
 import android.os.Build
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
 import androidx.preference.PreferenceManager
-import com.fredporciuncula.flow.preferences.FlowSharedPreferences
 import app.akaread.R
 import app.akaread.data.preference.PreferencesHelper
 import app.akaread.data.updater.AppDownloadInstallJob
-import app.akaread.ui.setting.compose.CategoryHeader
 import app.akaread.ui.setting.compose.ClickPreferenceRow
+import app.akaread.ui.setting.compose.ConnectedTogglePreferenceRow
+import app.akaread.ui.setting.compose.InfoBannerCard
 import app.akaread.ui.setting.compose.ListPreferenceRow
+import app.akaread.ui.setting.compose.SegmentedPreferenceGroup
+import app.akaread.ui.setting.compose.SingleChoiceDialog
 import app.akaread.ui.setting.compose.SwitchPreferenceRow
 import app.akaread.ui.setting.compose.collectAsState
 import app.akaread.ui.setting.compose.rememberScrollToKeyEffect
-import app.akaread.util.system.materialAlertDialog
+import com.fredporciuncula.flow.preferences.FlowSharedPreferences
 import java.util.Date
 import app.akaread.data.preference.PreferenceKeys as Keys
 
@@ -49,6 +50,10 @@ fun SettingsGeneralScreen(
 ) {
     val context = LocalContext.current
 
+    var showStartingTabDialog by remember { mutableStateOf(false) }
+    var showDateFormatDialog by remember { mutableStateOf(false) }
+    var showLanguageDialog by remember { mutableStateOf(false) }
+
     val startingTab by preferences.startingTab().collectAsState()
     val backReturnsToStart by preferences.backReturnsToStart().collectAsState()
 
@@ -65,243 +70,241 @@ fun SettingsGeneralScreen(
         preferences.getInt(Keys.shouldAutoUpdate, AppDownloadInstallJob.ONLY_ON_UNMETERED).collectAsState()
     val dateFormat by preferences.getStringPref(Keys.dateFormat, "").collectAsState()
 
-    val startingTabEntriesRes =
+    val startingTabOptions =
         listOf(
-            R.string.last_used_library_recents,
-            R.string.library,
-            R.string.recents,
-            R.string.browse,
+            0 to stringResource(R.string.last_used_library_recents),
+            -1 to stringResource(R.string.library),
+            -2 to stringResource(R.string.recents),
+            -3 to stringResource(R.string.browse),
         )
-    val startingTabEntryValues = listOf(0, -1, -2, -3)
-    val startingTabSummaryRes =
-        when (startingTab) {
-            -1 -> R.string.library
-            -2 -> R.string.recents
-            -3 -> R.string.browse
-            else -> R.string.last_used_library_recents
-        }
-    val startingTabSelectedIndex =
-        startingTabEntryValues.indexOf(if (startingTab in -3..-1) startingTab else 0)
+    val normalizedStartingTab = if (startingTab in -3..-1) startingTab else 0
+    val startingTabSummary =
+        startingTabOptions.firstOrNull { it.first == normalizedStartingTab }?.second.orEmpty()
 
-    val autoUpdateEntriesRes =
-        listOf(R.string.over_any_network, R.string.over_wifi_only, R.string.dont_auto_update)
-    val autoUpdateEntryValues = (0..2).toList()
-    val autoUpdateSelectedIndex = autoUpdateEntryValues.indexOf(shouldAutoUpdate)
+    val autoUpdateOptions =
+        listOf(
+            0 to stringResource(R.string.over_any_network),
+            1 to stringResource(R.string.over_wifi_only),
+            2 to stringResource(R.string.dont_auto_update),
+        )
 
     val dateFormatEntryValues =
         listOf("", "MM/dd/yy", "dd/MM/yy", "yyyy-MM-dd", "dd MMM yyyy", "MMM dd, yyyy")
     val now = remember { Date() }
-    val dateFormatEntries =
-        dateFormatEntryValues.map { value ->
-            val displayName = value.ifEmpty { context.getString(R.string.system_default) }
-            val formattedDate = preferences.dateFormat(value).format(now)
-            "$displayName ($formattedDate)"
+    val dateFormatOptions =
+        remember(dateFormatEntryValues, now) {
+            dateFormatEntryValues.map { value ->
+                val displayName = value.ifEmpty { context.getString(R.string.system_default) }
+                val formattedDate = preferences.dateFormat(value).format(now)
+                value to "$displayName ($formattedDate)"
+            }
         }
-    val dateFormatSelectedIndex = dateFormatEntryValues.indexOf(dateFormat)
+    val languageOptionPairs =
+        remember(languageOptions) {
+            languageOptions.entryValues.zip(languageOptions.entries)
+        }
+    val selectedLanguageValue =
+        languageOptions.entryValues.getOrNull(languageOptions.selectedIndex).orEmpty()
+    val selectedLanguageSummary =
+        languageOptions.entries.getOrNull(languageOptions.selectedIndex).orEmpty()
 
     val listState = rememberLazyListState()
     val keyToIndex =
         remember(showAutoUpdate) {
             buildMap {
-                var index = 0
-                put(Keys.startingTab, index++)
-                put(Keys.backToStart, index++)
-                put("pref_manage_notifications", index++)
-                put("category_app_shortcuts", index++)
-                put(Keys.showSeriesInShortcuts, index++)
-                put(Keys.showSourcesInShortcuts, index++)
-                put(Keys.openChapterInShortcuts, index++)
+                put(Keys.startingTab, 0)
+                put(Keys.backToStart, 0)
+                put("pref_manage_notifications", 0)
+                put("category_app_shortcuts", 1)
+                put(Keys.showSeriesInShortcuts, 1)
+                put(Keys.showSourcesInShortcuts, 1)
+                put(Keys.openChapterInShortcuts, 1)
+                var nextIdx = 2
                 if (showAutoUpdate) {
-                    put("category_auto_updates", index++)
-                    put(Keys.shouldAutoUpdate, index++)
+                    put("category_auto_updates", nextIdx)
+                    put(Keys.shouldAutoUpdate, nextIdx)
+                    nextIdx++
                 }
-                put("category_locale", index++)
-                put(Keys.dateFormat, index++)
-                put("language", index++)
+                put("category_locale", nextIdx)
+                put(Keys.dateFormat, nextIdx)
+                put("language", nextIdx)
                 if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
-                    put("language_requires_app_restart", index++)
+                    put("language_requires_app_restart", nextIdx + 1)
                 }
             }
         }
     val highlightedKey = rememberScrollToKeyEffect(listState, keyToIndex)
-    val highlightedBackground = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f)
 
     LazyColumn(
         state = listState,
         modifier = modifier.fillMaxSize(),
-        contentPadding = contentPadding,
+        contentPadding =
+            PaddingValues(
+                top = contentPadding.calculateTopPadding() + 8.dp,
+                bottom = contentPadding.calculateBottomPadding() + 24.dp,
+            ),
     ) {
-        item(key = Keys.startingTab) {
-            ListPreferenceRow(
-                modifier = if (highlightedKey == Keys.startingTab) Modifier.background(highlightedBackground) else Modifier,
-                title = stringResource(R.string.starting_screen),
-                summary = stringResource(startingTabSummaryRes),
-                onClick = {
-                    showSingleChoiceDialog(
-                        context = context,
-                        title = context.getString(R.string.starting_screen),
-                        entries = startingTabEntriesRes.map { context.getString(it) },
-                        selectedIndex = startingTabSelectedIndex,
-                    ) { pos ->
-                        preferences.startingTab().set(startingTabEntryValues[pos])
-                    }
-                },
-            )
+        item(key = "group_general_core") {
+            SegmentedPreferenceGroup {
+                item { shapes ->
+                    ListPreferenceRow(
+                        title = stringResource(R.string.starting_screen),
+                        summary = startingTabSummary,
+                        onClick = { showStartingTabDialog = true },
+                        shapes = shapes,
+                        highlighted = highlightedKey == Keys.startingTab,
+                    )
+                }
+                item { shapes ->
+                    SwitchPreferenceRow(
+                        title = stringResource(R.string.back_to_start),
+                        summary = stringResource(R.string.pressing_back_to_start),
+                        checked = backReturnsToStart,
+                        onCheckedChange = { preferences.backReturnsToStart().set(it) },
+                        shapes = shapes,
+                        highlighted = highlightedKey == Keys.backToStart,
+                    )
+                }
+                item { shapes ->
+                    ClickPreferenceRow(
+                        title = stringResource(R.string.pref_manage_notifications),
+                        onClick = onManageNotificationsClick,
+                        showChevron = true,
+                        shapes = shapes,
+                        highlighted = highlightedKey == "pref_manage_notifications",
+                    )
+                }
+            }
         }
-        item(key = Keys.backToStart) {
-            SwitchPreferenceRow(
-                modifier = if (highlightedKey == Keys.backToStart) Modifier.background(highlightedBackground) else Modifier,
-                title = stringResource(R.string.back_to_start),
-                summary = stringResource(R.string.pressing_back_to_start),
-                checked = backReturnsToStart,
-                onCheckedChange = { preferences.backReturnsToStart().set(it) },
-            )
-        }
-        item(key = "pref_manage_notifications") {
-            ClickPreferenceRow(
-                modifier = if (highlightedKey == "pref_manage_notifications") Modifier.background(highlightedBackground) else Modifier,
-                title = stringResource(R.string.pref_manage_notifications),
-                onClick = onManageNotificationsClick,
-            )
-        }
-        item(key = "category_app_shortcuts") {
-            CategoryHeader(
-                modifier = if (highlightedKey == "category_app_shortcuts") Modifier.background(highlightedBackground) else Modifier,
+
+        item(key = "group_app_shortcuts") {
+            SegmentedPreferenceGroup(
                 title = stringResource(R.string.app_shortcuts),
-            )
+                headerHighlighted = highlightedKey == "category_app_shortcuts",
+            ) {
+                item { shapes ->
+                    SwitchPreferenceRow(
+                        title = stringResource(R.string.show_recent_series),
+                        summary = stringResource(R.string.includes_recently_read_updated_added),
+                        checked = showSeriesInShortcuts,
+                        onCheckedChange = { showSeriesPref.set(it) },
+                        shapes = shapes,
+                        highlighted = highlightedKey == Keys.showSeriesInShortcuts,
+                    )
+                }
+                item { shapes ->
+                    SwitchPreferenceRow(
+                        title = stringResource(R.string.show_recent_sources),
+                        checked = showSourcesInShortcuts,
+                        onCheckedChange = { showSourcesPref.set(it) },
+                        shapes = shapes,
+                        highlighted = highlightedKey == Keys.showSourcesInShortcuts,
+                    )
+                }
+                item { shapes ->
+                    SwitchPreferenceRow(
+                        title = stringResource(R.string.series_opens_new_chapters),
+                        summary = stringResource(R.string.no_new_chapters_open_details),
+                        checked = openChapterInShortcuts,
+                        onCheckedChange = { openChapterPref.set(it) },
+                        shapes = shapes,
+                        highlighted = highlightedKey == Keys.openChapterInShortcuts,
+                    )
+                }
+            }
         }
-        item(key = Keys.showSeriesInShortcuts) {
-            SwitchPreferenceRow(
-                modifier = if (highlightedKey == Keys.showSeriesInShortcuts) Modifier.background(highlightedBackground) else Modifier,
-                title = stringResource(R.string.show_recent_series),
-                summary = stringResource(R.string.includes_recently_read_updated_added),
-                checked = showSeriesInShortcuts,
-                onCheckedChange = { showSeriesPref.set(it) },
-            )
-        }
-        item(key = Keys.showSourcesInShortcuts) {
-            SwitchPreferenceRow(
-                modifier = if (highlightedKey == Keys.showSourcesInShortcuts) Modifier.background(highlightedBackground) else Modifier,
-                title = stringResource(R.string.show_recent_sources),
-                checked = showSourcesInShortcuts,
-                onCheckedChange = { showSourcesPref.set(it) },
-            )
-        }
-        item(key = Keys.openChapterInShortcuts) {
-            SwitchPreferenceRow(
-                modifier = if (highlightedKey == Keys.openChapterInShortcuts) Modifier.background(highlightedBackground) else Modifier,
-                title = stringResource(R.string.series_opens_new_chapters),
-                summary = stringResource(R.string.no_new_chapters_open_details),
-                checked = openChapterInShortcuts,
-                onCheckedChange = { openChapterPref.set(it) },
-            )
-        }
+
         if (showAutoUpdate) {
-            item(key = "category_auto_updates") {
-                CategoryHeader(
-                    modifier = if (highlightedKey == "category_auto_updates") Modifier.background(highlightedBackground) else Modifier,
+            item(key = "group_auto_updates") {
+                SegmentedPreferenceGroup(
                     title = stringResource(R.string.auto_updates),
-                )
-            }
-            item(key = Keys.shouldAutoUpdate) {
-                ListPreferenceRow(
-                    modifier = if (highlightedKey == Keys.shouldAutoUpdate) Modifier.background(highlightedBackground) else Modifier,
-                    title = stringResource(R.string.auto_update_app),
-                    summary =
-                        autoUpdateSelectedIndex
-                            .takeIf { it != -1 }
-                            ?.let { stringResource(autoUpdateEntriesRes[it]) }
-                            ?: "",
-                    onClick = {
-                        showSingleChoiceDialog(
-                            context = context,
-                            title = context.getString(R.string.auto_update_app),
-                            entries = autoUpdateEntriesRes.map { context.getString(it) },
-                            selectedIndex = autoUpdateSelectedIndex,
-                        ) { pos ->
-                            preferences
-                                .getInt(Keys.shouldAutoUpdate, AppDownloadInstallJob.ONLY_ON_UNMETERED)
-                                .set(autoUpdateEntryValues[pos])
-                        }
-                    },
-                )
+                    headerHighlighted = highlightedKey == "category_auto_updates",
+                ) {
+                    item { shapes ->
+                        ConnectedTogglePreferenceRow(
+                            title = stringResource(R.string.auto_update_app),
+                            options = autoUpdateOptions,
+                            selectedValue = shouldAutoUpdate.coerceIn(0, 2),
+                            onSelect = { value ->
+                                preferences
+                                    .getInt(Keys.shouldAutoUpdate, AppDownloadInstallJob.ONLY_ON_UNMETERED)
+                                    .set(value)
+                            },
+                            shapes = shapes,
+                            highlighted = highlightedKey == Keys.shouldAutoUpdate,
+                        )
+                    }
+                }
             }
         }
-        item(key = "category_locale") {
-            CategoryHeader(
-                modifier = if (highlightedKey == "category_locale") Modifier.background(highlightedBackground) else Modifier,
+
+        item(key = "group_locale") {
+            SegmentedPreferenceGroup(
                 title = stringResource(R.string.locale),
-            )
+                headerHighlighted = highlightedKey == "category_locale",
+            ) {
+                item { shapes ->
+                    ListPreferenceRow(
+                        title = stringResource(R.string.date_format),
+                        summary = dateFormatOptions.firstOrNull { it.first == dateFormat }?.second.orEmpty(),
+                        onClick = { showDateFormatDialog = true },
+                        shapes = shapes,
+                        highlighted = highlightedKey == Keys.dateFormat,
+                    )
+                }
+                item { shapes ->
+                    ListPreferenceRow(
+                        title = languageTitle,
+                        summary = selectedLanguageSummary,
+                        onClick = { showLanguageDialog = true },
+                        shapes = shapes,
+                        highlighted = highlightedKey == "language",
+                    )
+                }
+            }
         }
-        item(key = Keys.dateFormat) {
-            ListPreferenceRow(
-                modifier = if (highlightedKey == Keys.dateFormat) Modifier.background(highlightedBackground) else Modifier,
-                title = stringResource(R.string.date_format),
-                summary = dateFormatEntries.getOrNull(dateFormatSelectedIndex) ?: "",
-                onClick = {
-                    showSingleChoiceDialog(
-                        context = context,
-                        title = context.getString(R.string.date_format),
-                        entries = dateFormatEntries,
-                        selectedIndex = dateFormatSelectedIndex,
-                    ) { pos ->
-                        preferences.getStringPref(Keys.dateFormat, "").set(dateFormatEntryValues[pos])
-                    }
-                },
-            )
-        }
-        item(key = "language") {
-            ListPreferenceRow(
-                modifier = if (highlightedKey == "language") Modifier.background(highlightedBackground) else Modifier,
-                title = languageTitle,
-                summary = languageOptions.entries.getOrNull(languageOptions.selectedIndex) ?: "",
-                onClick = {
-                    showSingleChoiceDialog(
-                        context = context,
-                        title = context.getString(R.string.language),
-                        entries = languageOptions.entries,
-                        selectedIndex = languageOptions.selectedIndex,
-                    ) { pos ->
-                        onLanguageSelected(languageOptions.entryValues[pos])
-                    }
-                },
-            )
-        }
+
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
             item(key = "language_requires_app_restart") {
-                ClickPreferenceRow(
-                    modifier =
-                        if (highlightedKey ==
-                            "language_requires_app_restart"
-                        ) {
-                            Modifier.background(highlightedBackground)
-                        } else {
-                            Modifier
-                        },
-                    title = stringResource(R.string.language_requires_app_restart),
-                    icon = painterResource(R.drawable.ic_info_outline_24dp),
-                    iconTint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    onClick = {},
-                    enabled = false,
-                )
+                InfoBannerCard(text = stringResource(R.string.language_requires_app_restart))
             }
         }
     }
-}
 
-private fun showSingleChoiceDialog(
-    context: Context,
-    title: String,
-    entries: List<String>,
-    selectedIndex: Int,
-    onSelected: (Int) -> Unit,
-) {
-    context
-        .materialAlertDialog()
-        .setTitle(title)
-        .setSingleChoiceItems(entries.toTypedArray(), selectedIndex) { dialog, pos ->
-            onSelected(pos)
-            dialog.dismiss()
-        }.setNegativeButton(android.R.string.cancel, null)
-        .show()
+    if (showStartingTabDialog) {
+        SingleChoiceDialog(
+            title = stringResource(R.string.starting_screen),
+            options = startingTabOptions,
+            selectedValue = normalizedStartingTab,
+            onDismiss = { showStartingTabDialog = false },
+            onSelect = { value ->
+                preferences.startingTab().set(value)
+                showStartingTabDialog = false
+            },
+        )
+    }
+    if (showDateFormatDialog) {
+        SingleChoiceDialog(
+            title = stringResource(R.string.date_format),
+            options = dateFormatOptions,
+            selectedValue = dateFormat,
+            onDismiss = { showDateFormatDialog = false },
+            onSelect = { value ->
+                preferences.getStringPref(Keys.dateFormat, "").set(value)
+                showDateFormatDialog = false
+            },
+        )
+    }
+    if (showLanguageDialog) {
+        SingleChoiceDialog(
+            title = stringResource(R.string.language),
+            options = languageOptionPairs,
+            selectedValue = selectedLanguageValue,
+            onDismiss = { showLanguageDialog = false },
+            onSelect = { value ->
+                onLanguageSelected(value)
+                showLanguageDialog = false
+            },
+        )
+    }
 }

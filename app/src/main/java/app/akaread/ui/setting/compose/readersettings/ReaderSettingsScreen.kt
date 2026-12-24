@@ -4,44 +4,23 @@ import android.hardware.display.DisplayManager
 import android.os.Build
 import android.view.Display
 import android.view.View
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.material3.Button
-import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Slider
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.core.content.getSystemService
 import androidx.preference.PreferenceManager
-import com.fredporciuncula.flow.preferences.FlowSharedPreferences
 import app.akaread.R
 import app.akaread.data.preference.PreferenceValues
 import app.akaread.data.preference.PreferencesHelper
@@ -56,14 +35,19 @@ import app.akaread.ui.reader.viewer.ViewerNavigation
 import app.akaread.ui.reader.viewer.webgpu.WebGpuDownscaler
 import app.akaread.ui.reader.viewer.webgpu.WebGpuTransitionAnimation
 import app.akaread.ui.reader.viewer.webgpu.WebGpuUpscaler
-import app.akaread.ui.setting.compose.AnimatedPreferenceVisibility
-import app.akaread.ui.setting.compose.CategoryHeader
+import app.akaread.ui.setting.compose.ConnectedTogglePreferenceRow
+import app.akaread.ui.setting.compose.InfoBannerCard
 import app.akaread.ui.setting.compose.ListPreferenceRow
+import app.akaread.ui.setting.compose.MultiChoiceDialog
+import app.akaread.ui.setting.compose.SegmentedPreferenceGroup
+import app.akaread.ui.setting.compose.SingleChoiceDialog
+import app.akaread.ui.setting.compose.SliderPreferenceRow
 import app.akaread.ui.setting.compose.SwitchPreferenceRow
 import app.akaread.ui.setting.compose.collectAsState
 import app.akaread.ui.setting.compose.rememberScrollToKeyEffect
 import app.akaread.util.lang.addBetaTag
 import app.akaread.util.system.isTablet
+import com.fredporciuncula.flow.preferences.FlowSharedPreferences
 import kotlin.math.roundToInt
 import app.akaread.data.preference.PreferenceKeys as Keys
 
@@ -96,17 +80,43 @@ typealias MultiSelectDialogLauncher = (
     onSelect: (Set<String>) -> Unit,
 ) -> Unit
 
+private sealed interface ReaderPickerDialog {
+    data class IntSingle(
+        val title: String,
+        val options: List<Pair<Int, String>>,
+        val selected: Int,
+        val onSelect: (Int) -> Unit,
+    ) : ReaderPickerDialog
+
+    data class StringSingle(
+        val title: String,
+        val options: List<Pair<String, String>>,
+        val selected: String,
+        val onSelect: (String) -> Unit,
+    ) : ReaderPickerDialog
+
+    data class Multi(
+        val title: String,
+        val options: List<Pair<String, String>>,
+        val selected: Set<String>,
+        val allValue: String? = null,
+        val allIsAlwaysSelected: Boolean = false,
+        val onConfirm: (Set<String>) -> Unit,
+    ) : ReaderPickerDialog
+}
+
 @Composable
 fun ReaderSettingsScreen(
     preferences: PreferencesHelper,
-    onIntListClick: IntListDialogLauncher,
-    onStringListClick: StringListDialogLauncher,
-    onMultiSelectClick: MultiSelectDialogLauncher,
+    onIntListClick: IntListDialogLauncher = { _, _, _, _, _, _ -> },
+    onStringListClick: StringListDialogLauncher = { _, _, _, _, _, _ -> },
+    onMultiSelectClick: MultiSelectDialogLauncher = { _, _, _, _, _, _, _, _ -> },
     modifier: Modifier = Modifier,
     contentPadding: PaddingValues = PaddingValues(),
 ) {
     val context = LocalContext.current
     val view = LocalView.current
+    var activeDialog by remember { mutableStateOf<ReaderPickerDialog?>(null) }
 
     val defaultReadingModePref = remember { preferences.getInt(Keys.defaultReadingMode, 2) }
     val defaultReadingMode by defaultReadingModePref.collectAsState()
@@ -270,1137 +280,1038 @@ fun ReaderSettingsScreen(
         onDispose { }
     }
 
-    val readingModeOptions = ReadingModeType.entries.drop(1)
-    val readingModeEntries = readingModeOptions.map { stringResource(it.stringRes) }
-    val readingModeValues = readingModeOptions.map { it.flagValue }
-
-    val doubleTapEntries =
+    val readingModeOptions = ReadingModeType.entries.drop(1).map { it.flagValue to stringResource(it.stringRes) }
+    val doubleTapOptions =
         listOf(
-            stringResource(R.string.no_animation),
-            stringResource(R.string.fast),
-            stringResource(R.string.normal),
+            1 to stringResource(R.string.no_animation),
+            250 to stringResource(R.string.fast),
+            500 to stringResource(R.string.normal),
         )
-    val doubleTapValues = listOf(1, 250, 500)
-
-    val bottomButtonOptions = ReaderBottomButton.entries
-    val bottomButtonEntries = bottomButtonOptions.map { stringResource(it.stringRes) }
-    val bottomButtonValues = bottomButtonOptions.map { it.value }
-
-    val orientationOptions = OrientationType.entries.drop(1)
-    val orientationEntries = orientationOptions.map { stringResource(it.stringRes) }
-    val orientationValues = orientationOptions.map { it.flagValue }
-
-    val readerThemeOptions = ReaderBackgroundColor.entries
-    val readerThemeEntries = readerThemeOptions.map { stringResource(it.longStringRes ?: it.stringRes) }
-    val readerThemeValues = readerThemeOptions.map { it.prefValue }
-
-    val landscapeCutoutEntries =
+    val bottomButtonOptions = ReaderBottomButton.entries.map { it.value to stringResource(it.stringRes) }
+    val orientationOptions = OrientationType.entries.drop(1).map { it.flagValue to stringResource(it.stringRes) }
+    val readerThemeOptions =
+        ReaderBackgroundColor.entries.map { it.prefValue to stringResource(it.longStringRes ?: it.stringRes) }
+    val landscapeCutoutOptions =
         listOf(
-            stringResource(R.string.pad_cutout_areas),
-            stringResource(R.string.ignore_cutout_areas),
+            0 to stringResource(R.string.pad_cutout_areas),
+            1 to stringResource(R.string.ignore_cutout_areas),
         )
-    val landscapeCutoutValues = listOf(0, 1)
-
-    val flashColorEntries =
+    val flashColorOptions =
         listOf(
-            stringResource(R.string.flash_black),
-            stringResource(R.string.flash_white),
-            stringResource(R.string.flash_white_then_black),
+            FlashColor.BLACK.name to stringResource(R.string.flash_black),
+            FlashColor.WHITE.name to stringResource(R.string.flash_white),
+            FlashColor.WHITE_BLACK.name to stringResource(R.string.flash_white_then_black),
         )
-    val flashColorValues =
-        listOf(
-            FlashColor.BLACK.name,
-            FlashColor.WHITE.name,
-            FlashColor.WHITE_BLACK.name,
-        )
-
     val readerNavEntries = remember(context) { context.resources.getStringArray(R.array.reader_nav).toList() }
-    val readerNavValues = readerNavEntries.indices.toList()
-
-    val tappingInvertEntries =
+    val readerNavOptions = readerNavEntries.mapIndexed { idx, label -> idx to label }
+    val tappingInvertOptions =
         listOf(
-            stringResource(R.string.none),
-            stringResource(R.string.horizontally),
-            stringResource(R.string.vertically),
-            stringResource(R.string.both_axes),
+            ViewerNavigation.TappingInvertMode.NONE.name to stringResource(R.string.none),
+            ViewerNavigation.TappingInvertMode.HORIZONTAL.name to stringResource(R.string.horizontally),
+            ViewerNavigation.TappingInvertMode.VERTICAL.name to stringResource(R.string.vertically),
+            ViewerNavigation.TappingInvertMode.BOTH.name to stringResource(R.string.both_axes),
         )
-    val tappingInvertModes =
+    val imageScaleOptions =
         listOf(
-            ViewerNavigation.TappingInvertMode.NONE,
-            ViewerNavigation.TappingInvertMode.HORIZONTAL,
-            ViewerNavigation.TappingInvertMode.VERTICAL,
-            ViewerNavigation.TappingInvertMode.BOTH,
+            1 to stringResource(R.string.fit_screen),
+            2 to stringResource(R.string.stretch),
+            3 to stringResource(R.string.fit_width),
+            4 to stringResource(R.string.fit_height),
+            5 to stringResource(R.string.original_size),
+            6 to stringResource(R.string.smart_fit),
         )
-    val tappingInvertValues = tappingInvertModes.map { it.name }
-
-    val imageScaleEntries =
+    val pagerCutoutOptions =
         listOf(
-            stringResource(R.string.fit_screen),
-            stringResource(R.string.stretch),
-            stringResource(R.string.fit_width),
-            stringResource(R.string.fit_height),
-            stringResource(R.string.original_size),
-            stringResource(R.string.smart_fit),
+            0 to stringResource(R.string.pad_cutout_areas),
+            1 to stringResource(R.string.start_past_cutout),
+            2 to stringResource(R.string.ignore_cutout_areas),
         )
-    val imageScaleValues = (1..6).toList()
-
-    val pagerCutoutEntries =
+    val zoomStartOptions =
         listOf(
-            stringResource(R.string.pad_cutout_areas),
-            stringResource(R.string.start_past_cutout),
-            stringResource(R.string.ignore_cutout_areas),
+            1 to stringResource(R.string.automatic),
+            2 to stringResource(R.string.left),
+            3 to stringResource(R.string.right),
+            4 to stringResource(R.string.center),
         )
-    val pagerCutoutValues = (0..2).toList()
-
-    val zoomStartEntries =
+    val pageLayoutOptions = PageLayout.entries.map { it.value to stringResource(it.fullStringRes) }
+    val hideThresholdOptions =
+        PreferenceValues.ReaderHideThreshold.entries.map { it.name to stringResource(it.titleResId) }
+    val webtoonPageLayoutOptions =
         listOf(
-            stringResource(R.string.automatic),
-            stringResource(R.string.left),
-            stringResource(R.string.right),
-            stringResource(R.string.center),
+            PageLayout.SINGLE_PAGE.webtoonValue to stringResource(PageLayout.SINGLE_PAGE.fullStringRes),
+            PageLayout.SPLIT_PAGES.webtoonValue to stringResource(PageLayout.SPLIT_PAGES.fullStringRes),
         )
-    val zoomStartValues = (1..4).toList()
-
-    val pageLayoutOptions = PageLayout.entries
-    val pageLayoutEntries = pageLayoutOptions.map { stringResource(it.fullStringRes) }
-    val pageLayoutValues = pageLayoutOptions.map { it.value }
-
-    val hideThresholdOptions = PreferenceValues.ReaderHideThreshold.entries
-    val hideThresholdEntries = hideThresholdOptions.map { stringResource(it.titleResId) }
-    val hideThresholdValues = hideThresholdOptions.map { it.name }
-
-    val webtoonPageLayoutOptions = arrayOf(PageLayout.SINGLE_PAGE, PageLayout.SPLIT_PAGES)
-    val webtoonPageLayoutEntries = webtoonPageLayoutOptions.map { stringResource(it.fullStringRes) }
-    val webtoonPageLayoutValues = webtoonPageLayoutOptions.map { it.webtoonValue }
-
-    val seekbarModeOptions = ReadingModeType.entries.filter { it != ReadingModeType.DEFAULT }
-    val seekbarModeEntries = seekbarModeOptions.map { stringResource(it.stringRes) }
-    val seekbarModeValues = seekbarModeOptions.map { it.prefValue.toString() }
+    val seekbarModeOptions =
+        ReadingModeType.entries
+            .filter { it != ReadingModeType.DEFAULT }
+            .map { it.prefValue.toString() to stringResource(it.stringRes) }
+    val seekbarDockOptions =
+        listOf(
+            true to stringResource(R.string.left),
+            false to stringResource(R.string.right),
+        )
 
     val pageLayoutTitle = stringResource(R.string.page_layout).addBetaTag(context).toString()
 
-    val webgpuUpscalerOptions = WebGpuUpscaler.entries
-    val webgpuUpscalerEntries =
+    val webgpuUpscalerOptions =
         listOf(
-            stringResource(R.string.webgpu_sampler_catmull_rom),
-            stringResource(R.string.webgpu_sampler_box),
+            WebGpuUpscaler.entries[0].prefValue to stringResource(R.string.webgpu_sampler_catmull_rom),
+            WebGpuUpscaler.entries[1].prefValue to stringResource(R.string.webgpu_sampler_box),
         )
-    val webgpuUpscalerValues = webgpuUpscalerOptions.map { it.prefValue }
-
-    val webgpuDownscalerOptions = WebGpuDownscaler.entries
-    val webgpuDownscalerEntries =
+    val webgpuDownscalerOptions =
         listOf(
-            stringResource(R.string.webgpu_sampler_box),
-            stringResource(R.string.webgpu_sampler_catmull_rom),
+            WebGpuDownscaler.entries[0].prefValue to stringResource(R.string.webgpu_sampler_box),
+            WebGpuDownscaler.entries[1].prefValue to stringResource(R.string.webgpu_sampler_catmull_rom),
         )
-    val webgpuDownscalerValues = webgpuDownscalerOptions.map { it.prefValue }
-
-    val webgpuTransitionOptions = WebGpuTransitionAnimation.entries
-    val webgpuTransitionEntries =
-        listOf(
-            stringResource(R.string.webgpu_transition_basic),
-            stringResource(R.string.webgpu_transition_flip),
-            stringResource(R.string.webgpu_transition_flip_left),
-            stringResource(R.string.webgpu_transition_flip_right),
-            stringResource(R.string.webgpu_transition_stack_left),
-            stringResource(R.string.webgpu_transition_stack_right),
-            stringResource(R.string.webgpu_transition_stack_up),
-            stringResource(R.string.webgpu_transition_stack_down),
-            stringResource(R.string.webgpu_transition_sphere),
-            stringResource(R.string.webgpu_transition_cube_inside),
-            stringResource(R.string.webgpu_transition_cube_outside),
-            stringResource(R.string.webgpu_transition_fade),
-            stringResource(R.string.webgpu_transition_fade_white),
-            stringResource(R.string.webgpu_transition_none),
+    val webgpuTransitionOptions =
+        WebGpuTransitionAnimation.entries.map { it.prefValue }.zip(
+            listOf(
+                stringResource(R.string.webgpu_transition_basic),
+                stringResource(R.string.webgpu_transition_flip),
+                stringResource(R.string.webgpu_transition_flip_left),
+                stringResource(R.string.webgpu_transition_flip_right),
+                stringResource(R.string.webgpu_transition_stack_left),
+                stringResource(R.string.webgpu_transition_stack_right),
+                stringResource(R.string.webgpu_transition_stack_up),
+                stringResource(R.string.webgpu_transition_stack_down),
+                stringResource(R.string.webgpu_transition_sphere),
+                stringResource(R.string.webgpu_transition_cube_inside),
+                stringResource(R.string.webgpu_transition_cube_outside),
+                stringResource(R.string.webgpu_transition_fade),
+                stringResource(R.string.webgpu_transition_fade_white),
+                stringResource(R.string.webgpu_transition_none),
+            ),
         )
-    val webgpuTransitionValues = webgpuTransitionOptions.map { it.prefValue }
 
     val listState = rememberLazyListState()
     val keyToIndex =
-        remember(
-            showLandscapeCutout,
-            showPagerCutout,
-        ) {
+        remember(pageLayout) {
             buildMap {
-                var index = 0
-                put("category_general", index++)
-                put(Keys.defaultReadingMode, index++)
-                put(Keys.doubleTapAnimationSpeed, index++)
-                put(Keys.showNavigationOverlayOnStart, index++)
-                put(Keys.enableTransitions, index++)
-                put(Keys.highQualityRenderer, index++)
-                put(Keys.webgpuUpscaler, index++)
-                put(Keys.webgpuDownscaler, index++)
-                put(Keys.webgpuTransitionAnimation, index++)
-                put(Keys.readerShowFullMenuOnTap, index++)
-                put(Keys.readerBottomButtons, index++)
-                put("info_certain_buttons_can_be_found", index++)
-                put("category_display", index++)
-                put(Keys.defaultOrientationType, index++)
-                put(Keys.readerTheme, index++)
-                put(Keys.fullscreen, index++)
-                put(Keys.keepScreenOn, index++)
-                put(Keys.showPageNumber, index++)
-                if (showLandscapeCutout) {
-                    put("landscape_cutout_behavior", index++)
+                put("category_general", 0)
+                put(Keys.defaultReadingMode, 0)
+                put(Keys.doubleTapAnimationSpeed, 0)
+                put(Keys.showNavigationOverlayOnStart, 0)
+                put(Keys.enableTransitions, 0)
+                put(Keys.highQualityRenderer, 0)
+                put(Keys.webgpuUpscaler, 0)
+                put(Keys.webgpuDownscaler, 0)
+                put(Keys.webgpuTransitionAnimation, 0)
+                put(Keys.readerShowFullMenuOnTap, 0)
+                put(Keys.readerBottomButtons, 0)
+                put("info_certain_buttons_can_be_found", 1)
+                put("category_display", 2)
+                put(Keys.defaultOrientationType, 2)
+                put(Keys.readerTheme, 2)
+                put(Keys.fullscreen, 2)
+                put(Keys.keepScreenOn, 2)
+                put(Keys.showPageNumber, 2)
+                put("landscape_cutout_behavior", 2)
+                put("category_e_ink", 3)
+                put(Keys.flashOnPageChange, 3)
+                put(Keys.flashDurationMillis, 3)
+                put(Keys.flashPageInterval, 3)
+                put(Keys.flashColor, 3)
+                put("category_audio", 4)
+                put(Keys.readerBackgroundMusicEnabled, 4)
+                put(Keys.readerBackgroundMusicVolume, 4)
+                put("category_reading", 5)
+                put(Keys.skipRead, 5)
+                put(Keys.skipFiltered, 5)
+                put("skip_dupe", 5)
+                put(Keys.alwaysShowChapterTransition, 5)
+                put("category_paged", 6)
+                put(Keys.navigationModePager, 6)
+                put(Keys.pagerNavInverted, 6)
+                put(Keys.imageScaleType, 6)
+                put(Keys.pagerCutoutBehavior, 6)
+                put("landscape_zoom", 6)
+                put(Keys.zoomStart, 6)
+                put(Keys.cropBorders, 6)
+                put("navigate_pan", 6)
+                put(Keys.pageLayout, 6)
+                put(Keys.automaticSplitsPage, 6)
+                put(Keys.invertDoublePages, 6)
+                put(Keys.dualPageRotateToFit, 6)
+                put(Keys.dualPageRotateToFitInvert, 6)
+                var nextIdx = 7
+                if (pageLayout == PageLayout.AUTOMATIC.value) {
+                    put("info_automatic_can_still_switch", nextIdx++)
                 }
-                put("category_e_ink", index++)
-                put(Keys.flashOnPageChange, index++)
-                put(Keys.flashDurationMillis, index++)
-                put(Keys.flashPageInterval, index++)
-                put(Keys.flashColor, index++)
-                put("category_audio", index++)
-                put(Keys.readerBackgroundMusicEnabled, index++)
-                put(Keys.readerBackgroundMusicVolume, index++)
-                put("category_reading", index++)
-                put(Keys.skipRead, index++)
-                put(Keys.skipFiltered, index++)
-                put("skip_dupe", index++)
-                put(Keys.alwaysShowChapterTransition, index++)
-                put("category_paged", index++)
-                put(Keys.navigationModePager, index++)
-                put(Keys.pagerNavInverted, index++)
-                put(Keys.imageScaleType, index++)
-                if (showPagerCutout) {
-                    put(Keys.pagerCutoutBehavior, index++)
-                }
-                put("landscape_zoom", index++)
-                put(Keys.zoomStart, index++)
-                put(Keys.cropBorders, index++)
-                put("navigate_pan", index++)
-                put(Keys.pageLayout, index++)
-                put("info_automatic_can_still_switch", index++)
-                put(Keys.automaticSplitsPage, index++)
-                put(Keys.invertDoublePages, index++)
-                put(Keys.dualPageRotateToFit, index++)
-                put(Keys.dualPageRotateToFitInvert, index++)
-                put("category_long_strip", index++)
-                put(Keys.navigationModeWebtoon, index++)
-                put(Keys.webtoonNavInverted, index++)
-                put("reader_hide_threshold", index++)
-                put(Keys.cropBordersWebtoon, index++)
-                put(Keys.webtoonSidePadding, index++)
-                put(Keys.webtoonPageLayout, index++)
-                put(Keys.webtoonInvertDoublePages, index++)
-                put(Keys.dualPageRotateToFitWebtoon, index++)
-                put(Keys.dualPageRotateToFitInvertWebtoon, index++)
-                put(Keys.webtoonDoubleTapZoomEnabled, index++)
-                put(Keys.webtoonEnableZoomOut, index++)
-                put("category_navigation", index++)
-                put(Keys.readWithVolumeKeys, index++)
-                put(Keys.readWithVolumeKeysInverted, index++)
-                put(Keys.readerVerticalSeekbarModes, index++)
-                put(Keys.readerVerticalSeekbarHeightPercent, index++)
-                put(Keys.readerVerticalSeekbarDockLeft, index++)
-                put("category_downloading", index++)
-                put(Keys.preloadSize, index++)
-                put(Keys.loadAheadOnlyOverWifi, index++)
-                put("category_actions", index++)
-                put(Keys.readWithLongTap, index++)
-                put("create_folder_per_manga", index++)
+                put("category_long_strip", nextIdx)
+                put(Keys.navigationModeWebtoon, nextIdx)
+                put(Keys.webtoonNavInverted, nextIdx)
+                put("reader_hide_threshold", nextIdx)
+                put(Keys.cropBordersWebtoon, nextIdx)
+                put(Keys.webtoonSidePadding, nextIdx)
+                put(Keys.webtoonPageLayout, nextIdx)
+                put(Keys.webtoonInvertDoublePages, nextIdx)
+                put(Keys.dualPageRotateToFitWebtoon, nextIdx)
+                put(Keys.dualPageRotateToFitInvertWebtoon, nextIdx)
+                put(Keys.webtoonDoubleTapZoomEnabled, nextIdx)
+                put(Keys.webtoonEnableZoomOut, nextIdx++)
+                put("category_navigation", nextIdx)
+                put(Keys.readWithVolumeKeys, nextIdx)
+                put(Keys.readWithVolumeKeysInverted, nextIdx)
+                put(Keys.readerVerticalSeekbarModes, nextIdx)
+                put(Keys.readerVerticalSeekbarHeightPercent, nextIdx)
+                put(Keys.readerVerticalSeekbarDockLeft, nextIdx++)
+                put("category_downloading", nextIdx)
+                put(Keys.preloadSize, nextIdx)
+                put(Keys.loadAheadOnlyOverWifi, nextIdx++)
+                put("category_actions", nextIdx)
+                put(Keys.readWithLongTap, nextIdx)
+                put("create_folder_per_manga", nextIdx)
             }
         }
     val highlightedKey = rememberScrollToKeyEffect(listState, keyToIndex)
-    val highlightedBackground = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f)
 
     LazyColumn(
         state = listState,
         modifier = modifier.fillMaxSize(),
-        contentPadding = contentPadding,
+        contentPadding =
+            PaddingValues(
+                top = contentPadding.calculateTopPadding() + 4.dp,
+                bottom = contentPadding.calculateBottomPadding() + 24.dp,
+            ),
     ) {
-        item(key = "category_general") {
-            CategoryHeader(
-                modifier = if (highlightedKey == "category_general") Modifier.background(highlightedBackground) else Modifier,
+        item(key = "group_reader_general") {
+            SegmentedPreferenceGroup(
                 title = stringResource(R.string.general),
-            )
-        }
-        item(key = Keys.defaultReadingMode) {
-            val title = stringResource(R.string.default_reading_mode)
-            ListPreferenceRow(
-                modifier = if (highlightedKey == Keys.defaultReadingMode) Modifier.background(highlightedBackground) else Modifier,
-                title = title,
-                summary = summaryFor(readingModeValues, readingModeEntries, defaultReadingMode),
-                onClick = {
-                    onIntListClick(
-                        title,
-                        null,
-                        readingModeEntries,
-                        readingModeValues,
-                        defaultReadingMode,
-                    ) { defaultReadingModePref.set(it) }
-                },
-            )
-        }
-        item(key = Keys.doubleTapAnimationSpeed) {
-            val title = stringResource(R.string.double_tap_anim_speed)
-            ListPreferenceRow(
-                modifier = if (highlightedKey == Keys.doubleTapAnimationSpeed) Modifier.background(highlightedBackground) else Modifier,
-                title = title,
-                summary = summaryFor(doubleTapValues, doubleTapEntries, doubleTapAnimSpeed),
-                onClick = {
-                    onIntListClick(
-                        title,
-                        null,
-                        doubleTapEntries,
-                        doubleTapValues,
-                        doubleTapAnimSpeed,
-                    ) { doubleTapAnimSpeedPref.set(it) }
-                },
-            )
-        }
-        item(key = Keys.showNavigationOverlayOnStart) {
-            SwitchPreferenceRow(
-                modifier =
-                    if (highlightedKey ==
-                        Keys.showNavigationOverlayOnStart
-                    ) {
-                        Modifier.background(highlightedBackground)
-                    } else {
-                        Modifier
-                    },
-                title = stringResource(R.string.pref_show_navigation_mode),
-                summary = stringResource(R.string.pref_show_navigation_mode_summary),
-                checked = showNavigationOverlayOnStart,
-                onCheckedChange = { showNavigationOverlayOnStartPref.set(it) },
-            )
-        }
-        item(key = Keys.enableTransitions) {
-            SwitchPreferenceRow(
-                modifier = if (highlightedKey == Keys.enableTransitions) Modifier.background(highlightedBackground) else Modifier,
-                title = stringResource(R.string.animate_page_transitions),
-                checked = pageTransitions,
-                onCheckedChange = { pageTransitionsPref.set(it) },
-            )
-        }
-        item(key = Keys.highQualityRenderer) {
-            SwitchPreferenceRow(
-                modifier = if (highlightedKey == Keys.highQualityRenderer) Modifier.background(highlightedBackground) else Modifier,
-                title = stringResource(R.string.high_quality_renderer),
-                summary = stringResource(R.string.high_quality_renderer_summary),
-                checked = highQualityRenderer,
-                onCheckedChange = { highQualityRendererPref.set(it) },
-            )
-        }
-        item(key = Keys.webgpuUpscaler) {
-            AnimatedPreferenceVisibility(visible = highQualityRenderer) {
-                val title = stringResource(R.string.webgpu_upscaler)
-                ListPreferenceRow(
-                    modifier = if (highlightedKey == Keys.webgpuUpscaler) Modifier.background(highlightedBackground) else Modifier,
-                    title = title,
-                    summary = summaryFor(webgpuUpscalerValues, webgpuUpscalerEntries, webgpuUpscaler),
-                    onClick = {
-                        onStringListClick(
-                            title,
-                            null,
-                            webgpuUpscalerEntries,
-                            webgpuUpscalerValues,
-                            webgpuUpscaler,
-                        ) { webgpuUpscalerPref.set(it) }
-                    },
-                )
-            }
-        }
-        item(key = Keys.webgpuDownscaler) {
-            AnimatedPreferenceVisibility(visible = highQualityRenderer) {
-                val title = stringResource(R.string.webgpu_downscaler)
-                ListPreferenceRow(
-                    modifier = if (highlightedKey == Keys.webgpuDownscaler) Modifier.background(highlightedBackground) else Modifier,
-                    title = title,
-                    summary = summaryFor(webgpuDownscalerValues, webgpuDownscalerEntries, webgpuDownscaler),
-                    onClick = {
-                        onStringListClick(
-                            title,
-                            null,
-                            webgpuDownscalerEntries,
-                            webgpuDownscalerValues,
-                            webgpuDownscaler,
-                        ) { webgpuDownscalerPref.set(it) }
-                    },
-                )
-            }
-        }
-        item(key = Keys.webgpuTransitionAnimation) {
-            AnimatedPreferenceVisibility(visible = highQualityRenderer) {
-                val title = stringResource(R.string.webgpu_transition_animation)
-                ListPreferenceRow(
-                    modifier =
-                        if (highlightedKey == Keys.webgpuTransitionAnimation) {
-                            Modifier.background(highlightedBackground)
-                        } else {
-                            Modifier
+                headerHighlighted = highlightedKey == "category_general",
+            ) {
+                item { shapes ->
+                    val title = stringResource(R.string.default_reading_mode)
+                    ListPreferenceRow(
+                        title = title,
+                        summary = readingModeOptions.firstOrNull { it.first == defaultReadingMode }?.second.orEmpty(),
+                        onClick = {
+                            activeDialog =
+                                ReaderPickerDialog.IntSingle(title, readingModeOptions, defaultReadingMode) {
+                                    defaultReadingModePref.set(it)
+                                }
                         },
-                    title = title,
-                    summary = summaryFor(webgpuTransitionValues, webgpuTransitionEntries, webgpuTransitionAnimation),
-                    onClick = {
-                        onStringListClick(
-                            title,
-                            null,
-                            webgpuTransitionEntries,
-                            webgpuTransitionValues,
-                            webgpuTransitionAnimation,
-                        ) { webgpuTransitionAnimationPref.set(it) }
-                    },
-                )
+                        shapes = shapes,
+                        highlighted = highlightedKey == Keys.defaultReadingMode,
+                    )
+                }
+                item { shapes ->
+                    ConnectedTogglePreferenceRow(
+                        title = stringResource(R.string.double_tap_anim_speed),
+                        options = doubleTapOptions,
+                        selectedValue = doubleTapAnimSpeed,
+                        onSelect = { doubleTapAnimSpeedPref.set(it) },
+                        shapes = shapes,
+                        highlighted = highlightedKey == Keys.doubleTapAnimationSpeed,
+                    )
+                }
+                item { shapes ->
+                    SwitchPreferenceRow(
+                        title = stringResource(R.string.pref_show_navigation_mode),
+                        summary = stringResource(R.string.pref_show_navigation_mode_summary),
+                        checked = showNavigationOverlayOnStart,
+                        onCheckedChange = { showNavigationOverlayOnStartPref.set(it) },
+                        shapes = shapes,
+                        highlighted = highlightedKey == Keys.showNavigationOverlayOnStart,
+                    )
+                }
+                item { shapes ->
+                    SwitchPreferenceRow(
+                        title = stringResource(R.string.animate_page_transitions),
+                        checked = pageTransitions,
+                        onCheckedChange = { pageTransitionsPref.set(it) },
+                        shapes = shapes,
+                        highlighted = highlightedKey == Keys.enableTransitions,
+                    )
+                }
+                item { shapes ->
+                    SwitchPreferenceRow(
+                        title = stringResource(R.string.high_quality_renderer),
+                        summary = stringResource(R.string.high_quality_renderer_summary),
+                        checked = highQualityRenderer,
+                        onCheckedChange = { highQualityRendererPref.set(it) },
+                        shapes = shapes,
+                        highlighted = highlightedKey == Keys.highQualityRenderer,
+                    )
+                }
+                if (highQualityRenderer) {
+                    item { shapes ->
+                        ConnectedTogglePreferenceRow(
+                            title = stringResource(R.string.webgpu_upscaler),
+                            options = webgpuUpscalerOptions,
+                            selectedValue = webgpuUpscaler,
+                            onSelect = { webgpuUpscalerPref.set(it) },
+                            shapes = shapes,
+                            highlighted = highlightedKey == Keys.webgpuUpscaler,
+                        )
+                    }
+                    item { shapes ->
+                        ConnectedTogglePreferenceRow(
+                            title = stringResource(R.string.webgpu_downscaler),
+                            options = webgpuDownscalerOptions,
+                            selectedValue = webgpuDownscaler,
+                            onSelect = { webgpuDownscalerPref.set(it) },
+                            shapes = shapes,
+                            highlighted = highlightedKey == Keys.webgpuDownscaler,
+                        )
+                    }
+                    item { shapes ->
+                        val title = stringResource(R.string.webgpu_transition_animation)
+                        ListPreferenceRow(
+                            title = title,
+                            summary = webgpuTransitionOptions.firstOrNull { it.first == webgpuTransitionAnimation }?.second.orEmpty(),
+                            onClick = {
+                                activeDialog =
+                                    ReaderPickerDialog.StringSingle(
+                                        title,
+                                        webgpuTransitionOptions,
+                                        webgpuTransitionAnimation,
+                                    ) { webgpuTransitionAnimationPref.set(it) }
+                            },
+                            shapes = shapes,
+                            highlighted = highlightedKey == Keys.webgpuTransitionAnimation,
+                        )
+                    }
+                }
+                item { shapes ->
+                    SwitchPreferenceRow(
+                        title = stringResource(R.string.show_full_menu_on_tap),
+                        summary = stringResource(R.string.show_full_menu_on_tap_summary),
+                        checked = readerShowFullMenuOnTap,
+                        onCheckedChange = { readerShowFullMenuOnTapPref.set(it) },
+                        shapes = shapes,
+                        highlighted = highlightedKey == Keys.readerShowFullMenuOnTap,
+                    )
+                }
+                item { shapes ->
+                    val title = stringResource(R.string.display_buttons_bottom_reader)
+                    val allSelection = stringResource(R.string.display_options)
+                    ListPreferenceRow(
+                        title = title,
+                        summary =
+                            multiSummary(
+                                options = bottomButtonOptions,
+                                current = readerBottomButtons,
+                                allText = allSelection,
+                            ),
+                        onClick = {
+                            val allSentinel = "__all_display_options__"
+                            activeDialog =
+                                ReaderPickerDialog.Multi(
+                                    title = title,
+                                    options = bottomButtonOptions + (allSentinel to allSelection),
+                                    selected = readerBottomButtons,
+                                    allValue = allSentinel,
+                                    allIsAlwaysSelected = true,
+                                    onConfirm = { selected -> readerBottomButtonsPref.set(selected - allSentinel) },
+                                )
+                        },
+                        shapes = shapes,
+                        highlighted = highlightedKey == Keys.readerBottomButtons,
+                    )
+                }
             }
         }
-        item(key = Keys.readerShowFullMenuOnTap) {
-            SwitchPreferenceRow(
-                modifier = if (highlightedKey == Keys.readerShowFullMenuOnTap) Modifier.background(highlightedBackground) else Modifier,
-                title = stringResource(R.string.show_full_menu_on_tap),
-                summary = stringResource(R.string.show_full_menu_on_tap_summary),
-                checked = readerShowFullMenuOnTap,
-                onCheckedChange = { readerShowFullMenuOnTapPref.set(it) },
-            )
-        }
-        item(key = Keys.readerBottomButtons) {
-            val title = stringResource(R.string.display_buttons_bottom_reader)
-            val allSelection = stringResource(R.string.display_options)
-            ListPreferenceRow(
-                modifier = if (highlightedKey == Keys.readerBottomButtons) Modifier.background(highlightedBackground) else Modifier,
-                title = title,
-                summary =
-                    multiSummary(
-                        entries = bottomButtonEntries,
-                        values = bottomButtonValues,
-                        current = readerBottomButtons,
-                        allText = allSelection,
-                    ),
-                onClick = {
-                    onMultiSelectClick(
-                        title,
-                        bottomButtonEntries,
-                        bottomButtonValues,
-                        readerBottomButtons,
-                        allSelection,
-                        true,
-                        true,
-                    ) { readerBottomButtonsPref.set(it) }
-                },
-            )
-        }
+
         item(key = "info_certain_buttons_can_be_found") {
-            ReaderInfoRow(
-                modifier =
-                    if (highlightedKey ==
-                        "info_certain_buttons_can_be_found"
-                    ) {
-                        Modifier.background(highlightedBackground)
-                    } else {
-                        Modifier
-                    },
-                text = stringResource(R.string.certain_buttons_can_be_found),
-            )
+            InfoBannerCard(text = stringResource(R.string.certain_buttons_can_be_found))
         }
 
-        item(key = "category_display") {
-            CategoryHeader(
-                modifier = if (highlightedKey == "category_display") Modifier.background(highlightedBackground) else Modifier,
+        item(key = "group_reader_display") {
+            SegmentedPreferenceGroup(
                 title = stringResource(R.string.display),
-            )
-        }
-        item(key = Keys.defaultOrientationType) {
-            val title = stringResource(R.string.default_orientation)
-            ListPreferenceRow(
-                modifier = if (highlightedKey == Keys.defaultOrientationType) Modifier.background(highlightedBackground) else Modifier,
-                title = title,
-                summary = summaryFor(orientationValues, orientationEntries, defaultOrientationType),
-                onClick = {
-                    onIntListClick(
-                        title,
-                        null,
-                        orientationEntries,
-                        orientationValues,
-                        defaultOrientationType,
-                    ) { defaultOrientationTypePref.set(it) }
-                },
-            )
-        }
-        item(key = Keys.readerTheme) {
-            val title = stringResource(R.string.background_color)
-            ListPreferenceRow(
-                modifier = if (highlightedKey == Keys.readerTheme) Modifier.background(highlightedBackground) else Modifier,
-                title = title,
-                summary = summaryFor(readerThemeValues, readerThemeEntries, readerTheme),
-                onClick = {
-                    onIntListClick(
-                        title,
-                        null,
-                        readerThemeEntries,
-                        readerThemeValues,
-                        readerTheme,
-                    ) { readerThemePref.set(it) }
-                },
-            )
-        }
-        item(key = Keys.fullscreen) {
-            SwitchPreferenceRow(
-                modifier = if (highlightedKey == Keys.fullscreen) Modifier.background(highlightedBackground) else Modifier,
-                title = stringResource(R.string.fullscreen),
-                checked = fullscreen,
-                onCheckedChange = { fullscreenPref.set(it) },
-            )
-        }
-        item(key = Keys.keepScreenOn) {
-            SwitchPreferenceRow(
-                modifier = if (highlightedKey == Keys.keepScreenOn) Modifier.background(highlightedBackground) else Modifier,
-                title = stringResource(R.string.keep_screen_on),
-                checked = keepScreenOn,
-                onCheckedChange = { keepScreenOnPref.set(it) },
-            )
-        }
-        item(key = Keys.showPageNumber) {
-            SwitchPreferenceRow(
-                modifier = if (highlightedKey == Keys.showPageNumber) Modifier.background(highlightedBackground) else Modifier,
-                title = stringResource(R.string.show_page_number),
-                checked = showPageNumber,
-                onCheckedChange = { showPageNumberPref.set(it) },
-            )
-        }
-        if (showLandscapeCutout) {
-            item(key = "landscape_cutout_behavior") {
-                val title =
-                    "${stringResource(R.string.cutout_area_behavior)} (${stringResource(R.string.landscape)})"
-                ListPreferenceRow(
-                    modifier = if (highlightedKey == "landscape_cutout_behavior") Modifier.background(highlightedBackground) else Modifier,
-                    title = title,
-                    summary = summaryFor(landscapeCutoutValues, landscapeCutoutEntries, landscapeCutoutBehavior),
-                    onClick = {
-                        onIntListClick(
-                            title,
-                            null,
-                            landscapeCutoutEntries,
-                            landscapeCutoutValues,
-                            landscapeCutoutBehavior,
-                        ) { landscapeCutoutBehaviorPref.set(it) }
-                    },
-                )
+                headerHighlighted = highlightedKey == "category_display",
+            ) {
+                item { shapes ->
+                    val title = stringResource(R.string.default_orientation)
+                    ListPreferenceRow(
+                        title = title,
+                        summary = orientationOptions.firstOrNull { it.first == defaultOrientationType }?.second.orEmpty(),
+                        onClick = {
+                            activeDialog =
+                                ReaderPickerDialog.IntSingle(title, orientationOptions, defaultOrientationType) {
+                                    defaultOrientationTypePref.set(it)
+                                }
+                        },
+                        shapes = shapes,
+                        highlighted = highlightedKey == Keys.defaultOrientationType,
+                    )
+                }
+                item { shapes ->
+                    val title = stringResource(R.string.background_color)
+                    ListPreferenceRow(
+                        title = title,
+                        summary = readerThemeOptions.firstOrNull { it.first == readerTheme }?.second.orEmpty(),
+                        onClick = {
+                            activeDialog =
+                                ReaderPickerDialog.IntSingle(title, readerThemeOptions, readerTheme) {
+                                    readerThemePref.set(it)
+                                }
+                        },
+                        shapes = shapes,
+                        highlighted = highlightedKey == Keys.readerTheme,
+                    )
+                }
+                item { shapes ->
+                    SwitchPreferenceRow(
+                        title = stringResource(R.string.fullscreen),
+                        checked = fullscreen,
+                        onCheckedChange = { fullscreenPref.set(it) },
+                        shapes = shapes,
+                        highlighted = highlightedKey == Keys.fullscreen,
+                    )
+                }
+                item { shapes ->
+                    SwitchPreferenceRow(
+                        title = stringResource(R.string.keep_screen_on),
+                        checked = keepScreenOn,
+                        onCheckedChange = { keepScreenOnPref.set(it) },
+                        shapes = shapes,
+                        highlighted = highlightedKey == Keys.keepScreenOn,
+                    )
+                }
+                item { shapes ->
+                    SwitchPreferenceRow(
+                        title = stringResource(R.string.show_page_number),
+                        checked = showPageNumber,
+                        onCheckedChange = { showPageNumberPref.set(it) },
+                        shapes = shapes,
+                        highlighted = highlightedKey == Keys.showPageNumber,
+                    )
+                }
+                if (showLandscapeCutout) {
+                    item { shapes ->
+                        val title =
+                            "${stringResource(R.string.cutout_area_behavior)} (${stringResource(R.string.landscape)})"
+                        ConnectedTogglePreferenceRow(
+                            title = title,
+                            options = landscapeCutoutOptions,
+                            selectedValue = landscapeCutoutBehavior,
+                            onSelect = { landscapeCutoutBehaviorPref.set(it) },
+                            shapes = shapes,
+                            highlighted = highlightedKey == "landscape_cutout_behavior",
+                        )
+                    }
+                }
             }
         }
 
-        item(key = "category_e_ink") {
-            CategoryHeader(
-                modifier = if (highlightedKey == "category_e_ink") Modifier.background(highlightedBackground) else Modifier,
+        item(key = "group_reader_e_ink") {
+            SegmentedPreferenceGroup(
                 title = stringResource(R.string.e_ink),
-            )
-        }
-        item(key = Keys.flashOnPageChange) {
-            SwitchPreferenceRow(
-                modifier = if (highlightedKey == Keys.flashOnPageChange) Modifier.background(highlightedBackground) else Modifier,
-                title = stringResource(R.string.flash_page_on_change),
-                summary = stringResource(R.string.flash_page_on_change_summary),
-                checked = flashOnPageChange,
-                onCheckedChange = { flashOnPageChangePref.set(it) },
-            )
-        }
-        item(key = Keys.flashDurationMillis) {
-            AnimatedPreferenceVisibility(visible = flashOnPageChange) {
-                ReaderSliderPreferenceRow(
-                    modifier = if (highlightedKey == Keys.flashDurationMillis) Modifier.background(highlightedBackground) else Modifier,
-                    title = stringResource(R.string.flash_duration),
-                    value = flashDurationMillis,
-                    entryValues = (100..1500 step 100).toList(),
-                    valueFormatter = { "${it}ms" },
-                    onValueChange = { flashDurationMillisPref.set(it) },
-                )
-            }
-        }
-        item(key = Keys.flashPageInterval) {
-            AnimatedPreferenceVisibility(visible = flashOnPageChange) {
-                ReaderSliderPreferenceRow(
-                    modifier = if (highlightedKey == Keys.flashPageInterval) Modifier.background(highlightedBackground) else Modifier,
-                    title = stringResource(R.string.flash_page_interval),
-                    value = flashPageInterval,
-                    entryValues = (1..10).toList(),
-                    valueFormatter = { context.resources.getQuantityString(R.plurals.pages_plural, it, it) },
-                    onValueChange = { flashPageIntervalPref.set(it) },
-                )
-            }
-        }
-        item(key = Keys.flashColor) {
-            AnimatedPreferenceVisibility(visible = flashOnPageChange) {
-                val title = stringResource(R.string.flash_with)
-                ListPreferenceRow(
-                    modifier = if (highlightedKey == Keys.flashColor) Modifier.background(highlightedBackground) else Modifier,
-                    title = title,
-                    summary = summaryFor(flashColorValues, flashColorEntries, flashColor.name),
-                    onClick = {
-                        onStringListClick(
-                            title,
-                            null,
-                            flashColorEntries,
-                            flashColorValues,
-                            flashColor.name,
-                        ) { flashColorPref.set(FlashColor.valueOf(it)) }
-                    },
-                )
+                headerHighlighted = highlightedKey == "category_e_ink",
+            ) {
+                item { shapes ->
+                    SwitchPreferenceRow(
+                        title = stringResource(R.string.flash_page_on_change),
+                        summary = stringResource(R.string.flash_page_on_change_summary),
+                        checked = flashOnPageChange,
+                        onCheckedChange = { flashOnPageChangePref.set(it) },
+                        shapes = shapes,
+                        highlighted = highlightedKey == Keys.flashOnPageChange,
+                    )
+                }
+                if (flashOnPageChange) {
+                    item { shapes ->
+                        SliderPreferenceRow(
+                            title = stringResource(R.string.flash_duration),
+                            value = flashDurationMillis.toFloat(),
+                            valueRange = 100f..1500f,
+                            steps = 13,
+                            valueLabel = "${flashDurationMillis}ms",
+                            onValueChange = { flashDurationMillisPref.set((it / 100f).roundToInt() * 100) },
+                            shapes = shapes,
+                            highlighted = highlightedKey == Keys.flashDurationMillis,
+                        )
+                    }
+                    item { shapes ->
+                        SliderPreferenceRow(
+                            title = stringResource(R.string.flash_page_interval),
+                            value = flashPageInterval.toFloat(),
+                            valueRange = 1f..10f,
+                            steps = 8,
+                            valueLabel = context.resources.getQuantityString(R.plurals.pages_plural, flashPageInterval, flashPageInterval),
+                            onValueChange = { flashPageIntervalPref.set(it.roundToInt()) },
+                            shapes = shapes,
+                            highlighted = highlightedKey == Keys.flashPageInterval,
+                        )
+                    }
+                    item { shapes ->
+                        ConnectedTogglePreferenceRow(
+                            title = stringResource(R.string.flash_with),
+                            options = flashColorOptions,
+                            selectedValue = flashColor.name,
+                            onSelect = { flashColorPref.set(FlashColor.valueOf(it)) },
+                            shapes = shapes,
+                            highlighted = highlightedKey == Keys.flashColor,
+                        )
+                    }
+                }
             }
         }
 
-        item(key = "category_audio") {
-            CategoryHeader(
-                modifier = if (highlightedKey == "category_audio") Modifier.background(highlightedBackground) else Modifier,
+        item(key = "group_reader_audio") {
+            SegmentedPreferenceGroup(
                 title = stringResource(R.string.background_music),
-            )
-        }
-        item(key = Keys.readerBackgroundMusicEnabled) {
-            SwitchPreferenceRow(
-                modifier =
-                    if (highlightedKey == Keys.readerBackgroundMusicEnabled) {
-                        Modifier.background(highlightedBackground)
-                    } else {
-                        Modifier
-                    },
-                title = stringResource(R.string.background_music),
-                summary = stringResource(R.string.background_music_summary),
-                checked = readerBackgroundMusicEnabled,
-                onCheckedChange = { readerBackgroundMusicEnabledPref.set(it) },
-            )
-        }
-        item(key = Keys.readerBackgroundMusicVolume) {
-            AnimatedPreferenceVisibility(visible = readerBackgroundMusicEnabled) {
-                ReaderSliderPreferenceRow(
-                    modifier =
-                        if (highlightedKey == Keys.readerBackgroundMusicVolume) {
-                            Modifier.background(highlightedBackground)
-                        } else {
-                            Modifier
-                        },
-                    title = stringResource(R.string.background_music_volume),
-                    value = readerBackgroundMusicVolume,
-                    entryValues = (0..100 step 5).toList(),
-                    valueFormatter = { "$it%" },
-                    onValueChange = { readerBackgroundMusicVolumePref.set(it) },
-                )
+                headerHighlighted = highlightedKey == "category_audio",
+            ) {
+                item { shapes ->
+                    SwitchPreferenceRow(
+                        title = stringResource(R.string.background_music),
+                        summary = stringResource(R.string.background_music_summary),
+                        checked = readerBackgroundMusicEnabled,
+                        onCheckedChange = { readerBackgroundMusicEnabledPref.set(it) },
+                        shapes = shapes,
+                        highlighted = highlightedKey == Keys.readerBackgroundMusicEnabled,
+                    )
+                }
+                if (readerBackgroundMusicEnabled) {
+                    item { shapes ->
+                        SliderPreferenceRow(
+                            title = stringResource(R.string.background_music_volume),
+                            value = readerBackgroundMusicVolume.toFloat(),
+                            valueRange = 0f..100f,
+                            steps = 19,
+                            valueLabel = "$readerBackgroundMusicVolume%",
+                            onValueChange = { readerBackgroundMusicVolumePref.set((it / 5f).roundToInt() * 5) },
+                            shapes = shapes,
+                            highlighted = highlightedKey == Keys.readerBackgroundMusicVolume,
+                        )
+                    }
+                }
             }
         }
 
-        item(key = "category_reading") {
-            CategoryHeader(
-                modifier = if (highlightedKey == "category_reading") Modifier.background(highlightedBackground) else Modifier,
+        item(key = "group_reader_reading") {
+            SegmentedPreferenceGroup(
                 title = stringResource(R.string.reading),
-            )
-        }
-        item(key = Keys.skipRead) {
-            SwitchPreferenceRow(
-                modifier = if (highlightedKey == Keys.skipRead) Modifier.background(highlightedBackground) else Modifier,
-                title = stringResource(R.string.skip_read_chapters),
-                checked = skipRead,
-                onCheckedChange = { skipReadPref.set(it) },
-            )
-        }
-        item(key = Keys.skipFiltered) {
-            SwitchPreferenceRow(
-                modifier = if (highlightedKey == Keys.skipFiltered) Modifier.background(highlightedBackground) else Modifier,
-                title = stringResource(R.string.skip_filtered_chapters),
-                checked = skipFiltered,
-                onCheckedChange = { skipFilteredPref.set(it) },
-            )
-        }
-        item(key = "skip_dupe") {
-            SwitchPreferenceRow(
-                modifier = if (highlightedKey == "skip_dupe") Modifier.background(highlightedBackground) else Modifier,
-                title = stringResource(R.string.skip_dupe_chapters),
-                checked = skipDupe,
-                onCheckedChange = { skipDupePref.set(it) },
-            )
-        }
-        item(key = Keys.alwaysShowChapterTransition) {
-            SwitchPreferenceRow(
-                modifier = if (highlightedKey == Keys.alwaysShowChapterTransition) Modifier.background(highlightedBackground) else Modifier,
-                title = stringResource(R.string.always_show_chapter_transition),
-                summary = stringResource(R.string.if_disabled_transition_will_skip),
-                checked = alwaysShowChapterTransition,
-                onCheckedChange = { alwaysShowChapterTransitionPref.set(it) },
-            )
+                headerHighlighted = highlightedKey == "category_reading",
+            ) {
+                item { shapes ->
+                    SwitchPreferenceRow(
+                        title = stringResource(R.string.skip_read_chapters),
+                        checked = skipRead,
+                        onCheckedChange = { skipReadPref.set(it) },
+                        shapes = shapes,
+                        highlighted = highlightedKey == Keys.skipRead,
+                    )
+                }
+                item { shapes ->
+                    SwitchPreferenceRow(
+                        title = stringResource(R.string.skip_filtered_chapters),
+                        checked = skipFiltered,
+                        onCheckedChange = { skipFilteredPref.set(it) },
+                        shapes = shapes,
+                        highlighted = highlightedKey == Keys.skipFiltered,
+                    )
+                }
+                item { shapes ->
+                    SwitchPreferenceRow(
+                        title = stringResource(R.string.skip_dupe_chapters),
+                        checked = skipDupe,
+                        onCheckedChange = { skipDupePref.set(it) },
+                        shapes = shapes,
+                        highlighted = highlightedKey == "skip_dupe",
+                    )
+                }
+                item { shapes ->
+                    SwitchPreferenceRow(
+                        title = stringResource(R.string.always_show_chapter_transition),
+                        summary = stringResource(R.string.if_disabled_transition_will_skip),
+                        checked = alwaysShowChapterTransition,
+                        onCheckedChange = { alwaysShowChapterTransitionPref.set(it) },
+                        shapes = shapes,
+                        highlighted = highlightedKey == Keys.alwaysShowChapterTransition,
+                    )
+                }
+            }
         }
 
-        item(key = "category_paged") {
-            CategoryHeader(
-                modifier = if (highlightedKey == "category_paged") Modifier.background(highlightedBackground) else Modifier,
+        item(key = "group_reader_paged") {
+            SegmentedPreferenceGroup(
                 title = stringResource(R.string.paged),
-            )
-        }
-        item(key = Keys.navigationModePager) {
-            val title = stringResource(R.string.tap_zones)
-            ListPreferenceRow(
-                modifier = if (highlightedKey == Keys.navigationModePager) Modifier.background(highlightedBackground) else Modifier,
-                title = title,
-                summary = summaryFor(readerNavValues, readerNavEntries, navigationModePager),
-                onClick = {
-                    onIntListClick(
-                        title,
-                        null,
-                        readerNavEntries,
-                        readerNavValues,
-                        navigationModePager,
-                    ) { navigationModePagerPref.set(it) }
-                },
-            )
-        }
-        item(key = Keys.pagerNavInverted) {
-            val title = stringResource(R.string.invert_tapping)
-            ListPreferenceRow(
-                modifier = if (highlightedKey == Keys.pagerNavInverted) Modifier.background(highlightedBackground) else Modifier,
-                title = title,
-                summary = summaryFor(tappingInvertValues, tappingInvertEntries, pagerNavInverted.name),
-                onClick = {
-                    onStringListClick(
-                        title,
-                        null,
-                        tappingInvertEntries,
-                        tappingInvertValues,
-                        pagerNavInverted.name,
-                    ) { pagerNavInvertedPref.set(ViewerNavigation.TappingInvertMode.valueOf(it)) }
-                },
-            )
-        }
-        item(key = Keys.imageScaleType) {
-            val title = stringResource(R.string.scale_type)
-            ListPreferenceRow(
-                modifier = if (highlightedKey == Keys.imageScaleType) Modifier.background(highlightedBackground) else Modifier,
-                title = title,
-                summary = summaryFor(imageScaleValues, imageScaleEntries, imageScaleType),
-                onClick = {
-                    onIntListClick(
-                        title,
-                        null,
-                        imageScaleEntries,
-                        imageScaleValues,
-                        imageScaleType,
-                    ) { imageScaleTypePref.set(it) }
-                },
-            )
-        }
-        if (showPagerCutout) {
-            item(key = Keys.pagerCutoutBehavior) {
-                val title = stringResource(R.string.cutout_area_behavior)
-                ListPreferenceRow(
-                    modifier = if (highlightedKey == Keys.pagerCutoutBehavior) Modifier.background(highlightedBackground) else Modifier,
-                    title = title,
-                    summary = summaryFor(pagerCutoutValues, pagerCutoutEntries, pagerCutoutBehavior),
-                    onClick = {
-                        onIntListClick(
-                            title,
-                            null,
-                            pagerCutoutEntries,
-                            pagerCutoutValues,
-                            pagerCutoutBehavior,
-                        ) { pagerCutoutBehaviorPref.set(it) }
-                    },
-                )
-            }
-        }
-        item(key = "landscape_zoom") {
-            AnimatedPreferenceVisibility(visible = imageScaleType == 1) {
-                SwitchPreferenceRow(
-                    modifier = if (highlightedKey == "landscape_zoom") Modifier.background(highlightedBackground) else Modifier,
-                    title = stringResource(R.string.zoom_double_page_spreads),
-                    checked = landscapeZoom,
-                    onCheckedChange = { landscapeZoomPref.set(it) },
-                )
-            }
-        }
-        item(key = Keys.zoomStart) {
-            val title = stringResource(R.string.zoom_start_position)
-            ListPreferenceRow(
-                modifier = if (highlightedKey == Keys.zoomStart) Modifier.background(highlightedBackground) else Modifier,
-                title = title,
-                summary = summaryFor(zoomStartValues, zoomStartEntries, zoomStart),
-                onClick = {
-                    onIntListClick(
-                        title,
-                        null,
-                        zoomStartEntries,
-                        zoomStartValues,
-                        zoomStart,
-                    ) { zoomStartPref.set(it) }
-                },
-            )
-        }
-        item(key = Keys.cropBorders) {
-            SwitchPreferenceRow(
-                modifier = if (highlightedKey == Keys.cropBorders) Modifier.background(highlightedBackground) else Modifier,
-                title = stringResource(R.string.crop_borders),
-                checked = cropBorders,
-                onCheckedChange = { cropBordersPref.set(it) },
-            )
-        }
-        item(key = "navigate_pan") {
-            SwitchPreferenceRow(
-                modifier = if (highlightedKey == "navigate_pan") Modifier.background(highlightedBackground) else Modifier,
-                title = stringResource(R.string.navigate_pan),
-                checked = navigateToPan,
-                onCheckedChange = { navigateToPanPref.set(it) },
-            )
-        }
-        item(key = Keys.pageLayout) {
-            val dialogTitle = stringResource(R.string.page_layout)
-            ListPreferenceRow(
-                modifier = if (highlightedKey == Keys.pageLayout) Modifier.background(highlightedBackground) else Modifier,
-                title = pageLayoutTitle,
-                summary = summaryFor(pageLayoutValues, pageLayoutEntries, pageLayout),
-                onClick = {
-                    onIntListClick(
-                        pageLayoutTitle,
-                        dialogTitle,
-                        pageLayoutEntries,
-                        pageLayoutValues,
-                        pageLayout,
-                    ) { pageLayoutPref.set(it) }
-                },
-            )
-        }
-        item(key = "info_automatic_can_still_switch") {
-            AnimatedPreferenceVisibility(visible = pageLayout == PageLayout.AUTOMATIC.value) {
-                ReaderInfoRow(
-                    modifier =
-                        if (highlightedKey ==
-                            "info_automatic_can_still_switch"
-                        ) {
-                            Modifier.background(highlightedBackground)
-                        } else {
-                            Modifier
+                headerHighlighted = highlightedKey == "category_paged",
+            ) {
+                item { shapes ->
+                    val title = stringResource(R.string.tap_zones)
+                    ListPreferenceRow(
+                        title = title,
+                        summary = readerNavOptions.firstOrNull { it.first == navigationModePager }?.second.orEmpty(),
+                        onClick = {
+                            activeDialog =
+                                ReaderPickerDialog.IntSingle(title, readerNavOptions, navigationModePager) {
+                                    navigationModePagerPref.set(it)
+                                }
                         },
-                    text = stringResource(R.string.automatic_can_still_switch),
-                )
-            }
-        }
-        item(key = Keys.automaticSplitsPage) {
-            AnimatedPreferenceVisibility(visible = pageLayout == PageLayout.AUTOMATIC.value) {
-                SwitchPreferenceRow(
-                    modifier = if (highlightedKey == Keys.automaticSplitsPage) Modifier.background(highlightedBackground) else Modifier,
-                    title = stringResource(R.string.split_double_pages_portrait),
-                    checked = automaticSplitsPage,
-                    onCheckedChange = { automaticSplitsPagePref.set(it) },
-                )
-            }
-        }
-        item(key = Keys.invertDoublePages) {
-            AnimatedPreferenceVisibility(visible = pageLayout != PageLayout.SINGLE_PAGE.value) {
-                SwitchPreferenceRow(
-                    modifier = if (highlightedKey == Keys.invertDoublePages) Modifier.background(highlightedBackground) else Modifier,
-                    title = stringResource(R.string.invert_double_pages),
-                    checked = invertDoublePages,
-                    onCheckedChange = { invertDoublePagesPref.set(it) },
-                )
-            }
-        }
-        item(key = Keys.dualPageRotateToFit) {
-            SwitchPreferenceRow(
-                modifier = if (highlightedKey == Keys.dualPageRotateToFit) Modifier.background(highlightedBackground) else Modifier,
-                title = stringResource(R.string.pref_page_rotate),
-                checked = dualPageRotateToFit,
-                onCheckedChange = { dualPageRotateToFitPref.set(it) },
-            )
-        }
-        item(key = Keys.dualPageRotateToFitInvert) {
-            AnimatedPreferenceVisibility(visible = dualPageRotateToFit) {
-                SwitchPreferenceRow(
-                    modifier =
-                        if (highlightedKey == Keys.dualPageRotateToFitInvert) {
-                            Modifier.background(highlightedBackground)
-                        } else {
-                            Modifier
+                        shapes = shapes,
+                        highlighted = highlightedKey == Keys.navigationModePager,
+                    )
+                }
+                item { shapes ->
+                    val title = stringResource(R.string.invert_tapping)
+                    ListPreferenceRow(
+                        title = title,
+                        summary = tappingInvertOptions.firstOrNull { it.first == pagerNavInverted.name }?.second.orEmpty(),
+                        onClick = {
+                            activeDialog =
+                                ReaderPickerDialog.StringSingle(title, tappingInvertOptions, pagerNavInverted.name) {
+                                    pagerNavInvertedPref.set(ViewerNavigation.TappingInvertMode.valueOf(it))
+                                }
                         },
-                    title = stringResource(R.string.pref_page_rotate_invert),
-                    checked = dualPageRotateToFitInvert,
-                    onCheckedChange = { dualPageRotateToFitInvertPref.set(it) },
-                )
+                        shapes = shapes,
+                        highlighted = highlightedKey == Keys.pagerNavInverted,
+                    )
+                }
+                item { shapes ->
+                    val title = stringResource(R.string.scale_type)
+                    ListPreferenceRow(
+                        title = title,
+                        summary = imageScaleOptions.firstOrNull { it.first == imageScaleType }?.second.orEmpty(),
+                        onClick = {
+                            activeDialog =
+                                ReaderPickerDialog.IntSingle(title, imageScaleOptions, imageScaleType) {
+                                    imageScaleTypePref.set(it)
+                                }
+                        },
+                        shapes = shapes,
+                        highlighted = highlightedKey == Keys.imageScaleType,
+                    )
+                }
+                if (showPagerCutout) {
+                    item { shapes ->
+                        val title = stringResource(R.string.cutout_area_behavior)
+                        ListPreferenceRow(
+                            title = title,
+                            summary = pagerCutoutOptions.firstOrNull { it.first == pagerCutoutBehavior }?.second.orEmpty(),
+                            onClick = {
+                                activeDialog =
+                                    ReaderPickerDialog.IntSingle(title, pagerCutoutOptions, pagerCutoutBehavior) {
+                                        pagerCutoutBehaviorPref.set(it)
+                                    }
+                            },
+                            shapes = shapes,
+                            highlighted = highlightedKey == Keys.pagerCutoutBehavior,
+                        )
+                    }
+                }
+                if (imageScaleType == 1) {
+                    item { shapes ->
+                        SwitchPreferenceRow(
+                            title = stringResource(R.string.zoom_double_page_spreads),
+                            checked = landscapeZoom,
+                            onCheckedChange = { landscapeZoomPref.set(it) },
+                            shapes = shapes,
+                            highlighted = highlightedKey == "landscape_zoom",
+                        )
+                    }
+                }
+                item { shapes ->
+                    val title = stringResource(R.string.zoom_start_position)
+                    ListPreferenceRow(
+                        title = title,
+                        summary = zoomStartOptions.firstOrNull { it.first == zoomStart }?.second.orEmpty(),
+                        onClick = {
+                            activeDialog =
+                                ReaderPickerDialog.IntSingle(title, zoomStartOptions, zoomStart) {
+                                    zoomStartPref.set(it)
+                                }
+                        },
+                        shapes = shapes,
+                        highlighted = highlightedKey == Keys.zoomStart,
+                    )
+                }
+                item { shapes ->
+                    SwitchPreferenceRow(
+                        title = stringResource(R.string.crop_borders),
+                        checked = cropBorders,
+                        onCheckedChange = { cropBordersPref.set(it) },
+                        shapes = shapes,
+                        highlighted = highlightedKey == Keys.cropBorders,
+                    )
+                }
+                item { shapes ->
+                    SwitchPreferenceRow(
+                        title = stringResource(R.string.navigate_pan),
+                        checked = navigateToPan,
+                        onCheckedChange = { navigateToPanPref.set(it) },
+                        shapes = shapes,
+                        highlighted = highlightedKey == "navigate_pan",
+                    )
+                }
+                item { shapes ->
+                    val dialogTitle = stringResource(R.string.page_layout)
+                    ListPreferenceRow(
+                        title = pageLayoutTitle,
+                        summary = pageLayoutOptions.firstOrNull { it.first == pageLayout }?.second.orEmpty(),
+                        onClick = {
+                            activeDialog =
+                                ReaderPickerDialog.IntSingle(dialogTitle, pageLayoutOptions, pageLayout) {
+                                    pageLayoutPref.set(it)
+                                }
+                        },
+                        shapes = shapes,
+                        highlighted = highlightedKey == Keys.pageLayout,
+                    )
+                }
+                if (pageLayout == PageLayout.AUTOMATIC.value) {
+                    item { shapes ->
+                        SwitchPreferenceRow(
+                            title = stringResource(R.string.split_double_pages_portrait),
+                            checked = automaticSplitsPage,
+                            onCheckedChange = { automaticSplitsPagePref.set(it) },
+                            shapes = shapes,
+                            highlighted = highlightedKey == Keys.automaticSplitsPage,
+                        )
+                    }
+                }
+                if (pageLayout != PageLayout.SINGLE_PAGE.value) {
+                    item { shapes ->
+                        SwitchPreferenceRow(
+                            title = stringResource(R.string.invert_double_pages),
+                            checked = invertDoublePages,
+                            onCheckedChange = { invertDoublePagesPref.set(it) },
+                            shapes = shapes,
+                            highlighted = highlightedKey == Keys.invertDoublePages,
+                        )
+                    }
+                }
+                item { shapes ->
+                    SwitchPreferenceRow(
+                        title = stringResource(R.string.pref_page_rotate),
+                        checked = dualPageRotateToFit,
+                        onCheckedChange = { dualPageRotateToFitPref.set(it) },
+                        shapes = shapes,
+                        highlighted = highlightedKey == Keys.dualPageRotateToFit,
+                    )
+                }
+                if (dualPageRotateToFit) {
+                    item { shapes ->
+                        SwitchPreferenceRow(
+                            title = stringResource(R.string.pref_page_rotate_invert),
+                            checked = dualPageRotateToFitInvert,
+                            onCheckedChange = { dualPageRotateToFitInvertPref.set(it) },
+                            shapes = shapes,
+                            highlighted = highlightedKey == Keys.dualPageRotateToFitInvert,
+                        )
+                    }
+                }
             }
         }
 
-        item(key = "category_long_strip") {
-            CategoryHeader(
-                modifier = if (highlightedKey == "category_long_strip") Modifier.background(highlightedBackground) else Modifier,
+        if (pageLayout == PageLayout.AUTOMATIC.value) {
+            item(key = "info_automatic_can_still_switch") {
+                InfoBannerCard(text = stringResource(R.string.automatic_can_still_switch))
+            }
+        }
+
+        item(key = "group_reader_long_strip") {
+            SegmentedPreferenceGroup(
                 title = stringResource(R.string.long_strip),
-            )
-        }
-        item(key = Keys.navigationModeWebtoon) {
-            val title = stringResource(R.string.tap_zones)
-            ListPreferenceRow(
-                modifier = if (highlightedKey == Keys.navigationModeWebtoon) Modifier.background(highlightedBackground) else Modifier,
-                title = title,
-                summary = summaryFor(readerNavValues, readerNavEntries, navigationModeWebtoon),
-                onClick = {
-                    onIntListClick(
-                        title,
-                        null,
-                        readerNavEntries,
-                        readerNavValues,
-                        navigationModeWebtoon,
-                    ) { navigationModeWebtoonPref.set(it) }
-                },
-            )
-        }
-        item(key = Keys.webtoonNavInverted) {
-            val title = stringResource(R.string.invert_tapping)
-            ListPreferenceRow(
-                modifier = if (highlightedKey == Keys.webtoonNavInverted) Modifier.background(highlightedBackground) else Modifier,
-                title = title,
-                summary = summaryFor(tappingInvertValues, tappingInvertEntries, webtoonNavInverted.name),
-                onClick = {
-                    onStringListClick(
-                        title,
-                        null,
-                        tappingInvertEntries,
-                        tappingInvertValues,
-                        webtoonNavInverted.name,
-                    ) { webtoonNavInvertedPref.set(ViewerNavigation.TappingInvertMode.valueOf(it)) }
-                },
-            )
-        }
-        item(key = "reader_hide_threshold") {
-            val title = stringResource(R.string.pref_hide_threshold)
-            ListPreferenceRow(
-                modifier = if (highlightedKey == "reader_hide_threshold") Modifier.background(highlightedBackground) else Modifier,
-                title = title,
-                summary = summaryFor(hideThresholdValues, hideThresholdEntries, webtoonReaderHideThreshold.name),
-                onClick = {
-                    onStringListClick(
-                        title,
-                        null,
-                        hideThresholdEntries,
-                        hideThresholdValues,
-                        webtoonReaderHideThreshold.name,
-                    ) { webtoonReaderHideThresholdPref.set(PreferenceValues.ReaderHideThreshold.valueOf(it)) }
-                },
-            )
-        }
-        item(key = Keys.cropBordersWebtoon) {
-            SwitchPreferenceRow(
-                modifier = if (highlightedKey == Keys.cropBordersWebtoon) Modifier.background(highlightedBackground) else Modifier,
-                title = stringResource(R.string.crop_borders),
-                checked = cropBordersWebtoon,
-                onCheckedChange = { cropBordersWebtoonPref.set(it) },
-            )
-        }
-        item(key = Keys.webtoonSidePadding) {
-            ReaderSliderPreferenceRow(
-                modifier = if (highlightedKey == Keys.webtoonSidePadding) Modifier.background(highlightedBackground) else Modifier,
-                title = stringResource(R.string.pref_webtoon_side_padding),
-                value = webtoonSidePadding,
-                entryValues = (0..30 step 5).toList(),
-                valueFormatter = { if (it == 0) context.getString(R.string.none) else "$it%" },
-                onValueChange = { webtoonSidePaddingPref.set(it) },
-            )
-        }
-        item(key = Keys.webtoonPageLayout) {
-            val title = stringResource(R.string.page_layout)
-            ListPreferenceRow(
-                modifier = if (highlightedKey == Keys.webtoonPageLayout) Modifier.background(highlightedBackground) else Modifier,
-                title = title,
-                summary = summaryFor(webtoonPageLayoutValues, webtoonPageLayoutEntries, webtoonPageLayout),
-                onClick = {
-                    onIntListClick(
-                        title,
-                        title,
-                        webtoonPageLayoutEntries,
-                        webtoonPageLayoutValues,
-                        webtoonPageLayout,
-                    ) { webtoonPageLayoutPref.set(it) }
-                },
-            )
-        }
-        item(key = Keys.webtoonInvertDoublePages) {
-            AnimatedPreferenceVisibility(visible = webtoonPageLayout != PageLayout.SINGLE_PAGE.webtoonValue) {
-                SwitchPreferenceRow(
-                    modifier =
-                        if (highlightedKey ==
-                            Keys.webtoonInvertDoublePages
-                        ) {
-                            Modifier.background(highlightedBackground)
-                        } else {
-                            Modifier
+                headerHighlighted = highlightedKey == "category_long_strip",
+            ) {
+                item { shapes ->
+                    val title = stringResource(R.string.tap_zones)
+                    ListPreferenceRow(
+                        title = title,
+                        summary = readerNavOptions.firstOrNull { it.first == navigationModeWebtoon }?.second.orEmpty(),
+                        onClick = {
+                            activeDialog =
+                                ReaderPickerDialog.IntSingle(title, readerNavOptions, navigationModeWebtoon) {
+                                    navigationModeWebtoonPref.set(it)
+                                }
                         },
-                    title = stringResource(R.string.invert_double_pages),
-                    checked = webtoonInvertDoublePages,
-                    onCheckedChange = { webtoonInvertDoublePagesPref.set(it) },
-                )
-            }
-        }
-        item(key = Keys.dualPageRotateToFitWebtoon) {
-            SwitchPreferenceRow(
-                modifier = if (highlightedKey == Keys.dualPageRotateToFitWebtoon) Modifier.background(highlightedBackground) else Modifier,
-                title = stringResource(R.string.pref_page_rotate),
-                checked = dualPageRotateToFitWebtoon,
-                onCheckedChange = { dualPageRotateToFitWebtoonPref.set(it) },
-            )
-        }
-        item(key = Keys.dualPageRotateToFitInvertWebtoon) {
-            AnimatedPreferenceVisibility(visible = dualPageRotateToFitWebtoon) {
-                SwitchPreferenceRow(
-                    modifier =
-                        if (highlightedKey == Keys.dualPageRotateToFitInvertWebtoon) {
-                            Modifier.background(highlightedBackground)
-                        } else {
-                            Modifier
+                        shapes = shapes,
+                        highlighted = highlightedKey == Keys.navigationModeWebtoon,
+                    )
+                }
+                item { shapes ->
+                    val title = stringResource(R.string.invert_tapping)
+                    ListPreferenceRow(
+                        title = title,
+                        summary = tappingInvertOptions.firstOrNull { it.first == webtoonNavInverted.name }?.second.orEmpty(),
+                        onClick = {
+                            activeDialog =
+                                ReaderPickerDialog.StringSingle(title, tappingInvertOptions, webtoonNavInverted.name) {
+                                    webtoonNavInvertedPref.set(ViewerNavigation.TappingInvertMode.valueOf(it))
+                                }
                         },
-                    title = stringResource(R.string.pref_page_rotate_invert),
-                    checked = dualPageRotateToFitInvertWebtoon,
-                    onCheckedChange = { dualPageRotateToFitInvertWebtoonPref.set(it) },
-                )
+                        shapes = shapes,
+                        highlighted = highlightedKey == Keys.webtoonNavInverted,
+                    )
+                }
+                item { shapes ->
+                    val title = stringResource(R.string.pref_hide_threshold)
+                    ListPreferenceRow(
+                        title = title,
+                        summary = hideThresholdOptions.firstOrNull { it.first == webtoonReaderHideThreshold.name }?.second.orEmpty(),
+                        onClick = {
+                            activeDialog =
+                                ReaderPickerDialog.StringSingle(
+                                    title,
+                                    hideThresholdOptions,
+                                    webtoonReaderHideThreshold.name,
+                                ) { webtoonReaderHideThresholdPref.set(PreferenceValues.ReaderHideThreshold.valueOf(it)) }
+                        },
+                        shapes = shapes,
+                        highlighted = highlightedKey == "reader_hide_threshold",
+                    )
+                }
+                item { shapes ->
+                    SwitchPreferenceRow(
+                        title = stringResource(R.string.crop_borders),
+                        checked = cropBordersWebtoon,
+                        onCheckedChange = { cropBordersWebtoonPref.set(it) },
+                        shapes = shapes,
+                        highlighted = highlightedKey == Keys.cropBordersWebtoon,
+                    )
+                }
+                item { shapes ->
+                    SliderPreferenceRow(
+                        title = stringResource(R.string.pref_webtoon_side_padding),
+                        value = webtoonSidePadding.toFloat(),
+                        valueRange = 0f..30f,
+                        steps = 5,
+                        valueLabel = if (webtoonSidePadding == 0) stringResource(R.string.none) else "$webtoonSidePadding%",
+                        onValueChange = { webtoonSidePaddingPref.set((it / 5f).roundToInt() * 5) },
+                        shapes = shapes,
+                        highlighted = highlightedKey == Keys.webtoonSidePadding,
+                    )
+                }
+                item { shapes ->
+                    ConnectedTogglePreferenceRow(
+                        title = stringResource(R.string.page_layout),
+                        options = webtoonPageLayoutOptions,
+                        selectedValue = webtoonPageLayout,
+                        onSelect = { webtoonPageLayoutPref.set(it) },
+                        shapes = shapes,
+                        highlighted = highlightedKey == Keys.webtoonPageLayout,
+                    )
+                }
+                if (webtoonPageLayout != PageLayout.SINGLE_PAGE.webtoonValue) {
+                    item { shapes ->
+                        SwitchPreferenceRow(
+                            title = stringResource(R.string.invert_double_pages),
+                            checked = webtoonInvertDoublePages,
+                            onCheckedChange = { webtoonInvertDoublePagesPref.set(it) },
+                            shapes = shapes,
+                            highlighted = highlightedKey == Keys.webtoonInvertDoublePages,
+                        )
+                    }
+                }
+                item { shapes ->
+                    SwitchPreferenceRow(
+                        title = stringResource(R.string.pref_page_rotate),
+                        checked = dualPageRotateToFitWebtoon,
+                        onCheckedChange = { dualPageRotateToFitWebtoonPref.set(it) },
+                        shapes = shapes,
+                        highlighted = highlightedKey == Keys.dualPageRotateToFitWebtoon,
+                    )
+                }
+                if (dualPageRotateToFitWebtoon) {
+                    item { shapes ->
+                        SwitchPreferenceRow(
+                            title = stringResource(R.string.pref_page_rotate_invert),
+                            checked = dualPageRotateToFitInvertWebtoon,
+                            onCheckedChange = { dualPageRotateToFitInvertWebtoonPref.set(it) },
+                            shapes = shapes,
+                            highlighted = highlightedKey == Keys.dualPageRotateToFitInvertWebtoon,
+                        )
+                    }
+                }
+                item { shapes ->
+                    SwitchPreferenceRow(
+                        title = stringResource(R.string.pref_double_tap_zoom),
+                        checked = webtoonDoubleTapZoomEnabled,
+                        onCheckedChange = { webtoonDoubleTapZoomEnabledPref.set(it) },
+                        shapes = shapes,
+                        highlighted = highlightedKey == Keys.webtoonDoubleTapZoomEnabled,
+                    )
+                }
+                item { shapes ->
+                    SwitchPreferenceRow(
+                        title = stringResource(R.string.enable_zoom_out),
+                        checked = webtoonEnableZoomOut,
+                        onCheckedChange = { webtoonEnableZoomOutPref.set(it) },
+                        shapes = shapes,
+                        highlighted = highlightedKey == Keys.webtoonEnableZoomOut,
+                    )
+                }
             }
-        }
-        item(key = Keys.webtoonDoubleTapZoomEnabled) {
-            SwitchPreferenceRow(
-                modifier = if (highlightedKey == Keys.webtoonDoubleTapZoomEnabled) Modifier.background(highlightedBackground) else Modifier,
-                title = stringResource(R.string.pref_double_tap_zoom),
-                checked = webtoonDoubleTapZoomEnabled,
-                onCheckedChange = { webtoonDoubleTapZoomEnabledPref.set(it) },
-            )
-        }
-        item(key = Keys.webtoonEnableZoomOut) {
-            SwitchPreferenceRow(
-                modifier = if (highlightedKey == Keys.webtoonEnableZoomOut) Modifier.background(highlightedBackground) else Modifier,
-                title = stringResource(R.string.enable_zoom_out),
-                checked = webtoonEnableZoomOut,
-                onCheckedChange = { webtoonEnableZoomOutPref.set(it) },
-            )
         }
 
-        item(key = "category_navigation") {
-            CategoryHeader(
-                modifier = if (highlightedKey == "category_navigation") Modifier.background(highlightedBackground) else Modifier,
+        item(key = "group_reader_navigation") {
+            SegmentedPreferenceGroup(
                 title = stringResource(R.string.navigation),
-            )
-        }
-        item(key = Keys.readWithVolumeKeys) {
-            SwitchPreferenceRow(
-                modifier = if (highlightedKey == Keys.readWithVolumeKeys) Modifier.background(highlightedBackground) else Modifier,
-                title = stringResource(R.string.volume_keys),
-                checked = readWithVolumeKeys,
-                onCheckedChange = { readWithVolumeKeysPref.set(it) },
-            )
-        }
-        item(key = Keys.readWithVolumeKeysInverted) {
-            AnimatedPreferenceVisibility(visible = readWithVolumeKeys) {
-                SwitchPreferenceRow(
-                    modifier =
-                        if (highlightedKey ==
-                            Keys.readWithVolumeKeysInverted
-                        ) {
-                            Modifier.background(highlightedBackground)
-                        } else {
-                            Modifier
+                headerHighlighted = highlightedKey == "category_navigation",
+            ) {
+                item { shapes ->
+                    SwitchPreferenceRow(
+                        title = stringResource(R.string.volume_keys),
+                        checked = readWithVolumeKeys,
+                        onCheckedChange = { readWithVolumeKeysPref.set(it) },
+                        shapes = shapes,
+                        highlighted = highlightedKey == Keys.readWithVolumeKeys,
+                    )
+                }
+                if (readWithVolumeKeys) {
+                    item { shapes ->
+                        SwitchPreferenceRow(
+                            title = stringResource(R.string.invert_volume_keys),
+                            checked = readWithVolumeKeysInverted,
+                            onCheckedChange = { readWithVolumeKeysInvertedPref.set(it) },
+                            shapes = shapes,
+                            highlighted = highlightedKey == Keys.readWithVolumeKeysInverted,
+                        )
+                    }
+                }
+                item { shapes ->
+                    val title = stringResource(R.string.vertical_seekbar)
+                    ListPreferenceRow(
+                        title = title,
+                        summary =
+                            multiSummary(
+                                options = seekbarModeOptions,
+                                current = readerVerticalSeekbarModes,
+                                emptyText = stringResource(R.string.none),
+                            ),
+                        onClick = {
+                            activeDialog =
+                                ReaderPickerDialog.Multi(
+                                    title = title,
+                                    options = seekbarModeOptions,
+                                    selected = readerVerticalSeekbarModes,
+                                    onConfirm = { readerVerticalSeekbarModesPref.set(it) },
+                                )
                         },
-                    title = stringResource(R.string.invert_volume_keys),
-                    checked = readWithVolumeKeysInverted,
-                    onCheckedChange = { readWithVolumeKeysInvertedPref.set(it) },
-                )
+                        shapes = shapes,
+                        highlighted = highlightedKey == Keys.readerVerticalSeekbarModes,
+                    )
+                }
+                if (readerVerticalSeekbarModes.isNotEmpty()) {
+                    item { shapes ->
+                        SliderPreferenceRow(
+                            title = stringResource(R.string.vertical_seekbar_height),
+                            value = readerVerticalSeekbarHeightPercent.toFloat(),
+                            valueRange = 60f..100f,
+                            steps = 7,
+                            valueLabel = "$readerVerticalSeekbarHeightPercent%",
+                            onValueChange = { readerVerticalSeekbarHeightPercentPref.set((it / 5f).roundToInt() * 5) },
+                            shapes = shapes,
+                            highlighted = highlightedKey == Keys.readerVerticalSeekbarHeightPercent,
+                        )
+                    }
+                    item { shapes ->
+                        ConnectedTogglePreferenceRow(
+                            title = stringResource(R.string.vertical_seekbar_dock_left),
+                            options = seekbarDockOptions,
+                            selectedValue = readerVerticalSeekbarDockLeft,
+                            onSelect = { readerVerticalSeekbarDockLeftPref.set(it) },
+                            shapes = shapes,
+                            highlighted = highlightedKey == Keys.readerVerticalSeekbarDockLeft,
+                        )
+                    }
+                }
             }
         }
-        item(key = Keys.readerVerticalSeekbarModes) {
-            val title = stringResource(R.string.vertical_seekbar)
-            ListPreferenceRow(
-                modifier = if (highlightedKey == Keys.readerVerticalSeekbarModes) Modifier.background(highlightedBackground) else Modifier,
-                title = title,
-                summary =
-                    multiSummary(
-                        entries = seekbarModeEntries,
-                        values = seekbarModeValues,
-                        current = readerVerticalSeekbarModes,
-                        emptyText = stringResource(R.string.none),
-                    ),
-                onClick = {
-                    onMultiSelectClick(
-                        title,
-                        seekbarModeEntries,
-                        seekbarModeValues,
-                        readerVerticalSeekbarModes,
-                        null,
-                        false,
-                        false,
-                    ) { readerVerticalSeekbarModesPref.set(it) }
+
+        item(key = "group_reader_downloading") {
+            SegmentedPreferenceGroup(
+                title = stringResource(R.string.downloading),
+                headerHighlighted = highlightedKey == "category_downloading",
+            ) {
+                item { shapes ->
+                    SliderPreferenceRow(
+                        title = stringResource(R.string.page_preload_amount),
+                        summary = stringResource(R.string.amount_of_pages_to_preload),
+                        value = preloadSize.toFloat(),
+                        valueRange = 4f..20f,
+                        steps = 7,
+                        valueLabel = context.resources.getQuantityString(R.plurals.pages_plural, preloadSize, preloadSize),
+                        onValueChange = { preloadSizePref.set((it / 2f).roundToInt() * 2) },
+                        shapes = shapes,
+                        highlighted = highlightedKey == Keys.preloadSize,
+                    )
+                }
+                item { shapes ->
+                    SwitchPreferenceRow(
+                        title = stringResource(R.string.pref_load_ahead_only_over_wifi),
+                        summary = stringResource(R.string.pref_load_ahead_only_over_wifi_summary),
+                        checked = loadAheadOnlyOverWifi,
+                        onCheckedChange = { loadAheadOnlyOverWifiPref.set(it) },
+                        shapes = shapes,
+                        highlighted = highlightedKey == Keys.loadAheadOnlyOverWifi,
+                    )
+                }
+            }
+        }
+
+        item(key = "group_reader_actions") {
+            SegmentedPreferenceGroup(
+                title = stringResource(R.string.actions),
+                headerHighlighted = highlightedKey == "category_actions",
+            ) {
+                item { shapes ->
+                    SwitchPreferenceRow(
+                        title = stringResource(R.string.show_on_long_press),
+                        checked = readWithLongTap,
+                        onCheckedChange = { readWithLongTapPref.set(it) },
+                        shapes = shapes,
+                        highlighted = highlightedKey == Keys.readWithLongTap,
+                    )
+                }
+                item { shapes ->
+                    SwitchPreferenceRow(
+                        title = stringResource(R.string.save_pages_separately),
+                        summary = stringResource(R.string.create_folders_by_manga_title),
+                        checked = folderPerManga,
+                        onCheckedChange = { folderPerMangaPref.set(it) },
+                        shapes = shapes,
+                        highlighted = highlightedKey == "create_folder_per_manga",
+                    )
+                }
+            }
+        }
+    }
+
+    when (val dialog = activeDialog) {
+        is ReaderPickerDialog.IntSingle -> {
+            SingleChoiceDialog(
+                title = dialog.title,
+                options = dialog.options,
+                selectedValue = dialog.selected,
+                onDismiss = { activeDialog = null },
+                onSelect = { value ->
+                    dialog.onSelect(value)
+                    activeDialog = null
                 },
             )
         }
-        item(key = Keys.readerVerticalSeekbarHeightPercent) {
-            AnimatedPreferenceVisibility(visible = readerVerticalSeekbarModes.isNotEmpty()) {
-                ReaderSliderPreferenceRow(
-                    modifier =
-                        if (highlightedKey ==
-                            Keys.readerVerticalSeekbarHeightPercent
-                        ) {
-                            Modifier.background(highlightedBackground)
-                        } else {
-                            Modifier
-                        },
-                    title = stringResource(R.string.vertical_seekbar_height),
-                    value = readerVerticalSeekbarHeightPercent,
-                    entryValues = (60..100 step 5).toList(),
-                    valueFormatter = { "$it%" },
-                    onValueChange = { readerVerticalSeekbarHeightPercentPref.set(it) },
-                )
-            }
-        }
-        item(key = Keys.readerVerticalSeekbarDockLeft) {
-            AnimatedPreferenceVisibility(visible = readerVerticalSeekbarModes.isNotEmpty()) {
-                ReaderDockRow(
-                    modifier =
-                        if (highlightedKey ==
-                            Keys.readerVerticalSeekbarDockLeft
-                        ) {
-                            Modifier.background(highlightedBackground)
-                        } else {
-                            Modifier
-                        },
-                    title = stringResource(R.string.vertical_seekbar_dock_left),
-                    dockLeft = readerVerticalSeekbarDockLeft,
-                    onDockLeftChange = { readerVerticalSeekbarDockLeftPref.set(it) },
-                )
-            }
-        }
-
-        item(key = "category_downloading") {
-            CategoryHeader(
-                modifier = if (highlightedKey == "category_downloading") Modifier.background(highlightedBackground) else Modifier,
-                title = stringResource(R.string.downloading),
+        is ReaderPickerDialog.StringSingle -> {
+            SingleChoiceDialog(
+                title = dialog.title,
+                options = dialog.options,
+                selectedValue = dialog.selected,
+                onDismiss = { activeDialog = null },
+                onSelect = { value ->
+                    dialog.onSelect(value)
+                    activeDialog = null
+                },
             )
         }
-        item(key = Keys.preloadSize) {
-            ReaderSliderPreferenceRow(
-                modifier = if (highlightedKey == Keys.preloadSize) Modifier.background(highlightedBackground) else Modifier,
-                title = stringResource(R.string.page_preload_amount),
-                value = preloadSize,
-                entryValues = (4..20 step 2).toList(),
-                summary = stringResource(R.string.amount_of_pages_to_preload),
-                valueFormatter = { context.resources.getQuantityString(R.plurals.pages_plural, it, it) },
-                onValueChange = { preloadSizePref.set(it) },
+        is ReaderPickerDialog.Multi -> {
+            MultiChoiceDialog(
+                title = dialog.title,
+                options = dialog.options,
+                selectedValues = dialog.selected,
+                allValue = dialog.allValue,
+                allIsAlwaysSelected = dialog.allIsAlwaysSelected,
+                onConfirm = { values ->
+                    dialog.onConfirm(values)
+                    activeDialog = null
+                },
+                onDismiss = { activeDialog = null },
             )
         }
-        item(key = Keys.loadAheadOnlyOverWifi) {
-            SwitchPreferenceRow(
-                modifier = if (highlightedKey == Keys.loadAheadOnlyOverWifi) Modifier.background(highlightedBackground) else Modifier,
-                title = stringResource(R.string.pref_load_ahead_only_over_wifi),
-                summary = stringResource(R.string.pref_load_ahead_only_over_wifi_summary),
-                checked = loadAheadOnlyOverWifi,
-                onCheckedChange = { loadAheadOnlyOverWifiPref.set(it) },
-            )
-        }
-
-        item(key = "category_actions") {
-            CategoryHeader(
-                modifier = if (highlightedKey == "category_actions") Modifier.background(highlightedBackground) else Modifier,
-                title = stringResource(R.string.actions),
-            )
-        }
-        item(key = Keys.readWithLongTap) {
-            SwitchPreferenceRow(
-                modifier = if (highlightedKey == Keys.readWithLongTap) Modifier.background(highlightedBackground) else Modifier,
-                title = stringResource(R.string.show_on_long_press),
-                checked = readWithLongTap,
-                onCheckedChange = { readWithLongTapPref.set(it) },
-            )
-        }
-        item(key = "create_folder_per_manga") {
-            SwitchPreferenceRow(
-                modifier = if (highlightedKey == "create_folder_per_manga") Modifier.background(highlightedBackground) else Modifier,
-                title = stringResource(R.string.save_pages_separately),
-                summary = stringResource(R.string.create_folders_by_manga_title),
-                checked = folderPerManga,
-                onCheckedChange = { folderPerMangaPref.set(it) },
-            )
-        }
+        null -> Unit
     }
 }
 
@@ -1410,22 +1321,15 @@ private fun hasPagerCutout(view: View): Boolean {
     return cutout.safeInsetTop > 0 || cutout.safeInsetBottom > 0
 }
 
-private fun <T> summaryFor(
-    values: List<T>,
-    entries: List<String>,
-    current: T,
-): String = entries.getOrNull(values.indexOf(current)) ?: ""
-
 private fun multiSummary(
-    entries: List<String>,
-    values: List<String>,
+    options: List<Pair<String, String>>,
     current: Set<String>,
     emptyText: String? = null,
     allText: String? = null,
 ): String {
     var result =
-        values.mapIndexedNotNull { index, value ->
-            entries.getOrNull(index)?.takeIf { value in current }
+        options.mapNotNull { (value, label) ->
+            label.takeIf { value in current }
         }
     if (result.isEmpty()) {
         if (allText != null) return allText
@@ -1435,133 +1339,4 @@ private fun multiSummary(
         result = result + allText
     }
     return result.joinToString()
-}
-
-@Composable
-private fun ReaderInfoRow(
-    text: String,
-    modifier: Modifier = Modifier,
-) {
-    Row(
-        modifier =
-            modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(
-            painter = painterResource(R.drawable.ic_info_outline_24dp),
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.size(24.dp),
-        )
-        Spacer(modifier = Modifier.width(16.dp))
-        Text(
-            text = text,
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.weight(1f),
-        )
-    }
-}
-
-@Composable
-private fun ReaderSliderPreferenceRow(
-    title: String,
-    value: Int,
-    entryValues: List<Int>,
-    valueFormatter: (Int) -> String,
-    onValueChange: (Int) -> Unit,
-    modifier: Modifier = Modifier,
-    summary: String? = null,
-) {
-    var sliderValue by remember(value) { mutableFloatStateOf(value.toFloat()) }
-    val valueRange = entryValues.first().toFloat()..entryValues.last().toFloat()
-    Column(
-        modifier =
-            modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 8.dp),
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.weight(1f),
-            )
-            Text(
-                text = valueFormatter(sliderValue.roundToInt()),
-                style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.primary,
-            )
-        }
-        if (!summary.isNullOrBlank()) {
-            Text(
-                text = summary,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-        Slider(
-            value = sliderValue.coerceIn(valueRange),
-            onValueChange = {
-                sliderValue = it
-                onValueChange(it.roundToInt())
-            },
-            onValueChangeFinished = { onValueChange(sliderValue.roundToInt()) },
-            valueRange = valueRange,
-            steps = (entryValues.size - 2).coerceAtLeast(0),
-            modifier = Modifier.fillMaxWidth(),
-        )
-    }
-}
-
-@Composable
-private fun ReaderDockRow(
-    title: String,
-    dockLeft: Boolean,
-    onDockLeftChange: (Boolean) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val leftText = stringResource(R.string.left)
-    val rightText = stringResource(R.string.right)
-    Row(
-        modifier =
-            modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            text = title,
-            style = MaterialTheme.typography.bodyLarge,
-            color = MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier.weight(1f),
-        )
-        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-            if (dockLeft) {
-                Button(onClick = { onDockLeftChange(true) }) {
-                    Text(text = leftText)
-                }
-            } else {
-                OutlinedButton(onClick = { onDockLeftChange(true) }) {
-                    Text(text = leftText)
-                }
-            }
-            Spacer(modifier = Modifier.width(8.dp))
-            if (dockLeft) {
-                OutlinedButton(onClick = { onDockLeftChange(false) }) {
-                    Text(text = rightText)
-                }
-            } else {
-                Button(onClick = { onDockLeftChange(false) }) {
-                    Text(text = rightText)
-                }
-            }
-        }
-    }
 }

@@ -1,49 +1,37 @@
 package app.akaread.ui.setting.compose.downloads
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Slider
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
 import androidx.preference.PreferenceManager
-import com.fredporciuncula.flow.preferences.FlowSharedPreferences
-import com.hippo.unifile.UniFile
 import app.akaread.R
 import app.akaread.data.preference.PreferencesHelper
 import app.akaread.data.preference.TypeSafeSharedPreferences
 import app.akaread.data.storage.StorageManager
-import app.akaread.ui.setting.compose.AnimatedPreferenceVisibility
-import app.akaread.ui.setting.compose.CategoryHeader
+import app.akaread.ui.setting.compose.ConnectedTogglePreferenceRow
+import app.akaread.ui.setting.compose.InfoBannerCard
 import app.akaread.ui.setting.compose.ListPreferenceRow
+import app.akaread.ui.setting.compose.SegmentedPreferenceGroup
+import app.akaread.ui.setting.compose.SliderPreferenceRow
 import app.akaread.ui.setting.compose.SwitchPreferenceRow
 import app.akaread.ui.setting.compose.TextPreferenceRow
 import app.akaread.ui.setting.compose.collectAsState
 import app.akaread.ui.setting.compose.rememberScrollToKeyEffect
 import app.akaread.util.storage.DiskUtil
+import com.fredporciuncula.flow.preferences.FlowSharedPreferences
+import com.hippo.unifile.UniFile
 import kotlin.math.roundToInt
 import app.akaread.data.preference.PreferenceKeys as Keys
 
@@ -114,255 +102,283 @@ fun DownloadsSettingsScreen(
             pluralStringResource(R.plurals.next_unread_chapters, 5, 5),
             pluralStringResource(R.plurals.next_unread_chapters, 10, 10),
         )
-    val deleteRemovedValues = (0..2).toList()
-    val deleteRemovedEntries =
+    val deleteRemovedOptions =
         listOf(
-            stringResource(R.string.ask_on_chapters_page),
-            stringResource(R.string.always_keep),
-            stringResource(R.string.always_delete),
+            0 to stringResource(R.string.ask_on_chapters_page),
+            1 to stringResource(R.string.always_keep),
+            2 to stringResource(R.string.always_delete),
         )
 
     var showRemoveAfterReadDialog by remember { mutableStateOf(false) }
     var showRemoveExcludeCategoriesDialog by remember { mutableStateOf(false) }
     var showDownloadNewCategoriesDialog by remember { mutableStateOf(false) }
     var showAutoDownloadDialog by remember { mutableStateOf(false) }
-    var showDeleteRemovedDialog by remember { mutableStateOf(false) }
 
     val listState = rememberLazyListState()
     val keyToIndex =
         remember {
             buildMap {
-                var index = 0
-                put(Keys.downloadsDirectory, index++)
-                put(Keys.downloadOnlyOverWifi, index++)
-                put("save_chapter_as_cbz", index++)
-                put("split_tall_images", index++)
-                put("save_comic_info", index++)
-                put("concurrent_source_downloads", index++)
-                put("parallel_chapter_downloads", index++)
-                put("concurrent_page_downloads", index++)
-                put("category_remove_after_read", index++)
-                put(Keys.removeAfterMarkedAsRead, index++)
-                put(Keys.removeAfterReadSlots, index++)
-                put("remove_exclude_categories", index++)
-                put("pref_remove_bookmarked", index++)
-                put("category_download_new_chapters", index++)
-                put(Keys.downloadNew, index++)
-                put(Keys.downloadNewUnreadChaptersOnly, index++)
-                put("download_new_categories", index++)
-                put("category_download_ahead", index++)
-                put("auto_download_while_reading", index++)
-                put("download_ahead_info", index++)
-                put("category_automatic_removal", index++)
-                put(Keys.deleteRemovedChapters, index++)
+                put(Keys.downloadsDirectory, 0)
+                put(Keys.downloadOnlyOverWifi, 0)
+                put("save_chapter_as_cbz", 0)
+                put("split_tall_images", 0)
+                put("save_comic_info", 0)
+                put("concurrent_source_downloads", 0)
+                put("parallel_chapter_downloads", 0)
+                put("concurrent_page_downloads", 0)
+                put("category_remove_after_read", 1)
+                put(Keys.removeAfterMarkedAsRead, 1)
+                put(Keys.removeAfterReadSlots, 1)
+                put("remove_exclude_categories", 1)
+                put("pref_remove_bookmarked", 1)
+                put("category_download_new_chapters", 2)
+                put(Keys.downloadNew, 2)
+                put(Keys.downloadNewUnreadChaptersOnly, 2)
+                put("download_new_categories", 2)
+                put("category_download_ahead", 3)
+                put("auto_download_while_reading", 3)
+                put("download_ahead_info", 4)
+                put("category_automatic_removal", 5)
+                put(Keys.deleteRemovedChapters, 5)
             }
         }
     val highlightedKey = rememberScrollToKeyEffect(listState, keyToIndex)
-    val highlightedBackground = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f)
 
     LazyColumn(
         state = listState,
         modifier = modifier.fillMaxSize(),
-        contentPadding = contentPadding,
+        contentPadding =
+            PaddingValues(
+                top = contentPadding.calculateTopPadding() + 8.dp,
+                bottom = contentPadding.calculateBottomPadding() + 24.dp,
+            ),
     ) {
-        item(key = Keys.downloadsDirectory) {
-            TextPreferenceRow(
-                modifier = if (highlightedKey == Keys.downloadsDirectory) Modifier.background(highlightedBackground) else Modifier,
-                title = stringResource(R.string.download_location),
-                value = downloadLocationSummary,
-                onClick = if (usingUnifiedStorage) null else onDownloadLocationClick,
-            )
-        }
-        item(key = Keys.downloadOnlyOverWifi) {
-            SwitchPreferenceRow(
-                modifier = if (highlightedKey == Keys.downloadOnlyOverWifi) Modifier.background(highlightedBackground) else Modifier,
-                title = stringResource(R.string.only_download_over_wifi),
-                checked = downloadOnlyOverWifi,
-                onCheckedChange = { downloadOnlyOverWifiPref.set(it) },
-            )
-        }
-        item(key = "save_chapter_as_cbz") {
-            SwitchPreferenceRow(
-                modifier = if (highlightedKey == "save_chapter_as_cbz") Modifier.background(highlightedBackground) else Modifier,
-                title = stringResource(R.string.save_chapters_as_cbz),
-                checked = saveChaptersAsCBZ,
-                onCheckedChange = { preferences.saveChaptersAsCBZ().set(it) },
-            )
-        }
-        item(key = "split_tall_images") {
-            SwitchPreferenceRow(
-                modifier = if (highlightedKey == "split_tall_images") Modifier.background(highlightedBackground) else Modifier,
-                title = stringResource(R.string.split_tall_images),
-                summary = stringResource(R.string.split_tall_images_summary),
-                checked = splitTallImages,
-                onCheckedChange = { preferences.splitTallImages().set(it) },
-            )
-        }
-        item(key = "save_comic_info") {
-            SwitchPreferenceRow(
-                modifier = if (highlightedKey == "save_comic_info") Modifier.background(highlightedBackground) else Modifier,
-                title = stringResource(R.string.save_comic_info),
-                summary = stringResource(R.string.save_comic_info_summary),
-                checked = saveComicInfo,
-                onCheckedChange = { preferences.saveComicInfo().set(it) },
-            )
-        }
-        item(key = "concurrent_source_downloads") {
-            NumberSliderRow(
-                modifier = if (highlightedKey == "concurrent_source_downloads") Modifier.background(highlightedBackground) else Modifier,
-                title = stringResource(R.string.concurrent_source_downloads),
-                value = numberOfConcurrentSourceDownloads,
-                valueRange = 1..10,
-                formattedValue =
-                    pluralStringResource(R.plurals.num_sources, numberOfConcurrentSourceDownloads, numberOfConcurrentSourceDownloads),
-                onValueChange = { preferences.numberOfConcurrentSourceDownloads().set(it) },
-            )
-        }
-        item(key = "parallel_chapter_downloads") {
-            SwitchPreferenceRow(
-                modifier = if (highlightedKey == "parallel_chapter_downloads") Modifier.background(highlightedBackground) else Modifier,
-                title = stringResource(R.string.parallel_chapter_downloads),
-                checked = parallelChapterDownloads,
-                onCheckedChange = { preferences.parallelChapterDownloads().set(it) },
-            )
-        }
-        item(key = "concurrent_page_downloads") {
-            NumberSliderRow(
-                modifier = if (highlightedKey == "concurrent_page_downloads") Modifier.background(highlightedBackground) else Modifier,
-                title = stringResource(R.string.concurrent_page_downloads),
-                summary = stringResource(R.string.concurrent_page_downloads_summary),
-                value = numberOfConcurrentPageDownloads,
-                valueRange = 1..15,
-                formattedValue =
-                    pluralStringResource(R.plurals.num_pages, numberOfConcurrentPageDownloads, numberOfConcurrentPageDownloads),
-                onValueChange = { preferences.numberOfConcurrentPageDownloads().set(it) },
-            )
+        item(key = "group_downloads_core") {
+            SegmentedPreferenceGroup {
+                item { shapes ->
+                    TextPreferenceRow(
+                        title = stringResource(R.string.download_location),
+                        value = downloadLocationSummary,
+                        onClick = if (usingUnifiedStorage) null else onDownloadLocationClick,
+                        shapes = shapes,
+                        highlighted = highlightedKey == Keys.downloadsDirectory,
+                    )
+                }
+                item { shapes ->
+                    SwitchPreferenceRow(
+                        title = stringResource(R.string.only_download_over_wifi),
+                        checked = downloadOnlyOverWifi,
+                        onCheckedChange = { downloadOnlyOverWifiPref.set(it) },
+                        shapes = shapes,
+                        highlighted = highlightedKey == Keys.downloadOnlyOverWifi,
+                    )
+                }
+                item { shapes ->
+                    SwitchPreferenceRow(
+                        title = stringResource(R.string.save_chapters_as_cbz),
+                        checked = saveChaptersAsCBZ,
+                        onCheckedChange = { preferences.saveChaptersAsCBZ().set(it) },
+                        shapes = shapes,
+                        highlighted = highlightedKey == "save_chapter_as_cbz",
+                    )
+                }
+                item { shapes ->
+                    SwitchPreferenceRow(
+                        title = stringResource(R.string.split_tall_images),
+                        summary = stringResource(R.string.split_tall_images_summary),
+                        checked = splitTallImages,
+                        onCheckedChange = { preferences.splitTallImages().set(it) },
+                        shapes = shapes,
+                        highlighted = highlightedKey == "split_tall_images",
+                    )
+                }
+                item { shapes ->
+                    SwitchPreferenceRow(
+                        title = stringResource(R.string.save_comic_info),
+                        summary = stringResource(R.string.save_comic_info_summary),
+                        checked = saveComicInfo,
+                        onCheckedChange = { preferences.saveComicInfo().set(it) },
+                        shapes = shapes,
+                        highlighted = highlightedKey == "save_comic_info",
+                    )
+                }
+                item { shapes ->
+                    SliderPreferenceRow(
+                        title = stringResource(R.string.concurrent_source_downloads),
+                        value = numberOfConcurrentSourceDownloads.toFloat(),
+                        valueRange = 1f..10f,
+                        steps = 8,
+                        valueLabel =
+                            pluralStringResource(
+                                R.plurals.num_sources,
+                                numberOfConcurrentSourceDownloads,
+                                numberOfConcurrentSourceDownloads,
+                            ),
+                        onValueChange = { preferences.numberOfConcurrentSourceDownloads().set(it.roundToInt()) },
+                        shapes = shapes,
+                        highlighted = highlightedKey == "concurrent_source_downloads",
+                    )
+                }
+                item { shapes ->
+                    SwitchPreferenceRow(
+                        title = stringResource(R.string.parallel_chapter_downloads),
+                        checked = parallelChapterDownloads,
+                        onCheckedChange = { preferences.parallelChapterDownloads().set(it) },
+                        shapes = shapes,
+                        highlighted = highlightedKey == "parallel_chapter_downloads",
+                    )
+                }
+                item { shapes ->
+                    SliderPreferenceRow(
+                        title = stringResource(R.string.concurrent_page_downloads),
+                        summary = stringResource(R.string.concurrent_page_downloads_summary),
+                        value = numberOfConcurrentPageDownloads.toFloat(),
+                        valueRange = 1f..15f,
+                        steps = 13,
+                        valueLabel =
+                            pluralStringResource(
+                                R.plurals.num_pages,
+                                numberOfConcurrentPageDownloads,
+                                numberOfConcurrentPageDownloads,
+                            ),
+                        onValueChange = { preferences.numberOfConcurrentPageDownloads().set(it.roundToInt()) },
+                        shapes = shapes,
+                        highlighted = highlightedKey == "concurrent_page_downloads",
+                    )
+                }
+            }
         }
 
-        item(key = "category_remove_after_read") {
-            CategoryHeader(
-                modifier = if (highlightedKey == "category_remove_after_read") Modifier.background(highlightedBackground) else Modifier,
+        item(key = "group_remove_after_read") {
+            SegmentedPreferenceGroup(
                 title = stringResource(R.string.remove_after_read),
-            )
-        }
-        item(key = Keys.removeAfterMarkedAsRead) {
-            SwitchPreferenceRow(
-                modifier = if (highlightedKey == Keys.removeAfterMarkedAsRead) Modifier.background(highlightedBackground) else Modifier,
-                title = stringResource(R.string.remove_when_marked_as_read),
-                checked = removeAfterMarkedAsRead,
-                onCheckedChange = { removeAfterMarkedAsReadPref.set(it) },
-            )
-        }
-        item(key = Keys.removeAfterReadSlots) {
-            ListPreferenceRow(
-                modifier = if (highlightedKey == Keys.removeAfterReadSlots) Modifier.background(highlightedBackground) else Modifier,
-                title = stringResource(R.string.remove_after_read),
-                summary = removeAfterReadEntries.getOrNull(removeAfterReadValues.indexOf(removeAfterReadSlots)) ?: "",
-                onClick = { showRemoveAfterReadDialog = true },
-            )
-        }
-        item(key = "remove_exclude_categories") {
-            AnimatedPreferenceVisibility(visible = removeAfterReadSlots != -1) {
-                ListPreferenceRow(
-                    modifier = if (highlightedKey == "remove_exclude_categories") Modifier.background(highlightedBackground) else Modifier,
-                    title = stringResource(R.string.pref_remove_exclude_categories),
-                    summary = multiSelectSummary(categoryValues, categoryNames, removeExcludeCategories) ?: stringResource(R.string.none),
-                    onClick = { showRemoveExcludeCategoriesDialog = true },
-                )
-            }
-        }
-        item(key = "pref_remove_bookmarked") {
-            SwitchPreferenceRow(
-                modifier = if (highlightedKey == "pref_remove_bookmarked") Modifier.background(highlightedBackground) else Modifier,
-                title = stringResource(R.string.allow_deleting_bookmarked_chapters),
-                checked = removeBookmarkedChapters,
-                onCheckedChange = { preferences.removeBookmarkedChapters().set(it) },
-            )
-        }
-
-        item(key = "category_download_new_chapters") {
-            CategoryHeader(
-                modifier = if (highlightedKey == "category_download_new_chapters") Modifier.background(highlightedBackground) else Modifier,
-                title = stringResource(R.string.download_new_chapters),
-            )
-        }
-        item(key = Keys.downloadNew) {
-            SwitchPreferenceRow(
-                modifier = if (highlightedKey == Keys.downloadNew) Modifier.background(highlightedBackground) else Modifier,
-                title = stringResource(R.string.download_new_chapters),
-                checked = downloadNewChapters,
-                onCheckedChange = { preferences.downloadNewChapters().set(it) },
-            )
-        }
-        item(key = Keys.downloadNewUnreadChaptersOnly) {
-            AnimatedPreferenceVisibility(visible = downloadNewChapters) {
-                SwitchPreferenceRow(
-                    modifier =
-                        if (highlightedKey == Keys.downloadNewUnreadChaptersOnly) {
-                            Modifier.background(highlightedBackground)
-                        } else {
-                            Modifier
-                        },
-                    title = stringResource(R.string.download_new_unread_chapters_only),
-                    summary = stringResource(R.string.download_new_unread_chapters_only_summary),
-                    checked = downloadNewUnreadChaptersOnly,
-                    onCheckedChange = { preferences.downloadNewUnreadChaptersOnly().set(it) },
-                )
-            }
-        }
-        item(key = "download_new_categories") {
-            AnimatedPreferenceVisibility(visible = downloadNewChapters) {
-                ListPreferenceRow(
-                    modifier = if (highlightedKey == "download_new_categories") Modifier.background(highlightedBackground) else Modifier,
-                    title = stringResource(R.string.categories),
-                    summary =
-                        triStateSummary(
-                            categoryValues = categoryValues,
-                            categoryNames = categoryNames,
-                            included = downloadNewChaptersInCategories,
-                            excluded = excludeCategoriesInDownloadNew,
-                            allLabel = stringResource(R.string.all),
-                            noneLabel = stringResource(R.string.none),
-                        ),
-                    onClick = { showDownloadNewCategoriesDialog = true },
-                )
+                headerHighlighted = highlightedKey == "category_remove_after_read",
+            ) {
+                item { shapes ->
+                    SwitchPreferenceRow(
+                        title = stringResource(R.string.remove_when_marked_as_read),
+                        checked = removeAfterMarkedAsRead,
+                        onCheckedChange = { removeAfterMarkedAsReadPref.set(it) },
+                        shapes = shapes,
+                        highlighted = highlightedKey == Keys.removeAfterMarkedAsRead,
+                    )
+                }
+                item { shapes ->
+                    ListPreferenceRow(
+                        title = stringResource(R.string.remove_after_read),
+                        summary = removeAfterReadEntries.getOrNull(removeAfterReadValues.indexOf(removeAfterReadSlots)).orEmpty(),
+                        onClick = { showRemoveAfterReadDialog = true },
+                        shapes = shapes,
+                        highlighted = highlightedKey == Keys.removeAfterReadSlots,
+                    )
+                }
+                if (removeAfterReadSlots != -1) {
+                    item { shapes ->
+                        ListPreferenceRow(
+                            title = stringResource(R.string.pref_remove_exclude_categories),
+                            summary = multiSelectSummary(categoryValues, categoryNames, removeExcludeCategories) ?: stringResource(R.string.none),
+                            onClick = { showRemoveExcludeCategoriesDialog = true },
+                            shapes = shapes,
+                            highlighted = highlightedKey == "remove_exclude_categories",
+                        )
+                    }
+                }
+                item { shapes ->
+                    SwitchPreferenceRow(
+                        title = stringResource(R.string.allow_deleting_bookmarked_chapters),
+                        checked = removeBookmarkedChapters,
+                        onCheckedChange = { preferences.removeBookmarkedChapters().set(it) },
+                        shapes = shapes,
+                        highlighted = highlightedKey == "pref_remove_bookmarked",
+                    )
+                }
             }
         }
 
-        item(key = "category_download_ahead") {
-            CategoryHeader(
-                modifier = if (highlightedKey == "category_download_ahead") Modifier.background(highlightedBackground) else Modifier,
+        item(key = "group_download_new") {
+            SegmentedPreferenceGroup(
+                title = stringResource(R.string.download_new_chapters),
+                headerHighlighted = highlightedKey == "category_download_new_chapters",
+            ) {
+                item { shapes ->
+                    SwitchPreferenceRow(
+                        title = stringResource(R.string.download_new_chapters),
+                        checked = downloadNewChapters,
+                        onCheckedChange = { preferences.downloadNewChapters().set(it) },
+                        shapes = shapes,
+                        highlighted = highlightedKey == Keys.downloadNew,
+                    )
+                }
+                if (downloadNewChapters) {
+                    item { shapes ->
+                        SwitchPreferenceRow(
+                            title = stringResource(R.string.download_new_unread_chapters_only),
+                            summary = stringResource(R.string.download_new_unread_chapters_only_summary),
+                            checked = downloadNewUnreadChaptersOnly,
+                            onCheckedChange = { preferences.downloadNewUnreadChaptersOnly().set(it) },
+                            shapes = shapes,
+                            highlighted = highlightedKey == Keys.downloadNewUnreadChaptersOnly,
+                        )
+                    }
+                    item { shapes ->
+                        ListPreferenceRow(
+                            title = stringResource(R.string.categories),
+                            summary =
+                                triStateSummary(
+                                    categoryValues = categoryValues,
+                                    categoryNames = categoryNames,
+                                    included = downloadNewChaptersInCategories,
+                                    excluded = excludeCategoriesInDownloadNew,
+                                    allLabel = stringResource(R.string.all),
+                                    noneLabel = stringResource(R.string.none),
+                                ),
+                            onClick = { showDownloadNewCategoriesDialog = true },
+                            shapes = shapes,
+                            highlighted = highlightedKey == "download_new_categories",
+                        )
+                    }
+                }
+            }
+        }
+
+        item(key = "group_download_ahead") {
+            SegmentedPreferenceGroup(
                 title = stringResource(R.string.download_ahead),
-            )
-        }
-        item(key = "auto_download_while_reading") {
-            ListPreferenceRow(
-                modifier = if (highlightedKey == "auto_download_while_reading") Modifier.background(highlightedBackground) else Modifier,
-                title = stringResource(R.string.auto_download_while_reading),
-                summary = autoDownloadEntries.getOrNull(autoDownloadValues.indexOf(autoDownloadWhileReading)) ?: "",
-                onClick = { showAutoDownloadDialog = true },
-            )
-        }
-        item(key = "download_ahead_info") {
-            InfoPreferenceRow(
-                modifier = if (highlightedKey == "download_ahead_info") Modifier.background(highlightedBackground) else Modifier,
-                text = stringResource(R.string.download_ahead_info),
-            )
+                headerHighlighted = highlightedKey == "category_download_ahead",
+            ) {
+                item { shapes ->
+                    ListPreferenceRow(
+                        title = stringResource(R.string.auto_download_while_reading),
+                        summary = autoDownloadEntries.getOrNull(autoDownloadValues.indexOf(autoDownloadWhileReading)).orEmpty(),
+                        onClick = { showAutoDownloadDialog = true },
+                        shapes = shapes,
+                        highlighted = highlightedKey == "auto_download_while_reading",
+                    )
+                }
+            }
         }
 
-        item(key = "category_automatic_removal") {
-            CategoryHeader(
-                modifier = if (highlightedKey == "category_automatic_removal") Modifier.background(highlightedBackground) else Modifier,
-                title = stringResource(R.string.automatic_removal),
-            )
+        item(key = "download_ahead_info") {
+            InfoBannerCard(text = stringResource(R.string.download_ahead_info))
         }
-        item(key = Keys.deleteRemovedChapters) {
-            ListPreferenceRow(
-                modifier = if (highlightedKey == Keys.deleteRemovedChapters) Modifier.background(highlightedBackground) else Modifier,
-                title = stringResource(R.string.delete_removed_chapters),
-                summary = deleteRemovedEntries.getOrNull(deleteRemovedValues.indexOf(deleteRemovedChapters)) ?: "",
-                onClick = { showDeleteRemovedDialog = true },
-            )
+
+        item(key = "group_automatic_removal") {
+            SegmentedPreferenceGroup(
+                title = stringResource(R.string.automatic_removal),
+                headerHighlighted = highlightedKey == "category_automatic_removal",
+            ) {
+                item { shapes ->
+                    ConnectedTogglePreferenceRow(
+                        title = stringResource(R.string.delete_removed_chapters),
+                        summary = stringResource(R.string.delete_downloaded_if_removed_online),
+                        options = deleteRemovedOptions,
+                        selectedValue = deleteRemovedChapters.coerceIn(0, 2),
+                        onSelect = { preferences.deleteRemovedChapters().set(it) },
+                        shapes = shapes,
+                        highlighted = highlightedKey == Keys.deleteRemovedChapters,
+                    )
+                }
+            }
         }
     }
 
@@ -411,16 +427,6 @@ fun DownloadsSettingsScreen(
             onDismiss = { showAutoDownloadDialog = false },
         )
     }
-    if (showDeleteRemovedDialog) {
-        IntListDialog(
-            title = stringResource(R.string.delete_removed_chapters),
-            entries = deleteRemovedEntries,
-            entryValues = deleteRemovedValues,
-            selectedValue = deleteRemovedChapters,
-            onSelect = { preferences.deleteRemovedChapters().set(it) },
-            onDismiss = { showDeleteRemovedDialog = false },
-        )
-    }
 }
 
 private fun multiSelectSummary(
@@ -462,82 +468,4 @@ private fun triStateSummary(
     val includeLine = stringResource(R.string.include_, includedStrings.joinToString())
     val excludeLine = stringResource(R.string.exclude_, excludedStrings.joinToString())
     return includeLine + "\n" + excludeLine
-}
-
-@Composable
-private fun NumberSliderRow(
-    title: String,
-    value: Int,
-    valueRange: IntRange,
-    formattedValue: String,
-    onValueChange: (Int) -> Unit,
-    modifier: Modifier = Modifier,
-    summary: String? = null,
-) {
-    Column(
-        modifier =
-            modifier
-                .fillMaxWidth()
-                .padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 8.dp),
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.weight(1f),
-            )
-            Spacer(modifier = Modifier.width(8.dp))
-            Text(
-                text = formattedValue,
-                style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.primary,
-            )
-        }
-        if (!summary.isNullOrBlank()) {
-            Text(
-                text = summary,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-        Slider(
-            value = value.toFloat(),
-            onValueChange = { onValueChange(it.roundToInt()) },
-            valueRange = valueRange.first.toFloat()..valueRange.last.toFloat(),
-            steps = (valueRange.last - valueRange.first - 1).coerceAtLeast(0),
-            modifier = Modifier.fillMaxWidth(),
-        )
-    }
-}
-
-@Composable
-private fun InfoPreferenceRow(
-    text: String,
-    modifier: Modifier = Modifier,
-) {
-    Row(
-        modifier =
-            modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(
-            painter = painterResource(R.drawable.ic_info_outline_24dp),
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.size(24.dp),
-        )
-        Spacer(modifier = Modifier.width(16.dp))
-        Text(
-            text = text,
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.weight(1f),
-        )
-    }
 }

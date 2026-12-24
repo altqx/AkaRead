@@ -17,28 +17,29 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.getSystemService
 import androidx.core.net.toUri
-import app.akaread.di.AppGraph
-import com.google.android.gms.oss.licenses.OssLicensesMenuActivity
 import app.akaread.BuildConfig
 import app.akaread.R
 import app.akaread.data.updater.AppDownloadInstallJob
@@ -47,19 +48,24 @@ import app.akaread.data.updater.AppUpdateNotifier
 import app.akaread.data.updater.AppUpdateResult
 import app.akaread.data.updater.GITHUB_URL
 import app.akaread.data.updater.RELEASE_URL
+import app.akaread.di.AppGraph
 import app.akaread.ui.base.controller.compose.ComposeDialogController
 import app.akaread.ui.main.MainActivity
 import app.akaread.ui.setting.compose.AboutScreen
+import app.akaread.ui.setting.compose.AboutUpdateEvent
+import app.akaread.ui.setting.compose.AboutUpdateStatus
 import app.akaread.ui.setting.compose.ComposeSettingsController
+import app.akaread.ui.setting.compose.nextAboutUpdateStatus
 import app.akaread.util.CrashLogUtil
 import app.akaread.util.lang.toTimestampString
 import app.akaread.util.system.isOnline
 import app.akaread.util.system.localeContext
 import app.akaread.util.system.toast
-import app.akaread.util.view.openInBrowser
 import app.akaread.util.view.snack
+import com.google.android.gms.oss.licenses.OssLicensesMenuActivity
 import io.noties.markwon.Markwon
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import timber.log.Timber
@@ -84,25 +90,40 @@ class AboutController : ComposeSettingsController() {
     }
 
     private val isUpdaterEnabled = BuildConfig.INCLUDE_UPDATER
+    private var updateStatus by mutableStateOf(AboutUpdateStatus.IDLE)
 
     @Composable
     override fun ComposeContent() {
-        AboutScreen(
-            versionSummary =
-                if (BuildConfig.DEBUG) {
-                    "r" + BuildConfig.COMMIT_COUNT
+        val versionSummary =
+            if (BuildConfig.DEBUG) {
+                "r${BuildConfig.COMMIT_COUNT}"
+            } else {
+                "v${BuildConfig.VERSION_NAME}"
+            }
+        val channelLabel =
+            stringResource(
+                if (BuildConfig.DEBUG || BuildConfig.BETA) {
+                    R.string.about_channel_dev
                 } else {
-                    BuildConfig.VERSION_NAME
+                    R.string.about_channel_stable
                 },
+            )
+
+        AboutScreen(
+            versionSummary = versionSummary,
+            channelLabel = channelLabel,
             buildTimeSummary = getFormattedBuildTime(dateFormat, timeFormat),
+            commitSha = BuildConfig.COMMIT_SHA,
             showCheckForUpdates = isUpdaterEnabled,
+            updateStatus = updateStatus,
             onWhatsNewClick = ::onWhatsNewClick,
             onCheckForUpdatesClick = ::onCheckForUpdatesClick,
             onVersionClick = ::onVersionClick,
-            onHelpTranslateClick = ::onHelpTranslateClick,
-            onHelpfulTranslationLinksClick = ::onHelpfulTranslationLinksClick,
+            onReportIssueClick = ::onReportIssueClick,
             onOssLicensesClick = ::onOssLicensesClick,
+            onUpstreamCreditsClick = ::onUpstreamCreditsClick,
             onLinkClick = ::onLinkClick,
+            onShareClick = ::onShareClick,
             contentPadding = contentPaddingValues(),
         )
     }
@@ -124,6 +145,7 @@ class AboutController : ComposeSettingsController() {
 
     private fun onCheckForUpdatesClick() {
         val hostActivity = activity ?: return
+        if (updateStatus == AboutUpdateStatus.CHECKING) return
         if (hostActivity.isOnline()) {
             checkVersion()
         } else {
@@ -142,12 +164,12 @@ class AboutController : ComposeSettingsController() {
         }
     }
 
-    private fun onHelpTranslateClick() {
-        openInBrowser("https://hosted.weblate.org/projects/mihon/tachiyomij2k/")
+    private fun onReportIssueClick() {
+        activity?.openInBrowserInTab("$GITHUB_URL/issues")
     }
 
-    private fun onHelpfulTranslationLinksClick() {
-        openInBrowser("https://mihon.app/docs/contribute#translation")
+    private fun onUpstreamCreditsClick() {
+        activity?.openInBrowserInTab("https://github.com/mihonapp")
     }
 
     private fun onOssLicensesClick() {
@@ -164,19 +186,36 @@ class AboutController : ComposeSettingsController() {
         activity?.openInBrowserInTab(url)
     }
 
+    private fun onShareClick() {
+        val hostActivity = activity ?: return
+        val shareIntent =
+            Intent(Intent.ACTION_SEND).apply {
+                type = "text/plain"
+                putExtra(Intent.EXTRA_SUBJECT, hostActivity.getString(R.string.app_name))
+                putExtra(Intent.EXTRA_TEXT, GITHUB_URL)
+            }
+        runCatching {
+            startActivity(Intent.createChooser(shareIntent, hostActivity.getString(R.string.share)))
+        }.onFailure {
+            hostActivity.toast(it.message ?: hostActivity.getString(R.string.unknown_error))
+        }
+    }
+
     private fun checkVersion() {
         val activity = activity ?: return
+        updateStatus = nextAboutUpdateStatus(updateStatus, AboutUpdateEvent.START_CHECK)
 
-        activity.toast(R.string.searching_for_updates)
         viewScope.launch {
             val result =
                 try {
                     updateChecker.checkForUpdate(activity, true)
                 } catch (error: Exception) {
                     withContext(Dispatchers.Main) {
+                        updateStatus = nextAboutUpdateStatus(updateStatus, AboutUpdateEvent.FAILED)
                         activity.toast(error.message)
                         Timber.e(error)
                     }
+                    return@launch
                 }
             when (result) {
                 is AppUpdateResult.NewUpdate -> {
@@ -185,7 +224,8 @@ class AboutController : ComposeSettingsController() {
                     val isBeta = result.release.preRelease == true
 
                     withContext(Dispatchers.Main) {
-                        if (isAttached && activity?.isFinishing == false && activity?.isDestroyed == false) {
+                        updateStatus = nextAboutUpdateStatus(updateStatus, AboutUpdateEvent.FOUND_UPDATE)
+                        if (isAttached && activity.isFinishing == false && activity.isDestroyed == false) {
                             AppUpdateNotifier.releasePageUrl = result.release.releaseLink
                             NewUpdateDialogController(body, url, isBeta, result.release.version).showDialog(hostRouter)
                         }
@@ -193,7 +233,14 @@ class AboutController : ComposeSettingsController() {
                 }
                 is AppUpdateResult.NoNewUpdate -> {
                     withContext(Dispatchers.Main) {
-                        activity.toast(R.string.no_new_updates_available)
+                        updateStatus = nextAboutUpdateStatus(updateStatus, AboutUpdateEvent.NO_UPDATE)
+                        view?.snack(activity.getString(R.string.no_new_updates_available))
+                    }
+                    delay(3000)
+                    withContext(Dispatchers.Main) {
+                        if (updateStatus == AboutUpdateStatus.UP_TO_DATE) {
+                            updateStatus = nextAboutUpdateStatus(updateStatus, AboutUpdateEvent.RESET)
+                        }
                     }
                 }
             }
@@ -244,20 +291,19 @@ class AboutController : ComposeSettingsController() {
                                     R.string.new_version_available
                                 },
                             ),
-                        style = MaterialTheme.typography.headlineSmall,
+                        style = MaterialTheme.typography.headlineSmallEmphasized,
                         color = MaterialTheme.colorScheme.onSurface,
                         modifier = Modifier.weight(1f),
                     )
                     if (version.isNotBlank()) {
                         Surface(
-                            shape = RoundedCornerShape(12.dp),
-                            color = MaterialTheme.colorScheme.secondaryContainer,
-                            contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.primaryContainer,
+                            contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
                         ) {
                             Text(
                                 text = version,
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.SemiBold,
+                                style = MaterialTheme.typography.labelLargeEmphasized,
                                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
                             )
                         }
@@ -309,11 +355,15 @@ class AboutController : ComposeSettingsController() {
                                 activity?.let { AppUpdateNotifier(it.localeContext).cancel() }
                                 dismissShowingDialog()
                             },
+                            shapes = ButtonDefaults.shapes(),
                         ) {
                             Text(text = stringResource(R.string.skip_this_version))
                         }
                     }
-                    TextButton(onClick = { dismissShowingDialog() }) {
+                    TextButton(
+                        onClick = { dismissShowingDialog() },
+                        shapes = ButtonDefaults.shapes(),
+                    ) {
                         Text(text = stringResource(R.string.ignore))
                     }
                     Button(
@@ -326,6 +376,7 @@ class AboutController : ComposeSettingsController() {
                             }
                             dismissShowingDialog()
                         },
+                        shapes = ButtonDefaults.shapes(),
                     ) {
                         Text(text = stringResource(if (isOnA12) R.string.update else R.string.download))
                     }

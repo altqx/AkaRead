@@ -9,6 +9,7 @@ import android.view.ViewGroup
 import android.widget.FrameLayout
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
+import androidx.appcompat.app.AppCompatDelegate
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -22,12 +23,17 @@ import androidx.core.content.getSystemService
 import com.bluelinelabs.conductor.Controller
 import com.bluelinelabs.conductor.RouterTransaction
 import com.bluelinelabs.conductor.changehandler.SimpleSwapChangeHandler
+import app.akaread.BuildConfig
 import app.akaread.R
+import app.akaread.data.updater.GITHUB_URL
 import app.akaread.ui.main.FloatingSearchInterface
 import app.akaread.ui.more.AboutController
 import app.akaread.ui.setting.compose.ComposeSettingsController
+import app.akaread.ui.setting.compose.SettingsBadgeTone
+import app.akaread.ui.setting.compose.SettingsHubGroup
 import app.akaread.ui.setting.compose.SettingsMainEntry
 import app.akaread.ui.setting.compose.SettingsMainScreen
+import app.akaread.ui.setting.compose.collectAsState
 import app.akaread.ui.setting.search.SettingsSearchController
 import app.akaread.util.view.activityBinding
 import app.akaread.util.view.fadeTransactionHandler
@@ -43,45 +49,91 @@ class SettingsMainController :
     private data class CategorySpec(
         @StringRes val titleRes: Int,
         @DrawableRes val iconRes: Int,
+        val group: SettingsHubGroup,
+        val badgeTone: SettingsBadgeTone,
         val controllerClass: KClass<out ComposeSettingsController>,
         val factory: () -> ComposeSettingsController,
     )
 
     private val categories: List<CategorySpec> =
         listOf(
-            CategorySpec(R.string.general, R.drawable.ic_tune_24dp, SettingsGeneralController::class) {
-                SettingsGeneralController()
-            },
-            CategorySpec(R.string.appearance, R.drawable.ic_appearance_outline_24dp, SettingsAppearanceController::class) {
-                SettingsAppearanceController()
-            },
-            CategorySpec(R.string.library, R.drawable.ic_library_outline_24dp, SettingsLibraryController::class) {
-                SettingsLibraryController()
-            },
-            CategorySpec(R.string.reader, R.drawable.ic_read_outline_24dp, SettingsReaderController::class) {
-                SettingsReaderController()
-            },
-            CategorySpec(R.string.downloads, R.drawable.ic_file_download_24dp, SettingsDownloadController::class) {
-                SettingsDownloadController()
-            },
-            CategorySpec(R.string.browse, R.drawable.ic_browse_outline_24dp, SettingsBrowseController::class) {
-                SettingsBrowseController()
-            },
-            CategorySpec(R.string.tracking, R.drawable.ic_sync_24dp, SettingsTrackingController::class) {
-                SettingsTrackingController()
-            },
-            CategorySpec(R.string.backup_and_restore, R.drawable.ic_backup_restore_24dp, SettingsBackupController::class) {
-                SettingsBackupController()
-            },
-            CategorySpec(R.string.security, R.drawable.ic_security_24dp, SettingsSecurityController::class) {
-                SettingsSecurityController()
-            },
-            CategorySpec(R.string.advanced, R.drawable.ic_code_24dp, SettingsAdvancedController::class) {
-                SettingsAdvancedController()
-            },
-            CategorySpec(R.string.about, R.drawable.ic_info_outline_24dp, AboutController::class) {
-                AboutController()
-            },
+            CategorySpec(
+                R.string.general,
+                R.drawable.ic_tune_24dp,
+                SettingsHubGroup.PERSONALIZATION,
+                SettingsBadgeTone.PRIMARY,
+                SettingsGeneralController::class,
+            ) { SettingsGeneralController() },
+            CategorySpec(
+                R.string.appearance,
+                R.drawable.ic_appearance_outline_24dp,
+                SettingsHubGroup.PERSONALIZATION,
+                SettingsBadgeTone.PRIMARY,
+                SettingsAppearanceController::class,
+            ) { SettingsAppearanceController() },
+            CategorySpec(
+                R.string.reader,
+                R.drawable.ic_read_outline_24dp,
+                SettingsHubGroup.PERSONALIZATION,
+                SettingsBadgeTone.PRIMARY,
+                SettingsReaderController::class,
+            ) { SettingsReaderController() },
+            CategorySpec(
+                R.string.library,
+                R.drawable.ic_library_outline_24dp,
+                SettingsHubGroup.COLLECTION,
+                SettingsBadgeTone.SECONDARY,
+                SettingsLibraryController::class,
+            ) { SettingsLibraryController() },
+            CategorySpec(
+                R.string.browse,
+                R.drawable.ic_browse_outline_24dp,
+                SettingsHubGroup.COLLECTION,
+                SettingsBadgeTone.SECONDARY,
+                SettingsBrowseController::class,
+            ) { SettingsBrowseController() },
+            CategorySpec(
+                R.string.tracking,
+                R.drawable.ic_sync_24dp,
+                SettingsHubGroup.COLLECTION,
+                SettingsBadgeTone.SECONDARY,
+                SettingsTrackingController::class,
+            ) { SettingsTrackingController() },
+            CategorySpec(
+                R.string.downloads,
+                R.drawable.ic_file_download_24dp,
+                SettingsHubGroup.STORAGE,
+                SettingsBadgeTone.TERTIARY,
+                SettingsDownloadController::class,
+            ) { SettingsDownloadController() },
+            CategorySpec(
+                R.string.backup_and_restore,
+                R.drawable.ic_backup_restore_24dp,
+                SettingsHubGroup.STORAGE,
+                SettingsBadgeTone.TERTIARY,
+                SettingsBackupController::class,
+            ) { SettingsBackupController() },
+            CategorySpec(
+                R.string.security,
+                R.drawable.ic_security_24dp,
+                SettingsHubGroup.STORAGE,
+                SettingsBadgeTone.TERTIARY,
+                SettingsSecurityController::class,
+            ) { SettingsSecurityController() },
+            CategorySpec(
+                R.string.advanced,
+                R.drawable.ic_code_24dp,
+                SettingsHubGroup.SYSTEM,
+                SettingsBadgeTone.SYSTEM,
+                SettingsAdvancedController::class,
+            ) { SettingsAdvancedController() },
+            CategorySpec(
+                R.string.about,
+                R.drawable.ic_info_outline_24dp,
+                SettingsHubGroup.SYSTEM,
+                SettingsBadgeTone.SYSTEM,
+                AboutController::class,
+            ) { AboutController() },
         )
 
     private var selectedCategoryTitleRes by mutableIntStateOf(categories.first().titleRes)
@@ -98,12 +150,58 @@ class SettingsMainController :
         val selectedCategory =
             categories.firstOrNull { it.titleRes == selectedCategoryTitleRes } ?: categories.first()
 
+        val nightMode by preferences.nightMode().collectAsState()
+        val lightTheme by preferences.lightTheme().collectAsState()
+        val darkTheme by preferences.darkTheme().collectAsState()
+        val themeDarkAmoled by preferences.themeDarkAmoled().collectAsState()
+        val backupInterval by preferences.backupInterval().collectAsState()
+        val useBiometrics by preferences.useBiometrics().collectAsState()
+
+        val appearanceSummary =
+            buildAppearanceSummary(
+                nightMode = nightMode,
+                lightThemeName = stringResource(lightTheme.nameRes),
+                darkThemeName = stringResource(darkTheme.darkNameRes),
+                amoled = themeDarkAmoled,
+            )
+        val backupSummary = buildBackupSummary(backupInterval)
+        val securitySummary =
+            if (useBiometrics) {
+                stringResource(R.string.lock_with_biometrics)
+            } else {
+                stringResource(R.string.settings_hub_security_summary)
+            }
+        val aboutSummary =
+            if (BuildConfig.DEBUG) {
+                "${stringResource(R.string.app_name)} r${BuildConfig.COMMIT_COUNT}"
+            } else {
+                "${stringResource(R.string.app_name)} v${BuildConfig.VERSION_NAME}"
+            }
+
         SettingsMainScreen(
             entries =
                 categories.map { category ->
+                    val summary =
+                        when (category.titleRes) {
+                            R.string.general -> stringResource(R.string.settings_hub_general_summary)
+                            R.string.appearance -> appearanceSummary
+                            R.string.reader -> stringResource(R.string.settings_hub_reader_summary)
+                            R.string.library -> stringResource(R.string.settings_hub_library_summary)
+                            R.string.browse -> stringResource(R.string.settings_hub_browse_summary)
+                            R.string.tracking -> stringResource(R.string.settings_hub_tracking_summary)
+                            R.string.downloads -> stringResource(R.string.settings_hub_downloads_summary)
+                            R.string.backup_and_restore -> backupSummary
+                            R.string.security -> securitySummary
+                            R.string.advanced -> stringResource(R.string.settings_hub_advanced_summary)
+                            R.string.about -> aboutSummary
+                            else -> null
+                        }
                     SettingsMainEntry(
                         titleRes = category.titleRes,
                         iconRes = category.iconRes,
+                        summary = summary,
+                        group = category.group,
+                        badgeTone = category.badgeTone,
                         onClick = {
                             if (useTwoPane) {
                                 if (selectedCategoryTitleRes != category.titleRes) {
@@ -117,6 +215,7 @@ class SettingsMainController :
                     )
                 },
             contentPadding = contentPaddingValues(),
+            onSearchClick = ::openSearch,
             twoPane = useTwoPane,
             selectedTitleRes = selectedCategory.titleRes,
             listPaneWidth = SettingsLayoutPolicy.listPaneWidthDp(screenWidthDp).dp,
@@ -164,6 +263,38 @@ class SettingsMainController :
         )
     }
 
+    @Composable
+    private fun buildAppearanceSummary(
+        nightMode: Int,
+        lightThemeName: String,
+        darkThemeName: String,
+        amoled: Boolean,
+    ): String =
+        when (nightMode) {
+            AppCompatDelegate.MODE_NIGHT_NO ->
+                "$lightThemeName • ${stringResource(R.string.settings_theme_mode_light)}"
+            AppCompatDelegate.MODE_NIGHT_YES ->
+                if (amoled) {
+                    "$darkThemeName • ${stringResource(R.string.pure_black_dark_mode)}"
+                } else {
+                    "$darkThemeName • ${stringResource(R.string.settings_theme_mode_dark)}"
+                }
+            else -> stringResource(R.string.follow_system_theme)
+        }
+
+    @Composable
+    private fun buildBackupSummary(backupInterval: Int): String =
+        when (backupInterval) {
+            0 -> stringResource(R.string.settings_hub_backup_summary)
+            1 -> "${stringResource(R.string.automatic_backups)} • ${stringResource(R.string.every_1_hour)}"
+            6 -> "${stringResource(R.string.automatic_backups)} • ${stringResource(R.string.every_6_hours)}"
+            12 -> "${stringResource(R.string.automatic_backups)} • ${stringResource(R.string.every_12_hours)}"
+            24 -> "${stringResource(R.string.automatic_backups)} • ${stringResource(R.string.daily)}"
+            48 -> "${stringResource(R.string.automatic_backups)} • ${stringResource(R.string.every_2_days)}"
+            168 -> "${stringResource(R.string.automatic_backups)} • ${stringResource(R.string.weekly)}"
+            else -> stringResource(R.string.settings_hub_backup_summary)
+        }
+
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         outState.putInt(STATE_SELECTED_CATEGORY, selectedCategoryTitleRes)
@@ -202,6 +333,10 @@ class SettingsMainController :
     }
 
     override fun onActionViewExpand(item: MenuItem?) {
+        openSearch()
+    }
+
+    private fun openSearch() {
         val isLowRam = activity?.getSystemService<ActivityManager>()?.isLowRamDevice == true
         router.pushController(
             RouterTransaction
@@ -216,7 +351,7 @@ class SettingsMainController :
     }
 
     private companion object {
-        private const val URL_HELP = "https://mihon.app/docs/guides/troubleshooting/"
+        private const val URL_HELP = "$GITHUB_URL#readme"
         private const val DETAIL_ROUTER_TAG = "settings_detail_router"
         private const val STATE_SELECTED_CATEGORY = "selected_category_title_res"
     }

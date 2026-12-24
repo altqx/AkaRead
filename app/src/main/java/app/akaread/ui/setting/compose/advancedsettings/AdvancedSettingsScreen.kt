@@ -1,6 +1,5 @@
 package app.akaread.ui.setting.compose.advancedsettings
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -9,14 +8,12 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.Icon
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -31,9 +28,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import app.akaread.R
 import app.akaread.data.preference.PreferenceKeys
@@ -50,11 +45,12 @@ import app.akaread.network.PREF_DOH_QUAD101
 import app.akaread.network.PREF_DOH_QUAD9
 import app.akaread.network.PREF_DOH_SHECAN
 import app.akaread.presentation.core.components.HostWindowBlurEffect
-import app.akaread.ui.main.compose.rememberBlurBarsEnabled
-import app.akaread.ui.setting.compose.AnimatedPreferenceVisibility
-import app.akaread.ui.setting.compose.CategoryHeader
 import app.akaread.ui.setting.compose.ClickPreferenceRow
+import app.akaread.ui.setting.compose.ConfirmDestructiveDialog
+import app.akaread.ui.setting.compose.InfoBannerCard
 import app.akaread.ui.setting.compose.ListPreferenceRow
+import app.akaread.ui.setting.compose.PreferenceValuePill
+import app.akaread.ui.setting.compose.SegmentedPreferenceGroup
 import app.akaread.ui.setting.compose.SingleChoiceDialog
 import app.akaread.ui.setting.compose.SwitchPreferenceRow
 import app.akaread.ui.setting.compose.TextPreferenceRow
@@ -144,346 +140,394 @@ fun AdvancedSettingsScreen(
 
     val listState = rememberLazyListState()
     val keyToIndex =
-        remember {
+        remember(showExtensionInstallerInfo) {
             buildMap {
-                var index = 0
-                put("dump_crash_logs", index++)
-                put(PreferenceKeys.verboseLogging, index++)
-                put(PreferenceKeys.redactSensitiveHeaders, index++)
-                put("debug_info", index++)
-                put("onboarding_guide", index++)
-                put("label_background_activity", index++)
-                put("disable_batt_opt", index++)
-                put("pref_dont_kill_my_app", index++)
-                put("data_management", index++)
-                put("pref_clear_cache_key", index++)
-                put(PreferenceKeys.autoClearChapterCache, index++)
-                put("force_download_cache_refresh", index++)
-                put("clean_cached_covers", index++)
-                put("clear_cached_not_library", index++)
-                put("clean_downloaded_chapters", index++)
-                put(PreferenceKeys.disallowNonAsciiFilenames, index++)
-                put(PreferenceKeys.enableChapterNameHash, index++)
-                put("pref_clear_webview_data", index++)
-                put("clear_database", index++)
-                put("reset_viewer_flags", index++)
-                put("network", index++)
-                put("clear_cookies", index++)
-                put("doh_provider", index++)
-                put("default_user_agent", index++)
-                put("pref_force_bypass_cloudflare", index++)
-                put("__PRIVATE_use_flaresolverr", index++)
-                put("__PRIVATE_flaresolverr_url", index++)
-                put("extensions", index++)
-                put("extension_installer", index++)
-                put("ext_installer_summary", index++)
-                put("ext_revoke_trust", index++)
-                put("library", index++)
-                put("refresh_lib_meta", index++)
-                put("refresh_teacking_meta", index++)
+                put("dump_crash_logs", 0)
+                put(PreferenceKeys.verboseLogging, 0)
+                put(PreferenceKeys.redactSensitiveHeaders, 0)
+                put("debug_info", 0)
+                put("onboarding_guide", 0)
+                put("label_background_activity", 1)
+                put("disable_batt_opt", 1)
+                put("pref_dont_kill_my_app", 1)
+                put("data_management", 2)
+                put("pref_clear_cache_key", 2)
+                put(PreferenceKeys.autoClearChapterCache, 2)
+                put("force_download_cache_refresh", 2)
+                put("clean_cached_covers", 2)
+                put("clear_cached_not_library", 2)
+                put("clean_downloaded_chapters", 2)
+                put(PreferenceKeys.disallowNonAsciiFilenames, 2)
+                put(PreferenceKeys.enableChapterNameHash, 2)
+                put("network", 3)
+                put("doh_provider", 3)
+                put("default_user_agent", 3)
+                put("pref_force_bypass_cloudflare", 3)
+                put("__PRIVATE_use_flaresolverr", 3)
+                put("__PRIVATE_flaresolverr_url", 3)
+                put("extensions", 4)
+                put("extension_installer", 4)
+                var nextIdx = 5
+                if (showExtensionInstallerInfo) {
+                    put("ext_installer_summary", nextIdx++)
+                }
+                put("library", nextIdx)
+                put("refresh_lib_meta", nextIdx)
+                put("refresh_teacking_meta", nextIdx++)
+                put("pref_clear_webview_data", nextIdx)
+                put("clear_cookies", nextIdx)
+                put("ext_revoke_trust", nextIdx)
+                put("reset_viewer_flags", nextIdx)
+                put("clear_database", nextIdx)
             }
         }
     val highlightedKey = rememberScrollToKeyEffect(listState, keyToIndex)
-    val highlightedBackground = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f)
 
     LazyColumn(
         state = listState,
         modifier = modifier.fillMaxSize(),
-        contentPadding = contentPadding,
+        contentPadding =
+            PaddingValues(
+                top = contentPadding.calculateTopPadding() + 8.dp,
+                bottom = contentPadding.calculateBottomPadding() + 24.dp,
+            ),
     ) {
-        item(key = "dump_crash_logs") {
-            ClickPreferenceRow(
-                modifier = if (highlightedKey == "dump_crash_logs") Modifier.background(highlightedBackground) else Modifier,
-                title = stringResource(R.string.dump_crash_logs),
-                summary = stringResource(R.string.saves_error_logs),
-                onClick = onDumpCrashLogsClick,
-            )
-        }
-        item(key = PreferenceKeys.verboseLogging) {
-            SwitchPreferenceRow(
-                modifier =
-                    if (highlightedKey == PreferenceKeys.verboseLogging) {
-                        Modifier.background(highlightedBackground)
-                    } else {
-                        Modifier
-                    },
-                title = stringResource(R.string.pref_verbose_logging),
-                summary = stringResource(R.string.pref_verbose_logging_summary),
-                checked = verboseLogging,
-                onCheckedChange = onVerboseLoggingChange,
-            )
-        }
-        item(key = PreferenceKeys.redactSensitiveHeaders) {
-            AnimatedPreferenceVisibility(visible = verboseLogging) {
-                SwitchPreferenceRow(
-                    modifier =
-                        if (highlightedKey == PreferenceKeys.redactSensitiveHeaders) {
-                            Modifier.background(highlightedBackground)
-                        } else {
-                            Modifier
-                        },
-                    title = stringResource(R.string.pref_redact_sensitive_headers),
-                    summary = stringResource(R.string.pref_redact_sensitive_headers_summary),
-                    checked = redactSensitiveHeaders,
-                    onCheckedChange = onRedactSensitiveHeadersChange,
-                )
-            }
-        }
-        item(key = "debug_info") {
-            ClickPreferenceRow(
-                modifier = if (highlightedKey == "debug_info") Modifier.background(highlightedBackground) else Modifier,
-                title = stringResource(R.string.pref_debug_info),
-                onClick = onDebugInfoClick,
-            )
-        }
-        item(key = "onboarding_guide") {
-            ClickPreferenceRow(
-                modifier = if (highlightedKey == "onboarding_guide") Modifier.background(highlightedBackground) else Modifier,
-                title = stringResource(R.string.pref_onboarding_guide),
-                summary = stringResource(R.string.pref_onboarding_guide_summary),
-                onClick = onOnboardingGuideClick,
-            )
-        }
-        item(key = "label_background_activity") {
-            CategoryHeader(
-                modifier = if (highlightedKey == "label_background_activity") Modifier.background(highlightedBackground) else Modifier,
-                title = stringResource(R.string.label_background_activity),
-            )
-        }
-        item(key = "disable_batt_opt") {
-            AnimatedPreferenceVisibility(visible = showBatteryOptimization) {
-                ClickPreferenceRow(
-                    modifier = if (highlightedKey == "disable_batt_opt") Modifier.background(highlightedBackground) else Modifier,
-                    title = stringResource(R.string.disable_battery_optimization),
-                    summary = stringResource(R.string.disable_if_issues_with_updating),
-                    onClick = onDisableBatteryOptimizationClick,
-                )
-            }
-        }
-        item(key = "pref_dont_kill_my_app") {
-            ClickPreferenceRow(
-                modifier = if (highlightedKey == "pref_dont_kill_my_app") Modifier.background(highlightedBackground) else Modifier,
-                title = "Don't kill my app!",
-                summary = stringResource(R.string.about_dont_kill_my_app),
-                onClick = onDontKillMyAppClick,
-            )
-        }
-        item(key = "data_management") {
-            CategoryHeader(
-                modifier = if (highlightedKey == "data_management") Modifier.background(highlightedBackground) else Modifier,
-                title = stringResource(R.string.data_management),
-            )
-        }
-        item(key = "pref_clear_cache_key") {
-            ClickPreferenceRow(
-                modifier = if (highlightedKey == "pref_clear_cache_key") Modifier.background(highlightedBackground) else Modifier,
-                title = stringResource(R.string.clear_chapter_cache),
-                summary = stringResource(R.string.used_, chapterCacheSize),
-                onClick = onClearChapterCacheClick,
-            )
-        }
-        item(key = PreferenceKeys.autoClearChapterCache) {
-            SwitchPreferenceRow(
-                modifier =
-                    if (highlightedKey == PreferenceKeys.autoClearChapterCache) {
-                        Modifier.background(highlightedBackground)
-                    } else {
-                        Modifier
-                    },
-                title = stringResource(R.string.pref_auto_clear_chapter_cache),
-                checked = autoClearChapterCache,
-                onCheckedChange = onAutoClearChapterCacheChange,
-            )
-        }
-        item(key = "force_download_cache_refresh") {
-            ClickPreferenceRow(
-                modifier = if (highlightedKey == "force_download_cache_refresh") Modifier.background(highlightedBackground) else Modifier,
-                title = stringResource(R.string.force_download_cache_refresh),
-                summary = stringResource(R.string.force_download_cache_refresh_summary),
-                onClick = onForceDownloadCacheRefreshClick,
-            )
-        }
-        item(key = "clean_cached_covers") {
-            ClickPreferenceRow(
-                modifier = if (highlightedKey == "clean_cached_covers") Modifier.background(highlightedBackground) else Modifier,
-                title = stringResource(R.string.clean_up_cached_covers),
-                summary = stringResource(R.string.delete_old_covers_in_library_used_, cleanCoversSize),
-                onClick = onCleanCachedCoversClick,
-            )
-        }
-        item(key = "clear_cached_not_library") {
-            ClickPreferenceRow(
-                modifier = if (highlightedKey == "clear_cached_not_library") Modifier.background(highlightedBackground) else Modifier,
-                title = stringResource(R.string.clear_cached_covers_non_library),
-                summary = stringResource(R.string.delete_all_covers__not_in_library_used_, nonLibraryCoversSize),
-                onClick = onClearNonLibraryCoversClick,
-            )
-        }
-        item(key = "clean_downloaded_chapters") {
-            ClickPreferenceRow(
-                modifier = if (highlightedKey == "clean_downloaded_chapters") Modifier.background(highlightedBackground) else Modifier,
-                title = stringResource(R.string.clean_up_downloaded_chapters),
-                summary = stringResource(R.string.delete_unused_chapters),
-                onClick = onCleanDownloadedChaptersClick,
-            )
-        }
-        item(key = PreferenceKeys.disallowNonAsciiFilenames) {
-            SwitchPreferenceRow(
-                modifier =
-                    if (highlightedKey == PreferenceKeys.disallowNonAsciiFilenames) {
-                        Modifier.background(highlightedBackground)
-                    } else {
-                        Modifier
-                    },
-                title = stringResource(R.string.pref_disallow_non_ascii_filenames),
-                summary = stringResource(R.string.pref_disallow_non_ascii_filenames_details),
-                checked = disallowNonAsciiFilenames,
-                onCheckedChange = onDisallowNonAsciiFilenamesChange,
-            )
-        }
-        item(key = PreferenceKeys.enableChapterNameHash) {
-            SwitchPreferenceRow(
-                modifier =
-                    if (highlightedKey == PreferenceKeys.enableChapterNameHash) {
-                        Modifier.background(highlightedBackground)
-                    } else {
-                        Modifier
-                    },
-                title = stringResource(R.string.pref_enable_chapter_name_hash),
-                summary = stringResource(R.string.pref_enable_chapter_name_hash_details),
-                checked = enableChapterNameHash,
-                onCheckedChange = onEnableChapterNameHashChange,
-            )
-        }
-        item(key = "pref_clear_webview_data") {
-            ClickPreferenceRow(
-                modifier = if (highlightedKey == "pref_clear_webview_data") Modifier.background(highlightedBackground) else Modifier,
-                title = stringResource(R.string.pref_clear_webview_data),
-                onClick = onClearWebViewDataClick,
-            )
-        }
-        item(key = "clear_database") {
-            ClickPreferenceRow(
-                modifier = if (highlightedKey == "clear_database") Modifier.background(highlightedBackground) else Modifier,
-                title = stringResource(R.string.clear_database),
-                summary = stringResource(R.string.clear_database_summary),
-                onClick = onClearDatabaseClick,
-            )
-        }
-        item(key = "reset_viewer_flags") {
-            ClickPreferenceRow(
-                modifier = if (highlightedKey == "reset_viewer_flags") Modifier.background(highlightedBackground) else Modifier,
-                title = stringResource(R.string.pref_reset_viewer_flags),
-                summary = stringResource(R.string.pref_reset_viewer_flags_summary),
-                onClick = { showResetViewerFlagsDialog = true },
-            )
-        }
-        item(key = "network") {
-            CategoryHeader(
-                modifier = if (highlightedKey == "network") Modifier.background(highlightedBackground) else Modifier,
-                title = stringResource(R.string.network),
-            )
-        }
-        item(key = "clear_cookies") {
-            ClickPreferenceRow(
-                modifier = if (highlightedKey == "clear_cookies") Modifier.background(highlightedBackground) else Modifier,
-                title = stringResource(R.string.clear_cookies),
-                onClick = onClearCookiesClick,
-            )
-        }
-        item(key = "doh_provider") {
-            ListPreferenceRow(
-                modifier = if (highlightedKey == "doh_provider") Modifier.background(highlightedBackground) else Modifier,
-                title = stringResource(R.string.doh),
-                summary = dohOptions.firstOrNull { it.first == dohProvider }?.second,
-                onClick = { showDohDialog = true },
-            )
-        }
-        item(key = "default_user_agent") {
-            TextPreferenceRow(
-                modifier = if (highlightedKey == "default_user_agent") Modifier.background(highlightedBackground) else Modifier,
-                title = stringResource(R.string.user_agent_string),
-                value = userAgent,
-                onClick = { showUserAgentDialog = true },
-            )
-        }
-        item(key = "pref_force_bypass_cloudflare") {
-            SwitchPreferenceRow(
-                modifier = if (highlightedKey == "pref_force_bypass_cloudflare") Modifier.background(highlightedBackground) else Modifier,
-                title = stringResource(R.string.force_bypass_cloudflare),
-                summary = stringResource(R.string.force_bypass_cloudflare_summary),
-                checked = forceBypassCloudflare,
-                onCheckedChange = onForceBypassCloudflareChange,
-            )
-        }
-        item(key = "__PRIVATE_use_flaresolverr") {
-            SwitchPreferenceRow(
-                modifier = if (highlightedKey == "__PRIVATE_use_flaresolverr") Modifier.background(highlightedBackground) else Modifier,
-                title = stringResource(R.string.use_flaresolverr),
-                summary = stringResource(R.string.use_flaresolverr_summary),
-                checked = useFlareSolverr,
-                onCheckedChange = { enabled ->
-                    if (!onUseFlareSolverrChange(enabled)) {
-                        showFlareSolverrUrlDialog = true
+        item(key = "group_diagnostics") {
+            SegmentedPreferenceGroup {
+                item { shapes ->
+                    ClickPreferenceRow(
+                        title = stringResource(R.string.dump_crash_logs),
+                        summary = stringResource(R.string.saves_error_logs),
+                        onClick = onDumpCrashLogsClick,
+                        showChevron = true,
+                        shapes = shapes,
+                        highlighted = highlightedKey == "dump_crash_logs",
+                    )
+                }
+                item { shapes ->
+                    SwitchPreferenceRow(
+                        title = stringResource(R.string.pref_verbose_logging),
+                        summary = stringResource(R.string.pref_verbose_logging_summary),
+                        checked = verboseLogging,
+                        onCheckedChange = onVerboseLoggingChange,
+                        shapes = shapes,
+                        highlighted = highlightedKey == PreferenceKeys.verboseLogging,
+                    )
+                }
+                if (verboseLogging) {
+                    item { shapes ->
+                        SwitchPreferenceRow(
+                            title = stringResource(R.string.pref_redact_sensitive_headers),
+                            summary = stringResource(R.string.pref_redact_sensitive_headers_summary),
+                            checked = redactSensitiveHeaders,
+                            onCheckedChange = onRedactSensitiveHeadersChange,
+                            shapes = shapes,
+                            highlighted = highlightedKey == PreferenceKeys.redactSensitiveHeaders,
+                        )
                     }
-                },
-            )
-        }
-        item(key = "__PRIVATE_flaresolverr_url") {
-            TextPreferenceRow(
-                modifier = if (highlightedKey == "__PRIVATE_flaresolverr_url") Modifier.background(highlightedBackground) else Modifier,
-                title = stringResource(R.string.flaresolverr_url),
-                value = flareSolverrUrl,
-                onClick = { showFlareSolverrUrlDialog = true },
-            )
-        }
-        item(key = "extensions") {
-            CategoryHeader(
-                modifier = if (highlightedKey == "extensions") Modifier.background(highlightedBackground) else Modifier,
-                title = stringResource(R.string.extensions),
-            )
-        }
-        item(key = "extension_installer") {
-            ListPreferenceRow(
-                modifier = if (highlightedKey == "extension_installer") Modifier.background(highlightedBackground) else Modifier,
-                title = stringResource(R.string.ext_installer_pref),
-                summary = extensionInstallerOptions.firstOrNull { it.first == extensionInstaller }?.second,
-                onClick = { showExtensionInstallerDialog = true },
-            )
-        }
-        item(key = "ext_installer_summary") {
-            AnimatedPreferenceVisibility(visible = showExtensionInstallerInfo) {
-                AdvancedInfoRow(summary = stringResource(R.string.ext_installer_summary))
+                }
+                item { shapes ->
+                    ClickPreferenceRow(
+                        title = stringResource(R.string.pref_debug_info),
+                        onClick = onDebugInfoClick,
+                        showChevron = true,
+                        shapes = shapes,
+                        highlighted = highlightedKey == "debug_info",
+                    )
+                }
+                item { shapes ->
+                    ClickPreferenceRow(
+                        title = stringResource(R.string.pref_onboarding_guide),
+                        summary = stringResource(R.string.pref_onboarding_guide_summary),
+                        onClick = onOnboardingGuideClick,
+                        showChevron = true,
+                        shapes = shapes,
+                        highlighted = highlightedKey == "onboarding_guide",
+                    )
+                }
             }
         }
-        item(key = "ext_revoke_trust") {
-            ClickPreferenceRow(
-                modifier = if (highlightedKey == "ext_revoke_trust") Modifier.background(highlightedBackground) else Modifier,
-                title = stringResource(R.string.ext_revoke_trust),
-                onClick = onRevokeTrustClick,
-            )
+
+        item(key = "group_background") {
+            SegmentedPreferenceGroup(
+                title = stringResource(R.string.label_background_activity),
+                headerHighlighted = highlightedKey == "label_background_activity",
+            ) {
+                if (showBatteryOptimization) {
+                    item { shapes ->
+                        ClickPreferenceRow(
+                            title = stringResource(R.string.disable_battery_optimization),
+                            summary = stringResource(R.string.disable_if_issues_with_updating),
+                            onClick = onDisableBatteryOptimizationClick,
+                            showChevron = true,
+                            shapes = shapes,
+                            highlighted = highlightedKey == "disable_batt_opt",
+                        )
+                    }
+                }
+                item { shapes ->
+                    ClickPreferenceRow(
+                        title = "Don't kill my app!",
+                        summary = stringResource(R.string.about_dont_kill_my_app),
+                        onClick = onDontKillMyAppClick,
+                        showChevron = true,
+                        shapes = shapes,
+                        highlighted = highlightedKey == "pref_dont_kill_my_app",
+                    )
+                }
+            }
         }
-        item(key = "library") {
-            CategoryHeader(
-                modifier = if (highlightedKey == "library") Modifier.background(highlightedBackground) else Modifier,
+
+        item(key = "group_data_management") {
+            SegmentedPreferenceGroup(
+                title = stringResource(R.string.data_management),
+                headerHighlighted = highlightedKey == "data_management",
+            ) {
+                item { shapes ->
+                    ClickPreferenceRow(
+                        title = stringResource(R.string.clear_chapter_cache),
+                        summary = stringResource(R.string.used_, chapterCacheSize),
+                        onClick = onClearChapterCacheClick,
+                        trailingContent = { PreferenceValuePill(text = chapterCacheSize) },
+                        shapes = shapes,
+                        highlighted = highlightedKey == "pref_clear_cache_key",
+                    )
+                }
+                item { shapes ->
+                    SwitchPreferenceRow(
+                        title = stringResource(R.string.pref_auto_clear_chapter_cache),
+                        checked = autoClearChapterCache,
+                        onCheckedChange = onAutoClearChapterCacheChange,
+                        shapes = shapes,
+                        highlighted = highlightedKey == PreferenceKeys.autoClearChapterCache,
+                    )
+                }
+                item { shapes ->
+                    ClickPreferenceRow(
+                        title = stringResource(R.string.force_download_cache_refresh),
+                        summary = stringResource(R.string.force_download_cache_refresh_summary),
+                        onClick = onForceDownloadCacheRefreshClick,
+                        showChevron = true,
+                        shapes = shapes,
+                        highlighted = highlightedKey == "force_download_cache_refresh",
+                    )
+                }
+                item { shapes ->
+                    ClickPreferenceRow(
+                        title = stringResource(R.string.clean_up_cached_covers),
+                        summary = stringResource(R.string.delete_old_covers_in_library_used_, cleanCoversSize),
+                        onClick = onCleanCachedCoversClick,
+                        trailingContent = { PreferenceValuePill(text = cleanCoversSize) },
+                        shapes = shapes,
+                        highlighted = highlightedKey == "clean_cached_covers",
+                    )
+                }
+                item { shapes ->
+                    ClickPreferenceRow(
+                        title = stringResource(R.string.clear_cached_covers_non_library),
+                        summary = stringResource(R.string.delete_all_covers__not_in_library_used_, nonLibraryCoversSize),
+                        onClick = onClearNonLibraryCoversClick,
+                        trailingContent = { PreferenceValuePill(text = nonLibraryCoversSize) },
+                        shapes = shapes,
+                        highlighted = highlightedKey == "clear_cached_not_library",
+                    )
+                }
+                item { shapes ->
+                    ClickPreferenceRow(
+                        title = stringResource(R.string.clean_up_downloaded_chapters),
+                        summary = stringResource(R.string.delete_unused_chapters),
+                        onClick = onCleanDownloadedChaptersClick,
+                        showChevron = true,
+                        shapes = shapes,
+                        highlighted = highlightedKey == "clean_downloaded_chapters",
+                    )
+                }
+                item { shapes ->
+                    SwitchPreferenceRow(
+                        title = stringResource(R.string.pref_disallow_non_ascii_filenames),
+                        summary = stringResource(R.string.pref_disallow_non_ascii_filenames_details),
+                        checked = disallowNonAsciiFilenames,
+                        onCheckedChange = onDisallowNonAsciiFilenamesChange,
+                        shapes = shapes,
+                        highlighted = highlightedKey == PreferenceKeys.disallowNonAsciiFilenames,
+                    )
+                }
+                item { shapes ->
+                    SwitchPreferenceRow(
+                        title = stringResource(R.string.pref_enable_chapter_name_hash),
+                        summary = stringResource(R.string.pref_enable_chapter_name_hash_details),
+                        checked = enableChapterNameHash,
+                        onCheckedChange = onEnableChapterNameHashChange,
+                        shapes = shapes,
+                        highlighted = highlightedKey == PreferenceKeys.enableChapterNameHash,
+                    )
+                }
+            }
+        }
+
+        item(key = "group_network") {
+            SegmentedPreferenceGroup(
+                title = stringResource(R.string.network),
+                headerHighlighted = highlightedKey == "network",
+            ) {
+                item { shapes ->
+                    ListPreferenceRow(
+                        title = stringResource(R.string.doh),
+                        summary = dohOptions.firstOrNull { it.first == dohProvider }?.second,
+                        onClick = { showDohDialog = true },
+                        shapes = shapes,
+                        highlighted = highlightedKey == "doh_provider",
+                    )
+                }
+                item { shapes ->
+                    TextPreferenceRow(
+                        title = stringResource(R.string.user_agent_string),
+                        value = userAgent,
+                        onClick = { showUserAgentDialog = true },
+                        shapes = shapes,
+                        highlighted = highlightedKey == "default_user_agent",
+                    )
+                }
+                item { shapes ->
+                    SwitchPreferenceRow(
+                        title = stringResource(R.string.force_bypass_cloudflare),
+                        summary = stringResource(R.string.force_bypass_cloudflare_summary),
+                        checked = forceBypassCloudflare,
+                        onCheckedChange = onForceBypassCloudflareChange,
+                        shapes = shapes,
+                        highlighted = highlightedKey == "pref_force_bypass_cloudflare",
+                    )
+                }
+                item { shapes ->
+                    SwitchPreferenceRow(
+                        title = stringResource(R.string.use_flaresolverr),
+                        summary = stringResource(R.string.use_flaresolverr_summary),
+                        checked = useFlareSolverr,
+                        onCheckedChange = { enabled ->
+                            if (!onUseFlareSolverrChange(enabled)) {
+                                showFlareSolverrUrlDialog = true
+                            }
+                        },
+                        shapes = shapes,
+                        highlighted = highlightedKey == "__PRIVATE_use_flaresolverr",
+                    )
+                }
+                item { shapes ->
+                    TextPreferenceRow(
+                        title = stringResource(R.string.flaresolverr_url),
+                        value = flareSolverrUrl,
+                        onClick = { showFlareSolverrUrlDialog = true },
+                        shapes = shapes,
+                        highlighted = highlightedKey == "__PRIVATE_flaresolverr_url",
+                    )
+                }
+            }
+        }
+
+        item(key = "group_extensions") {
+            SegmentedPreferenceGroup(
+                title = stringResource(R.string.extensions),
+                headerHighlighted = highlightedKey == "extensions",
+            ) {
+                item { shapes ->
+                    ListPreferenceRow(
+                        title = stringResource(R.string.ext_installer_pref),
+                        summary = extensionInstallerOptions.firstOrNull { it.first == extensionInstaller }?.second,
+                        onClick = { showExtensionInstallerDialog = true },
+                        shapes = shapes,
+                        highlighted = highlightedKey == "extension_installer",
+                    )
+                }
+            }
+        }
+
+        if (showExtensionInstallerInfo) {
+            item(key = "ext_installer_summary") {
+                InfoBannerCard(text = stringResource(R.string.ext_installer_summary))
+            }
+        }
+
+        item(key = "group_library_maintenance") {
+            SegmentedPreferenceGroup(
                 title = stringResource(R.string.library),
-            )
+                headerHighlighted = highlightedKey == "library",
+            ) {
+                item { shapes ->
+                    ClickPreferenceRow(
+                        title = stringResource(R.string.refresh_library_metadata),
+                        summary = stringResource(R.string.updates_covers_genres_desc),
+                        onClick = onRefreshLibraryMetadataClick,
+                        showChevron = true,
+                        shapes = shapes,
+                        highlighted = highlightedKey == "refresh_lib_meta",
+                    )
+                }
+                item { shapes ->
+                    ClickPreferenceRow(
+                        title = stringResource(R.string.refresh_tracking_metadata),
+                        summary = stringResource(R.string.updates_tracking_details),
+                        onClick = onRefreshTrackingMetadataClick,
+                        showChevron = true,
+                        shapes = shapes,
+                        highlighted = highlightedKey == "refresh_teacking_meta",
+                    )
+                }
+            }
         }
-        item(key = "refresh_lib_meta") {
-            ClickPreferenceRow(
-                modifier = if (highlightedKey == "refresh_lib_meta") Modifier.background(highlightedBackground) else Modifier,
-                title = stringResource(R.string.refresh_library_metadata),
-                summary = stringResource(R.string.updates_covers_genres_desc),
-                onClick = onRefreshLibraryMetadataClick,
-            )
-        }
-        item(key = "refresh_teacking_meta") {
-            ClickPreferenceRow(
-                modifier = if (highlightedKey == "refresh_teacking_meta") Modifier.background(highlightedBackground) else Modifier,
-                title = stringResource(R.string.refresh_tracking_metadata),
-                summary = stringResource(R.string.updates_tracking_details),
-                onClick = onRefreshTrackingMetadataClick,
-            )
+
+        item(key = "group_danger_zone") {
+            SegmentedPreferenceGroup(
+                title = stringResource(R.string.settings_danger_zone),
+                isDanger = true,
+            ) {
+                item { shapes ->
+                    ClickPreferenceRow(
+                        title = stringResource(R.string.clear_cookies),
+                        onClick = onClearCookiesClick,
+                        destructive = true,
+                        shapes = shapes,
+                        highlighted = highlightedKey == "clear_cookies",
+                    )
+                }
+                item { shapes ->
+                    ClickPreferenceRow(
+                        title = stringResource(R.string.pref_clear_webview_data),
+                        onClick = onClearWebViewDataClick,
+                        destructive = true,
+                        shapes = shapes,
+                        highlighted = highlightedKey == "pref_clear_webview_data",
+                    )
+                }
+                item { shapes ->
+                    ClickPreferenceRow(
+                        title = stringResource(R.string.ext_revoke_trust),
+                        onClick = onRevokeTrustClick,
+                        destructive = true,
+                        shapes = shapes,
+                        highlighted = highlightedKey == "ext_revoke_trust",
+                    )
+                }
+                item { shapes ->
+                    ClickPreferenceRow(
+                        title = stringResource(R.string.pref_reset_viewer_flags),
+                        summary = stringResource(R.string.pref_reset_viewer_flags_summary),
+                        onClick = { showResetViewerFlagsDialog = true },
+                        destructive = true,
+                        shapes = shapes,
+                        highlighted = highlightedKey == "reset_viewer_flags",
+                    )
+                }
+                item { shapes ->
+                    ClickPreferenceRow(
+                        title = stringResource(R.string.clear_database),
+                        summary = stringResource(R.string.clear_database_summary),
+                        onClick = onClearDatabaseClick,
+                        destructive = true,
+                        shapes = shapes,
+                        highlighted = highlightedKey == "clear_database",
+                    )
+                }
+            }
         }
     }
 
@@ -532,75 +576,15 @@ fun AdvancedSettingsScreen(
         )
     }
     if (showResetViewerFlagsDialog) {
-        HostWindowBlurEffect()
-        val blurEnabled = rememberBlurBarsEnabled()
-        AlertDialog(
-            onDismissRequest = { showResetViewerFlagsDialog = false },
-            shape = RoundedCornerShape(28.dp),
-            containerColor =
-                if (blurEnabled) {
-                    MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.9f)
-                } else {
-                    MaterialTheme.colorScheme.surfaceContainerHigh
-                },
-            title = {
-                Text(
-                    text = stringResource(R.string.pref_reset_viewer_flags),
-                    style = MaterialTheme.typography.headlineSmall,
-                    fontWeight = FontWeight.SemiBold,
-                )
+        ConfirmDestructiveDialog(
+            title = stringResource(R.string.pref_reset_viewer_flags),
+            message = stringResource(R.string.pref_reset_viewer_flags_warning),
+            confirmLabel = stringResource(R.string.reset),
+            onConfirm = {
+                showResetViewerFlagsDialog = false
+                onResetViewerFlagsClick()
             },
-            text = {
-                Text(
-                    text = stringResource(R.string.pref_reset_viewer_flags_warning),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        showResetViewerFlagsDialog = false
-                        onResetViewerFlagsClick()
-                    },
-                    shape = RoundedCornerShape(20.dp),
-                ) {
-                    Text(stringResource(R.string.reset))
-                }
-            },
-            dismissButton = {
-                TextButton(
-                    onClick = { showResetViewerFlagsDialog = false },
-                    shape = RoundedCornerShape(20.dp),
-                ) {
-                    Text(stringResource(android.R.string.cancel))
-                }
-            },
-        )
-    }
-}
-
-@Composable
-private fun AdvancedInfoRow(summary: String) {
-    Row(
-        modifier =
-            Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(
-            painter = painterResource(R.drawable.ic_info_outline_24dp),
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.size(24.dp),
-        )
-        Spacer(modifier = Modifier.width(16.dp))
-        Text(
-            text = summary,
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.weight(1f),
+            onDismiss = { showResetViewerFlagsDialog = false },
         )
     }
 }
@@ -629,8 +613,7 @@ private fun EditTextPreferenceDialog(
         title = {
             Text(
                 text = title,
-                style = MaterialTheme.typography.headlineSmall,
-                fontWeight = FontWeight.SemiBold,
+                style = MaterialTheme.typography.headlineSmallEmphasized,
             )
         },
         text = {
@@ -647,7 +630,7 @@ private fun EditTextPreferenceDialog(
                     value = text,
                     onValueChange = { text = it },
                     singleLine = false,
-                    shape = RoundedCornerShape(14.dp),
+                    shape = RoundedCornerShape(16.dp),
                     modifier =
                         Modifier
                             .fillMaxWidth()
@@ -667,14 +650,14 @@ private fun EditTextPreferenceDialog(
                             onDismiss()
                         }
                     },
-                    shape = RoundedCornerShape(20.dp),
+                    shapes = ButtonDefaults.shapes(),
                 ) {
                     Text(stringResource(R.string.reset))
                 }
                 Spacer(modifier = Modifier.weight(1f))
                 TextButton(
                     onClick = onDismiss,
-                    shape = RoundedCornerShape(20.dp),
+                    shapes = ButtonDefaults.shapes(),
                 ) {
                     Text(stringResource(android.R.string.cancel))
                 }
@@ -684,7 +667,7 @@ private fun EditTextPreferenceDialog(
                             onDismiss()
                         }
                     },
-                    shape = RoundedCornerShape(20.dp),
+                    shapes = ButtonDefaults.shapes(),
                 ) {
                     Text(stringResource(android.R.string.ok))
                 }
