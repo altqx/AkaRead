@@ -674,6 +674,8 @@ class PreferencesHelper(
 
     fun autoUpdateMangaTitles() = flowPrefs.getBoolean(Keys.autoUpdateMangaTitles, false)
 
+    fun notifyHiatusReturnAndFinale() = flowPrefs.getBoolean(Keys.notifyHiatusReturnAndFinale, true)
+
     fun extensionUpdatesCount() = flowPrefs.getInt("ext_updates_count", 0)
 
     fun recentsViewType() = flowPrefs.getInt("recents_view_type", 0)

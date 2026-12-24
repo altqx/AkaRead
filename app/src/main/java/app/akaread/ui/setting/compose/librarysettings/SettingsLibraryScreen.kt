@@ -89,6 +89,7 @@ fun SettingsLibraryScreen(
     val refreshCoversToo by preferences.refreshCoversToo().collectAsState()
     val autoUpdateMetadata by preferences.autoUpdateMetadata().collectAsState()
     val autoUpdateMangaTitles by preferences.autoUpdateMangaTitles().collectAsState()
+    val notifyHiatusReturnAndFinale by preferences.notifyHiatusReturnAndFinale().collectAsState()
 
     val markDuplicateEntries =
         listOf(
@@ -207,6 +208,7 @@ fun SettingsLibraryScreen(
                 put(Keys.refreshCoversToo, 3)
                 put(Keys.autoUpdateMetadata, 3)
                 put(Keys.autoUpdateMangaTitles, 3)
+                put(Keys.notifyHiatusReturnAndFinale, 3)
             }
         }
     val highlightedKey = rememberScrollToKeyEffect(listState, keyToIndex)
@@ -518,6 +520,16 @@ fun SettingsLibraryScreen(
                         onCheckedChange = { preferences.autoUpdateMangaTitles().set(it) },
                         shapes = shapes,
                         highlighted = highlightedKey == Keys.autoUpdateMangaTitles,
+                    )
+                }
+                item { shapes ->
+                    SwitchPreferenceRow(
+                        title = stringResource(R.string.pref_notify_hiatus_return_and_finale),
+                        summary = stringResource(R.string.pref_notify_hiatus_return_and_finale_summary),
+                        checked = notifyHiatusReturnAndFinale,
+                        onCheckedChange = { preferences.notifyHiatusReturnAndFinale().set(it) },
+                        shapes = shapes,
+                        highlighted = highlightedKey == Keys.notifyHiatusReturnAndFinale,
                     )
                 }
             }

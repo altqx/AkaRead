@@ -307,6 +307,8 @@ object PreferenceKeys {
 
     const val autoUpdateMangaTitles = "pref_update_library_manga_titles"
 
+    const val notifyHiatusReturnAndFinale = "notify_hiatus_return_and_finale"
+
     const val showDLsInRecents = "show_dls_in_recents"
     const val showRemHistoryInRecents = "show_rem_history_in_recents"
     const val showReadInAllRecents = "show_read_in_all_recents"

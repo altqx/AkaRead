@@ -13,12 +13,14 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Event
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -35,6 +37,7 @@ import androidx.compose.ui.unit.dp
 import app.akaread.R
 import app.akaread.presentation.core.components.EmptyScreen
 import app.akaread.presentation.core.components.MangaCover
+import java.time.LocalDate
 
 data class UpcomingMangaUiState(
     val mangaId: Long,
@@ -43,6 +46,7 @@ data class UpcomingMangaUiState(
     val subtitleText: String,
     val expectedDateText: String,
     val isOverdue: Boolean = false,
+    val expectedDate: LocalDate? = null,
 )
 
 data class UpcomingDateGroupUiState(
@@ -57,6 +61,7 @@ fun UpcomingSheetContent(
     groups: List<UpcomingDateGroupUiState>,
     onMangaClick: (Long) -> Unit,
     modifier: Modifier = Modifier,
+    onExportCalendarClick: (() -> Unit)? = null,
 ) {
     Column(
         modifier =
@@ -100,6 +105,32 @@ fun UpcomingSheetContent(
             }
         }
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+
+        if (groups.isNotEmpty() && onExportCalendarClick != null) {
+            Row(
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp, vertical = 10.dp),
+                horizontalArrangement = Arrangement.End,
+            ) {
+                FilledTonalButton(
+                    onClick = onExportCalendarClick,
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Event,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = stringResource(R.string.export_to_calendar_ics),
+                        style = MaterialTheme.typography.labelLarge,
+                    )
+                }
+            }
+        }
 
         if (groups.isEmpty()) {
             Box(

@@ -44,6 +44,9 @@ object Notifications {
     const val CHANNEL_NEW_CHAPTERS = "new_chapters_channel"
     const val ID_NEW_CHAPTERS = -301
     const val GROUP_NEW_CHAPTERS = "app.akaread.NEW_CHAPTERS"
+    const val CHANNEL_LIBRARY_STATUS = "library_status_channel"
+    const val ID_LIBRARY_STATUS = -302
+    const val GROUP_LIBRARY_STATUS = "app.akaread.LIBRARY_STATUS"
 
     /**
      * Notification channel and ids used by the library updater.
@@ -176,6 +179,13 @@ object Notifications {
                 NotificationChannel(
                     CHANNEL_NEW_CHAPTERS,
                     context.getString(R.string.new_chapters),
+                    NotificationManager.IMPORTANCE_DEFAULT,
+                ).apply {
+                    group = GROUP_LIBRARY
+                },
+                NotificationChannel(
+                    CHANNEL_LIBRARY_STATUS,
+                    context.getString(R.string.channel_library_status),
                     NotificationManager.IMPORTANCE_DEFAULT,
                 ).apply {
                     group = GROUP_LIBRARY

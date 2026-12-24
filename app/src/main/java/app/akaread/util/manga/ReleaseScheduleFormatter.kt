@@ -185,6 +185,7 @@ object ReleaseScheduleFormatter {
                                         date.format(headerDateFormatter)
                                     },
                                 isOverdue = date < today,
+                                expectedDate = date,
                             )
                         },
                 )

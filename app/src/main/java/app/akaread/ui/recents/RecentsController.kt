@@ -1,6 +1,7 @@
 package app.akaread.ui.recents
 
 import android.app.Activity
+import android.content.ActivityNotFoundException
 import android.content.Context
 import android.os.Bundle
 import android.preference.PreferenceManager
@@ -50,6 +51,7 @@ import app.akaread.data.database.models.Manga
 import app.akaread.data.download.DownloadJob
 import app.akaread.data.download.DownloadQueueSort
 import app.akaread.data.download.model.Download
+import app.akaread.data.export.ReleaseScheduleIcsExporter
 import app.akaread.data.library.LibraryUpdateJob
 import app.akaread.data.notification.NotificationReceiver
 import app.akaread.data.notification.Notifications
@@ -348,6 +350,7 @@ class RecentsController(
                         onSortDownloads = ::onSortDownloads,
                         onDismissUpcomingSheet = { setUpcomingSheetVisible(false) },
                         onUpcomingMangaClick = ::onUpcomingMangaClick,
+                        onExportUpcomingCalendar = ::onExportUpcomingCalendar,
                         onUpdatesFilterClick = { setUpdatesFilterSheetVisible(true) },
                         onDismissUpdatesFilterSheet = { setUpdatesFilterSheetVisible(false) },
                         onUpdatesFilterChange = ::onUpdatesFilterChange,
@@ -1432,6 +1435,33 @@ class RecentsController(
     private fun onUpcomingMangaClick(mangaId: Long) {
         setUpcomingSheetVisible(false)
         router.pushController(MangaDetailsController(mangaId).withFadeTransaction())
+    }
+
+    private fun onExportUpcomingCalendar() {
+        val groups = uiState.upcomingGroups
+        if (groups.isEmpty()) return
+        val context = view?.context ?: return
+        viewScope.launchIO {
+            val events = ReleaseScheduleIcsExporter.fromUpcomingGroups(groups)
+            if (events.isEmpty()) return@launchIO
+            val result =
+                runCatching {
+                    val file = ReleaseScheduleIcsExporter.writeToCacheFile(context, events)
+                    ReleaseScheduleIcsExporter.createViewIntent(context, file)
+                }
+            withUIContext {
+                val intent = result.getOrNull()
+                if (intent == null) {
+                    context.toast(R.string.upcoming_export_calendar_error)
+                    return@withUIContext
+                }
+                try {
+                    startActivity(intent)
+                } catch (_: ActivityNotFoundException) {
+                    context.toast(R.string.upcoming_export_calendar_no_app)
+                }
+            }
+        }
     }
 
     private fun setUpdatesFilterSheetVisible(visible: Boolean) {

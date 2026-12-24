@@ -333,6 +333,13 @@ class SettingsLibraryController : ComposeSettingsController() {
                     summaryRes = R.string.pref_update_library_manga_titles_summary
                     defaultValue = false
                 }
+
+                switchPreference {
+                    key = Keys.notifyHiatusReturnAndFinale
+                    titleRes = R.string.pref_notify_hiatus_return_and_finale
+                    summaryRes = R.string.pref_notify_hiatus_return_and_finale_summary
+                    defaultValue = true
+                }
             }
         }
 }

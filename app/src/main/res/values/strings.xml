@@ -1709,4 +1709,19 @@
     <string name="up_next_reason_fresh_drop">Fresh drop</string>
     <string name="up_next_reason_binge">Continue binge</string>
     <string name="up_next_reason_hiatus_return">Back from hiatus</string>
+    <string name="channel_library_status">Series status alerts</string>
+    <string name="pref_notify_hiatus_return_and_finale">Hiatus-return &amp; finale alerts</string>
+    <string name="pref_notify_hiatus_return_and_finale_summary">Notify when a Series returns from hiatus or dormancy, finishes, or is cancelled</string>
+    <string name="notification_library_status_summary_title">Library status updates</string>
+    <string name="notification_hiatus_return">Returned from hiatus</string>
+    <string name="notification_dormancy_return">Returned after %1$d days</string>
+    <string name="notification_series_completed">Series completed</string>
+    <string name="notification_series_cancelled">Series cancelled</string>
+    <plurals name="notification_new_chapters_count">
+        <item quantity="one">%1$d new chapter</item>
+        <item quantity="other">%1$d new chapters</item>
+    </plurals>
+    <string name="export_to_calendar_ics">Export to Calendar (.ics)</string>
+    <string name="upcoming_export_calendar_no_app">No calendar app found to open .ics file</string>
+    <string name="upcoming_export_calendar_error">Failed to export release schedule</string>
 </resources>

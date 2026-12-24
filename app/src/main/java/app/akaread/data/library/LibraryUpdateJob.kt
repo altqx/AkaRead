@@ -121,6 +121,7 @@ class LibraryUpdateJob(
     private val extraScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val notifierScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var resultNotificationJob: Job? = null
+    private var statusNotificationJob: Job? = null
 
     private val mangaToUpdate = mutableListOf<LibraryManga>()
 
@@ -133,6 +134,8 @@ class LibraryUpdateJob(
     private val categoryIds = ConcurrentHashMap.newKeySet<Int>()
 
     private val newUpdates = ConcurrentHashMap<LibraryManga, Array<Chapter>>()
+
+    private val statusAlerts = ConcurrentHashMap<Long, Pair<LibraryManga, MutableList<LibraryStatusAlert>>>()
 
     private val failedUpdates = ConcurrentHashMap<Manga, String>()
 
@@ -246,11 +249,18 @@ class LibraryUpdateJob(
             updateMutableFlow.tryEmit(null)
             extraScope.cancel()
             notifier.cancelProgressNotification()
-            val pendingNotification = resultNotificationJob
-            if (pendingNotification == null || pendingNotification.isCompleted) {
+            val pendingJobs = listOfNotNull(resultNotificationJob, statusNotificationJob).filterNot { it.isCompleted }
+            if (pendingJobs.isEmpty()) {
                 notifier.cancel()
             } else {
-                pendingNotification.invokeOnCompletion { notifier.cancel() }
+                val remaining = AtomicInteger(pendingJobs.size)
+                pendingJobs.forEach { job ->
+                    job.invokeOnCompletion {
+                        if (remaining.decrementAndGet() == 0) {
+                            notifier.cancel()
+                        }
+                    }
+                }
             }
         }
     }
@@ -269,6 +279,7 @@ class LibraryUpdateJob(
             }
             Target.DETAILS -> {
                 updateDetails(mangaToAdd)
+                emitStatusAlertNotifications()
                 populateMissingReleaseSchedules(mangaToAdd)
             }
             else -> updateTrackings(mangaToAdd)
@@ -396,7 +407,14 @@ class LibraryUpdateJob(
                                         null
                                     }
                                 if (networkManga != null) {
-                                    applyMangaDetailsUpdate(manga, networkManga, autoUpdateMangaTitles)
+                                    val previousStatus = applyMangaDetailsUpdate(manga, networkManga, autoUpdateMangaTitles)
+                                    recordStatusAlerts(
+                                        manga = manga,
+                                        previousStatus = previousStatus,
+                                        newStatus = manga.status,
+                                        newChaptersCount = 0,
+                                        previousLatestUploadMs = null,
+                                    )
                                 }
                             }
                         }
@@ -415,14 +433,16 @@ class LibraryUpdateJob(
         manga: LibraryManga,
         networkManga: SManga,
         autoUpdateMangaTitles: Boolean = preferences.autoUpdateMangaTitles().get(),
-    ) {
+    ): Int {
         val mangaId = manga.id
         val oldThumbnailUrl = manga.thumbnail_url
         val hasCustomTitle = !customMangaManager.getManga(manga)?.title.isNullOrBlank()
+        var previousStatus = manga.status
         var updatedThumbnailUrl: String? = null
         var targetManga: Manga = manga
         db.inTransaction {
             val latest = mangaId?.let { db.getManga(it).executeAsBlocking() } ?: manga
+            previousStatus = latest.status
             val updateTitle =
                 shouldUpdateMangaTitle(
                     autoUpdateMangaTitles = autoUpdateMangaTitles,
@@ -480,6 +500,7 @@ class LibraryUpdateJob(
                 Timber.w(t, "Failed to auto-bind trackers during library update for %s", targetManga.title)
             }
         }
+        return previousStatus
     }
 
     /**
@@ -564,6 +585,7 @@ class LibraryUpdateJob(
                 notifier.cancelProgressNotification()
             }
         }
+        emitStatusAlertNotifications()
         if (newUpdates.isNotEmpty() && downloadNew && hasDownloads.get()) {
             DownloadJob.start(if (shouldRunFollowUps) context else applicationContext, runExtensionUpdatesAfter)
             runExtensionUpdatesAfter = false
@@ -697,6 +719,9 @@ class LibraryUpdateJob(
         try {
             ensureActive()
             notifier.showProgressNotification(manga, progress, totalToUpdate.get())
+            val existingChapters = db.getChapters(manga).executeAsBlocking()
+            val previousStatus = manga.status
+            val previousLatestUploadMs = latestChapterTimestamp(existingChapters)
             val fetchedChapters = source.getChapterList(manga)
             if (fetchedChapters.isNotEmpty()) {
                 val newChapters = syncChaptersWithSource(db, fetchedChapters, manga, source)
@@ -705,6 +730,13 @@ class LibraryUpdateJob(
                     newUpdates[manga] =
                         accessibleNewChapters.sortedBy { it.chapter_number }.toTypedArray()
                 }
+                recordStatusAlerts(
+                    manga = manga,
+                    previousStatus = previousStatus,
+                    newStatus = manga.status,
+                    newChaptersCount = accessibleNewChapters.size,
+                    previousLatestUploadMs = previousLatestUploadMs,
+                )
                 if (newChapters.first.size + newChapters.second.size > 0) {
                     sendUpdate(manga.id)
                 }
@@ -735,6 +767,8 @@ class LibraryUpdateJob(
                 notifier.showProgressNotification(manga, progress, totalToUpdate.get())
 
                 val existingChapters = db.getChapters(manga).executeAsBlocking()
+                val previousLatestUploadMs = latestChapterTimestamp(existingChapters)
+                var previousStatus = manga.status
                 val update =
                     source.getMangaUpdate(
                         if (fetchDetails) manga.copy() else manga,
@@ -744,11 +778,12 @@ class LibraryUpdateJob(
                     )
 
                 if (fetchDetails) {
-                    applyMangaDetailsUpdate(manga, update.getManga(), autoUpdateMangaTitles)
+                    previousStatus = applyMangaDetailsUpdate(manga, update.getManga(), autoUpdateMangaTitles)
                     manga.id?.let { detailsRefreshedMangaIds.add(it) }
                 }
 
                 val fetchedChapters = update.getChapters()
+                var accessibleNewChaptersCount = 0
 
                 if (fetchedChapters.isNotEmpty()) {
                     val newChapters = syncChaptersWithSource(db, fetchedChapters, manga, source)
@@ -766,6 +801,7 @@ class LibraryUpdateJob(
                             }
                         }
                         val accessibleNewChapters = newChapters.first.filterNot { it.isRestricted() }
+                        accessibleNewChaptersCount = accessibleNewChapters.size
                         if (accessibleNewChapters.isNotEmpty()) {
                             newUpdates[manga] =
                                 accessibleNewChapters.sortedBy { it.chapter_number }.toTypedArray()
@@ -787,6 +823,13 @@ class LibraryUpdateJob(
                         sendUpdate(manga.id)
                     }
                 }
+                recordStatusAlerts(
+                    manga = manga,
+                    previousStatus = previousStatus,
+                    newStatus = manga.status,
+                    newChaptersCount = accessibleNewChaptersCount,
+                    previousLatestUploadMs = previousLatestUploadMs,
+                )
                 if (twowaySyncTracking) {
                     val tracks = db.getTracks(manga).executeAsBlocking()
                     tracks.forEach { track ->
@@ -821,6 +864,54 @@ class LibraryUpdateJob(
                 return@coroutineScope false
             }
         }
+
+    private fun latestChapterTimestamp(chapters: List<Chapter>): Long? =
+        chapters
+            .mapNotNull { chapter ->
+                chapter.date_upload.takeIf { it > 0L } ?: chapter.date_fetch.takeIf { it > 0L }
+            }.maxOrNull()
+
+    private fun recordStatusAlerts(
+        manga: LibraryManga,
+        previousStatus: Int,
+        newStatus: Int,
+        newChaptersCount: Int,
+        previousLatestUploadMs: Long?,
+    ) {
+        if (!preferences.notifyHiatusReturnAndFinale().get()) return
+        val detected =
+            LibraryStatusTransitionDetector.detect(
+                previousStatus = previousStatus,
+                newStatus = newStatus,
+                newChaptersCount = newChaptersCount,
+                previousLatestUploadMs = previousLatestUploadMs,
+                nowMs = System.currentTimeMillis(),
+            )
+        if (detected.isEmpty()) return
+        val key = manga.id ?: manga.url.hashCode().toLong()
+        val entry = statusAlerts.computeIfAbsent(key) { manga to mutableListOf() }
+        synchronized(entry.second) {
+            for (alert in detected) {
+                if (entry.second.none { it::class == alert::class }) {
+                    entry.second += alert
+                }
+            }
+        }
+    }
+
+    private fun emitStatusAlertNotifications() {
+        if (statusAlerts.isEmpty()) return
+        val alertsSnapshot =
+            statusAlerts.values
+                .mapNotNull { (manga, list) ->
+                    val copy = synchronized(list) { list.toList() }
+                    if (copy.isEmpty()) null else manga to copy
+                }.toMap()
+        statusAlerts.clear()
+        if (alertsSnapshot.isNotEmpty() && preferences.notifyHiatusReturnAndFinale().get()) {
+            statusNotificationJob = notifier.showStatusAlertNotifications(alertsSnapshot)
+        }
+    }
 
     private fun downloadChapters(
         manga: Manga,

@@ -317,6 +317,136 @@ class LibraryUpdateNotifier(
         }
     }
 
+    fun showStatusAlertNotifications(alerts: Map<LibraryManga, List<LibraryStatusAlert>>): Job {
+        val snapshot = alerts.filterValues { it.isNotEmpty() }
+        return scope.launch {
+            if (snapshot.isEmpty() || !preferences.notifyHiatusReturnAndFinale().get()) {
+                return@launch
+            }
+            Notifications.ensureChannelsCreated(context)
+            if (
+                !Notifications.hasNotificationPermission(context) ||
+                !Notifications.isNotificationChannelEnabled(context, Notifications.CHANNEL_LIBRARY_STATUS)
+            ) {
+                return@launch
+            }
+
+            val notifications = ArrayList<Pair<Notification, Int>>()
+            val hideContent = preferences.hideNotificationContent()
+            if (!hideContent) {
+                snapshot.forEach { (manga, mangaAlerts) ->
+                    val notificationId = statusAlertNotificationId(manga)
+                    val icon = getMangaIconBitmap(manga, allowNetwork = false)
+                    notifications.add(
+                        buildStatusAlertNotification(manga, mangaAlerts, icon) to notificationId,
+                    )
+                }
+            }
+
+            NotificationManagerCompat.from(context).apply {
+                notify(
+                    Notifications.ID_LIBRARY_STATUS,
+                    context.notification(Notifications.CHANNEL_LIBRARY_STATUS) {
+                        setSmallIcon(R.drawable.ic_akaread_notification)
+                        setLargeIcon(notificationBitmap)
+                        setContentTitle(context.getString(R.string.notification_library_status_summary_title))
+                        color = ContextCompat.getColor(context, R.color.primaryAkaRead)
+                        if (snapshot.size > 1) {
+                            setContentText(
+                                context.resources.getQuantityString(
+                                    R.plurals.for_n_titles,
+                                    snapshot.size,
+                                    snapshot.size,
+                                ),
+                            )
+                            if (!hideContent) {
+                                setStyle(
+                                    NotificationCompat
+                                        .BigTextStyle()
+                                        .bigText(
+                                            snapshot.entries.joinToString("\n") { (manga, mangaAlerts) ->
+                                                "${manga.title.chop(TITLE_MAX_LEN)} — ${formatStatusAlerts(mangaAlerts)}"
+                                            },
+                                        ),
+                                )
+                            }
+                        } else if (!hideContent) {
+                            val (manga, mangaAlerts) = snapshot.entries.first()
+                            setContentText("${manga.title.chop(TITLE_MAX_LEN)} — ${formatStatusAlerts(mangaAlerts)}")
+                        }
+                        priority = NotificationCompat.PRIORITY_DEFAULT
+                        setGroup(Notifications.GROUP_LIBRARY_STATUS)
+                        setGroupAlertBehavior(NotificationCompat.GROUP_ALERT_SUMMARY)
+                        setGroupSummary(true)
+                        setContentIntent(getNotificationIntent())
+                        setAutoCancel(true)
+                    },
+                )
+
+                notifications.forEach { (notification, id) ->
+                    notify(id, notification)
+                }
+            }
+        }
+    }
+
+    private fun buildStatusAlertNotification(
+        manga: LibraryManga,
+        alerts: List<LibraryStatusAlert>,
+        icon: Bitmap?,
+    ): Notification {
+        val message = formatStatusAlerts(alerts)
+        return context.notification(Notifications.CHANNEL_LIBRARY_STATUS) {
+            setSmallIcon(R.drawable.ic_akaread_notification)
+            icon?.let { setLargeIcon(it) }
+            setGroupAlertBehavior(NotificationCompat.GROUP_ALERT_SUMMARY)
+            setContentTitle(manga.title)
+            color = ContextCompat.getColor(context, R.color.primaryAkaRead)
+            setContentText(message)
+            setStyle(NotificationCompat.BigTextStyle().bigText(message))
+            priority = NotificationCompat.PRIORITY_DEFAULT
+            setGroup(Notifications.GROUP_LIBRARY_STATUS)
+            setContentIntent(
+                NotificationReceiver.openChapterPendingActivity(
+                    context,
+                    manga,
+                    Notifications.ID_LIBRARY_STATUS,
+                ),
+            )
+            setAutoCancel(true)
+        }
+    }
+
+    private fun formatStatusAlerts(alerts: List<LibraryStatusAlert>): String =
+        alerts.joinToString(" • ") { alert ->
+            when (alert) {
+                is LibraryStatusAlert.HiatusReturn -> {
+                    val chaptersLabel =
+                        context.resources.getQuantityString(
+                            R.plurals.notification_new_chapters_count,
+                            alert.newChaptersCount,
+                            alert.newChaptersCount,
+                        )
+                    val returnLabel =
+                        if (alert.wasOnHiatus || alert.dormantDays == null) {
+                            context.getString(R.string.notification_hiatus_return)
+                        } else {
+                            context.getString(R.string.notification_dormancy_return, alert.dormantDays)
+                        }
+                    "$returnLabel ($chaptersLabel)"
+                }
+                is LibraryStatusAlert.SeriesCompleted ->
+                    context.getString(R.string.notification_series_completed)
+                is LibraryStatusAlert.SeriesCancelled ->
+                    context.getString(R.string.notification_series_cancelled)
+            }
+        }
+
+    private fun statusAlertNotificationId(manga: LibraryManga): Int {
+        val raw = (manga.id ?: manga.url.hashCode().toLong()).hashCode() xor STATUS_ALERT_ID_MASK
+        return if (raw == Notifications.ID_LIBRARY_STATUS) raw xor 1 else raw
+    }
+
     /**
      * Fetches the large icon bitmap for a manga's notification. Tries disk cache first;
      * pass [allowNetwork] to fall back to a network fetch when the cache misses.
@@ -470,6 +600,7 @@ class LibraryUpdateNotifier(
         private const val MAX_CHAPTERS = 5
         private const val TITLE_MAX_LEN = 45
         private const val ICON_SIZE = 192
+        private const val STATUS_ALERT_ID_MASK = 0x5A5A3C3C
         internal const val NOTIF_PROGRESS_INTERVAL_MS = 500L
         const val HELP_SKIPPED_URL = "https://mihon.app/docs/faq/library#why-is-my-global-update-skipping-entries"
         const val HELP_WARNING_URL = "https://mihon.app/docs/faq/library#why-am-i-warned-about-large-bulk-updates-and-downloads"
