@@ -234,6 +234,24 @@ class PreferencesHelper(
 
     fun readerTheme() = flowPrefs.getInt(Keys.readerTheme, 2)
 
+    fun ambientEdgeBackground() = flowPrefs.getBoolean(Keys.ambientEdgeBackground, false)
+
+    fun magnifyingLoupeEnabled() = flowPrefs.getBoolean(Keys.magnifyingLoupeEnabled, false)
+
+    fun magnifyingLoupeZoom() = flowPrefs.getFloat(Keys.magnifyingLoupeZoom, 2.5f)
+
+    fun bookFoldShadowEnabled() = flowPrefs.getBoolean(Keys.bookFoldShadowEnabled, false)
+
+    fun bookFoldShadowIntensity() = flowPrefs.getInt(Keys.bookFoldShadowIntensity, 55)
+
+    fun doublePageSpreadGapDp() = flowPrefs.getInt(Keys.doublePageSpreadGapDp, 0)
+
+    fun virtualBlankPageAtStart() = flowPrefs.getBoolean(Keys.virtualBlankPageAtStart, false)
+
+    fun readerMicroStatusBar() = flowPrefs.getBoolean(Keys.readerMicroStatusBar, false)
+
+    fun readerMicroStatusBatteryThreshold() = flowPrefs.getInt(Keys.readerMicroStatusBatteryThreshold, 25)
+
     fun cropBorders() = flowPrefs.getBoolean(Keys.cropBorders, false)
 
     fun cropBordersWebtoon() = flowPrefs.getBoolean(Keys.cropBordersWebtoon, false)

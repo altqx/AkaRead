@@ -1654,16 +1654,81 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
             (scheme == "mihon" && data?.host == "extension-store")
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        if (isSearchShortcut(event.keyCode, event.isCtrlPressed, event.isAltPressed, event.isMetaPressed)) {
-            if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0 && triggerSearchShortcut()) {
+        val action =
+            resolveMainKeyboardAction(
+                keyCode = event.keyCode,
+                isCtrlPressed = event.isCtrlPressed,
+                isAltPressed = event.isAltPressed,
+                isMetaPressed = event.isMetaPressed,
+                isTextInputFocused = currentFocus is EditText,
+            )
+        if (action != null) {
+            if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0 && handleMainKeyboardAction(action)) {
                 return true
             }
-            if (event.action == KeyEvent.ACTION_UP && canTriggerSearchShortcut()) {
+            if (event.action == KeyEvent.ACTION_UP && canHandleMainKeyboardAction(action)) {
                 return true
             }
         }
         return super.dispatchKeyEvent(event)
     }
+
+    private fun canHandleMainKeyboardAction(action: MainKeyboardAction): Boolean =
+        when (action) {
+            MainKeyboardAction.SEARCH -> canTriggerSearchShortcut()
+            MainKeyboardAction.TAB_1,
+            MainKeyboardAction.TAB_2,
+            MainKeyboardAction.TAB_3,
+            MainKeyboardAction.TAB_4,
+            -> isBindingInitialized && ::router.isInitialized && this !is SearchActivity
+            MainKeyboardAction.ESCAPE -> isBindingInitialized && ::router.isInitialized
+        }
+
+    private fun handleMainKeyboardAction(action: MainKeyboardAction): Boolean =
+        when (action) {
+            MainKeyboardAction.SEARCH -> triggerSearchShortcut()
+            MainKeyboardAction.TAB_1 -> {
+                if (!canHandleMainKeyboardAction(action)) return false
+                onMainTabSelected(MainTab.Library)
+                true
+            }
+            MainKeyboardAction.TAB_2 -> {
+                if (!canHandleMainKeyboardAction(action)) return false
+                onMainTabSelected(MainTab.Recents)
+                true
+            }
+            MainKeyboardAction.TAB_3 -> {
+                if (!canHandleMainKeyboardAction(action)) return false
+                onMainTabSelected(MainTab.Browse)
+                true
+            }
+            MainKeyboardAction.TAB_4 -> {
+                if (!canHandleMainKeyboardAction(action)) return false
+                navigate(AkaNavKey.SettingsMain)
+                true
+            }
+            MainKeyboardAction.ESCAPE -> {
+                if (!canHandleMainKeyboardAction(action)) return false
+                when {
+                    overflowDialog?.isShowing == true -> {
+                        overflowDialog?.dismiss()
+                        true
+                    }
+                    actionMode != null -> {
+                        actionMode?.finish()
+                        true
+                    }
+                    shellState.searchActive || isShimSearchExpanded() -> {
+                        collapseSearchFromShell()
+                        true
+                    }
+                    else -> {
+                        onBackPressedDispatcher.onBackPressed()
+                        true
+                    }
+                }
+            }
+        }
 
     private fun canTriggerSearchShortcut(): Boolean {
         if (!isBindingInitialized || !::router.isInitialized) return false
@@ -3221,12 +3286,48 @@ interface BottomNavBarInterface {
     fun canChangeTabs(block: () -> Unit): Boolean
 }
 
+internal enum class MainKeyboardAction {
+    TAB_1,
+    TAB_2,
+    TAB_3,
+    TAB_4,
+    SEARCH,
+    ESCAPE,
+}
+
 internal fun isSearchShortcut(
     keyCode: Int,
     isCtrlPressed: Boolean,
     isAltPressed: Boolean = false,
     isMetaPressed: Boolean = false,
 ): Boolean = keyCode == KeyEvent.KEYCODE_F && isCtrlPressed && !isAltPressed && !isMetaPressed
+
+internal fun resolveMainKeyboardAction(
+    keyCode: Int,
+    isCtrlPressed: Boolean,
+    isAltPressed: Boolean = false,
+    isMetaPressed: Boolean = false,
+    isTextInputFocused: Boolean = false,
+): MainKeyboardAction? {
+    if (isAltPressed || isMetaPressed) return null
+    if (isSearchShortcut(keyCode, isCtrlPressed, isAltPressed, isMetaPressed)) {
+        return MainKeyboardAction.SEARCH
+    }
+    if (isCtrlPressed) {
+        return when (keyCode) {
+            KeyEvent.KEYCODE_1 -> MainKeyboardAction.TAB_1
+            KeyEvent.KEYCODE_2 -> MainKeyboardAction.TAB_2
+            KeyEvent.KEYCODE_3 -> MainKeyboardAction.TAB_3
+            KeyEvent.KEYCODE_4 -> MainKeyboardAction.TAB_4
+            else -> null
+        }
+    }
+    return when (keyCode) {
+        KeyEvent.KEYCODE_SLASH -> if (isTextInputFocused) null else MainKeyboardAction.SEARCH
+        KeyEvent.KEYCODE_ESCAPE -> MainKeyboardAction.ESCAPE
+        else -> null
+    }
+}
 
 interface RootSearchInterface {
     fun expandSearch() {

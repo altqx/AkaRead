@@ -53,6 +53,7 @@ import app.akaread.ui.reader.model.ReaderPage
 import app.akaread.ui.reader.model.ViewerChapters
 import app.akaread.ui.reader.settings.PageLayout
 import app.akaread.ui.reader.settings.ReaderBackgroundColor
+import app.akaread.ui.reader.viewer.AmbientEdgeColorSampler
 import app.akaread.ui.reader.viewer.BaseViewer
 import app.akaread.ui.reader.viewer.PAN_STEP
 import app.akaread.ui.reader.viewer.ViewerNavigation
@@ -112,6 +113,9 @@ open class WebGpuViewer(
 
     @Volatile
     private var doublePageShifted: Boolean = false
+
+    @Volatile
+    private var virtualBlankPageAtStart: Boolean = activity.preferences.virtualBlankPageAtStart().get()
 
     @Volatile
     private var dualPageOverride: Boolean? = null
@@ -451,6 +455,30 @@ open class WebGpuViewer(
             .onEach { applyViewerPreferences(resetPages = true) }
             .launchIn(scope)
         preferences
+            .ambientEdgeBackground()
+            .asFlow()
+            .drop(1)
+            .onEach { applyViewerPreferences(resetPages = true) }
+            .launchIn(scope)
+        preferences
+            .virtualBlankPageAtStart()
+            .asFlow()
+            .drop(1)
+            .onEach { enabled ->
+                if (!isContinuous && virtualBlankPageAtStart != enabled) {
+                    virtualBlankPageAtStart = enabled
+                    synchronized(lock) {
+                        pageCache.values.forEach { (it as? ViewerReaderPage)?.spreadPage = null }
+                        currentPage = currentPage?.let { getSpreadAnchor(it) }
+                    }
+                    currentPage?.let {
+                        reportPageSelected(it)
+                        preloadPages(it)
+                    }
+                    viewerState.invalidate()
+                }
+            }.launchIn(scope)
+        preferences
             .cropBorders()
             .asFlow()
             .drop(1)
@@ -696,7 +724,10 @@ open class WebGpuViewer(
                 ReaderBackgroundColor.WHITE -> Color.WHITE
                 ReaderBackgroundColor.BLACK -> Color.BLACK
                 ReaderBackgroundColor.GRAY -> Color.rgb(32, 33, 37)
-                ReaderBackgroundColor.SMART_PAGE, ReaderBackgroundColor.SMART_THEME ->
+                ReaderBackgroundColor.SMART_PAGE,
+                ReaderBackgroundColor.SMART_THEME,
+                ReaderBackgroundColor.AMBIENT_EDGE,
+                ->
                     activity.getResourceColor(R.attr.background)
             }.also { cachedBackgroundColor = it }
 
@@ -990,7 +1021,7 @@ open class WebGpuViewer(
     private fun derivedSpreadPosition(page: ReaderPage): SpreadPosition {
         if (!isDualPageMode()) return SpreadPosition.SINGLE
         val previousLone = synchronized(lock) { loneIndices[page.chapter.chapter.id]?.lower(page.index) }
-        val offset = spreadOffset(page.index, previousLone, doublePageShifted)
+        val offset = spreadOffset(page.index, previousLone, doublePageShifted xor virtualBlankPageAtStart)
         return if (offset >= 0 && offset % 2 == 0) anchorPosition else partnerPosition
     }
 
@@ -1498,10 +1529,24 @@ open class WebGpuViewer(
                 }
         }
 
-        val isSmartBg = ReaderBackgroundColor.fromPreference(preferences.readerTheme().get()).isSmartColor
-        val backgroundColor = if (isSmartBg) null else readerBackgroundColor()
+        val themePref = preferences.readerTheme().get()
+        val useAmbientEdge =
+            AmbientEdgeColorSampler.isEnabled(themePref, preferences.ambientEdgeBackground().get())
+        val isSmartBg = ReaderBackgroundColor.fromPreference(themePref).isSmartColor
 
         val firstFrame = dec.decodeNext()
+        val backgroundColor =
+            when {
+                useAmbientEdge && !dec.isHdr ->
+                    AmbientEdgeColorSampler.sampleRgbaBuffer(
+                        buffer = firstFrame.image,
+                        width = firstFrame.width,
+                        height = firstFrame.height,
+                        fallbackColor = readerBackgroundColor(),
+                    )
+                isSmartBg || useAmbientEdge -> null
+                else -> readerBackgroundColor()
+            }
         var orphan: Image? = null
         try {
             if (!synchronized(lock) { pageInCache(page) }) return

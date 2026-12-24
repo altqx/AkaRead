@@ -56,7 +56,7 @@ private const val STRIP_PROGRESS_TOP_FRACTION = 0.25f
 private fun readerTextColor(viewer: WebGpuViewer): Color {
     val bgColor = viewer.readerBackgroundColor()
     val theme = ReaderBackgroundColor.fromPreference(viewer.activity.preferences.readerTheme().get())
-    return if (theme.isSmartColor) {
+    return if (theme.isSmartColor || theme.isAmbientEdge) {
         MaterialTheme.colorScheme.onBackground
     } else if (ColorUtils.calculateLuminance(bgColor) < 0.5) {
         Color.White

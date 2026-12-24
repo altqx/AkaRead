@@ -78,6 +78,24 @@ object PreferenceKeys {
 
     const val readerTheme = "pref_reader_theme_key"
 
+    const val ambientEdgeBackground = "pref_reader_ambient_edge_background"
+
+    const val magnifyingLoupeEnabled = "pref_reader_magnifying_loupe"
+
+    const val magnifyingLoupeZoom = "pref_reader_magnifying_loupe_zoom"
+
+    const val bookFoldShadowEnabled = "pref_reader_book_fold_shadow"
+
+    const val bookFoldShadowIntensity = "pref_reader_book_fold_shadow_intensity"
+
+    const val doublePageSpreadGapDp = "pref_reader_double_page_spread_gap_dp"
+
+    const val virtualBlankPageAtStart = "pref_reader_virtual_blank_page_at_start"
+
+    const val readerMicroStatusBar = "pref_reader_micro_status_bar"
+
+    const val readerMicroStatusBatteryThreshold = "pref_reader_micro_status_battery_threshold"
+
     const val cropBorders = "crop_borders"
 
     const val cropBordersWebtoon = "crop_borders_webtoon"

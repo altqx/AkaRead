@@ -47,6 +47,8 @@ import app.akaread.ui.reader.model.ReaderPage
 import app.akaread.ui.reader.model.ViewerChapters
 import app.akaread.ui.reader.settings.OrientationType
 import app.akaread.ui.reader.settings.ReadingModeType
+import app.akaread.ui.reader.viewer.NormalizedCropRect
+import app.akaread.ui.reader.viewer.PanelCropAndStitch
 import app.akaread.util.chapter.ChapterFilter
 import app.akaread.util.chapter.ChapterSort
 import app.akaread.util.chapter.ChapterUtil.Companion.preferredChapterName
@@ -1296,6 +1298,88 @@ class ReaderViewModel(
             } catch (e: Exception) {
                 Timber.e(e)
                 eventChannel.send(Event.ShareImageError(e))
+            }
+        }
+    }
+
+    fun shareCroppedPage(
+        page: ReaderPage,
+        cropRect: NormalizedCropRect,
+    ) {
+        if (page.status != Page.State.READY) return
+        val manga = manga ?: return
+        val context = AppGraph.get().application
+        val stream = page.stream ?: return
+        val destDir = File(context.cacheDir, "shared_image")
+
+        viewModelScope.launchNonCancellable {
+            var sourceBitmap: Bitmap? = null
+            var croppedBitmap: Bitmap? = null
+            try {
+                destDir.deleteRecursively()
+                destDir.mkdirs()
+                val bytes = stream().use { it.readBytes() }
+                sourceBitmap = decodePageBitmap(bytes)
+                croppedBitmap = PanelCropAndStitch.cropBitmap(sourceBitmap, cropRect)
+                    ?: throw IOException("Failed to crop panel")
+                val filename =
+                    buildPageFilename(context, manga, page.chapter.chapter, "${page.number}-crop", "png")
+                val destFile = File(destDir, filename)
+                destFile.outputStream().use { out ->
+                    croppedBitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
+                }
+                eventChannel.send(Event.ShareImage(destFile, page))
+            } catch (e: Exception) {
+                Timber.e(e)
+                eventChannel.send(Event.ShareImageError(e))
+            } finally {
+                croppedBitmap?.let { if (!it.isRecycled && it !== sourceBitmap) it.recycle() }
+                sourceBitmap?.let { if (!it.isRecycled) it.recycle() }
+            }
+        }
+    }
+
+    fun shareStitchedPages(
+        pages: List<ReaderPage>,
+        @ColorInt bg: Int,
+    ) {
+        val readyPages =
+            pages
+                .filter { it.status == Page.State.READY && it.stream != null }
+                .take(PanelCropAndStitch.DEFAULT_MAX_STRIPS)
+        if (readyPages.size < 2) return
+        val manga = manga ?: return
+        val context = AppGraph.get().application
+        val destDir = File(context.cacheDir, "shared_image")
+
+        viewModelScope.launchNonCancellable {
+            val decoded = mutableListOf<Bitmap>()
+            var stitched: Bitmap? = null
+            try {
+                destDir.deleteRecursively()
+                destDir.mkdirs()
+                for (page in readyPages) {
+                    val stream = page.stream ?: continue
+                    val bytes = stream().use { it.readBytes() }
+                    decoded.add(decodePageBitmap(bytes))
+                }
+                stitched = PanelCropAndStitch.stitchBitmapsVertically(decoded, backgroundColor = bg)
+                    ?: throw IOException("Failed to stitch strips")
+                val first = readyPages.first()
+                val last = readyPages.last()
+                val filename =
+                    buildPageFilename(context, manga, first.chapter.chapter, "${first.number}-${last.number}", "png")
+                val destFile = File(destDir, filename)
+                destFile.outputStream().use { out ->
+                    stitched.compress(Bitmap.CompressFormat.PNG, 100, out)
+                }
+                eventChannel.send(Event.ShareImage(destFile, first, last))
+            } catch (e: Exception) {
+                Timber.e(e)
+                eventChannel.send(Event.ShareImageError(e))
+            } finally {
+                stitched?.let { if (!it.isRecycled) it.recycle() }
+                decoded.forEach { if (!it.isRecycled) it.recycle() }
             }
         }
     }

@@ -72,6 +72,11 @@ import app.akaread.ui.reader.settings.FlashColor
 import app.akaread.ui.reader.settings.OrientationType
 import app.akaread.ui.reader.settings.PageLayout
 import app.akaread.ui.reader.settings.ReadingModeType
+import app.akaread.ui.reader.viewer.BookFoldShadowOverlay
+import app.akaread.ui.reader.viewer.NormalizedCropRect
+import app.akaread.ui.reader.viewer.PanelMarqueeCropOverlay
+import app.akaread.ui.reader.viewer.ReaderMicroStatusBar
+import app.akaread.ui.reader.viewer.ReaderMicroStatusState
 import app.akaread.ui.reader.viewer.ViewerNavigation
 
 class ReaderComposeChromeState {
@@ -115,6 +120,16 @@ class ReaderComposeChromeState {
     var settingsState by mutableStateOf(ReaderSettingsState())
     var selectedSettingsTab by mutableStateOf(ReaderSettingsTab.General)
     var filterPreviewOn by mutableStateOf(false)
+
+    var hasDualSpread by mutableStateOf(false)
+    var bookFoldShadowEnabled by mutableStateOf(false)
+    var bookFoldShadowIntensity by mutableStateOf(0.55f)
+    var bookFoldSpreadGapPx by mutableStateOf(0)
+    var bookFoldDrawGutterStrip by mutableStateOf(false)
+    var bookFoldGutterColor by mutableStateOf(Color.Black)
+
+    var microStatusState by mutableStateOf(ReaderMicroStatusState())
+    var marqueeCropActive by mutableStateOf(false)
 
     var lastSeekIndex: Int = -1
 
@@ -195,6 +210,17 @@ data class ReaderChromeHandlers(
     val onWebtoonDoubleTapZoomEnabledChange: (Boolean) -> Unit = {},
     val onWebtoonEnableZoomOutChange: (Boolean) -> Unit = {},
     val onWebtoonPageLayoutChange: (Int) -> Unit = {},
+    val onAmbientEdgeBackgroundChange: (Boolean) -> Unit = {},
+    val onMagnifyingLoupeEnabledChange: (Boolean) -> Unit = {},
+    val onMagnifyingLoupeZoomChange: (Float) -> Unit = {},
+    val onBookFoldShadowEnabledChange: (Boolean) -> Unit = {},
+    val onBookFoldShadowIntensityChange: (Int) -> Unit = {},
+    val onDoublePageSpreadGapDpChange: (Int) -> Unit = {},
+    val onVirtualBlankPageAtStartChange: (Boolean) -> Unit = {},
+    val onReaderMicroStatusBarChange: (Boolean) -> Unit = {},
+    val onReaderMicroStatusBatteryThresholdChange: (Int) -> Unit = {},
+    val onMarqueeCropConfirm: (NormalizedCropRect) -> Unit = {},
+    val onMarqueeCropDismiss: () -> Unit = {},
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -209,6 +235,27 @@ fun ReaderComposeChromeRoot(
     var topChromeHeightPx by remember { mutableIntStateOf(0) }
     var bottomChromeHeightPx by remember { mutableIntStateOf(0) }
     Box(modifier = modifier.fillMaxSize()) {
+        BookFoldShadowOverlay(
+            enabled = state.bookFoldShadowEnabled && !state.isContinuous,
+            intensity = state.bookFoldShadowIntensity,
+            spreadGapPx = state.bookFoldSpreadGapPx,
+            hasDualSpread = state.hasDualSpread,
+            gutterColor = state.bookFoldGutterColor,
+            drawGutterStrip = state.bookFoldDrawGutterStrip,
+        )
+
+        if (state.microStatusState.visible &&
+            !state.topBarVisible &&
+            !state.bottomBarVisible &&
+            !state.settingsVisible &&
+            !state.marqueeCropActive
+        ) {
+            ReaderMicroStatusBar(
+                state = state.microStatusState,
+                modifier = Modifier.align(Alignment.BottomCenter),
+            )
+        }
+
         AnimatedVisibility(
             visible = state.topBarVisible && !previewEffective,
             enter = slideInVertically(initialOffsetY = { -it }) + fadeIn(),
@@ -584,10 +631,26 @@ fun ReaderComposeChromeRoot(
                             onWebtoonDoubleTapZoomEnabledChange = handlers.onWebtoonDoubleTapZoomEnabledChange,
                             onWebtoonEnableZoomOutChange = handlers.onWebtoonEnableZoomOutChange,
                             onWebtoonPageLayoutChange = handlers.onWebtoonPageLayoutChange,
+                            onAmbientEdgeBackgroundChange = handlers.onAmbientEdgeBackgroundChange,
+                            onMagnifyingLoupeEnabledChange = handlers.onMagnifyingLoupeEnabledChange,
+                            onMagnifyingLoupeZoomChange = handlers.onMagnifyingLoupeZoomChange,
+                            onBookFoldShadowEnabledChange = handlers.onBookFoldShadowEnabledChange,
+                            onBookFoldShadowIntensityChange = handlers.onBookFoldShadowIntensityChange,
+                            onDoublePageSpreadGapDpChange = handlers.onDoublePageSpreadGapDpChange,
+                            onVirtualBlankPageAtStartChange = handlers.onVirtualBlankPageAtStartChange,
+                            onReaderMicroStatusBarChange = handlers.onReaderMicroStatusBarChange,
+                            onReaderMicroStatusBatteryThresholdChange = handlers.onReaderMicroStatusBatteryThresholdChange,
                         )
                     }
                 }
             }
+        }
+
+        if (state.marqueeCropActive) {
+            PanelMarqueeCropOverlay(
+                onConfirm = handlers.onMarqueeCropConfirm,
+                onDismiss = handlers.onMarqueeCropDismiss,
+            )
         }
     }
 }

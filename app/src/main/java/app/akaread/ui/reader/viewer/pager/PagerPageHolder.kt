@@ -25,8 +25,10 @@ import app.akaread.databinding.ReaderErrorBinding
 import eu.kanade.tachiyomi.source.model.Page
 import app.akaread.ui.reader.model.ReaderPage
 import app.akaread.ui.reader.settings.ReaderBackgroundColor
+import app.akaread.ui.reader.viewer.AmbientEdgeColorSampler
 import app.akaread.ui.reader.viewer.ReaderErrorView
 import app.akaread.ui.reader.viewer.ReaderPageImageView
+import app.akaread.ui.reader.viewer.SpreadPairingHelper
 import app.akaread.ui.reader.viewer.pager.PagerConfig.ZoomType
 import app.akaread.ui.reader.viewer.widePageRotationDegrees
 import app.akaread.util.system.ImageUtil
@@ -137,9 +139,12 @@ class PagerPageHolder(
         }
         launchLoadJob()
         setBackgroundColor(
-            when (val theme = viewer.config.readerTheme) {
-                ReaderBackgroundColor.SMART_THEME.prefValue -> Color.TRANSPARENT
-                else -> ThemeUtil.readerBackgroundColor(theme)
+            when {
+                AmbientEdgeColorSampler.isEnabled(viewer.config.readerTheme, viewer.config.ambientEdgeBackground) ->
+                    Color.TRANSPARENT
+                viewer.config.readerTheme == ReaderBackgroundColor.SMART_THEME.prefValue ->
+                    Color.TRANSPARENT
+                else -> ThemeUtil.readerBackgroundColor(viewer.config.readerTheme)
             },
         )
         progressBar.foregroundTintList =
@@ -614,16 +619,19 @@ class PagerPageHolder(
                     val isAnimated = ImageUtil.isAnimatedAndSupported(openedStream)
                     openStream = this@PagerPageHolder.mergeOrSplitPages(openedStream, openedStream2, isAnimated)
                     val bgColor = ReaderBackgroundColor.fromPreference(viewer.config.readerTheme)
+                    val useAmbientEdge =
+                        AmbientEdgeColorSampler.isEnabled(viewer.config.readerTheme, viewer.config.ambientEdgeBackground)
+                    val useDynamicBg = useAmbientEdge || bgColor.isSmartColor
                     if (isAnimated) {
                         val animatedBuffer = ByteBuffer.wrap(openStream.use { it.readBytes() })
                         withUIContext {
                             setImage(animatedBuffer, imageConfig)
-                            if (bgColor.isSmartColor && page.bg != null) {
+                            if (useDynamicBg && page.bg != null) {
                                 pageView?.background = page.bg
                             }
                         }
-                    } else if (bgColor.isSmartColor) {
-                        val bgType = getBGType(viewer.config.readerTheme, context)
+                    } else if (useDynamicBg) {
+                        val bgType = getBGType(viewer.config.readerTheme, useAmbientEdge, context)
                         if (page.bg != null && page.bgType == bgType) {
                             withUIContext {
                                 setImage(openStream, false, imageConfig)
@@ -633,7 +641,7 @@ class PagerPageHolder(
                             val bytesArray = openStream.use { it.readBytes() }
                             val computedBg =
                                 try {
-                                    setBG(bytesArray)
+                                    setBG(bytesArray, useAmbientEdge)
                                 } catch (e: Exception) {
                                     Timber.e(e.localizedMessage)
                                     ColorDrawable(Color.WHITE)
@@ -700,7 +708,10 @@ class PagerPageHolder(
                 hingeGapSize = viewer.config.hingeGapSize,
             )
 
-    private suspend fun setBG(bytesArray: ByteArray): Drawable =
+    private suspend fun setBG(
+        bytesArray: ByteArray,
+        useAmbientEdge: Boolean,
+    ): Drawable =
         withContext(Default) {
             val preferences by fromAppGraph { it.preferencesHelper }
             val bounds = decodeBounds(bytesArray)
@@ -712,15 +723,20 @@ class PagerPageHolder(
             val decodeOptions =
                 BitmapFactory.Options().apply {
                     inSampleSize = sampleSize
-                    inPreferredConfig = Bitmap.Config.RGB_565
+                    inPreferredConfig = if (useAmbientEdge) Bitmap.Config.ARGB_8888 else Bitmap.Config.RGB_565
                 }
             val bitmap = BitmapFactory.decodeByteArray(bytesArray, 0, bytesArray.size, decodeOptions)
             try {
-                ImageUtil.autoSetBackground(
-                    bitmap,
-                    preferences.readerTheme().get() == 2,
-                    context,
-                )
+                if (useAmbientEdge) {
+                    val fallback = ThemeUtil.readerBackgroundColor(preferences.readerTheme().get())
+                    ColorDrawable(AmbientEdgeColorSampler.sampleEdgeColor(bitmap, fallback))
+                } else {
+                    ImageUtil.autoSetBackground(
+                        bitmap,
+                        preferences.readerTheme().get() == 2,
+                        context,
+                    )
+                }
             } finally {
                 if (bitmap != null && !bitmap.isRecycled) {
                     bitmap.recycle()
@@ -1107,7 +1123,8 @@ class PagerPageHolder(
                 }
             imageBitmap = decodedBitmap1
 
-            return ImageUtil.mergeBitmaps(decodedBitmap1, decodedBitmap2, isLTR, bg, viewer.config.hingeGapSize, context) {
+            val effectiveGap = SpreadPairingHelper.effectiveSpreadGapPx(viewer.config.hingeGapSize, viewer.config.spreadGapPx)
+            return ImageUtil.mergeBitmaps(decodedBitmap1, decodedBitmap2, isLTR, bg, effectiveGap, context) {
                 scope.launchUI { setProgress(it) }
             }
         } finally {
@@ -1217,12 +1234,14 @@ class PagerPageHolder(
 
     private fun getBGType(
         readerTheme: Int,
+        useAmbientEdge: Boolean,
         context: Context,
     ): Int =
-        if (ReaderBackgroundColor.fromPreference(readerTheme) == ReaderBackgroundColor.SMART_THEME) {
-            if (context.isInNightMode()) 2 else 1
-        } else {
-            0 + (context.resources.configuration?.orientation ?: 0) * 10
+        when {
+            useAmbientEdge -> 100
+            ReaderBackgroundColor.fromPreference(readerTheme) == ReaderBackgroundColor.SMART_THEME ->
+                if (context.isInNightMode()) 2 else 1
+            else -> 0 + (context.resources.configuration?.orientation ?: 0) * 10
         } + item.hashCode()
 }
 

@@ -13,8 +13,11 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.drawable.BitmapDrawable
+import android.os.BatteryManager
 import android.os.Build
 import android.os.Bundle
+import android.os.SystemClock
+import android.text.format.DateFormat
 import android.text.style.DynamicDrawableSpan
 import android.text.style.ImageSpan
 import android.view.Gravity
@@ -25,6 +28,7 @@ import android.view.Menu
 import android.view.MenuItem
 import android.view.MotionEvent
 import android.view.View
+import android.view.ViewConfiguration
 import android.view.ViewGroup
 import android.view.Window
 import android.view.WindowManager
@@ -106,6 +110,12 @@ import app.akaread.ui.reader.settings.PageLayout
 import app.akaread.ui.reader.settings.ReaderBottomButton
 import app.akaread.ui.reader.settings.ReadingModeType
 import app.akaread.ui.reader.viewer.BaseViewer
+import app.akaread.ui.reader.viewer.MagnifyingLoupeController
+import app.akaread.ui.reader.viewer.PanelCropAndStitch
+import app.akaread.ui.reader.viewer.ReaderBackJumpStack
+import app.akaread.ui.reader.viewer.ReaderJumpPoint
+import app.akaread.ui.reader.viewer.ReaderMicroStatusMath
+import app.akaread.ui.reader.viewer.ReaderMicroStatusState
 import app.akaread.ui.reader.viewer.buildPageColorFilter
 import app.akaread.ui.reader.viewer.computeContinuousSeekTarget
 import app.akaread.ui.reader.viewer.usesPagedCropBorders
@@ -266,6 +276,32 @@ class ReaderActivity :
     private var isBackgroundMusicMuted = false
     private var lastAudioChapterId: Long? = null
 
+    private val backJumpStack = ReaderBackJumpStack()
+    private var isNavigatingBackJump = false
+    private var currentChapterIdForJump: Long? = null
+    private var currentPageIndexForJump: Int = 0
+    private var scrubStartRecorded = false
+
+    private val loupeController by lazy {
+        val density = resources.displayMetrics.density
+        MagnifyingLoupeController(
+            magnification = preferences.magnifyingLoupeZoom().get(),
+            radiusPx = 80f * density,
+            thumbOffsetPx = 104f * density,
+            edgeMarginPx = 12f * density,
+        )
+    }
+    private var loupePendingActivation: Runnable? = null
+    private var loupeDownX = 0f
+    private var loupeDownY = 0f
+
+    private var sessionStartChapterId: Long? = null
+    private var sessionStartPageIndex: Int = 0
+    private var sessionStartElapsedMs: Long = 0L
+    private var sessionPagesTurned: Int = 0
+    private var microStatusTickerJob: Job? = null
+    private var marqueeCropTargetPage: ReaderPage? = null
+
     companion object {
         const val SHIFT_DOUBLE_PAGES = "shiftingDoublePages"
         const val SHIFTED_PAGE_INDEX = "shiftedPageIndex"
@@ -355,12 +391,28 @@ class ReaderActivity :
         backPressedCallback =
             object : OnBackPressedCallback(enabled = true) {
                 override fun handleOnBackPressed() {
+                    if (composeChromeState.marqueeCropActive) {
+                        dismissMarqueeCrop()
+                        return
+                    }
+                    if (loupeController.isActive) {
+                        dismissMagnifyingLoupe()
+                        return
+                    }
                     if (binding.chaptersSheet.root.sheetBehavior
                             .isExpanded()
                     ) {
                         binding.chaptersSheet.root.lastScale = binding.chaptersSheet.root.scaleX
                         binding.chaptersSheet.root.sheetBehavior
                             ?.collapse()
+                        reEnableBackPressedCallBack()
+                        return
+                    }
+                    val backTarget = backJumpStack.pop()
+                    if (backTarget != null) {
+                        navigateToBackJumpPoint(backTarget)
+                        reEnableBackPressedCallBack()
+                        return
                     }
                     reEnableBackPressedCallBack()
                 }
@@ -880,8 +932,11 @@ class ReaderActivity :
 
     fun reEnableBackPressedCallBack() {
         backPressedCallback?.isEnabled =
+            composeChromeState.marqueeCropActive ||
+            loupeController.isActive ||
             binding.chaptersSheet.chaptersBottomSheet.sheetBehavior
-                .isExpanded()
+                .isExpanded() ||
+            backJumpStack.isNotEmpty
     }
 
     override fun finishAfterTransition() {
@@ -959,6 +1014,29 @@ class ReaderActivity :
                 if (isInitialPress) toggleChapterList()
                 return true
             }
+            KeyEvent.KEYCODE_SLASH, KeyEvent.KEYCODE_ESCAPE -> {
+                val action =
+                    if (event != null) {
+                        resolveReaderDesktopKeyAction(
+                            keyCode = keyCode,
+                            isCtrlPressed = event.isCtrlPressed,
+                            isAltPressed = event.isAltPressed,
+                            isMetaPressed = event.isMetaPressed,
+                        )
+                    } else {
+                        null
+                    }
+                return when (action) {
+                    ReaderDesktopKeyAction.OPEN_CHAPTERS -> {
+                        if (isInitialPress) toggleChapterList()
+                        true
+                    }
+                    ReaderDesktopKeyAction.ESCAPE -> {
+                        if (!isInitialPress) true else handleReaderEscapeKey()
+                    }
+                    null -> super.onKeyDown(keyCode, event)
+                }
+            }
             KeyEvent.KEYCODE_BUTTON_B -> {
                 if (!isInitialPress) return true
                 if (viewer?.isAtEndOfReader() == true) {
@@ -1013,6 +1091,9 @@ class ReaderActivity :
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
         if (isAutoScrolling && ev.actionMasked == MotionEvent.ACTION_DOWN) {
             pauseAutoScroll()
+        }
+        if (handleLoupeTouchEvent(ev)) {
+            return true
         }
         return super.dispatchTouchEvent(ev)
     }
@@ -1326,10 +1407,22 @@ class ReaderActivity :
             preferences.readerVerticalSeekbarModes().asFlow(),
             preferences.readerVerticalSeekbarDockLeft().asFlow(),
             preferences.readerVerticalSeekbarHeightPercent().asFlow(),
+            preferences.ambientEdgeBackground().asFlow(),
+            preferences.magnifyingLoupeEnabled().asFlow(),
+            preferences.magnifyingLoupeZoom().asFlow(),
+            preferences.bookFoldShadowEnabled().asFlow(),
+            preferences.bookFoldShadowIntensity().asFlow(),
+            preferences.doublePageSpreadGapDp().asFlow(),
+            preferences.virtualBlankPageAtStart().asFlow(),
+            preferences.readerMicroStatusBar().asFlow(),
+            preferences.readerMicroStatusBatteryThreshold().asFlow(),
         ).forEach { flow ->
             flow.onEach {
+                loupeController.magnification = preferences.magnifyingLoupeZoom().get()
                 syncComposeVerticalSeekbarState()
                 syncComposeSettingsState()
+                refreshMicroStatusBar()
+                config?.refreshPageNumberVisibility()
             }.launchIn(scope)
         }
         syncComposeBottomButtons()
@@ -1633,6 +1726,58 @@ class ReaderActivity :
                 preferences.webtoonPageLayout().set(it)
                 syncComposeSettingsState()
             },
+            onAmbientEdgeBackgroundChange = {
+                preferences.ambientEdgeBackground().set(it)
+                syncComposeSettingsState()
+            },
+            onMagnifyingLoupeEnabledChange = {
+                preferences.magnifyingLoupeEnabled().set(it)
+                if (!it) dismissMagnifyingLoupe()
+                syncComposeSettingsState()
+            },
+            onMagnifyingLoupeZoomChange = {
+                val clamped = MagnifyingLoupeController.clampMagnification(it)
+                preferences.magnifyingLoupeZoom().set(clamped)
+                loupeController.magnification = clamped
+                syncComposeSettingsState()
+            },
+            onBookFoldShadowEnabledChange = {
+                preferences.bookFoldShadowEnabled().set(it)
+                syncComposeSettingsState()
+            },
+            onBookFoldShadowIntensityChange = {
+                preferences.bookFoldShadowIntensity().set(it.coerceIn(0, 100))
+                syncComposeSettingsState()
+            },
+            onDoublePageSpreadGapDpChange = {
+                preferences.doublePageSpreadGapDp().set(it.coerceIn(0, 24))
+                syncComposeSettingsState()
+            },
+            onVirtualBlankPageAtStartChange = {
+                preferences.virtualBlankPageAtStart().set(it)
+                syncComposeSettingsState()
+            },
+            onReaderMicroStatusBarChange = {
+                preferences.readerMicroStatusBar().set(it)
+                syncComposeSettingsState()
+                refreshMicroStatusBar()
+                config?.refreshPageNumberVisibility()
+            },
+            onReaderMicroStatusBatteryThresholdChange = {
+                preferences.readerMicroStatusBatteryThreshold().set(it.coerceIn(5, 100))
+                syncComposeSettingsState()
+                refreshMicroStatusBar()
+            },
+            onMarqueeCropConfirm = { rect ->
+                val target = marqueeCropTargetPage
+                dismissMarqueeCrop()
+                if (target != null) {
+                    viewModel.shareCroppedPage(target, rect)
+                }
+            },
+            onMarqueeCropDismiss = {
+                dismissMarqueeCrop()
+            },
         )
 
     private fun openComposeSettings(tab: ReaderSettingsTab) {
@@ -1685,6 +1830,13 @@ class ReaderActivity :
         composeChromeState.autoScrollSpeed = autoScrollSpeed
         composeChromeState.showAutoScrollControls = showAutoScrollControls
         composeChromeState.isAutoScrolling = isAutoScrolling
+        val spreadGapDp = preferences.doublePageSpreadGapDp().get()
+        composeChromeState.bookFoldShadowEnabled = preferences.bookFoldShadowEnabled().get()
+        composeChromeState.bookFoldShadowIntensity = (preferences.bookFoldShadowIntensity().get().coerceIn(0, 100)) / 100f
+        composeChromeState.bookFoldSpreadGapPx = (spreadGapDp * resources.displayMetrics.density).roundToInt()
+        composeChromeState.bookFoldDrawGutterStrip = viewer is WebGpuViewer
+        composeChromeState.bookFoldGutterColor =
+            androidx.compose.ui.graphics.Color(ThemeUtil.readerBackgroundColor(preferences.readerTheme().get()))
         composeChromeState.settingsState =
             ReaderSettingsState(
                 brightness = preferences.customBrightnessValue().get().toFloat(),
@@ -1743,6 +1895,15 @@ class ReaderActivity :
                 webtoonDoubleTapZoomEnabled = preferences.webtoonDoubleTapZoomEnabled().get(),
                 webtoonEnableZoomOut = preferences.webtoonEnableZoomOut().get(),
                 webtoonPageLayout = preferences.webtoonPageLayout().get(),
+                ambientEdgeBackground = preferences.ambientEdgeBackground().get(),
+                magnifyingLoupeEnabled = preferences.magnifyingLoupeEnabled().get(),
+                magnifyingLoupeZoom = preferences.magnifyingLoupeZoom().get(),
+                bookFoldShadowEnabled = preferences.bookFoldShadowEnabled().get(),
+                bookFoldShadowIntensity = preferences.bookFoldShadowIntensity().get(),
+                doublePageSpreadGapDp = spreadGapDp,
+                virtualBlankPageAtStart = preferences.virtualBlankPageAtStart().get(),
+                readerMicroStatusBar = preferences.readerMicroStatusBar().get(),
+                readerMicroStatusBatteryThreshold = preferences.readerMicroStatusBatteryThreshold().get(),
             )
     }
 
@@ -1871,6 +2032,12 @@ class ReaderActivity :
         if (activeViewer != null && activeViewer.isContinuous && !pages.isNullOrEmpty()) {
             val target = computeContinuousSeekTarget(pages.size, clamped)
             val previousIndex = composeChromeState.lastSeekIndex
+            if (!scrubStartRecorded && target.pageIndex != currentPageIndexForJump) {
+                viewModel.getCurrentChapter()?.chapter?.id?.let { chapterId ->
+                    scrubStartRecorded = true
+                    recordBackJumpIfNeeded(chapterId, target.pageIndex)
+                }
+            }
             composeChromeState.seekProgress = clamped
             composeChromeState.lastSeekIndex = target.pageIndex
             isScrollingThroughPagesOrChapters = true
@@ -1894,6 +2061,12 @@ class ReaderActivity :
         val valueTo = max(lastIndex.toFloat(), 1f)
         val index = (clamped * valueTo).roundToInt().coerceIn(0, lastIndex)
         if (index == composeChromeState.lastSeekIndex) return
+        if (!scrubStartRecorded && index != currentPageIndexForJump) {
+            viewModel.getCurrentChapter()?.chapter?.id?.let { chapterId ->
+                scrubStartRecorded = true
+                recordBackJumpIfNeeded(chapterId, index)
+            }
+        }
         val previousIndex = composeChromeState.lastSeekIndex
         composeChromeState.lastSeekIndex = index
         composeChromeState.seekProgress = clamped
@@ -1906,6 +2079,7 @@ class ReaderActivity :
 
     private fun onComposeSeekFinished() {
         isScrollingThroughPagesOrChapters = false
+        scrubStartRecorded = false
     }
 
     override fun onContinuousProgressChanged(progress: Float) {
@@ -1951,6 +2125,11 @@ class ReaderActivity :
     }
 
     private suspend fun loadChapter(chapter: ReaderChapter) {
+        chapter.chapter.id?.let { targetChapterId ->
+            if (targetChapterId != currentChapterIdForJump) {
+                recordBackJumpIfNeeded(targetChapterId, chapter.chapter.last_page_read.coerceAtLeast(0))
+            }
+        }
         viewModel.updateCurrentSubPagePosition(viewer?.currentSubPageScrollPosition())
         val lastPage = viewModel.loadChapter(chapter)
         if (lastPage == null || lastPage < 0) {
@@ -2295,6 +2474,9 @@ class ReaderActivity :
 
     override fun onPause() {
         pauseAutoScroll()
+        dismissMagnifyingLoupe()
+        microStatusTickerJob?.cancel()
+        microStatusTickerJob = null
         audioController?.onPause()
         viewModel.updateCurrentSubPagePosition(viewer?.currentSubPageScrollPosition())
         viewModel.saveCurrentChapterReadingProgress()
@@ -2397,6 +2579,7 @@ class ReaderActivity :
         audioController?.onResume()
         config?.refreshColorFilter()
         viewModel.onReaderResumed()
+        startMicroStatusTicker()
     }
 
     override fun onMultiWindowModeChanged(
@@ -2628,6 +2811,18 @@ class ReaderActivity :
         syncChapterAudioState(page.chapter)
         audioController?.onPageSelected(page)
         val pages = page.chapter.pages ?: return
+        val chapterId = page.chapter.chapter.id
+        currentChapterIdForJump = chapterId
+        currentPageIndexForJump = page.index
+        composeChromeState.hasDualSpread = hasExtraPage
+        if (sessionStartChapterId != chapterId) {
+            sessionStartChapterId = chapterId
+            sessionStartPageIndex = page.index
+            sessionStartElapsedMs = SystemClock.elapsedRealtime()
+            sessionPagesTurned = 0
+        } else {
+            sessionPagesTurned++
+        }
 
         val effectiveR2L = isR2LViewer()
         val currentPage =
@@ -2675,6 +2870,12 @@ class ReaderActivity :
             composeChromeState.leftPageText = currentPage
             composeChromeState.rightPageText = totalPages
         }
+        refreshMicroStatusBar(
+            pageIndex = page.index,
+            pageLabel = if (resources.isLTR) "$currentPage/$totalPages" else "$totalPages/$currentPage",
+            totalPages = pages.size,
+            isRtl = effectiveR2L,
+        )
     }
 
     /**
@@ -2685,7 +2886,11 @@ class ReaderActivity :
         page: ReaderPage,
         extraPage: ReaderPage?,
     ) {
-        val items =
+        val chapterPages = page.chapter.pages.orEmpty()
+        val canStitchStrips =
+            viewer?.isContinuous == true &&
+                chapterPages.size - page.index >= 2
+        val baseItems =
             if (extraPage != null) {
                 listOf(
                     MaterialMenuSheet.MenuSheetItem(
@@ -2763,6 +2968,26 @@ class ReaderActivity :
                     ),
                 )
             }
+        val items =
+            buildList {
+                addAll(baseItems)
+                add(
+                    MaterialMenuSheet.MenuSheetItem(
+                        10,
+                        R.drawable.ic_outline_photo_24dp,
+                        R.string.crop_and_share_panel,
+                    ),
+                )
+                if (canStitchStrips) {
+                    add(
+                        MaterialMenuSheet.MenuSheetItem(
+                            11,
+                            R.drawable.ic_share_all_outline_24dp,
+                            R.string.stitch_and_share_strips,
+                        ),
+                    )
+                }
+            }
         MaterialMenuSheet(this, items) { _, item ->
             when (item) {
                 0 -> shareImage(page)
@@ -2773,20 +2998,15 @@ class ReaderActivity :
                 5 -> extraPage?.let { showSetCoverPrompt(it) }
                 8 -> copyImage(page)
                 9 -> extraPage?.let { copyImage(it) }
+                10 -> openMarqueeCrop(page)
+                11 -> {
+                    val strips = chapterPages.drop(page.index).take(PanelCropAndStitch.DEFAULT_MAX_STRIPS)
+                    val (_, bg) = resolveViewerShareParams(viewer)
+                    viewModel.shareStitchedPages(strips, bg)
+                }
                 6, 7 ->
                     extraPage?.let { secondPage ->
-                        val isLTR =
-                            when (val activeViewer = viewer) {
-                                is PagerViewer -> (!activeViewer.isReversed).xor(activeViewer.config.invertDoublePages)
-                                is WebGpuViewer -> (!activeViewer.isReversed).xor(preferences.invertDoublePages().get())
-                                else -> return@let
-                            }
-                        val bg =
-                            when (val activeViewer = viewer) {
-                                is PagerViewer -> ThemeUtil.readerBackgroundColor(activeViewer.config.readerTheme)
-                                is WebGpuViewer -> activeViewer.readerBackgroundColor()
-                                else -> return@let
-                            }
+                        val (isLTR, bg) = resolveViewerShareParams(viewer)
                         if (item == 6) {
                             viewModel.shareImages(page, secondPage, isLTR, bg)
                         } else {
@@ -3273,7 +3493,12 @@ class ReaderActivity :
          * Sets the visibility of the bottom page indicator according to [visible].
          */
         private fun setPageNumberVisibility(visible: Boolean) {
-            binding.pageNumber.visibility = if (visible) View.VISIBLE else View.INVISIBLE
+            val useMicroStatus = preferences.readerMicroStatusBar().get()
+            binding.pageNumber.visibility = if (visible && !useMicroStatus) View.VISIBLE else View.INVISIBLE
+        }
+
+        fun refreshPageNumberVisibility() {
+            setPageNumberVisibility(preferences.showPageNumber().get())
         }
 
         /**
@@ -3415,6 +3640,302 @@ class ReaderActivity :
         ) {
             viewer?.setPageColorFilter(buildPageColorFilter(grayscale, invertedColors))
         }
+    }
+
+    private fun recordBackJumpIfNeeded(
+        targetChapterId: Long,
+        targetPageIndex: Int,
+    ) {
+        if (isNavigatingBackJump) return
+        val fromChapterId = currentChapterIdForJump ?: return
+        val fromPoint = ReaderJumpPoint(fromChapterId, currentPageIndexForJump)
+        val toPoint = ReaderJumpPoint(targetChapterId, targetPageIndex)
+        if (backJumpStack.recordJump(fromPoint, toPoint)) {
+            reEnableBackPressedCallBack()
+        }
+    }
+
+    private fun navigateToBackJumpPoint(point: ReaderJumpPoint) {
+        val currentChapter = viewModel.getCurrentChapter()
+        if (currentChapter?.chapter?.id == point.chapterId) {
+            isNavigatingBackJump = true
+            try {
+                moveToPageIndex(point.pageIndex, animated = true)
+                toast(R.string.returned_to_previous_position)
+            } finally {
+                isNavigatingBackJump = false
+            }
+            return
+        }
+        lifecycleScope.launch {
+            isNavigatingBackJump = true
+            try {
+                val targetChapter =
+                    viewModel.getChapters().firstOrNull { it.chapter.id == point.chapterId }?.chapter
+                        ?: return@launch
+                val loaded = viewModel.loadChapter(ReaderChapter(targetChapter))
+                if (loaded != null && loaded >= 0) {
+                    withUIContext {
+                        moveToPageIndex(point.pageIndex, animated = false, chapterChange = true)
+                        refreshChapters()
+                        toast(R.string.returned_to_previous_position)
+                    }
+                }
+            } finally {
+                isNavigatingBackJump = false
+                reEnableBackPressedCallBack()
+            }
+        }
+    }
+
+    private fun handleReaderEscapeKey(): Boolean {
+        if (composeChromeState.marqueeCropActive) {
+            dismissMarqueeCrop()
+            return true
+        }
+        if (loupeController.isActive) {
+            dismissMagnifyingLoupe()
+            return true
+        }
+        if (composeChromeState.settingsVisible) {
+            composeChromeState.settingsVisible = false
+            composeChromeState.filterPreviewOn = false
+            applyCustomBrightnessFromPrefs()
+            return true
+        }
+        if (binding.chaptersSheet.root.sheetBehavior
+                .isExpanded()
+        ) {
+            binding.chaptersSheet.root.lastScale = binding.chaptersSheet.root.scaleX
+            binding.chaptersSheet.root.sheetBehavior
+                ?.collapse()
+            return true
+        }
+        if (menuVisible) {
+            hideMenu()
+            return true
+        }
+        if (backJumpStack.isNotEmpty) {
+            val target = backJumpStack.pop()
+            if (target != null) {
+                navigateToBackJumpPoint(target)
+                reEnableBackPressedCallBack()
+                return true
+            }
+        }
+        popToMain()
+        return true
+    }
+
+    private fun openMarqueeCrop(page: ReaderPage) {
+        marqueeCropTargetPage = page
+        composeChromeState.marqueeCropActive = true
+        setMenuVisibility(false)
+        reEnableBackPressedCallBack()
+    }
+
+    private fun dismissMarqueeCrop() {
+        marqueeCropTargetPage = null
+        composeChromeState.marqueeCropActive = false
+        reEnableBackPressedCallBack()
+    }
+
+    private fun resolveViewerShareParams(activeViewer: BaseViewer?): Pair<Boolean, Int> {
+        val isReversed = activeViewer?.isReversed ?: false
+        val invertDouble =
+            when (activeViewer) {
+                is PagerViewer -> activeViewer.config.invertDoublePages
+                else -> preferences.invertDoublePages().get()
+            }
+        val isLTR = (!isReversed).xor(invertDouble)
+        val bg =
+            when (activeViewer) {
+                is PagerViewer -> ThemeUtil.readerBackgroundColor(activeViewer.config.readerTheme)
+                is WebGpuViewer -> activeViewer.readerBackgroundColor()
+                else -> ThemeUtil.readerBackgroundColor(preferences.readerTheme().get())
+            }
+        return isLTR to bg
+    }
+
+    private fun handleLoupeTouchEvent(ev: MotionEvent): Boolean {
+        val loupeEnabled =
+            preferences.magnifyingLoupeEnabled().get() &&
+                !menuVisible &&
+                !composeChromeState.settingsVisible &&
+                !composeChromeState.marqueeCropActive &&
+                !binding.chaptersSheet.root.sheetBehavior
+                    .isExpanded()
+        if (!loupeEnabled) {
+            if (loupeController.isActive || loupePendingActivation != null) {
+                dismissMagnifyingLoupe()
+            }
+            return false
+        }
+
+        val viewportW = binding.viewerContainer.width.toFloat()
+        val viewportH = binding.viewerContainer.height.toFloat()
+        if (viewportW <= 0f || viewportH <= 0f) return false
+
+        when (ev.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                cancelPendingLoupeActivation()
+                loupeDownX = ev.x
+                loupeDownY = ev.y
+                val runnable =
+                    Runnable {
+                        loupePendingActivation = null
+                        val snapshot = captureViewerSnapshot() ?: return@Runnable
+                        val placement = loupeController.activate(loupeDownX, loupeDownY, viewportW, viewportH)
+                        if (placement != null) {
+                            binding.magnifyingLoupeOverlay.updateSnapshot(snapshot)
+                            binding.magnifyingLoupeOverlay.updatePlacement(placement)
+                            val cancelEvent = MotionEvent.obtain(ev).apply { action = MotionEvent.ACTION_CANCEL }
+                            super.dispatchTouchEvent(cancelEvent)
+                            cancelEvent.recycle()
+                            reEnableBackPressedCallBack()
+                        } else if (!snapshot.isRecycled) {
+                            snapshot.recycle()
+                        }
+                    }
+                loupePendingActivation = runnable
+                binding.root.postDelayed(runnable, LOUPE_HOLD_DELAY_MS)
+                return false
+            }
+            MotionEvent.ACTION_POINTER_DOWN -> {
+                cancelPendingLoupeActivation()
+                if (loupeController.isActive) {
+                    dismissMagnifyingLoupe()
+                }
+                return false
+            }
+            MotionEvent.ACTION_MOVE -> {
+                if (loupeController.isActive) {
+                    val placement = loupeController.move(ev.x, ev.y, viewportW, viewportH)
+                    binding.magnifyingLoupeOverlay.updatePlacement(placement)
+                    return true
+                }
+                if (loupePendingActivation != null) {
+                    val slop = ViewConfiguration.get(this).scaledTouchSlop.toFloat()
+                    if (kotlin.math.hypot((ev.x - loupeDownX).toDouble(), (ev.y - loupeDownY).toDouble()) > slop) {
+                        cancelPendingLoupeActivation()
+                    }
+                }
+                return false
+            }
+            MotionEvent.ACTION_UP,
+            MotionEvent.ACTION_CANCEL,
+            -> {
+                cancelPendingLoupeActivation()
+                if (loupeController.isActive) {
+                    dismissMagnifyingLoupe()
+                    return true
+                }
+                return false
+            }
+            else -> return false
+        }
+    }
+
+    private fun captureViewerSnapshot(): Bitmap? {
+        val container = binding.viewerContainer
+        if (container.width <= 0 || container.height <= 0) return null
+        return runCatching {
+            val bitmap = createBitmap(container.width, container.height, Bitmap.Config.ARGB_8888)
+            val canvas = Canvas(bitmap)
+            container.draw(canvas)
+            bitmap
+        }.getOrNull()
+    }
+
+    private fun cancelPendingLoupeActivation() {
+        loupePendingActivation?.let { binding.root.removeCallbacks(it) }
+        loupePendingActivation = null
+    }
+
+    private fun dismissMagnifyingLoupe() {
+        cancelPendingLoupeActivation()
+        loupeController.dismiss()
+        binding.magnifyingLoupeOverlay.clear()
+        reEnableBackPressedCallBack()
+    }
+
+    private fun startMicroStatusTicker() {
+        microStatusTickerJob?.cancel()
+        microStatusTickerJob =
+            lifecycleScope.launch {
+                while (true) {
+                    refreshMicroStatusBar()
+                    delay(30_000L)
+                }
+            }
+    }
+
+    private fun refreshMicroStatusBar(
+        pageIndex: Int = currentPageIndexForJump,
+        pageLabel: String = composeChromeState.microStatusState.pageLabel,
+        totalPages: Int = composeChromeState.seekTotalPages,
+        isRtl: Boolean = composeChromeState.isRtl,
+    ) {
+        val enabled = preferences.readerMicroStatusBar().get()
+        if (!enabled) {
+            if (composeChromeState.microStatusState.visible) {
+                composeChromeState.microStatusState = ReaderMicroStatusState(visible = false)
+            }
+            return
+        }
+        val batteryManager = getSystemService<BatteryManager>()
+        val battery =
+            batteryManager
+                ?.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)
+                ?.takeIf { it in 0..100 }
+        val elapsedSec = ((SystemClock.elapsedRealtime() - sessionStartElapsedMs).coerceAtLeast(0L)) / 1000f
+        val pace =
+            if (sessionPagesTurned >= 2 && elapsedSec > 0f) {
+                (elapsedSec / sessionPagesTurned).coerceIn(
+                    ReaderMicroStatusMath.MIN_SECONDS_PER_PAGE,
+                    ReaderMicroStatusMath.MAX_SECONDS_PER_PAGE,
+                )
+            } else {
+                ReaderMicroStatusMath.DEFAULT_SECONDS_PER_PAGE
+            }
+        val bgColor = ThemeUtil.readerBackgroundColor(preferences.readerTheme().get())
+        val useDarkContent = ColorUtils.calculateLuminance(bgColor) > 0.5
+        val clockText = DateFormat.getTimeFormat(this).format(java.util.Date())
+        composeChromeState.microStatusState =
+            ReaderMicroStatusState(
+                visible = true,
+                clockText = clockText,
+                batteryPercent = battery,
+                batteryThresholdPercent = preferences.readerMicroStatusBatteryThreshold().get(),
+                currentPageIndex = pageIndex,
+                pageLabel = pageLabel,
+                totalPages = totalPages,
+                sessionStartPageIndex = sessionStartPageIndex,
+                secondsPerPage = pace,
+                isRtl = isRtl,
+                useDarkContent = useDarkContent,
+            )
+    }
+}
+
+private const val LOUPE_HOLD_DELAY_MS = 380L
+
+internal enum class ReaderDesktopKeyAction {
+    OPEN_CHAPTERS,
+    ESCAPE,
+}
+
+internal fun resolveReaderDesktopKeyAction(
+    keyCode: Int,
+    isCtrlPressed: Boolean = false,
+    isAltPressed: Boolean = false,
+    isMetaPressed: Boolean = false,
+): ReaderDesktopKeyAction? {
+    if (isCtrlPressed || isAltPressed || isMetaPressed) return null
+    return when (keyCode) {
+        KeyEvent.KEYCODE_SLASH -> ReaderDesktopKeyAction.OPEN_CHAPTERS
+        KeyEvent.KEYCODE_ESCAPE -> ReaderDesktopKeyAction.ESCAPE
+        else -> null
     }
 }
 

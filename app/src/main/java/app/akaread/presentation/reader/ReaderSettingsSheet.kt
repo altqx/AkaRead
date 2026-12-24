@@ -163,6 +163,15 @@ data class ReaderSettingsState(
     val webtoonDoubleTapZoomEnabled: Boolean = true,
     val webtoonEnableZoomOut: Boolean = false,
     val webtoonPageLayout: Int = 0,
+    val ambientEdgeBackground: Boolean = false,
+    val magnifyingLoupeEnabled: Boolean = false,
+    val magnifyingLoupeZoom: Float = 2.5f,
+    val bookFoldShadowEnabled: Boolean = false,
+    val bookFoldShadowIntensity: Int = 55,
+    val doublePageSpreadGapDp: Int = 0,
+    val virtualBlankPageAtStart: Boolean = false,
+    val readerMicroStatusBar: Boolean = false,
+    val readerMicroStatusBatteryThreshold: Int = 25,
 ) {
     companion object {
         const val BRIGHTNESS_MIN: Float = -75f
@@ -231,6 +240,15 @@ fun ReaderSettingsSheetContent(
     onWebtoonDoubleTapZoomEnabledChange: (Boolean) -> Unit = {},
     onWebtoonEnableZoomOutChange: (Boolean) -> Unit = {},
     onWebtoonPageLayoutChange: (Int) -> Unit = {},
+    onAmbientEdgeBackgroundChange: (Boolean) -> Unit = {},
+    onMagnifyingLoupeEnabledChange: (Boolean) -> Unit = {},
+    onMagnifyingLoupeZoomChange: (Float) -> Unit = {},
+    onBookFoldShadowEnabledChange: (Boolean) -> Unit = {},
+    onBookFoldShadowIntensityChange: (Int) -> Unit = {},
+    onDoublePageSpreadGapDpChange: (Int) -> Unit = {},
+    onVirtualBlankPageAtStartChange: (Boolean) -> Unit = {},
+    onReaderMicroStatusBarChange: (Boolean) -> Unit = {},
+    onReaderMicroStatusBatteryThresholdChange: (Int) -> Unit = {},
 ) {
     Column(modifier = modifier.fillMaxWidth()) {
         val tabs = ReaderSettingsTab.entries
@@ -305,6 +323,11 @@ fun ReaderSettingsSheetContent(
                                 onReadingModeChange = onReadingModeChange,
                                 onOrientationChange = onOrientationChange,
                                 onBackgroundColorChange = onBackgroundColorChange,
+                                onAmbientEdgeBackgroundChange = onAmbientEdgeBackgroundChange,
+                                onMagnifyingLoupeEnabledChange = onMagnifyingLoupeEnabledChange,
+                                onMagnifyingLoupeZoomChange = onMagnifyingLoupeZoomChange,
+                                onReaderMicroStatusBarChange = onReaderMicroStatusBarChange,
+                                onReaderMicroStatusBatteryThresholdChange = onReaderMicroStatusBatteryThresholdChange,
                             )
                         ReaderSettingsTab.Paged ->
                             ViewerTab(
@@ -333,6 +356,10 @@ fun ReaderSettingsSheetContent(
                                 onWebtoonDoubleTapZoomEnabledChange = onWebtoonDoubleTapZoomEnabledChange,
                                 onWebtoonEnableZoomOutChange = onWebtoonEnableZoomOutChange,
                                 onWebtoonPageLayoutChange = onWebtoonPageLayoutChange,
+                                onBookFoldShadowEnabledChange = onBookFoldShadowEnabledChange,
+                                onBookFoldShadowIntensityChange = onBookFoldShadowIntensityChange,
+                                onDoublePageSpreadGapDpChange = onDoublePageSpreadGapDpChange,
+                                onVirtualBlankPageAtStartChange = onVirtualBlankPageAtStartChange,
                             )
                         ReaderSettingsTab.Filter ->
                             FilterTab(
@@ -376,6 +403,11 @@ private fun GeneralTab(
     onReadingModeChange: (Int) -> Unit,
     onOrientationChange: (Int) -> Unit,
     onBackgroundColorChange: (Int) -> Unit,
+    onAmbientEdgeBackgroundChange: (Boolean) -> Unit,
+    onMagnifyingLoupeEnabledChange: (Boolean) -> Unit,
+    onMagnifyingLoupeZoomChange: (Float) -> Unit,
+    onReaderMicroStatusBarChange: (Boolean) -> Unit,
+    onReaderMicroStatusBatteryThresholdChange: (Int) -> Unit,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         SheetSectionLabel(text = stringResource(R.string.display))
@@ -415,6 +447,59 @@ private fun GeneralTab(
                 state.alwaysShowChapterTransition,
                 onAlwaysShowChapterTransitionChange,
             )
+            SheetCardDivider()
+            SheetSwitchRow(
+                stringResource(R.string.ambient_edge_background_long),
+                state.ambientEdgeBackground,
+                onAmbientEdgeBackgroundChange,
+            )
+            SheetCardDivider()
+            SheetSwitchRow(
+                stringResource(R.string.magnifying_loupe),
+                state.magnifyingLoupeEnabled,
+                onMagnifyingLoupeEnabledChange,
+            )
+            AnimatedVisibility(
+                visible = state.magnifyingLoupeEnabled,
+                enter = expandVertically(spring(stiffness = Spring.StiffnessMediumLow)) + fadeIn(),
+                exit = shrinkVertically(spring(stiffness = Spring.StiffnessMediumLow)) + fadeOut(),
+            ) {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    SheetCardDivider()
+                    val clampedZoom = state.magnifyingLoupeZoom.coerceIn(2f, 3f)
+                    SliderRow(
+                        label = stringResource(R.string.magnifying_loupe_zoom),
+                        valueText = String.format(java.util.Locale.US, "%.1fx", clampedZoom),
+                        value = clampedZoom,
+                        valueRange = 2f..3f,
+                        steps = 9,
+                        onValueChange = { onMagnifyingLoupeZoomChange((it * 10f).roundToInt() / 10f) },
+                    )
+                }
+            }
+            SheetCardDivider()
+            SheetSwitchRow(
+                stringResource(R.string.reader_micro_status_bar),
+                state.readerMicroStatusBar,
+                onReaderMicroStatusBarChange,
+            )
+            AnimatedVisibility(
+                visible = state.readerMicroStatusBar,
+                enter = expandVertically(spring(stiffness = Spring.StiffnessMediumLow)) + fadeIn(),
+                exit = shrinkVertically(spring(stiffness = Spring.StiffnessMediumLow)) + fadeOut(),
+            ) {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    SheetCardDivider()
+                    SliderRow(
+                        label = stringResource(R.string.reader_micro_status_battery_threshold),
+                        valueText = "${state.readerMicroStatusBatteryThreshold}%",
+                        value = state.readerMicroStatusBatteryThreshold.toFloat(),
+                        valueRange = 5f..100f,
+                        steps = 18,
+                        onValueChange = { onReaderMicroStatusBatteryThresholdChange(((it / 5f).roundToInt() * 5).coerceIn(5, 100)) },
+                    )
+                }
+            }
         }
         SheetSectionLabel(text = stringResource(R.string.auto_scroll))
         SheetCardGroup {
@@ -543,6 +628,10 @@ private fun ViewerTab(
     onWebtoonDoubleTapZoomEnabledChange: (Boolean) -> Unit,
     onWebtoonEnableZoomOutChange: (Boolean) -> Unit,
     onWebtoonPageLayoutChange: (Int) -> Unit,
+    onBookFoldShadowEnabledChange: (Boolean) -> Unit,
+    onBookFoldShadowIntensityChange: (Int) -> Unit,
+    onDoublePageSpreadGapDpChange: (Int) -> Unit,
+    onVirtualBlankPageAtStartChange: (Boolean) -> Unit,
 ) {
     val navOptions =
         listOf(
@@ -741,6 +830,44 @@ private fun ViewerTab(
                     Column(modifier = Modifier.fillMaxWidth()) {
                         SheetCardDivider()
                         SheetSwitchRow(stringResource(R.string.invert_double_pages), state.invertDoublePages, onInvertDoublePagesChange)
+                        SheetCardDivider()
+                        SheetSwitchRow(
+                            stringResource(R.string.virtual_blank_page_at_start),
+                            state.virtualBlankPageAtStart,
+                            onVirtualBlankPageAtStartChange,
+                        )
+                        SheetCardDivider()
+                        SheetSwitchRow(
+                            stringResource(R.string.book_fold_shadow),
+                            state.bookFoldShadowEnabled,
+                            onBookFoldShadowEnabledChange,
+                        )
+                        AnimatedVisibility(
+                            visible = state.bookFoldShadowEnabled,
+                            enter = expandVertically(spring(stiffness = Spring.StiffnessMediumLow)) + fadeIn(),
+                            exit = shrinkVertically(spring(stiffness = Spring.StiffnessMediumLow)) + fadeOut(),
+                        ) {
+                            Column(modifier = Modifier.fillMaxWidth()) {
+                                SheetCardDivider()
+                                SliderRow(
+                                    label = stringResource(R.string.book_fold_shadow_intensity),
+                                    valueText = "${state.bookFoldShadowIntensity}%",
+                                    value = state.bookFoldShadowIntensity.toFloat(),
+                                    valueRange = 10f..100f,
+                                    steps = 8,
+                                    onValueChange = { onBookFoldShadowIntensityChange(((it / 10f).roundToInt() * 10).coerceIn(10, 100)) },
+                                )
+                            }
+                        }
+                        SheetCardDivider()
+                        SliderRow(
+                            label = stringResource(R.string.double_page_spread_gap),
+                            valueText = if (state.doublePageSpreadGapDp == 0) stringResource(R.string.none) else "${state.doublePageSpreadGapDp}dp",
+                            value = state.doublePageSpreadGapDp.toFloat(),
+                            valueRange = 0f..24f,
+                            steps = 11,
+                            onValueChange = { onDoublePageSpreadGapDpChange(((it / 2f).roundToInt() * 2).coerceIn(0, 24)) },
+                        )
                     }
                 }
                 SheetCardDivider()

@@ -171,6 +171,16 @@ fun ReaderSettingsScreen(
     val defaultOrientationType by defaultOrientationTypePref.collectAsState()
     val readerThemePref = remember { preferences.readerTheme() }
     val readerTheme by readerThemePref.collectAsState()
+    val ambientEdgeBackgroundPref = remember { preferences.ambientEdgeBackground() }
+    val ambientEdgeBackground by ambientEdgeBackgroundPref.collectAsState()
+    val magnifyingLoupeEnabledPref = remember { preferences.magnifyingLoupeEnabled() }
+    val magnifyingLoupeEnabled by magnifyingLoupeEnabledPref.collectAsState()
+    val magnifyingLoupeZoomPref = remember { preferences.magnifyingLoupeZoom() }
+    val magnifyingLoupeZoom by magnifyingLoupeZoomPref.collectAsState()
+    val readerMicroStatusBarPref = remember { preferences.readerMicroStatusBar() }
+    val readerMicroStatusBar by readerMicroStatusBarPref.collectAsState()
+    val readerMicroStatusBatteryThresholdPref = remember { preferences.readerMicroStatusBatteryThreshold() }
+    val readerMicroStatusBatteryThreshold by readerMicroStatusBatteryThresholdPref.collectAsState()
     val fullscreenPref = remember { preferences.fullscreen() }
     val fullscreen by fullscreenPref.collectAsState()
     val keepScreenOnPref = remember { preferences.keepScreenOn() }
@@ -235,6 +245,14 @@ fun ReaderSettingsScreen(
     val automaticSplitsPage by automaticSplitsPagePref.collectAsState()
     val invertDoublePagesPref = remember { preferences.invertDoublePages() }
     val invertDoublePages by invertDoublePagesPref.collectAsState()
+    val virtualBlankPageAtStartPref = remember { preferences.virtualBlankPageAtStart() }
+    val virtualBlankPageAtStart by virtualBlankPageAtStartPref.collectAsState()
+    val bookFoldShadowEnabledPref = remember { preferences.bookFoldShadowEnabled() }
+    val bookFoldShadowEnabled by bookFoldShadowEnabledPref.collectAsState()
+    val bookFoldShadowIntensityPref = remember { preferences.bookFoldShadowIntensity() }
+    val bookFoldShadowIntensity by bookFoldShadowIntensityPref.collectAsState()
+    val doublePageSpreadGapDpPref = remember { preferences.doublePageSpreadGapDp() }
+    val doublePageSpreadGapDp by doublePageSpreadGapDpPref.collectAsState()
     val dualPageRotateToFitPref = remember { preferences.dualPageRotateToFit() }
     val dualPageRotateToFit by dualPageRotateToFitPref.collectAsState()
     val dualPageRotateToFitInvertPref = remember { preferences.dualPageRotateToFitInvert() }
@@ -443,6 +461,11 @@ fun ReaderSettingsScreen(
                 put("category_display", 2)
                 put(Keys.defaultOrientationType, 2)
                 put(Keys.readerTheme, 2)
+                put(Keys.ambientEdgeBackground, 2)
+                put(Keys.magnifyingLoupeEnabled, 2)
+                put(Keys.magnifyingLoupeZoom, 2)
+                put(Keys.readerMicroStatusBar, 2)
+                put(Keys.readerMicroStatusBatteryThreshold, 2)
                 put(Keys.fullscreen, 2)
                 put(Keys.keepScreenOn, 2)
                 put(Keys.showPageNumber, 2)
@@ -475,6 +498,10 @@ fun ReaderSettingsScreen(
                 put(Keys.pageLayout, 6)
                 put(Keys.automaticSplitsPage, 6)
                 put(Keys.invertDoublePages, 6)
+                put(Keys.virtualBlankPageAtStart, 6)
+                put(Keys.bookFoldShadowEnabled, 6)
+                put(Keys.bookFoldShadowIntensity, 6)
+                put(Keys.doublePageSpreadGapDp, 6)
                 put(Keys.dualPageRotateToFit, 6)
                 put(Keys.dualPageRotateToFitInvert, 6)
                 var nextIdx = 7
@@ -801,6 +828,65 @@ fun ReaderSettingsScreen(
                         shapes = shapes,
                         highlighted = highlightedKey == Keys.showPageNumber,
                     )
+                }
+                item { shapes ->
+                    SwitchPreferenceRow(
+                        title = stringResource(R.string.ambient_edge_background_long),
+                        summary = stringResource(R.string.ambient_edge_background_summary),
+                        checked = ambientEdgeBackground,
+                        onCheckedChange = { ambientEdgeBackgroundPref.set(it) },
+                        shapes = shapes,
+                        highlighted = highlightedKey == Keys.ambientEdgeBackground,
+                    )
+                }
+                item { shapes ->
+                    SwitchPreferenceRow(
+                        title = stringResource(R.string.magnifying_loupe),
+                        summary = stringResource(R.string.magnifying_loupe_summary),
+                        checked = magnifyingLoupeEnabled,
+                        onCheckedChange = { magnifyingLoupeEnabledPref.set(it) },
+                        shapes = shapes,
+                        highlighted = highlightedKey == Keys.magnifyingLoupeEnabled,
+                    )
+                }
+                if (magnifyingLoupeEnabled) {
+                    item { shapes ->
+                        val clampedZoom = magnifyingLoupeZoom.coerceIn(2f, 3f)
+                        SliderPreferenceRow(
+                            title = stringResource(R.string.magnifying_loupe_zoom),
+                            value = clampedZoom,
+                            valueRange = 2f..3f,
+                            steps = 9,
+                            valueLabel = String.format(java.util.Locale.US, "%.1fx", clampedZoom),
+                            onValueChange = { magnifyingLoupeZoomPref.set((it * 10f).roundToInt() / 10f) },
+                            shapes = shapes,
+                            highlighted = highlightedKey == Keys.magnifyingLoupeZoom,
+                        )
+                    }
+                }
+                item { shapes ->
+                    SwitchPreferenceRow(
+                        title = stringResource(R.string.reader_micro_status_bar),
+                        summary = stringResource(R.string.reader_micro_status_bar_summary),
+                        checked = readerMicroStatusBar,
+                        onCheckedChange = { readerMicroStatusBarPref.set(it) },
+                        shapes = shapes,
+                        highlighted = highlightedKey == Keys.readerMicroStatusBar,
+                    )
+                }
+                if (readerMicroStatusBar) {
+                    item { shapes ->
+                        SliderPreferenceRow(
+                            title = stringResource(R.string.reader_micro_status_battery_threshold),
+                            value = readerMicroStatusBatteryThreshold.toFloat(),
+                            valueRange = 5f..100f,
+                            steps = 18,
+                            valueLabel = "$readerMicroStatusBatteryThreshold%",
+                            onValueChange = { readerMicroStatusBatteryThresholdPref.set(((it / 5f).roundToInt() * 5).coerceIn(5, 100)) },
+                            shapes = shapes,
+                            highlighted = highlightedKey == Keys.readerMicroStatusBatteryThreshold,
+                        )
+                    }
                 }
                 if (showLandscapeCutout) {
                     item { shapes ->
@@ -1141,6 +1227,52 @@ fun ReaderSettingsScreen(
                             onCheckedChange = { invertDoublePagesPref.set(it) },
                             shapes = shapes,
                             highlighted = highlightedKey == Keys.invertDoublePages,
+                        )
+                    }
+                    item { shapes ->
+                        SwitchPreferenceRow(
+                            title = stringResource(R.string.virtual_blank_page_at_start),
+                            summary = stringResource(R.string.virtual_blank_page_at_start_summary),
+                            checked = virtualBlankPageAtStart,
+                            onCheckedChange = { virtualBlankPageAtStartPref.set(it) },
+                            shapes = shapes,
+                            highlighted = highlightedKey == Keys.virtualBlankPageAtStart,
+                        )
+                    }
+                    item { shapes ->
+                        SwitchPreferenceRow(
+                            title = stringResource(R.string.book_fold_shadow),
+                            summary = stringResource(R.string.book_fold_shadow_summary),
+                            checked = bookFoldShadowEnabled,
+                            onCheckedChange = { bookFoldShadowEnabledPref.set(it) },
+                            shapes = shapes,
+                            highlighted = highlightedKey == Keys.bookFoldShadowEnabled,
+                        )
+                    }
+                    if (bookFoldShadowEnabled) {
+                        item { shapes ->
+                            SliderPreferenceRow(
+                                title = stringResource(R.string.book_fold_shadow_intensity),
+                                value = bookFoldShadowIntensity.toFloat(),
+                                valueRange = 10f..100f,
+                                steps = 8,
+                                valueLabel = "$bookFoldShadowIntensity%",
+                                onValueChange = { bookFoldShadowIntensityPref.set(((it / 10f).roundToInt() * 10).coerceIn(10, 100)) },
+                                shapes = shapes,
+                                highlighted = highlightedKey == Keys.bookFoldShadowIntensity,
+                            )
+                        }
+                    }
+                    item { shapes ->
+                        SliderPreferenceRow(
+                            title = stringResource(R.string.double_page_spread_gap),
+                            value = doublePageSpreadGapDp.toFloat(),
+                            valueRange = 0f..24f,
+                            steps = 11,
+                            valueLabel = if (doublePageSpreadGapDp == 0) stringResource(R.string.none) else "${doublePageSpreadGapDp}dp",
+                            onValueChange = { doublePageSpreadGapDpPref.set(((it / 2f).roundToInt() * 2).coerceIn(0, 24)) },
+                            shapes = shapes,
+                            highlighted = highlightedKey == Keys.doublePageSpreadGapDp,
                         )
                     }
                 }

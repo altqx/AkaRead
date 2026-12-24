@@ -1680,4 +1680,22 @@
     <string name="about_upstream_credits_summary">Built upon Mihon &amp; TachiyomiJ2K</string>
     <string name="about_releases">Releases</string>
     <string name="about_changelog">Changelog</string>
+    <string name="ambient_edge_background">Ambient edge</string>
+    <string name="ambient_edge_background_long">Ambient page-edge color</string>
+    <string name="ambient_edge_background_summary">Match letterbox margins to the dominant perimeter color of each page</string>
+    <string name="magnifying_loupe">Magnifying loupe</string>
+    <string name="magnifying_loupe_summary">Hold and drag to inspect small text with an offset circular lens</string>
+    <string name="magnifying_loupe_zoom">Loupe magnification</string>
+    <string name="book_fold_shadow">Book-fold spine shadow</string>
+    <string name="book_fold_shadow_summary">Render a soft center crease shadow on dual-page spreads</string>
+    <string name="book_fold_shadow_intensity">Spine shadow intensity</string>
+    <string name="double_page_spread_gap">Spread center gap</string>
+    <string name="virtual_blank_page_at_start">Insert blank page at start</string>
+    <string name="virtual_blank_page_at_start_summary">Offset dual-page pairing by one page for cover alignment</string>
+    <string name="reader_micro_status_bar">Micro status bar</string>
+    <string name="reader_micro_status_bar_summary">Show a compact bottom strip with clock, low battery, page, and chapter ETA</string>
+    <string name="reader_micro_status_battery_threshold">Show battery below</string>
+    <string name="crop_and_share_panel">Crop &amp; share panel</string>
+    <string name="stitch_and_share_strips">Stitch &amp; share strips</string>
+    <string name="returned_to_previous_position">Returned to previous page</string>
 </resources>

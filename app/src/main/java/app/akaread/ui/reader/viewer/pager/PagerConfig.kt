@@ -45,13 +45,25 @@ class PagerConfig(
     var readerTheme = 0
         private set
 
+    var ambientEdgeBackground = false
+        private set
+
+    var spreadGapDp = 0
+        private set
+
+    val spreadGapPx: Int
+        get() = (spreadGapDp * viewer.activity.resources.displayMetrics.density).toInt().coerceAtLeast(0)
+
+    var virtualBlankPageAtStart = preferences.virtualBlankPageAtStart().get()
+        private set
+
     var cutoutBehavior = 0
         private set
 
     var isFullscreen = true
         private set
 
-    var shiftDoublePage = false
+    var shiftDoublePage = preferences.virtualBlankPageAtStart().get()
 
     var doublePages = preferences.pageLayout().get() == PageLayout.DOUBLE_PAGES.value
         set(value) {
@@ -129,6 +141,30 @@ class PagerConfig(
         preferences
             .readerTheme()
             .registerSkipInitial({ readerTheme = it }, { imagePropertyChangedListener?.invoke() })
+
+        preferences
+            .ambientEdgeBackground()
+            .registerSkipInitial({ ambientEdgeBackground = it }, { imagePropertyChangedListener?.invoke() })
+
+        preferences
+            .doublePageSpreadGapDp()
+            .registerSkipInitial({ spreadGapDp = it }, { imagePropertyChangedListener?.invoke() })
+
+        preferences
+            .virtualBlankPageAtStart()
+            .registerSkipInitial(
+                valueAssignment = {
+                    virtualBlankPageAtStart = it
+                    if (doublePages) {
+                        shiftDoublePage = it
+                    }
+                },
+                onChanged = {
+                    if (doublePages) {
+                        reloadChapterListener?.invoke(doublePages)
+                    }
+                },
+            )
 
         preferences
             .invertDoublePages()
