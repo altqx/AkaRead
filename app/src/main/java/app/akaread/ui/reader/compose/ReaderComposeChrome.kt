@@ -89,6 +89,7 @@ class ReaderComposeChromeState {
     var shiftTopIconRes by mutableStateOf(R.drawable.ic_page_next_outline_24dp)
     var isChapterBookmarked by mutableStateOf(false)
     var canOpenChapterInBrowser by mutableStateOf(false)
+    var showChapterDiscussions by mutableStateOf(false)
     var hasBackgroundMusic by mutableStateOf(false)
     var isBackgroundMusicMuted by mutableStateOf(false)
     var isAutoScrolling by mutableStateOf(false)
@@ -154,6 +155,7 @@ data class ReaderChromeHandlers(
     val onShowAutoScrollControlsChange: (Boolean) -> Unit = {},
     val onOpenInBrowser: () -> Unit = {},
     val onShareChapterUrl: () -> Unit = {},
+    val onOpenChapterDiscussions: () -> Unit = {},
     val onSeekProgressChange: (Float) -> Unit = {},
     val onSeekProgressFinished: () -> Unit = {},
     val onPreviousChapter: () -> Unit = {},
@@ -357,7 +359,7 @@ fun ReaderComposeChromeRoot(
                             },
                     )
                 }
-                if (state.canOpenChapterInBrowser) {
+                if (state.canOpenChapterInBrowser || state.showChapterDiscussions) {
                     var overflowExpanded by remember { mutableStateOf(false) }
                     Box {
                         IconButton(onClick = { overflowExpanded = true }) {
@@ -370,20 +372,31 @@ fun ReaderComposeChromeRoot(
                             expanded = overflowExpanded,
                             onDismissRequest = { overflowExpanded = false },
                         ) {
-                            AkaDropdownMenuItem(
-                                text = stringResource(R.string.open_in_browser),
-                                onClick = {
-                                    overflowExpanded = false
-                                    handlers.onOpenInBrowser()
-                                },
-                            )
-                            AkaDropdownMenuItem(
-                                text = stringResource(R.string.share_chapter),
-                                onClick = {
-                                    overflowExpanded = false
-                                    handlers.onShareChapterUrl()
-                                },
-                            )
+                            if (state.canOpenChapterInBrowser) {
+                                AkaDropdownMenuItem(
+                                    text = stringResource(R.string.open_in_browser),
+                                    onClick = {
+                                        overflowExpanded = false
+                                        handlers.onOpenInBrowser()
+                                    },
+                                )
+                                AkaDropdownMenuItem(
+                                    text = stringResource(R.string.share_chapter),
+                                    onClick = {
+                                        overflowExpanded = false
+                                        handlers.onShareChapterUrl()
+                                    },
+                                )
+                            }
+                            if (state.showChapterDiscussions) {
+                                AkaDropdownMenuItem(
+                                    text = stringResource(R.string.chapter_discussions),
+                                    onClick = {
+                                        overflowExpanded = false
+                                        handlers.onOpenChapterDiscussions()
+                                    },
+                                )
+                            }
                         }
                     }
                 }

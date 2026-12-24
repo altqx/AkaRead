@@ -738,6 +738,8 @@ class PreferencesHelper(
 
     fun alwaysShowChapterTransition() = flowPrefs.getBoolean(Keys.alwaysShowChapterTransition, true)
 
+    fun showChapterDiscussions() = flowPrefs.getBoolean(Keys.showChapterDiscussions, false)
+
     fun deleteRemovedChapters() = flowPrefs.getInt(Keys.deleteRemovedChapters, 0)
 
     fun removeBookmarkedChapters() = flowPrefs.getBoolean("pref_remove_bookmarked", false)

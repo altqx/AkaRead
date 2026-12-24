@@ -27,9 +27,13 @@ import app.akaread.core.preferences.StoragePreferences
 import app.akaread.core.preferences.UpdatePreferences
 import app.akaread.data.cache.ChapterCache
 import app.akaread.data.cache.CoverCache
+import app.akaread.data.community.ChapterDiscussionService
+import app.akaread.data.community.FranchiseRelationCache
+import app.akaread.data.community.FranchiseRelationGraph
 import app.akaread.data.database.DatabaseHelper
 import app.akaread.data.download.DownloadManager
 import app.akaread.data.library.CustomMangaManager
+import app.akaread.data.library.UpdateErrorTriageStore
 import app.akaread.data.preference.AndroidPreferenceStore
 import app.akaread.data.preference.PreferenceStore
 import app.akaread.data.preference.PreferencesHelper
@@ -44,6 +48,7 @@ import app.akaread.source.SourceManager
 import app.akaread.ui.library.smart.CategoryAutoMoveEngine
 import app.akaread.ui.library.smart.CategorySubFolderManager
 import app.akaread.ui.library.smart.SmartCategoryManager
+import app.akaread.ui.source.feeds.SavedSearchFeedManager
 import app.akaread.util.chapter.ChapterFilter
 import app.akaread.util.manga.MangaShortcutManager
 import dev.zacsweers.metro.AppScope
@@ -105,6 +110,10 @@ interface AkaReadAppGraph {
     val smartCategoryManager: SmartCategoryManager
     val categorySubFolderManager: CategorySubFolderManager
     val categoryAutoMoveEngine: CategoryAutoMoveEngine
+    val chapterDiscussionService: ChapterDiscussionService
+    val franchiseRelationGraph: FranchiseRelationGraph
+    val savedSearchFeedManager: SavedSearchFeedManager
+    val updateErrorTriageStore: UpdateErrorTriageStore
 
     @Provides
     @SingleIn(AppScope::class)
@@ -342,6 +351,45 @@ interface AkaReadAppGraph {
         preferenceStore: PreferenceStore,
         json: Json,
     ): CategoryAutoMoveEngine = CategoryAutoMoveEngine(preferenceStore, json)
+
+    @Provides
+    @SingleIn(AppScope::class)
+    fun provideChapterDiscussionService(
+        networkHelper: NetworkHelper,
+        json: Json,
+    ): ChapterDiscussionService = ChapterDiscussionService(networkHelper.client, json)
+
+    @Provides
+    @SingleIn(AppScope::class)
+    fun provideFranchiseRelationGraph(
+        context: Context,
+        clock: Clock,
+        json: Json,
+    ): FranchiseRelationGraph =
+        FranchiseRelationGraph(
+            cache =
+                FranchiseRelationCache(
+                    clock = clock,
+                    cacheDir = java.io.File(context.cacheDir, "franchise_relations"),
+                    json = json,
+                ),
+        )
+
+    @Provides
+    @SingleIn(AppScope::class)
+    fun provideSavedSearchFeedManager(
+        preferenceStore: PreferenceStore,
+        json: Json,
+        clock: Clock,
+    ): SavedSearchFeedManager = SavedSearchFeedManager(preferenceStore, json, clock)
+
+    @Provides
+    @SingleIn(AppScope::class)
+    fun provideUpdateErrorTriageStore(
+        preferenceStore: PreferenceStore,
+        clock: Clock,
+        json: Json,
+    ): UpdateErrorTriageStore = UpdateErrorTriageStore(preferenceStore, clock, json)
 
     @DependencyGraph.Factory
     fun interface Factory {

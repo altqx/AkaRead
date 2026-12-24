@@ -299,7 +299,8 @@ class MyAnimeListApi(
 
     companion object {
         // Registered under Saud-97's MAL account
-        private const val clientId = "96b709ebf441e6daf9887156459ae568"
+        internal const val CLIENT_ID = "96b709ebf441e6daf9887156459ae568"
+        private const val clientId = CLIENT_ID
 
         private const val baseOAuthUrl = "https://myanimelist.net/v1/oauth2"
         private const val baseApiUrl = "https://api.myanimelist.net/v2"

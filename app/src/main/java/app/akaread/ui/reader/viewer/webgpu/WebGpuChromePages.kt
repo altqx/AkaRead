@@ -237,6 +237,13 @@ class TransitionPage(
         val toState = toChapter?.stateFlow?.collectAsState()?.value
         val isLoading = toState is ReaderChapter.State.Loading
         val errorMessage = (toState as? ReaderChapter.State.Error)?.let { it.error.message.orEmpty() }
+        val showDiscussions = preferences.showChapterDiscussions().get() && manga != null && fromChapter != null
+        val onOpenDiscussions: (() -> Unit)? =
+            if (showDiscussions) {
+                { viewer.activity.openChapterDiscussions(fromChapter.chapter) }
+            } else {
+                null
+            }
 
         val containerModifier =
             if (viewer is WebGpuViewerContinuous) {
@@ -277,6 +284,8 @@ class TransitionPage(
                     ChapterTransitionContent(
                         emptyMessage = stringResource(R.string.theres_no_next_chapter),
                         textColor = textColor,
+                        showDiscussions = showDiscussions,
+                        onOpenDiscussions = onOpenDiscussions,
                     )
                 }
                 isPrevTransition -> {
@@ -305,6 +314,8 @@ class TransitionPage(
                         isLoading = isLoading,
                         errorMessage = errorMessage,
                         onRetry = toChapter?.let { ch -> { viewer.activity.requestPreloadChapter(ch) } },
+                        showDiscussions = showDiscussions,
+                        onOpenDiscussions = onOpenDiscussions,
                     )
                 }
             }

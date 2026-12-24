@@ -78,6 +78,7 @@ import com.google.android.material.transition.platform.MaterialContainerTransfor
 import com.google.android.material.transition.platform.MaterialContainerTransformSharedElementCallback
 import app.akaread.BuildConfig
 import app.akaread.R
+import app.akaread.data.community.ChapterDiscussionService
 import app.akaread.data.database.models.Chapter
 import app.akaread.data.database.models.Manga
 import app.akaread.data.preference.asImmediateFlowIn
@@ -1373,6 +1374,7 @@ class ReaderActivity :
             preferences.keepScreenOn().asFlow(),
             preferences.readerShowFullMenuOnTap().asFlow(),
             preferences.alwaysShowChapterTransition().asFlow(),
+            preferences.showChapterDiscussions().asFlow(),
             preferences.autoScrollSpeed().asFlow(),
             preferences.autoScrollControls().asFlow(),
             preferences.flashOnPageChange().asFlow(),
@@ -1496,6 +1498,7 @@ class ReaderActivity :
             },
             onOpenInBrowser = { openChapterInBrowser() },
             onShareChapterUrl = { shareChapterUrl() },
+            onOpenChapterDiscussions = { openChapterDiscussions() },
             onSeekProgressChange = { onComposeSeekProgressChange(it) },
             onSeekProgressFinished = { onComposeSeekFinished() },
             onPreviousChapter = { loadAdjacentChapterByDirection(false) },
@@ -3326,6 +3329,7 @@ class ReaderActivity :
     private fun syncComposeTopBarChapterState(chapter: Chapter? = viewModel.getCurrentChapter()?.chapter) {
         composeChromeState.isChapterBookmarked = chapter?.bookmark ?: false
         composeChromeState.canOpenChapterInBrowser = viewModel.getSource() != null && viewModel.getChapterUrl(chapter) != null
+        composeChromeState.showChapterDiscussions = preferences.showChapterDiscussions().get() && viewModel.manga != null
     }
 
     fun onChapterBookmarkChanged(chapter: Chapter) {
@@ -3376,6 +3380,20 @@ class ReaderActivity :
     private fun openChapterInBrowser() {
         val chapterUrl = viewModel.getChapterUrl() ?: return
         openInBrowser(chapterUrl, forceBrowser = true, fullBrowser = true)
+    }
+
+    fun openChapterDiscussions(chapter: Chapter? = viewModel.getCurrentChapter()?.chapter) {
+        if (!preferences.showChapterDiscussions().get()) return
+        val manga = viewModel.manga ?: return
+        val chapterNumber = chapter?.chapter_number?.takeIf { it >= 0f }
+        val chapterLabel = chapter?.preferredChapterName(this, manga, preferences)
+        val url =
+            ChapterDiscussionService.buildRedditSearchUrl(
+                seriesTitle = manga.title,
+                chapterNumber = chapterNumber,
+                chapterLabel = chapterLabel,
+            )
+        openInBrowser(url)
     }
 
     private fun shareChapterUrl() {
@@ -3469,6 +3487,10 @@ class ReaderActivity :
 
             preferences.alwaysShowChapterTransition().asImmediateFlowIn(scope) {
                 showNewChapter = it
+            }
+
+            preferences.showChapterDiscussions().asImmediateFlowIn(scope) {
+                syncComposeTopBarChapterState()
             }
 
             preferences.pageLayout().asImmediateFlowIn(scope) { setBottomNavButtons(it) }

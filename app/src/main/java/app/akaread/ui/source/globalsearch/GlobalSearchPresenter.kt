@@ -11,6 +11,7 @@ import eu.kanade.tachiyomi.source.Source
 import app.akaread.source.SourceManager
 import eu.kanade.tachiyomi.source.model.SManga
 import app.akaread.ui.base.presenter.BaseCoroutinePresenter
+import app.akaread.ui.source.feeds.SavedSearchFeedManager
 import app.akaread.ui.source.searchhistory.FilterApplyResult
 import app.akaread.ui.source.searchhistory.SavedFilter
 import app.akaread.ui.source.searchhistory.applyTo
@@ -51,6 +52,7 @@ open class GlobalSearchPresenter(
     val db: DatabaseHelper = AppGraph.get().databaseHelper,
     private val preferences: PreferencesHelper = AppGraph.get().preferencesHelper,
     private val coverCache: CoverCache = AppGraph.get().coverCache,
+    private val savedSearchFeedManager: SavedSearchFeedManager = AppGraph.get().savedSearchFeedManager,
 ) : BaseCoroutinePresenter<GlobalSearchController>() {
     /** Enabled sources. */
     var sources: List<CatalogueSource> = emptyList()
@@ -333,6 +335,7 @@ open class GlobalSearchPresenter(
                                     source
                                         .getSearchManga(1, query, filterList)
                                         .mangas
+                                        .let { savedSearchFeedManager.filterResults(it) }
                                         .take(10)
                                         .map { networkToLocalManga(it, source.id) }
                                 } catch (e: CancellationException) {

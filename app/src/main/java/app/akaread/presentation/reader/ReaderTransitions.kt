@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.text.InlineTextContent
 import androidx.compose.foundation.text.appendInlineContent
+import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
@@ -59,6 +60,8 @@ fun ChapterTransitionContent(
     isLoading: Boolean = false,
     errorMessage: String? = null,
     onRetry: (() -> Unit)? = null,
+    showDiscussions: Boolean = false,
+    onOpenDiscussions: (() -> Unit)? = null,
 ) {
     Column(
         modifier = modifier.fillMaxWidth(),
@@ -140,6 +143,19 @@ fun ChapterTransitionContent(
                     Text(text = stringResource(R.string.retry))
                 }
             }
+        }
+
+        if (showDiscussions && onOpenDiscussions != null) {
+            Spacer(modifier = Modifier.height(16.dp))
+            AssistChip(
+                onClick = onOpenDiscussions,
+                label = {
+                    Text(
+                        text = stringResource(R.string.chapter_discussions),
+                        color = textColor,
+                    )
+                },
+            )
         }
     }
 }

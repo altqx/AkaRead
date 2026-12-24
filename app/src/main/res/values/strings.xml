@@ -677,6 +677,7 @@
     <string name="action_bookmark">Bookmark</string>
     <string name="action_remove_bookmark">Remove bookmark</string>
     <string name="share_chapter">Share chapter</string>
+    <string name="chapter_discussions">Discussions</string>
     <string name="source_not_installed_">Source not installed: %1$s</string>
     <string name="no_description">No description</string>
     <string name="mark_all_chapters_as_read">Mark all chapters as read?</string>

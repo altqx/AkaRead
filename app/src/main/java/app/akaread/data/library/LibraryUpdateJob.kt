@@ -113,6 +113,7 @@ class LibraryUpdateJob(
     private val trackManager: TrackManager = AppGraph.get().trackManager
     private val mangaShortcutManager: MangaShortcutManager = AppGraph.get().mangaShortcutManager
     private val customMangaManager: CustomMangaManager = AppGraph.get().customMangaManager
+    private val updateErrorTriageStore: UpdateErrorTriageStore = AppGraph.get().updateErrorTriageStore
 
     private val queueLock = Any()
 
@@ -662,9 +663,11 @@ class LibraryUpdateJob(
         val resolvedSource = sourceManager.get(source)
         if (resolvedSource == null) {
             val message = context.getString(R.string.source_not_installed)
+            val sourceName = sourceManager.getOrStub(source).name
             while (true) {
                 val manga = queue.poll() ?: break
                 failedUpdates[manga] = message
+                updateErrorTriageStore.recordFailure(manga, sourceName, fallbackMessage = message)
             }
             return false
         }
@@ -741,12 +744,14 @@ class LibraryUpdateJob(
                     sendUpdate(manga.id)
                 }
             }
+            manga.id?.let(updateErrorTriageStore::markResolved)
         } catch (e: CancellationException) {
             throw e
         } catch (e: VirtualMachineError) {
             throw e
         } catch (e: Throwable) {
             failedUpdates[manga] = e.message ?: e::class.java.simpleName
+            updateErrorTriageStore.recordFailure(manga, source.name, throwable = e)
             Timber.e(e, "Failed updating local manga: ${manga.title}")
         }
     }
@@ -853,6 +858,7 @@ class LibraryUpdateJob(
                         }
                     }
                 }
+                manga.id?.let(updateErrorTriageStore::markResolved)
                 return@coroutineScope chapterHasDownloads
             } catch (e: CancellationException) {
                 throw e
@@ -860,6 +866,7 @@ class LibraryUpdateJob(
                 throw e
             } catch (e: Throwable) {
                 failedUpdates[manga] = e.message ?: e::class.java.simpleName
+                updateErrorTriageStore.recordFailure(manga, source.name, throwable = e)
                 Timber.e(e, "Failed updating: ${manga.title}")
                 return@coroutineScope false
             }

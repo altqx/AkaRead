@@ -4,6 +4,7 @@ import android.content.Context
 import app.akaread.extension.abi.NetworkDelegate
 import app.akaread.network.interceptor.CloudflareInterceptor
 import app.akaread.network.interceptor.DEFAULT_CLOUDFLARE_FAILURE_MESSAGE
+import app.akaread.network.interceptor.SourceRateLimitBackoffInterceptor
 import app.akaread.network.interceptor.UncaughtExceptionInterceptor
 import app.akaread.network.interceptor.UserAgentInterceptor
 import app.akaread.network.interceptor.WebViewChallengeException
@@ -41,6 +42,8 @@ class NetworkClientFactory(
 ) : NetworkDelegate {
     override val cookieJar = AndroidCookieJar()
 
+    val rateLimitBackoffInterceptor = SourceRateLimitBackoffInterceptor()
+
     override val client: OkHttpClient by lazy {
         val webViewResolver =
             WebViewChallengeResolver(
@@ -67,6 +70,7 @@ class NetworkClientFactory(
             .cache(Cache(File(context.cacheDir, "network_cache"), 25L * 1024 * 1024))
             .addInterceptor(UncaughtExceptionInterceptor())
             .addInterceptor(UserAgentInterceptor(::defaultUserAgent))
+            .addInterceptor(rateLimitBackoffInterceptor)
             .addInterceptor(CompressionInterceptor(Gzip, Brotli, Zstd))
             .apply {
                 if (config.verboseLogging()) {

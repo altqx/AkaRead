@@ -13,6 +13,7 @@ import eu.kanade.tachiyomi.source.model.Filter
 import eu.kanade.tachiyomi.source.model.FilterList
 import eu.kanade.tachiyomi.source.model.SManga
 import app.akaread.ui.base.presenter.BaseCoroutinePresenter
+import app.akaread.ui.source.feeds.SavedSearchFeedManager
 import app.akaread.ui.source.filter.CheckboxItem
 import app.akaread.ui.source.filter.CheckboxSectionItem
 import app.akaread.ui.source.filter.GroupItem
@@ -54,6 +55,7 @@ open class BrowseSourcePresenter(
     val db: DatabaseHelper = AppGraph.get().databaseHelper,
     val prefs: PreferencesHelper = AppGraph.get().preferencesHelper,
     private val coverCache: CoverCache = AppGraph.get().coverCache,
+    private val savedSearchFeedManager: SavedSearchFeedManager = AppGraph.get().savedSearchFeedManager,
 ) : BaseCoroutinePresenter<BrowseSourceController>() {
     /**
      * Selected source.
@@ -248,6 +250,7 @@ open class BrowseSourcePresenter(
                             val rawMangas =
                                 second
                                     .map { networkToLocalManga(it, sourceId) }
+                                    .let { savedSearchFeedManager.filterResults(it) }
                                     .filter { !prefs.hideInLibraryItems().get() || !it.favorite }
                             if (rawMangas.isEmpty() && page == 1) {
                                 withUIContext { view?.onAddPageError(NoResultsException()) }
