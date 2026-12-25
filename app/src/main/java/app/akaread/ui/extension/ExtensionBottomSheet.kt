@@ -6,6 +6,7 @@ import android.util.AttributeSet
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
+import android.view.inputmethod.InputMethodManager
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -24,6 +25,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.compose.ui.unit.dp
 import androidx.constraintlayout.widget.ConstraintLayout
+import androidx.core.view.WindowInsetsCompat.Type.ime
 import androidx.core.view.WindowInsetsCompat.Type.systemBars
 import androidx.core.view.updatePaddingRelative
 import androidx.lifecycle.LifecycleOwner
@@ -47,15 +49,16 @@ import app.akaread.extension.model.Extension
 import app.akaread.extension.model.InstallStep
 import app.akaread.extension.model.InstalledExtensionsOrder
 import app.akaread.extension.util.ExtensionInstaller
+import app.akaread.presentation.browse.ExtensionSheetToolbar
 import app.akaread.presentation.browse.ExtensionsSheetContent
 import app.akaread.presentation.browse.ExtensionsSheetState
 import app.akaread.presentation.browse.ExtensionsSheetTab
 import app.akaread.presentation.core.components.ExpressiveSegmentedTabRow
 import app.akaread.presentation.core.components.ExpressiveTabItem
-import app.akaread.ui.base.CenteredToolbar
 import app.akaread.ui.extension.compose.toExtensionsSheetState
 import app.akaread.ui.extension.details.ExtensionDetailsController
 import app.akaread.ui.main.MainActivity
+import app.akaread.ui.main.compose.mainShellState
 import app.akaread.ui.migration.BaseMigrationInterface
 import app.akaread.ui.migration.MangaAdapter
 import app.akaread.ui.migration.MangaItem
@@ -105,7 +108,7 @@ class ExtensionBottomSheet
             get() = listOf(extAdapter, migAdapter)
 
         val presenter = ExtensionBottomPresenter()
-        var currentSourceTitle: String? = null
+        var currentSourceTitle by mutableStateOf<String?>(null)
 
         private var extensions: List<ExtensionItem> = emptyList()
         var canExpand = false
@@ -119,7 +122,7 @@ class ExtensionBottomSheet
         val migrationFrameLayout: RecyclerWithScrollerView?
             get() = binding.pager.findViewWithTag("TabbedRecycler1") as? RecyclerWithScrollerView
 
-        val sheetToolbarView: CenteredToolbar
+        val sheetToolbarView: ComposeView
             get() = binding.sheetToolbar
         val composeTabsView: ComposeView
             get() = binding.composeTabs
@@ -140,6 +143,13 @@ class ExtensionBottomSheet
             private set
         var extensionUpdateBadgeCount by mutableIntStateOf(0)
             private set
+        private var searchState by mutableStateOf(ExtensionSheetSearchState())
+        val isSearchActive: Boolean
+            get() = searchState.isActive
+        val searchQuery: String
+            get() = searchState.query
+        private var pendingSearchFocus by mutableStateOf(false)
+        private var migrationSortOrder by mutableIntStateOf(0)
         private var extBottomPaddingPx by mutableStateOf(0)
         private var installPrivately = false
         private var isLoadingExtensions = false
@@ -148,6 +158,7 @@ class ExtensionBottomSheet
         private var drawJob: Job? = null
         private var hasFetchedOnline = false
         private var lastOnlineFetchElapsedMs = 0L
+        private var lastFetchedRepos: Set<String>? = null
 
         override fun onFinishInflate() {
             super.onFinishInflate()
@@ -168,6 +179,7 @@ class ExtensionBottomSheet
             installPrivately =
                 presenter.preferences.extensionInstaller().get() == ExtensionInstaller.PRIVATE
             extAdapter?.installPrivately = installPrivately
+            migrationSortOrder = presenter.preferences.migrationSourceOrder().get()
 
             binding.pager.adapter = TabbedSheetAdapter()
             binding.tabs.setupWithViewPager(binding.pager)
@@ -176,14 +188,20 @@ class ExtensionBottomSheet
                 object : ViewPager.SimpleOnPageChangeListener() {
                     override fun onPageSelected(position: Int) {
                         selectedOuterTab = position
+                        if (position != 0) {
+                            clearSearchFocus()
+                            searchState = searchState.onTabChanged(onExtensionTab = false)
+                        }
                     }
                 },
             )
+            setupComposeToolbar()
             setupComposeTabs()
             binding.pager.doOnApplyWindowInsetsCompat { _, insets, _ ->
                 val bottomBar = controller.activityBinding?.bottomNav
                 val bottomH = bottomBar?.height ?: insets.getInsets(systemBars()).bottom
-                extBottomPaddingPx = bottomH
+                val imeBottom = insets.getInsets(ime()).bottom
+                extBottomPaddingPx = maxOf(bottomH, imeBottom)
                 migrationFrameLayout?.binding?.recycler?.updatePaddingRelative(bottom = bottomH)
             }
             binding.tabs.addOnTabSelectedListener(
@@ -243,16 +261,29 @@ class ExtensionBottomSheet
             migrationFrameLayout?.binding?.recycler?.isNestedScrollingEnabled = binding.pager.currentItem == 1
         }
 
-        fun markOnlineExtensionsFetched() {
+        fun markOnlineExtensionsFetched(repos: Set<String>? = null) {
             hasFetchedOnline = true
             lastOnlineFetchElapsedMs = SystemClock.elapsedRealtime()
+            lastFetchedRepos = repos ?: presenter.preferences.extensionRepos().get()
         }
 
         fun fetchOnlineExtensionsIfNeeded() {
-            if (isLoadingExtensions) return
-            val now = SystemClock.elapsedRealtime()
-            val isStale = !hasFetchedOnline || now - lastOnlineFetchElapsedMs >= ONLINE_FETCH_TTL_MS
-            if (shouldCallApi || isStale) {
+            val currentRepos = presenter.preferences.extensionRepos().get()
+            val effectiveLastFetchedRepos =
+                presenter.lastFetchedExtensionRepos ?: lastFetchedRepos
+            val shouldFetch =
+                shouldFetchOnlineExtensions(
+                    isLoading = isLoadingExtensions || presenter.isFetchingAvailableExtensions,
+                    shouldCallApi = shouldCallApi,
+                    hasFetchedOnline = hasFetchedOnline || presenter.lastFetchedExtensionRepos != null,
+                    lastOnlineFetchElapsedMs = lastOnlineFetchElapsedMs,
+                    nowElapsedMs = SystemClock.elapsedRealtime(),
+                    ttlMs = ONLINE_FETCH_TTL_MS,
+                    currentRepos = currentRepos,
+                    lastFetchedRepos = effectiveLastFetchedRepos,
+                    hasError = presenter.hasAvailableExtensionsError,
+                )
+            if (shouldFetch) {
                 shouldCallApi = false
                 presenter.findAvailableExtensions()
             }
@@ -273,14 +304,62 @@ class ExtensionBottomSheet
         }
 
         fun updateExtTitle(extCount: Int = presenter.getExtensionUpdateCount()) {
+            val changed = extensionUpdateBadgeCount != extCount
             extensionUpdateBadgeCount = extCount
             if (extensionsState.updateCount != extCount) {
                 extensionsState = extensionsState.copy(updateCount = extCount)
             }
-            if (extCount > 0) {
-                binding.tabs.getTabAt(0)?.orCreateBadge
-            } else {
-                binding.tabs.getTabAt(0)?.removeBadge()
+            if (changed) {
+                if (extCount > 0) {
+                    binding.tabs.getTabAt(0)?.orCreateBadge
+                } else {
+                    binding.tabs.getTabAt(0)?.removeBadge()
+                }
+            }
+        }
+
+        fun syncMigrationSortOrder() {
+            migrationSortOrder = presenter.preferences.migrationSourceOrder().get()
+        }
+
+        fun clearSearchFocus() {
+            pendingSearchFocus = false
+            binding.sheetToolbar.clearFocus()
+            val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+            imm?.hideSoftInputFromWindow(windowToken, 0)
+        }
+
+        fun onSheetCollapsed() {
+            clearSearchFocus()
+            searchState = searchState.onSheetCollapsed()
+        }
+
+        private fun openSearch() {
+            searchState = searchState.open()
+            pendingSearchFocus = true
+            if (::controller.isInitialized) {
+                controller.mainShellState?.requestBlurRefresh()
+            }
+        }
+
+        private fun updateSearchQuery(query: String) {
+            if (searchState.query == query) return
+            searchState = searchState.updateQuery(query)
+            drawExtensions()
+            if (::controller.isInitialized) {
+                controller.mainShellState?.requestBlurRefresh()
+            }
+        }
+
+        private fun closeSearch() {
+            clearSearchFocus()
+            val hadQuery = searchState.query.isNotEmpty()
+            searchState = searchState.close()
+            if (hadQuery) {
+                drawExtensions()
+            }
+            if (::controller.isInitialized) {
+                controller.mainShellState?.requestBlurRefresh()
             }
         }
 
@@ -565,7 +644,7 @@ class ExtensionBottomSheet
 
         fun drawExtensions() {
             val currentExtensions = extensions
-            val query = if (::controller.isInitialized) controller.extQuery else ""
+            val query = searchState.query
             val sortOrder = presenter.preferences.installedExtensionsOrder().get()
             val tab = selectedExtTab
             val updateCount = presenter.getExtensionUpdateCount()
@@ -608,14 +687,14 @@ class ExtensionBottomSheet
 
         fun canStillGoBack(): Boolean =
             (binding.tabs.selectedTabPosition == 1 && migAdapter is MangaAdapter) ||
-                (binding.tabs.selectedTabPosition == 0 && binding.sheetToolbar.hasExpandedActionView())
+                (binding.tabs.selectedTabPosition == 0 && searchState.isActive)
 
         fun canGoBack(): Boolean =
             if (binding.tabs.selectedTabPosition == 1 && migAdapter is MangaAdapter) {
                 presenter.deselectSource()
                 false
-            } else if (binding.sheetToolbar.hasExpandedActionView()) {
-                binding.sheetToolbar.collapseActionView()
+            } else if (binding.tabs.selectedTabPosition == 0 && searchState.isActive) {
+                closeSearch()
                 false
             } else {
                 true
@@ -697,6 +776,46 @@ class ExtensionBottomSheet
             lifecycleOwner?.let { view.setViewTreeLifecycleOwner(it) }
             viewModelOwner?.let { view.setViewTreeViewModelStoreOwner(it) }
             savedStateOwner?.let { view.setViewTreeSavedStateRegistryOwner(it) }
+        }
+
+        private fun setupComposeToolbar() {
+            binding.sheetToolbar.setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnDetachedFromWindow)
+            attachViewTreeOwners(binding.sheetToolbar, context)
+            binding.sheetToolbar.setContent {
+                AppComposeTheme {
+                    ExtensionSheetToolbar(
+                        selectedOuterTab = selectedOuterTab,
+                        migrationTitle = currentSourceTitle,
+                        searchActive = searchState.isActive,
+                        searchQuery = searchState.query,
+                        pendingSearchFocus = pendingSearchFocus,
+                        onSearchFocusConsumed = { pendingSearchFocus = false },
+                        onSearchOpen = { openSearch() },
+                        onSearchClose = { closeSearch() },
+                        onSearchQueryChange = { updateSearchQuery(it) },
+                        onCloseClick = {
+                            clearSearchFocus()
+                            sheetBehavior?.collapse()
+                        },
+                        onFilterClick = {
+                            clearSearchFocus()
+                            controller.openExtensionFilter()
+                        },
+                        onReposClick = {
+                            clearSearchFocus()
+                            controller.openExtensionRepos()
+                        },
+                        migrationSortOrder = migrationSortOrder,
+                        onMigrationSortOrderChange = { order ->
+                            presenter.preferences.migrationSourceOrder().set(order)
+                            migrationSortOrder = order
+                            presenter.refreshMigrations()
+                        },
+                        onSourcesSettingsClick = { controller.openSourcesSettings() },
+                        onMigrationGuideClick = { controller.openMigrationGuide() },
+                    )
+                }
+            }
         }
 
         private fun setupComposeTabs() {
@@ -907,3 +1026,46 @@ class ExtensionBottomSheet
             private const val ONLINE_FETCH_TTL_MS = 5 * 60 * 1000L
         }
     }
+
+internal data class ExtensionSheetSearchState(
+    val isActive: Boolean = false,
+    val query: String = "",
+) {
+    fun open(): ExtensionSheetSearchState = copy(isActive = true)
+
+    fun updateQuery(newQuery: String): ExtensionSheetSearchState = copy(isActive = true, query = newQuery)
+
+    fun close(): ExtensionSheetSearchState = ExtensionSheetSearchState(isActive = false, query = "")
+
+    fun onTabChanged(onExtensionTab: Boolean): ExtensionSheetSearchState =
+        if (!onExtensionTab && query.isEmpty()) {
+            copy(isActive = false)
+        } else {
+            this
+        }
+
+    fun onSheetCollapsed(): ExtensionSheetSearchState =
+        if (query.isEmpty()) {
+            copy(isActive = false)
+        } else {
+            this
+        }
+}
+
+internal fun shouldFetchOnlineExtensions(
+    isLoading: Boolean,
+    shouldCallApi: Boolean,
+    hasFetchedOnline: Boolean,
+    lastOnlineFetchElapsedMs: Long,
+    nowElapsedMs: Long,
+    ttlMs: Long,
+    currentRepos: Set<String>,
+    lastFetchedRepos: Set<String>?,
+    hasError: Boolean,
+): Boolean {
+    if (isLoading) return false
+    if (shouldCallApi) return true
+    if (hasError) return true
+    if (lastFetchedRepos != currentRepos) return true
+    return !hasFetchedOnline || nowElapsedMs - lastOnlineFetchElapsedMs >= ttlMs
+}

@@ -62,26 +62,30 @@ class ExtensionBottomPresenter :
         super.onCreate()
         downloadManager.addListener(this)
         presenterScope.launch {
+            extensionManager.isFetchingAvailableExtensions.collect { fetching ->
+                withContext(Dispatchers.Main) {
+                    view?.setExtensionsLoading(fetching)
+                }
+            }
+        }
+        presenterScope.launch {
             val extensionJob =
                 async {
-                    withContext(Dispatchers.Main) { view?.setExtensionsLoading(true) }
-                    try {
-                        val initial = toItems(currentSnapshot())
-                        if (initial.items.isNotEmpty()) {
-                            extensions = initial.items
-                            withContext(Dispatchers.Main) {
-                                view?.setExtensions(initial.items, false, initial.updateDates, initial.installDates)
-                            }
-                        }
-                        extensionManager.findAvailableExtensions()
-                        val result = toItems(currentSnapshot())
-                        extensions = result.items
+                    val initial = toItems(currentSnapshot())
+                    if (initial.items.isNotEmpty()) {
+                        extensions = initial.items
                         withContext(Dispatchers.Main) {
-                            view?.markOnlineExtensionsFetched()
-                            view?.setExtensions(result.items, false, result.updateDates, result.installDates)
+                            view?.setExtensions(initial.items, false, initial.updateDates, initial.installDates)
                         }
-                    } finally {
-                        withContext(Dispatchers.Main) { view?.setExtensionsLoading(false) }
+                    }
+                    extensionManager.findAvailableExtensions()
+                    val result = toItems(currentSnapshot())
+                    extensions = result.items
+                    withContext(Dispatchers.Main) {
+                        if (extensionManager.availableExtensionsErrorFlow.value == null) {
+                            view?.markOnlineExtensionsFetched(extensionManager.lastFetchedExtensionRepos)
+                        }
+                        view?.setExtensions(result.items, false, result.updateDates, result.installDates)
                     }
                 }
             val migrationJob = async { firstTimeMigration() }
@@ -90,6 +94,13 @@ class ExtensionBottomPresenter :
         presenterScope.launch {
             merge(
                 extensionManager.installedExtensionsFlow.drop(1).map {},
+                extensionManager.availableExtensionsFlow.drop(1).map {},
+                preferences
+                    .enabledLanguages()
+                    .asFlow()
+                    .distinctUntilChanged()
+                    .drop(1)
+                    .map {},
                 preferences
                     .maxContentRating()
                     .asFlow()
@@ -123,6 +134,11 @@ class ExtensionBottomPresenter :
                             }
                             it.first.startsWith("Finished/Available/") -> {
                                 firstLoad = true
+                                if (it.second.first == InstallStep.Done) {
+                                    withContext(NonCancellable + Dispatchers.Main) {
+                                        view?.markOnlineExtensionsFetched(extensionManager.lastFetchedExtensionRepos)
+                                    }
+                                }
                             }
                             it.first.startsWith("Finished/") -> {
                                 currentDownloads.remove(it.first.removePrefix("Finished/"))
@@ -404,19 +420,25 @@ class ExtensionBottomPresenter :
         extensionManager.uninstallExtension(pkgName)
     }
 
+    val isFetchingAvailableExtensions: Boolean
+        get() = extensionManager.isFetchingAvailableExtensions.value
+
+    val lastFetchedExtensionRepos: Set<String>?
+        get() = extensionManager.lastFetchedExtensionRepos
+
+    val hasAvailableExtensionsError: Boolean
+        get() = extensionManager.availableExtensionsErrorFlow.value != null
+
     fun findAvailableExtensions() {
         presenterScope.launch {
-            withContext(Dispatchers.Main) { view?.setExtensionsLoading(true) }
-            try {
-                extensionManager.findAvailableExtensions()
-                val result = toItems(currentSnapshot())
-                extensions = result.items
-                withContext(Dispatchers.Main) {
-                    view?.markOnlineExtensionsFetched()
-                    view?.setExtensions(result.items, false, result.updateDates, result.installDates)
+            extensionManager.findAvailableExtensions()
+            val result = toItems(currentSnapshot())
+            extensions = result.items
+            withContext(Dispatchers.Main) {
+                if (extensionManager.availableExtensionsErrorFlow.value == null) {
+                    view?.markOnlineExtensionsFetched(extensionManager.lastFetchedExtensionRepos)
                 }
-            } finally {
-                withContext(Dispatchers.Main) { view?.setExtensionsLoading(false) }
+                view?.setExtensions(result.items, false, result.updateDates, result.installDates)
             }
         }
     }

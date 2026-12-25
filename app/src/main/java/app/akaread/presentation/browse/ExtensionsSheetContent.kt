@@ -21,9 +21,17 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.clearText
+import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilterChip
@@ -39,31 +47,266 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.rememberNestedScrollInteropConnection
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import app.akaread.R
+import app.akaread.data.preference.PreferenceValues
 import app.akaread.extension.model.ContentWarning
 import app.akaread.presentation.core.components.AkaDropdownMenu
 import app.akaread.presentation.core.components.AkaDropdownMenuItem
 import app.akaread.util.compose.AppComposeTheme
 import java.util.Locale
+
+@Composable
+fun ExtensionSheetToolbar(
+    selectedOuterTab: Int,
+    migrationTitle: String?,
+    searchActive: Boolean,
+    searchQuery: String,
+    pendingSearchFocus: Boolean,
+    onSearchFocusConsumed: () -> Unit,
+    onSearchOpen: () -> Unit,
+    onSearchClose: () -> Unit,
+    onSearchQueryChange: (String) -> Unit,
+    onCloseClick: () -> Unit,
+    onFilterClick: () -> Unit,
+    onReposClick: () -> Unit,
+    migrationSortOrder: Int,
+    onMigrationSortOrderChange: (Int) -> Unit,
+    onSourcesSettingsClick: () -> Unit,
+    onMigrationGuideClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val onExtensionTab = selectedOuterTab == 0
+    if (onExtensionTab && searchActive) {
+        val focusRequester = remember { FocusRequester() }
+        val focusManager = LocalFocusManager.current
+        val keyboardController = LocalSoftwareKeyboardController.current
+        val textFieldState = rememberTextFieldState(initialText = searchQuery)
+        val currentQuery by rememberUpdatedState(searchQuery)
+        val currentOnQueryChange by rememberUpdatedState(onSearchQueryChange)
+
+        LaunchedEffect(searchQuery) {
+            if (textFieldState.text.toString() != searchQuery) {
+                textFieldState.setTextAndPlaceCursorAtEnd(searchQuery)
+            }
+        }
+        LaunchedEffect(textFieldState) {
+            snapshotFlow { textFieldState.text.toString() }.collect { text ->
+                if (text != currentQuery) {
+                    currentOnQueryChange(text)
+                }
+            }
+        }
+        LaunchedEffect(pendingSearchFocus) {
+            if (pendingSearchFocus) {
+                onSearchFocusConsumed()
+                try {
+                    focusRequester.requestFocus()
+                } catch (_: Exception) {
+                }
+                keyboardController?.show()
+            }
+        }
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier =
+                modifier
+                    .fillMaxWidth()
+                    .height(56.dp)
+                    .padding(horizontal = 8.dp),
+        ) {
+            Surface(
+                shape = RoundedCornerShape(28.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                contentColor = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.fillMaxWidth().height(44.dp),
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxSize().padding(horizontal = 4.dp),
+                ) {
+                    IconButton(
+                        onClick = {
+                            focusManager.clearFocus()
+                            keyboardController?.hide()
+                            textFieldState.clearText()
+                            onSearchClose()
+                        },
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = stringResource(R.string.back),
+                        )
+                    }
+                    Box(
+                        contentAlignment = Alignment.CenterStart,
+                        modifier = Modifier.weight(1f).padding(end = if (textFieldState.text.isEmpty()) 12.dp else 0.dp),
+                    ) {
+                        if (textFieldState.text.isEmpty()) {
+                            Text(
+                                text = stringResource(R.string.search_extensions),
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        BasicTextField(
+                            state = textFieldState,
+                            lineLimits = TextFieldLineLimits.SingleLine,
+                            textStyle =
+                                MaterialTheme.typography.bodyLarge.copy(
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                ),
+                            cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                            onKeyboardAction = {
+                                focusManager.clearFocus()
+                                keyboardController?.hide()
+                            },
+                            modifier = Modifier.fillMaxWidth().focusRequester(focusRequester),
+                        )
+                    }
+                    if (textFieldState.text.isNotEmpty()) {
+                        IconButton(
+                            onClick = {
+                                textFieldState.clearText()
+                                onSearchQueryChange("")
+                            },
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Close,
+                                contentDescription = stringResource(R.string.clear),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        return
+    }
+
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier =
+            modifier
+                .fillMaxWidth()
+                .height(56.dp)
+                .padding(horizontal = 4.dp),
+    ) {
+        IconButton(onClick = onCloseClick) {
+            Icon(
+                imageVector = Icons.Filled.Close,
+                contentDescription = stringResource(R.string.close),
+                tint = MaterialTheme.colorScheme.onSurface,
+            )
+        }
+        Text(
+            text =
+                if (onExtensionTab) {
+                    stringResource(R.string.extensions)
+                } else {
+                    migrationTitle ?: stringResource(R.string.source_migration)
+                },
+            style = MaterialTheme.typography.titleLarge,
+            fontWeight = FontWeight.Medium,
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f).padding(horizontal = 8.dp),
+        )
+        if (onExtensionTab) {
+            IconButton(onClick = onSearchOpen) {
+                Icon(
+                    imageVector = Icons.Filled.Search,
+                    contentDescription = stringResource(R.string.search),
+                    tint = MaterialTheme.colorScheme.onSurface,
+                )
+            }
+            IconButton(onClick = onFilterClick) {
+                Icon(
+                    painter = painterResource(R.drawable.ic_language_24dp),
+                    contentDescription = stringResource(R.string.filter_languages),
+                    tint = MaterialTheme.colorScheme.onSurface,
+                )
+            }
+            IconButton(onClick = onReposClick) {
+                Icon(
+                    painter = painterResource(R.drawable.ic_extension_update_24dp),
+                    contentDescription = stringResource(R.string.extension_repos),
+                    tint = MaterialTheme.colorScheme.onSurface,
+                )
+            }
+        } else {
+            var sortMenuExpanded by remember { mutableStateOf(false) }
+            Box {
+                IconButton(onClick = { sortMenuExpanded = true }) {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_sort_24dp),
+                        contentDescription = stringResource(R.string.sort_by),
+                        tint = MaterialTheme.colorScheme.onSurface,
+                    )
+                }
+                AkaDropdownMenu(
+                    expanded = sortMenuExpanded,
+                    onDismissRequest = { sortMenuExpanded = false },
+                ) {
+                    PreferenceValues.MigrationSourceOrder.entries.forEach { order ->
+                        AkaDropdownMenuItem(
+                            text = stringResource(order.titleResId),
+                            selected = order.value == migrationSortOrder,
+                            onClick = {
+                                sortMenuExpanded = false
+                                onMigrationSortOrderChange(order.value)
+                            },
+                        )
+                    }
+                }
+            }
+            IconButton(onClick = onSourcesSettingsClick) {
+                Icon(
+                    painter = painterResource(R.drawable.ic_tune_24dp),
+                    contentDescription = stringResource(R.string.options),
+                    tint = MaterialTheme.colorScheme.onSurface,
+                )
+            }
+            IconButton(onClick = onMigrationGuideClick) {
+                Icon(
+                    painter = painterResource(R.drawable.ic_help_24dp),
+                    contentDescription = stringResource(R.string.source_migration_guide),
+                    tint = MaterialTheme.colorScheme.onSurface,
+                )
+            }
+        }
+    }
+}
 
 enum class ExtensionsSheetTab {
     INSTALLED,

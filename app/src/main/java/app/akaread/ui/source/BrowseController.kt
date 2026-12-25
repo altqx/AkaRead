@@ -12,7 +12,6 @@ import android.view.RoundedCorner
 import android.view.View
 import android.view.ViewGroup
 import androidx.activity.BackEventCompat
-import androidx.appcompat.widget.SearchView
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.MaterialTheme
@@ -43,7 +42,6 @@ import com.google.android.material.snackbar.Snackbar
 import eu.davidea.flexibleadapter.FlexibleAdapter
 import eu.davidea.flexibleadapter.items.IFlexible
 import app.akaread.R
-import app.akaread.data.preference.PreferenceValues
 import app.akaread.data.preference.PreferencesHelper
 import app.akaread.extension.ExtensionManager
 import app.akaread.extension.util.ExtensionInstaller
@@ -159,8 +157,8 @@ class BrowseController :
 
     private var pendingFilterEntry: SearchHistoryEntry? = null
 
-    var extQuery = ""
-        private set
+    val extQuery: String
+        get() = extSheet?.searchQuery.orEmpty()
 
     var headerHeight = 0
 
@@ -397,6 +395,7 @@ class BrowseController :
                     if (state == BottomSheetBehavior.STATE_COLLAPSED || state == BottomSheetBehavior.STATE_EXPANDED) {
                         setBottomSheetTabs(if (state == BottomSheetBehavior.STATE_COLLAPSED) 0f else 1f)
                         if (state == BottomSheetBehavior.STATE_COLLAPSED) {
+                            sheet.onSheetCollapsed()
                             detachExtensionsSheetOverlay()
                         }
                     }
@@ -406,106 +405,27 @@ class BrowseController :
         if (showingExtensions) {
             sheet.sheetBehavior?.expand()
         }
-        setSheetToolbar()
+        updateSheetMenu()
     }
 
     private fun updateSheetMenu() {
-        val sheet = extSheet ?: return
-        sheet.sheetToolbarView.title =
-            if (sheet.tabsView.selectedTabPosition != 0) {
-                sheet.currentSourceTitle
-                    ?: view?.context?.getString(R.string.source_migration)
-            } else {
-                view?.context?.getString(R.string.extensions)
-            }
-        val onExtensionTab = sheet.tabsView.selectedTabPosition == 0
-        if (sheet.sheetToolbarView.menu
-                .findItem(if (onExtensionTab) R.id.action_search else R.id.action_migration_guide) !=
-            null
-        ) {
-            return
-        }
-        val oldSearchView =
-            sheet.sheetToolbarView.menu
-                .findItem(R.id.action_search)
-                ?.actionView as? SearchView
-        oldSearchView?.setOnQueryTextListener(null)
-        sheet.sheetToolbarView.menu
-            .clear()
-        sheet.sheetToolbarView.inflateMenu(
-            if (sheet.tabsView.selectedTabPosition == 0) {
-                R.menu.extension_main
-            } else {
-                R.menu.migration_main
-            },
-        )
-
-        val id =
-            when (PreferenceValues.MigrationSourceOrder.fromPreference(preferences)) {
-                PreferenceValues.MigrationSourceOrder.Alphabetically -> R.id.action_sort_alpha
-                PreferenceValues.MigrationSourceOrder.MostEntries -> R.id.action_sort_largest
-                PreferenceValues.MigrationSourceOrder.Obsolete -> R.id.action_sort_obsolete
-            }
-        sheet.sheetToolbarView.menu
-            .findItem(id)
-            ?.isChecked = true
-
-        sheet.sheetToolbarView.menu.findItem(R.id.action_search)?.let { searchItem ->
-            val searchView = searchItem.actionView as? SearchView ?: return@let
-
-            searchView.queryHint = view?.context?.getString(R.string.search_extensions)
-            if (extQuery.isNotEmpty()) {
-                searchView.setOnQueryTextListener(null)
-                searchItem.expandActionView()
-                searchView.setQuery(extQuery, true)
-                searchView.clearFocus()
-            } else {
-                searchItem.collapseActionView()
-            }
-            setOnQueryTextChangeListener(searchView) {
-                extQuery = it ?: ""
-                extSheet?.drawExtensions()
-                true
-            }
-        }
+        extSheet?.syncMigrationSortOrder()
     }
 
-    private fun setSheetToolbar() {
-        val sheet = extSheet ?: return
-        sheet.sheetToolbarView.setOnMenuItemClickListener { item ->
-            val sorting =
-                when (item.itemId) {
-                    R.id.action_sort_alpha -> PreferenceValues.MigrationSourceOrder.Alphabetically
-                    R.id.action_sort_largest -> PreferenceValues.MigrationSourceOrder.MostEntries
-                    R.id.action_sort_obsolete -> PreferenceValues.MigrationSourceOrder.Obsolete
-                    else -> null
-                }
-            if (sorting != null) {
-                preferences.migrationSourceOrder().set(sorting.value)
-                extSheet?.presenter?.refreshMigrations()
-                item.isChecked = true
-                return@setOnMenuItemClickListener true
-            }
-            when (item.itemId) {
-                R.id.action_filter -> {
-                    router.pushController(ExtensionFilterController().withFadeTransaction())
-                }
-                R.id.action_migration_guide -> {
-                    activity?.openInBrowser(HELP_URL)
-                }
-                R.id.action_sources_settings -> {
-                    router.pushController(SettingsBrowseController().withFadeTransaction())
-                }
-                R.id.action_ext_repos -> {
-                    router.pushController(RepoController().withFadeTransaction())
-                }
-            }
-            return@setOnMenuItemClickListener true
-        }
-        sheet.sheetToolbarView.setNavigationOnClickListener {
-            extSheet?.sheetBehavior?.collapse()
-        }
-        updateSheetMenu()
+    internal fun openExtensionFilter() {
+        router.pushController(ExtensionFilterController().withFadeTransaction())
+    }
+
+    internal fun openExtensionRepos() {
+        router.pushController(RepoController().withFadeTransaction())
+    }
+
+    internal fun openSourcesSettings() {
+        router.pushController(SettingsBrowseController().withFadeTransaction())
+    }
+
+    internal fun openMigrationGuide() {
+        activity?.openInBrowser(HELP_URL)
     }
 
     fun updateTitleAndMenu() {
@@ -728,6 +648,9 @@ class BrowseController :
         if (!type.isPush) {
             extSheet?.updateExtTitle()
             extSheet?.presenter?.refreshExtensions()
+            if (type.isEnter) {
+                extSheet?.fetchOnlineExtensionsIfNeeded()
+            }
             presenter.updateSources()
             if (type.isEnter && isControllerVisible) {
                 activityBinding?.appBar?.doOnNextLayout {
@@ -744,10 +667,7 @@ class BrowseController :
             activityBinding?.appBar?.alpha = 1f
             activityBinding?.appBar?.isInvisible = false
             mainShellState?.appBarVisible = true
-            sheet?.sheetToolbarView?.menu?.findItem(R.id.action_search)?.let { searchItem ->
-                val searchView = searchItem.actionView as? SearchView
-                searchView?.clearFocus()
-            }
+            sheet?.clearSearchFocus()
         } else {
             if (showingExtensions) {
                 attachExtensionsSheetOverlay()

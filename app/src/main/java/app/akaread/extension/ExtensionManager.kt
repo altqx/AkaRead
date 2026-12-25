@@ -23,13 +23,17 @@ import app.akaread.di.AppGraph
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.map
@@ -149,6 +153,19 @@ class ExtensionManager(
     private val _availableExtensionsErrorFlow = MutableStateFlow<Throwable?>(null)
     val availableExtensionsErrorFlow = _availableExtensionsErrorFlow.asStateFlow()
 
+    private val _isFetchingAvailableExtensions = MutableStateFlow(false)
+    val isFetchingAvailableExtensions = _isFetchingAvailableExtensions.asStateFlow()
+
+    private val availableFetchLock = Any()
+    private var inFlightFetchRepos: Set<String>? = null
+    private var inFlightFetchJob: Job? = null
+
+    @Volatile
+    private var lastFetchedRepos: Set<String>? = null
+
+    val lastFetchedExtensionRepos: Set<String>?
+        get() = lastFetchedRepos
+
     @Volatile
     private var availableSources = ConcurrentHashMap<Long, Extension.AvailableSource>()
 
@@ -186,6 +203,18 @@ class ExtensionManager(
             ).collect {
                 reloadInstalledExtensions()
             }
+        }
+        scope.launch {
+            preferences
+                .extensionRepos()
+                .asFlow()
+                .distinctUntilChanged()
+                .drop(1)
+                .collectLatest { repos ->
+                    if (repos != lastFetchedRepos) {
+                        findAvailableExtensions()
+                    }
+                }
         }
     }
 
@@ -296,6 +325,40 @@ class ExtensionManager(
      * Finds the available extensions in the [api] and updates [availableExtensionsFlow].
      */
     suspend fun findAvailableExtensions() {
+        val currentRepos = preferences.extensionRepos().get()
+        val job =
+            synchronized(availableFetchLock) {
+                val activeJob = inFlightFetchJob
+                if (activeJob != null && activeJob.isActive && inFlightFetchRepos == currentRepos) {
+                    activeJob
+                } else {
+                    activeJob?.cancel()
+                    inFlightFetchRepos = currentRepos
+                    _isFetchingAvailableExtensions.value = true
+                    val launchedJob =
+                        scope.launch(start = CoroutineStart.LAZY) {
+                            val currentJob = coroutineContext[Job]
+                            try {
+                                runAvailableExtensionsFetch()
+                            } finally {
+                                synchronized(availableFetchLock) {
+                                    if (inFlightFetchJob === currentJob) {
+                                        inFlightFetchJob = null
+                                        inFlightFetchRepos = null
+                                        _isFetchingAvailableExtensions.value = false
+                                    }
+                                }
+                            }
+                        }
+                    inFlightFetchJob = launchedJob
+                    launchedJob.start()
+                    launchedJob
+                }
+            }
+        job.join()
+    }
+
+    private suspend fun runAvailableExtensionsFetch() {
         var error: Throwable? = null
         val availableExtensions =
             try {
@@ -307,8 +370,10 @@ class ExtensionManager(
                 Timber.e(e, context.getString(R.string.extension_api_error))
                 null
             }
+        kotlin.coroutines.coroutineContext.ensureActive()
         _availableExtensionsErrorFlow.value = error
         if (availableExtensions != null) {
+            lastFetchedRepos = preferences.extensionRepos().get()
             reloadNewlyTrustedExtensions()
             enableAdditionalSubLanguages(availableExtensions)
             _availableExtensionsFlow.value = availableExtensions

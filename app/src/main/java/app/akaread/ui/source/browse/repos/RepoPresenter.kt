@@ -126,9 +126,7 @@ class RepoPresenter(
     fun refreshRepos(onFinished: () -> Unit) {
         presenterScope.launch(Dispatchers.IO) {
             try {
-                if (repos.isNotEmpty()) {
-                    extensionManager.findAvailableExtensions()
-                }
+                extensionManager.findAvailableExtensions()
             } finally {
                 withContext(Dispatchers.Main) { onFinished() }
             }
