@@ -309,6 +309,12 @@ object BookCurlGeometry {
         return (normalized * MAX_TILT_RADIANS).coerceIn(-MAX_TILT_RADIANS, MAX_TILT_RADIANS)
     }
 
+    fun leadingPageLeft(
+        scrollX: Int,
+        positionOffset: Float,
+        pageWidth: Int,
+    ): Int = scrollX - (positionOffset * pageWidth).roundToInt()
+
     fun isCurlActive(positionOffset: Float): Boolean =
         positionOffset.isFinite() && positionOffset > 0.0005f && positionOffset < 0.9995f
 

@@ -119,8 +119,9 @@ open class Pager(
                 BookCurlGeometry.isCurlActive(curlOffset)
         if (activeCurl) {
             val clientW = (width - paddingLeft - paddingRight).coerceAtLeast(1)
-            val leftView = findChildForPagePosition(curlPosition, clientW)
-            val rightView = findChildForPagePosition(curlPosition + 1, clientW)
+            val leadingPageLeft = BookCurlGeometry.leadingPageLeft(scrollX, curlOffset, clientW) + paddingLeft
+            val leftView = findChildNearLeft(leadingPageLeft, clientW)
+            val rightView = findChildNearLeft(leadingPageLeft + clientW, clientW)
             if (leftView != null && rightView != null) {
                 val effectiveTilt =
                     if (curlScrollState == ViewPager.SCROLL_STATE_DRAGGING) {
@@ -149,11 +150,10 @@ open class Pager(
         super.dispatchDraw(canvas)
     }
 
-    private fun findChildForPagePosition(
-        pagePosition: Int,
+    private fun findChildNearLeft(
+        expectedLeft: Int,
         clientWidth: Int,
     ): View? {
-        val expectedLeft = pagePosition * clientWidth
         var best: View? = null
         var bestDist = Int.MAX_VALUE
         for (i in 0 until childCount) {

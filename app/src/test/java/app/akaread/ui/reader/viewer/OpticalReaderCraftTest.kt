@@ -636,4 +636,15 @@ class OpticalReaderCraftTest {
         assertTrue(bad.radius.isFinite() && bad.foldU.isFinite() && bad.tiltRadians == 0f)
         assertEquals(0f, BookCurlGeometry.computeTiltRadiansFromDrag(Float.NaN, h), 0.0001f)
     }
+
+    @Test
+    fun bookCurlFindsTurningPagesWhenPagerOriginIsNotAdapterPositionZero() {
+        val pageWidth = 1080
+        val openedPageLeft = 0
+        val previousPageLeft = -pageWidth
+
+        assertEquals(openedPageLeft, BookCurlGeometry.leadingPageLeft(270, 0.25f, pageWidth))
+        assertEquals(previousPageLeft, BookCurlGeometry.leadingPageLeft(-270, 0.75f, pageWidth))
+        assertEquals(5 * pageWidth, BookCurlGeometry.leadingPageLeft(5 * pageWidth + 540, 0.5f, pageWidth))
+    }
 }
