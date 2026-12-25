@@ -49,7 +49,7 @@ class ReaderCastService : Service() {
             ACTION_PREV_PAGE -> coordinator.dispatchRemoteCommand(CastRemoteCommand.PREV_PAGE)
             ACTION_NEXT_PAGE -> coordinator.dispatchRemoteCommand(CastRemoteCommand.NEXT_PAGE)
             ACTION_STOP -> {
-                coordinator.stopAll()
+                coordinator.stopAll(stopService = false)
                 stopForeground(STOP_FOREGROUND_REMOVE)
                 stopSelf()
             }
@@ -124,8 +124,7 @@ class ReaderCastService : Service() {
         }
 
         fun stop(context: Context) {
-            val intent = Intent(context, ReaderCastService::class.java).setAction(ACTION_STOP)
-            runCatching { context.startService(intent) }
+            runCatching { context.stopService(Intent(context, ReaderCastService::class.java)) }
         }
     }
 }

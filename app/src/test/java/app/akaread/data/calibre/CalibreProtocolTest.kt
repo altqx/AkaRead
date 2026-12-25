@@ -117,6 +117,7 @@ class CalibreProtocolTest {
         val executor = Executors.newSingleThreadExecutor()
         var receivedHash: String? = null
         var deleteResponseOpcode = -1
+        var overflowResponseOpcode = -1
         var receivedBookLpath: String? = null
 
         val serverFuture =
@@ -182,6 +183,19 @@ class CalibreProtocolTest {
                     CalibreWireCodec.writeMessage(
                         output,
                         CalibreMessage(
+                            CalibreOpcode.SEND_BOOK,
+                            buildJsonObject {
+                                put("lpath", JsonPrimitive("Yotsuba/Huge.cbz"))
+                                put("length", JsonPrimitive(Long.MAX_VALUE))
+                                put("wantsSendOkToSendbook", JsonPrimitive(true))
+                            },
+                        ),
+                    )
+                    overflowResponseOpcode = CalibreWireCodec.readMessage(input).opcode
+
+                    CalibreWireCodec.writeMessage(
+                        output,
+                        CalibreMessage(
                             CalibreOpcode.NOOP,
                             buildJsonObject { put("ejecting", JsonPrimitive(true)) },
                         ),
@@ -210,6 +224,7 @@ class CalibreProtocolTest {
         assertEquals(expectedHash, receivedHash)
         assertEquals("Yotsubato/Vol 01.cbz", receivedBookLpath)
         assertEquals(CalibreOpcode.ERROR, deleteResponseOpcode)
+        assertEquals(CalibreOpcode.ERROR, overflowResponseOpcode)
 
         val savedFile = File(localRoot, "Yotsubato/Vol 01.cbz")
         assertTrue(savedFile.isFile)

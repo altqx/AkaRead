@@ -287,7 +287,7 @@ class CalibreWirelessSession(
             return
         }
         val freeBytes = availableSpaceBytes()
-        if (freeBytes in 0L until (length + MIN_FREE_MARGIN_BYTES)) {
+        if (length > Long.MAX_VALUE - MIN_FREE_MARGIN_BYTES || freeBytes < length + MIN_FREE_MARGIN_BYTES) {
             sendError(output, "Insufficient free storage for $rawLpath")
             return
         }

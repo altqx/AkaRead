@@ -209,7 +209,7 @@ class ReaderCastCoordinator(
         }
     }
 
-    fun dismissPresentation() {
+    fun dismissPresentation(stopService: Boolean = true) {
         runCatching { activePresentation?.dismiss() }
         activePresentation = null
         boundDisplayId = null
@@ -221,23 +221,30 @@ class ReaderCastCoordinator(
                     version = versionCounter.incrementAndGet(),
                 )
             }
-            ReaderCastService.stop(context)
+            if (stopService) {
+                ReaderCastService.stop(context)
+            }
         }
     }
 
-    fun stopAll() {
-        dismissPresentation()
+    fun stopAll(stopService: Boolean = true) {
+        val wasActive = _state.value.mode != CastMode.IDLE || httpServer != null || activePresentation != null
+        dismissPresentation(stopService = false)
         stopWebReceiverInternal()
-        _state.update { current ->
-            current.copy(
-                mode = CastMode.IDLE,
-                serverUrl = null,
-                pairingToken = null,
-                externalDisplayName = null,
-                version = versionCounter.incrementAndGet(),
-            )
+        if (wasActive) {
+            _state.update { current ->
+                current.copy(
+                    mode = CastMode.IDLE,
+                    serverUrl = null,
+                    pairingToken = null,
+                    externalDisplayName = null,
+                    version = versionCounter.incrementAndGet(),
+                )
+            }
+            if (stopService) {
+                ReaderCastService.stop(context)
+            }
         }
-        ReaderCastService.stop(context)
     }
 
     fun clearActiveChapter() {
