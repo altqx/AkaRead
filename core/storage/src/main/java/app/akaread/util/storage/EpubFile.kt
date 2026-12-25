@@ -5,11 +5,15 @@ import eu.kanade.tachiyomi.source.model.SManga
 import org.jsoup.Jsoup
 import org.jsoup.nodes.Document
 import org.jsoup.parser.Parser
+import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.Closeable
 import java.io.File
 import java.io.IOException
 import java.io.InputStream
+import java.nio.ByteBuffer
+import java.nio.charset.CharacterCodingException
+import java.nio.charset.CodingErrorAction
 import java.text.ParseException
 import java.text.SimpleDateFormat
 import java.util.Locale
@@ -51,6 +55,15 @@ class EpubFile(
     file: File,
 ) : Closeable {
     private val zip = ZipFile(file)
+    private val entryIndex: Map<String, ZipEntry> by lazy {
+        val map = HashMap<String, ZipEntry>(zip.size().coerceAtLeast(16) * 2)
+        val entries = zip.entries()
+        while (entries.hasMoreElements()) {
+            val entry = entries.nextElement()
+            map[entry.name] = entry
+        }
+        map
+    }
     private val pathSeparator = getPathSeparator()
 
     override fun close() {
@@ -143,39 +156,43 @@ class EpubFile(
     }
 
     private fun getPagesFromDocument(document: Document): List<String> {
-        val pages =
-            document
-                .select("manifest > item")
-                .filter { node -> "application/xhtml+xml" == node.attr("media-type") }
-                .associateBy { it.attr("id") }
+        val manifestChildren = document.getElementsByTag("manifest").first()?.children().orEmpty()
+        val pages = HashMap<String, String>(manifestChildren.size)
+        for (node in manifestChildren) {
+            if (node.tagName() == "item" && node.attr("media-type") == "application/xhtml+xml") {
+                pages[node.attr("id")] = node.attr("href")
+            }
+        }
 
-        val spine = document.select("spine > itemref").map { it.attr("idref") }
-        return spine.mapNotNull { pages[it] }.map { it.attr("href") }
+        val spineChildren = document.getElementsByTag("spine").first()?.children().orEmpty()
+        val ordered = ArrayList<String>(spineChildren.size)
+        for (node in spineChildren) {
+            if (node.tagName() == "itemref") {
+                pages[node.attr("idref")]?.let(ordered::add)
+            }
+        }
+        return ordered
     }
 
     private fun getImagesFromPages(
         pages: List<String>,
         packageHref: String,
     ): List<String> {
-        val result = mutableListOf<String>()
+        val result = ArrayList<String>(pages.size)
         val basePath = getParentDirectory(packageHref)
+        val index = entryIndex
         pages.forEach { page ->
             val entryPath = resolveZipPath(basePath, page)
             if (entryPath.isEmpty()) return@forEach
-            val entry = zip.getEntry(entryPath) ?: return@forEach
-            val document = zip.getInputStream(entry).use { Jsoup.parse(it, null, "") }
+            val entry = index[entryPath] ?: return@forEach
+            val bytes = zip.getInputStream(entry).use { it.readBytes() }
+            val rawHrefs = extractImageHrefsFast(bytes) ?: extractImageHrefsWithJsoup(bytes)
             val imageBasePath = getParentDirectory(entryPath)
 
-            document.allElements.forEach { element ->
-                val rawHref =
-                    when (element.tagName()) {
-                        "img" -> element.attr("src")
-                        "image" -> element.attr("xlink:href").ifBlank { element.attr("href") }
-                        else -> null
-                    }?.trim()
-                if (rawHref.isNullOrBlank() || isExternalOrDataUri(rawHref)) return@forEach
+            for (rawHref in rawHrefs) {
+                if (rawHref.isEmpty() || isExternalOrDataUri(rawHref)) continue
                 val resolved = resolveZipPath(imageBasePath, rawHref)
-                if (resolved.isNotEmpty() && zip.getEntry(resolved) != null) {
+                if (resolved.isNotEmpty() && resolved in index) {
                     result.add(resolved)
                 }
             }
@@ -201,7 +218,7 @@ class EpubFile(
             basePath = basePath,
             relativePath = relativePath,
             pathSeparator = pathSeparator,
-            entryExists = { zip.getEntry(it) != null },
+            entryExists = { it in entryIndex },
         )
 
     private fun getParentDirectory(path: String): String {
@@ -214,6 +231,131 @@ class EpubFile(
     }
 
     companion object {
+        private val ENCODING_OR_CHARSET_REGEX =
+            Regex("""(?:encoding|charset)\s*=\s*["']?([A-Za-z0-9._-]+)""", RegexOption.IGNORE_CASE)
+        private val IMAGE_TAG_REGEX =
+            Regex(
+                """<(img|image)(?=[\s/>])((?:[^>"']|"[^"]*"|'[^']*')*)>""",
+                setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL),
+            )
+        private val ATTR_REGEX =
+            Regex("""(?:^|\s)([a-zA-Z_:][-a-zA-Z0-9_:.]*)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))""")
+        private val UNSAFE_RAW_TAG_REGEX =
+            Regex("""<(?:script|noscript|template|textarea|xmp)(?=[\s/>])""", RegexOption.IGNORE_CASE)
+        private val UTF8_ENCODING_NAMES = setOf("utf-8", "utf8", "us-ascii", "ascii")
+
+        internal fun extractImageHrefsFast(bytes: ByteArray): List<String>? {
+            if (bytes.isEmpty()) return emptyList()
+            if (bytes.size >= 2 &&
+                (
+                    (bytes[0] == 0xFF.toByte() && bytes[1] == 0xFE.toByte()) ||
+                        (bytes[0] == 0xFE.toByte() && bytes[1] == 0xFF.toByte())
+                )
+            ) {
+                return null
+            }
+            var hasNonAscii = false
+            for (b in bytes) {
+                if (b == 0.toByte()) return null
+                if ((b.toInt() and 0x80) != 0) hasNonAscii = true
+            }
+
+            val offset =
+                if (bytes.size >= 3 &&
+                    bytes[0] == 0xEF.toByte() &&
+                    bytes[1] == 0xBB.toByte() &&
+                    bytes[2] == 0xBF.toByte()
+                ) {
+                    3
+                } else {
+                    0
+                }
+            val text =
+                if (!hasNonAscii) {
+                    String(bytes, offset, bytes.size - offset, Charsets.ISO_8859_1)
+                } else {
+                    try {
+                        Charsets.UTF_8
+                            .newDecoder()
+                            .onMalformedInput(CodingErrorAction.REPORT)
+                            .onUnmappableCharacter(CodingErrorAction.REPORT)
+                            .decode(ByteBuffer.wrap(bytes, offset, bytes.size - offset))
+                            .toString()
+                    } catch (_: CharacterCodingException) {
+                        return null
+                    }
+                }
+
+            val headerWindow = if (text.length > 512) text.substring(0, 512) else text
+            if (headerWindow.contains("encoding", ignoreCase = true) || headerWindow.contains("charset", ignoreCase = true)) {
+                for (encMatch in ENCODING_OR_CHARSET_REGEX.findAll(headerWindow)) {
+                    if (encMatch.groupValues[1].lowercase(Locale.ROOT) !in UTF8_ENCODING_NAMES) {
+                        return null
+                    }
+                }
+            }
+            if ('&' in text || text.contains("<!--") || text.contains("<![CDATA[", ignoreCase = true)) {
+                return null
+            }
+            if (UNSAFE_RAW_TAG_REGEX.containsMatchIn(text)) {
+                return null
+            }
+            if (!text.contains("<img", ignoreCase = true) && !text.contains("<image", ignoreCase = true)) {
+                return emptyList()
+            }
+
+            val hrefs = ArrayList<String>(2)
+            for (tagMatch in IMAGE_TAG_REGEX.findAll(text)) {
+                val rawAttrs = tagMatch.groupValues[2]
+                if ('<' in rawAttrs) return null
+                val isImg = tagMatch.groupValues[1].equals("img", ignoreCase = true)
+                var src: String? = null
+                var xlinkHref: String? = null
+                var href: String? = null
+                for (attrMatch in ATTR_REGEX.findAll(rawAttrs)) {
+                    val attrName = attrMatch.groupValues[1]
+                    val attrVal =
+                        when {
+                            attrMatch.groups[2] != null -> attrMatch.groupValues[2]
+                            attrMatch.groups[3] != null -> attrMatch.groupValues[3]
+                            else -> attrMatch.groupValues[4]
+                        }
+                    when {
+                        isImg && src == null && attrName.equals("src", ignoreCase = true) -> src = attrVal
+                        !isImg && xlinkHref == null && attrName.equals("xlink:href", ignoreCase = true) -> xlinkHref = attrVal
+                        !isImg && href == null && attrName.equals("href", ignoreCase = true) -> href = attrVal
+                    }
+                }
+                val chosen =
+                    if (isImg) {
+                        src
+                    } else {
+                        xlinkHref?.takeIf { it.isNotBlank() } ?: href
+                    }?.trim()
+                if (!chosen.isNullOrEmpty()) {
+                    hrefs.add(chosen)
+                }
+            }
+            return hrefs
+        }
+
+        internal fun extractImageHrefsWithJsoup(bytes: ByteArray): List<String> {
+            val document = ByteArrayInputStream(bytes).use { Jsoup.parse(it, null, "") }
+            val hrefs = ArrayList<String>(2)
+            document.allElements.forEach { element ->
+                val rawHref =
+                    when (element.tagName()) {
+                        "img" -> element.attr("src")
+                        "image" -> element.attr("xlink:href").ifBlank { element.attr("href") }
+                        else -> null
+                    }?.trim()
+                if (!rawHref.isNullOrEmpty()) {
+                    hrefs.add(rawHref)
+                }
+            }
+            return hrefs
+        }
+
         internal fun parseFixedLayoutMetadata(document: Document): EpubFixedLayoutMetadata {
             val layoutRaw =
                 document

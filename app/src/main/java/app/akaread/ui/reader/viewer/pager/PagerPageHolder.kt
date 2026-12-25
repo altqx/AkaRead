@@ -50,7 +50,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Dispatchers.Default
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import timber.log.Timber
@@ -121,6 +123,7 @@ class PagerPageHolder(
      * the appropriate image view depending if the image is animated (GIF).
      */
     private var readImageHeaderJob: Job? = null
+    private var bgJob: Job? = null
 
     private var status = page.status
     private var extraStatus = extraPage?.status ?: Page.State.READY
@@ -562,6 +565,8 @@ class PagerPageHolder(
     private fun cancelReadImageHeader() {
         readImageHeaderJob?.cancel()
         readImageHeaderJob = null
+        bgJob?.cancel()
+        bgJob = null
     }
 
     /**
@@ -637,19 +642,30 @@ class PagerPageHolder(
                             }
                         } else {
                             val bytesArray = openStream.use { it.readBytes() }
-                            val computedBg =
-                                try {
-                                    setBG(bytesArray, useAmbientEdge)
-                                } catch (e: Exception) {
-                                    Timber.e(e.localizedMessage)
-                                    ColorDrawable(Color.WHITE)
+                            val boundItem = item
+                            val bgDeferred =
+                                scope.async(Default) {
+                                    try {
+                                        setBG(bytesArray, useAmbientEdge)
+                                    } catch (e: CancellationException) {
+                                        throw e
+                                    } catch (e: Exception) {
+                                        Timber.e(e.localizedMessage)
+                                        ColorDrawable(Color.WHITE)
+                                    }
                                 }
+                            bgJob = bgDeferred
                             val bytesStream = bytesArray.inputStream()
                             withUIContext {
                                 setImage(bytesStream, false, imageConfig)
-                                pageView?.background = computedBg
-                                page.bg = computedBg
-                                page.bgType = bgType
+                            }
+                            val computedBg = bgDeferred.await()
+                            withUIContext {
+                                if (isActive && item == boundItem) {
+                                    pageView?.background = computedBg
+                                    page.bg = computedBg
+                                    page.bgType = bgType
+                                }
                             }
                         }
                     } else {

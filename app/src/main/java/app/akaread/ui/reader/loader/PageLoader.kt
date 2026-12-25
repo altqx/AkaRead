@@ -48,6 +48,8 @@ abstract class PageLoader {
     open val audioManifest: ReaderAudioManifest?
         get() = null
 
+    open suspend fun getPageDimensions(index: Int): Pair<Int, Int>? = null
+
     open suspend fun resolveAudioFile(
         page: ReaderPage,
         key: String,

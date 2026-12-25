@@ -1,10 +1,13 @@
 package app.akaread.ui.reader.viewer.webtoon
 
+import android.app.ActivityManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.BitmapRegionDecoder
 import android.graphics.Rect
 import android.os.Build
+import androidx.core.content.getSystemService
+import app.akaread.di.AppGraph
 import ca.mpreg.imagedecoder.ImageDecoder
 import app.akaread.util.system.GLUtil
 import kotlinx.coroutines.CancellationException
@@ -16,7 +19,34 @@ import timber.log.Timber
 import java.io.InputStream
 
 object WebtoonStripDecoder {
-    private val decodeSemaphore = Semaphore(1)
+    private const val HIGH_RAM_BYTES_THRESHOLD = 6L * 1024 * 1024 * 1024
+
+    private val decodeSemaphore: Semaphore by lazy {
+        val permits =
+            runCatching {
+                val am = AppGraph.get().application.getSystemService<ActivityManager>()
+                if (am == null) {
+                    2
+                } else {
+                    val memInfo = ActivityManager.MemoryInfo()
+                    am.getMemoryInfo(memInfo)
+                    computeDecodePermits(
+                        isLowRamDevice = am.isLowRamDevice,
+                        totalMemBytes = memInfo.totalMem,
+                    )
+                }
+            }.getOrDefault(2)
+        Semaphore(permits)
+    }
+
+    internal fun computeDecodePermits(
+        isLowRamDevice: Boolean,
+        totalMemBytes: Long,
+        availableProcessors: Int = Runtime.getRuntime().availableProcessors(),
+    ): Int {
+        if (isLowRamDevice) return 1
+        return if (totalMemBytes >= HIGH_RAM_BYTES_THRESHOLD && availableProcessors >= 6) 3 else 2
+    }
 
     val maxStripHeight: Int by lazy {
         clampMaxStripHeight(runCatching { GLUtil.maxTextureSize }.getOrDefault(DEFAULT_MAX_STRIP_HEIGHT))

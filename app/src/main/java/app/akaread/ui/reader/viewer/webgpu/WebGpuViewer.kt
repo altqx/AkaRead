@@ -1,5 +1,6 @@
 package app.akaread.ui.reader.viewer.webgpu
 
+import android.app.ActivityManager
 import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.ColorFilter
@@ -10,6 +11,7 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
+import androidx.core.content.getSystemService
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
@@ -80,10 +82,13 @@ import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.takeWhile
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import timber.log.Timber
 import java.util.TreeSet
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.abs
 import kotlin.math.min
 import kotlin.math.pow
@@ -139,11 +144,17 @@ open class WebGpuViewer(
 
     protected val scope = MainScope()
 
+    private val decodeWorkerCount =
+        computeWebGpuDecodeWorkerCount(
+            isLowRamDevice = activity.getSystemService<ActivityManager>()?.isLowRamDevice == true,
+        )
+    private val decodeThreadCounter = AtomicInteger(1)
     private val decodeExecutor =
-        Executors.newSingleThreadExecutor { runnable ->
-            Thread(runnable, "WebGpuViewer-Decode").apply { isDaemon = true }
+        Executors.newFixedThreadPool(decodeWorkerCount) { runnable ->
+            Thread(runnable, "WebGpuViewer-Decode-${decodeThreadCounter.getAndIncrement()}").apply { isDaemon = true }
         }
     private val decodeDispatcher = decodeExecutor.asCoroutineDispatcher()
+    private val gpuUploadMutex = Mutex()
 
     private val animationDispatcher = Dispatchers.Default.limitedParallelism(2)
 
@@ -412,8 +423,10 @@ open class WebGpuViewer(
             }
         }
 
-        scope.launch(decodeDispatcher) {
-            runDecodeLoop()
+        repeat(decodeWorkerCount) {
+            scope.launch(decodeDispatcher) {
+                runDecodeLoop()
+            }
         }
 
         observePreferences()
@@ -1578,31 +1591,33 @@ open class WebGpuViewer(
                     null
                 }
             val firstImage =
-                Image(
-                    firstFrame.image,
-                    firstFrame.width,
-                    firstFrame.height,
-                    createMipMaps = !animated,
-                    trimColors = trimColors,
-                    trimThreshold = 0.15f,
-                    backgroundColor = backgroundColor,
-                    hdr = dec.isHdr,
-                    hdrHeadroom = hdrHeadroom,
-                    gainmap =
-                        gainmap?.let {
-                            GainmapInput(
-                                pixels = it.pixels,
-                                width = it.width,
-                                height = it.height,
-                                channels = it.channels,
-                                gamma = it.gamma,
-                                minContentBoost = it.minContentBoost,
-                                maxContentBoost = it.maxContentBoost,
-                                offsetSdr = it.offsetSdr,
-                                offsetHdr = it.offsetHdr,
-                            )
-                        },
-                ).also {
+                gpuUploadMutex.withLock {
+                    Image(
+                        firstFrame.image,
+                        firstFrame.width,
+                        firstFrame.height,
+                        createMipMaps = !animated,
+                        trimColors = trimColors,
+                        trimThreshold = 0.15f,
+                        backgroundColor = backgroundColor,
+                        hdr = dec.isHdr,
+                        hdrHeadroom = hdrHeadroom,
+                        gainmap =
+                            gainmap?.let {
+                                GainmapInput(
+                                    pixels = it.pixels,
+                                    width = it.width,
+                                    height = it.height,
+                                    channels = it.channels,
+                                    gamma = it.gamma,
+                                    minContentBoost = it.minContentBoost,
+                                    maxContentBoost = it.maxContentBoost,
+                                    offsetSdr = it.offsetSdr,
+                                    offsetHdr = it.offsetHdr,
+                                )
+                            },
+                    )
+                }.also {
                     it.crop = false
                     orphan = it
                 }
@@ -1739,12 +1754,7 @@ open class WebGpuViewer(
             decodeQueue.removeAll(stale.toSet())
             stale.forEach { if (it.state == PageState.QUEUED) it.state = PageState.IDLE }
 
-            val iterator = loadJobs.entries.iterator()
-            while (iterator.hasNext()) {
-                val (key, job) = iterator.next()
-                job.cancel()
-                iterator.remove()
-                if (key in window) continue
+            pruneOutOfWindowLoadJobs(loadJobs, window) { key ->
                 (pageCache[key] as? ViewerReaderPage)?.let {
                     if (it.state == PageState.LOADING && it.page.status == Page.State.QUEUE) {
                         watchJobs.remove(key)?.cancel()
@@ -2066,5 +2076,25 @@ open class WebGpuViewer(
             return true
         }
         return false
+    }
+}
+
+internal fun computeWebGpuDecodeWorkerCount(
+    isLowRamDevice: Boolean,
+    availableProcessors: Int = Runtime.getRuntime().availableProcessors(),
+): Int = if (isLowRamDevice) 1 else (availableProcessors / 2).coerceIn(2, 4)
+
+internal fun <K> pruneOutOfWindowLoadJobs(
+    loadJobs: MutableMap<K, Job>,
+    window: Set<K>,
+    onPruned: (K) -> Unit = {},
+) {
+    val iterator = loadJobs.entries.iterator()
+    while (iterator.hasNext()) {
+        val (key, job) = iterator.next()
+        if (key in window) continue
+        job.cancel()
+        iterator.remove()
+        onPruned(key)
     }
 }

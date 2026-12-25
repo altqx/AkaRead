@@ -87,9 +87,25 @@ class ChapterLoader(
      */
     private fun getPageLoader(chapter: ReaderChapter): PageLoader {
         val dbChapter = chapter.chapter
-        val isDownloaded = downloadManager.isChapterDownloaded(dbChapter, manga, skipCache = true)
+        val chapterDir =
+            when {
+                source is LocalSource -> null
+                downloadManager.isChapterDownloaded(dbChapter, manga, skipCache = false) ->
+                    downloadProvider.findChapterDir(dbChapter, manga, source)
+                !downloadManager.isCacheInitialized ->
+                    downloadProvider.findChapterDir(dbChapter, manga, source)
+                else -> null
+            }
         return when {
-            isDownloaded -> DownloadPageLoader(chapter, manga, source, downloadManager, downloadProvider)
+            chapterDir != null ->
+                DownloadPageLoader(
+                    chapter = chapter,
+                    manga = manga,
+                    source = source,
+                    downloadManager = downloadManager,
+                    downloadProvider = downloadProvider,
+                    preResolvedChapterDir = chapterDir,
+                )
             source is HttpSource ->
                 HttpPageLoader(
                     chapter = chapter,
@@ -97,6 +113,7 @@ class ChapterLoader(
                     canLoadAhead = canLoadAhead,
                     isBeingRead = { isBeingRead(chapter) },
                     tempChapterDirProvider = { downloadProvider.findTempChapterDir(dbChapter, manga, source) },
+                    hasActiveDownload = { downloadManager.getChapterDownloadOrNull(dbChapter) != null },
                     finalizedPageStreamFallback = { pageIndex -> openFinalizedDownloadPage(dbChapter, pageIndex) },
                 )
             source is LocalSource ->
@@ -125,7 +142,7 @@ class ChapterLoader(
                             )
                         }
                         is LocalSource.Format.Epub -> EpubPageLoader(format.file)
-                        is LocalSource.Format.Pdf -> PdfPageLoader(format.file)
+                        is LocalSource.Format.Pdf -> PdfPageLoader(format.file, cacheParentDir = context.cacheDir)
                     }
                 }
             else -> error(context.getString(R.string.source_not_installed))
