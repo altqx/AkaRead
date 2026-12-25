@@ -6,6 +6,8 @@ import app.akaread.data.preference.PreferencesHelper
 import app.akaread.di.AppGraph
 import app.akaread.util.chapter.ChapterFilter.Companion.filterChaptersByScanlators
 import app.akaread.util.lang.compareToCaseInsensitiveNaturalOrder
+import kotlin.time.Clock
+import kotlin.time.Instant
 
 class ChapterSort(
     val manga: Manga,
@@ -43,7 +45,7 @@ class ChapterSort(
                 else -> rawChapters.filterChaptersByScanlators(manga)
             }
 
-        return chapters.sortedWith(sortComparator(true)).find { !it.read && !it.isRestricted() }
+        return findNextUnreadChapter(chapters, sortComparator(true))
     }
 
     fun <T : Chapter> sortComparator(ignoreAsc: Boolean = false): Comparator<T> =
@@ -66,18 +68,8 @@ class ChapterSort(
                         }
                     Manga.CHAPTER_SORTING_NUMBER ->
                         when (sortDescending) {
-                            true -> {
-                                c1,
-                                c2,
-                                ->
-                                c2.chapter_number.toString().compareToCaseInsensitiveNaturalOrder(c1.chapter_number.toString())
-                            }
-                            false -> {
-                                c1,
-                                c2,
-                                ->
-                                c1.chapter_number.toString().compareToCaseInsensitiveNaturalOrder(c2.chapter_number.toString())
-                            }
+                            true -> { c1, c2 -> compareChapterNumbersNatural(c2.chapter_number, c1.chapter_number) }
+                            false -> { c1, c2 -> compareChapterNumbersNatural(c1.chapter_number, c2.chapter_number) }
                         }
                     Manga.CHAPTER_SORTING_UPLOAD_DATE ->
                         when (sortDescending) {
@@ -94,4 +86,38 @@ class ChapterSort(
             return Comparator(sortFunction)
         }
     }
+}
+
+internal fun <T : Chapter> findNextUnreadChapter(
+    chapters: List<T>,
+    comparator: Comparator<T>,
+    now: Instant = Clock.System.now(),
+): T? {
+    var best: T? = null
+    for (i in chapters.indices) {
+        val chapter = chapters[i]
+        if (chapter.read || chapter.isRestricted(now)) continue
+        val currentBest = best
+        if (currentBest == null || comparator.compare(chapter, currentBest) < 0) {
+            best = chapter
+        }
+    }
+    return best
+}
+
+internal fun compareChapterNumbersNatural(
+    a: Float,
+    b: Float,
+): Int {
+    if (a.toRawBits() == b.toRawBits()) return 0
+    // Float.toString emits plain decimal "<int>.<frac>" without scientific notation for +0.0 and [1e-3, 1e7).
+    val aFast = a.toRawBits() == 0 || (a >= 0.001f && a < 10_000_000f)
+    val bFast = b.toRawBits() == 0 || (b >= 0.001f && b < 10_000_000f)
+    if (aFast && bFast) {
+        val aInt = a.toInt()
+        val bInt = b.toInt()
+        if (aInt != bInt) return aInt.compareTo(bInt)
+        if (a == aInt.toFloat() && b == bInt.toFloat()) return 0
+    }
+    return a.toString().compareToCaseInsensitiveNaturalOrder(b.toString())
 }

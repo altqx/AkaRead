@@ -40,87 +40,151 @@ object ScanlatorPriorityEngine {
 
     fun normalizeScanlator(name: String): String = name.trim().lowercase(Locale.ROOT)
 
+    private fun hasScanlatorSeparator(raw: String): Boolean = raw.contains(" & ") || raw.contains(", ")
+
+    internal fun compile(config: ScanlatorPriorityConfig): CompiledConfig = CompiledConfig(config)
+
+    internal class CompiledConfig(
+        config: ScanlatorPriorityConfig,
+    ) {
+        val isDefault: Boolean = config.isDefault
+        private val filterMode: ScanlatorFilterMode = config.filterMode
+        private val normalizedPriorities: HashMap<String, Int> =
+            HashMap<String, Int>(config.priorities.size * 4 / 3 + 1).apply {
+                for ((key, value) in config.priorities) {
+                    put(normalizeScanlator(key), value)
+                }
+            }
+        private val normalizedWhitelist: HashSet<String> =
+            HashSet<String>(config.whitelist.size * 4 / 3 + 1).apply {
+                for (entry in config.whitelist) {
+                    add(normalizeScanlator(entry))
+                }
+            }
+        private val checkPrioritiesAsWhitelist: Boolean =
+            filterMode == ScanlatorFilterMode.WHITELIST && normalizedWhitelist.isEmpty()
+
+        private val blankPriority: Int =
+            if (config.excludeBlankScanlators) {
+                EXCLUDED_PRIORITY
+            } else {
+                val p = normalizedPriorities[""]
+                when {
+                    p == null -> UNRANKED_PRIORITY
+                    p < 0 -> EXCLUDED_PRIORITY
+                    else -> p
+                }
+            }
+
+        private val blankIncluded: Boolean =
+            when {
+                config.excludeBlankScanlators -> false
+                blankPriority == EXCLUDED_PRIORITY -> false
+                filterMode == ScanlatorFilterMode.WHITELIST -> "" in normalizedWhitelist
+                else -> true
+            }
+
+        private val priorityCache = HashMap<String, Int>()
+        private val includedCache = HashMap<String, Boolean>()
+
+        fun priorityFor(chapterScanlator: String?): Int {
+            if (chapterScanlator.isNullOrBlank()) return blankPriority
+            priorityCache[chapterScanlator]?.let { return it }
+            val computed = computePriority(chapterScanlator)
+            priorityCache[chapterScanlator] = computed
+            return computed
+        }
+
+        fun isIncluded(chapterScanlator: String?): Boolean {
+            if (chapterScanlator.isNullOrBlank()) return blankIncluded
+            includedCache[chapterScanlator]?.let { return it }
+            val computed = computeIncluded(chapterScanlator)
+            includedCache[chapterScanlator] = computed
+            return computed
+        }
+
+        private fun computePriority(chapterScanlator: String): Int {
+            if (!hasScanlatorSeparator(chapterScanlator)) {
+                val p = normalizedPriorities[normalizeScanlator(chapterScanlator)]
+                return when {
+                    p == null -> UNRANKED_PRIORITY
+                    p < 0 -> EXCLUDED_PRIORITY
+                    else -> p
+                }
+            }
+            val scanlators = ChapterUtil.getScanlators(chapterScanlator)
+            if (scanlators.isEmpty()) return blankPriority
+            var best = UNRANKED_PRIORITY
+            var hasNonExcluded = false
+            for (i in scanlators.indices) {
+                val p = normalizedPriorities[normalizeScanlator(scanlators[i])]
+                val resolved =
+                    when {
+                        p == null -> UNRANKED_PRIORITY
+                        p < 0 -> EXCLUDED_PRIORITY
+                        else -> p
+                    }
+                if (resolved != EXCLUDED_PRIORITY) {
+                    hasNonExcluded = true
+                    if (resolved < best) best = resolved
+                }
+            }
+            return if (hasNonExcluded) best else EXCLUDED_PRIORITY
+        }
+
+        private fun computeIncluded(chapterScanlator: String): Boolean {
+            if (!hasScanlatorSeparator(chapterScanlator)) {
+                val normalized = normalizeScanlator(chapterScanlator)
+                val p = normalizedPriorities[normalized]
+                if (p != null && p < 0) return false
+                return when (filterMode) {
+                    ScanlatorFilterMode.BLACKLIST -> true
+                    ScanlatorFilterMode.WHITELIST ->
+                        if (checkPrioritiesAsWhitelist) {
+                            normalized in normalizedPriorities
+                        } else {
+                            normalized in normalizedWhitelist
+                        }
+                }
+            }
+            val scanlators = ChapterUtil.getScanlators(chapterScanlator)
+            if (scanlators.isEmpty()) return blankIncluded
+            var hasActive = false
+            for (i in scanlators.indices) {
+                val normalized = normalizeScanlator(scanlators[i])
+                val p = normalizedPriorities[normalized]
+                if (p != null && p < 0) continue
+                hasActive = true
+                if (filterMode == ScanlatorFilterMode.BLACKLIST) return true
+                val matches =
+                    if (checkPrioritiesAsWhitelist) {
+                        normalized in normalizedPriorities
+                    } else {
+                        normalized in normalizedWhitelist
+                    }
+                if (matches) return true
+            }
+            return hasActive && filterMode == ScanlatorFilterMode.BLACKLIST
+        }
+    }
+
     fun priorityFor(
         chapterScanlator: String?,
         config: ScanlatorPriorityConfig,
-    ): Int {
-        val normalizedPriorities =
-            config.priorities.entries.associate { (key, value) ->
-                normalizeScanlator(key) to value
-            }
-        val scanlators = ChapterUtil.getScanlators(chapterScanlator)
-        if (scanlators.isEmpty()) {
-            if (config.excludeBlankScanlators) return EXCLUDED_PRIORITY
-            val blankPriority = normalizedPriorities[""]
-            return when {
-                blankPriority == null -> UNRANKED_PRIORITY
-                blankPriority < 0 -> EXCLUDED_PRIORITY
-                else -> blankPriority
-            }
-        }
-
-        val resolved =
-            scanlators.map { raw ->
-                val priority = normalizedPriorities[normalizeScanlator(raw)]
-                when {
-                    priority == null -> UNRANKED_PRIORITY
-                    priority < 0 -> EXCLUDED_PRIORITY
-                    else -> priority
-                }
-            }
-        if (resolved.all { it == EXCLUDED_PRIORITY }) {
-            return EXCLUDED_PRIORITY
-        }
-        return resolved.filter { it != EXCLUDED_PRIORITY }.minOrNull() ?: UNRANKED_PRIORITY
-    }
+    ): Int = CompiledConfig(config).priorityFor(chapterScanlator)
 
     fun isIncluded(
         chapterScanlator: String?,
         config: ScanlatorPriorityConfig,
-    ): Boolean {
-        val scanlators = ChapterUtil.getScanlators(chapterScanlator)
-        if (scanlators.isEmpty()) {
-            if (config.excludeBlankScanlators) return false
-            if (priorityFor(chapterScanlator, config) == EXCLUDED_PRIORITY) return false
-            if (config.filterMode == ScanlatorFilterMode.WHITELIST) {
-                val normalizedWhitelist = config.whitelist.mapTo(HashSet(), ::normalizeScanlator)
-                return "" in normalizedWhitelist
-            }
-            return true
-        }
-
-        val normalizedPriorities =
-            config.priorities.entries.associate { (key, value) ->
-                normalizeScanlator(key) to value
-            }
-        val activeScanlators =
-            scanlators
-                .map(::normalizeScanlator)
-                .filter { normalized -> (normalizedPriorities[normalized] ?: 0) >= 0 }
-
-        if (activeScanlators.isEmpty()) {
-            return false
-        }
-
-        return when (config.filterMode) {
-            ScanlatorFilterMode.BLACKLIST -> true
-            ScanlatorFilterMode.WHITELIST -> {
-                val normalizedWhitelist = config.whitelist.mapTo(HashSet(), ::normalizeScanlator)
-                if (normalizedWhitelist.isEmpty()) {
-                    activeScanlators.any { it in normalizedPriorities }
-                } else {
-                    activeScanlators.any { it in normalizedWhitelist }
-                }
-            }
-        }
-    }
+    ): Boolean = CompiledConfig(config).isIncluded(chapterScanlator)
 
     fun <T : Chapter> filterByScanlatorPriority(
         chapters: List<T>,
         config: ScanlatorPriorityConfig,
     ): List<T> {
-        if (config.isDefault) return chapters
-        return chapters.filter { isIncluded(it.scanlator, config) }
+        if (config.isDefault || chapters.isEmpty()) return chapters
+        val compiled = compile(config)
+        return chapters.filter { compiled.isIncluded(it.scanlator) }
     }
 
     /**
@@ -132,12 +196,14 @@ object ScanlatorPriorityEngine {
         chapters: List<T>,
         config: ScanlatorPriorityConfig,
     ): List<T> {
-        val filtered = filterByScanlatorPriority(chapters, config)
+        if (chapters.isEmpty()) return emptyList()
+        val compiled = compile(config)
+        val filtered = if (compiled.isDefault) chapters else chapters.filter { compiled.isIncluded(it.scanlator) }
         if (filtered.isEmpty()) return emptyList()
 
         val bestByNumber = LinkedHashMap<Float, IndexedValue<T>>()
         val bestPriorityByNumber = HashMap<Float, Int>()
-        val resultOrder = mutableListOf<Any>()
+        val resultOrder = ArrayList<Any>(filtered.size)
 
         filtered.forEachIndexed { index, chapter ->
             if (!chapter.isRecognizedNumber) {
@@ -145,7 +211,7 @@ object ScanlatorPriorityEngine {
                 return@forEachIndexed
             }
             val number = chapter.chapter_number
-            val priority = priorityFor(chapter.scanlator, config)
+            val priority = compiled.priorityFor(chapter.scanlator)
             val existingPriority = bestPriorityByNumber[number]
             if (existingPriority == null) {
                 bestPriorityByNumber[number] = priority

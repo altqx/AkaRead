@@ -125,4 +125,87 @@ class ChapterFilterTest {
             chapters.filterChaptersByLanguages(setOf("EN", "ja"), includeUnspecified = false).map { it.url },
         )
     }
+
+    @Test
+    fun `compiled scanlator priority and reader skipDupe handle fast-path, collabs, whitelist fallback, and blank sentinels`() {
+        val chapters =
+            listOf(
+                chapter("c1-a", "Alpha").apply { id = 1L; chapter_number = 1f },
+                chapter("c1-b", "Beta").apply { id = 2L; chapter_number = 1f },
+                chapter("c1-collab", "Banned & Gamma").apply { id = 3L; chapter_number = 1f },
+                chapter("c1-legacy", "Banned, Alpha").apply { id = 4L; chapter_number = 1f },
+                chapter("c2-banned", "Banned").apply { id = 5L; chapter_number = 2f },
+                chapter("c2-sep-only", " & ").apply { id = 6L; chapter_number = 2f },
+                chapter("c2-blank", "   ").apply { id = 7L; chapter_number = 2f },
+                chapter("c3-unranked", "Omega").apply { id = 8L; chapter_number = 3f },
+                chapter("c3-alpha", "Alpha").apply { id = 9L; chapter_number = 3f },
+                chapter("sp-1", "Alpha").apply { id = 10L; chapter_number = -1f },
+                chapter("sp-2", "Beta").apply { id = 11L; chapter_number = -1f },
+            )
+
+        val whitelistFallback =
+            ScanlatorPriorityConfig(
+                priorities = mapOf("alpha" to 0, "gamma" to 1, "banned" to -1),
+                filterMode = ScanlatorFilterMode.WHITELIST,
+                whitelist = emptySet(),
+                excludeBlankScanlators = false,
+            )
+        assertEquals(
+            listOf("c1-a", "c1-collab", "c1-legacy", "c3-alpha", "sp-1"),
+            ScanlatorPriorityEngine.filterByScanlatorPriority(chapters, whitelistFallback).map { it.url },
+        )
+
+        val whitelistWithBlank =
+            ScanlatorPriorityConfig(
+                priorities = mapOf("alpha" to 0, "banned" to -1),
+                filterMode = ScanlatorFilterMode.WHITELIST,
+                whitelist = setOf("Alpha", ""),
+                excludeBlankScanlators = false,
+            )
+        assertEquals(
+            listOf("c1-a", "c1-legacy", "c2-sep-only", "c2-blank", "c3-alpha", "sp-1"),
+            ScanlatorPriorityEngine.filterByScanlatorPriority(chapters, whitelistWithBlank).map { it.url },
+        )
+
+        val blacklist =
+            ScanlatorPriorityConfig(
+                priorities = mapOf("gamma" to 0, "alpha" to 1, "beta" to 2, "banned" to -1),
+                filterMode = ScanlatorFilterMode.BLACKLIST,
+                excludeBlankScanlators = true,
+            )
+        assertEquals(
+            listOf("c1-collab", "c3-alpha", "sp-1", "sp-2"),
+            ScanlatorPriorityEngine.selectPreferredByScanlatorPriority(chapters, blacklist).map { it.url },
+        )
+
+        // Selected chapter has scanlator "Beta": prefers exact scanlator match for ch 1, falls back to priority for ch 3
+        val selected = chapters[1]
+        val readerList =
+            filterChaptersForReaderInternal(
+                chapters = chapters,
+                manga = manga(null),
+                selectedChapter = selected,
+                skipDupe = true,
+                scanlatorPriorityConfig = blacklist,
+            )
+        assertEquals(
+            listOf("c1-b", "c3-alpha", "sp-1", "sp-2"),
+            readerList.map { it.url },
+        )
+
+        // Selected chapter with collab scanlator matches overlapping scanlator before priority fallback
+        val collabSelected = chapter("sel", "Other & Beta").apply { id = 99L; chapter_number = 99f }
+        val overlapList =
+            filterChaptersForReaderInternal(
+                chapters = chapters,
+                manga = manga(null),
+                selectedChapter = collabSelected,
+                skipDupe = true,
+                scanlatorPriorityConfig = blacklist,
+            )
+        assertEquals(
+            listOf("c1-b", "c3-alpha", "sp-1", "sp-2", "sel"),
+            overlapList.map { it.url },
+        )
+    }
 }

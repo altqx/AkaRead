@@ -403,7 +403,28 @@ fun ChapterListItem(
     swipeToEndAction: ChapterSwipeAction = ChapterSwipeAction.DEFAULT_TO_END,
     swipeToStartAction: ChapterSwipeAction = ChapterSwipeAction.DEFAULT_TO_START,
     onSwipeAction: ((ChapterSwipeAction) -> Unit)? = null,
+    liveDownloadStates: ChapterDownloadStateHolder? = null,
+    liveSelectionStates: ChapterSelectionStateHolder? = null,
 ) {
+    val isSelected = liveSelectionStates?.isSelected(chapter.id) ?: chapter.selected
+    val liveDownload =
+        liveDownloadStates?.stateFor(
+            chapterId = chapter.id,
+            fallbackState = chapter.downloadState,
+            fallbackProgress = chapter.downloadProgress,
+        )
+    val effectiveDownloadState =
+        if (isSelected) {
+            ChapterDownloadUiState.Checked
+        } else {
+            liveDownload?.state ?: chapter.downloadState
+        }
+    val effectiveDownloadProgress =
+        if (isSelected) {
+            0f
+        } else {
+            liveDownload?.progress ?: chapter.downloadProgress
+        }
     val accent = accentColor ?: MaterialTheme.colorScheme.primary
     val onAccent = accent.contentColorForBackground()
     val subtitle =
@@ -444,6 +465,9 @@ fun ChapterListItem(
         if (effectiveToEnd == null && effectiveToStart == null) {
             ChapterRowSurface(
                 chapter = chapter,
+                isSelected = isSelected,
+                downloadState = effectiveDownloadState,
+                downloadProgress = effectiveDownloadProgress,
                 accent = accent,
                 subtitle = subtitle,
                 cardShape = cardShape,
@@ -484,6 +508,7 @@ fun ChapterListItem(
                             ChapterSwipeBackground(
                                 action = action,
                                 chapter = chapter,
+                                downloadState = effectiveDownloadState,
                                 accent = accent,
                                 onAccent = onAccent,
                                 cardShape = cardShape,
@@ -496,6 +521,7 @@ fun ChapterListItem(
                             ChapterSwipeBackground(
                                 action = action,
                                 chapter = chapter,
+                                downloadState = effectiveDownloadState,
                                 accent = accent,
                                 onAccent = onAccent,
                                 cardShape = cardShape,
@@ -509,6 +535,9 @@ fun ChapterListItem(
         ) {
             ChapterRowSurface(
                 chapter = chapter,
+                isSelected = isSelected,
+                downloadState = effectiveDownloadState,
+                downloadProgress = effectiveDownloadProgress,
                 accent = accent,
                 subtitle = subtitle,
                 cardShape = cardShape,
@@ -525,6 +554,7 @@ fun ChapterListItem(
 private fun ChapterSwipeBackground(
     action: ChapterSwipeAction,
     chapter: ChapterUiState,
+    downloadState: ChapterDownloadUiState,
     accent: Color,
     onAccent: Color,
     cardShape: RoundedCornerShape,
@@ -538,10 +568,10 @@ private fun ChapterSwipeBackground(
             ChapterSwipeAction.ToggleBookmark -> accent
             ChapterSwipeAction.ToggleRead -> downloadBg
             ChapterSwipeAction.Download ->
-                if (chapter.downloadState == ChapterDownloadUiState.Downloaded ||
-                    chapter.downloadState == ChapterDownloadUiState.Queued ||
-                    chapter.downloadState == ChapterDownloadUiState.Downloading ||
-                    chapter.downloadState == ChapterDownloadUiState.Pending
+                if (downloadState == ChapterDownloadUiState.Downloaded ||
+                    downloadState == ChapterDownloadUiState.Queued ||
+                    downloadState == ChapterDownloadUiState.Downloading ||
+                    downloadState == ChapterDownloadUiState.Pending
                 ) {
                     MaterialTheme.colorScheme.error
                 } else {
@@ -601,7 +631,7 @@ private fun ChapterSwipeBackground(
                     modifier = iconModifier,
                 )
             ChapterSwipeAction.Download ->
-                when (chapter.downloadState) {
+                when (downloadState) {
                     ChapterDownloadUiState.Downloaded ->
                         Icon(
                             imageVector = Icons.Filled.Delete,
@@ -636,6 +666,9 @@ private fun ChapterSwipeBackground(
 @Composable
 private fun ChapterRowSurface(
     chapter: ChapterUiState,
+    isSelected: Boolean,
+    downloadState: ChapterDownloadUiState,
+    downloadProgress: Float,
     accent: Color,
     subtitle: String,
     cardShape: RoundedCornerShape,
@@ -647,7 +680,7 @@ private fun ChapterRowSurface(
     val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
     val containerColor =
         when {
-            chapter.selected -> accent.copy(alpha = 0.16f)
+            isSelected -> accent.copy(alpha = 0.16f)
             isDark -> MaterialTheme.colorScheme.surfaceContainerLow
             else -> MaterialTheme.colorScheme.surfaceContainerLowest
         }
@@ -655,7 +688,7 @@ private fun ChapterRowSurface(
         shape = cardShape,
         color = containerColor,
         border =
-            if (chapter.selected) {
+            if (isSelected) {
                 BorderStroke(1.5.dp, accent)
             } else {
                 null
@@ -685,7 +718,7 @@ private fun ChapterRowSurface(
             }
         val titleColor =
             when {
-                chapter.selected -> accent
+                isSelected -> accent
                 chapter.read -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.54f)
                 isAccessLocked -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.54f)
                 scheduledAccess != null -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f)
@@ -953,13 +986,13 @@ private fun ChapterRowSurface(
             }
             if (chapter.showDownloadButton) {
                 ChapterDownloadButton(
-                    state = chapter.downloadState,
-                    progress = chapter.downloadProgress,
+                    state = downloadState,
+                    progress = downloadProgress,
                     onClick = onDownloadClick,
                     onMenuAction = onDownloadMenuAction,
                     accentColor = accent,
                 )
-            } else if (chapter.selected) {
+            } else if (isSelected) {
                 Icon(
                     imageVector = Icons.Filled.CheckCircle,
                     contentDescription = stringResource(R.string.selection),
