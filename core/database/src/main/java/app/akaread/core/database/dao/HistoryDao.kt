@@ -1,5 +1,6 @@
 package app.akaread.core.database.dao
 
+import androidx.room.ColumnInfo
 import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.Query
@@ -7,6 +8,15 @@ import androidx.room.Transaction
 import androidx.room.Update
 import app.akaread.core.database.entity.HistoryEntity
 import kotlinx.coroutines.flow.Flow
+
+data class MangaHistoryStatsRow(
+    @ColumnInfo(name = "manga_id")
+    val mangaId: Long,
+    @ColumnInfo(name = "total_read_duration")
+    val totalReadDuration: Long,
+    @ColumnInfo(name = "first_read_at")
+    val firstReadAt: Long?,
+)
 
 @Dao
 interface HistoryDao {
@@ -54,6 +64,21 @@ interface HistoryDao {
 
     @Query("SELECT SUM(history_time_read) FROM history")
     fun getTotalReadDurationBlocking(): Long?
+
+    @Query(
+        """
+        SELECT
+            chapters.manga_id AS manga_id,
+            COALESCE(SUM(history.history_time_read), 0) AS total_read_duration,
+            MIN(CASE WHEN history.history_last_read > 0 THEN history.history_last_read END) AS first_read_at
+        FROM history
+        INNER JOIN chapters ON history.history_chapter_id = chapters._id
+        INNER JOIN mangas ON chapters.manga_id = mangas._id
+        WHERE mangas.favorite = 1
+        GROUP BY chapters.manga_id
+        """,
+    )
+    fun getFavoriteMangaHistoryStatsBlocking(): List<MangaHistoryStatsRow>
 
     @Query(
         """

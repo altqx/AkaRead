@@ -85,7 +85,10 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
 import timber.log.Timber
 import java.io.File
@@ -480,7 +483,13 @@ class LibraryUpdateJob(
                     .memoryCachePolicy(CachePolicy.DISABLED)
                     .build()
             context.imageLoader.execute(request)
-        } else {
+        } else if (
+            !shouldSkipUnchangedCoverRefresh(
+                oldThumbnailUrl = oldThumbnailUrl,
+                updatedThumbnailUrl = updatedThumbnailUrl,
+                cachedCoverFile = coverCache.getCoverFile(targetManga),
+            )
+        ) {
             val request =
                 ImageRequest
                     .Builder(context)
@@ -514,24 +523,45 @@ class LibraryUpdateJob(
      * background thread, so it's safe to do heavy operations or network calls here.
      */
     private suspend fun updateTrackings(mangaToUpdate: List<LibraryManga>) {
-        var count = 0
-
-        val loggedServices = trackManager.services.filter { it.isLogged }
+        val loggedServicesById = trackManager.services.filter { it.isLogged }.associateBy { it.id }
+        if (loggedServicesById.isEmpty() || mangaToUpdate.isEmpty()) {
+            notifier.cancelProgressNotification()
+            return
+        }
         val twowaySyncTracking = preferences.twowaySyncTracking()
+        val tracksByMangaId = db.getTracks().executeAsBlocking().groupBy { it.manga_id }
+        val trackedItems =
+            mangaToUpdate.mapNotNull { manga ->
+                val tracks =
+                    manga.id
+                        ?.let { tracksByMangaId[it] }
+                        .orEmpty()
+                        .filter { it.sync_id in loggedServicesById }
+                if (tracks.isEmpty()) null else manga to tracks
+            }
+        if (trackedItems.isEmpty()) {
+            notifier.cancelProgressNotification()
+            return
+        }
 
-        for (manga in mangaToUpdate) {
-            if (isStopped || hasReachedDataSyncTimeout()) break
-            notifier.showProgressNotification(manga, count++, mangaToUpdate.size)
+        val progressCount = AtomicInteger(0)
+        val totalTracks = trackedItems.sumOf { it.second.size }
+        val mangaMutexes = ConcurrentHashMap<Long, Mutex>()
 
-            val tracks = db.getTracks(manga).executeAsBlocking()
-
-            tracks.forEach { track ->
-                val service = trackManager.getService(track.sync_id)
-                if (service != null && service in loggedServices) {
-                    try {
-                        val newTrack = service.refresh(track)
+        executeBoundedTrackerSync(
+            items = trackedItems,
+            serviceIdOf = { it.sync_id },
+            maxConcurrentPerService = TRACKER_CONCURRENCY_PER_SERVICE,
+            isCancelledOrStopped = { isStopped || hasReachedDataSyncTimeout() },
+            onTrackStart = { manga, _ ->
+                notifier.showProgressNotification(manga, progressCount.getAndIncrement(), totalTracks)
+            },
+            onTrackRefresh = { manga, track ->
+                val service = loggedServicesById[track.sync_id] ?: return@executeBoundedTrackerSync
+                try {
+                    val newTrack = service.refresh(track)
+                    val writeBlock: () -> Unit = {
                         db.insertTrack(newTrack).executeAsBlocking()
-
                         if (service is EnhancedTrackService || twowaySyncTracking) {
                             syncChaptersWithTrackServiceTwoWay(
                                 db,
@@ -541,14 +571,20 @@ class LibraryUpdateJob(
                             )
                             sendUpdate(manga.id)
                         }
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (e: Exception) {
-                        Timber.e(e)
                     }
+                    val mangaId = manga.id
+                    if (mangaId != null && (tracksByMangaId[mangaId]?.size ?: 0) > 1) {
+                        mangaMutexes.computeIfAbsent(mangaId) { Mutex() }.withLock { writeBlock() }
+                    } else {
+                        writeBlock()
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Timber.e(e)
                 }
-            }
-        }
+            },
+        )
         notifier.cancelProgressNotification()
     }
 
@@ -1123,6 +1159,7 @@ class LibraryUpdateJob(
         private const val ERROR_LOG_HELP_URL = "https://mihon.app/docs/guides/troubleshooting/"
 
         private const val MANGA_PER_SOURCE_QUEUE_WARNING_THRESHOLD = 60
+        internal const val TRACKER_CONCURRENCY_PER_SERVICE = 4
 
         /**
          * Key for category to update.
@@ -1435,3 +1472,51 @@ internal fun shouldUpdateMangaTitle(
     hasCustomTitle: Boolean,
     isFavorite: Boolean,
 ): Boolean = !hasCustomTitle && (!isFavorite || autoUpdateMangaTitles)
+
+internal fun shouldSkipUnchangedCoverRefresh(
+    oldThumbnailUrl: String?,
+    updatedThumbnailUrl: String?,
+    cachedCoverFile: File?,
+): Boolean {
+    if (oldThumbnailUrl != updatedThumbnailUrl) return false
+    if (updatedThumbnailUrl.isNullOrEmpty()) return true
+    return cachedCoverFile != null && cachedCoverFile.isFile && cachedCoverFile.length() > 0L
+}
+
+internal suspend fun <M, T> executeBoundedTrackerSync(
+    items: List<Pair<M, List<T>>>,
+    serviceIdOf: (T) -> Int,
+    maxConcurrentPerService: Int = LibraryUpdateJob.TRACKER_CONCURRENCY_PER_SERVICE,
+    isCancelledOrStopped: () -> Boolean,
+    onTrackStart: (M, T) -> Unit = { _, _ -> },
+    onTrackRefresh: suspend (M, T) -> Unit,
+) {
+    val groupedByService = LinkedHashMap<Int, ArrayList<Pair<M, T>>>()
+    for ((manga, tracks) in items) {
+        for (track in tracks) {
+            groupedByService.getOrPut(serviceIdOf(track)) { ArrayList() }.add(manga to track)
+        }
+    }
+    if (groupedByService.isEmpty()) return
+
+    val workersPerService = maxConcurrentPerService.coerceAtLeast(1)
+    coroutineScope {
+        for ((_, serviceTracks) in groupedByService) {
+            val nextIndex = AtomicInteger(0)
+            val workerCount = minOf(workersPerService, serviceTracks.size)
+            repeat(workerCount) {
+                launch {
+                    while (true) {
+                        ensureActive()
+                        if (isCancelledOrStopped()) break
+                        val idx = nextIndex.getAndIncrement()
+                        if (idx >= serviceTracks.size) break
+                        val (manga, track) = serviceTracks[idx]
+                        onTrackStart(manga, track)
+                        onTrackRefresh(manga, track)
+                    }
+                }
+            }
+        }
+    }
+}
