@@ -1,5 +1,8 @@
 package app.akaread.network.interceptor
 
+import okhttp3.Call
+import okhttp3.Callback
+import okhttp3.Dispatcher
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
 import okhttp3.Request
@@ -7,8 +10,16 @@ import okhttp3.Response
 import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.IOException
 import java.time.Instant
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
 
 class SourceRateLimitBackoffInterceptorTest {
     @Test
@@ -192,6 +203,173 @@ class SourceRateLimitBackoffInterceptorTest {
         client.newCall(request("https://reset.example/ch/6")).execute().close()
 
         assertEquals(listOf(1_500L, 3_000L, 1_500L), sleeps)
+    }
+
+    @Test
+    fun cancelsBackoffImmediatelyAndPreventsStarvationOfHealthyHosts() {
+        val enteredFirstSlice = CountDownLatch(1)
+        val allowSliceReturn = CountDownLatch(1)
+        val sliceCalls = AtomicInteger(0)
+        var virtualNow = 10_000L
+        val slicedInterceptor =
+            SourceRateLimitBackoffInterceptor(
+                baseDelayMillis = 4_000L,
+                maxDelayMillis = 300_000L,
+                clock = { virtualNow },
+                sleeper = { delay ->
+                    sliceCalls.incrementAndGet()
+                    enteredFirstSlice.countDown()
+                    allowSliceReturn.await(5, TimeUnit.SECONDS)
+                    virtualNow += delay
+                },
+                sleepSliceMillis = 50L,
+            )
+        val slicedClient =
+            OkHttpClient
+                .Builder()
+                .addInterceptor(slicedInterceptor)
+                .addInterceptor { chain -> fakeResponse(chain.request(), 429, "4") }
+                .build()
+
+        slicedClient.newCall(request("https://cancel-sliced.example/seed")).execute().close()
+        val cancelCall = slicedClient.newCall(request("https://cancel-sliced.example/wait"))
+        val exec = Executors.newSingleThreadExecutor()
+        try {
+            val cancelFuture =
+                exec.submit<IOException?> {
+                    try {
+                        cancelCall.execute().close()
+                        null
+                    } catch (e: IOException) {
+                        e
+                    }
+                }
+            assertTrue(enteredFirstSlice.await(5, TimeUnit.SECONDS))
+            cancelCall.cancel()
+            allowSliceReturn.countDown()
+
+            val error = cancelFuture.get(5, TimeUnit.SECONDS)
+            assertTrue("Expected canceled IOException, got $error", error is IOException)
+            assertEquals(1, sliceCalls.get())
+        } finally {
+            exec.shutdownNow()
+        }
+
+        val realCancelInterceptor = SourceRateLimitBackoffInterceptor()
+        val realCancelClient =
+            OkHttpClient
+                .Builder()
+                .addInterceptor(realCancelInterceptor)
+                .addInterceptor { chain -> fakeResponse(chain.request(), 429, "4") }
+                .build()
+        realCancelClient.newCall(request("https://cancel-real.example/seed")).execute().close()
+        val realCall = realCancelClient.newCall(request("https://cancel-real.example/wait"))
+        val realExec = Executors.newSingleThreadExecutor()
+        try {
+            val started = CountDownLatch(1)
+            val fut =
+                realExec.submit {
+                    started.countDown()
+                    assertThrows(IOException::class.java) {
+                        realCall.execute().close()
+                    }
+                }
+            assertTrue(started.await(5, TimeUnit.SECONDS))
+            Thread.sleep(60)
+            val cancelStartNs = System.nanoTime()
+            realCall.cancel()
+            fut.get(5, TimeUnit.SECONDS)
+            val cancelElapsedMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - cancelStartNs)
+            assertTrue("Expected prompt cancel (<500ms), took ${cancelElapsedMs}ms", cancelElapsedMs < 500L)
+        } finally {
+            realExec.shutdownNow()
+        }
+
+        val stormInterceptor = SourceRateLimitBackoffInterceptor()
+        val dispatcher =
+            Dispatcher().apply {
+                maxRequests = 64
+                maxRequestsPerHost = 12
+            }
+        val stormClient =
+            OkHttpClient
+                .Builder()
+                .dispatcher(dispatcher)
+                .addInterceptor(stormInterceptor)
+                .addInterceptor { chain ->
+                    if (chain.request().url.host.startsWith("bad-")) {
+                        fakeResponse(chain.request(), 429, "10")
+                    } else {
+                        fakeResponse(chain.request(), 200)
+                    }
+                }.build()
+
+        val stormCalls = mutableListOf<Call>()
+        try {
+            for (h in 0 until 6) {
+                stormClient.newCall(request("https://bad-$h.example/seed")).execute().close()
+            }
+            val fastFailCount = AtomicInteger(0)
+            val fastFailBarrier = CountDownLatch(66)
+            for (h in 0 until 6) {
+                for (r in 0 until 12) {
+                    val call = stormClient.newCall(request("https://bad-$h.example/req/$r"))
+                    stormCalls += call
+                    call.enqueue(
+                        object : Callback {
+                            override fun onFailure(
+                                call: Call,
+                                e: IOException,
+                            ) {
+                                if (e is RateLimitBackoffException) {
+                                    fastFailCount.incrementAndGet()
+                                    fastFailBarrier.countDown()
+                                }
+                            }
+
+                            override fun onResponse(
+                                call: Call,
+                                response: Response,
+                            ) {
+                                response.close()
+                            }
+                        },
+                    )
+                }
+            }
+            assertTrue("Expected 66 excess same-host calls to fail fast", fastFailBarrier.await(5, TimeUnit.SECONDS))
+            assertEquals(66, fastFailCount.get())
+
+            val healthyDone = CountDownLatch(1)
+            val healthyCode = AtomicReference<Int?>(null)
+            val healthyStartNs = System.nanoTime()
+            stormClient.newCall(request("https://healthy.example/ok")).enqueue(
+                object : Callback {
+                    override fun onFailure(
+                        call: Call,
+                        e: IOException,
+                    ) {
+                        healthyDone.countDown()
+                    }
+
+                    override fun onResponse(
+                        call: Call,
+                        response: Response,
+                    ) {
+                        healthyCode.set(response.code)
+                        response.close()
+                        healthyDone.countDown()
+                    }
+                },
+            )
+            assertTrue(healthyDone.await(2, TimeUnit.SECONDS))
+            val healthyMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - healthyStartNs)
+            assertEquals(200, healthyCode.get())
+            assertTrue("Unrelated healthy host starved (${healthyMs}ms)", healthyMs < 1_000L)
+        } finally {
+            stormCalls.forEach { it.cancel() }
+            dispatcher.executorService.shutdownNow()
+        }
     }
 
     private fun request(url: String): Request = Request.Builder().url(url).build()

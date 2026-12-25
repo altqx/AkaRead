@@ -15,13 +15,26 @@ import java.time.format.DateTimeParseException
 import java.time.temporal.ChronoField
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicInteger
+
+class RateLimitBackoffException(
+    val sourceKey: String,
+    val retryAfterMillis: Long,
+) : IOException("Rate-limited for $sourceKey; retry after ${retryAfterMillis}ms")
 
 class SourceRateLimitBackoffInterceptor(
     private val baseDelayMillis: Long = DEFAULT_BASE_DELAY_MILLIS,
     private val maxDelayMillis: Long = DEFAULT_MAX_DELAY_MILLIS,
     private val clock: () -> Long = System::currentTimeMillis,
-    private val sleeper: (Long) -> Unit = Thread::sleep,
+    private val sleeper: (Long) -> Unit = DEFAULT_SLEEPER,
     private val sourceKeyExtractor: (Request) -> String = ::defaultSourceKey,
+    private val maxConcurrentWaitersPerHost: Int = DEFAULT_MAX_CONCURRENT_WAITERS_PER_HOST,
+    private val sleepSliceMillis: Long =
+        if (sleeper === DEFAULT_SLEEPER) {
+            DEFAULT_SLEEP_SLICE_MILLIS
+        } else {
+            Long.MAX_VALUE
+        },
 ) : Interceptor {
     private data class HostBackoffState(
         val consecutiveRateLimits: Int,
@@ -29,6 +42,7 @@ class SourceRateLimitBackoffInterceptor(
     )
 
     private val hostStates = ConcurrentHashMap<String, HostBackoffState>()
+    private val activeWaiters = ConcurrentHashMap<String, AtomicInteger>()
 
     override fun intercept(chain: Interceptor.Chain): Response {
         val request = chain.request()
@@ -64,24 +78,52 @@ class SourceRateLimitBackoffInterceptor(
         key: String,
         chain: Interceptor.Chain,
     ) {
+        val initialState = hostStates[key] ?: return
+        val initialRemaining = initialState.backoffUntilMillis - clock()
+        if (initialRemaining <= 0L) return
+        if (chain.call().isCanceled()) {
+            throw IOException("Canceled")
+        }
+        val waiters = activeWaiters.computeIfAbsent(key) { AtomicInteger(0) }
+        if (!tryAcquireWaiterSlot(waiters, maxConcurrentWaitersPerHost.coerceAtLeast(1))) {
+            throw RateLimitBackoffException(key, initialRemaining)
+        }
+        try {
+            val sliceMillis = sleepSliceMillis.coerceAtLeast(1L)
+            while (true) {
+                val state = hostStates[key] ?: return
+                val now = clock()
+                val remaining = state.backoffUntilMillis - now
+                if (remaining <= 0L) return
+                if (chain.call().isCanceled()) {
+                    throw IOException("Canceled")
+                }
+                // OkHttp RealCall.cancel() does not interrupt sleeping threads, so sleep in short slices.
+                val step = minOf(remaining, sliceMillis)
+                try {
+                    sleeper(step)
+                } catch (e: InterruptedException) {
+                    Thread.currentThread().interrupt()
+                    throw InterruptedIOException("Rate-limit backoff interrupted").apply { initCause(e) }
+                }
+                if (chain.call().isCanceled()) {
+                    throw IOException("Canceled")
+                }
+                if (clock() <= now) return
+            }
+        } finally {
+            waiters.decrementAndGet()
+        }
+    }
+
+    private fun tryAcquireWaiterSlot(
+        counter: AtomicInteger,
+        limit: Int,
+    ): Boolean {
         while (true) {
-            val state = hostStates[key] ?: return
-            val now = clock()
-            val remaining = state.backoffUntilMillis - now
-            if (remaining <= 0L) return
-            if (chain.call().isCanceled()) {
-                throw IOException("Canceled")
-            }
-            try {
-                sleeper(remaining)
-            } catch (e: InterruptedException) {
-                Thread.currentThread().interrupt()
-                throw InterruptedIOException("Rate-limit backoff interrupted").apply { initCause(e) }
-            }
-            if (chain.call().isCanceled()) {
-                throw IOException("Canceled")
-            }
-            if (clock() <= now) return
+            val current = counter.get()
+            if (current >= limit) return false
+            if (counter.compareAndSet(current, current + 1)) return true
         }
     }
 
@@ -110,6 +152,9 @@ class SourceRateLimitBackoffInterceptor(
         const val SOURCE_KEY_HEADER = "X-AkaRead-Source-Key"
         const val DEFAULT_BASE_DELAY_MILLIS = 2_000L
         const val DEFAULT_MAX_DELAY_MILLIS = 300_000L
+        const val DEFAULT_MAX_CONCURRENT_WAITERS_PER_HOST = 1
+        const val DEFAULT_SLEEP_SLICE_MILLIS = 50L
+        private val DEFAULT_SLEEPER: (Long) -> Unit = Thread::sleep
 
         private val RFC_850_FORMATTER: DateTimeFormatter =
             DateTimeFormatterBuilder()

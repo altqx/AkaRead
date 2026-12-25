@@ -32,6 +32,8 @@ import okio.Buffer
 import okio.GzipSink
 import okio.GzipSource
 import okio.buffer
+import okio.sink
+import okio.source
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -437,6 +439,118 @@ class SyncAndBackupCryptoTest {
         assertEquals(setOf(PreferenceKeys.autoUpdateMetadata), importedForSync.map { it.key }.toSet())
     }
 
+    @Test
+    fun syncYomiV2StreamingMergeRoundtripsGzipPlainAndEmptyAndSurvives128mHeap() {
+        val sampleBackup =
+            Backup(
+                backupManga =
+                    List(20) { i ->
+                        BackupManga(
+                            source = (i % 3 + 1).toLong(),
+                            url = "/stream/$i",
+                            title = "Streamed $i",
+                        )
+                    },
+                backupCategories = listOf(BackupCategory(name = "Action", order = 0, id = 1L)),
+                items =
+                    listOf(
+                        BackupExtensionItem(
+                            namespace = BackupExtensionItem.NAMESPACE_NOTE,
+                            key = "1:/stream/0",
+                            updatedAtMs = 5000L,
+                            payload = """{"sourceId":1,"mangaUrl":"/stream/0","body":"ok","updatedAtMs":5000}""".toByteArray(),
+                        ),
+                    ),
+            )
+
+        var firstWriteBytes = byteArrayOf()
+        var secondWriteBytes = byteArrayOf()
+        var mode = "gzip"
+        val client =
+            SyncYomiV2Client(
+                fakeOkHttpClient { request ->
+                    val b1 = Buffer()
+                    request.body!!.writeTo(b1)
+                    firstWriteBytes = b1.readByteArray()
+                    val b2 = Buffer()
+                    request.body!!.writeTo(b2)
+                    secondWriteBytes = b2.readByteArray()
+
+                    when (mode) {
+                        "gzip" -> {
+                            val gz = Buffer()
+                            GzipSink(gz).buffer().use { sink ->
+                                val w = BackupWriter(sink, BackupProtoBuf)
+                                sampleBackup.backupManga.forEach(w::writeEntry)
+                                w.writeMetadata(sampleBackup.copy(backupManga = emptyList()))
+                            }
+                            Response
+                                .Builder()
+                                .request(request)
+                                .protocol(Protocol.HTTP_1_1)
+                                .code(200)
+                                .message("OK")
+                                .header("Content-Encoding", "gzip")
+                                .body(gz.readByteArray().toResponseBody("application/x-protobuf".toMediaType()))
+                                .build()
+                        }
+                        "plain" -> {
+                            val raw = Buffer()
+                            val w = BackupWriter(raw, BackupProtoBuf)
+                            sampleBackup.backupManga.forEach(w::writeEntry)
+                            w.writeMetadata(sampleBackup.copy(backupManga = emptyList()))
+                            Response
+                                .Builder()
+                                .request(request)
+                                .protocol(Protocol.HTTP_1_1)
+                                .code(200)
+                                .message("OK")
+                                .body(raw.readByteArray().toResponseBody("application/x-protobuf".toMediaType()))
+                                .build()
+                        }
+                        else ->
+                            Response
+                                .Builder()
+                                .request(request)
+                                .protocol(Protocol.HTTP_1_1)
+                                .code(200)
+                                .message("OK")
+                                .body(byteArrayOf().toResponseBody("application/x-protobuf".toMediaType()))
+                                .build()
+                    }
+                },
+            )
+
+        val gzipResult = client.merge("https://sync.example.com", "key", sampleBackup)
+        assertEquals(sampleBackup, gzipResult.backup)
+        assertArrayEquals(
+            GzipSource(Buffer().write(firstWriteBytes)).buffer().use { it.readByteArray() },
+            GzipSource(Buffer().write(secondWriteBytes)).buffer().use { it.readByteArray() },
+        )
+
+        mode = "plain"
+        assertEquals(sampleBackup, client.merge("https://sync.example.com", "key", sampleBackup).backup)
+
+        mode = "empty"
+        assertEquals(Backup(), client.merge("https://sync.example.com", "key", sampleBackup).backup)
+
+        val javaBin = File(System.getProperty("java.home"), "bin/java").absolutePath
+        val proc =
+            ProcessBuilder(
+                javaBin,
+                "-Xmx128m",
+                "-cp",
+                System.getProperty("java.class.path"),
+                SyncYomiLowHeapProbe::class.java.name,
+                tempFolder.root.absolutePath,
+            ).redirectErrorStream(true)
+                .start()
+        val output = proc.inputStream.bufferedReader().readText()
+        assertTrue("Expected -Xmx128m child process to finish", proc.waitFor(60, java.util.concurrent.TimeUnit.SECONDS))
+        assertEquals("Expected -Xmx128m streaming merge to succeed, output:\n$output", 0, proc.exitValue())
+        assertTrue("Expected 5000 merged series in output:\n$output", output.contains("MERGED=5000"))
+    }
+
     private fun fakeOkHttpClient(handler: (Request) -> Response): OkHttpClient =
         OkHttpClient
             .Builder()
@@ -456,4 +570,56 @@ class SyncAndBackupCryptoTest {
             .message("OK")
             .body(body.toResponseBody("application/json; charset=utf-8".toMediaType()))
             .build()
+}
+
+internal object SyncYomiLowHeapProbe {
+    @JvmStatic
+    fun main(args: Array<String>) {
+        val dir = File(args[0])
+        val responseFile = File(dir, "probe-response.pb.gz")
+        val uploadFile = File(dir, "probe-upload.pb.gz")
+        val baseDesc = "A".repeat(9000)
+        val manga =
+            List(5000) { i ->
+                BackupManga(
+                    source = (i % 10 + 1).toLong(),
+                    url = "/s/$i",
+                    title = "Series $i",
+                    description = "$baseDesc#$i",
+                )
+            }
+        val backup = Backup(backupManga = manga)
+        responseFile.sink().buffer().use { raw ->
+            GzipSink(raw).buffer().use { gz ->
+                val writer = BackupWriter(gz, BackupProtoBuf)
+                backup.backupManga.forEach(writer::writeEntry)
+                writer.writeMetadata(backup.copy(backupManga = emptyList()))
+            }
+        }
+        val client =
+            SyncYomiV2Client(
+                OkHttpClient
+                    .Builder()
+                    .addInterceptor { chain ->
+                        val req = chain.request()
+                        uploadFile.sink().buffer().use { s -> req.body!!.writeTo(s) }
+                        Response
+                            .Builder()
+                            .request(req)
+                            .protocol(Protocol.HTTP_1_1)
+                            .code(200)
+                            .message("OK")
+                            .header("Content-Encoding", "gzip")
+                            .body(
+                                object : okhttp3.ResponseBody() {
+                                    override fun contentType() = "application/x-protobuf".toMediaType()
+                                    override fun contentLength() = responseFile.length()
+                                    override fun source() = responseFile.source().buffer()
+                                },
+                            ).build()
+                    }.build(),
+            )
+        val merged = client.merge("https://sync.example.com", "key", backup)
+        println("MERGED=${merged.backup.backupManga.size}")
+    }
 }

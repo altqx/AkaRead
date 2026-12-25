@@ -1,7 +1,10 @@
 package app.akaread.data.sync
 
+import app.akaread.data.backup.BackupReader
+import app.akaread.data.backup.BackupWriter
 import app.akaread.data.backup.models.Backup
 import app.akaread.data.backup.models.BackupExtensionItem
+import app.akaread.data.backup.models.BackupManga
 import app.akaread.data.backup.models.BackupProtoBuf
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
@@ -177,7 +180,6 @@ class SyncYomiV2Client(
                 override fun contentLength(): Long = -1L
 
                 override fun writeTo(sink: BufferedSink) {
-                    val encoded = protoBuf.encodeToByteArray(Backup.serializer(), backup)
                     val nonClosingSink =
                         object : okio.ForwardingSink(sink) {
                             override fun close() {
@@ -185,7 +187,9 @@ class SyncYomiV2Client(
                             }
                         }
                     GzipSink(nonClosingSink).buffer().use { gzipped ->
-                        gzipped.write(encoded)
+                        val writer = BackupWriter(gzipped, protoBuf)
+                        backup.backupManga.forEach(writer::writeEntry)
+                        writer.writeMetadata(backup.copy(backupManga = emptyList()))
                         gzipped.flush()
                     }
                 }
@@ -214,17 +218,24 @@ class SyncYomiV2Client(
                 rawSource.peek().let { peeked ->
                     peeked.request(2) && peeked.readShort().toInt() == 0x1f8b
                 }
-            val decodedBytes =
+            val decodedSource =
                 if (isGzipHeader || isGzipMagic) {
-                    rawSource.gzip().buffer().use { it.readByteArray() }
+                    rawSource.gzip().buffer()
                 } else {
-                    rawSource.use { it.readByteArray() }
+                    rawSource
                 }
             val merged =
-                if (decodedBytes.isEmpty()) {
-                    Backup()
-                } else {
-                    protoBuf.decodeFromByteArray(Backup.serializer(), decodedBytes)
+                decodedSource.use { source ->
+                    if (source.exhausted()) {
+                        Backup()
+                    } else {
+                        val reader = BackupReader(source, protoBuf)
+                        val entries = mutableListOf<BackupManga>()
+                        while (reader.nextEntry()) {
+                            entries += reader.readEntry()
+                        }
+                        reader.readMetadata().copy(backupManga = entries)
+                    }
                 }
             SyncMergeResult(backup = merged, cursor = nextCursor)
         }
