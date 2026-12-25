@@ -82,6 +82,8 @@ object LiveUpdateNotificationHelper {
     ): NotificationCompat.Builder {
         val spec = buildProgressSpec(current = current, total = total, indeterminate = indeterminate)
         if (!enabled || !supportsLiveUpdates()) {
+            builder.setRequestPromotedOngoing(false)
+            builder.setShortCriticalText(null)
             builder.setStyle(null)
             builder.setProgress(spec.total, spec.current, spec.indeterminate)
             return builder

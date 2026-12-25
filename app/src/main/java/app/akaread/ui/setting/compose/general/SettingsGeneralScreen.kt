@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -14,6 +15,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.preference.PreferenceManager
 import app.akaread.R
 import app.akaread.data.notification.LiveUpdateNotificationHelper
@@ -64,10 +68,25 @@ fun SettingsGeneralScreen(
     val backReturnsToStart by preferences.backReturnsToStart().collectAsState()
     val liveUpdateNotifications by preferences.liveUpdateNotifications().collectAsState()
     val supportsLiveUpdates = remember { LiveUpdateNotificationHelper.supportsLiveUpdates() }
-    val canPostLiveUpdates =
-        remember(context, liveUpdateNotifications) {
-            if (supportsLiveUpdates) LiveUpdateNotificationHelper.canPostLiveUpdates(context) else true
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var canPostLiveUpdates by remember(context, supportsLiveUpdates) {
+        mutableStateOf(
+            if (supportsLiveUpdates) LiveUpdateNotificationHelper.canPostLiveUpdates(context) else true,
+        )
+    }
+    DisposableEffect(lifecycleOwner, context, supportsLiveUpdates) {
+        if (!supportsLiveUpdates) {
+            return@DisposableEffect onDispose { }
         }
+        val observer =
+            LifecycleEventObserver { _, event ->
+                if (event == Lifecycle.Event.ON_RESUME) {
+                    canPostLiveUpdates = LiveUpdateNotificationHelper.canPostLiveUpdates(context)
+                }
+            }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
     val supportsQsTilePinning = remember { QuickSettingsTileSync.canRequestAddTile() }
 
     val flowPrefs =

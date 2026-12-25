@@ -1906,5 +1906,4 @@
     <string name="sys_widget_continue_reading_empty">No Series in progress</string>
     <string name="sys_widget_continue_reading_resume">Resume</string>
     <string name="sys_widget_continue_reading_page_progress">Page %1$d</string>
-    <string name="sys_adaptive_select_series_placeholder">Select a Series to view details</string>
 </resources>

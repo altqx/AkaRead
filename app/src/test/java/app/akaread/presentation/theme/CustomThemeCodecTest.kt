@@ -140,7 +140,6 @@ class CustomThemeCodecTest {
             block()
             fail("Expected CustomThemeValidationException")
         } catch (_: CustomThemeValidationException) {
-            // Expected.
         }
     }
 }

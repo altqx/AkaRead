@@ -32,7 +32,6 @@ class AmoledColorTransformTest {
         assertTrue(colored.surfaceContainerHigh.luminance() > colored.surfaceContainer.luminance())
         assertTrue(colored.surfaceContainerHighest.luminance() > colored.surfaceContainerHigh.luminance())
 
-        // Blue-dominant primary keeps containers blue-tinted rather than neutral gray.
         assertTrue(colored.surfaceContainer.blue > colored.surfaceContainer.red)
         assertTrue(colored.surfaceVariant.red > colored.surfaceVariant.green)
 

@@ -38,6 +38,7 @@ import app.akaread.ui.setting.compose.appearance.isThemeSelected
 import app.akaread.ui.setting.compose.appearance.lightThemesForPicker
 import app.akaread.ui.setting.compose.collectAsState
 import app.akaread.util.compose.toComposeColorScheme
+import app.akaread.util.storage.getUriCompat
 import app.akaread.util.system.SideNavMode
 import app.akaread.util.system.ThemeUtil
 import app.akaread.util.system.Themes
@@ -49,6 +50,7 @@ import app.akaread.util.system.toast
 import app.akaread.util.view.activityBinding
 import app.akaread.util.view.moveRecyclerViewUp
 import kotlinx.coroutines.flow.launchIn
+import java.io.File
 import java.util.Date
 import kotlin.math.max
 import app.akaread.data.preference.PreferenceKeys as Keys
@@ -383,14 +385,22 @@ class SettingsAppearanceController : ComposeSettingsController() {
         doc: AkaCustomThemeDocument,
     ) {
         val encoded = CustomThemeCodec.encodeDocument(doc)
-        val intent =
-            Intent(Intent.ACTION_SEND).apply {
-                type = "application/json"
-                putExtra(Intent.EXTRA_SUBJECT, "${doc.name}.akaread-theme.json")
-                putExtra(Intent.EXTRA_TEXT, encoded)
-            }
+        val themesDir = File(context.cacheDir, "themes").apply { mkdirs() }
+        val file = File(themesDir, "${doc.id}.akaread-theme.json")
         runCatching {
+            file.writeText(encoded)
+            val uri = file.getUriCompat(context)
+            val intent =
+                Intent(Intent.ACTION_SEND).apply {
+                    type = "application/json"
+                    putExtra(Intent.EXTRA_SUBJECT, "${doc.name}.akaread-theme.json")
+                    putExtra(Intent.EXTRA_STREAM, uri)
+                    clipData = ClipData.newRawUri(doc.name, uri)
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
             startActivity(Intent.createChooser(intent, context.getString(R.string.sys_custom_theme_share)))
+        }.onFailure { err ->
+            context.toast(err.message ?: context.getString(R.string.unknown_error))
         }
     }
 

@@ -13,12 +13,13 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.graphics.Bitmap
-import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Rect
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.os.SystemClock
 import android.provider.Settings
 import android.text.Editable
@@ -31,6 +32,7 @@ import android.view.KeyEvent
 import android.view.Menu
 import android.view.MenuItem
 import android.view.MotionEvent
+import android.view.PixelCopy
 import android.view.VelocityTracker
 import android.view.View
 import android.view.ViewGroup
@@ -856,8 +858,11 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
                     container: ViewGroup,
                     handler: ControllerChangeHandler,
                 ) {
-                    if (isPush && from != null) {
-                        capturePredictiveBackPeek(from.view)
+                    val expectedPeekDepth = (router.backstackSize - 1).coerceAtLeast(0)
+                    if (isPush && from != null && predictiveBackPeekStack.size < expectedPeekDepth) {
+                        capturePredictiveBackPeek(from.view, expectedPeekDepth)
+                    } else if (!isPush) {
+                        trimPredictiveBackPeekStack(expectedPeekDepth)
                     }
                     to?.view?.alpha = 1f
                     syncNavigatorFromRouter()
@@ -900,13 +905,7 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
                     container: ViewGroup,
                     handler: ControllerChangeHandler,
                 ) {
-                    if (!isPush && predictiveBackPeekStack.isNotEmpty()) {
-                        shellState.predictiveBackPeekBitmap = null
-                        predictiveBackPeekStack.removeLast().recycle()
-                    }
-                    if (router.backstackSize <= 1 && predictiveBackPeekStack.isNotEmpty()) {
-                        clearPredictiveBackPeekStack()
-                    }
+                    trimPredictiveBackPeekStack((router.backstackSize - 1).coerceAtLeast(0))
                     to?.view?.x = 0f
                     nav.translationY = 0f
                     backVelocity = 0f
@@ -1891,30 +1890,78 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
 
     override fun isChangingConfigurations(): Boolean = !recreatingForSettingsChange && super.isChangingConfigurations()
 
-    private fun capturePredictiveBackPeek(view: View?) {
+    private fun capturePredictiveBackPeek(
+        view: View?,
+        targetDepth: Int,
+    ) {
         val target = view ?: return
+        val activeWindow = window ?: return
         if (!target.isLaidOut || target.width <= 0 || target.height <= 0) return
-        val scaledWidth = (target.width * 0.5f).toInt().coerceAtLeast(1)
-        val scaledHeight = (target.height * 0.5f).toInt().coerceAtLeast(1)
-        val snapshot =
+        val decor = activeWindow.decorView
+        if (decor.width <= 0 || decor.height <= 0) return
+
+        val loc = IntArray(2)
+        target.getLocationInWindow(loc)
+        val left = loc[0].coerceIn(0, decor.width)
+        val top = loc[1].coerceIn(0, decor.height)
+        val right = (loc[0] + target.width).coerceIn(left, decor.width)
+        val bottom = (loc[1] + target.height).coerceIn(top, decor.height)
+        if (right <= left || bottom <= top) return
+
+        val sourceRect = Rect(left, top, right, bottom)
+        val scaledWidth = ((right - left) * 0.5f).toInt().coerceAtLeast(1)
+        val scaledHeight = ((bottom - top) * 0.5f).toInt().coerceAtLeast(1)
+        val bitmap =
             runCatching {
-                Bitmap.createBitmap(scaledWidth, scaledHeight, Bitmap.Config.RGB_565).also { bmp ->
-                    val canvas = Canvas(bmp)
-                    canvas.scale(0.5f, 0.5f)
-                    target.draw(canvas)
-                }
+                Bitmap.createBitmap(scaledWidth, scaledHeight, Bitmap.Config.RGB_565)
             }.getOrNull() ?: return
-        while (predictiveBackPeekStack.size >= 8) {
-            predictiveBackPeekStack.removeFirst().recycle()
+
+        try {
+            // PixelCopy reads GPU-backed RenderNodes and hardware bitmaps on API 26+ without crashing.
+            PixelCopy.request(
+                activeWindow,
+                sourceRect,
+                bitmap,
+                { copyResult ->
+                    if (copyResult != PixelCopy.SUCCESS || isFinishing || isDestroyed) {
+                        bitmap.recycle()
+                        return@request
+                    }
+                    val currentExpected =
+                        if (this::router.isInitialized) (router.backstackSize - 1).coerceAtLeast(0) else 0
+                    if (currentExpected < targetDepth || predictiveBackPeekStack.size >= currentExpected) {
+                        bitmap.recycle()
+                        return@request
+                    }
+                    while (predictiveBackPeekStack.size >= 8) {
+                        val evicted = predictiveBackPeekStack.removeFirst()
+                        if (shellState.predictiveBackPeekBitmap === evicted) {
+                            shellState.predictiveBackPeekBitmap = null
+                        }
+                        evicted.recycle()
+                    }
+                    predictiveBackPeekStack.addLast(bitmap)
+                },
+                Handler(Looper.getMainLooper()),
+            )
+        } catch (_: Exception) {
+            bitmap.recycle()
         }
-        predictiveBackPeekStack.addLast(snapshot)
+    }
+
+    private fun trimPredictiveBackPeekStack(maxSize: Int) {
+        val clamped = maxSize.coerceAtLeast(0)
+        while (predictiveBackPeekStack.size > clamped) {
+            val removed = predictiveBackPeekStack.removeLast()
+            if (shellState.predictiveBackPeekBitmap === removed) {
+                shellState.predictiveBackPeekBitmap = null
+            }
+            removed.recycle()
+        }
     }
 
     private fun clearPredictiveBackPeekStack() {
-        shellState.predictiveBackPeekBitmap = null
-        while (predictiveBackPeekStack.isNotEmpty()) {
-            predictiveBackPeekStack.removeLast().recycle()
-        }
+        trimPredictiveBackPeekStack(0)
     }
 
     override fun onDestroy() {

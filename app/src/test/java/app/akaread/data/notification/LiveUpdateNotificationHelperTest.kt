@@ -13,7 +13,6 @@ class LiveUpdateNotificationHelperTest {
         assertEquals("12/48", LiveUpdateNotificationHelper.formatShortCriticalText(12, 48, false))
         assertEquals("99/999", LiveUpdateNotificationHelper.formatShortCriticalText(99, 999, false))
         assertEquals("100/999", LiveUpdateNotificationHelper.formatShortCriticalText(100, 999, false))
-        // Exceeds 7 chars ("999/1000"), so switches to compact percentage.
         assertEquals("99%", LiveUpdateNotificationHelper.formatShortCriticalText(999, 1000, false))
         assertEquals("100%", LiveUpdateNotificationHelper.formatShortCriticalText(1500, 1000, false))
         assertEquals("0/10", LiveUpdateNotificationHelper.formatShortCriticalText(-5, 10, false))
