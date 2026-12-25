@@ -202,6 +202,15 @@ object AkaReadMigrations {
         db.execSQL(
             "CREATE INDEX IF NOT EXISTS history_last_read_desc_chapter_id_index ON history(history_last_read DESC, history_chapter_id)",
         )
+        db.execSQL(
+            "CREATE INDEX IF NOT EXISTS chapters_in_progress_idx ON chapters(last_page_read, manga_id) WHERE read = 0 AND last_page_read > 0",
+        )
+        db.execSQL(
+            "CREATE INDEX IF NOT EXISTS chapters_unread_date_upload_desc_idx ON chapters(date_upload DESC, manga_id) WHERE read = 0",
+        )
+        db.execSQL(
+            "CREATE INDEX IF NOT EXISTS mangas_favorite_date_added_desc_idx ON mangas(favorite, date_added DESC) WHERE favorite = 1",
+        )
     }
 
     fun dropPartialPerformanceIndexes(db: SupportSQLiteDatabase) {
@@ -217,6 +226,9 @@ object AkaReadMigrations {
         db.execSQL("DROP INDEX IF EXISTS mangas_source_url_index")
         db.execSQL("DROP INDEX IF EXISTS manga_sync_manga_id_sync_id_score_index")
         db.execSQL("DROP INDEX IF EXISTS history_last_read_desc_chapter_id_index")
+        db.execSQL("DROP INDEX IF EXISTS chapters_in_progress_idx")
+        db.execSQL("DROP INDEX IF EXISTS chapters_unread_date_upload_desc_idx")
+        db.execSQL("DROP INDEX IF EXISTS mangas_favorite_date_added_desc_idx")
     }
 
     private fun renameOldTables(db: SupportSQLiteDatabase) {

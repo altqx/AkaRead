@@ -87,25 +87,41 @@ fun getRecentsQuery(
     offset: Int,
     isResuming: Boolean,
 ): String {
-    val searchClause = if (search.isBlank()) "" else "AND lower(${Manga.COL_TITLE}) LIKE '%$search%'"
+    val selectClause =
+        """
+        SELECT
+            ${Manga.TABLE}.${Manga.COL_ID} AS mangaId,
+            ${Manga.TABLE}.${Manga.COL_URL} AS mangaUrl,
+            ${Manga.TABLE}.${Manga.COL_MEMO} AS mangaMemo,
+            ${Manga.TABLE}.${Manga.COL_RICH_METADATA} AS mangaRichMetadata,
+            ${Chapter.TABLE}.${Chapter.COL_ID} AS chapterId,
+            ${Chapter.TABLE}.${Chapter.COL_URL} AS chapterUrl,
+            ${Chapter.TABLE}.${Chapter.COL_MEMO} AS chapterMemo,
+            ${Chapter.TABLE}.${Chapter.COL_RICH_METADATA} AS chapterRichMetadata,
+            ${Manga.TABLE}.*,
+            ${Chapter.TABLE}.*
+        """.trimIndent()
+    // SQLite CROSS JOIN fixes loop order so blank searches scan chapters_date_fetch_desc_manga_id_index without a temp B-tree.
+    if (search.isBlank()) {
+        return """
+        $selectClause
+        FROM ${Chapter.TABLE}
+        CROSS JOIN ${Manga.TABLE}
+        ON ${Manga.TABLE}.${Manga.COL_ID} = ${Chapter.TABLE}.${Chapter.COL_MANGA_ID}
+        WHERE ${Manga.TABLE}.${Manga.COL_FAVORITE} = 1
+        AND ${Chapter.TABLE}.${Chapter.COL_DATE_FETCH} > ${Manga.TABLE}.${Manga.COL_DATE_ADDED}
+        ORDER BY ${Chapter.TABLE}.${Chapter.COL_DATE_FETCH} DESC
+        ${limitAndOffset(true, isResuming, offset)}
+    """
+    }
     return """
-    SELECT
-        ${Manga.TABLE}.${Manga.COL_ID} AS mangaId,
-        ${Manga.TABLE}.${Manga.COL_URL} AS mangaUrl,
-        ${Manga.TABLE}.${Manga.COL_MEMO} AS mangaMemo,
-        ${Manga.TABLE}.${Manga.COL_RICH_METADATA} AS mangaRichMetadata,
-        ${Chapter.TABLE}.${Chapter.COL_ID} AS chapterId,
-        ${Chapter.TABLE}.${Chapter.COL_URL} AS chapterUrl,
-        ${Chapter.TABLE}.${Chapter.COL_MEMO} AS chapterMemo,
-        ${Chapter.TABLE}.${Chapter.COL_RICH_METADATA} AS chapterRichMetadata,
-        ${Manga.TABLE}.*,
-        ${Chapter.TABLE}.*
+    $selectClause
     FROM ${Manga.TABLE}
     JOIN ${Chapter.TABLE}
     ON ${Manga.TABLE}.${Manga.COL_ID} = ${Chapter.TABLE}.${Chapter.COL_MANGA_ID}
     WHERE ${Manga.COL_FAVORITE} = 1
     AND ${Chapter.COL_DATE_FETCH} > ${Manga.COL_DATE_ADDED}
-    $searchClause
+    AND lower(${Manga.COL_TITLE}) LIKE '%$search%'
     ORDER BY ${Chapter.COL_DATE_FETCH} DESC
     ${limitAndOffset(true, isResuming, offset)}
 """
@@ -160,6 +176,29 @@ fun getRecentHistoryUngrouped(
     ${limitAndOffset(true, isResuming, offset)}
 """
 }
+
+fun getRecentMangasStreamingQuery(): String =
+    """
+    SELECT
+        ${Manga.TABLE}.${Manga.COL_ID} AS mangaId,
+        ${Manga.TABLE}.${Manga.COL_URL} AS mangaUrl,
+        ${Manga.TABLE}.${Manga.COL_MEMO} AS mangaMemo,
+        ${Manga.TABLE}.${Manga.COL_RICH_METADATA} AS mangaRichMetadata,
+        ${Chapter.TABLE}.${Chapter.COL_ID} AS chapterId,
+        ${Chapter.TABLE}.${Chapter.COL_URL} AS chapterUrl,
+        ${Chapter.TABLE}.${Chapter.COL_MEMO} AS chapterMemo,
+        ${Chapter.TABLE}.${Chapter.COL_RICH_METADATA} AS chapterRichMetadata,
+        ${Manga.TABLE}.*,
+        ${Chapter.TABLE}.*,
+        ${History.TABLE}.*
+    FROM ${History.TABLE}
+    CROSS JOIN ${Chapter.TABLE}
+    ON ${Chapter.TABLE}.${Chapter.COL_ID} = ${History.TABLE}.${History.COL_CHAPTER_ID}
+    CROSS JOIN ${Manga.TABLE}
+    ON ${Manga.TABLE}.${Manga.COL_ID} = ${Chapter.TABLE}.${Chapter.COL_MANGA_ID}
+    WHERE ${History.TABLE}.${History.COL_LAST_READ} > 0
+    ORDER BY ${History.TABLE}.${History.COL_LAST_READ} DESC
+"""
 
 /**
  * Query to get the recently read chapters of manga from the library up to a date.
@@ -254,13 +293,133 @@ fun getAllRecentsType(
     isResuming: Boolean,
     customLimit: Int,
 ): String {
-    val searchClause = if (search.isBlank()) "" else "AND lower(${Manga.TABLE}.${Manga.COL_TITLE}) LIKE '%$search%'"
     val unreadClause =
         if (includeRead) {
             ""
         } else {
             "AND EXISTS (SELECT 1 FROM ${Chapter.TABLE} uc WHERE uc.${Chapter.COL_MANGA_ID} = ${Manga.TABLE}.${Manga.COL_ID} AND uc.${Chapter.COL_READ} = 0)"
         }
+    if (search.isBlank()) {
+        val branchLimit =
+            when {
+                customLimit > 0 -> offset + customLimit
+                isResuming && endless && offset > 0 -> offset
+                endless -> offset + RecentsPresenter.ENDLESS_LIMIT
+                else -> RecentsPresenter.SHORT_LIMIT
+            }.coerceAtLeast(0)
+        // Each branch has a disjoint (history_id, chapterId) nullability signature, so UNION ALL needs no dedup B-tree.
+        return """
+	SELECT * FROM
+	(SELECT
+        ${Manga.TABLE}.${Manga.COL_ID} AS mangaId,
+        ${Manga.TABLE}.${Manga.COL_URL} AS mangaUrl,
+        ${Manga.TABLE}.${Manga.COL_MEMO} AS mangaMemo,
+        ${Manga.TABLE}.${Manga.COL_RICH_METADATA} AS mangaRichMetadata,
+        ${Chapter.TABLE}.${Chapter.COL_ID} AS chapterId,
+        ${Chapter.TABLE}.${Chapter.COL_URL} AS chapterUrl,
+        ${Chapter.TABLE}.${Chapter.COL_MEMO} AS chapterMemo,
+        ${Chapter.TABLE}.${Chapter.COL_RICH_METADATA} AS chapterRichMetadata,
+        ${Manga.TABLE}.*,
+        ${Chapter.TABLE}.*,
+        ${History.TABLE}.*
+    FROM ${History.TABLE}
+    CROSS JOIN ${Chapter.TABLE}
+    ON ${Chapter.TABLE}.${Chapter.COL_ID} = ${History.TABLE}.${History.COL_CHAPTER_ID}
+    CROSS JOIN ${Manga.TABLE}
+    ON ${Manga.TABLE}.${Manga.COL_ID} = ${Chapter.TABLE}.${Chapter.COL_MANGA_ID}
+    WHERE ${History.TABLE}.${History.COL_LAST_READ} > 0
+    $unreadClause
+    AND NOT EXISTS (
+        SELECT 1
+        FROM ${Chapter.TABLE} c2
+        JOIN ${History.TABLE} h2
+        ON h2.${History.COL_CHAPTER_ID} = c2.${Chapter.COL_ID}
+        WHERE c2.${Chapter.COL_MANGA_ID} = ${Chapter.TABLE}.${Chapter.COL_MANGA_ID}
+        AND (
+            h2.${History.COL_LAST_READ} > ${History.TABLE}.${History.COL_LAST_READ}
+            OR (h2.${History.COL_LAST_READ} = ${History.TABLE}.${History.COL_LAST_READ} AND h2.${History.COL_CHAPTER_ID} < ${History.TABLE}.${History.COL_CHAPTER_ID})
+        )
+    )
+    ORDER BY ${History.TABLE}.${History.COL_LAST_READ} DESC
+    LIMIT $branchLimit)
+	UNION ALL
+	SELECT * FROM
+	(SELECT
+        ${Manga.TABLE}.${Manga.COL_ID} AS mangaId,
+        ${Manga.TABLE}.${Manga.COL_URL} AS mangaUrl,
+        ${Manga.TABLE}.${Manga.COL_MEMO} AS mangaMemo,
+        ${Manga.TABLE}.${Manga.COL_RICH_METADATA} AS mangaRichMetadata,
+        ${Chapter.TABLE}.${Chapter.COL_ID} AS chapterId,
+        ${Chapter.TABLE}.${Chapter.COL_URL} AS chapterUrl,
+        ${Chapter.TABLE}.${Chapter.COL_MEMO} AS chapterMemo,
+        ${Chapter.TABLE}.${Chapter.COL_RICH_METADATA} AS chapterRichMetadata,
+        ${Manga.TABLE}.*,
+        ${Chapter.TABLE}.*,
+        Null as history_id,
+        Null as history_chapter_id,
+        ${Chapter.TABLE}.${Chapter.COL_DATE_FETCH} as history_last_read,
+        Null as history_time_read
+    FROM ${Chapter.TABLE}
+    CROSS JOIN ${Manga.TABLE}
+    ON ${Manga.TABLE}.${Manga.COL_ID} = ${Chapter.TABLE}.${Chapter.COL_MANGA_ID}
+    WHERE ${Manga.TABLE}.${Manga.COL_FAVORITE} = 1
+    AND ${Chapter.TABLE}.${Chapter.COL_READ} = 0
+    AND ${Chapter.TABLE}.${Chapter.COL_DATE_FETCH} > ${Manga.TABLE}.${Manga.COL_DATE_ADDED}
+    AND NOT EXISTS (
+        SELECT 1
+        FROM ${Chapter.TABLE} c2
+        WHERE c2.${Chapter.COL_MANGA_ID} = ${Chapter.TABLE}.${Chapter.COL_MANGA_ID}
+        AND c2.${Chapter.COL_READ} = 0
+        AND (
+            c2.${Chapter.COL_DATE_UPLOAD} > ${Chapter.TABLE}.${Chapter.COL_DATE_UPLOAD}
+            OR (c2.${Chapter.COL_DATE_UPLOAD} = ${Chapter.TABLE}.${Chapter.COL_DATE_UPLOAD} AND c2.${Chapter.COL_ID} < ${Chapter.TABLE}.${Chapter.COL_ID})
+        )
+    )
+    ORDER BY ${Chapter.TABLE}.${Chapter.COL_DATE_FETCH} DESC
+    LIMIT $branchLimit)
+    UNION ALL
+    SELECT * FROM
+    (SELECT
+        ${Manga.TABLE}.${Manga.COL_ID} AS mangaId,
+        ${Manga.TABLE}.${Manga.COL_URL} AS mangaUrl,
+        ${Manga.TABLE}.${Manga.COL_MEMO} AS mangaMemo,
+        ${Manga.TABLE}.${Manga.COL_RICH_METADATA} AS mangaRichMetadata,
+        Null as chapterId,
+        Null as chapterUrl,
+        Null as chapterMemo,
+        Null as chapterRichMetadata,
+        ${Manga.TABLE}.*,
+		Null as _id,
+		Null as manga_id,
+		Null as url,
+		Null as name,
+		Null as scanlator,
+		Null as read,
+		Null as bookmark,
+		Null as last_page_read,
+		Null as pages_left,
+		Null as chapter_number,
+		Null as source_order,
+		Null as date_fetch,
+		Null as date_upload,
+		Null as memo,
+		Null as chapter_thumbnail_url,
+		0 as has_music,
+		'open' as content_access,
+		'{}' as rich_metadata,
+		Null as history_id,
+        Null as history_chapter_id,
+        ${Manga.TABLE}.${Manga.COL_DATE_ADDED} as history_last_read,
+        Null as history_time_read
+		FROM ${Manga.TABLE}
+    WHERE ${Manga.COL_FAVORITE} = 1
+    ORDER BY ${Manga.TABLE}.${Manga.COL_DATE_ADDED} DESC
+    LIMIT $branchLimit)
+    ORDER BY history_last_read DESC
+    ${limitAndOffset(endless, isResuming, offset, customLimit)}
+"""
+    }
+    val searchClause = "AND lower(${Manga.TABLE}.${Manga.COL_TITLE}) LIKE '%$search%'"
     return """
 	SELECT * FROM
 	(SELECT

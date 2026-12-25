@@ -1,5 +1,7 @@
 package app.akaread.data.database.queries
 
+import androidx.sqlite.db.SimpleSQLiteQuery
+import androidx.sqlite.db.SupportSQLiteDatabase
 import app.akaread.core.database.entity.HistoryEntity
 import app.akaread.data.database.DbDeleteResult
 import app.akaread.data.database.DbOperation
@@ -12,6 +14,7 @@ import app.akaread.data.database.models.MangaChapterHistory
 import app.akaread.data.database.queryRaw
 import app.akaread.data.database.toAppModel
 import app.akaread.data.database.toMangaChapterHistory
+import app.akaread.ui.recents.RecentsPresenter
 import app.akaread.util.lang.sqLite
 
 interface HistoryQueries : DbProvider {
@@ -37,8 +40,12 @@ interface HistoryQueries : DbProvider {
         isResuming: Boolean,
     ): DbOperation<List<MangaChapterHistory>> =
         DbOperation {
-            roomDb.queryRaw(getRecentMangasLimitQuery(search.sqLite, offset, isResuming)) {
-                it.toMangaChapterHistory()
+            if (search.isBlank()) {
+                queryRecentMangaLimitStreaming(roomDb.openHelper.readableDatabase, offset, isResuming)
+            } else {
+                roomDb.queryRaw(getRecentMangasLimitQuery(search.sqLite, offset, isResuming)) {
+                    it.toMangaChapterHistory()
+                }
             }
         }
 
@@ -155,4 +162,29 @@ interface HistoryQueries : DbProvider {
         DbOperation {
             DbDeleteResult(roomDb.historyDao().deleteNoLastReadBlocking())
         }
+}
+
+internal fun queryRecentMangaLimitStreaming(
+    db: SupportSQLiteDatabase,
+    offset: Int,
+    isResuming: Boolean,
+): List<MangaChapterHistory> {
+    val effectiveOffset = if (isResuming && offset > 0) 0 else offset.coerceAtLeast(0)
+    val effectiveLimit = if (isResuming && offset > 0) offset else RecentsPresenter.ENDLESS_LIMIT
+    if (effectiveLimit <= 0) return emptyList()
+    val targetUnique = effectiveOffset + effectiveLimit
+    val seenMangaIds = HashSet<Long>(targetUnique * 2)
+    val results = ArrayList<MangaChapterHistory>(effectiveLimit)
+    db.query(SimpleSQLiteQuery(getRecentMangasStreamingQuery())).use { cursor ->
+        val mangaIdCol = cursor.getColumnIndex("mangaId")
+        while (cursor.moveToNext()) {
+            val mangaId = cursor.getLong(mangaIdCol)
+            if (!seenMangaIds.add(mangaId)) continue
+            if (seenMangaIds.size > effectiveOffset) {
+                results.add(cursor.toMangaChapterHistory())
+            }
+            if (seenMangaIds.size >= targetUnique) break
+        }
+    }
+    return results
 }
