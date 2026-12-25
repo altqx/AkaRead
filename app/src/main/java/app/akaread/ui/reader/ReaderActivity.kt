@@ -2238,11 +2238,13 @@ class ReaderActivity :
         composeChromeState.currentPageIndex = currentPageIndexForJump
         composeChromeState.thumbnailScrubberIsOffline = currentChapter.pageLoader !is HttpPageLoader
         composeChromeState.thumbnailGridColumns = preferences.readerThumbnailGridColumns().get().coerceIn(2, 5)
+        val chapterId = currentChapter.chapter.id ?: currentChapter.chapter.url.hashCode().toLong()
         composeChromeState.thumbnailScrubberPages =
             pages.map { page ->
                 val bookmark = bookmarksByPage[page.index]
                 ThumbnailScrubberPage(
                     index = page.index,
+                    chapterId = chapterId,
                     imageModel = page.imageUrl,
                     streamProvider = if (page.imageUrl == null) page.stream else null,
                     isBookmarked = bookmark != null,

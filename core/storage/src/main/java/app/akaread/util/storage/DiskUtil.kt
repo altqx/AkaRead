@@ -16,11 +16,16 @@ import java.nio.charset.CodingErrorAction
 import java.security.MessageDigest
 
 object DiskUtil {
-    fun hashKeyForDisk(key: String): String =
-        MessageDigest
-            .getInstance("MD5")
+    private val md5Digest: ThreadLocal<MessageDigest> =
+        ThreadLocal.withInitial { MessageDigest.getInstance("MD5") }
+
+    fun hashKeyForDisk(key: String): String {
+        val digest = md5Digest.get()!!
+        digest.reset()
+        return digest
             .digest(key.toByteArray())
             .toHexString(lowercaseHexFormat)
+    }
 
     fun formattedPath(
         context: Context,

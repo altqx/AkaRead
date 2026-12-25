@@ -5,6 +5,11 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.security.MessageDigest
+import java.util.concurrent.Callable
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 
 class DiskUtilTest {
     @Test
@@ -65,5 +70,50 @@ class DiskUtilTest {
         val encoded = DiskUtil.buildValidFilename("翻訳グループ".repeat(20), disallowNonAscii = true)
         assertTrue(encoded.all { it.code < 0x80 })
         assertTrue(encoded.toByteArray(Charsets.UTF_8).size <= DiskUtil.MAX_FILE_NAME_BYTES)
+    }
+
+    @Test
+    fun hashKeyForDiskMatchesReferenceMd5AcrossInputsAndThreads() {
+        val inputs =
+            listOf(
+                "",
+                "https://cdn.example.com/covers/series-1.jpg",
+                "https://cdn.example.com/covers/日本語/表紙.webp?w=600&h=900",
+                "a".repeat(4096),
+            )
+        val expected =
+            inputs.associateWith { input ->
+                MessageDigest
+                    .getInstance("MD5")
+                    .digest(input.toByteArray(Charsets.UTF_8))
+                    .joinToString("") { "%02x".format(it) }
+            }
+
+        for ((input, hash) in expected) {
+            assertEquals(hash, DiskUtil.hashKeyForDisk(input))
+            assertEquals(hash, DiskUtil.hashKeyForDisk(input))
+        }
+
+        val threadCount = 8
+        val startGate = CountDownLatch(1)
+        val pool = Executors.newFixedThreadPool(threadCount)
+        try {
+            val futures =
+                (0 until threadCount).map { worker ->
+                    pool.submit(
+                        Callable {
+                            startGate.await(5, TimeUnit.SECONDS)
+                            for (i in 0 until 500) {
+                                val input = inputs[(worker + i) % inputs.size]
+                                assertEquals(expected[input], DiskUtil.hashKeyForDisk(input))
+                            }
+                        },
+                    )
+                }
+            startGate.countDown()
+            futures.forEach { it.get(15, TimeUnit.SECONDS) }
+        } finally {
+            pool.shutdownNow()
+        }
     }
 }

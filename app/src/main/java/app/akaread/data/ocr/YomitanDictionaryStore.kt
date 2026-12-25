@@ -2,18 +2,13 @@ package app.akaread.data.ocr
 
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.JsonElement
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.contentOrNull
-import kotlinx.serialization.json.intOrNull
-import kotlinx.serialization.json.jsonArray
-import kotlinx.serialization.json.jsonPrimitive
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
 import java.io.InputStream
+import java.io.InputStreamReader
+import java.io.Reader
+import java.util.Collections
 import java.util.concurrent.locks.ReentrantReadWriteLock
 import java.util.zip.ZipInputStream
 import kotlin.concurrent.read
@@ -66,21 +61,28 @@ class YomitanDictionaryStore(
 ) {
     private val lock = ReentrantReadWriteLock()
     private val dictionaries = mutableListOf<YomitanDictionaryMeta>()
-    private val byExpression = HashMap<String, MutableList<YomitanTermEntry>>()
-    private val byReading = HashMap<String, MutableList<YomitanTermEntry>>()
+    private var byExpression = HashMap<String, Any>()
+    private var byReading = HashMap<String, Any>()
+    private var cachedTermCount: Int = 0
 
     val loadedDictionaries: List<YomitanDictionaryMeta>
         get() = lock.read { dictionaries.toList() }
 
     val termCount: Int
-        get() = lock.read { byExpression.values.sumOf { it.size } }
+        get() = lock.read { cachedTermCount }
 
     fun importZip(zipFile: File): YomitanDictionaryMeta =
         zipFile.inputStream().buffered().use { importZipStream(it) }
 
     fun importZipStream(input: InputStream): YomitanDictionaryMeta {
         var meta: YomitanDictionaryMeta? = null
-        val termBankPayloads = mutableListOf<String>()
+        val stagingByExpression = HashMap<String, Any>()
+        val stagingByReading = HashMap<String, Any>()
+        var pendingEntries: ArrayList<YomitanTermEntry>? = null
+        var stagedCount = 0
+        val tagListCache = HashMap<String, List<String>>()
+        val tagTokenCache = HashMap<String, String>()
+        val rulesCache = HashMap<String, String>()
 
         ZipInputStream(input).use { zis ->
             while (true) {
@@ -93,11 +95,40 @@ class YomitanDictionaryStore(
                 val baseName = name.substringAfterLast('/')
                 when {
                     baseName == "index.json" -> {
-                        val content = readEntryUtf8(zis)
-                        meta = json.decodeFromString(YomitanDictionaryMeta.serializer(), content)
+                        val content = readEntryUtf8(zis, MAX_INDEX_BYTES)
+                        val parsedMeta = json.decodeFromString(YomitanDictionaryMeta.serializer(), content)
+                        meta = parsedMeta
+                        val pending = pendingEntries
+                        if (pending != null) {
+                            for (item in pending) {
+                                val resolved = item.copy(dictionaryTitle = parsedMeta.title)
+                                indexEntry(stagingByExpression, stagingByReading, resolved)
+                                stagedCount++
+                            }
+                            pendingEntries = null
+                        }
                     }
                     baseName.startsWith("term_bank_") && baseName.endsWith(".json") -> {
-                        termBankPayloads.add(readEntryUtf8(zis))
+                        val bounded = BoundedNonClosingInputStream(zis, MAX_TERM_BANK_BYTES)
+                        val currentTitle = meta?.title
+                        val parser =
+                            StreamingTermBankParser(
+                                reader = InputStreamReader(bounded, Charsets.UTF_8),
+                                tagListCache = tagListCache,
+                                tagTokenCache = tagTokenCache,
+                                rulesCache = rulesCache,
+                            )
+                        if (currentTitle != null) {
+                            parser.parse(currentTitle) { term ->
+                                indexEntry(stagingByExpression, stagingByReading, term)
+                                stagedCount++
+                            }
+                        } else {
+                            val pending = pendingEntries ?: ArrayList<YomitanTermEntry>().also { pendingEntries = it }
+                            parser.parse(PENDING_DICTIONARY_TITLE) { term ->
+                                pending.add(term)
+                            }
+                        }
                     }
                 }
                 zis.closeEntry()
@@ -105,14 +136,16 @@ class YomitanDictionaryStore(
         }
 
         val resolvedMeta = meta ?: throw IOException("Yomitan archive missing index.json")
-        val parsedEntries = termBankPayloads.flatMap { parseTermBank(it, resolvedMeta.title) }
         lock.write {
-            purgeDictionaryEntriesLocked(resolvedMeta.title)
-            for (entry in parsedEntries) {
-                byExpression.getOrPut(entry.expression) { mutableListOf() }.add(entry)
-                if (entry.reading.isNotEmpty() && entry.reading != entry.expression) {
-                    byReading.getOrPut(entry.reading) { mutableListOf() }.add(entry)
-                }
+            if (dictionaries.isEmpty()) {
+                byExpression = stagingByExpression
+                byReading = stagingByReading
+                cachedTermCount = stagedCount
+            } else {
+                purgeDictionaryEntriesLocked(resolvedMeta.title)
+                mergeIndexMap(stagingByExpression, byExpression)
+                mergeIndexMap(stagingByReading, byReading)
+                cachedTermCount += stagedCount
             }
             dictionaries.removeAll { it.title == resolvedMeta.title }
             dictionaries.add(resolvedMeta)
@@ -159,60 +192,228 @@ class YomitanDictionaryStore(
             dictionaries.clear()
             byExpression.clear()
             byReading.clear()
+            cachedTermCount = 0
         }
     }
 
     private fun purgeDictionaryEntriesLocked(dictionaryTitle: String) {
-        val exprIter = byExpression.entries.iterator()
-        while (exprIter.hasNext()) {
-            val list = exprIter.next().value
-            list.removeAll { it.dictionaryTitle == dictionaryTitle }
-            if (list.isEmpty()) exprIter.remove()
+        cachedTermCount -= purgeIndexMap(byExpression, dictionaryTitle)
+        purgeIndexMap(byReading, dictionaryTitle)
+    }
+
+    private fun purgeIndexMap(
+        map: HashMap<String, Any>,
+        dictionaryTitle: String,
+    ): Int {
+        var removed = 0
+        val iter = map.entries.iterator()
+        while (iter.hasNext()) {
+            val entry = iter.next()
+            when (val value = entry.value) {
+                is YomitanTermEntry -> {
+                    if (value.dictionaryTitle == dictionaryTitle) {
+                        iter.remove()
+                        removed++
+                    }
+                }
+                is MutableList<*> -> {
+                    @Suppress("UNCHECKED_CAST")
+                    val list = value as MutableList<YomitanTermEntry>
+                    val before = list.size
+                    list.removeAll { it.dictionaryTitle == dictionaryTitle }
+                    removed += before - list.size
+                    when (list.size) {
+                        0 -> iter.remove()
+                        1 -> entry.setValue(list[0])
+                    }
+                }
+            }
         }
-        val readIter = byReading.entries.iterator()
-        while (readIter.hasNext()) {
-            val list = readIter.next().value
-            list.removeAll { it.dictionaryTitle == dictionaryTitle }
-            if (list.isEmpty()) readIter.remove()
-        }
+        return removed
     }
 
     private fun findEntries(key: String): List<YomitanTermEntry> =
         lock.read {
-            val exact = byExpression[key].orEmpty()
-            val reading = byReading[key].orEmpty()
+            val exact = byExpression[key]
+            val reading = byReading[key]
             when {
-                exact.isEmpty() -> reading.toList()
-                reading.isEmpty() -> exact.toList()
-                else -> (exact + reading).distinct()
+                exact == null && reading == null -> emptyList()
+                reading == null -> copyBucket(exact!!)
+                exact == null -> copyBucket(reading)
+                else -> {
+                    val merged = LinkedHashSet<YomitanTermEntry>()
+                    addBucketTo(exact, merged)
+                    addBucketTo(reading, merged)
+                    ArrayList(merged)
+                }
             }
         }
 
-    private fun parseTermBank(
-        payload: String,
-        dictionaryTitle: String,
-    ): List<YomitanTermEntry> {
-        val root = json.parseToJsonElement(payload).jsonArray
-        val entries = ArrayList<YomitanTermEntry>(root.size)
-        for (item in root) {
-            val tuple = item as? JsonArray ?: continue
-            if (tuple.size < 6) continue
-            val expression = tuple[0].jsonPrimitive.contentOrNull?.trim().orEmpty()
-            if (expression.isEmpty()) continue
-            val reading = tuple[1].jsonPrimitive.contentOrNull?.trim().orEmpty()
-            val definitionTags =
-                tuple[2]
-                    .jsonPrimitive
-                    .contentOrNull
-                    ?.split(' ')
-                    ?.map { it.trim() }
-                    ?.filter { it.isNotEmpty() }
-                    .orEmpty()
-            val rules = tuple[3].jsonPrimitive.contentOrNull.orEmpty()
-            val score = tuple[4].jsonPrimitive.intOrNull ?: 0
-            val glossary = extractGlossaryStrings(tuple[5])
+    private fun readEntryUtf8(
+        input: InputStream,
+        maxBytes: Int,
+    ): String {
+        val out = ByteArrayOutputStream()
+        val buffer = ByteArray(8192)
+        var total = 0
+        while (true) {
+            val read = input.read(buffer)
+            if (read == -1) break
+            total += read
+            if (total > maxBytes) {
+                throw IOException("Yomitan dictionary entry exceeds maximum size")
+            }
+            out.write(buffer, 0, read)
+        }
+        return out.toString(Charsets.UTF_8.name())
+    }
 
-            entries.add(
+    private class BoundedNonClosingInputStream(
+        private val delegate: InputStream,
+        private val maxBytes: Int,
+    ) : InputStream() {
+        private var bytesRead = 0
+
+        override fun read(): Int {
+            val b = delegate.read()
+            if (b != -1) {
+                bytesRead++
+                if (bytesRead > maxBytes) {
+                    throw IOException("Yomitan dictionary entry exceeds maximum size")
+                }
+            }
+            return b
+        }
+
+        override fun read(
+            b: ByteArray,
+            off: Int,
+            len: Int,
+        ): Int {
+            val n = delegate.read(b, off, len)
+            if (n > 0) {
+                bytesRead += n
+                if (bytesRead > maxBytes) {
+                    throw IOException("Yomitan dictionary entry exceeds maximum size")
+                }
+            }
+            return n
+        }
+
+        override fun close() {
+            // Leave the underlying ZipInputStream open for subsequent entries.
+        }
+    }
+
+    private class PairList(
+        private val first: String,
+        private val second: String,
+    ) : AbstractList<String>(),
+        RandomAccess {
+        override val size: Int
+            get() = 2
+
+        override fun get(index: Int): String =
+            when (index) {
+                0 -> first
+                1 -> second
+                else -> throw IndexOutOfBoundsException("Index: $index, Size: 2")
+            }
+    }
+
+    private class StreamingTermBankParser(
+        private val reader: Reader,
+        private val tagListCache: HashMap<String, List<String>>,
+        private val tagTokenCache: HashMap<String, String>,
+        private val rulesCache: HashMap<String, String>,
+    ) {
+        private val buf = CharArray(8192)
+        private var pos = 0
+        private var limit = 0
+        private var eof = false
+        private val scratch = StringBuilder(128)
+        private val glossaryBuf = ArrayList<String>(4)
+
+        fun parse(
+            dictionaryTitle: String,
+            onEntry: (YomitanTermEntry) -> Unit,
+        ) {
+            if (peekChar() == 0xFEFF) {
+                pos++
+            }
+            skipWhitespace()
+            expectChar('[')
+            skipWhitespace()
+            if (peekChar() == ']'.code) {
+                pos++
+                return
+            }
+            while (true) {
+                skipWhitespace()
+                if (peekChar() == '['.code) {
+                    parseTuple(dictionaryTitle, onEntry)
+                } else {
+                    skipValue()
+                }
+                skipWhitespace()
+                when (peekChar()) {
+                    ','.code -> pos++
+                    ']'.code -> {
+                        pos++
+                        return
+                    }
+                    else -> throw IOException("Expected ',' or ']' in Yomitan term bank")
+                }
+            }
+        }
+
+        private fun parseTuple(
+            dictionaryTitle: String,
+            onEntry: (YomitanTermEntry) -> Unit,
+        ) {
+            pos++
+            skipWhitespace()
+            if (peekChar() == ']'.code) {
+                pos++
+                return
+            }
+            var fieldIndex = 0
+            var expression = ""
+            var reading = ""
+            var definitionTagsRaw: String? = null
+            var rules = ""
+            var score = 0
+            glossaryBuf.clear()
+
+            while (true) {
+                when (fieldIndex) {
+                    0 -> expression = readPrimitiveStringOrNull()?.trim().orEmpty()
+                    1 -> reading = readPrimitiveStringOrNull()?.trim().orEmpty()
+                    2 -> definitionTagsRaw = readPrimitiveStringOrNull()
+                    3 -> {
+                        val raw = readPrimitiveStringOrNull().orEmpty()
+                        rules = if (raw.isEmpty()) "" else rulesCache.getOrPut(raw) { raw }
+                    }
+                    4 -> score = readPrimitiveIntOrZero()
+                    5 -> readGlossaryInto(glossaryBuf)
+                    else -> skipValue()
+                }
+                fieldIndex++
+                skipWhitespace()
+                when (peekChar()) {
+                    ','.code -> pos++
+                    ']'.code -> {
+                        pos++
+                        break
+                    }
+                    else -> throw IOException("Expected ',' or ']' in Yomitan term tuple")
+                }
+            }
+
+            if (fieldIndex < 6 || expression.isEmpty()) return
+            val definitionTags = resolveDefinitionTags(definitionTagsRaw)
+            val glossary = compactStringList(glossaryBuf)
+            onEntry(
                 YomitanTermEntry(
                     expression = expression,
                     reading = reading,
@@ -224,38 +425,540 @@ class YomitanDictionaryStore(
                 ),
             )
         }
-        return entries
-    }
 
-    private fun extractGlossaryStrings(element: JsonElement): List<String> =
-        when (element) {
-            is JsonPrimitive -> listOfNotNull(element.contentOrNull?.takeIf { it.isNotBlank() })
-            is JsonArray -> element.flatMap(::extractGlossaryStrings)
-            is JsonObject -> {
-                val content = element["content"] ?: element["text"]
-                if (content != null) extractGlossaryStrings(content) else emptyList()
+        private fun resolveDefinitionTags(raw: String?): List<String> {
+            if (raw.isNullOrBlank()) return emptyList()
+            tagListCache[raw]?.let { return it }
+            val parts = ArrayList<String>(4)
+            var start = 0
+            val len = raw.length
+            while (start < len) {
+                val space = raw.indexOf(' ', start)
+                val end = if (space == -1) len else space
+                val token = raw.substring(start, end).trim()
+                if (token.isNotEmpty()) {
+                    parts.add(tagTokenCache.getOrPut(token) { token })
+                }
+                start = end + 1
+            }
+            val compact = compactStringList(parts)
+            tagListCache[raw] = compact
+            return compact
+        }
+
+        private fun compactStringList(items: ArrayList<String>): List<String> =
+            when (items.size) {
+                0 -> emptyList()
+                1 -> Collections.singletonList(items[0])
+                2 -> PairList(items[0], items[1])
+                else -> Array(items.size) { items[it] }.asList()
+            }
+
+        private fun readGlossaryInto(out: ArrayList<String>) {
+            skipWhitespace()
+            when (peekChar()) {
+                '"'.code -> {
+                    readStringToScratch()
+                    if (isScratchNotBlank()) {
+                        out.add(scratch.toString())
+                    }
+                }
+                '['.code -> {
+                    pos++
+                    skipWhitespace()
+                    if (peekChar() == ']'.code) {
+                        pos++
+                        return
+                    }
+                    while (true) {
+                        readGlossaryInto(out)
+                        skipWhitespace()
+                        when (peekChar()) {
+                            ','.code -> pos++
+                            ']'.code -> {
+                                pos++
+                                return
+                            }
+                            else -> throw IOException("Expected ',' or ']' in glossary array")
+                        }
+                    }
+                }
+                '{'.code -> readGlossaryObjectInto(out)
+                'n'.code -> expectLiteral("null")
+                't'.code -> {
+                    expectLiteral("true")
+                    out.add("true")
+                }
+                'f'.code -> {
+                    expectLiteral("false")
+                    out.add("false")
+                }
+                '-'.code, in '0'.code..'9'.code -> {
+                    readNumberToScratch()
+                    out.add(scratch.toString())
+                }
+                else -> throw IOException("Unexpected token in glossary JSON")
             }
         }
 
-    private fun readEntryUtf8(input: InputStream): String {
-        val out = ByteArrayOutputStream()
-        val buffer = ByteArray(8192)
-        var total = 0
-        while (true) {
-            val read = input.read(buffer)
-            if (read == -1) break
-            total += read
-            if (total > MAX_ENTRY_BYTES) {
-                throw IOException("Yomitan dictionary entry exceeds maximum size")
+        private fun readGlossaryObjectInto(out: ArrayList<String>) {
+            pos++
+            skipWhitespace()
+            if (peekChar() == '}'.code) {
+                pos++
+                return
             }
-            out.write(buffer, 0, read)
+            var hasContent = false
+            var contentStart = -1
+            var hasText = false
+            var textStart = -1
+
+            while (true) {
+                skipWhitespace()
+                if (peekChar() != '"'.code) {
+                    throw IOException("Expected string key in glossary object")
+                }
+                readStringToScratch()
+                val keyKind =
+                    when {
+                        scratchEquals("content") -> KEY_CONTENT
+                        scratchEquals("text") -> KEY_TEXT
+                        else -> KEY_OTHER
+                    }
+                skipWhitespace()
+                expectChar(':')
+                when (keyKind) {
+                    KEY_CONTENT -> {
+                        if (hasText) {
+                            truncateList(out, textStart)
+                            hasText = false
+                        }
+                        if (hasContent) {
+                            truncateList(out, contentStart)
+                        }
+                        contentStart = out.size
+                        hasContent = true
+                        readGlossaryInto(out)
+                    }
+                    KEY_TEXT -> {
+                        if (hasContent) {
+                            skipValue()
+                        } else {
+                            if (hasText) {
+                                truncateList(out, textStart)
+                            }
+                            textStart = out.size
+                            hasText = true
+                            readGlossaryInto(out)
+                        }
+                    }
+                    else -> skipValue()
+                }
+                skipWhitespace()
+                when (peekChar()) {
+                    ','.code -> pos++
+                    '}'.code -> {
+                        pos++
+                        return
+                    }
+                    else -> throw IOException("Expected ',' or '}' in glossary object")
+                }
+            }
         }
-        return out.toString(Charsets.UTF_8.name())
+
+        private fun readPrimitiveStringOrNull(): String? {
+            skipWhitespace()
+            return when (peekChar()) {
+                '"'.code -> {
+                    readStringToScratch()
+                    if (scratch.isEmpty()) "" else scratch.toString()
+                }
+                'n'.code -> {
+                    expectLiteral("null")
+                    null
+                }
+                't'.code -> {
+                    expectLiteral("true")
+                    "true"
+                }
+                'f'.code -> {
+                    expectLiteral("false")
+                    "false"
+                }
+                '-'.code, in '0'.code..'9'.code -> {
+                    readNumberToScratch()
+                    scratch.toString()
+                }
+                else -> throw IllegalArgumentException("Expected JSON primitive in Yomitan term tuple")
+            }
+        }
+
+        private fun readPrimitiveIntOrZero(): Int {
+            skipWhitespace()
+            return when (peekChar()) {
+                '-'.code, in '0'.code..'9'.code -> {
+                    readNumberToScratch()
+                    parseIntOrZero(scratch)
+                }
+                '"'.code -> {
+                    readStringToScratch()
+                    parseIntOrZero(scratch)
+                }
+                'n'.code -> {
+                    expectLiteral("null")
+                    0
+                }
+                't'.code -> {
+                    expectLiteral("true")
+                    0
+                }
+                'f'.code -> {
+                    expectLiteral("false")
+                    0
+                }
+                else -> throw IllegalArgumentException("Expected JSON primitive score in Yomitan term tuple")
+            }
+        }
+
+        private fun skipValue() {
+            skipWhitespace()
+            when (peekChar()) {
+                '"'.code -> skipString()
+                '{'.code -> {
+                    pos++
+                    skipWhitespace()
+                    if (peekChar() == '}'.code) {
+                        pos++
+                        return
+                    }
+                    while (true) {
+                        skipWhitespace()
+                        skipString()
+                        skipWhitespace()
+                        expectChar(':')
+                        skipValue()
+                        skipWhitespace()
+                        when (peekChar()) {
+                            ','.code -> pos++
+                            '}'.code -> {
+                                pos++
+                                return
+                            }
+                            else -> throw IOException("Expected ',' or '}' while skipping JSON object")
+                        }
+                    }
+                }
+                '['.code -> {
+                    pos++
+                    skipWhitespace()
+                    if (peekChar() == ']'.code) {
+                        pos++
+                        return
+                    }
+                    while (true) {
+                        skipValue()
+                        skipWhitespace()
+                        when (peekChar()) {
+                            ','.code -> pos++
+                            ']'.code -> {
+                                pos++
+                                return
+                            }
+                            else -> throw IOException("Expected ',' or ']' while skipping JSON array")
+                        }
+                    }
+                }
+                't'.code -> expectLiteral("true")
+                'f'.code -> expectLiteral("false")
+                'n'.code -> expectLiteral("null")
+                '-'.code, in '0'.code..'9'.code -> skipNumber()
+                else -> throw IOException("Unexpected JSON token")
+            }
+        }
+
+        private fun readStringToScratch() {
+            expectChar('"')
+            scratch.setLength(0)
+            while (true) {
+                if (pos >= limit && !refill()) {
+                    throw IOException("Unterminated JSON string")
+                }
+                val start = pos
+                while (pos < limit) {
+                    val c = buf[pos]
+                    if (c == '"' || c == '\\') break
+                    pos++
+                }
+                if (pos > start) {
+                    scratch.append(buf, start, pos - start)
+                }
+                if (pos >= limit) continue
+                val c = buf[pos++]
+                if (c == '"') return
+                val esc = nextChar()
+                when (esc) {
+                    '"'.code -> scratch.append('"')
+                    '\\'.code -> scratch.append('\\')
+                    '/'.code -> scratch.append('/')
+                    'b'.code -> scratch.append('\b')
+                    'f'.code -> scratch.append('\u000C')
+                    'n'.code -> scratch.append('\n')
+                    'r'.code -> scratch.append('\r')
+                    't'.code -> scratch.append('\t')
+                    'u'.code -> scratch.append(readHexEscape())
+                    else -> throw IOException("Invalid JSON escape sequence")
+                }
+            }
+        }
+
+        private fun skipString() {
+            expectChar('"')
+            while (true) {
+                if (pos >= limit && !refill()) {
+                    throw IOException("Unterminated JSON string")
+                }
+                while (pos < limit) {
+                    val c = buf[pos++]
+                    if (c == '"') return
+                    if (c == '\\') {
+                        if (nextChar() == -1) {
+                            throw IOException("Unterminated JSON escape")
+                        }
+                        break
+                    }
+                }
+            }
+        }
+
+        private fun readHexEscape(): Char {
+            var value = 0
+            for (i in 0 until 4) {
+                val ch = nextChar()
+                val digit =
+                    when (ch) {
+                        in '0'.code..'9'.code -> ch - '0'.code
+                        in 'a'.code..'f'.code -> ch - 'a'.code + 10
+                        in 'A'.code..'F'.code -> ch - 'A'.code + 10
+                        else -> throw IOException("Invalid unicode escape in JSON string")
+                    }
+                value = (value shl 4) or digit
+            }
+            return value.toChar()
+        }
+
+        private fun readNumberToScratch() {
+            scratch.setLength(0)
+            while (true) {
+                val ch = peekChar()
+                if (!isNumberChar(ch)) break
+                scratch.append(ch.toChar())
+                pos++
+            }
+            if (scratch.isEmpty()) {
+                throw IOException("Expected JSON number")
+            }
+        }
+
+        private fun skipNumber() {
+            var count = 0
+            while (isNumberChar(peekChar())) {
+                pos++
+                count++
+            }
+            if (count == 0) {
+                throw IOException("Expected JSON number")
+            }
+        }
+
+        private fun expectLiteral(expected: String) {
+            for (i in expected.indices) {
+                if (nextChar() != expected[i].code) {
+                    throw IOException("Expected JSON literal '$expected'")
+                }
+            }
+        }
+
+        private fun expectChar(expected: Char) {
+            if (nextChar() != expected.code) {
+                throw IOException("Expected '$expected' in JSON")
+            }
+        }
+
+        private fun skipWhitespace() {
+            while (true) {
+                if (pos >= limit && !refill()) return
+                while (pos < limit) {
+                    when (buf[pos]) {
+                        ' ', '\t', '\r', '\n' -> pos++
+                        else -> return
+                    }
+                }
+            }
+        }
+
+        private fun peekChar(): Int {
+            if (pos >= limit && !refill()) return -1
+            return buf[pos].code
+        }
+
+        private fun nextChar(): Int {
+            if (pos >= limit && !refill()) return -1
+            return buf[pos++].code
+        }
+
+        private fun refill(): Boolean {
+            if (eof) return false
+            val read = reader.read(buf, 0, buf.size)
+            if (read <= 0) {
+                eof = true
+                pos = 0
+                limit = 0
+                return false
+            }
+            pos = 0
+            limit = read
+            return true
+        }
+
+        private fun isNumberChar(ch: Int): Boolean =
+            ch in '0'.code..'9'.code ||
+                ch == '-'.code ||
+                ch == '+'.code ||
+                ch == '.'.code ||
+                ch == 'e'.code ||
+                ch == 'E'.code
+
+        private fun isScratchNotBlank(): Boolean {
+            for (i in 0 until scratch.length) {
+                if (!scratch[i].isWhitespace()) return true
+            }
+            return false
+        }
+
+        private fun scratchEquals(target: String): Boolean {
+            if (scratch.length != target.length) return false
+            for (i in target.indices) {
+                if (scratch[i] != target[i]) return false
+            }
+            return true
+        }
+
+        private fun parseIntOrZero(sb: StringBuilder): Int {
+            val len = sb.length
+            if (len == 0) return 0
+            var i = 0
+            var negative = false
+            if (sb[0] == '-') {
+                negative = true
+                i = 1
+            } else if (sb[0] == '+') {
+                i = 1
+            }
+            if (i >= len) return 0
+            var acc = 0L
+            while (i < len) {
+                val c = sb[i]
+                if (c !in '0'..'9') return 0
+                acc = acc * 10 + (c - '0')
+                if (acc > Int.MAX_VALUE.toLong() + 1L) return 0
+                i++
+            }
+            val signed = if (negative) -acc else acc
+            return if (signed in Int.MIN_VALUE..Int.MAX_VALUE) signed.toInt() else 0
+        }
+
+        private fun truncateList(
+            list: ArrayList<String>,
+            newSize: Int,
+        ) {
+            for (i in list.size - 1 downTo newSize) {
+                list.removeAt(i)
+            }
+        }
+
+        private companion object {
+            const val KEY_OTHER = 0
+            const val KEY_CONTENT = 1
+            const val KEY_TEXT = 2
+        }
     }
 
     companion object {
-        private const val MAX_ENTRY_BYTES = 16 * 1024 * 1024
+        private const val MAX_INDEX_BYTES = 16 * 1024 * 1024
+        private const val MAX_TERM_BANK_BYTES = 64 * 1024 * 1024
+        private const val PENDING_DICTIONARY_TITLE = ""
         private val defaultJson = Json { ignoreUnknownKeys = true }
+
+        private fun indexEntry(
+            expressionMap: HashMap<String, Any>,
+            readingMap: HashMap<String, Any>,
+            entry: YomitanTermEntry,
+        ) {
+            putBucketEntry(expressionMap, entry.expression, entry)
+            if (entry.reading.isNotEmpty() && entry.reading != entry.expression) {
+                putBucketEntry(readingMap, entry.reading, entry)
+            }
+        }
+
+        private fun putBucketEntry(
+            map: HashMap<String, Any>,
+            key: String,
+            entry: YomitanTermEntry,
+        ) {
+            when (val existing = map[key]) {
+                null -> map[key] = entry
+                is YomitanTermEntry -> {
+                    val list = ArrayList<YomitanTermEntry>(2)
+                    list.add(existing)
+                    list.add(entry)
+                    map[key] = list
+                }
+                is MutableList<*> -> {
+                    @Suppress("UNCHECKED_CAST")
+                    (existing as MutableList<YomitanTermEntry>).add(entry)
+                }
+            }
+        }
+
+        private fun mergeIndexMap(
+            source: HashMap<String, Any>,
+            target: HashMap<String, Any>,
+        ) {
+            for ((key, value) in source) {
+                when (value) {
+                    is YomitanTermEntry -> putBucketEntry(target, key, value)
+                    is List<*> -> {
+                        @Suppress("UNCHECKED_CAST")
+                        for (item in value as List<YomitanTermEntry>) {
+                            putBucketEntry(target, key, item)
+                        }
+                    }
+                }
+            }
+        }
+
+        private fun copyBucket(bucket: Any): List<YomitanTermEntry> =
+            when (bucket) {
+                is YomitanTermEntry -> Collections.singletonList(bucket)
+                is List<*> -> {
+                    @Suppress("UNCHECKED_CAST")
+                    (bucket as List<YomitanTermEntry>).toList()
+                }
+                else -> emptyList()
+            }
+
+        private fun addBucketTo(
+            bucket: Any,
+            destination: MutableCollection<YomitanTermEntry>,
+        ) {
+            when (bucket) {
+                is YomitanTermEntry -> destination.add(bucket)
+                is List<*> -> {
+                    @Suppress("UNCHECKED_CAST")
+                    destination.addAll(bucket as List<YomitanTermEntry>)
+                }
+            }
+        }
 
         private val inflectionRules =
             listOf(
