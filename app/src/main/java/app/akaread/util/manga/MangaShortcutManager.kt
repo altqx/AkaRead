@@ -44,12 +44,19 @@ class MangaShortcutManager(
             launchIO {
                 with(AkaReadWidgetManager()) { context.init() }
                 if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.N_MR1) {
+                    val shortcutManager = context.getSystemService(ShortcutManager::class.java) ?: return@launchIO
                     if (!preferences.showSeriesInShortcuts() && !preferences.showSourcesInShortcuts()) {
-                        val shortcutManager = context.getSystemService(ShortcutManager::class.java)
                         shortcutManager.removeAllDynamicShortcuts()
                         return@launchIO
                     }
-                    val shortcutManager = context.getSystemService(ShortcutManager::class.java)
+                    // Android counts static manifest shortcuts toward maxShortcutCountPerActivity.
+                    val maxDynamicShortcuts =
+                        (shortcutManager.maxShortcutCountPerActivity - shortcutManager.manifestShortcuts.size)
+                            .coerceAtLeast(0)
+                    if (maxDynamicShortcuts == 0) {
+                        shortcutManager.removeAllDynamicShortcuts()
+                        return@launchIO
+                    }
 
                     val recentManga =
                         if (preferences.showSeriesInShortcuts()) {
@@ -69,10 +76,10 @@ class MangaShortcutManager(
                             emptyList()
                         }
                     val recents =
-                        (recentManga.take(shortcutManager.maxShortcutCountPerActivity) + recentSources)
+                        (recentManga.take(maxDynamicShortcuts) + recentSources)
                             .sortedByDescending { it.second }
                             .map { it.first }
-                            .take(shortcutManager.maxShortcutCountPerActivity)
+                            .take(maxDynamicShortcuts)
 
                     val shortcuts =
                         recents.mapNotNull { item ->
@@ -149,7 +156,13 @@ class MangaShortcutManager(
                             }
                         }
                     Timber.d("Shortcuts: ${shortcuts.joinToString(", ") { it.longLabel ?: "n/a" }}")
-                    shortcutManager.dynamicShortcuts = shortcuts
+                    try {
+                        shortcutManager.dynamicShortcuts = shortcuts
+                    } catch (e: IllegalArgumentException) {
+                        Timber.e(e, "Failed to update dynamic shortcuts")
+                    } catch (e: IllegalStateException) {
+                        Timber.e(e, "Failed to update dynamic shortcuts")
+                    }
                 }
             }
     }
