@@ -25,6 +25,8 @@ import app.akaread.R
 import app.akaread.data.preference.PreferenceValues
 import app.akaread.data.preference.PreferencesHelper
 import app.akaread.data.preference.TypeSafeSharedPreferences
+import app.akaread.ui.reader.input.ReaderKeymapCodec
+import app.akaread.ui.reader.settings.AutoWebtoonMode
 import app.akaread.ui.reader.settings.FlashColor
 import app.akaread.ui.reader.settings.OrientationType
 import app.akaread.ui.reader.settings.PageLayout
@@ -32,6 +34,7 @@ import app.akaread.ui.reader.settings.ReaderBackgroundColor
 import app.akaread.ui.reader.settings.ReaderBottomButton
 import app.akaread.ui.reader.settings.ReadingModeType
 import app.akaread.ui.reader.settings.ScheduledColorFilter
+import app.akaread.ui.reader.settings.WebtoonAspectDetector
 import app.akaread.ui.reader.viewer.ViewerNavigation
 import app.akaread.ui.reader.viewer.webgpu.WebGpuColorizationPreset
 import app.akaread.ui.reader.viewer.webgpu.WebGpuDownscaler
@@ -123,6 +126,18 @@ fun ReaderSettingsScreen(
 
     val defaultReadingModePref = remember { preferences.getInt(Keys.defaultReadingMode, 2) }
     val defaultReadingMode by defaultReadingModePref.collectAsState()
+    val autoDetectWebtoonModePref = remember { preferences.autoDetectWebtoonMode() }
+    val autoDetectWebtoonMode by autoDetectWebtoonModePref.collectAsState()
+    val autoWebtoonAspectThresholdPref = remember { preferences.autoWebtoonAspectThreshold() }
+    val autoWebtoonAspectThreshold by autoWebtoonAspectThresholdPref.collectAsState()
+    val autoWebtoonOverrideSourceHintPref = remember { preferences.autoWebtoonOverrideSourceHint() }
+    val autoWebtoonOverrideSourceHint by autoWebtoonOverrideSourceHintPref.collectAsState()
+    val readerFoldablePosturesPref = remember { preferences.readerFoldablePostures() }
+    val readerFoldablePostures by readerFoldablePosturesPref.collectAsState()
+    val readerKeymapJsonPref = remember { preferences.readerKeymapJson() }
+    val readerKeymapJson by readerKeymapJsonPref.collectAsState()
+    val decodedKeymap = remember(readerKeymapJson) { ReaderKeymapCodec.decode(readerKeymapJson) }
+    var showKeymapDialog by remember { mutableStateOf(false) }
     val doubleTapAnimSpeedPref = remember { preferences.doubleTapAnimSpeed() }
     val doubleTapAnimSpeed by doubleTapAnimSpeedPref.collectAsState()
     val showNavigationOverlayOnStartPref = remember { preferences.showNavigationOverlayOnStart() }
@@ -326,6 +341,7 @@ fun ReaderSettingsScreen(
     }
 
     val readingModeOptions = ReadingModeType.entries.drop(1).map { it.flagValue to stringResource(it.stringRes) }
+    val autoWebtoonModeOptions = AutoWebtoonMode.entries.map { it.prefValue to stringResource(it.stringRes) }
     val doubleTapOptions =
         listOf(
             1 to stringResource(R.string.no_animation),
@@ -463,10 +479,14 @@ fun ReaderSettingsScreen(
                 put(Keys.webgpuEinkPreset, 0)
                 put(Keys.readerShowFullMenuOnTap, 0)
                 put(Keys.readerBottomButtons, 0)
+                put(Keys.autoDetectWebtoonMode, 0)
+                put(Keys.autoWebtoonAspectThreshold, 0)
+                put(Keys.autoWebtoonOverrideSourceHint, 0)
                 put("info_certain_buttons_can_be_found", 1)
                 put("category_display", 2)
                 put(Keys.defaultOrientationType, 2)
                 put(Keys.readerTheme, 2)
+                put(Keys.readerFoldablePostures, 2)
                 put(Keys.magnifyingLoupeEnabled, 2)
                 put(Keys.magnifyingLoupeZoom, 2)
                 put(Keys.readerMicroStatusBar, 2)
@@ -532,6 +552,7 @@ fun ReaderSettingsScreen(
                 put("category_navigation", nextIdx)
                 put(Keys.readWithVolumeKeys, nextIdx)
                 put(Keys.readWithVolumeKeysInverted, nextIdx)
+                put(Keys.readerKeymapJson, nextIdx)
                 put(Keys.readerVerticalSeekbarModes, nextIdx)
                 put(Keys.readerVerticalSeekbarHeightPercent, nextIdx)
                 put(Keys.readerVerticalSeekbarDockLeft, nextIdx++)
@@ -573,6 +594,50 @@ fun ReaderSettingsScreen(
                         shapes = shapes,
                         highlighted = highlightedKey == Keys.defaultReadingMode,
                     )
+                }
+                item { shapes ->
+                    val title = stringResource(R.string.posture_auto_webtoon_title)
+                    ListPreferenceRow(
+                        title = title,
+                        summary = autoWebtoonModeOptions.firstOrNull { it.first == autoDetectWebtoonMode }?.second.orEmpty(),
+                        onClick = {
+                            activeDialog =
+                                ReaderPickerDialog.IntSingle(title, autoWebtoonModeOptions, autoDetectWebtoonMode) {
+                                    autoDetectWebtoonModePref.set(it)
+                                }
+                        },
+                        shapes = shapes,
+                        highlighted = highlightedKey == Keys.autoDetectWebtoonMode,
+                    )
+                }
+                if (AutoWebtoonMode.fromPreference(autoDetectWebtoonMode) != AutoWebtoonMode.OFF) {
+                    item { shapes ->
+                        val clampedThreshold = WebtoonAspectDetector.clampThreshold(autoWebtoonAspectThreshold)
+                        SliderPreferenceRow(
+                            title = stringResource(R.string.posture_auto_webtoon_threshold),
+                            value = clampedThreshold,
+                            valueRange = WebtoonAspectDetector.MIN_THRESHOLD..WebtoonAspectDetector.MAX_THRESHOLD,
+                            steps = 11,
+                            valueLabel = String.format(java.util.Locale.US, "%.1fx", clampedThreshold),
+                            onValueChange = {
+                                autoWebtoonAspectThresholdPref.set(
+                                    WebtoonAspectDetector.clampThreshold((it * 10f).roundToInt() / 10f),
+                                )
+                            },
+                            shapes = shapes,
+                            highlighted = highlightedKey == Keys.autoWebtoonAspectThreshold,
+                        )
+                    }
+                    item { shapes ->
+                        SwitchPreferenceRow(
+                            title = stringResource(R.string.posture_auto_webtoon_override_source),
+                            summary = stringResource(R.string.posture_auto_webtoon_override_source_summary),
+                            checked = autoWebtoonOverrideSourceHint,
+                            onCheckedChange = { autoWebtoonOverrideSourceHintPref.set(it) },
+                            shapes = shapes,
+                            highlighted = highlightedKey == Keys.autoWebtoonOverrideSourceHint,
+                        )
+                    }
                 }
                 item { shapes ->
                     ConnectedTogglePreferenceRow(
@@ -836,6 +901,16 @@ fun ReaderSettingsScreen(
                         onCheckedChange = { showPageNumberPref.set(it) },
                         shapes = shapes,
                         highlighted = highlightedKey == Keys.showPageNumber,
+                    )
+                }
+                item { shapes ->
+                    SwitchPreferenceRow(
+                        title = stringResource(R.string.posture_foldable_enable),
+                        summary = stringResource(R.string.posture_foldable_enable_summary),
+                        checked = readerFoldablePostures,
+                        onCheckedChange = { readerFoldablePosturesPref.set(it) },
+                        shapes = shapes,
+                        highlighted = highlightedKey == Keys.readerFoldablePostures,
                     )
                 }
                 item { shapes ->
@@ -1518,6 +1593,22 @@ fun ReaderSettingsScreen(
                     }
                 }
                 item { shapes ->
+                    val bindingCount = decodedKeymap.totalBindingCount()
+                    val summary =
+                        if (decodedKeymap.enabled && bindingCount > 0) {
+                            stringResource(R.string.posture_keymap_summary_active, bindingCount)
+                        } else {
+                            stringResource(R.string.posture_keymap_summary_default)
+                        }
+                    ListPreferenceRow(
+                        title = stringResource(R.string.posture_keymap_title),
+                        summary = summary,
+                        onClick = { showKeymapDialog = true },
+                        shapes = shapes,
+                        highlighted = highlightedKey == Keys.readerKeymapJson,
+                    )
+                }
+                item { shapes ->
                     val title = stringResource(R.string.vertical_seekbar)
                     ListPreferenceRow(
                         title = title,
@@ -1666,6 +1757,16 @@ fun ReaderSettingsScreen(
             )
         }
         null -> Unit
+    }
+
+    if (showKeymapDialog) {
+        ReaderKeymapEditorDialog(
+            initialKeymap = decodedKeymap,
+            onSave = { updated ->
+                readerKeymapJsonPref.set(ReaderKeymapCodec.encode(updated))
+            },
+            onDismiss = { showKeymapDialog = false },
+        )
     }
 }
 

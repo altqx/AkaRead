@@ -13,6 +13,7 @@ import app.akaread.R
 import app.akaread.data.preference.PreferenceValues
 import app.akaread.data.preference.asImmediateFlow
 import app.akaread.data.preference.asImmediateFlowIn
+import app.akaread.ui.reader.settings.AutoWebtoonMode
 import app.akaread.ui.reader.settings.FlashColor
 import app.akaread.ui.reader.settings.OrientationType
 import app.akaread.ui.reader.settings.PageLayout
@@ -70,6 +71,19 @@ class SettingsReaderController : ComposeSettingsController() {
                             .drop(1)
                             .map { value -> value.flagValue }
                     defaultValue = 2
+                }
+                intListPreference(activity) {
+                    key = Keys.autoDetectWebtoonMode
+                    titleRes = R.string.posture_auto_webtoon_title
+                    entriesRes = AutoWebtoonMode.entries.map { it.stringRes }.toTypedArray()
+                    entryValues = AutoWebtoonMode.entries.map { it.prefValue }
+                    defaultValue = AutoWebtoonMode.OFF.prefValue
+                }
+                switchPreference {
+                    key = Keys.autoWebtoonOverrideSourceHint
+                    titleRes = R.string.posture_auto_webtoon_override_source
+                    summaryRes = R.string.posture_auto_webtoon_override_source_summary
+                    defaultValue = false
                 }
                 intListPreference(activity) {
                     key = Keys.doubleTapAnimationSpeed
@@ -254,6 +268,12 @@ class SettingsReaderController : ComposeSettingsController() {
                 switchPreference {
                     key = Keys.showPageNumber
                     titleRes = R.string.show_page_number
+                    defaultValue = true
+                }
+                switchPreference {
+                    key = Keys.readerFoldablePostures
+                    titleRes = R.string.posture_foldable_enable
+                    summaryRes = R.string.posture_foldable_enable_summary
                     defaultValue = true
                 }
                 intListPreference(activity) {
@@ -677,6 +697,11 @@ class SettingsReaderController : ComposeSettingsController() {
                     defaultValue = false
 
                     preferences.readWithVolumeKeys().asImmediateFlow { isVisible = it }.launchIn(viewScope)
+                }
+                preference {
+                    key = Keys.readerKeymapJson
+                    titleRes = R.string.posture_keymap_title
+                    summaryRes = R.string.posture_keymap_enable_summary
                 }
                 multiSelectListPreferenceMat(activity) {
                     key = Keys.readerVerticalSeekbarModes

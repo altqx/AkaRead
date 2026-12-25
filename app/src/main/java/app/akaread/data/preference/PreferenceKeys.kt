@@ -110,6 +110,16 @@ object PreferenceKeys {
 
     const val readerMicroStatusBatteryThreshold = "pref_reader_micro_status_battery_threshold"
 
+    const val readerFoldablePostures = "pref_reader_foldable_postures"
+
+    const val readerKeymapJson = "pref_reader_keymap_json"
+
+    const val autoDetectWebtoonMode = "pref_auto_detect_webtoon_mode"
+
+    const val autoWebtoonAspectThreshold = "pref_auto_webtoon_aspect_threshold"
+
+    const val autoWebtoonOverrideSourceHint = "pref_auto_webtoon_override_source_hint"
+
     const val cropBorders = "crop_borders"
 
     const val cropBordersWebtoon = "crop_borders_webtoon"

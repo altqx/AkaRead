@@ -51,8 +51,12 @@ import app.akaread.ui.library.smart.CategoryPrivacyFlags
 import app.akaread.ui.reader.model.ReaderChapter
 import app.akaread.ui.reader.model.ReaderPage
 import app.akaread.ui.reader.model.ViewerChapters
+import app.akaread.ui.reader.settings.AutoWebtoonMode
 import app.akaread.ui.reader.settings.OrientationType
+import app.akaread.ui.reader.settings.PageDimensions
 import app.akaread.ui.reader.settings.ReadingModeType
+import app.akaread.ui.reader.settings.WebtoonAspectDetector
+import app.akaread.ui.reader.settings.WebtoonDetectionResult
 import app.akaread.ui.reader.viewer.NormalizedCropRect
 import app.akaread.ui.reader.viewer.PanelCropAndStitch
 import app.akaread.data.merged.MergedSeriesManager
@@ -153,6 +157,14 @@ class ReaderViewModel(
     private var chapterLoadJob: Job? = null
 
     private var nextChapterPreloadJob: Job? = null
+
+    private var autoWebtoonProbeJob: Job? = null
+
+    @Volatile
+    private var transientChapterReadingMode: Int? = null
+
+    @Volatile
+    private var transientChapterId: Long? = null
 
     private val readingSessionTimer = ReadingSessionTimer(clockMs = { SystemClock.elapsedRealtime() })
 
@@ -468,6 +480,13 @@ class ReaderViewModel(
         currentCoroutineContext().ensureActive()
         activeChapter = chapter
 
+        val hadTransientOnOtherChapter =
+            transientChapterReadingMode != null && transientChapterId != chapter.chapter.id
+        if (hadTransientOnOtherChapter) {
+            transientChapterReadingMode = null
+            transientChapterId = null
+        }
+
         val chapterPos = chapterList.indexOf(chapter)
         val newChapters =
             ViewerChapters(
@@ -495,6 +514,10 @@ class ReaderViewModel(
                 outlierSessionTracker.reset()
             }
         }
+        if (hadTransientOnOtherChapter) {
+            eventChannel.send(Event.ReloadMangaAndChapters)
+        }
+        scheduleAutoWebtoonProbe(chapter)
         return newChapters
     }
 
@@ -1013,8 +1036,10 @@ class ReaderViewModel(
                 db.updateViewerFlags(manga).executeAsBlocking()
             }
         }
+        val activeTransient = transientChapterReadingMode
         return when {
             manga.readingModeType != 0 -> manga.readingModeType
+            activeTransient != null && transientChapterId == activeChapter?.chapter?.id -> activeTransient
             sourceReadingMode != null -> sourceReadingMode.toReadingModeFlag()
             else -> default
         }
@@ -1025,9 +1050,15 @@ class ReaderViewModel(
      */
     fun setMangaReadingMode(readingModeType: Int) {
         val manga = manga ?: return
+        autoWebtoonProbeJob?.cancel()
+        transientChapterReadingMode = null
+        transientChapterId = null
 
         runBlocking(Dispatchers.IO) {
             manga.readingModeType = readingModeType
+            if (ReadingModeType.isWebtoonType(readingModeType)) {
+                manga.isAutoWebtoonDeclined = false
+            }
             db.updateViewerFlags(manga).executeAsBlocking()
             val currChapters = state.value.viewerChapters
             if (currChapters != null) {
@@ -1050,6 +1081,138 @@ class ReaderViewModel(
                 eventChannel.send(Event.ReloadMangaAndChapters)
             }
         }
+    }
+
+    fun declineAutoWebtoonForSeries(clearPersistedWebtoon: Boolean) {
+        val manga = manga ?: return
+        autoWebtoonProbeJob?.cancel()
+        transientChapterReadingMode = null
+        transientChapterId = null
+
+        viewModelScope.launch(Dispatchers.IO) {
+            manga.isAutoWebtoonDeclined = true
+            if (clearPersistedWebtoon && ReadingModeType.isWebtoonType(manga.readingModeType)) {
+                manga.readingModeType = ReadingModeType.DEFAULT.flagValue
+            }
+            db.updateViewerFlags(manga).executeAsBlocking()
+            val currChapters = state.value.viewerChapters
+            if (currChapters != null) {
+                val currChapter = currChapters.currChapter
+                currChapter.requestedPage = currChapter.chapter.last_page_read
+                currChapter.requestedPageScrollFraction = 0f
+                mutableState.update {
+                    it.copy(
+                        manga = db.getManga(manga.id!!).executeAsBlocking(),
+                        viewerChapters = currChapters,
+                    )
+                }
+                eventChannel.send(Event.ReloadMangaAndChapters)
+            }
+        }
+    }
+
+    private fun scheduleAutoWebtoonProbe(chapter: ReaderChapter) {
+        autoWebtoonProbeJob?.cancel()
+        val currentManga = manga ?: return
+        val mode = AutoWebtoonMode.fromPreference(preferences.autoDetectWebtoonMode().get())
+        val shouldProbe =
+            WebtoonAspectDetector.shouldAttemptDetection(
+                mode = mode,
+                effectiveReadingModeFlag = getMangaReadingMode(),
+                explicitSeriesReadingModeFlag = currentManga.readingModeType,
+                sourceReadingModePresent = currentManga.readingMode != null,
+                overrideSourceHint = preferences.autoWebtoonOverrideSourceHint().get(),
+                seriesDeclined = currentManga.isAutoWebtoonDeclined,
+            )
+        if (!shouldProbe) return
+
+        val pages = chapter.pages.orEmpty()
+        if (pages.isEmpty()) return
+
+        val threshold = WebtoonAspectDetector.clampThreshold(preferences.autoWebtoonAspectThreshold().get())
+        val chapterIdSnapshot = chapter.chapter.id
+
+        autoWebtoonProbeJob =
+            viewModelScope.launch(Dispatchers.IO) {
+                val sampled = mutableListOf<PageDimensions>()
+                for (page in pages.take(WebtoonAspectDetector.MAX_SAMPLE_PAGES)) {
+                    ensureActive()
+                    if (activeChapter?.chapter?.id != chapterIdSnapshot) return@launch
+                    val finalState =
+                        if (page.status == Page.State.READY || page.status == Page.State.ERROR) {
+                            page.status
+                        } else {
+                            page.statusFlow.first { it == Page.State.READY || it == Page.State.ERROR }
+                        }
+                    if (finalState != Page.State.READY) continue
+                    val dims = decodePageDimensions(page) ?: continue
+                    sampled.add(dims)
+                    when (WebtoonAspectDetector.evaluate(sampled, pages.size, threshold)) {
+                        is WebtoonDetectionResult.WebtoonDetected -> {
+                            applyAutoDetectedWebtoon(chapter, mode)
+                            return@launch
+                        }
+                        is WebtoonDetectionResult.StandardPaged -> return@launch
+                        WebtoonDetectionResult.Undecided -> Unit
+                    }
+                }
+            }
+    }
+
+    private fun decodePageDimensions(page: ReaderPage): PageDimensions? {
+        val streamProvider = page.stream ?: return null
+        val dims =
+            runCatching {
+                streamProvider().use { input ->
+                    ImageDecoder.open(input).use { decoder ->
+                        decoder.width to decoder.height
+                    }
+                }
+            }.getOrNull()
+                ?: runCatching {
+                    streamProvider().use { input ->
+                        val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                        BitmapFactory.decodeStream(input, null, options)
+                        options.outWidth to options.outHeight
+                    }
+                }.getOrNull()
+                ?: return null
+        if (dims.first <= 0 || dims.second <= 0) return null
+        return PageDimensions(pageIndex = page.index, width = dims.first, height = dims.second)
+    }
+
+    private suspend fun applyAutoDetectedWebtoon(
+        chapter: ReaderChapter,
+        mode: AutoWebtoonMode,
+    ) {
+        val currentManga = manga ?: return
+        if (activeChapter?.chapter?.id != chapter.chapter.id) return
+        if (currentManga.readingModeType != 0 || currentManga.isAutoWebtoonDeclined) return
+
+        val persistSeries = mode == AutoWebtoonMode.PERSIST_SERIES
+        if (persistSeries) {
+            currentManga.readingModeType = ReadingModeType.WEBTOON.flagValue
+            db.updateViewerFlags(currentManga).executeAsBlocking()
+        } else {
+            transientChapterReadingMode = ReadingModeType.WEBTOON.flagValue
+            transientChapterId = chapter.chapter.id
+        }
+
+        val currChapters = state.value.viewerChapters ?: return
+        val currChapter = currChapters.currChapter
+        currChapter.requestedPage = currChapter.chapter.last_page_read
+        currChapter.requestedPageScrollFraction = 0f
+
+        if (persistSeries) {
+            mutableState.update {
+                it.copy(
+                    manga = db.getManga(currentManga.id!!).executeAsBlocking(),
+                    viewerChapters = currChapters,
+                )
+            }
+        }
+        eventChannel.send(Event.ReloadMangaAndChapters)
+        eventChannel.send(Event.AutoSwitchedToWebtoon(persistedForSeries = persistSeries))
     }
 
     /**
@@ -1662,6 +1825,10 @@ class ReaderViewModel(
 
         data class ShareTrackingError(
             val errors: List<Pair<TrackService, String?>>,
+        ) : Event()
+
+        data class AutoSwitchedToWebtoon(
+            val persistedForSeries: Boolean,
         ) : Event()
     }
 }

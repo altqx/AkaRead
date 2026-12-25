@@ -345,6 +345,12 @@ interface Manga : SManga {
         get() = viewer_flags and OrientationType.MASK
         set(rotationType) = setViewerFlags(rotationType, OrientationType.MASK)
 
+    var isAutoWebtoonDeclined: Boolean
+        get() = app.akaread.ui.reader.settings.ViewerFlagsExt.isAutoWebtoonDeclined(viewer_flags)
+        set(declined) {
+            viewer_flags = app.akaread.ui.reader.settings.ViewerFlagsExt.withAutoWebtoonDeclined(viewer_flags, declined)
+        }
+
     var vibrantCoverColor: Int?
         get() = vibrantCoverColorMap[id]
         set(value) {

@@ -72,6 +72,7 @@ object BackupConst {
                 PreferenceKeys.downloadsDirectory,
                 PreferenceKeys.deniedA11FilePermission,
                 PreferenceKeys.syncDeviceId,
+                PreferenceKeys.readerFoldablePostures,
             )
 
     private val PRIVATE_PREFERENCE_KEYS =

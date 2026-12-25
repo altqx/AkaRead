@@ -102,6 +102,7 @@ import app.akaread.ui.reader.bookmark.PageBookmarkDraft
 import app.akaread.ui.reader.bookmark.PageBookmarkNoteSheetContent
 import app.akaread.ui.reader.bookmark.PageDogEarIndicator
 import app.akaread.ui.reader.bookmark.ThumbnailScrubberPage
+import app.akaread.ui.reader.posture.ReaderTabletopControlDeck
 import app.akaread.ui.reader.settings.FlashColor
 import app.akaread.ui.reader.settings.OrientationType
 import app.akaread.ui.reader.settings.PageLayout
@@ -178,6 +179,8 @@ class ReaderComposeChromeState {
     var currentPageIndex by mutableIntStateOf(0)
     var showPageDogEar by mutableStateOf(true)
     var isCurrentPageBookmarked by mutableStateOf(false)
+    var tabletopBottomPaneHeightPx by mutableIntStateOf(0)
+    var tabletopDeckDimmed by mutableStateOf(false)
     var currentPageBookmarkColor by mutableIntStateOf(0)
     var bookmarkNoteSheetVisible by mutableStateOf(false)
     var editingBookmark by mutableStateOf<PageBookmark?>(null)
@@ -297,6 +300,12 @@ data class ReaderChromeHandlers(
     val onDismissPageActionSheet: () -> Unit = {},
     val onDiscussionLinkClick: (ChapterDiscussionLink) -> Unit = {},
     val onDismissDiscussionSheet: () -> Unit = {},
+    val onTabletopPreviousPage: () -> Unit = {},
+    val onTabletopNextPage: () -> Unit = {},
+    val onTabletopTogglePageBookmark: () -> Unit = {},
+    val onTabletopOpenChapters: () -> Unit = {},
+    val onTabletopOpenSettings: () -> Unit = {},
+    val onToggleTabletopDeckDim: () -> Unit = {},
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -310,8 +319,10 @@ fun ReaderComposeChromeRoot(
     val density = LocalDensity.current
     var topChromeHeightPx by remember { mutableIntStateOf(0) }
     var bottomChromeHeightPx by remember { mutableIntStateOf(0) }
+    val tabletopActive = state.tabletopBottomPaneHeightPx > 0
     Box(modifier = modifier.fillMaxSize()) {
         if (state.microStatusState.visible &&
+            !tabletopActive &&
             !state.topBarVisible &&
             !state.bottomBarVisible &&
             !state.settingsVisible &&
@@ -508,8 +519,43 @@ fun ReaderComposeChromeRoot(
             }
         }
 
+        if (tabletopActive && !previewEffective && !state.settingsVisible && !state.marqueeCropActive) {
+            ReaderTabletopControlDeck(
+                deckHeight = with(density) { state.tabletopBottomPaneHeightPx.toDp() },
+                title = state.title,
+                subtitle = state.subtitle,
+                seekProgress = state.seekProgress,
+                seekTotalPages = state.seekTotalPages,
+                leftPageText = state.leftPageText,
+                rightPageText = state.rightPageText,
+                hasMultiplePages = state.hasMultiplePages,
+                hasPreviousChapter = state.hasPreviousChapter,
+                hasNextChapter = state.hasNextChapter,
+                isRtl = state.isRtl,
+                isContinuous = state.isContinuous,
+                isPreviousLoading = state.isPreviousLoading,
+                isNextLoading = state.isNextLoading,
+                isLoadingAdjacent = state.isLoadingAdjacent,
+                isAutoScrolling = state.isAutoScrolling,
+                isPageBookmarked = state.isCurrentPageBookmarked,
+                dimmed = state.tabletopDeckDimmed,
+                onPreviousPage = handlers.onTabletopPreviousPage,
+                onNextPage = handlers.onTabletopNextPage,
+                onSeekProgressChange = handlers.onSeekProgressChange,
+                onSeekProgressFinished = handlers.onSeekProgressFinished,
+                onPreviousChapter = handlers.onPreviousChapter,
+                onNextChapter = handlers.onNextChapter,
+                onToggleAutoScroll = handlers.onToggleAutoScroll,
+                onTogglePageBookmark = handlers.onTabletopTogglePageBookmark,
+                onOpenChapters = handlers.onTabletopOpenChapters,
+                onOpenSettings = handlers.onTabletopOpenSettings,
+                onToggleDim = handlers.onToggleTabletopDeckDim,
+                modifier = Modifier.align(Alignment.BottomCenter),
+            )
+        }
+
         AnimatedVisibility(
-            visible = state.bottomBarVisible && !previewEffective,
+            visible = state.bottomBarVisible && !previewEffective && !tabletopActive,
             enter = slideInVertically(initialOffsetY = { it }) + fadeIn(),
             exit = slideOutVertically(targetOffsetY = { it }) + fadeOut(),
             modifier =

@@ -1987,15 +1987,16 @@ open class WebGpuViewer(
         when (event.keyCode) {
             KeyEvent.KEYCODE_VOLUME_DOWN -> {
                 if (!volumeKeysEnabled || activity.menuVisible) return false
-                if (isUp) return true
-                if (volumeKeysInverted) moveToPrevious() else moveToNext()
+                if (isInitialDown) {
+                    if (volumeKeysInverted) moveToPrevious() else moveToNext()
+                }
             }
             KeyEvent.KEYCODE_VOLUME_UP -> {
                 if (!volumeKeysEnabled || activity.menuVisible) return false
-                if (isUp) return true
-                if (volumeKeysInverted) moveToNext() else moveToPrevious()
+                if (isInitialDown) {
+                    if (volumeKeysInverted) moveToNext() else moveToPrevious()
+                }
             }
-            KeyEvent.KEYCODE_MENU -> if (isInitialDown) host.toggleMenu()
             KeyEvent.KEYCODE_SPACE -> {
                 if (activity.menuVisible) return false
                 if (isInitialDown || (isContinuous && isDown)) {

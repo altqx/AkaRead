@@ -110,10 +110,20 @@ import app.akaread.ui.reader.bookmark.ThumbnailScrubberPage
 import app.akaread.ui.reader.compose.ReaderChromeHandlers
 import app.akaread.ui.reader.compose.ReaderComposeChromeRoot
 import app.akaread.ui.reader.compose.ReaderComposeChromeState
+import app.akaread.ui.reader.input.KeyDispatchOutcome
+import app.akaread.ui.reader.input.ReaderKeyAction
+import app.akaread.ui.reader.input.ReaderKeyDispatcher
+import app.akaread.ui.reader.input.ReaderKeymap
+import app.akaread.ui.reader.input.ReaderKeymapCodec
 import app.akaread.ui.reader.loader.HttpPageLoader
 import app.akaread.ui.reader.model.ReaderChapter
 import app.akaread.ui.reader.model.ReaderPage
 import app.akaread.ui.reader.model.ViewerChapters
+import app.akaread.ui.reader.posture.FoldingFeatureSnapshot
+import app.akaread.ui.reader.posture.ReaderPosture
+import app.akaread.ui.reader.posture.ReaderPostureClassifier
+import app.akaread.ui.reader.posture.ReaderPostureLayout
+import app.akaread.ui.reader.posture.toSnapshot
 import app.akaread.ui.reader.settings.FlashColor
 import app.akaread.ui.reader.settings.OrientationType
 import app.akaread.di.fromAppGraph
@@ -281,6 +291,21 @@ class ReaderActivity :
             (viewer as? PagerViewer)?.config?.hingeGapSize = value
             (viewer as? WebGpuViewer)?.hingeGapSize = value
         }
+
+    private var lastFoldingFeatures: List<FoldingFeatureSnapshot> = emptyList()
+    private var activePostureLayout: ReaderPostureLayout =
+        ReaderPostureClassifier.computeLayout(
+            posture = ReaderPosture.Flat,
+            windowWidthPx = 0,
+            windowHeightPx = 0,
+            minCreasePaddingPx = 0,
+            userPageLayoutValue = PageLayout.AUTOMATIC.value,
+            userOverrodePostureLayout = false,
+            isWebtoon = false,
+            posturesEnabled = false,
+        )
+    private var userOverrodePostureLayout = false
+    private var activeKeymap: ReaderKeymap = ReaderKeymap()
 
     private val composeChromeState = ReaderComposeChromeState()
     private val epdWaveformController: EpdWaveformController by fromAppGraph { it.epdWaveformController }
@@ -587,8 +612,33 @@ class ReaderActivity :
                     is ReaderViewModel.Event.ShareTrackingError -> {
                         showTrackingError(event.errors)
                     }
+                    is ReaderViewModel.Event.AutoSwitchedToWebtoon -> {
+                        snackbar?.dismiss()
+                        snackbar =
+                            Snackbar
+                                .make(
+                                    binding.readerLayout,
+                                    R.string.posture_auto_webtoon_switched,
+                                    Snackbar.LENGTH_LONG,
+                                ).setAction(R.string.posture_auto_webtoon_keep_paged) {
+                                    viewModel.declineAutoWebtoonForSeries(event.persistedForSeries)
+                                }.also { it.show() }
+                    }
                 }
             }.launchIn(lifecycleScope)
+
+        activeKeymap = ReaderKeymapCodec.decode(preferences.readerKeymapJson().get())
+        preferences
+            .readerKeymapJson()
+            .asFlow()
+            .onEach { raw -> activeKeymap = ReaderKeymapCodec.decode(raw) }
+            .launchIn(lifecycleScope)
+
+        preferences
+            .readerFoldablePostures()
+            .asFlow()
+            .onEach { refreshReaderPostureLayout() }
+            .launchIn(lifecycleScope)
 
         lifecycleScope.launchUI {
             lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
@@ -596,25 +646,11 @@ class ReaderActivity :
                     .getOrCreate(this@ReaderActivity)
                     .windowLayoutInfo(this@ReaderActivity)
                     .collect { newLayoutInfo ->
-                        hingeGapSize = 0
-                        for (displayFeature: DisplayFeature in newLayoutInfo.displayFeatures) {
-                            if (displayFeature is FoldingFeature &&
-                                displayFeature.occlusionType == FoldingFeature.OcclusionType.FULL &&
-                                displayFeature.isSeparating &&
-                                displayFeature.orientation == FoldingFeature.Orientation.VERTICAL
-                            ) {
-                                hingeGapSize = displayFeature.bounds.width()
-                            }
-                        }
-                        if (hingeGapSize > 0) {
-                            binding.chaptersSheet.root.updateLayoutParams<CoordinatorLayout.LayoutParams> {
-                                gravity = Gravity.END
-                                width = (binding.root.width - hingeGapSize) / 2
-                            }
-                            binding.pleaseWait.updateLayoutParams<CoordinatorLayout.LayoutParams> {
-                                marginStart = binding.root.width / 2 + hingeGapSize
-                            }
-                        }
+                        lastFoldingFeatures =
+                            newLayoutInfo.displayFeatures
+                                .filterIsInstance<FoldingFeature>()
+                                .map { it.toSnapshot() }
+                        refreshReaderPostureLayout()
                     }
             }
         }
@@ -985,12 +1021,187 @@ class ReaderActivity :
      * Dispatches a key event. If the viewer doesn't handle it, call the default implementation.
      */
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        val dispatchOutcome =
+            ReaderKeyDispatcher.decide(
+                keymap = activeKeymap,
+                keyCode = event.keyCode,
+                isActionDown = event.action == KeyEvent.ACTION_DOWN,
+                isActionUp = event.action == KeyEvent.ACTION_UP,
+                repeatCount = event.repeatCount,
+                shift = event.isShiftPressed,
+                ctrl = event.isCtrlPressed,
+                alt = event.isAltPressed,
+                menuVisible = menuVisible,
+                isZoomedIn = viewer?.isZoomedIn() == true,
+            )
+        when (dispatchOutcome) {
+            is KeyDispatchOutcome.Trigger -> {
+                executeReaderKeyAction(dispatchOutcome.action)
+                return true
+            }
+            KeyDispatchOutcome.ConsumeSilently -> return true
+            KeyDispatchOutcome.PassThrough -> Unit
+        }
         // Consume confirm buttons so they don't activate menu buttons while theyre hidden
         if (!menuVisible && isConfirmKeyCode(event.keyCode)) {
             return true
         }
         val handled = viewer?.handleKeyEvent(event) ?: false
         return handled || super.dispatchKeyEvent(event)
+    }
+
+    private fun executeReaderKeyAction(action: ReaderKeyAction) {
+        val activeViewer = viewer
+        when (action) {
+            ReaderKeyAction.NEXT_PAGE -> activeViewer?.moveToNext()
+            ReaderKeyAction.PREVIOUS_PAGE -> activeViewer?.moveToPrevious()
+            ReaderKeyAction.SCROLL_DOWN -> {
+                if (activeViewer != null && activeViewer.supportsContinuousAutoScroll) {
+                    val step = (activeViewer.autoScrollViewportHeight() * 0.25f).toInt().coerceAtLeast(120)
+                    activeViewer.scrollByPixels(step)
+                } else {
+                    activeViewer?.moveToNext()
+                }
+            }
+            ReaderKeyAction.SCROLL_UP -> {
+                if (activeViewer != null && activeViewer.supportsContinuousAutoScroll) {
+                    val step = (activeViewer.autoScrollViewportHeight() * 0.25f).toInt().coerceAtLeast(120)
+                    activeViewer.scrollByPixels(-step)
+                } else {
+                    activeViewer?.moveToPrevious()
+                }
+            }
+            ReaderKeyAction.NEXT_CHAPTER -> loadAdjacentChapterByDirection(true)
+            ReaderKeyAction.PREVIOUS_CHAPTER -> loadAdjacentChapterByDirection(false)
+            ReaderKeyAction.TOGGLE_MENU -> toggleMenu()
+            ReaderKeyAction.TOGGLE_BOOKMARK_PAGE -> toggleCurrentPageBookmarkQuick()
+            ReaderKeyAction.TOGGLE_BOOKMARK_CHAPTER -> toggleCurrentChapterBookmark()
+            ReaderKeyAction.TOGGLE_AUTO_SCROLL -> toggleAutoScroll()
+            ReaderKeyAction.TOGGLE_CHAPTER_LIST -> toggleChapterList()
+            ReaderKeyAction.ZOOM_IN -> activeViewer?.zoomIn()
+            ReaderKeyAction.ZOOM_OUT -> activeViewer?.zoomOut()
+            ReaderKeyAction.NO_OP -> Unit
+        }
+    }
+
+    private fun toggleCurrentPageBookmarkQuick() {
+        val seriesId = viewModel.manga?.id ?: return
+        val chapterId = viewModel.getCurrentChapter()?.chapter?.id ?: return
+        val pageIndex = currentPageIndexForJump
+        val existing = chapterPageBookmarks.firstOrNull { it.pageIndex == pageIndex }
+        lifecycleScope.launch {
+            if (existing != null) {
+                pageBookmarkManager.deleteBookmark(existing.id)
+                toast(R.string.posture_page_bookmark_removed)
+            } else {
+                val scrollOffset = viewer?.currentSubPageScrollPosition()?.second ?: 0f
+                pageBookmarkManager.saveBookmark(
+                    seriesId = seriesId,
+                    chapterId = chapterId,
+                    pageIndex = pageIndex,
+                    scrollOffsetRatio = scrollOffset,
+                    panelCrop = null,
+                    tag = BookmarkTag.fromWireValue(preferences.readerDefaultBookmarkTag().get()),
+                    noteMarkdown = "",
+                    color = 0,
+                    existingId = 0L,
+                )
+                toast(R.string.posture_page_bookmark_added)
+            }
+        }
+    }
+
+    private fun refreshReaderPostureLayout() {
+        val windowWidth = binding.root.width.takeIf { it > 0 } ?: resources.displayMetrics.widthPixels
+        val windowHeight = binding.root.height.takeIf { it > 0 } ?: resources.displayMetrics.heightPixels
+        val density = resources.displayMetrics.density
+        val minTabletopPanePx = (120f * density).toInt()
+        val minCreasePaddingPx = (8f * density).toInt()
+
+        val posture =
+            ReaderPostureClassifier.classify(
+                features = lastFoldingFeatures,
+                windowWidthPx = windowWidth,
+                windowHeightPx = windowHeight,
+                minTabletopPanePx = minTabletopPanePx,
+            )
+        if (posture is ReaderPosture.Flat) {
+            userOverrodePostureLayout = false
+        }
+
+        val layout =
+            ReaderPostureClassifier.computeLayout(
+                posture = posture,
+                windowWidthPx = windowWidth,
+                windowHeightPx = windowHeight,
+                minCreasePaddingPx = minCreasePaddingPx,
+                userPageLayoutValue = preferences.pageLayout().get(),
+                userOverrodePostureLayout = userOverrodePostureLayout,
+                isWebtoon = isWebtoonViewer(),
+                posturesEnabled = preferences.readerFoldablePostures().get(),
+            )
+        activePostureLayout = layout
+        hingeGapSize = layout.hingeGapForViewerPx
+
+        listOf(
+            binding.viewerContainer,
+            binding.colorOverlay,
+            binding.magnifyingLoupeOverlay,
+            binding.navigationOverlay,
+        ).forEach { targetView ->
+            targetView.updateLayoutParams<CoordinatorLayout.LayoutParams> {
+                bottomMargin = layout.viewerBottomMarginPx
+            }
+        }
+
+        binding.chaptersSheet.root.updateLayoutParams<CoordinatorLayout.LayoutParams> {
+            gravity = if (layout.chaptersSheetGravityEnd) Gravity.END else Gravity.BOTTOM
+            width =
+                if (layout.chaptersSheetWidthPx == ReaderPostureClassifier.MATCH_PARENT_WIDTH) {
+                    ViewGroup.LayoutParams.MATCH_PARENT
+                } else {
+                    layout.chaptersSheetWidthPx
+                }
+        }
+
+        binding.pleaseWait.updateLayoutParams<CoordinatorLayout.LayoutParams> {
+            marginStart = layout.pleaseWaitMarginStartPx
+        }
+        binding.pageNumber.updateLayoutParams<CoordinatorLayout.LayoutParams> {
+            marginStart = layout.pageNumberMarginStartPx
+        }
+
+        composeChromeState.tabletopBottomPaneHeightPx = layout.tabletopBottomPaneHeightPx
+        if (layout.tabletopBottomPaneHeightPx == 0) {
+            composeChromeState.tabletopDeckDimmed = false
+        }
+
+        applyPostureDualPageToViewer(layout)
+    }
+
+    private fun applyPostureDualPageToViewer(layout: ReaderPostureLayout) {
+        when (val activeViewer = viewer) {
+            is WebGpuViewer -> {
+                activeViewer.setDualPageOverride(if (layout.forceDualPage) true else null)
+            }
+            is PagerViewer -> {
+                val targetDouble =
+                    if (layout.forceDualPage) {
+                        true
+                    } else if (preferences.pageLayout().get() == PageLayout.AUTOMATIC.value) {
+                        resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+                    } else {
+                        preferences.pageLayout().get() == PageLayout.DOUBLE_PAGES.value
+                    }
+                if (activeViewer.config.doublePages != targetDouble) {
+                    activeViewer.config.doublePages = targetDouble
+                    if (activeViewer.config.autoDoublePages) {
+                        activeViewer.config.splitPages = preferences.automaticSplitsPage().get() && !targetDouble
+                    }
+                    viewModel.state.value.viewerChapters?.let { activeViewer.setChapters(it) }
+                }
+            }
+        }
     }
 
     override fun onKeyDown(
@@ -1723,10 +1934,12 @@ class ReaderActivity :
                 syncComposeSettingsState()
             },
             onPageLayoutChange = {
+                userOverrodePostureLayout = true
                 preferences.pageLayout().set(it)
                 setBottomNavButtons(it)
                 syncComposeBottomButtons()
                 syncComposeSettingsState()
+                refreshReaderPostureLayout()
             },
             onPagerCutoutChange = {
                 preferences.pagerCutoutBehavior().set(it)
@@ -1853,6 +2066,14 @@ class ReaderActivity :
             },
             onDismissDiscussionSheet = {
                 dismissChapterDiscussionSheet()
+            },
+            onTabletopPreviousPage = { viewer?.moveToPrevious() },
+            onTabletopNextPage = { viewer?.moveToNext() },
+            onTabletopTogglePageBookmark = { toggleCurrentPageBookmarkQuick() },
+            onTabletopOpenChapters = { toggleChapterList() },
+            onTabletopOpenSettings = { openComposeSettings(ReaderSettingsTab.General) },
+            onToggleTabletopDeckDim = {
+                composeChromeState.tabletopDeckDimmed = !composeChromeState.tabletopDeckDimmed
             },
         )
 
@@ -2638,6 +2859,7 @@ class ReaderActivity :
             )
         binding.chaptersSheet.readingMode.setIconResource(viewerMode.iconRes)
         syncComposeSettingsState()
+        refreshReaderPostureLayout()
         startPostponedEnterTransition()
     }
 
@@ -3016,10 +3238,8 @@ class ReaderActivity :
             }
 
         val totalPages = pages.size.toString()
-        if (hingeGapSize > 0) {
-            binding.pageNumber.updateLayoutParams<CoordinatorLayout.LayoutParams> {
-                marginStart = (binding.root.width) / 2 + hingeGapSize
-            }
+        binding.pageNumber.updateLayoutParams<CoordinatorLayout.LayoutParams> {
+            marginStart = activePostureLayout.pageNumberMarginStartPx
         }
         binding.pageNumber.text = if (resources.isLTR) "$currentPage/$totalPages" else "$totalPages/$currentPage"
         if (binding.chaptersSheet.chaptersBottomSheet.selectedChapterId != page.chapter.chapter.id) {

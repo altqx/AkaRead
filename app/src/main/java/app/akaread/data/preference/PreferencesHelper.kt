@@ -240,6 +240,16 @@ class PreferencesHelper(
 
     fun defaultReadingMode() = prefs.getInt(Keys.defaultReadingMode, ReadingModeType.RIGHT_TO_LEFT.flagValue)
 
+    fun readerFoldablePostures() = flowPrefs.getBoolean(Keys.readerFoldablePostures, true)
+
+    fun readerKeymapJson() = flowPrefs.getString(Keys.readerKeymapJson, "")
+
+    fun autoDetectWebtoonMode() = flowPrefs.getInt(Keys.autoDetectWebtoonMode, 0)
+
+    fun autoWebtoonAspectThreshold() = flowPrefs.getFloat(Keys.autoWebtoonAspectThreshold, 2.0f)
+
+    fun autoWebtoonOverrideSourceHint() = flowPrefs.getBoolean(Keys.autoWebtoonOverrideSourceHint, false)
+
     fun defaultOrientationType() = flowPrefs.getInt(Keys.defaultOrientationType, OrientationType.FREE.flagValue)
 
     fun imageScaleType() = flowPrefs.getInt(Keys.imageScaleType, 1)
