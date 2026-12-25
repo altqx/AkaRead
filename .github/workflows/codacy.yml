@@ -3,10 +3,30 @@ name: Codacy Security Scan
 on:
   push:
     branches: [ main ]
+    paths-ignore:
+      - '**.png'
+      - '**.webp'
+      - '**.jpg'
+      - '**.jpeg'
+      - '**.svg'
+      - '.github/readme-images/**'
+      - 'LICENSE'
   pull_request:
     branches: [ main ]
+    paths-ignore:
+      - '**.png'
+      - '**.webp'
+      - '**.jpg'
+      - '**.jpeg'
+      - '**.svg'
+      - '.github/readme-images/**'
+      - 'LICENSE'
   schedule:
     - cron: '44 22 * * 4'
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
@@ -18,19 +38,53 @@ jobs:
       security-events: write
     name: Codacy Security Scan
     runs-on: ubuntu-24.04
+    timeout-minutes: 15
     steps:
       - name: Checkout code
         uses: actions/checkout@v6
 
-      - name: Run Codacy Analysis CLI
-        uses: codacy/codacy-analysis-cli-action@562ee3e92b8e92df8b67e0a5ff8aa8e261919c08 # v4
+      - name: Get cache week key
+        id: cache-week
+        run: echo "week=$(date -u +%G-W%V)" >> "$GITHUB_OUTPUT"
+
+      - name: Cache Codacy tool patterns
+        uses: actions/cache@v4
         with:
-          project-token: ${{ secrets.CODACY_PROJECT_TOKEN }}
-          verbose: true
-          output: codacy.sarif
-          format: sarif
-          gh-code-scanning-compat: true
-          max-allowed-issues: 2147483647
+          path: ~/.cache/codacy
+          key: codacy-patterns-v1-${{ runner.os }}-${{ steps.cache-week.outputs.week }}
+          restore-keys: |
+            codacy-patterns-v1-${{ runner.os }}-
+
+      - name: Run Codacy Analysis CLI
+        env:
+          CODACY_PROJECT_TOKEN: ${{ secrets.CODACY_PROJECT_TOKEN }}
+          COMMIT_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.sha }}
+        run: |
+          mkdir -p "$HOME/.cache/codacy"
+          extra_args=()
+          if [ -n "$CODACY_PROJECT_TOKEN" ]; then
+            extra_args+=(--project-token "$CODACY_PROJECT_TOKEN")
+          fi
+          docker run --rm \
+            --env CODACY_CODE="$GITHUB_WORKSPACE" \
+            --env CODACY_PROJECT_TOKEN \
+            --volume /var/run/docker.sock:/var/run/docker.sock \
+            --volume "$GITHUB_WORKSPACE:$GITHUB_WORKSPACE" \
+            --volume "$HOME/.cache/codacy:/root/.cache/codacy" \
+            --volume /tmp:/tmp \
+            codacy/codacy-analysis-cli:7.10.4 -- \
+            analyze \
+            --skip-commit-uuid-validation \
+            --commit-uuid "$COMMIT_SHA" \
+            --directory "$GITHUB_WORKSPACE" \
+            --format sarif \
+            --output "$GITHUB_WORKSPACE/codacy.sarif" \
+            --gh-code-scanning-compat \
+            --max-allowed-issues 2147483647 \
+            --tool issues \
+            --parallel 4 \
+            "${extra_args[@]}"
+          sudo chown -R "$(id -u):$(id -g)" "$HOME/.cache/codacy" "$GITHUB_WORKSPACE/codacy.sarif" 2>/dev/null || true
 
       - name: Merge Codacy SARIF runs by tool
         run: |
