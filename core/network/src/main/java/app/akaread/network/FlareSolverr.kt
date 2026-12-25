@@ -23,8 +23,10 @@ data class FlareSolverrConfig(
 }
 
 class FlareSolverr(
-    dohProvider: Int,
+    dohConfig: DohConfig,
 ) {
+    constructor(dohProvider: Int) : this(DohConfig(providerId = dohProvider))
+
     private val client =
         OkHttpClient
             .Builder()
@@ -33,7 +35,7 @@ class FlareSolverr(
             .connectTimeout(10.seconds)
             .readTimeout(65.seconds)
             .callTimeout(65.seconds)
-            .withDoh(dohProvider)
+            .withDoh(dohConfig)
             .build()
 
     fun solve(

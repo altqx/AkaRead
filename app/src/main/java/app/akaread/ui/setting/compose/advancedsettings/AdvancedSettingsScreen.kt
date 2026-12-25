@@ -1,5 +1,6 @@
 package app.akaread.ui.setting.compose.advancedsettings
 
+import android.os.Build
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -31,6 +32,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import app.akaread.R
+import app.akaread.core.preferences.NetworkPreferences
 import app.akaread.data.preference.PreferenceKeys
 import app.akaread.extension.util.ExtensionInstaller
 import app.akaread.network.PREF_DOH_360
@@ -38,12 +40,19 @@ import app.akaread.network.PREF_DOH_ADGUARD
 import app.akaread.network.PREF_DOH_ALIDNS
 import app.akaread.network.PREF_DOH_CLOUDFLARE
 import app.akaread.network.PREF_DOH_CONTROLD
+import app.akaread.network.PREF_DOH_CUSTOM
 import app.akaread.network.PREF_DOH_DNSPOD
 import app.akaread.network.PREF_DOH_GOOGLE
 import app.akaread.network.PREF_DOH_NJALLA
 import app.akaread.network.PREF_DOH_QUAD101
 import app.akaread.network.PREF_DOH_QUAD9
 import app.akaread.network.PREF_DOH_SHECAN
+import app.akaread.network.proxy.ProxyCredentials
+import app.akaread.network.proxy.ProxyEndpoint
+import app.akaread.ui.webview.compose.CookieInspectorDialog
+import app.akaread.ui.webview.compose.candidateCookieUrls
+import app.akaread.ui.webview.compose.primaryCookieUrl
+import eu.kanade.tachiyomi.source.online.HttpSource
 import app.akaread.presentation.core.components.HostWindowBlurEffect
 import app.akaread.ui.setting.compose.ClickPreferenceRow
 import app.akaread.ui.setting.compose.ConfirmDestructiveDialog
@@ -55,6 +64,34 @@ import app.akaread.ui.setting.compose.SingleChoiceDialog
 import app.akaread.ui.setting.compose.SwitchPreferenceRow
 import app.akaread.ui.setting.compose.TextPreferenceRow
 import app.akaread.ui.setting.compose.rememberScrollToKeyEffect
+
+data class NetworkPowerToolsSettingsState(
+    val dohCustomUrl: String,
+    val dohCustomBootstrapIps: String,
+    val enableEch: Boolean,
+    val customDnsHosts: String,
+    val customDnsHostsCount: Int,
+    val globalProxyEndpoint: ProxyEndpoint,
+    val globalProxyCredentials: ProxyCredentials?,
+    val proxyBypassHosts: String,
+    val showCloudflareChallenges: Boolean,
+    val webViewAdBlockEnabled: Boolean,
+    val webViewAdBlockListUrls: String,
+    val webViewAdBlockRuleCount: Int,
+    val onlineSources: List<HttpSource>,
+)
+
+class NetworkPowerToolsSettingsCallbacks(
+    val onDohConfigSave: (providerId: Int, customUrl: String, bootstrapIps: String) -> Unit,
+    val onEnableEchChange: (Boolean) -> Unit,
+    val onCustomDnsHostsSave: (String) -> Unit,
+    val onGlobalProxySave: (ProxyEndpoint, ProxyCredentials?, String) -> Boolean,
+    val onShowCloudflareChallengesChange: (Boolean) -> Unit,
+    val onWebViewAdBlockEnabledChange: (Boolean) -> Unit,
+    val onWebViewAdBlockListUrlsChange: (String) -> Boolean,
+    val onUpdateAdBlockListsClick: () -> Unit,
+    val sourceEffectiveUrl: (HttpSource) -> String?,
+)
 
 @Composable
 fun AdvancedSettingsScreen(
@@ -87,7 +124,8 @@ fun AdvancedSettingsScreen(
     onResetViewerFlagsClick: () -> Unit,
     onClearCookiesClick: () -> Unit,
     dohProvider: Int,
-    onDohProviderChange: (Int) -> Unit,
+    networkPowerTools: NetworkPowerToolsSettingsState,
+    networkPowerToolsCallbacks: NetworkPowerToolsSettingsCallbacks,
     userAgent: String,
     userAgentDefaultValue: String,
     onUserAgentChange: (String) -> Boolean,
@@ -108,6 +146,11 @@ fun AdvancedSettingsScreen(
     contentPadding: PaddingValues = PaddingValues(),
 ) {
     var showDohDialog by remember { mutableStateOf(false) }
+    var showProxyDialog by remember { mutableStateOf(false) }
+    var showCustomHostsDialog by remember { mutableStateOf(false) }
+    var showAdBlockListsDialog by remember { mutableStateOf(false) }
+    var showCookieSourcePicker by remember { mutableStateOf(false) }
+    var cookieInspectorSource by remember { mutableStateOf<HttpSource?>(null) }
     var showUserAgentDialog by remember { mutableStateOf(false) }
     var showFlareSolverrUrlDialog by remember { mutableStateOf(false) }
     var showExtensionInstallerDialog by remember { mutableStateOf(false) }
@@ -127,6 +170,7 @@ fun AdvancedSettingsScreen(
             PREF_DOH_CONTROLD to stringResource(R.string.control_d),
             PREF_DOH_NJALLA to stringResource(R.string.njalla),
             PREF_DOH_SHECAN to stringResource(R.string.shecan),
+            PREF_DOH_CUSTOM to stringResource(R.string.net_doh_custom),
         )
     val extensionInstallerOptions =
         buildList {
@@ -161,10 +205,17 @@ fun AdvancedSettingsScreen(
                 put(PreferenceKeys.enableChapterNameHash, 2)
                 put("network", 3)
                 put("doh_provider", 3)
+                put(NetworkPreferences.KEY_ENABLE_ECH, 3)
+                put(NetworkPreferences.KEY_CUSTOM_DNS_HOSTS, 3)
+                put(NetworkPreferences.KEY_PROXY_GLOBAL_CONFIG, 3)
                 put("default_user_agent", 3)
+                put(NetworkPreferences.KEY_SHOW_CLOUDFLARE_CHALLENGES, 3)
                 put("pref_force_bypass_cloudflare", 3)
                 put("__PRIVATE_use_flaresolverr", 3)
                 put("__PRIVATE_flaresolverr_url", 3)
+                put(NetworkPreferences.KEY_WEBVIEW_ADBLOCK_ENABLED, 3)
+                put(NetworkPreferences.KEY_WEBVIEW_ADBLOCK_LIST_URLS, 3)
+                put("net_cookie_inspector", 3)
                 put("extensions", 4)
                 put("extension_installer", 4)
                 var nextIdx = 5
@@ -371,12 +422,67 @@ fun AdvancedSettingsScreen(
                 headerHighlighted = highlightedKey == "network",
             ) {
                 item { shapes ->
+                    val dohSummary =
+                        if (dohProvider == PREF_DOH_CUSTOM && networkPowerTools.dohCustomUrl.isNotBlank()) {
+                            "${stringResource(R.string.net_doh_custom)}: ${networkPowerTools.dohCustomUrl}"
+                        } else {
+                            dohOptions.firstOrNull { it.first == dohProvider }?.second
+                        }
                     ListPreferenceRow(
                         title = stringResource(R.string.doh),
-                        summary = dohOptions.firstOrNull { it.first == dohProvider }?.second,
+                        summary = dohSummary,
                         onClick = { showDohDialog = true },
                         shapes = shapes,
                         highlighted = highlightedKey == "doh_provider",
+                    )
+                }
+                item { shapes ->
+                    val echSupported = Build.VERSION.SDK_INT >= 37
+                    SwitchPreferenceRow(
+                        title = stringResource(R.string.net_ech_title),
+                        summary =
+                            if (echSupported) {
+                                stringResource(R.string.net_ech_summary)
+                            } else {
+                                stringResource(R.string.net_ech_requires_android_17)
+                            },
+                        checked = echSupported && networkPowerTools.enableEch,
+                        enabled = echSupported,
+                        onCheckedChange = networkPowerToolsCallbacks.onEnableEchChange,
+                        shapes = shapes,
+                        highlighted = highlightedKey == NetworkPreferences.KEY_ENABLE_ECH,
+                    )
+                }
+                item { shapes ->
+                    val globalProxy = networkPowerTools.globalProxyEndpoint
+                    val proxySummary =
+                        if (globalProxy.isActive) {
+                            "${globalProxy.type.name} ${globalProxy.host}:${globalProxy.port}"
+                        } else {
+                            stringResource(R.string.net_proxy_summary_disabled)
+                        }
+                    ClickPreferenceRow(
+                        title = stringResource(R.string.net_proxy_title),
+                        summary = proxySummary,
+                        onClick = { showProxyDialog = true },
+                        showChevron = true,
+                        shapes = shapes,
+                        highlighted = highlightedKey == NetworkPreferences.KEY_PROXY_GLOBAL_CONFIG,
+                    )
+                }
+                item { shapes ->
+                    ClickPreferenceRow(
+                        title = stringResource(R.string.net_custom_hosts_title),
+                        summary =
+                            if (networkPowerTools.customDnsHostsCount > 0) {
+                                stringResource(R.string.net_custom_hosts_configured, networkPowerTools.customDnsHostsCount)
+                            } else {
+                                stringResource(R.string.net_custom_hosts_summary)
+                            },
+                        onClick = { showCustomHostsDialog = true },
+                        showChevron = true,
+                        shapes = shapes,
+                        highlighted = highlightedKey == NetworkPreferences.KEY_CUSTOM_DNS_HOSTS,
                     )
                 }
                 item { shapes ->
@@ -386,6 +492,16 @@ fun AdvancedSettingsScreen(
                         onClick = { showUserAgentDialog = true },
                         shapes = shapes,
                         highlighted = highlightedKey == "default_user_agent",
+                    )
+                }
+                item { shapes ->
+                    SwitchPreferenceRow(
+                        title = stringResource(R.string.net_cf_interactive_title),
+                        summary = stringResource(R.string.net_cf_interactive_summary),
+                        checked = networkPowerTools.showCloudflareChallenges,
+                        onCheckedChange = networkPowerToolsCallbacks.onShowCloudflareChallengesChange,
+                        shapes = shapes,
+                        highlighted = highlightedKey == NetworkPreferences.KEY_SHOW_CLOUDFLARE_CHALLENGES,
                     )
                 }
                 item { shapes ->
@@ -419,6 +535,46 @@ fun AdvancedSettingsScreen(
                         onClick = { showFlareSolverrUrlDialog = true },
                         shapes = shapes,
                         highlighted = highlightedKey == "__PRIVATE_flaresolverr_url",
+                    )
+                }
+                item { shapes ->
+                    SwitchPreferenceRow(
+                        title = stringResource(R.string.net_adblock_title),
+                        summary = stringResource(R.string.net_adblock_summary),
+                        checked = networkPowerTools.webViewAdBlockEnabled,
+                        onCheckedChange = networkPowerToolsCallbacks.onWebViewAdBlockEnabledChange,
+                        shapes = shapes,
+                        highlighted = highlightedKey == NetworkPreferences.KEY_WEBVIEW_ADBLOCK_ENABLED,
+                    )
+                }
+                if (networkPowerTools.webViewAdBlockEnabled) {
+                    item { shapes ->
+                        ClickPreferenceRow(
+                            title = stringResource(R.string.net_adblock_lists_title),
+                            summary = stringResource(R.string.net_adblock_lists_summary, networkPowerTools.webViewAdBlockRuleCount),
+                            onClick = { showAdBlockListsDialog = true },
+                            showChevron = true,
+                            shapes = shapes,
+                            highlighted = highlightedKey == NetworkPreferences.KEY_WEBVIEW_ADBLOCK_LIST_URLS,
+                        )
+                    }
+                    item { shapes ->
+                        ClickPreferenceRow(
+                            title = stringResource(R.string.net_adblock_update_now),
+                            onClick = networkPowerToolsCallbacks.onUpdateAdBlockListsClick,
+                            showChevron = true,
+                            shapes = shapes,
+                        )
+                    }
+                }
+                item { shapes ->
+                    ClickPreferenceRow(
+                        title = stringResource(R.string.net_cookies_title),
+                        summary = stringResource(R.string.net_cookies_summary),
+                        onClick = { showCookieSourcePicker = true },
+                        showChevron = true,
+                        shapes = shapes,
+                        highlighted = highlightedKey == "net_cookie_inspector",
                     )
                 }
             }
@@ -532,15 +688,66 @@ fun AdvancedSettingsScreen(
     }
 
     if (showDohDialog) {
-        SingleChoiceDialog(
-            title = stringResource(R.string.doh),
+        DohProviderWithCustomDialog(
             options = dohOptions,
-            selectedValue = dohProvider,
+            selectedProvider = dohProvider,
+            initialCustomUrl = networkPowerTools.dohCustomUrl,
+            initialBootstrapIps = networkPowerTools.dohCustomBootstrapIps,
             onDismiss = { showDohDialog = false },
-            onSelect = { value ->
-                onDohProviderChange(value)
-                showDohDialog = false
+            onSave = { providerId, customUrl, bootstrapIps ->
+                networkPowerToolsCallbacks.onDohConfigSave(providerId, customUrl, bootstrapIps)
             },
+        )
+    }
+    if (showProxyDialog) {
+        GlobalProxyConfigDialog(
+            initialEndpoint = networkPowerTools.globalProxyEndpoint,
+            initialCredentials = networkPowerTools.globalProxyCredentials,
+            initialBypassHosts = networkPowerTools.proxyBypassHosts,
+            onDismiss = { showProxyDialog = false },
+            onSave = networkPowerToolsCallbacks.onGlobalProxySave,
+        )
+    }
+    if (showCustomHostsDialog) {
+        CustomHostsEditorDialog(
+            initialValue = networkPowerTools.customDnsHosts,
+            onDismiss = { showCustomHostsDialog = false },
+            onSave = networkPowerToolsCallbacks.onCustomDnsHostsSave,
+        )
+    }
+    if (showAdBlockListsDialog) {
+        EditTextPreferenceDialog(
+            title = stringResource(R.string.net_adblock_lists_title),
+            dialogSummary = stringResource(R.string.net_adblock_lists_hint),
+            initialValue = networkPowerTools.webViewAdBlockListUrls,
+            onDismiss = { showAdBlockListsDialog = false },
+            onConfirm = networkPowerToolsCallbacks.onWebViewAdBlockListUrlsChange,
+            onReset = { networkPowerToolsCallbacks.onWebViewAdBlockListUrlsChange("") },
+        )
+    }
+    if (showCookieSourcePicker) {
+        CookieSourcePickerDialog(
+            sources = networkPowerTools.onlineSources,
+            onSelectSource = { selected ->
+                showCookieSourcePicker = false
+                cookieInspectorSource = selected
+            },
+            onDismiss = { showCookieSourcePicker = false },
+        )
+    }
+    val selectedCookieSource = cookieInspectorSource
+    if (selectedCookieSource != null) {
+        val effective = networkPowerToolsCallbacks.sourceEffectiveUrl(selectedCookieSource)
+        CookieInspectorDialog(
+            title = selectedCookieSource.toString(),
+            targetUrls =
+                candidateCookieUrls(
+                    baseUrl = selectedCookieSource.baseUrl,
+                    homeUrl = runCatching { selectedCookieSource.getHomeUrl() }.getOrNull(),
+                    effectiveUrl = effective,
+                ),
+            requiredSourceUrl = primaryCookieUrl(effective, selectedCookieSource.baseUrl),
+            onDismiss = { cookieInspectorSource = null },
         )
     }
     if (showUserAgentDialog) {

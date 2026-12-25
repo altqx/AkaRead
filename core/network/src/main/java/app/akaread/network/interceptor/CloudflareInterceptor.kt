@@ -1,5 +1,6 @@
 package app.akaread.network.interceptor
 
+import app.akaread.network.DohConfig
 import app.akaread.network.FlareSolverr
 import app.akaread.network.FlareSolverrConfig
 import eu.kanade.tachiyomi.network.AndroidCookieJar
@@ -17,12 +18,13 @@ class CloudflareInterceptor(
     private val cookieJar: AndroidCookieJar,
     private val userAgentProvider: () -> String,
     private val flareSolverrConfig: () -> FlareSolverrConfig = { FlareSolverrConfig(enabled = false, url = "") },
-    private val dohProvider: () -> Int = { -1 },
+    private val dohConfig: () -> DohConfig = { DohConfig() },
     private val challengeResolver: ChallengeResolver? = null,
     private val failureMessage: String = DEFAULT_CLOUDFLARE_FAILURE_MESSAGE,
 ) : Interceptor {
     private val hostLocks = ConcurrentHashMap<String, ReentrantReadWriteLock>()
-    private val solver by lazy { FlareSolverr(dohProvider()) }
+    private val hostCancels = ConcurrentHashMap<String, Int>()
+    private val solver by lazy { FlareSolverr(dohConfig()) }
     private val flareSolverrResolver by lazy {
         FlareSolverrResolver(
             configProvider = flareSolverrConfig,
@@ -39,7 +41,9 @@ class CloudflareInterceptor(
 
     override fun intercept(chain: Interceptor.Chain): Response {
         val request = chain.request()
-        val lock = hostLocks.computeIfAbsent(request.url.host) { ReentrantReadWriteLock() }
+        val host = request.url.host
+        val lock = hostLocks.computeIfAbsent(host) { ReentrantReadWriteLock() }
+        val cancelsBefore = hostCancels[host] ?: 0
         var allowSolver = true
         while (true) {
             val (response, previousClearance) =
@@ -57,6 +61,10 @@ class CloudflareInterceptor(
                         isCleared(request.url, previousClearance) -> {
                             response.close()
                             false
+                        }
+                        (hostCancels[host] ?: 0) != cancelsBefore -> {
+                            response.close()
+                            throw CloudflareBypassException(failureMessage)
                         }
                         allowSolver && solveExternally(chain, request.url, previousClearance) -> {
                             response.close()
@@ -148,6 +156,10 @@ class CloudflareInterceptor(
                 }
             }
             ChallengeResolution.Interactive -> {
+                throw CloudflareBypassException(failureMessage)
+            }
+            ChallengeResolution.CanceledByUser -> {
+                hostCancels.merge(request.url.host, 1, Int::plus)
                 throw CloudflareBypassException(failureMessage)
             }
             is ChallengeResolution.Failed -> {

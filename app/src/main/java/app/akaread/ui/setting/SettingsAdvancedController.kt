@@ -24,6 +24,7 @@ import androidx.preference.PreferenceManager
 import androidx.preference.PreferenceScreen
 import com.fredporciuncula.flow.preferences.FlowSharedPreferences
 import app.akaread.R
+import app.akaread.core.preferences.NetworkPreferences
 import app.akaread.data.cache.ChapterCache
 import app.akaread.data.cache.CoverCache
 import app.akaread.data.database.DatabaseHelper
@@ -36,24 +37,36 @@ import app.akaread.data.preference.asImmediateFlowIn
 import app.akaread.extension.ShizukuInstaller
 import app.akaread.extension.util.ExtensionInstaller
 import app.akaread.extension.util.TrustExtension
+import app.akaread.network.CustomHostsStateHolder
 import app.akaread.network.FlareSolverr
-import eu.kanade.tachiyomi.network.NetworkHelper
 import app.akaread.network.PREF_DOH_360
 import app.akaread.network.PREF_DOH_ADGUARD
 import app.akaread.network.PREF_DOH_ALIDNS
 import app.akaread.network.PREF_DOH_CLOUDFLARE
 import app.akaread.network.PREF_DOH_CONTROLD
+import app.akaread.network.PREF_DOH_CUSTOM
 import app.akaread.network.PREF_DOH_DNSPOD
 import app.akaread.network.PREF_DOH_GOOGLE
 import app.akaread.network.PREF_DOH_NJALLA
 import app.akaread.network.PREF_DOH_QUAD101
 import app.akaread.network.PREF_DOH_QUAD9
 import app.akaread.network.PREF_DOH_SHECAN
+import app.akaread.network.SourceUrlOverrideRegistry
+import app.akaread.network.adblock.WebViewAdBlockEngine
+import app.akaread.network.dns.CustomHostsParser
+import app.akaread.network.proxy.ProxyCredentialStore
+import app.akaread.network.proxy.ProxyCredentials
+import app.akaread.network.proxy.ProxyEndpoint
+import app.akaread.network.proxy.ProxyRuleResolver
+import app.akaread.network.proxy.WebViewProxyBridge
+import eu.kanade.tachiyomi.network.NetworkHelper
 import app.akaread.source.SourceManager
 import app.akaread.ui.main.MainActivity
 import app.akaread.ui.onboarding.OnboardingController
 import app.akaread.ui.setting.compose.ComposeSettingsController
 import app.akaread.ui.setting.compose.advancedsettings.AdvancedSettingsScreen
+import app.akaread.ui.setting.compose.advancedsettings.NetworkPowerToolsSettingsCallbacks
+import app.akaread.ui.setting.compose.advancedsettings.NetworkPowerToolsSettingsState
 import app.akaread.ui.setting.compose.collectAsState
 import app.akaread.ui.setting.database.ClearDatabaseController
 import app.akaread.ui.setting.debug.DebugController
@@ -87,6 +100,22 @@ class SettingsAdvancedController : ComposeSettingsController() {
     override val settingsTitleRes: Int = R.string.advanced
 
     private val network: NetworkHelper by fromAppGraph { it.networkHelper }
+
+    private val networkPreferences: NetworkPreferences by fromAppGraph { it.networkPreferences }
+
+    private val customHostsStateHolder: CustomHostsStateHolder by fromAppGraph { it.customHostsStateHolder }
+
+    private val proxyCredentialStore: ProxyCredentialStore by fromAppGraph { it.proxyCredentialStore }
+
+    private val proxyRuleResolver: ProxyRuleResolver by fromAppGraph { it.proxyRuleResolver }
+
+    private val webViewProxyBridge: WebViewProxyBridge by fromAppGraph { it.webViewProxyBridge }
+
+    private val webViewAdBlockEngine: WebViewAdBlockEngine by fromAppGraph { it.webViewAdBlockEngine }
+
+    private val sourceUrlOverrideRegistry: SourceUrlOverrideRegistry by fromAppGraph { it.sourceUrlOverrideRegistry }
+
+    private val sourceManager: SourceManager by fromAppGraph { it.sourceManager }
 
     private val chapterCache: ChapterCache by fromAppGraph { it.chapterCache }
 
@@ -132,6 +161,25 @@ class SettingsAdvancedController : ComposeSettingsController() {
         val extensionInstallerPref = remember { preferences.extensionInstaller() }
 
         val dohProvider by dohProviderPref.collectAsState()
+        var dohCustomUrl by remember { mutableStateOf(networkPreferences.dohCustomUrl().get()) }
+        var dohCustomBootstrapIps by remember { mutableStateOf(networkPreferences.dohCustomBootstrapIps().get()) }
+        var enableEch by remember { mutableStateOf(networkPreferences.enableEch().get()) }
+        var customDnsHosts by remember { mutableStateOf(networkPreferences.customDnsHosts().get()) }
+        var globalProxyEndpoint by remember { mutableStateOf(proxyRuleResolver.currentGlobal()) }
+        var globalProxyCredentials by remember {
+            mutableStateOf(proxyCredentialStore.get(ProxyRuleResolver.GLOBAL_CREDENTIAL_ID))
+        }
+        var proxyBypassHosts by remember { mutableStateOf(networkPreferences.proxyBypassHosts().get()) }
+        var showCloudflareChallenges by remember { mutableStateOf(networkPreferences.showCloudflareChallenges().get()) }
+        var webViewAdBlockEnabled by remember { mutableStateOf(networkPreferences.webViewAdBlockEnabled().get()) }
+        var webViewAdBlockListUrls by remember { mutableStateOf(networkPreferences.webViewAdBlockListUrls().get()) }
+        var webViewAdBlockRuleCount by remember { mutableStateOf(webViewAdBlockEngine.ruleCount) }
+        val onlineSources = remember { sourceManager.getOnlineSources().sortedBy { it.toString() } }
+        val customDnsHostsCount =
+            remember(customDnsHosts) {
+                val parsed = CustomHostsParser.parse(customDnsHosts).table
+                parsed.exact.size + parsed.wildcards.size
+            }
         val verboseLogging by verboseLoggingPref.collectAsState()
         val redactSensitiveHeaders by redactSensitiveHeadersPref.collectAsState()
         val autoClearChapterCache by autoClearChapterCachePref.collectAsState()
@@ -316,10 +364,122 @@ class SettingsAdvancedController : ComposeSettingsController() {
                 activity?.toast(R.string.cookies_cleared)
             },
             dohProvider = dohProvider,
-            onDohProviderChange = { value ->
-                dohProviderPref.set(value)
-                context.toast(R.string.requires_app_restart)
-            },
+            networkPowerTools =
+                NetworkPowerToolsSettingsState(
+                    dohCustomUrl = dohCustomUrl,
+                    dohCustomBootstrapIps = dohCustomBootstrapIps,
+                    enableEch = enableEch,
+                    customDnsHosts = customDnsHosts,
+                    customDnsHostsCount = customDnsHostsCount,
+                    globalProxyEndpoint = globalProxyEndpoint,
+                    globalProxyCredentials = globalProxyCredentials,
+                    proxyBypassHosts = proxyBypassHosts,
+                    showCloudflareChallenges = showCloudflareChallenges,
+                    webViewAdBlockEnabled = webViewAdBlockEnabled,
+                    webViewAdBlockListUrls = webViewAdBlockListUrls,
+                    webViewAdBlockRuleCount = webViewAdBlockRuleCount,
+                    onlineSources = onlineSources,
+                ),
+            networkPowerToolsCallbacks =
+                NetworkPowerToolsSettingsCallbacks(
+                    onDohConfigSave = { providerId, customUrl, bootstrapIps ->
+                        dohProviderPref.set(providerId)
+                        dohCustomUrl = customUrl
+                        dohCustomBootstrapIps = bootstrapIps
+                        if (customUrl.isBlank()) {
+                            networkPreferences.dohCustomUrl().delete()
+                        } else {
+                            networkPreferences.dohCustomUrl().set(customUrl)
+                        }
+                        if (bootstrapIps.isBlank()) {
+                            networkPreferences.dohCustomBootstrapIps().delete()
+                        } else {
+                            networkPreferences.dohCustomBootstrapIps().set(bootstrapIps)
+                        }
+                        context.toast(R.string.requires_app_restart)
+                    },
+                    onEnableEchChange = { enabled ->
+                        enableEch = enabled
+                        networkPreferences.enableEch().set(enabled)
+                        context.toast(R.string.requires_app_restart)
+                    },
+                    onCustomDnsHostsSave = { raw ->
+                        customDnsHosts = raw
+                        if (raw.isBlank()) {
+                            networkPreferences.customDnsHosts().delete()
+                        } else {
+                            networkPreferences.customDnsHosts().set(raw)
+                        }
+                        customHostsStateHolder.refresh()
+                    },
+                    onGlobalProxySave = { endpoint, creds, bypass ->
+                        var credStoreOk = true
+                        val credId =
+                            if (endpoint.isActive && creds != null && creds.isPresent) {
+                                if (!proxyCredentialStore.put(ProxyRuleResolver.GLOBAL_CREDENTIAL_ID, creds)) {
+                                    context.toast(R.string.net_proxy_keystore_error)
+                                    credStoreOk = false
+                                    null
+                                } else {
+                                    ProxyRuleResolver.GLOBAL_CREDENTIAL_ID
+                                }
+                            } else {
+                                proxyCredentialStore.remove(ProxyRuleResolver.GLOBAL_CREDENTIAL_ID)
+                                null
+                            }
+                        if (!credStoreOk) {
+                            false
+                        } else {
+                            val finalEndpoint = endpoint.copy(credentialId = credId)
+                            val encoded = proxyRuleResolver.encodeGlobal(finalEndpoint)
+                            if (encoded.isEmpty()) {
+                                networkPreferences.proxyGlobalConfig().delete()
+                            } else {
+                                networkPreferences.proxyGlobalConfig().set(encoded)
+                            }
+                            if (bypass.isBlank()) {
+                                networkPreferences.proxyBypassHosts().delete()
+                            } else {
+                                networkPreferences.proxyBypassHosts().set(bypass)
+                            }
+                            proxyRuleResolver.updateGlobal(finalEndpoint)
+                            proxyRuleResolver.updateBypassHosts(bypass)
+                            webViewProxyBridge.syncWithConfig()
+                            globalProxyEndpoint = finalEndpoint
+                            globalProxyCredentials = creds
+                            proxyBypassHosts = bypass
+                            true
+                        }
+                    },
+                    onShowCloudflareChallengesChange = { enabled ->
+                        showCloudflareChallenges = enabled
+                        networkPreferences.showCloudflareChallenges().set(enabled)
+                    },
+                    onWebViewAdBlockEnabledChange = { enabled ->
+                        webViewAdBlockEnabled = enabled
+                        networkPreferences.webViewAdBlockEnabled().set(enabled)
+                    },
+                    onWebViewAdBlockListUrlsChange = { raw ->
+                        webViewAdBlockListUrls = raw.trim()
+                        if (raw.isBlank()) {
+                            networkPreferences.webViewAdBlockListUrls().delete()
+                        } else {
+                            networkPreferences.webViewAdBlockListUrls().set(raw.trim())
+                        }
+                        true
+                    },
+                    onUpdateAdBlockListsClick = {
+                        viewScope.launchIO {
+                            val updated = webViewAdBlockEngine.updateFilterLists(network.client, networkPreferences.webViewAdBlockListUrls().get())
+                            val count = webViewAdBlockEngine.ruleCount
+                            withUIContext {
+                                webViewAdBlockRuleCount = count
+                                context.toast(context.getString(R.string.net_adblock_updated, updated, count))
+                            }
+                        }
+                    },
+                    sourceEffectiveUrl = { source -> sourceUrlOverrideRegistry.overrideForSource(source.id) },
+                ),
             userAgent = userAgent,
             userAgentDefaultValue = userAgentPref.defaultValue,
             onUserAgentChange = ::onUserAgentChange,
@@ -562,6 +722,7 @@ class SettingsAdvancedController : ComposeSettingsController() {
                             R.string.control_d,
                             R.string.njalla,
                             R.string.shecan,
+                            R.string.net_doh_custom,
                         )
                     entryValues =
                         listOf(
@@ -577,6 +738,7 @@ class SettingsAdvancedController : ComposeSettingsController() {
                             PREF_DOH_CONTROLD,
                             PREF_DOH_NJALLA,
                             PREF_DOH_SHECAN,
+                            PREF_DOH_CUSTOM,
                         )
 
                     defaultValue = -1
@@ -584,6 +746,43 @@ class SettingsAdvancedController : ComposeSettingsController() {
                         activity?.toast(R.string.requires_app_restart)
                         true
                     }
+                }
+                switchPreference {
+                    key = NetworkPreferences.KEY_ENABLE_ECH
+                    titleRes = R.string.net_ech_title
+                    summaryRes = R.string.net_ech_summary
+                    defaultValue = true
+                }
+                preference {
+                    key = NetworkPreferences.KEY_PROXY_GLOBAL_CONFIG
+                    titleRes = R.string.net_proxy_title
+                    summaryRes = R.string.net_proxy_summary_disabled
+                }
+                preference {
+                    key = NetworkPreferences.KEY_CUSTOM_DNS_HOSTS
+                    titleRes = R.string.net_custom_hosts_title
+                    summaryRes = R.string.net_custom_hosts_summary
+                }
+                switchPreference {
+                    key = NetworkPreferences.KEY_SHOW_CLOUDFLARE_CHALLENGES
+                    titleRes = R.string.net_cf_interactive_title
+                    summaryRes = R.string.net_cf_interactive_summary
+                    defaultValue = true
+                }
+                switchPreference {
+                    key = NetworkPreferences.KEY_WEBVIEW_ADBLOCK_ENABLED
+                    titleRes = R.string.net_adblock_title
+                    summaryRes = R.string.net_adblock_summary
+                    defaultValue = true
+                }
+                preference {
+                    key = NetworkPreferences.KEY_WEBVIEW_ADBLOCK_LIST_URLS
+                    titleRes = R.string.net_adblock_lists_title
+                }
+                preference {
+                    key = "net_cookie_inspector"
+                    titleRes = R.string.net_cookies_title
+                    summaryRes = R.string.net_cookies_summary
                 }
                 editTextPreference(activity) {
                     bindTo(preferences.defaultUserAgent())

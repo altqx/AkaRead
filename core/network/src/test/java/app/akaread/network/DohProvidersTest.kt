@@ -1,12 +1,20 @@
 package app.akaread.network
 
+import okhttp3.Dns
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
+import okhttp3.dnsoverhttps.DnsOverHttps
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.IOException
 import java.net.InetAddress
+import java.net.UnknownHostException
+import java.util.concurrent.atomic.AtomicReference
 
 class DohProvidersTest {
     @Test
@@ -36,9 +44,88 @@ class DohProvidersTest {
         }
         assertNull(dohProviderSpec(-1))
         assertNull(dohProviderSpec(9))
+        assertNull(dohProviderSpec(PREF_DOH_CUSTOM))
         assertNull(dohProviderSpec(999))
-        val client = OkHttpClient.Builder().withDoh(-1).build()
-        assertEquals(okhttp3.Dns.SYSTEM, client.dns)
-        assertEquals(okhttp3.Dns.SYSTEM, OkHttpClient.Builder().withDoh(9).build().dns)
+    }
+
+    @Test
+    fun customDohValidatesHttpsFailsClosedOnInvalidUrlAndWiresEchFlag() {
+        assertNotNull(parseCustomDohUrl("https://dns.nextdns.io/abc123"))
+        assertNull(parseCustomDohUrl("http://dns.example.com/dns-query"))
+        assertNull(parseCustomDohUrl("https://user:pass@dns.example.com/dns-query"))
+        assertNull(parseCustomDohUrl("not a url"))
+        assertNull(parseCustomDohUrl(""))
+
+        assertEquals(2, parseCustomDohBootstrapIps("1.1.1.1, 2606:4700:4700::1111")?.size)
+        assertNull(parseCustomDohBootstrapIps("dns.google"))
+
+        val validClient =
+            OkHttpClient
+                .Builder()
+                .withDoh(
+                    DohConfig(
+                        providerId = PREF_DOH_CUSTOM,
+                        customUrl = "https://dns.nextdns.io/profile",
+                        customBootstrapIps = "45.90.28.0",
+                        enableEch = true,
+                    ),
+                ).build()
+        val doh = validClient.dns as DnsOverHttps
+        assertEquals("https://dns.nextdns.io/profile", doh.url.toString())
+        assertTrue(doh.includeServiceMetadata)
+
+        val echDisabledClient =
+            OkHttpClient
+                .Builder()
+                .withDoh(
+                    DohConfig(
+                        providerId = PREF_DOH_CLOUDFLARE,
+                        enableEch = false,
+                    ),
+                ).build()
+        assertFalse((echDisabledClient.dns as DnsOverHttps).includeServiceMetadata)
+
+        // Fail-closed: invalid custom DoH must throw UnknownHostException on both lookup() and newCall().
+        val invalidDns =
+            resolveNetworkDns(
+                DohConfig(providerId = PREF_DOH_CUSTOM, customUrl = "http://insecure.example/dns-query"),
+            )
+        assertThrows(UnknownHostException::class.java) {
+            invalidDns.lookup("example.com")
+        }
+        val asyncError = AtomicReference<IOException>()
+        invalidDns.newCall(Dns.Request("example.com", 443)).enqueue(
+            object : Dns.Callback {
+                override fun onRecords(
+                    call: Dns.Call,
+                    complete: Boolean,
+                    records: List<Dns.Record>,
+                ) = throw AssertionError("Expected failure")
+
+                override fun onFailure(
+                    call: Dns.Call,
+                    e: IOException,
+                ) {
+                    asyncError.set(e)
+                }
+            },
+        )
+        assertTrue(asyncError.get() is UnknownHostException)
+    }
+
+    @Test
+    fun disabledDohDelegatesToAndroidDnsFactoryWithEchFlag() {
+        var capturedEch: Boolean? = null
+        val sentinelDns = Dns { emptyList() }
+        val resolved =
+            resolveNetworkDns(
+                config = DohConfig(providerId = -1, enableEch = true),
+                androidDnsFactory = { _, ech ->
+                    capturedEch = ech
+                    sentinelDns
+                },
+            )
+        assertEquals(sentinelDns, resolved)
+        assertEquals(true, capturedEch)
     }
 }

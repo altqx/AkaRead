@@ -1,5 +1,6 @@
 package app.akaread.data.backup
 
+import app.akaread.core.preferences.NetworkPreferences
 import app.akaread.data.backup.models.Backup
 import app.akaread.data.backup.models.BackupPreference
 import app.akaread.data.backup.models.BackupProtoBuf
@@ -10,6 +11,7 @@ import app.akaread.data.backup.models.IntPreferenceValue
 import app.akaread.data.backup.models.LongPreferenceValue
 import app.akaread.data.backup.models.StringPreferenceValue
 import app.akaread.data.backup.models.StringSetPreferenceValue
+import app.akaread.data.sync.SyncDeviceSkipList
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.decodeFromByteArray
@@ -18,6 +20,7 @@ import kotlinx.serialization.protobuf.ProtoBuf
 import kotlinx.serialization.protobuf.ProtoNumber
 import okio.Buffer
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Test
 
 class BackupPreferenceCompatibilityTest {
@@ -133,6 +136,34 @@ class BackupPreferenceCompatibilityTest {
             listOf(BackupSourcePreferences("source_1", allPreferenceTypes)),
             decoded.backupSourcePreferences,
         )
+    }
+
+    @Test
+    fun networkCredentialsCustomHostsAndPrivateUrlsAreExcludedFromBackupAndSync() {
+        val deviceOnlyNetworkKeys =
+            listOf(
+                NetworkPreferences.KEY_PROXY_CREDENTIALS_ENC,
+                NetworkPreferences.KEY_PROXY_GLOBAL_CONFIG,
+                NetworkPreferences.KEY_PROXY_SOURCE_OVERRIDES,
+                NetworkPreferences.KEY_PROXY_BYPASS_HOSTS,
+                NetworkPreferences.KEY_CUSTOM_DNS_HOSTS,
+            )
+        for (key in deviceOnlyNetworkKeys) {
+            assertFalse("Device-only key must be excluded from default backup: $key", BackupConst.shouldBackupAppPreference(key, includePrivate = false))
+            assertFalse("Device-only key must be excluded even with includePrivate: $key", BackupConst.shouldBackupAppPreference(key, includePrivate = true))
+            assertFalse("Device-only key must be excluded from sync: $key", SyncDeviceSkipList.shouldSyncPreference(key, includePrivate = true))
+        }
+
+        val privateNetworkKeys =
+            listOf(
+                NetworkPreferences.KEY_DOH_CUSTOM_URL,
+                NetworkPreferences.KEY_DOH_CUSTOM_BOOTSTRAP_IPS,
+                NetworkPreferences.KEY_SOURCE_BASE_URL_OVERRIDES,
+            )
+        for (key in privateNetworkKeys) {
+            assertFalse("Private key must be excluded from default backup: $key", BackupConst.shouldBackupAppPreference(key, includePrivate = false))
+            assertFalse("Private key must be excluded from default sync: $key", SyncDeviceSkipList.shouldSyncPreference(key, includePrivate = false))
+        }
     }
 }
 

@@ -133,6 +133,7 @@ import app.akaread.ui.base.controller.currentIncognitoSourceId
 import app.akaread.ui.library.LibraryController
 import app.akaread.ui.main.compose.MainRecentsItem
 import app.akaread.ui.main.compose.MainShellHost
+import app.akaread.ui.webview.compose.CloudflareChallengeDialog
 import app.akaread.ui.main.compose.MainShellState
 import app.akaread.ui.main.compose.MainTab
 import app.akaread.ui.main.compose.ShellMenuItem
@@ -612,6 +613,7 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
                             navBackStack = navigator.backStack,
                             onSearchSubmit = ::onShellSearchSubmit,
                         )
+                        CloudflareChallengeDialog()
                     }
                 }
             }

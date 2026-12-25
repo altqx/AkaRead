@@ -156,6 +156,7 @@ import app.akaread.ui.reader.viewer.webgpu.resolveWebGpuModeSpec
 import app.akaread.ui.reader.viewer.webtoon.WebtoonViewer
 import app.akaread.ui.security.SecureActivityDelegate
 import app.akaread.ui.webview.WebViewActivity
+import app.akaread.ui.webview.compose.CloudflareChallengeDialog
 import app.akaread.util.chapter.ChapterUtil.Companion.preferredChapterName
 import app.akaread.util.compose.AppComposeTheme
 import app.akaread.util.storage.getUriCompat
@@ -1628,6 +1629,7 @@ class ReaderActivity :
         composeView.setContent {
             AppComposeTheme {
                 ReaderComposeChromeRoot(composeChromeState, buildReaderChromeHandlers())
+                CloudflareChallengeDialog()
             }
         }
 

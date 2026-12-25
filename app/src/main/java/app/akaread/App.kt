@@ -131,6 +131,8 @@ open class App :
             appGraph.database
             appGraph.databaseHelper
             MangaCoverMetadata.load()
+            appGraph.webViewAdBlockEngine.loadCachedLists()
+            appGraph.webViewProxyBridge.syncWithConfig()
             delay(1500)
             appGraph.networkHelper
             appGraph.sourceManager
@@ -138,6 +140,21 @@ open class App :
             appGraph.customMangaManager
             LibraryUpdateJob.ensureScheduled(this@App)
         }
+
+        appGraph.sourceManager.onlineSources
+            .onEach { sources ->
+                val baseUrls = LinkedHashMap<Long, String>(sources.size)
+                val hostUrls = LinkedHashMap<Long, List<String>>(sources.size)
+                for (source in sources) {
+                    val base = source.baseUrl
+                    baseUrls[source.id] = base
+                    val home = runCatching { source.getHomeUrl() }.getOrNull().orEmpty()
+                    val override = appGraph.sourceUrlOverrideRegistry.overrideForSource(source.id)
+                    hostUrls[source.id] = listOfNotNull(base.takeIf { it.isNotBlank() }, home.takeIf { it.isNotBlank() }, override)
+                }
+                appGraph.sourceUrlOverrideRegistry.updateSources(baseUrls)
+                appGraph.proxyRuleResolver.updateSourceHosts(hostUrls)
+            }.launchIn(ProcessLifecycleOwner.get().lifecycleScope)
 
         registerCurrentActivityTracker()
 

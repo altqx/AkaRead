@@ -68,6 +68,15 @@ import app.akaread.data.track.TrackPreferences
 import app.akaread.extension.ExtensionManager
 import app.akaread.extension.util.TrustExtension
 import app.akaread.network.AppNetworkFactory
+import app.akaread.network.CustomHostsStateHolder
+import app.akaread.network.SourceUrlOverrideRegistry
+import app.akaread.network.adblock.WebViewAdBlockEngine
+import app.akaread.network.cookie.CookieStoreManager
+import app.akaread.network.interceptor.CloudflareChallengeQueue
+import app.akaread.network.proxy.LocalProxyRelay
+import app.akaread.network.proxy.ProxyCredentialStore
+import app.akaread.network.proxy.ProxyRuleResolver
+import app.akaread.network.proxy.WebViewProxyBridge
 import app.akaread.source.SourceManager
 import app.akaread.source.selfhosted.SelfHostedServerStore
 import app.akaread.source.selfhosted.WebDavArchiveLruCache
@@ -137,6 +146,15 @@ interface AkaReadAppGraph {
     val archivePasswordVault: ArchivePasswordVault
     val chapterCache: ChapterCache
     val coverCache: CoverCache
+    val customHostsStateHolder: CustomHostsStateHolder
+    val sourceUrlOverrideRegistry: SourceUrlOverrideRegistry
+    val proxyCredentialStore: ProxyCredentialStore
+    val proxyRuleResolver: ProxyRuleResolver
+    val localProxyRelay: LocalProxyRelay
+    val webViewProxyBridge: WebViewProxyBridge
+    val cloudflareChallengeQueue: CloudflareChallengeQueue
+    val webViewAdBlockEngine: WebViewAdBlockEngine
+    val cookieStoreManager: CookieStoreManager
     val networkFactory: AppNetworkFactory
     val networkHelper: NetworkHelper
     val javaScriptEngine: JavaScriptEngine
@@ -378,10 +396,105 @@ interface AkaReadAppGraph {
 
     @Provides
     @SingleIn(AppScope::class)
+    fun provideCustomHostsStateHolder(networkPreferences: NetworkPreferences): CustomHostsStateHolder =
+        CustomHostsStateHolder(networkPreferences)
+
+    @Provides
+    @SingleIn(AppScope::class)
+    fun provideSourceUrlOverrideRegistry(
+        networkPreferences: NetworkPreferences,
+        json: Json,
+    ): SourceUrlOverrideRegistry =
+        SourceUrlOverrideRegistry(json).apply {
+            updateOverridesFromJson(networkPreferences.sourceBaseUrlOverrides().get())
+        }
+
+    @Provides
+    @SingleIn(AppScope::class)
+    fun provideProxyCredentialStore(
+        networkPreferences: NetworkPreferences,
+        json: Json,
+    ): ProxyCredentialStore = ProxyCredentialStore(networkPreferences, json = json)
+
+    @Provides
+    @SingleIn(AppScope::class)
+    fun provideProxyRuleResolver(
+        networkPreferences: NetworkPreferences,
+        credentialStore: ProxyCredentialStore,
+        json: Json,
+    ): ProxyRuleResolver =
+        ProxyRuleResolver(
+            credentialsProvider = credentialStore::get,
+            json = json,
+        ).apply {
+            updateGlobalJson(networkPreferences.proxyGlobalConfig().get())
+            updateSourceOverridesJson(networkPreferences.proxySourceOverrides().get())
+            updateBypassHosts(networkPreferences.proxyBypassHosts().get())
+        }
+
+    @Provides
+    @SingleIn(AppScope::class)
+    fun provideLocalProxyRelay(
+        proxyRuleResolver: ProxyRuleResolver,
+        customHostsStateHolder: CustomHostsStateHolder,
+    ): LocalProxyRelay =
+        LocalProxyRelay(
+            routeResolver = proxyRuleResolver::resolveForHost,
+            customHostsProvider = customHostsStateHolder::currentTable,
+        )
+
+    @Provides
+    @SingleIn(AppScope::class)
+    fun provideWebViewProxyBridge(
+        proxyRuleResolver: ProxyRuleResolver,
+        localProxyRelay: LocalProxyRelay,
+    ): WebViewProxyBridge = WebViewProxyBridge(proxyRuleResolver, localProxyRelay)
+
+    @Provides
+    @SingleIn(AppScope::class)
+    fun provideCloudflareChallengeQueue(networkPreferences: NetworkPreferences): CloudflareChallengeQueue =
+        CloudflareChallengeQueue(
+            enabledProvider = { networkPreferences.showCloudflareChallenges().get() },
+        )
+
+    @Provides
+    @SingleIn(AppScope::class)
+    fun provideWebViewAdBlockEngine(
+        context: Context,
+        networkPreferences: NetworkPreferences,
+    ): WebViewAdBlockEngine =
+        WebViewAdBlockEngine(
+            enabledProvider = { networkPreferences.webViewAdBlockEnabled().get() },
+            pausedHostsProvider = { networkPreferences.webViewAdBlockPausedHosts().get() },
+            cacheDir = java.io.File(context.filesDir, "adblock"),
+        )
+
+    @Provides
+    @SingleIn(AppScope::class)
+    fun provideCookieStoreManager(): CookieStoreManager = CookieStoreManager()
+
+    @Provides
+    @SingleIn(AppScope::class)
     fun provideNetworkFactory(
         context: Context,
         preferencesHelper: PreferencesHelper,
-    ): AppNetworkFactory = AppNetworkFactory(context, preferencesHelper)
+        networkPreferences: NetworkPreferences,
+        customHostsStateHolder: CustomHostsStateHolder,
+        sourceUrlOverrideRegistry: SourceUrlOverrideRegistry,
+        proxyRuleResolver: ProxyRuleResolver,
+        localProxyRelay: LocalProxyRelay,
+        cloudflareChallengeQueue: CloudflareChallengeQueue,
+    ): AppNetworkFactory =
+        AppNetworkFactory(
+            context = context,
+            preferences = preferencesHelper,
+            networkPreferences = networkPreferences,
+            customHostsStateHolder = customHostsStateHolder,
+            sourceUrlOverrideRegistry = sourceUrlOverrideRegistry,
+            proxyRuleResolver = proxyRuleResolver,
+            localProxyRelay = localProxyRelay,
+            challengeQueue = cloudflareChallengeQueue,
+        )
 
     @Provides
     @SingleIn(AppScope::class)

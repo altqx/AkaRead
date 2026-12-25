@@ -57,19 +57,52 @@ import app.akaread.ui.extension.details.compose.ExtensionDetailsHeader
 import app.akaread.ui.extension.details.compose.ExtensionDetailsHeaderUiState
 import app.akaread.ui.extension.details.compose.ExtensionDetailsScreen
 import app.akaread.ui.base.controller.compose.createComposeViewBinding
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import app.akaread.core.preferences.NetworkPreferences
+import app.akaread.network.SourceUrlOverrideRegistry
+import app.akaread.network.SourceUrlOverrideValidator
+import app.akaread.network.proxy.ProxyCredentialStore
+import app.akaread.network.proxy.ProxyRuleResolver
+import app.akaread.network.proxy.SourceProxyMode
+import app.akaread.network.proxy.SourceProxyOverride
+import app.akaread.network.proxy.WebViewProxyBridge
 import app.akaread.ui.base.controller.compose.setOwnersFrom
 import app.akaread.ui.extension.getApplicationIcon
 import app.akaread.ui.main.compose.mainShellState
 import app.akaread.ui.main.compose.rememberShellContentPadding
 import app.akaread.ui.setting.DSL
+import app.akaread.ui.setting.compose.advancedsettings.SourceProxyConfigDialog
 import app.akaread.ui.setting.defaultValue
 import app.akaread.ui.setting.iconRes
 import app.akaread.ui.setting.iconTint
 import app.akaread.ui.setting.onChange
 import app.akaread.ui.webview.WebViewActivity
+import app.akaread.ui.webview.compose.CookieInspectorDialog
+import app.akaread.ui.webview.compose.candidateCookieUrls
+import app.akaread.ui.webview.compose.primaryCookieUrl
 import app.akaread.util.compose.AppComposeTheme
 import app.akaread.util.system.LocaleHelper
 import app.akaread.util.system.getResourceColor
+import app.akaread.util.system.toast
 import app.akaread.util.view.activityBinding
 import app.akaread.util.view.copyToClipboard
 import app.akaread.util.view.fullAppBarHeight
@@ -106,9 +139,19 @@ class ExtensionDetailsController(
     private var topPaddingPx by mutableIntStateOf(0)
     private var bottomPaddingPx by mutableIntStateOf(0)
     private var webViewSource: HttpSource? = null
+    private var baseUrlOverrideTarget by mutableStateOf<HttpSource?>(null)
+    private var proxyOverrideTarget by mutableStateOf<HttpSource?>(null)
+    private var cookieInspectorTarget by mutableStateOf<HttpSource?>(null)
+    private val baseUrlPrefRefs = mutableMapOf<Long, Preference>()
+    private val proxyPrefRefs = mutableMapOf<Long, Preference>()
 
     private val preferences: PreferencesHelper = AppGraph.get().preferencesHelper
     private val network: NetworkHelper by fromAppGraph { it.networkHelper }
+    private val networkPreferences: NetworkPreferences by fromAppGraph { it.networkPreferences }
+    private val sourceUrlOverrideRegistry: SourceUrlOverrideRegistry by fromAppGraph { it.sourceUrlOverrideRegistry }
+    private val proxyRuleResolver: ProxyRuleResolver by fromAppGraph { it.proxyRuleResolver }
+    private val proxyCredentialStore: ProxyCredentialStore by fromAppGraph { it.proxyCredentialStore }
+    private val webViewProxyBridge: WebViewProxyBridge by fromAppGraph { it.webViewProxyBridge }
     private val sourceId = args.getLong(SOURCE_ID_KEY)
 
     init {
@@ -277,6 +320,100 @@ class ExtensionDetailsController(
                     onUninstallConfirm = ::onUninstallConfirm,
                     onUninstallDismiss = { showUninstallDialog = false },
                 )
+
+                val urlTarget = baseUrlOverrideTarget
+                if (urlTarget != null) {
+                    var urlInput by remember(urlTarget.id) {
+                        mutableStateOf(sourceUrlOverrideRegistry.overrideForSource(urlTarget.id).orEmpty())
+                    }
+                    val trimmed = urlInput.trim()
+                    val isValid = trimmed.isEmpty() || SourceUrlOverrideValidator.parseAndNormalize(trimmed) != null
+                    AlertDialog(
+                        onDismissRequest = { baseUrlOverrideTarget = null },
+                        shape = RoundedCornerShape(28.dp),
+                        title = { Text(stringResource(R.string.net_source_base_url_title)) },
+                        text = {
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text(
+                                    text = stringResource(R.string.net_source_base_url_summary, urlTarget.baseUrl),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                OutlinedTextField(
+                                    value = urlInput,
+                                    onValueChange = { urlInput = it },
+                                    placeholder = { Text(stringResource(R.string.net_source_base_url_hint)) },
+                                    isError = !isValid,
+                                    supportingText =
+                                        if (!isValid) {
+                                            { Text(stringResource(R.string.net_source_base_url_invalid)) }
+                                        } else {
+                                            null
+                                        },
+                                    singleLine = true,
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                            }
+                        },
+                        confirmButton = {
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                TextButton(
+                                    onClick = {
+                                        saveSourceBaseUrlOverride(urlTarget, "")
+                                        baseUrlOverrideTarget = null
+                                    },
+                                ) {
+                                    Text(stringResource(R.string.reset))
+                                }
+                                Spacer(Modifier.weight(1f))
+                                TextButton(onClick = { baseUrlOverrideTarget = null }) {
+                                    Text(stringResource(android.R.string.cancel))
+                                }
+                                Button(
+                                    enabled = isValid,
+                                    onClick = {
+                                        saveSourceBaseUrlOverride(urlTarget, trimmed)
+                                        baseUrlOverrideTarget = null
+                                    },
+                                ) {
+                                    Text(stringResource(android.R.string.ok))
+                                }
+                            }
+                        },
+                    )
+                }
+
+                val proxyTarget = proxyOverrideTarget
+                if (proxyTarget != null) {
+                    val existing = proxyRuleResolver.overrideForSource(proxyTarget.id)
+                    val credId = ProxyRuleResolver.sourceCredentialId(proxyTarget.id)
+                    SourceProxyConfigDialog(
+                        sourceName = proxyTarget.toString(),
+                        initialMode = existing.mode,
+                        initialEndpoint = existing.endpoint,
+                        initialCredentials = proxyCredentialStore.get(credId),
+                        onDismiss = { proxyOverrideTarget = null },
+                        onSave = { mode, endpoint, creds ->
+                            saveSourceProxyOverride(proxyTarget, mode, endpoint, creds)
+                        },
+                    )
+                }
+
+                val cookieTarget = cookieInspectorTarget
+                if (cookieTarget != null) {
+                    val effective = sourceUrlOverrideRegistry.overrideForSource(cookieTarget.id)
+                    CookieInspectorDialog(
+                        title = cookieTarget.toString(),
+                        targetUrls =
+                            candidateCookieUrls(
+                                baseUrl = cookieTarget.baseUrl,
+                                homeUrl = runCatching { cookieTarget.getHomeUrl() }.getOrNull(),
+                                effectiveUrl = effective,
+                            ),
+                        requiredSourceUrl = primaryCookieUrl(effective, cookieTarget.baseUrl),
+                        onDismiss = { cookieInspectorTarget = null },
+                    )
+                }
             }
         }
     }
@@ -660,6 +797,152 @@ class ExtensionDetailsController(
                 screen.addPreference(pref)
             }
         }
+        if (source is HttpSource) {
+            val sourceEnabled = source.isEnabled()
+            val baseUrlPref =
+                Preference(context).apply {
+                    key = "${source.preferenceKey()}_net_base_url"
+                    title = context.getString(R.string.net_source_base_url_title)
+                    summary = formatBaseUrlSummary(context, source)
+                    isPersistent = false
+                    isIconSpaceReserved = true
+                    isVisible = sourceEnabled
+                    setOnPreferenceClickListener {
+                        baseUrlOverrideTarget = source
+                        true
+                    }
+                }
+            baseUrlPrefRefs[source.id] = baseUrlPref
+            prefs.add(baseUrlPref)
+            screen.addPreference(baseUrlPref)
+
+            val proxyPref =
+                Preference(context).apply {
+                    key = "${source.preferenceKey()}_net_proxy"
+                    title = context.getString(R.string.net_source_proxy_title)
+                    summary = formatSourceProxySummary(context, source.id)
+                    isPersistent = false
+                    isIconSpaceReserved = true
+                    isVisible = sourceEnabled
+                    setOnPreferenceClickListener {
+                        proxyOverrideTarget = source
+                        true
+                    }
+                }
+            proxyPrefRefs[source.id] = proxyPref
+            prefs.add(proxyPref)
+            screen.addPreference(proxyPref)
+
+            val cookiePref =
+                Preference(context).apply {
+                    key = "${source.preferenceKey()}_net_cookies"
+                    title = context.getString(R.string.net_cookies_title)
+                    summary = context.getString(R.string.net_cookies_summary)
+                    isPersistent = false
+                    isIconSpaceReserved = true
+                    isVisible = sourceEnabled
+                    setOnPreferenceClickListener {
+                        cookieInspectorTarget = source
+                        true
+                    }
+                }
+            prefs.add(cookiePref)
+            screen.addPreference(cookiePref)
+        }
+    }
+
+    private fun formatBaseUrlSummary(
+        context: Context,
+        source: HttpSource,
+    ): String =
+        sourceUrlOverrideRegistry.overrideForSource(source.id)
+            ?: context.getString(R.string.net_source_base_url_summary, source.baseUrl)
+
+    private fun formatSourceProxySummary(
+        context: Context,
+        sourceId: Long,
+    ): String {
+        val override = proxyRuleResolver.overrideForSource(sourceId)
+        return when (override.mode) {
+            SourceProxyMode.INHERIT_GLOBAL -> context.getString(R.string.net_proxy_type_inherit)
+            SourceProxyMode.DIRECT -> context.getString(R.string.net_proxy_type_direct)
+            SourceProxyMode.CUSTOM -> {
+                val ep = override.endpoint
+                if (ep != null && ep.isActive) {
+                    "${ep.type.name} ${ep.host}:${ep.port}"
+                } else {
+                    context.getString(R.string.net_proxy_type_inherit)
+                }
+            }
+        }
+    }
+
+    private fun saveSourceBaseUrlOverride(
+        source: HttpSource,
+        rawUrl: String,
+    ) {
+        val current = sourceUrlOverrideRegistry.decodeOverrides(networkPreferences.sourceBaseUrlOverrides().get()).toMutableMap()
+        if (rawUrl.isBlank()) {
+            current.remove(source.id)
+        } else {
+            val normalized = SourceUrlOverrideValidator.normalizeString(rawUrl) ?: return
+            current[source.id] = normalized
+        }
+        val encoded = sourceUrlOverrideRegistry.encodeOverrides(current)
+        if (encoded.isEmpty()) {
+            networkPreferences.sourceBaseUrlOverrides().delete()
+        } else {
+            networkPreferences.sourceBaseUrlOverrides().set(encoded)
+        }
+        sourceUrlOverrideRegistry.updateOverrides(current)
+        activity?.let { ctx ->
+            baseUrlPrefRefs[source.id]?.summary = formatBaseUrlSummary(ctx, source)
+        }
+    }
+
+    private fun saveSourceProxyOverride(
+        source: HttpSource,
+        mode: SourceProxyMode,
+        endpoint: app.akaread.network.proxy.ProxyEndpoint?,
+        credentials: app.akaread.network.proxy.ProxyCredentials?,
+    ): Boolean {
+        val credId = ProxyRuleResolver.sourceCredentialId(source.id)
+        val finalEndpoint =
+            if (mode == SourceProxyMode.CUSTOM && endpoint != null && endpoint.isActive) {
+                val assignedCredId =
+                    if (credentials != null && credentials.isPresent) {
+                        if (!proxyCredentialStore.put(credId, credentials)) {
+                            activity?.toast(R.string.net_proxy_keystore_error)
+                            return false
+                        }
+                        credId
+                    } else {
+                        proxyCredentialStore.remove(credId)
+                        null
+                    }
+                endpoint.copy(credentialId = assignedCredId)
+            } else {
+                proxyCredentialStore.remove(credId)
+                null
+            }
+        val current = proxyRuleResolver.decodeSourceOverrides(networkPreferences.proxySourceOverrides().get()).toMutableMap()
+        if (mode == SourceProxyMode.INHERIT_GLOBAL) {
+            current.remove(source.id)
+        } else {
+            current[source.id] = SourceProxyOverride(mode = mode, endpoint = finalEndpoint)
+        }
+        val encoded = proxyRuleResolver.encodeSourceOverrides(current)
+        if (encoded.isEmpty()) {
+            networkPreferences.proxySourceOverrides().delete()
+        } else {
+            networkPreferences.proxySourceOverrides().set(encoded)
+        }
+        proxyRuleResolver.updateSourceOverrides(current)
+        webViewProxyBridge.syncWithConfig()
+        activity?.let { ctx ->
+            proxyPrefRefs[source.id]?.summary = formatSourceProxySummary(ctx, source.id)
+        }
+        return true
     }
 
     private fun configureSourcePreferenceTree(

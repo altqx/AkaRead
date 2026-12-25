@@ -76,6 +76,10 @@ open class BaseWebViewActivity : BaseActivity<WebViewComposeBinding>() {
     protected var canGoForward by mutableStateOf(false)
     protected var showReturnToSource by mutableStateOf(false)
     protected var showOpenInApp by mutableStateOf(false)
+    protected var adBlockEnabled by mutableStateOf(false)
+    protected var adBlockPausedForSite by mutableStateOf(false)
+    protected var adBlockedCount by mutableIntStateOf(0)
+    protected var showCookieInspector by mutableStateOf(false)
 
     private var themeVersion by mutableIntStateOf(0)
     private var contentStartPaddingPx by mutableIntStateOf(0)
@@ -223,9 +227,27 @@ open class BaseWebViewActivity : BaseActivity<WebViewComposeBinding>() {
                     onCopyUrlClick = ::onCopyUrlClick,
                     onOpenInBrowserClick = ::onOpenInBrowserClick,
                     onClearCookiesClick = ::onClearCookiesClick,
+                    onInspectCookiesClick = ::onInspectCookiesClick,
+                    adBlockEnabled = adBlockEnabled,
+                    adBlockPausedForSite = adBlockPausedForSite,
+                    adBlockedCount = adBlockedCount,
+                    onToggleAdBlockSiteClick = ::onToggleAdBlockSiteClick,
                     onCloudflareHelpClick = ::onCloudflareHelpClick,
                     onDismissCloudflareHelpClick = ::onDismissCloudflareHelpClick,
                 )
+                if (showCookieInspector) {
+                    val urls = cookieInspectorUrls()
+                    if (urls.isNotEmpty()) {
+                        app.akaread.ui.webview.compose.CookieInspectorDialog(
+                            title = getString(R.string.net_cookies_title),
+                            targetUrls = urls,
+                            requiredSourceUrl = cookieInspectorRequiredSourceUrl(),
+                            onDismiss = { showCookieInspector = false },
+                        )
+                    } else {
+                        showCookieInspector = false
+                    }
+                }
             }
         }
 
@@ -425,6 +447,16 @@ open class BaseWebViewActivity : BaseActivity<WebViewComposeBinding>() {
     protected open fun onOpenInBrowserClick() = Unit
 
     protected open fun onClearCookiesClick() = Unit
+
+    protected open fun onInspectCookiesClick() {
+        showCookieInspector = true
+    }
+
+    protected open fun onToggleAdBlockSiteClick() = Unit
+
+    protected open fun cookieInspectorUrls(): List<okhttp3.HttpUrl> = emptyList()
+
+    protected open fun cookieInspectorRequiredSourceUrl(): okhttp3.HttpUrl? = null
 
     protected open fun onCloudflareHelpClick() {
         openInBrowser(CLOUDFLARE_HELP_URL, forceBrowser = true, fullBrowser = true)

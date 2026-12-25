@@ -20,6 +20,8 @@ sealed class ChallengeResolution {
 
     data object Interactive : ChallengeResolution()
 
+    data object CanceledByUser : ChallengeResolution()
+
     data class Failed(
         val cause: Throwable? = null,
     ) : ChallengeResolution()

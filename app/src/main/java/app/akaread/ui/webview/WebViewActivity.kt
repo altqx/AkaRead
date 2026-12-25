@@ -6,6 +6,7 @@ import android.content.Intent
 import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.os.Bundle
+import android.webkit.HttpAuthHandler
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
@@ -17,6 +18,8 @@ import androidx.activity.addCallback
 import androidx.lifecycle.lifecycleScope
 import app.akaread.R
 import app.akaread.di.fromAppGraph
+import app.akaread.network.adblock.AdBlockDecision
+import app.akaread.network.cookie.CookieStoreManager
 import app.akaread.source.LocalSource
 import eu.kanade.tachiyomi.source.online.HttpSource
 import kotlinx.coroutines.launch
@@ -27,17 +30,30 @@ import app.akaread.util.system.setUserAgent
 import app.akaread.util.system.toWebViewHeaders
 import app.akaread.util.system.toast
 import app.akaread.util.system.webViewOrigin
+import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import timber.log.Timber
+import java.io.ByteArrayInputStream
+import java.util.Locale
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
 
 open class WebViewActivity : BaseWebViewActivity() {
     private val sourceManager by fromAppGraph { it.sourceManager }
     private val network by fromAppGraph { it.networkHelper }
+    private val networkPreferences by fromAppGraph { it.networkPreferences }
+    private val sourceUrlOverrideRegistry by fromAppGraph { it.sourceUrlOverrideRegistry }
+    private val localProxyRelay by fromAppGraph { it.localProxyRelay }
+    private val webViewProxyBridge by fromAppGraph { it.webViewProxyBridge }
+    private val webViewAdBlockEngine by fromAppGraph { it.webViewAdBlockEngine }
     private var bundle: Bundle? = null
     private var originalOrigin: String? = null
     private var lastSourceUrl: String? = null
+    private var activeSourceId: Long = -1L
     private var webViewHeaders = emptyMap<String, String>()
+    private val currentPageHttpUrl = AtomicReference<HttpUrl?>(null)
+    private val blockedRequestsCounter = AtomicInteger(0)
 
     private var backPressedCallback: OnBackPressedCallback? = null
     private val backCallback = {
@@ -79,12 +95,23 @@ open class WebViewActivity : BaseWebViewActivity() {
         swipeRefreshEnabled = false
 
         backPressedCallback = onBackPressedDispatcher.addCallback(enabled = false) { backCallback() }
+        adBlockEnabled = networkPreferences.webViewAdBlockEnabled().get()
+        webViewProxyBridge.syncWithConfig()
         if (bundle == null) {
             val extras = intent.extras ?: return
-            val url = extras.getString(URL_KEY) ?: return
+            val rawUrl = extras.getString(URL_KEY) ?: return
+            val sourceId = extras.getLong(SOURCE_KEY, -1L)
+            activeSourceId = sourceId
+            val url =
+                if (sourceId != -1L) {
+                    sourceUrlOverrideRegistry.effectiveHomeUrl(sourceId, rawUrl)
+                } else {
+                    rawUrl
+                }
             originalOrigin = url.toHttpUrlOrNull()?.webViewOrigin()
             lastSourceUrl = url
-            val sourceId = extras.getLong(SOURCE_KEY, -1L)
+            currentPageHttpUrl.set(url.toHttpUrlOrNull())
+            updateAdBlockSiteState(url)
             if (sourceId != -1L && sourceId != LocalSource.ID && !sourceManager.isLoaded && sourceManager.get(sourceId) == null) {
                 progressIndeterminate = true
                 progressVisible = true
@@ -127,12 +154,58 @@ open class WebViewActivity : BaseWebViewActivity() {
 
     private fun createWebViewClient(): WebViewClient =
         object : WebViewClient() {
+            private val proxyAuthAttempts = AtomicInteger(0)
+
+            override fun onReceivedHttpAuthRequest(
+                view: WebView,
+                handler: HttpAuthHandler,
+                host: String?,
+                realm: String?,
+            ) {
+                if (localProxyRelay.handleWebViewHttpAuth(handler, host, realm, proxyAuthAttempts)) {
+                    return
+                }
+                super.onReceivedHttpAuthRequest(view, handler, host, realm)
+            }
+
+            override fun shouldInterceptRequest(
+                view: WebView,
+                request: WebResourceRequest,
+            ): WebResourceResponse? {
+                val requestUrl = request.url?.toString()?.toHttpUrlOrNull() ?: return null
+                val decision =
+                    webViewAdBlockEngine.evaluate(
+                        requestUrl = requestUrl,
+                        pageUrl = currentPageHttpUrl.get(),
+                        isMainFrame = request.isForMainFrame,
+                    )
+                if (decision == AdBlockDecision.BLOCK) {
+                    val count = blockedRequestsCounter.incrementAndGet()
+                    runOnUiThread { adBlockedCount = count }
+                    return WebResourceResponse(
+                        "text/plain",
+                        "utf-8",
+                        200,
+                        "OK",
+                        emptyMap(),
+                        ByteArrayInputStream(ByteArray(0)),
+                    )
+                }
+                return null
+            }
+
             override fun shouldOverrideUrlLoading(
                 view: WebView,
                 request: WebResourceRequest,
             ): Boolean {
                 if (!request.isForMainFrame) return false
                 if (request.url.scheme.equals("intent", ignoreCase = true)) return true
+                val targetUrl = request.url?.toString()?.toHttpUrlOrNull()
+                if (targetUrl != null && webViewAdBlockEngine.shouldBlockPopupNavigation(targetUrl, currentPageHttpUrl.get())) {
+                    val count = blockedRequestsCounter.incrementAndGet()
+                    adBlockedCount = count
+                    return true
+                }
                 if (request.isRedirect || !request.method.equals("GET", ignoreCase = true)) return false
                 if (!hasCustomWebViewHeaders()) return false
                 val target = request.url.toString()
@@ -198,8 +271,13 @@ open class WebViewActivity : BaseWebViewActivity() {
                 favicon: Bitmap?,
             ) {
                 super.onPageStarted(view, url, favicon)
+                proxyAuthAttempts.set(0)
                 updateLastSourceUrl(url)
                 if (view === activeWebViewOrNull()) {
+                    currentPageHttpUrl.set(url?.toHttpUrlOrNull())
+                    blockedRequestsCounter.set(0)
+                    adBlockedCount = 0
+                    updateAdBlockSiteState(url)
                     onActivePageStarted(url)
                     pageUrl = url
                     progressIndeterminate = true
@@ -224,6 +302,8 @@ open class WebViewActivity : BaseWebViewActivity() {
                 super.doUpdateVisitedHistory(view, url, isReload)
                 updateLastSourceUrl(url)
                 if (view === activeWebViewOrNull()) {
+                    currentPageHttpUrl.set(url?.toHttpUrlOrNull())
+                    updateAdBlockSiteState(url)
                     pageUrl = url
                     if (!isReload) {
                         refreshWebViewChrome()
@@ -264,6 +344,55 @@ open class WebViewActivity : BaseWebViewActivity() {
 
     override fun onClearCookiesClick() {
         clearCookies()
+    }
+
+    override fun onToggleAdBlockSiteClick() {
+        val currentUrl = (activeWebViewOrNull()?.url ?: pageUrl)?.toHttpUrlOrNull() ?: return
+        val siteKey = (currentUrl.topPrivateDomain() ?: currentUrl.host).lowercase(Locale.ROOT)
+        val pausedPref = networkPreferences.webViewAdBlockPausedHosts()
+        val updated = pausedPref.get().toMutableSet()
+        if (siteKey in updated) {
+            updated.remove(siteKey)
+        } else {
+            updated.add(siteKey)
+        }
+        pausedPref.set(updated)
+        updateAdBlockSiteState(currentUrl.toString())
+        activeWebViewOrNull()?.reload()
+    }
+
+    override fun cookieInspectorUrls(): List<HttpUrl> {
+        val currentUrl = (activeWebViewOrNull()?.url ?: pageUrl).orEmpty()
+        val source = if (activeSourceId != -1L) sourceManager.get(activeSourceId) as? HttpSource else null
+        return if (source != null) {
+            CookieStoreManager.candidateUrlsForSource(
+                baseUrl = source.baseUrl,
+                homeUrl = runCatching { source.getHomeUrl() }.getOrNull(),
+                effectiveUrl = currentUrl.ifBlank { sourceUrlOverrideRegistry.overrideForSource(source.id) },
+            )
+        } else {
+            CookieStoreManager.candidateUrlsForSource(baseUrl = currentUrl)
+        }
+    }
+
+    override fun cookieInspectorRequiredSourceUrl(): HttpUrl? {
+        val current = (activeWebViewOrNull()?.url ?: pageUrl)?.toHttpUrlOrNull()
+        if (current != null) return current
+        val source = if (activeSourceId != -1L) sourceManager.get(activeSourceId) as? HttpSource else null
+        return source?.baseUrl?.toHttpUrlOrNull()
+    }
+
+    private fun updateAdBlockSiteState(url: String?) {
+        val parsed = url?.toHttpUrlOrNull()
+        val paused = networkPreferences.webViewAdBlockPausedHosts().get()
+        adBlockPausedForSite =
+            if (parsed == null) {
+                false
+            } else {
+                val host = parsed.host.lowercase(Locale.ROOT)
+                val top = parsed.topPrivateDomain()?.lowercase(Locale.ROOT)
+                host in paused || (top != null && top in paused)
+            }
     }
 
     override fun refreshWebViewChrome() {

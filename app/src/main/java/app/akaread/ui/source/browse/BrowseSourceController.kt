@@ -382,7 +382,8 @@ open class BrowseSourceController(
 
         val source = if (presenter.sourceIsInitialized) presenter.source else null
         menu.findItem(R.id.action_open_in_web_view).isVisible = source is HttpSource
-        menu.findItem(R.id.action_source_settings).isVisible = source is ConfigurableSource
+        menu.findItem(R.id.action_source_settings).isVisible =
+            source is ConfigurableSource || (source is HttpSource && source.pkgName() != null)
         menu.findItem(R.id.action_local_source_help).isVisible = source is LocalSource
     }
 

@@ -1,10 +1,21 @@
 package app.akaread.network
 
+import android.os.Build
+import app.akaread.network.dns.CustomHostsDns
+import app.akaread.network.dns.CustomHostsTable
+import app.akaread.network.dns.parseNumericIpLiteral
+import okhttp3.Dns
+import okhttp3.DnsCache
+import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
+import okhttp3.android.AndroidDns
 import okhttp3.dnsoverhttps.DnsOverHttps
 import java.net.InetAddress
+import java.net.UnknownHostException
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 
 const val PREF_DOH_CLOUDFLARE = 1
 const val PREF_DOH_GOOGLE = 2
@@ -18,11 +29,19 @@ const val PREF_DOH_QUAD101 = 8
 const val PREF_DOH_CONTROLD = 10
 const val PREF_DOH_NJALLA = 11
 const val PREF_DOH_SHECAN = 12
+const val PREF_DOH_CUSTOM = 13
 
 data class DohProviderSpec(
     val id: Int,
     val url: String,
     val bootstrapHosts: List<String>,
+)
+
+data class DohConfig(
+    val providerId: Int = -1,
+    val customUrl: String = "",
+    val customBootstrapIps: String = "",
+    val enableEch: Boolean = true,
 )
 
 val DOH_PROVIDERS: List<DohProviderSpec> =
@@ -142,23 +161,176 @@ val DOH_PROVIDERS: List<DohProviderSpec> =
 
 fun dohProviderSpec(providerId: Int): DohProviderSpec? = DOH_PROVIDERS.firstOrNull { it.id == providerId }
 
-fun OkHttpClient.Builder.withDoh(providerId: Int): OkHttpClient.Builder {
-    val spec = dohProviderSpec(providerId) ?: return this
+fun parseCustomDohUrl(value: String): HttpUrl? {
+    val trimmed = value.trim()
+    if (trimmed.isEmpty() || trimmed.any { it.isWhitespace() || it == '\\' }) return null
+    val url = trimmed.toHttpUrlOrNull() ?: return null
+    if (!url.isHttps) return null
+    if (url.username.isNotEmpty() || url.password.isNotEmpty()) return null
+    if (url.host.isBlank()) return null
+    return url
+}
+
+fun parseCustomDohBootstrapIps(value: String): List<InetAddress>? {
+    val tokens =
+        value
+            .split(',', '\n', '\r', ' ', '\t')
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+    if (tokens.isEmpty()) return emptyList()
+    val parsed = tokens.mapNotNull(::parseNumericIpLiteral)
+    return if (parsed.size == tokens.size) parsed else null
+}
+
+fun OkHttpClient.Builder.withDoh(providerId: Int): OkHttpClient.Builder = withDoh(DohConfig(providerId = providerId))
+
+fun OkHttpClient.Builder.withDoh(
+    config: DohConfig,
+    customHostsProvider: (() -> CustomHostsTable)? = null,
+    dnsCache: DnsCache = DnsCache(),
+    androidDnsFactory: ((DnsCache, Boolean) -> Dns)? = null,
+): OkHttpClient.Builder {
     val configured = build()
-    val bootstrapClient =
-        OkHttpClient
-            .Builder()
-            .connectTimeout(configured.connectTimeoutMillis.toLong(), TimeUnit.MILLISECONDS)
-            .readTimeout(configured.readTimeoutMillis.toLong(), TimeUnit.MILLISECONDS)
-            .writeTimeout(configured.writeTimeoutMillis.toLong(), TimeUnit.MILLISECONDS)
-            .callTimeout(configured.callTimeoutMillis.toLong(), TimeUnit.MILLISECONDS)
-            .build()
-    return dns(
-        DnsOverHttps
-            .Builder()
-            .client(bootstrapClient)
-            .url(spec.url.toHttpUrl())
-            .bootstrapDnsHosts(spec.bootstrapHosts.map(InetAddress::getByName))
-            .build(),
-    )
+    val resolvedDns =
+        resolveNetworkDns(
+            config = config,
+            connectTimeoutMillis = configured.connectTimeoutMillis.toLong(),
+            readTimeoutMillis = configured.readTimeoutMillis.toLong(),
+            writeTimeoutMillis = configured.writeTimeoutMillis.toLong(),
+            callTimeoutMillis = configured.callTimeoutMillis.toLong(),
+            customHostsProvider = customHostsProvider,
+            dnsCache = dnsCache,
+            androidDnsFactory = androidDnsFactory,
+        )
+    return dns(resolvedDns)
+}
+
+fun resolveNetworkDns(
+    config: DohConfig,
+    connectTimeoutMillis: Long = 30_000L,
+    readTimeoutMillis: Long = 30_000L,
+    writeTimeoutMillis: Long = 30_000L,
+    callTimeoutMillis: Long = 120_000L,
+    customHostsProvider: (() -> CustomHostsTable)? = null,
+    dnsCache: DnsCache = DnsCache(),
+    androidDnsFactory: ((DnsCache, Boolean) -> Dns)? = null,
+): Dns {
+    val baseDns =
+        when (config.providerId) {
+            PREF_DOH_CUSTOM -> {
+                val customUrl = parseCustomDohUrl(config.customUrl)
+                val bootstrapIps = parseCustomDohBootstrapIps(config.customBootstrapIps)
+                if (customUrl == null || bootstrapIps == null) {
+                    FailingDns("Invalid custom DNS over HTTPS configuration")
+                } else {
+                    val bootstrapClient =
+                        createDohBootstrapClient(
+                            connectTimeoutMillis = connectTimeoutMillis,
+                            readTimeoutMillis = readTimeoutMillis,
+                            writeTimeoutMillis = writeTimeoutMillis,
+                            callTimeoutMillis = callTimeoutMillis,
+                        )
+                    DnsOverHttps
+                        .Builder()
+                        .client(bootstrapClient)
+                        .url(customUrl)
+                        .cache(dnsCache)
+                        .includeServiceMetadata(config.enableEch)
+                        .apply {
+                            if (bootstrapIps.isNotEmpty()) {
+                                bootstrapDnsHosts(bootstrapIps)
+                            }
+                        }.build()
+                }
+            }
+            else -> {
+                val spec = dohProviderSpec(config.providerId)
+                if (spec != null) {
+                    val bootstrapClient =
+                        createDohBootstrapClient(
+                            connectTimeoutMillis = connectTimeoutMillis,
+                            readTimeoutMillis = readTimeoutMillis,
+                            writeTimeoutMillis = writeTimeoutMillis,
+                            callTimeoutMillis = callTimeoutMillis,
+                        )
+                    DnsOverHttps
+                        .Builder()
+                        .client(bootstrapClient)
+                        .url(spec.url.toHttpUrl())
+                        .cache(dnsCache)
+                        .includeServiceMetadata(config.enableEch)
+                        .bootstrapDnsHosts(spec.bootstrapHosts.map(InetAddress::getByName))
+                        .build()
+                } else {
+                    createPlatformDns(
+                        dnsCache = dnsCache,
+                        enableEch = config.enableEch,
+                        androidDnsFactory = androidDnsFactory,
+                    )
+                }
+            }
+        }
+    return if (customHostsProvider != null) {
+        CustomHostsDns(baseDns, customHostsProvider)
+    } else {
+        baseDns
+    }
+}
+
+internal fun createPlatformDns(
+    dnsCache: DnsCache,
+    enableEch: Boolean,
+    androidDnsFactory: ((DnsCache, Boolean) -> Dns)? = null,
+): Dns {
+    if (androidDnsFactory != null) {
+        return androidDnsFactory(dnsCache, enableEch)
+    }
+    return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+        runCatching {
+            AndroidDns(
+                dnsCache = dnsCache,
+                includeServiceMetadata = enableEch,
+            )
+        }.getOrElse { Dns.SYSTEM }
+    } else {
+        Dns.SYSTEM
+    }
+}
+
+private fun createDohBootstrapClient(
+    connectTimeoutMillis: Long,
+    readTimeoutMillis: Long,
+    writeTimeoutMillis: Long,
+    callTimeoutMillis: Long,
+): OkHttpClient =
+    OkHttpClient
+        .Builder()
+        .connectTimeout(connectTimeoutMillis, TimeUnit.MILLISECONDS)
+        .readTimeout(readTimeoutMillis, TimeUnit.MILLISECONDS)
+        .writeTimeout(writeTimeoutMillis, TimeUnit.MILLISECONDS)
+        .callTimeout(callTimeoutMillis, TimeUnit.MILLISECONDS)
+        .build()
+
+internal class FailingDns(
+    private val reason: String,
+) : Dns {
+    override fun lookup(hostname: String): List<InetAddress> = throw UnknownHostException("$reason ($hostname)")
+
+    override fun newCall(request: Dns.Request): Dns.Call =
+        object : Dns.Call {
+            private val canceled = AtomicBoolean(false)
+
+            override val request: Dns.Request = request
+
+            override fun enqueue(callback: Dns.Callback) {
+                if (canceled.get()) return
+                callback.onFailure(this, UnknownHostException("$reason (${request.hostname})"))
+            }
+
+            override fun cancel() {
+                canceled.set(true)
+            }
+
+            override fun isCanceled(): Boolean = canceled.get()
+        }
 }

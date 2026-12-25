@@ -84,6 +84,11 @@ fun WebViewScreen(
     onCopyUrlClick: () -> Unit,
     onOpenInBrowserClick: () -> Unit,
     onClearCookiesClick: () -> Unit,
+    onInspectCookiesClick: () -> Unit = {},
+    adBlockEnabled: Boolean = false,
+    adBlockPausedForSite: Boolean = false,
+    adBlockedCount: Int = 0,
+    onToggleAdBlockSiteClick: () -> Unit = {},
     onCloudflareHelpClick: () -> Unit,
     onDismissCloudflareHelpClick: () -> Unit,
     modifier: Modifier = Modifier,
@@ -223,6 +228,29 @@ fun WebViewScreen(
                             onClick = {
                                 menuExpanded = false
                                 onOpenInBrowserClick()
+                            },
+                        )
+                        if (adBlockEnabled) {
+                            AkaDropdownMenuItem(
+                                text =
+                                    if (adBlockPausedForSite) {
+                                        stringResource(R.string.net_adblock_resume_site)
+                                    } else if (adBlockedCount > 0) {
+                                        stringResource(R.string.net_adblock_blocked_count, adBlockedCount)
+                                    } else {
+                                        stringResource(R.string.net_adblock_pause_site)
+                                    },
+                                onClick = {
+                                    menuExpanded = false
+                                    onToggleAdBlockSiteClick()
+                                },
+                            )
+                        }
+                        AkaDropdownMenuItem(
+                            text = stringResource(R.string.net_cookies_title),
+                            onClick = {
+                                menuExpanded = false
+                                onInspectCookiesClick()
                             },
                         )
                         AkaDropdownMenuDivider()

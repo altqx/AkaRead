@@ -2,6 +2,8 @@ package app.akaread.network
 
 import android.content.Context
 import app.akaread.extension.abi.NetworkDelegate
+import app.akaread.network.dns.CustomHostsTable
+import app.akaread.network.interceptor.CloudflareChallengeQueue
 import app.akaread.network.interceptor.CloudflareInterceptor
 import app.akaread.network.interceptor.DEFAULT_CLOUDFLARE_FAILURE_MESSAGE
 import app.akaread.network.interceptor.SourceRateLimitBackoffInterceptor
@@ -9,11 +11,15 @@ import app.akaread.network.interceptor.UncaughtExceptionInterceptor
 import app.akaread.network.interceptor.UserAgentInterceptor
 import app.akaread.network.interceptor.WebViewChallengeException
 import app.akaread.network.interceptor.WebViewChallengeResolver
+import app.akaread.network.proxy.LocalProxyRelay
+import app.akaread.network.proxy.ProxyRoutingInterceptor
+import app.akaread.network.proxy.ProxyRuleResolver
 import eu.kanade.tachiyomi.network.AndroidCookieJar
 import okhttp3.Cache
 import okhttp3.CompressionInterceptor
 import okhttp3.ConnectionPool
 import okhttp3.Dispatcher
+import okhttp3.DnsCache
 import okhttp3.Gzip
 import okhttp3.OkHttpClient
 import okhttp3.brotli.Brotli
@@ -28,10 +34,16 @@ import kotlin.time.Duration.Companion.seconds
 class NetworkConfig(
     val verboseLogging: () -> Boolean = { false },
     val redactSensitiveHeaders: () -> Boolean = { true },
-    val dohProvider: () -> Int = { -1 },
+    val dohConfig: () -> DohConfig = { DohConfig() },
+    val customHostsProvider: () -> CustomHostsTable = { CustomHostsTable.EMPTY },
+    val sourceUrlOverrideRegistry: SourceUrlOverrideRegistry = SourceUrlOverrideRegistry(),
+    val proxyRuleResolver: ProxyRuleResolver = ProxyRuleResolver(),
+    val localProxyRelay: LocalProxyRelay = LocalProxyRelay(routeResolver = proxyRuleResolver::resolveForHost, customHostsProvider = customHostsProvider),
     val defaultUserAgent: () -> String,
     val flareSolverrConfig: () -> FlareSolverrConfig = { FlareSolverrConfig(enabled = false, url = "") },
     val forceBypassCloudflare: () -> Boolean = { false },
+    val challengeQueue: CloudflareChallengeQueue? = null,
+    val isNightMode: () -> Boolean = { false },
     val cloudflareFailureMessage: String = DEFAULT_CLOUDFLARE_FAILURE_MESSAGE,
     val onChallengeWarning: ((WebViewChallengeException) -> Unit)? = null,
 )
@@ -44,6 +56,8 @@ class NetworkClientFactory(
 
     val rateLimitBackoffInterceptor = SourceRateLimitBackoffInterceptor()
 
+    private val dnsCache = DnsCache()
+
     override val client: OkHttpClient by lazy {
         val webViewResolver =
             WebViewChallengeResolver(
@@ -51,6 +65,9 @@ class NetworkClientFactory(
                 cookieJar = cookieJar,
                 userAgentProvider = ::defaultUserAgent,
                 forceBypassProvider = config.forceBypassCloudflare,
+                challengeQueue = config.challengeQueue,
+                isNightModeProvider = config.isNightMode,
+                onProxyHttpAuth = config.localProxyRelay::handleWebViewHttpAuth,
                 onError = config.onChallengeWarning,
                 failureMessage = config.cloudflareFailureMessage,
             )
@@ -69,7 +86,9 @@ class NetworkClientFactory(
             .callTimeout(2.minutes)
             .cache(Cache(File(context.cacheDir, "network_cache"), 25L * 1024 * 1024))
             .addInterceptor(UncaughtExceptionInterceptor())
+            .addInterceptor(BaseUrlRewriteInterceptor(config.sourceUrlOverrideRegistry))
             .addInterceptor(UserAgentInterceptor(::defaultUserAgent))
+            .addInterceptor(ProxyRoutingInterceptor(config.proxyRuleResolver, config.localProxyRelay))
             .addInterceptor(rateLimitBackoffInterceptor)
             .addInterceptor(CompressionInterceptor(Gzip, Brotli, Zstd))
             .apply {
@@ -78,13 +97,16 @@ class NetworkClientFactory(
                         createHttpLoggingInterceptor(config.redactSensitiveHeaders()),
                     )
                 }
-            }.withDoh(config.dohProvider())
-            .addInterceptor(
+            }.withDoh(
+                config = config.dohConfig(),
+                customHostsProvider = config.customHostsProvider,
+                dnsCache = dnsCache,
+            ).addInterceptor(
                 CloudflareInterceptor(
                     cookieJar = cookieJar,
                     userAgentProvider = ::defaultUserAgent,
                     flareSolverrConfig = config.flareSolverrConfig,
-                    dohProvider = config.dohProvider,
+                    dohConfig = config.dohConfig,
                     challengeResolver = webViewResolver,
                     failureMessage = config.cloudflareFailureMessage,
                 ),
@@ -95,7 +117,15 @@ class NetworkClientFactory(
         get() = config.defaultUserAgent().replace("\n", " ").trim()
 }
 
-private val SENSITIVE_HEADERS = listOf("Authorization", "Auth", "Cookie", "Set-Cookie")
+private val SENSITIVE_HEADERS =
+    listOf(
+        "Authorization",
+        "Auth",
+        "Cookie",
+        "Set-Cookie",
+        "Proxy-Authorization",
+        "Proxy-Authenticate",
+    )
 
 internal fun createHttpLoggingInterceptor(
     redactSensitiveHeaders: Boolean,
