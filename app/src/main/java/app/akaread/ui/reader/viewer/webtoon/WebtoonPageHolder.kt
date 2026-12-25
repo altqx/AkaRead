@@ -335,8 +335,11 @@ class WebtoonPageHolder(
             val boundsKnown = bounds.outWidth > 0 && bounds.outHeight > 0
             val needsWideProcessing = (viewer.config.rotateToFit || viewer.config.splitPages) && bounds.outWidth > bounds.outHeight
 
+            var bufferedConsumed = false
+
             fun reopenIfNeeded(): BufferedInputStream {
-                if (canReuseStream) {
+                if (canReuseStream && !bufferedConsumed) {
+                    bufferedConsumed = true
                     handoffStream = true
                     return buffered
                 }
@@ -372,9 +375,18 @@ class WebtoonPageHolder(
                 return PreparedPage.Standard(reopenIfNeeded())
             }
 
+            val stripOpenStream: () -> InputStream = {
+                if (canReuseStream && !bufferedConsumed) {
+                    bufferedConsumed = true
+                    handoffStream = true
+                    buffered
+                } else {
+                    streamFn()
+                }
+            }
             val strips =
                 WebtoonStripDecoder.decode(
-                    openStream = streamFn,
+                    openStream = stripOpenStream,
                     cropBorders = cropBorders,
                     targetWidth = targetWidth,
                     maxStripHeight = maxStripHeight,

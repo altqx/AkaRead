@@ -2,6 +2,7 @@ package app.akaread.ui.reader.viewer.webgpu
 
 import app.akaread.ui.reader.settings.ReadingModeType
 import app.akaread.ui.reader.viewer.computeContinuousScrollOffsetPx
+import kotlinx.coroutines.Job
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -274,5 +275,44 @@ class WebGpuViewerConfigTest {
             ),
             0.0001f,
         )
+    }
+
+    @Test
+    fun pruneOutOfWindowLoadJobsPreservesInWindowDownloadsAndCancelsStaleOnes() {
+        val job0 = Job()
+        val job1 = Job()
+        val job2 = Job()
+        val job5 = Job()
+        val loadJobs: MutableMap<Int, Job> =
+            linkedMapOf(
+                0 to job0,
+                1 to job1,
+                2 to job2,
+                5 to job5,
+            )
+        val prunedKeys = mutableListOf<Int>()
+
+        pruneOutOfWindowLoadJobs(
+            loadJobs = loadJobs,
+            window = setOf(1, 2, 3),
+            onPruned = { prunedKeys.add(it) },
+        )
+
+        assertEquals(setOf(1, 2), loadJobs.keys)
+        assertTrue(job1.isActive)
+        assertTrue(job2.isActive)
+        assertTrue(job0.isCancelled)
+        assertTrue(job5.isCancelled)
+        assertEquals(listOf(0, 5), prunedKeys)
+    }
+
+    @Test
+    fun computesBoundedDecodeWorkerCountForLowRamAndMultiCoreDevices() {
+        assertEquals(1, computeWebGpuDecodeWorkerCount(isLowRamDevice = true, availableProcessors = 8))
+        assertEquals(2, computeWebGpuDecodeWorkerCount(isLowRamDevice = false, availableProcessors = 2))
+        assertEquals(2, computeWebGpuDecodeWorkerCount(isLowRamDevice = false, availableProcessors = 4))
+        assertEquals(3, computeWebGpuDecodeWorkerCount(isLowRamDevice = false, availableProcessors = 6))
+        assertEquals(4, computeWebGpuDecodeWorkerCount(isLowRamDevice = false, availableProcessors = 8))
+        assertEquals(4, computeWebGpuDecodeWorkerCount(isLowRamDevice = false, availableProcessors = 16))
     }
 }

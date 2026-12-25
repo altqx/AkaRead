@@ -20,6 +20,7 @@ import okio.buffer
 import okio.sink
 import java.io.File
 import java.io.IOException
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.locks.ReentrantReadWriteLock
 import kotlin.concurrent.read
 import kotlin.concurrent.write
@@ -33,6 +34,7 @@ class ChapterDiskCache(
     initialPreloadSize: Int,
     preloadSizeChanges: Flow<Int>,
     scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
+    private val maxSizeBytesForPreload: (Int) -> Long = ::computeMaxCacheSize,
 ) {
     constructor(
         context: Context,
@@ -55,10 +57,30 @@ class ChapterDiskCache(
         const val PARAMETER_VALUE_COUNT = 1
         const val PARAMETER_CACHE_SIZE = 50L * 1024 * 1024
         private const val KEY_LOCK_STRIPES = 64
+
+        internal fun computeMaxCacheSize(cacheSize: Int): Long =
+            // 4 pages = 115MB, 6 = ~150MB, 10 = ~200MB, 20 = ~300MB
+            (PARAMETER_CACHE_SIZE * cacheSize.toFloat().pow(0.6f)).roundToLong()
     }
 
     private val cacheLock = ReentrantReadWriteLock()
     private val keyLocks = Array(KEY_LOCK_STRIPES) { Any() }
+    private val committedKeys = ConcurrentHashMap.newKeySet<String>()
+    private val committedUrlToKey = ConcurrentHashMap<String, String>()
+    private val committedKeyToUrl = ConcurrentHashMap<String, String>()
+
+    @Volatile
+    private var currentCacheDir: File = cacheRootDir
+
+    @Volatile
+    private var maxCacheSizeBytes: Long = maxSizeBytesForPreload(initialPreloadSize)
+
+    @Volatile
+    private var mayHaveUnindexedDiskEntries: Boolean = false
+
+    @Volatile
+    private var hasEvicted: Boolean = false
+
     private var diskCache: DiskLruCache = openDiskCache(initialPreloadSize)
 
     private fun keyLock(key: String): Any = keyLocks[(key.hashCode() and Int.MAX_VALUE) % keyLocks.size]
@@ -78,19 +100,26 @@ class ChapterDiskCache(
             .onEach { preloadSize ->
                 cacheLock.write {
                     diskCache.close()
+                    hasEvicted = true
                     diskCache = openDiskCache(preloadSize)
                 }
             }.launchIn(scope)
     }
 
-    private fun openDiskCache(cacheSize: Int): DiskLruCache =
-        DiskLruCache.open(
-            cacheRootDir,
-            PARAMETER_APP_VERSION,
-            PARAMETER_VALUE_COUNT,
-            // 4 pages = 115MB, 6 = ~150MB, 10 = ~200MB, 20 = ~300MB
-            (PARAMETER_CACHE_SIZE * cacheSize.toFloat().pow(0.6f)).roundToLong(),
-        )
+    private fun openDiskCache(cacheSize: Int): DiskLruCache {
+        val maxBytes = maxSizeBytesForPreload(cacheSize)
+        val opened =
+            DiskLruCache.open(
+                cacheRootDir,
+                PARAMETER_APP_VERSION,
+                PARAMETER_VALUE_COUNT,
+                maxBytes,
+            )
+        currentCacheDir = opened.directory
+        maxCacheSizeBytes = maxBytes
+        mayHaveUnindexedDiskEntries = opened.size() > 0L
+        return opened
+    }
 
     fun clear(): Int =
         cacheLock.read {
@@ -104,6 +133,11 @@ class ChapterDiskCache(
             if (deletedFiles > 0) {
                 diskCache.flush()
             }
+            committedKeys.clear()
+            committedUrlToKey.clear()
+            committedKeyToUrl.clear()
+            hasEvicted = false
+            mayHaveUnindexedDiskEntries = false
             deletedFiles
         }
 
@@ -115,10 +149,26 @@ class ChapterDiskCache(
         }
         return try {
             val key = file.substringBeforeLast(".")
-            diskCache.remove(key)
+            val removed = diskCache.remove(key)
+            forgetCommittedKey(key)
+            removed
         } catch (_: Exception) {
             false
         }
+    }
+
+    private fun recordCommittedKey(
+        imageUrl: String,
+        key: String,
+    ) {
+        committedKeys.add(key)
+        committedUrlToKey[imageUrl] = key
+        committedKeyToUrl[key] = imageUrl
+    }
+
+    private fun forgetCommittedKey(key: String) {
+        committedKeys.remove(key)
+        committedKeyToUrl.remove(key)?.let { committedUrlToKey.remove(it, key) }
     }
 
     fun getPageListFromCache(cacheKey: String): List<Page> {
@@ -135,17 +185,21 @@ class ChapterDiskCache(
         cacheKey: String,
         pages: List<Page>,
     ) {
-        val cachedValue = json.encodeToString(pages)
+        val payloadBytes = json.encodeToString(pages).toByteArray()
         val key = DiskUtil.hashKeyForDisk(cacheKey)
         cacheLock.read {
             var editor: DiskLruCache.Editor? = null
             try {
+                val sizeBefore = diskCache.size()
                 editor = diskCache.edit(key) ?: return
                 editor.newOutputStream(0).sink().buffer().use {
-                    it.write(cachedValue.toByteArray())
+                    it.write(payloadBytes)
                     it.flush()
                 }
                 editor.commit()
+                if (sizeBefore + payloadBytes.size > maxCacheSizeBytes || diskCache.size() < sizeBefore + payloadBytes.size) {
+                    hasEvicted = true
+                }
                 diskCache.flush()
             } catch (_: Exception) {
             } finally {
@@ -154,14 +208,39 @@ class ChapterDiskCache(
         }
     }
 
-    fun isImageInCache(imageUrl: String): Boolean =
-        cacheLock.read {
-            try {
-                diskCache.get(DiskUtil.hashKeyForDisk(imageUrl)).use { it != null && it.getLength(0) > 0L }
-            } catch (_: IOException) {
-                false
+    fun isImageInCache(imageUrl: String): Boolean {
+        val knownKey = committedUrlToKey[imageUrl]
+        if (knownKey != null) {
+            if (!hasEvicted) return true
+            val file = File(currentCacheDir, "$knownKey.0")
+            if (file.isFile && file.length() > 0L) {
+                return true
             }
+            forgetCommittedKey(knownKey)
+            return false
         }
+        val key = DiskUtil.hashKeyForDisk(imageUrl)
+        if (committedKeys.contains(key)) {
+            if (!hasEvicted) {
+                recordCommittedKey(imageUrl, key)
+                return true
+            }
+            val file = File(currentCacheDir, "$key.0")
+            if (file.isFile && file.length() > 0L) {
+                recordCommittedKey(imageUrl, key)
+                return true
+            }
+            forgetCommittedKey(key)
+            return false
+        }
+        if (!mayHaveUnindexedDiskEntries) return false
+        val file = File(currentCacheDir, "$key.0")
+        if (file.isFile && file.length() > 0L) {
+            recordCommittedKey(imageUrl, key)
+            return true
+        }
+        return false
+    }
 
     fun getImageFile(imageUrl: String): File {
         val imageName = DiskUtil.hashKeyForDisk(imageUrl) + ".0"
@@ -179,6 +258,7 @@ class ChapterDiskCache(
                 cacheLock.read {
                     var editor: DiskLruCache.Editor? = null
                     try {
+                        val sizeBefore = diskCache.size()
                         editor = diskCache.edit(key) ?: throw IOException("Unable to edit key")
                         val bytesWritten =
                             editor.newOutputStream(0).sink().buffer().use { output ->
@@ -188,6 +268,10 @@ class ChapterDiskCache(
                             throw IOException("Empty image stream")
                         }
                         editor.commit()
+                        recordCommittedKey(imageUrl, key)
+                        if (sizeBefore + bytesWritten > maxCacheSizeBytes || diskCache.size() < sizeBefore + bytesWritten) {
+                            hasEvicted = true
+                        }
                     } finally {
                         editor?.abortUnlessCommitted()
                     }

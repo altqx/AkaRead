@@ -90,11 +90,38 @@ class PageLoadSchedulerTest {
         )
 
         assertEquals(
-            0 until 30,
+            8..16,
             PageLoadScheduler.computeLoadAheadWindow(
                 totalPages = 30,
                 currentIndex = 10,
                 preloadSize = 6,
+                isLoadAheadCapped = false,
+            ),
+        )
+        assertEquals(
+            0..6,
+            PageLoadScheduler.computeLoadAheadWindow(
+                totalPages = 30,
+                currentIndex = 0,
+                preloadSize = 6,
+                isLoadAheadCapped = false,
+            ),
+        )
+        assertEquals(
+            8..11,
+            PageLoadScheduler.computeLoadAheadWindow(
+                totalPages = 30,
+                currentIndex = 10,
+                preloadSize = 0,
+                isLoadAheadCapped = false,
+            ),
+        )
+        assertEquals(
+            8..29,
+            PageLoadScheduler.computeLoadAheadWindow(
+                totalPages = 30,
+                currentIndex = 10,
+                preloadSize = Int.MAX_VALUE,
                 isLoadAheadCapped = false,
             ),
         )
@@ -146,6 +173,7 @@ class PageLoadSchedulerTest {
                 preloadSize = 6,
                 isLoadAheadCapped = false,
             )
+        assertEquals(3..11, window)
         val planned =
             PageLoadScheduler.planPrioritizedIndices(
                 totalPages = 15,
@@ -153,12 +181,54 @@ class PageLoadSchedulerTest {
                 window = window,
                 isAlreadyReady = { it in ready },
             )
-        assertEquals(listOf(4, 7, 9, 10, 11, 12, 13, 14, 3, 2, 1, 0), planned)
+        assertEquals(listOf(4, 7, 9, 10, 11, 3), planned)
 
         val waves = PageLoadScheduler.chunkedLoadWaves(planned)
-        assertEquals(listOf(listOf(4), listOf(7, 9), listOf(10, 11, 12), listOf(13, 14, 3, 2), listOf(1, 0)), waves)
-        assertEquals(setOf(4, 7, 9, 10, 11, 12), PageLoadScheduler.activeWaveIndices(waves))
+        assertEquals(listOf(listOf(4), listOf(7, 9), listOf(10, 11, 3)), waves)
+        assertEquals(setOf(4, 7, 9, 10, 11, 3), PageLoadScheduler.activeWaveIndices(waves))
         assertEquals(emptySet<Int>(), PageLoadScheduler.activeWaveIndices(waves, retainedWaves = 0))
+    }
+
+    @Test
+    fun boundedSlidingWindowPreventsSelfEvictionOnLargeHdChapters() {
+        val cacheCapacityPages = (146.5 / 2.2).toInt()
+        for (totalPages in listOf(120, 200)) {
+            val lru = LinkedHashMap<Int, Unit>(cacheCapacityPages + 1, 0.75f, true)
+            var selfEvictionStalls = 0
+            var totalDownloads = 0
+
+            for (current in 0 until totalPages) {
+                if (current > 0 && !lru.containsKey(current)) {
+                    selfEvictionStalls++
+                }
+                val window =
+                    PageLoadScheduler.computeLoadAheadWindow(
+                        totalPages = totalPages,
+                        currentIndex = current,
+                        preloadSize = 6,
+                        isLoadAheadCapped = false,
+                    )
+                val planned =
+                    PageLoadScheduler.planPrioritizedIndices(
+                        totalPages = totalPages,
+                        currentIndex = current,
+                        window = window,
+                        isAlreadyReady = { lru.containsKey(it) },
+                    )
+                for (index in planned) {
+                    if (!lru.containsKey(index)) {
+                        totalDownloads++
+                        lru[index] = Unit
+                        while (lru.size > cacheCapacityPages) {
+                            lru.remove(lru.keys.first())
+                        }
+                    }
+                }
+            }
+
+            assertEquals("Expected zero self-eviction stalls for $totalPages-page chapter", 0, selfEvictionStalls)
+            assertEquals("Each page should be downloaded exactly once", totalPages, totalDownloads)
+        }
     }
 
     private fun assertThrowsIllegalArgument(block: () -> Unit) {

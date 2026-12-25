@@ -98,4 +98,13 @@ class WebtoonStripPlannerTest {
         assertEquals(4L * 501 * 5001, estimateDecodedBytes(width = 1001, height = 10001, sampleSize = 2))
         assertEquals(0L, estimateDecodedBytes(width = 0, height = 10000))
     }
+
+    @Test
+    fun sizesWebtoonStripDecodePermitsByRamAndCores() {
+        val gb = 1024L * 1024 * 1024
+        assertEquals(1, WebtoonStripDecoder.computeDecodePermits(isLowRamDevice = true, totalMemBytes = 8 * gb, availableProcessors = 8))
+        assertEquals(2, WebtoonStripDecoder.computeDecodePermits(isLowRamDevice = false, totalMemBytes = 4 * gb, availableProcessors = 8))
+        assertEquals(2, WebtoonStripDecoder.computeDecodePermits(isLowRamDevice = false, totalMemBytes = 8 * gb, availableProcessors = 4))
+        assertEquals(3, WebtoonStripDecoder.computeDecodePermits(isLowRamDevice = false, totalMemBytes = 8 * gb, availableProcessors = 8))
+    }
 }
