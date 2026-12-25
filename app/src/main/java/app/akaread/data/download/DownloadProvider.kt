@@ -160,11 +160,17 @@ class DownloadProvider(
         manga: Manga,
         source: Source,
     ): UniFile? {
-        val mangaDir = findMangaDir(manga, source)
-        return getValidChapterDirNames(chapter)
-            .asSequence()
-            .mapNotNull { mangaDir?.findFile(it, true) ?: mangaDir?.findFile("$it.cbz", true) }
-            .firstOrNull()
+        val mangaDir = findMangaDir(manga, source) ?: return null
+        return findMatchingChapterDir(
+            chapterName = chapter.name,
+            chapterScanlator = chapter.scanlator,
+            chapterUrl = chapter.url,
+            disallowNonAscii = preferences.disallowNonAsciiFilenames().get(),
+            enableHash = preferences.enableChapterNameHash().get(),
+            allowHashedFallback = true,
+        ) { candidate ->
+            mangaDir.findFile(candidate, true) ?: mangaDir.findFile("$candidate.cbz", true)
+        }
     }
 
     /**
@@ -181,30 +187,73 @@ class DownloadProvider(
     ): List<UniFile> {
         if (chapters.isEmpty()) return emptyList()
         val mangaDir = findMangaDir(manga, source) ?: return emptyList()
-        val filesByName =
+        val filesByLowerName = LinkedHashMap<String, UniFile>()
+        mangaDir.listFiles().orEmpty().forEach { file ->
+            val lower = file.name?.lowercase() ?: return@forEach
+            filesByLowerName.putIfAbsent(lower, file)
+        }
+        if (filesByLowerName.isEmpty()) return emptyList()
+        val disallowNonAscii = preferences.disallowNonAsciiFilenames().get()
+        val enableHash = preferences.enableChapterNameHash().get()
+        val allowHashedFallback = enableHash || filesByLowerName.keys.any(::hasChapterHashSuffix)
+        return chapters.mapNotNull { chapter ->
+            findMatchingChapterDir(
+                chapterName = chapter.name,
+                chapterScanlator = chapter.scanlator,
+                chapterUrl = chapter.url,
+                disallowNonAscii = disallowNonAscii,
+                enableHash = enableHash,
+                allowHashedFallback = allowHashedFallback,
+            ) { candidate ->
+                val lower = candidate.lowercase()
+                filesByLowerName[lower] ?: filesByLowerName["$lower.cbz"]
+            }
+        }
+    }
+
+    fun filterChaptersWithoutDir(
+        chapters: List<Chapter>,
+        manga: Manga,
+        source: Source,
+    ): List<Chapter> {
+        if (chapters.isEmpty()) return emptyList()
+        val mangaDir = findMangaDir(manga, source) ?: return chapters
+        val existingLowerNames =
             mangaDir
                 .listFiles()
                 .orEmpty()
-                .mapNotNull { file -> file.name?.let { it to file } }
-                .toMap()
-        if (filesByName.isEmpty()) return emptyList()
+                .mapNotNullTo(HashSet()) { it.name?.lowercase() }
+        if (existingLowerNames.isEmpty()) return chapters
         val disallowNonAscii = preferences.disallowNonAsciiFilenames().get()
         val enableHash = preferences.enableChapterNameHash().get()
-        return chapters.mapNotNull { chapter ->
-            val validNames =
-                buildValidChapterDirNames(
-                    chapterName = chapter.name,
-                    chapterScanlator = chapter.scanlator,
-                    chapterUrl = chapter.url,
-                    disallowNonAscii = disallowNonAscii,
-                    enableHash = enableHash,
-                )
-            for (name in validNames) {
-                filesByName[name]?.let { return@mapNotNull it }
-                filesByName["$name.cbz"]?.let { return@mapNotNull it }
-            }
-            null
+        val allowHashedFallback = enableHash || existingLowerNames.any(::hasChapterHashSuffix)
+        return chapters.filter { chapter ->
+            !hasMatchingChapterDirName(
+                existingLowerNames = existingLowerNames,
+                chapterName = chapter.name,
+                chapterScanlator = chapter.scanlator,
+                chapterUrl = chapter.url,
+                disallowNonAscii = disallowNonAscii,
+                enableHash = enableHash,
+                allowHashedFallback = allowHashedFallback,
+            )
         }
+    }
+
+    internal fun hasMatchingChapterDir(
+        chapter: Chapter,
+        existingLowerNames: Set<String>,
+    ): Boolean {
+        if (existingLowerNames.isEmpty()) return false
+        return hasMatchingChapterDirName(
+            existingLowerNames = existingLowerNames,
+            chapterName = chapter.name,
+            chapterScanlator = chapter.scanlator,
+            chapterUrl = chapter.url,
+            disallowNonAscii = preferences.disallowNonAsciiFilenames().get(),
+            enableHash = preferences.enableChapterNameHash().get(),
+            allowHashedFallback = true,
+        )
     }
 
     /**
@@ -521,3 +570,102 @@ internal fun buildValidChapterDirNames(
         add(DiskUtil.buildValidFilename(chapterName))
     }.distinct()
 }
+
+internal fun hasChapterHashSuffix(lowerName: String): Boolean {
+    val stem = lowerName.removeSuffix(".cbz")
+    val underscoreIndex = stem.length - CHAPTER_HASH_LENGTH - 1
+    if (underscoreIndex < 0 || stem[underscoreIndex] != '_') return false
+    for (i in (underscoreIndex + 1) until stem.length) {
+        val c = stem[i]
+        if (c !in '0'..'9' && c !in 'a'..'f') return false
+    }
+    return true
+}
+
+internal inline fun <R> findMatchingChapterDir(
+    chapterName: String,
+    chapterScanlator: String?,
+    chapterUrl: String,
+    disallowNonAscii: Boolean = false,
+    enableHash: Boolean = false,
+    allowHashedFallback: Boolean = true,
+    lookup: (String) -> R?,
+): R? {
+    val hasScanlator = !chapterScanlator.isNullOrBlank()
+    val rawName = if (hasScanlator) "${chapterScanlator}_$chapterName" else chapterName
+    val maxBytes = DiskUtil.MAX_FILE_NAME_BYTES - CHAPTER_HASH_RESERVED_BYTES
+    val activeBase = DiskUtil.buildValidFilename(rawName, maxBytes = maxBytes, disallowNonAscii = disallowNonAscii)
+    var cachedHash: String? = null
+
+    val activeName =
+        if (enableHash) {
+            val h = chapterNameHash(chapterUrl).also { cachedHash = it }
+            "${activeBase}_$h"
+        } else {
+            activeBase
+        }
+    lookup(activeName)?.let { return it }
+
+    val checked = HashSet<String>(12)
+    checked.add(activeName)
+
+    val rawNameWithBlank = if (hasScanlator) rawName else "_$chapterName"
+    if (!hasScanlator) {
+        val blankBase = DiskUtil.buildValidFilename(rawNameWithBlank, maxBytes = maxBytes, disallowNonAscii = disallowNonAscii)
+        val blankName =
+            if (enableHash) {
+                val h = cachedHash ?: chapterNameHash(chapterUrl).also { cachedHash = it }
+                "${blankBase}_$h"
+            } else {
+                blankBase
+            }
+        if (checked.add(blankName)) lookup(blankName)?.let { return it }
+    }
+
+    val otherBase = DiskUtil.buildValidFilename(rawName, maxBytes = maxBytes, disallowNonAscii = !disallowNonAscii)
+    val unicodeBase = if (disallowNonAscii) otherBase else activeBase
+    val asciiBase = if (disallowNonAscii) activeBase else otherBase
+
+    if (checked.add(unicodeBase)) lookup(unicodeBase)?.let { return it }
+    if (allowHashedFallback) {
+        val h = cachedHash ?: chapterNameHash(chapterUrl).also { cachedHash = it }
+        val unicodeHashed = "${unicodeBase}_$h"
+        if (checked.add(unicodeHashed)) lookup(unicodeHashed)?.let { return it }
+    }
+    if (checked.add(asciiBase)) lookup(asciiBase)?.let { return it }
+    if (allowHashedFallback) {
+        val h = cachedHash ?: chapterNameHash(chapterUrl).also { cachedHash = it }
+        val asciiHashed = "${asciiBase}_$h"
+        if (checked.add(asciiHashed)) lookup(asciiHashed)?.let { return it }
+    }
+    val rawCandidate = DiskUtil.buildValidFilename(rawName)
+    if (checked.add(rawCandidate)) lookup(rawCandidate)?.let { return it }
+    if (!hasScanlator) {
+        val blankRawCandidate = DiskUtil.buildValidFilename(rawNameWithBlank)
+        if (checked.add(blankRawCandidate)) lookup(blankRawCandidate)?.let { return it }
+    }
+    val nameCandidate = DiskUtil.buildValidFilename(chapterName)
+    if (checked.add(nameCandidate)) lookup(nameCandidate)?.let { return it }
+    return null
+}
+
+internal fun hasMatchingChapterDirName(
+    existingLowerNames: Set<String>,
+    chapterName: String,
+    chapterScanlator: String?,
+    chapterUrl: String,
+    disallowNonAscii: Boolean = false,
+    enableHash: Boolean = false,
+    allowHashedFallback: Boolean = true,
+): Boolean =
+    findMatchingChapterDir(
+        chapterName = chapterName,
+        chapterScanlator = chapterScanlator,
+        chapterUrl = chapterUrl,
+        disallowNonAscii = disallowNonAscii,
+        enableHash = enableHash,
+        allowHashedFallback = allowHashedFallback,
+    ) { candidate ->
+        val lower = candidate.lowercase()
+        if (lower in existingLowerNames || "$lower.cbz" in existingLowerNames) Unit else null
+    } != null

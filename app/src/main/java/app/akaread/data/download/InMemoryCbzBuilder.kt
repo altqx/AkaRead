@@ -2,6 +2,7 @@ package app.akaread.data.download
 
 import app.akaread.data.metadata.COMIC_INFO_FILE
 import java.io.BufferedOutputStream
+import java.io.ByteArrayOutputStream
 import java.io.Closeable
 import java.io.File
 import java.io.FileInputStream
@@ -88,6 +89,78 @@ class InMemoryCbzBuilder(
         name: String,
         bytes: ByteArray,
     ) {
+        addEntryInternal(name, bytes, copyBytes = true)
+    }
+
+    fun addEntry(
+        name: String,
+        input: InputStream,
+        sizeHint: Long = -1L,
+    ) {
+        check(!closed) { "InMemoryCbzBuilder is already closed" }
+        val safeName = sanitizeEntryName(name)
+        removeExisting(safeName)
+
+        if (spilled) {
+            streamInputToSpill(safeName, input)
+            return
+        }
+
+        if (sizeHint > 0L) {
+            if (sizeHint <= Int.MAX_VALUE && budget.tryAcquire(sizeHint)) {
+                var acquired = sizeHint
+                try {
+                    val buf = ByteArray(sizeHint.toInt())
+                    var totalRead = 0
+                    while (totalRead < buf.size) {
+                        val read = input.read(buf, totalRead, buf.size - totalRead)
+                        if (read < 0) break
+                        totalRead += read
+                    }
+                    val extraByte = if (totalRead == buf.size) input.read() else -1
+                    if (extraByte == -1) {
+                        val finalBytes =
+                            if (totalRead == buf.size) {
+                                buf
+                            } else {
+                                val excess = sizeHint - totalRead.toLong()
+                                budget.release(excess)
+                                acquired = totalRead.toLong()
+                                buf.copyOf(totalRead)
+                            }
+                        val crc = CRC32().apply { update(finalBytes) }.value
+                        reservedBytes += acquired
+                        if (reservedBytes > peakReservedBytes) peakReservedBytes = reservedBytes
+                        entries[safeName] = EntryData.InMemory(safeName, finalBytes, crc)
+                        return
+                    }
+                    budget.release(acquired)
+                    acquired = 0L
+                    addStreamWithPrefix(safeName, buf, totalRead, extraByte, input)
+                    return
+                } catch (e: Throwable) {
+                    if (acquired > 0L) budget.release(acquired)
+                    throw e
+                }
+            } else {
+                spillExistingEntriesToDisk()
+                streamInputToSpill(safeName, input)
+                return
+            }
+        }
+
+        addStreamWithPrefix(safeName, prefix = null, prefixLen = 0, extraByte = -1, input = input)
+    }
+
+    fun addComicInfo(comicInfoXml: String) {
+        addEntryInternal(COMIC_INFO_FILE, comicInfoXml.toByteArray(Charsets.UTF_8), copyBytes = false)
+    }
+
+    private fun addEntryInternal(
+        name: String,
+        bytes: ByteArray,
+        copyBytes: Boolean,
+    ) {
         check(!closed) { "InMemoryCbzBuilder is already closed" }
         val safeName = sanitizeEntryName(name)
         val crc = CRC32().apply { update(bytes) }.value
@@ -97,7 +170,8 @@ class InMemoryCbzBuilder(
         if (!spilled && budget.tryAcquire(bytes.size.toLong())) {
             reservedBytes += bytes.size.toLong()
             if (reservedBytes > peakReservedBytes) peakReservedBytes = reservedBytes
-            entries[safeName] = EntryData.InMemory(safeName, bytes.copyOf(), crc)
+            val storedBytes = if (copyBytes) bytes.copyOf() else bytes
+            entries[safeName] = EntryData.InMemory(safeName, storedBytes, crc)
         } else {
             spillExistingEntriesToDisk()
             val spillFile = allocateSpillFile()
@@ -106,24 +180,129 @@ class InMemoryCbzBuilder(
         }
     }
 
-    fun addEntry(
-        name: String,
+    private fun addStreamWithPrefix(
+        safeName: String,
+        prefix: ByteArray?,
+        prefixLen: Int,
+        extraByte: Int,
         input: InputStream,
     ) {
-        addEntry(name, input.readBytes())
+        val maxInMemory = (budget.maxBytes - budget.usedBytes).coerceAtLeast(0L)
+        val buffer = ByteArray(STREAM_BUFFER_SIZE)
+        val baos = ExposedByteArrayOutputStream(prefixLen.coerceAtLeast(8192))
+        val crc = CRC32()
+        var total = 0L
+
+        if (prefix != null && prefixLen > 0) {
+            baos.write(prefix, 0, prefixLen)
+            crc.update(prefix, 0, prefixLen)
+            total += prefixLen
+        }
+        if (extraByte >= 0) {
+            baos.write(extraByte)
+            crc.update(extraByte)
+            total += 1L
+        }
+
+        if (total > maxInMemory) {
+            spillExistingEntriesToDisk()
+            streamPrefixAndInputToSpill(safeName, baos.rawBuffer(), baos.size(), crc, total, input, buffer)
+            return
+        }
+
+        while (true) {
+            val read = input.read(buffer)
+            if (read <= 0) break
+            total += read
+            if (total > maxInMemory) {
+                spillExistingEntriesToDisk()
+                val spillFile = allocateSpillFile()
+                FileOutputStream(spillFile).use { fos ->
+                    BufferedOutputStream(fos).use { bos ->
+                        if (baos.size() > 0) {
+                            bos.write(baos.rawBuffer(), 0, baos.size())
+                        }
+                        bos.write(buffer, 0, read)
+                        crc.update(buffer, 0, read)
+                        while (true) {
+                            val more = input.read(buffer)
+                            if (more <= 0) break
+                            bos.write(buffer, 0, more)
+                            crc.update(buffer, 0, more)
+                            total += more
+                        }
+                    }
+                }
+                entries[safeName] = EntryData.Spilled(safeName, spillFile, total, crc.value)
+                return
+            }
+            baos.write(buffer, 0, read)
+            crc.update(buffer, 0, read)
+        }
+
+        val finalBytes = baos.toOwnedByteArray()
+        if (budget.tryAcquire(total)) {
+            reservedBytes += total
+            if (reservedBytes > peakReservedBytes) peakReservedBytes = reservedBytes
+            entries[safeName] = EntryData.InMemory(safeName, finalBytes, crc.value)
+        } else {
+            spillExistingEntriesToDisk()
+            val spillFile = allocateSpillFile()
+            spillFile.writeBytes(finalBytes)
+            entries[safeName] = EntryData.Spilled(safeName, spillFile, total, crc.value)
+        }
     }
 
-    fun addComicInfo(comicInfoXml: String) {
-        addEntry(COMIC_INFO_FILE, comicInfoXml.toByteArray(Charsets.UTF_8))
+    private fun streamInputToSpill(
+        safeName: String,
+        input: InputStream,
+    ) {
+        val buffer = ByteArray(STREAM_BUFFER_SIZE)
+        val crc = CRC32()
+        streamPrefixAndInputToSpill(safeName, null, 0, crc, 0L, input, buffer)
+    }
+
+    private fun streamPrefixAndInputToSpill(
+        safeName: String,
+        prefix: ByteArray?,
+        prefixLen: Int,
+        crc: CRC32,
+        initialSize: Long,
+        input: InputStream,
+        buffer: ByteArray,
+    ) {
+        val spillFile = allocateSpillFile()
+        var total = initialSize
+        FileOutputStream(spillFile).use { fos ->
+            if (prefix != null && prefixLen > 0) {
+                fos.write(prefix, 0, prefixLen)
+            }
+            while (true) {
+                val read = input.read(buffer)
+                if (read <= 0) break
+                fos.write(buffer, 0, read)
+                crc.update(buffer, 0, read)
+                total += read
+            }
+        }
+        entries[safeName] = EntryData.Spilled(safeName, spillFile, total, crc.value)
+    }
+
+    private class ExposedByteArrayOutputStream(
+        initialCapacity: Int,
+    ) : ByteArrayOutputStream(initialCapacity) {
+        fun rawBuffer(): ByteArray = buf
+
+        fun toOwnedByteArray(): ByteArray = if (count == buf.size) buf else toByteArray()
     }
 
     fun writeTo(output: OutputStream): CbzBuildResult {
         check(!closed) { "InMemoryCbzBuilder is already closed" }
         val ordered = entries.values.sortedBy { it.name }
         var totalBytes = 0L
-        val buffer = ByteArray(8192)
+        val buffer = ByteArray(STREAM_BUFFER_SIZE)
 
-        ZipOutputStream(BufferedOutputStream(output)).use { zipOut ->
+        ZipOutputStream(BufferedOutputStream(output, STREAM_BUFFER_SIZE)).use { zipOut ->
             zipOut.setMethod(ZipEntry.STORED)
             for (item in ordered) {
                 val zipEntry =
@@ -229,6 +408,8 @@ class InMemoryCbzBuilder(
     }
 
     companion object {
+        private const val STREAM_BUFFER_SIZE = 64 * 1024
+
         internal fun sanitizeEntryName(raw: String): String {
             val normalized = raw.replace('\\', '/').trimStart('/')
             val segments =

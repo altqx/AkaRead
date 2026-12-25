@@ -68,4 +68,47 @@ class DownloadStoreRestoreTest {
         assertEquals(emptyList<String>(), plan.keysToRemove)
         assertEquals(0, plan.nextCounter)
     }
+
+    @Test
+    fun batchedRestoreFetchesMangasAndChaptersOnceInOrderAndSkipsMissingMangaChapters() {
+        val rawEntries: Map<String, Any?> =
+            linkedMapOf(
+                "503" to json.encodeToString(DownloadStore.DownloadObject(mangaId = 2L, chapterId = 503L, order = 3)),
+                "501" to json.encodeToString(DownloadStore.DownloadObject(mangaId = 1L, chapterId = 501L, order = 1)),
+                "502" to json.encodeToString(DownloadStore.DownloadObject(mangaId = 1L, chapterId = 502L, order = 2)),
+                "999" to json.encodeToString(DownloadStore.DownloadObject(mangaId = 99L, chapterId = 999L, order = 0)),
+                "504" to json.encodeToString(DownloadStore.DownloadObject(mangaId = 2L, chapterId = 504L, order = 4)),
+            )
+
+        var mangaBatchCalls = 0
+        var chapterBatchCalls = 0
+        var requestedChapterMangaIds: List<Long> = emptyList()
+        var requestedChapterIds: List<Long> = emptyList()
+
+        val plan =
+            planDownloadStoreRestore(
+                rawEntries = rawEntries,
+                deserialize = { raw -> runCatching { json.decodeFromString<DownloadStore.DownloadObject>(raw) }.getOrNull() },
+                getMangas = { ids ->
+                    mangaBatchCalls++
+                    ids.filter { it == 1L || it == 2L }.associateWith { it to 10L }
+                },
+                getChapters = { mangaIds, chapterIds ->
+                    chapterBatchCalls++
+                    requestedChapterMangaIds = mangaIds
+                    requestedChapterIds = chapterIds
+                    chapterIds.filter { it != 504L }.associateWith { it }
+                },
+                getSource = { (_, sourceId) -> "Src$sourceId" },
+                createDownload = { src, (mangaId, _), chapterId -> "$src:$mangaId:$chapterId" },
+            )
+
+        assertEquals(1, mangaBatchCalls)
+        assertEquals(1, chapterBatchCalls)
+        assertEquals(listOf(1L, 2L), requestedChapterMangaIds)
+        assertEquals(listOf(501L, 502L, 503L, 504L), requestedChapterIds)
+        assertEquals(listOf("Src10:1:501", "Src10:1:502", "Src10:2:503"), plan.restored)
+        assertEquals(setOf("999", "504"), plan.keysToRemove.toSet())
+        assertEquals(4, plan.nextCounter)
+    }
 }
