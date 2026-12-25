@@ -4,14 +4,17 @@ import app.akaread.data.database.models.Manga
 import eu.kanade.tachiyomi.source.model.SChapter
 import eu.kanade.tachiyomi.source.model.SManga
 import app.akaread.ui.reader.settings.ReadingModeType
-import org.w3c.dom.Element
-import org.w3c.dom.Node
+import org.xml.sax.Attributes
+import org.xml.sax.InputSource
+import org.xml.sax.SAXException
+import org.xml.sax.XMLReader
+import org.xml.sax.ext.DefaultHandler2
 import java.io.InputStream
 import java.math.BigDecimal
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
-import javax.xml.parsers.DocumentBuilderFactory
+import javax.xml.parsers.SAXParserFactory
 
 const val COMIC_INFO_FILE = "ComicInfo.xml"
 
@@ -103,78 +106,303 @@ data class ComicInfo(
     companion object {
         private const val XSD_NS = "http://www.w3.org/2001/XMLSchema"
         private const val XSI_NS = "http://www.w3.org/2001/XMLSchema-instance"
+        private const val LEXICAL_HANDLER_PROPERTY = "http://xml.org/sax/properties/lexical-handler"
+
+        private val saxParserFactory: SAXParserFactory by lazy {
+            SAXParserFactory.newInstance().apply {
+                isNamespaceAware = true
+                // Not every platform parser knows these features; Android's Expat never fetches external entities.
+                setFeatureQuietly("http://apache.org/xml/features/disallow-doctype-decl", true)
+                setFeatureQuietly("http://xml.org/sax/features/external-general-entities", false)
+                setFeatureQuietly("http://xml.org/sax/features/external-parameter-entities", false)
+                setFeatureQuietly("http://apache.org/xml/features/nonvalidating/load-external-dtd", false)
+            }
+        }
+
+        private fun SAXParserFactory.setFeatureQuietly(
+            name: String,
+            value: Boolean,
+        ) {
+            try {
+                setFeature(name, value)
+            } catch (_: Exception) {
+            }
+        }
+
+        private class ParserHolder(
+            val xmlReader: XMLReader,
+            val handler: ComicInfoSaxHandler,
+        )
+
+        private val threadLocalParser: ThreadLocal<ParserHolder> =
+            ThreadLocal.withInitial {
+                val reader = saxParserFactory.newSAXParser().xmlReader
+                val handler = ComicInfoSaxHandler()
+                reader.contentHandler = handler
+                reader.errorHandler = handler
+                reader.entityResolver = handler
+                try {
+                    reader.setProperty(LEXICAL_HANDLER_PROPERTY, handler)
+                } catch (_: Exception) {
+                }
+                ParserHolder(reader, handler)
+            }
 
         /**
          * Reads a ComicInfo.xml document, or returns null if it isn't one. Unknown elements are
          * ignored and empty ones are treated as missing.
          */
         fun parse(input: InputStream): ComicInfo? {
-            val root =
+            val holder =
                 try {
-                    val factory =
-                        DocumentBuilderFactory.newInstance().apply {
-                            isNamespaceAware = true
-                            isExpandEntityReferences = false
-                            // Not every platform parser knows this feature; Android's never fetches
-                            // external entities anyway
-                            runCatching { setFeature("http://apache.org/xml/features/disallow-doctype-decl", true) }
-                        }
-                    factory.newDocumentBuilder().parse(input).documentElement
-                } catch (e: Exception) {
+                    threadLocalParser.get()
+                } catch (_: Exception) {
                     return null
-                } ?: return null
-            if ((root.localName ?: root.tagName) != "ComicInfo") return null
+                }
+            val handler = holder.handler
+            handler.reset()
+            return try {
+                holder.xmlReader.parse(InputSource(input))
+                if (!handler.rootMatched) null else handler.build()
+            } catch (_: Exception) {
+                null
+            } finally {
+                handler.reset()
+            }
+        }
 
-            val values = mutableMapOf<String, String>()
-            val translators = mutableListOf<String>()
-            val children = root.childNodes
-            for (i in 0 until children.length) {
-                val node = children.item(i)
-                if (node.nodeType != Node.ELEMENT_NODE) continue
-                node as Element
-                val name = node.localName ?: node.tagName.substringAfter(':')
-                val text = node.textContent?.trim()
-                if (text.isNullOrEmpty()) continue
-                if (name == "Translator") {
-                    translators.add(text)
-                } else {
-                    values.putIfAbsent(name, text)
+        private object AbortParseException : SAXException("Aborted ComicInfo parse") {
+            override fun fillInStackTrace(): Throwable = this
+        }
+
+        private class ComicInfoSaxHandler : DefaultHandler2() {
+            var rootMatched = false
+            private var depth = 0
+            private var currentField: String? = null
+            private val textBuffer = StringBuilder(128)
+
+            private var title: String? = null
+            private var series: String? = null
+            private var number: String? = null
+            private var volume: String? = null
+            private var summary: String? = null
+            private var year: String? = null
+            private var month: String? = null
+            private var day: String? = null
+            private var writer: String? = null
+            private var penciller: String? = null
+            private var firstTranslator: String? = null
+            private var extraTranslators: MutableList<String>? = null
+            private var genre: String? = null
+            private var web: String? = null
+            private var language: String? = null
+            private var manga: String? = null
+            private var ageRating: String? = null
+            private var publishingStatus: String? = null
+            private var categories: String? = null
+            private var source: String? = null
+
+            fun reset() {
+                rootMatched = false
+                depth = 0
+                currentField = null
+                textBuffer.setLength(0)
+                title = null
+                series = null
+                number = null
+                volume = null
+                summary = null
+                year = null
+                month = null
+                day = null
+                writer = null
+                penciller = null
+                firstTranslator = null
+                extraTranslators = null
+                genre = null
+                web = null
+                language = null
+                manga = null
+                ageRating = null
+                publishingStatus = null
+                categories = null
+                source = null
+            }
+
+            override fun startDTD(
+                name: String?,
+                publicId: String?,
+                systemId: String?,
+            ) {
+                throw AbortParseException
+            }
+
+            override fun resolveEntity(
+                publicId: String?,
+                systemId: String?,
+            ): InputSource = throw AbortParseException
+
+            override fun resolveEntity(
+                name: String?,
+                publicId: String?,
+                baseURI: String?,
+                systemId: String?,
+            ): InputSource = throw AbortParseException
+
+            override fun startElement(
+                uri: String?,
+                localName: String?,
+                qName: String?,
+                attributes: Attributes?,
+            ) {
+                val name =
+                    if (!localName.isNullOrEmpty()) {
+                        localName
+                    } else {
+                        qName.orEmpty().substringAfter(':')
+                    }
+                if (depth == 0) {
+                    if (name != "ComicInfo") throw AbortParseException
+                    rootMatched = true
+                } else if (depth == 1) {
+                    if (isTrackedField(name)) {
+                        currentField = name
+                        textBuffer.setLength(0)
+                    } else {
+                        currentField = null
+                    }
+                }
+                depth++
+            }
+
+            override fun characters(
+                ch: CharArray,
+                start: Int,
+                length: Int,
+            ) {
+                if (currentField != null) {
+                    textBuffer.append(ch, start, length)
                 }
             }
-            val translator =
-                when (translators.size) {
-                    0 -> null
-                    1 -> translators[0]
-                    else ->
-                        translators
+
+            override fun endElement(
+                uri: String?,
+                localName: String?,
+                qName: String?,
+            ) {
+                depth--
+                if (depth == 1) {
+                    val field = currentField
+                    currentField = null
+                    if (field != null && textBuffer.isNotEmpty()) {
+                        var startIdx = 0
+                        var endIdx = textBuffer.length
+                        while (startIdx < endIdx && textBuffer[startIdx].isWhitespace()) startIdx++
+                        while (endIdx > startIdx && textBuffer[endIdx - 1].isWhitespace()) endIdx--
+                        if (endIdx > startIdx) {
+                            assignField(field, textBuffer.substring(startIdx, endIdx))
+                        }
+                    }
+                }
+            }
+
+            private fun isTrackedField(name: String): Boolean =
+                when (name) {
+                    "Title",
+                    "Series",
+                    "Number",
+                    "Volume",
+                    "Summary",
+                    "Year",
+                    "Month",
+                    "Day",
+                    "Writer",
+                    "Penciller",
+                    "Translator",
+                    "Genre",
+                    "Web",
+                    "LanguageISO",
+                    "Manga",
+                    "AgeRating",
+                    "PublishingStatusTachiyomi",
+                    "Categories",
+                    "SourceMihon",
+                    -> true
+                    else -> false
+                }
+
+            private fun assignField(
+                field: String,
+                value: String,
+            ) {
+                when (field) {
+                    "Title" -> if (title == null) title = value
+                    "Series" -> if (series == null) series = value
+                    "Number" -> if (number == null) number = value
+                    "Volume" -> if (volume == null) volume = value
+                    "Summary" -> if (summary == null) summary = value
+                    "Year" -> if (year == null) year = value
+                    "Month" -> if (month == null) month = value
+                    "Day" -> if (day == null) day = value
+                    "Writer" -> if (writer == null) writer = value
+                    "Penciller" -> if (penciller == null) penciller = value
+                    "Translator" -> {
+                        if (firstTranslator == null) {
+                            firstTranslator = value
+                        } else {
+                            val list =
+                                extraTranslators ?: mutableListOf(firstTranslator!!).also {
+                                    extraTranslators = it
+                                }
+                            list.add(value)
+                        }
+                    }
+                    "Genre" -> if (genre == null) genre = value
+                    "Web" -> if (web == null) web = value
+                    "LanguageISO" -> if (language == null) language = value
+                    "Manga" -> if (manga == null) manga = value
+                    "AgeRating" -> if (ageRating == null) ageRating = value
+                    "PublishingStatusTachiyomi" -> if (publishingStatus == null) publishingStatus = value
+                    "Categories" -> if (categories == null) categories = value
+                    "SourceMihon" -> if (source == null) source = value
+                }
+            }
+
+            fun build(): ComicInfo {
+                val translator =
+                    if (extraTranslators != null) {
+                        extraTranslators!!
                             .flatMap { it.split(',') }
                             .map { it.trim() }
                             .filter { it.isNotEmpty() }
                             .distinct()
                             .joinToString(", ")
                             .nullIfBlank()
-                }
-            return ComicInfo(
-                title = values["Title"],
-                series = values["Series"],
-                number = values["Number"],
-                volume = values["Volume"],
-                summary = values["Summary"],
-                year = values["Year"]?.toIntOrNull(),
-                month = values["Month"]?.toIntOrNull(),
-                day = values["Day"]?.toIntOrNull(),
-                writer = values["Writer"],
-                penciller = values["Penciller"],
-                translator = translator,
-                genre = values["Genre"],
-                web = values["Web"],
-                language = values["LanguageISO"],
-                manga = values["Manga"],
-                ageRating = values["AgeRating"],
-                publishingStatus = values["PublishingStatusTachiyomi"],
-                categories = values["Categories"],
-                source = values["SourceMihon"],
-            )
+                    } else {
+                        firstTranslator
+                    }
+                return ComicInfo(
+                    title = title,
+                    series = series,
+                    number = number,
+                    volume = volume,
+                    summary = summary,
+                    year = year?.toIntOrNull(),
+                    month = month?.toIntOrNull(),
+                    day = day?.toIntOrNull(),
+                    writer = writer,
+                    penciller = penciller,
+                    translator = translator,
+                    genre = genre,
+                    web = web,
+                    language = language,
+                    manga = manga,
+                    ageRating = ageRating,
+                    publishingStatus = publishingStatus,
+                    categories = categories,
+                    source = source,
+                )
+            }
         }
     }
 }

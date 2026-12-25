@@ -23,14 +23,17 @@ import app.akaread.source.SourceManager
 import app.akaread.util.lang.compareToCaseInsensitiveNaturalOrder
 import app.akaread.util.storage.DiskUtil
 import app.akaread.util.storage.EpubFile
+import app.akaread.util.storage.archive.ArchiveEntryCursor
 import app.akaread.util.storage.archive.ArchiveFormat
 import app.akaread.util.storage.archive.ArchivePasswordVault
+import app.akaread.util.storage.archive.ArchiveReader
 import app.akaread.util.storage.archive.LocalArchiveChapterSplitter
 import app.akaread.util.storage.archive.archiveReader
 import app.akaread.util.system.withIOContext
 import com.hippo.unifile.UniFile
 import eu.kanade.tachiyomi.source.Source
 import java.io.ByteArrayOutputStream
+import java.io.Closeable
 import java.io.File
 import java.io.IOException
 import java.util.Locale
@@ -88,9 +91,13 @@ class SeriesExporter(
 
             val exportableChapters =
                 if (manga.source == LocalSource.ID) {
-                    allChapters
+                    allChapters.map { ExportableChapter(it, downloadedArtifact = null) }
                 } else {
-                    allChapters.filter { downloadProvider.findChapterDir(it, manga, source) != null }
+                    allChapters.mapNotNull { chapter ->
+                        downloadProvider.findChapterDir(chapter, manga, source)?.let { artifact ->
+                            ExportableChapter(chapter, downloadedArtifact = artifact)
+                        }
+                    }
                 }
 
             if (exportableChapters.isEmpty()) {
@@ -110,7 +117,7 @@ class SeriesExporter(
     private fun exportToLocalSource(
         manga: Manga,
         source: Source,
-        chapters: List<Chapter>,
+        chapters: List<ExportableChapter>,
         onProgress: (Int, Int) -> Unit,
     ): SeriesExportResult {
         if (manga.source == LocalSource.ID) {
@@ -133,8 +140,9 @@ class SeriesExporter(
 
         var exportedChapters = 0
         var totalPages = 0
-        chapters.forEachIndexed { idx, chapter ->
-            val artifact = downloadProvider.findChapterDir(chapter, manga, source) ?: return@forEachIndexed
+        chapters.forEachIndexed { idx, exportable ->
+            val chapter = exportable.chapter
+            val artifact = exportable.downloadedArtifact ?: return@forEachIndexed
             val targetName =
                 DiskUtil.buildValidFilename(
                     chapter.name,
@@ -160,27 +168,29 @@ class SeriesExporter(
                 }
                 exportedChapters++
             } else if (artifact.isDirectory) {
-                val pages = collectChapterPages(manga, source, chapter)
-                val finalName = "$targetName.cbz"
-                val tmpName = ".$finalName.tmp"
-                seriesDir.findFile(tmpName)?.delete()
-                val tmpFile = seriesDir.createFile(tmpName) ?: throw IOException("Failed to create $tmpName")
-                try {
-                    tmpFile.openOutputStream().use { out ->
-                        flatCbzExporter.export(
-                            output = out,
-                            chapters = listOf(FlatCbzChapterInput(chapter.name, pages)),
-                        )
+                ChapterExportSession().use { session ->
+                    val pages = collectChapterPages(manga, source, exportable, idx, session)
+                    val finalName = "$targetName.cbz"
+                    val tmpName = ".$finalName.tmp"
+                    seriesDir.findFile(tmpName)?.delete()
+                    val tmpFile = seriesDir.createFile(tmpName) ?: throw IOException("Failed to create $tmpName")
+                    try {
+                        tmpFile.openOutputStream().use { out ->
+                            flatCbzExporter.export(
+                                output = out,
+                                chapters = listOf(FlatCbzChapterInput(chapter.name, pages)),
+                            )
+                        }
+                        seriesDir.findFile(finalName)?.delete()
+                        if (!tmpFile.renameTo(finalName)) {
+                            throw IOException("Failed to finalize $finalName")
+                        }
+                        totalPages += pages.size
+                        exportedChapters++
+                    } catch (e: Throwable) {
+                        tmpFile.delete()
+                        throw e
                     }
-                    seriesDir.findFile(finalName)?.delete()
-                    if (!tmpFile.renameTo(finalName)) {
-                        throw IOException("Failed to finalize $finalName")
-                    }
-                    totalPages += pages.size
-                    exportedChapters++
-                } catch (e: Throwable) {
-                    tmpFile.delete()
-                    throw e
                 }
             }
             onProgress(idx + 1, chapters.size)
@@ -212,7 +222,7 @@ class SeriesExporter(
     private fun exportToFlatCbz(
         manga: Manga,
         source: Source,
-        chapters: List<Chapter>,
+        chapters: List<ExportableChapter>,
         targetUri: Uri?,
         onProgress: (Int, Int) -> Unit,
     ): SeriesExportResult {
@@ -223,23 +233,25 @@ class SeriesExporter(
             )
         val (outputFile, displayPath) = resolveExportTarget(targetUri, "$baseName.cbz")
 
-        val cbzInputs =
-            chapters.mapIndexed { idx, chapter ->
-                val pages = collectChapterPages(manga, source, chapter)
-                onProgress(idx + 1, chapters.size)
-                FlatCbzChapterInput(name = chapter.name, pages = pages)
-            }
-        val cover = readCoverPageInput(manga)
-        val comicInfo = buildSeriesComicInfoXml(manga, source)
-
         val result =
-            outputFile.openOutputStream().use { out ->
-                flatCbzExporter.export(
-                    output = out,
-                    chapters = cbzInputs,
-                    coverImage = cover,
-                    comicInfoXml = comicInfo,
-                )
+            ChapterExportSession().use { session ->
+                val cbzInputs =
+                    chapters.mapIndexed { idx, exportable ->
+                        val pages = collectChapterPages(manga, source, exportable, idx, session)
+                        onProgress(idx + 1, chapters.size)
+                        FlatCbzChapterInput(name = exportable.chapter.name, pages = pages)
+                    }
+                val cover = readCoverPageInput(manga)
+                val comicInfo = buildSeriesComicInfoXml(manga, source)
+
+                outputFile.openOutputStream().use { out ->
+                    flatCbzExporter.export(
+                        output = out,
+                        chapters = cbzInputs,
+                        coverImage = cover,
+                        comicInfoXml = comicInfo,
+                    )
+                }
             }
         return SeriesExportResult(
             format = SeriesExportFormat.FLAT_CBZ,
@@ -252,7 +264,7 @@ class SeriesExporter(
     private fun exportToFxlEpub(
         manga: Manga,
         source: Source,
-        chapters: List<Chapter>,
+        chapters: List<ExportableChapter>,
         request: SeriesExportRequest,
         onProgress: (Int, Int) -> Unit,
     ): SeriesExportResult {
@@ -265,41 +277,43 @@ class SeriesExporter(
             if (request.preset == EreaderExportPreset.ORIGINAL) "" else "_${request.preset.id.lowercase(Locale.ROOT)}"
         val (outputFile, displayPath) = resolveExportTarget(request.targetUri, "$baseName$suffix.epub")
 
-        val chapterInputs =
-            chapters.mapIndexed { idx, chapter ->
-                val pages = collectChapterPages(manga, source, chapter)
-                onProgress(idx + 1, chapters.size)
-                EpubChapterInput(
-                    title = chapter.name,
-                    pageCount = pages.size,
-                    openPage = { pageIdx ->
-                        val raw = pages[pageIdx].readBytes()
-                        transcodeForPreset(raw, pages[pageIdx].extension, request.preset)
-                    },
-                )
-            }
-        val coverImage =
-            readCoverPageInput(manga)?.let { cover ->
-                transcodeForPreset(cover.readBytes(), cover.extension, request.preset)
-            }
-        val metadata =
-            EpubExportMetadata(
-                title = manga.title,
-                author = manga.author,
-                description = manga.description,
-                language = source.lang.takeIf { it.isNotBlank() && it != "all" && it != "other" } ?: "en",
-                rightToLeft = request.rightToLeft,
-                preset = request.preset,
-            )
-
         val result =
-            outputFile.openOutputStream().use { out ->
-                epubFxlWriter.write(
-                    output = out,
-                    metadata = metadata,
-                    chapters = chapterInputs,
-                    coverImage = coverImage,
-                )
+            ChapterExportSession().use { session ->
+                val chapterInputs =
+                    chapters.mapIndexed { idx, exportable ->
+                        val pages = collectChapterPages(manga, source, exportable, idx, session)
+                        onProgress(idx + 1, chapters.size)
+                        EpubChapterInput(
+                            title = exportable.chapter.name,
+                            pageCount = pages.size,
+                            openPage = { pageIdx ->
+                                val raw = pages[pageIdx].readBytes()
+                                transcodeForPreset(raw, pages[pageIdx].extension, request.preset)
+                            },
+                        )
+                    }
+                val coverImage =
+                    readCoverPageInput(manga)?.let { cover ->
+                        transcodeForPreset(cover.readBytes(), cover.extension, request.preset)
+                    }
+                val metadata =
+                    EpubExportMetadata(
+                        title = manga.title,
+                        author = manga.author,
+                        description = manga.description,
+                        language = source.lang.takeIf { it.isNotBlank() && it != "all" && it != "other" } ?: "en",
+                        rightToLeft = request.rightToLeft,
+                        preset = request.preset,
+                    )
+
+                outputFile.openOutputStream().use { out ->
+                    epubFxlWriter.write(
+                        output = out,
+                        metadata = metadata,
+                        chapters = chapterInputs,
+                        coverImage = coverImage,
+                    )
+                }
             }
         return SeriesExportResult(
             format = SeriesExportFormat.FXL_EPUB,
@@ -328,35 +342,21 @@ class SeriesExporter(
     private fun collectChapterPages(
         manga: Manga,
         source: Source,
-        chapter: Chapter,
+        exportable: ExportableChapter,
+        chapterKey: Int,
+        session: ChapterExportSession,
     ): List<FlatCbzPageInput> {
+        val chapter = exportable.chapter
         if (manga.source == LocalSource.ID && source is LocalSource) {
-            return collectLocalChapterPages(manga, source, chapter)
+            return collectLocalChapterPages(manga, source, chapter, chapterKey, session)
         }
-        val chapterArtifact = downloadProvider.findChapterDir(chapter, manga, source) ?: return emptyList()
+        val chapterArtifact = exportable.downloadedArtifact ?: return emptyList()
         return if (chapterArtifact.isFile) {
-            val reader = chapterArtifact.archiveReader(context)
-            val entryNames =
-                reader.use { r ->
-                    r.useEntries { entries ->
-                        entries
-                            .filter { it.isFile && !ArchiveFormat.isHiddenEntry(it.name) }
-                            .filter { ArchiveFormat.extensionOf(it.name) in LocalSource.SUPPORTED_IMAGE_EXTENSIONS }
-                            .map { it.name }
-                            .sortedWith { a, b -> a.compareToCaseInsensitiveNaturalOrder(b) }
-                            .toList()
-                    }
-                }
-            entryNames.map { entryName ->
-                FlatCbzPageInput(
-                    extension = ArchiveFormat.extensionOf(entryName).ifBlank { "jpg" },
-                    readBytes = {
-                        chapterArtifact.archiveReader(context).use { r ->
-                            r.getInputStream(entryName)?.use { it.readBytes() } ?: ByteArray(0)
-                        }
-                    },
-                )
-            }
+            buildArchiveChapterPages(
+                session = session,
+                chapterKey = chapterKey,
+                openReader = { chapterArtifact.archiveReader(context) },
+            )
         } else {
             val pages = runCatching { downloadManager.buildPageList(source, manga, chapter) }.getOrDefault(emptyList())
             pages.mapNotNull { page ->
@@ -374,6 +374,8 @@ class SeriesExporter(
         manga: Manga,
         localSource: LocalSource,
         chapter: Chapter,
+        chapterKey: Int,
+        session: ChapterExportSession,
     ): List<FlatCbzPageInput> =
         when (val format = localSource.getFormat(chapter)) {
             is LocalSource.Format.Directory ->
@@ -389,56 +391,34 @@ class SeriesExporter(
                         )
                     }
             is LocalSource.Format.Archive -> {
-                val candidates = archivePasswordVault.candidatesFor(format.file.canonicalPath, manga.url)
-                val entryNames =
-                    try {
-                        format.file.archiveReader(passphrases = candidates).use { r ->
-                            r.useEntries { entries ->
-                                entries
-                                    .filter { it.isFile && !ArchiveFormat.isHiddenEntry(it.name) }
-                                    .filter {
-                                        val prefix = format.entryFolderPrefix
-                                        prefix == null || LocalArchiveChapterSplitter.matchesFolderDirectChild(it.name, prefix)
-                                    }.filter { ArchiveFormat.extensionOf(it.name) in LocalSource.SUPPORTED_IMAGE_EXTENSIONS }
-                                    .map { it.name }
-                                    .sortedWith { a, b -> a.compareToCaseInsensitiveNaturalOrder(b) }
-                                    .toList()
-                            }
+                val canonicalPath = format.file.canonicalPath
+                buildArchiveChapterPages(
+                    session = session,
+                    chapterKey = chapterKey,
+                    openReader = {
+                        val candidates = archivePasswordVault.candidatesFor(canonicalPath, manga.url)
+                        try {
+                            format.file.archiveReader(passphrases = candidates)
+                        } finally {
+                            candidates.forEach { it.fill('\u0000') }
                         }
-                    } finally {
-                        candidates.forEach { it.fill('\u0000') }
-                    }
-                entryNames.map { entryName ->
-                    FlatCbzPageInput(
-                        extension = ArchiveFormat.extensionOf(entryName).ifBlank { "jpg" },
-                        readBytes = {
-                            val pw = archivePasswordVault.candidatesFor(format.file.canonicalPath, manga.url)
-                            try {
-                                format.file.archiveReader(passphrases = pw).use { r ->
-                                    r.getInputStream(entryName)?.use { it.readBytes() } ?: ByteArray(0)
-                                }
-                            } finally {
-                                pw.forEach { it.fill('\u0000') }
-                            }
-                        },
-                    )
-                }
+                    },
+                    entryFolderPrefix = format.entryFolderPrefix,
+                )
             }
-            is LocalSource.Format.Epub -> {
-                val images = EpubFile(format.file).use { it.getImagesFromPages() }
-                images.map { imgPath ->
-                    FlatCbzPageInput(
-                        extension = ArchiveFormat.extensionOf(imgPath).ifBlank { "jpg" },
-                        readBytes = {
-                            EpubFile(format.file).use { epub ->
-                                epub.getEntry(imgPath)?.let { epub.getInputStream(it).use { s -> s.readBytes() } } ?: ByteArray(0)
-                            }
-                        },
-                    )
-                }
-            }
+            is LocalSource.Format.Epub ->
+                buildEpubChapterPages(
+                    session = session,
+                    chapterKey = chapterKey,
+                    openEpub = { EpubFile(format.file) },
+                )
             is LocalSource.Format.Pdf -> emptyList()
         }
+
+    private data class ExportableChapter(
+        val chapter: Chapter,
+        val downloadedArtifact: UniFile?,
+    )
 
     private fun readCoverPageInput(manga: Manga): FlatCbzPageInput? {
         val coverFile =
@@ -544,7 +524,180 @@ class SeriesExporter(
         return sample
     }
 
-    private companion object {
+    internal class ChapterExportSession : Closeable {
+        private val preopened = HashMap<Int, Closeable>()
+        private var activeKey = -1
+        private var activeHandle: Closeable? = null
+
+        fun keepPreopened(
+            chapterKey: Int,
+            handle: Closeable,
+        ): Boolean {
+            if (preopened.size >= MAX_PREOPENED_CHAPTERS) return false
+            preopened.put(chapterKey, handle)?.closeQuietly()
+            return true
+        }
+
+        @Suppress("UNCHECKED_CAST")
+        fun <T : Closeable> borrow(
+            chapterKey: Int,
+            open: () -> T,
+        ): T {
+            if (activeKey == chapterKey && activeHandle != null) {
+                return activeHandle as T
+            }
+            closeActive()
+            val handle = (preopened.remove(chapterKey) as? T) ?: open()
+            activeKey = chapterKey
+            activeHandle = handle
+            return handle
+        }
+
+        fun releaseChapter(chapterKey: Int) {
+            if (activeKey == chapterKey) {
+                closeActive()
+            }
+            preopened.remove(chapterKey)?.closeQuietly()
+        }
+
+        private fun closeActive() {
+            val handle = activeHandle
+            activeHandle = null
+            activeKey = -1
+            handle?.closeQuietly()
+        }
+
+        override fun close() {
+            closeActive()
+            val remaining = preopened.values.toList()
+            preopened.clear()
+            remaining.forEach { it.closeQuietly() }
+        }
+    }
+
+    internal class ArchiveSessionHandle(
+        private val reader: ArchiveReader,
+        val cursor: ArchiveEntryCursor,
+    ) : Closeable {
+        override fun close() {
+            cursor.closeQuietly()
+            reader.closeQuietly()
+        }
+    }
+
+    internal companion object {
         const val JPEG_QUALITY = 85
+        private const val MAX_PREOPENED_CHAPTERS = 8
+
+        private fun Closeable.closeQuietly() {
+            try {
+                close()
+            } catch (_: Throwable) {
+            }
+        }
+
+        internal fun buildArchiveChapterPages(
+            session: ChapterExportSession,
+            chapterKey: Int,
+            openReader: () -> ArchiveReader,
+            entryFolderPrefix: String? = null,
+        ): List<FlatCbzPageInput> {
+            val initialReader = openReader()
+            val entryNames =
+                try {
+                    initialReader.useEntries { entries ->
+                        entries
+                            .filter { it.isFile && !ArchiveFormat.isHiddenEntry(it.name) }
+                            .filter {
+                                entryFolderPrefix == null ||
+                                    LocalArchiveChapterSplitter.matchesFolderDirectChild(it.name, entryFolderPrefix)
+                            }.filter { ArchiveFormat.extensionOf(it.name) in LocalSource.SUPPORTED_IMAGE_EXTENSIONS }
+                            .map { it.name }
+                            .sortedWith { a, b -> a.compareToCaseInsensitiveNaturalOrder(b) }
+                            .toList()
+                    }
+                } catch (e: Throwable) {
+                    initialReader.closeQuietly()
+                    throw e
+                }
+
+            if (entryNames.isEmpty()) {
+                initialReader.closeQuietly()
+                return emptyList()
+            }
+
+            val handle =
+                try {
+                    ArchiveSessionHandle(initialReader, initialReader.openSequentialCursor())
+                } catch (e: Throwable) {
+                    initialReader.closeQuietly()
+                    throw e
+                }
+            if (!session.keepPreopened(chapterKey, handle)) {
+                handle.close()
+            }
+
+            return entryNames.mapIndexed { pageIdx, entryName ->
+                FlatCbzPageInput(
+                    extension = ArchiveFormat.extensionOf(entryName).ifBlank { "jpg" },
+                    readBytes = {
+                        val active =
+                            session.borrow(chapterKey) {
+                                val r = openReader()
+                                try {
+                                    ArchiveSessionHandle(r, r.openSequentialCursor())
+                                } catch (e: Throwable) {
+                                    r.closeQuietly()
+                                    throw e
+                                }
+                            }
+                        try {
+                            active.cursor.openEntry(entryName)?.use { it.readBytes() } ?: ByteArray(0)
+                        } finally {
+                            if (pageIdx == entryNames.lastIndex) {
+                                session.releaseChapter(chapterKey)
+                            }
+                        }
+                    },
+                )
+            }
+        }
+
+        internal fun buildEpubChapterPages(
+            session: ChapterExportSession,
+            chapterKey: Int,
+            openEpub: () -> EpubFile,
+        ): List<FlatCbzPageInput> {
+            val initialEpub = openEpub()
+            val images =
+                try {
+                    initialEpub.getImagesFromPages()
+                } catch (e: Throwable) {
+                    initialEpub.closeQuietly()
+                    throw e
+                }
+            if (images.isEmpty()) {
+                initialEpub.closeQuietly()
+                return emptyList()
+            }
+            if (!session.keepPreopened(chapterKey, initialEpub)) {
+                initialEpub.closeQuietly()
+            }
+            return images.mapIndexed { pageIdx, imgPath ->
+                FlatCbzPageInput(
+                    extension = ArchiveFormat.extensionOf(imgPath).ifBlank { "jpg" },
+                    readBytes = {
+                        val epub = session.borrow(chapterKey, openEpub)
+                        try {
+                            epub.getEntry(imgPath)?.let { epub.getInputStream(it).use { s -> s.readBytes() } } ?: ByteArray(0)
+                        } finally {
+                            if (pageIdx == images.lastIndex) {
+                                session.releaseChapter(chapterKey)
+                            }
+                        }
+                    },
+                )
+            }
+        }
     }
 }

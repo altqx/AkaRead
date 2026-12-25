@@ -18,9 +18,13 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.File
+import java.io.FileOutputStream
 import java.io.IOException
 import java.io.InputStream
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.zip.CRC32
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
 
 class LocalSourceTest {
     @Rule
@@ -513,5 +517,79 @@ class LocalSourceTest {
         } catch (_: IOException) {
         }
         assertFalse(File(seriesDir, LocalSource.DEFAULT_COVER_NAME).exists())
+    }
+
+    @Test
+    fun loadsChaptersInSinglePassAcrossSingleAndSplitArchivesWithBoundedConcurrency() =
+        runBlocking {
+            val seriesDir = tempFolder.newFolder("parallel-chapters")
+            val ch1 = File(seriesDir, "Vol 01.cbz")
+            ZipOutputStream(FileOutputStream(ch1)).use { zos ->
+                writeStoredZipEntry(zos, "Ch 001/001.jpg", byteArrayOf(1, 2, 3))
+                writeStoredZipEntry(zos, "Ch 002/001.avif", byteArrayOf(4, 5, 6))
+                writeStoredZipEntry(
+                    zos,
+                    COMIC_INFO_FILE,
+                    ComicInfo(translator = "Volume Group", year = 2024, month = 6, day = 1).toXml().toByteArray(),
+                )
+            }
+            val singleArchives =
+                (3..12).map { num ->
+                    File(seriesDir, "Chapter %02d.cbz".format(num)).also { file ->
+                        ZipOutputStream(FileOutputStream(file)).use { zos ->
+                            writeStoredZipEntry(zos, "001.jxl", byteArrayOf(7, 8))
+                            writeStoredZipEntry(
+                                zos,
+                                COMIC_INFO_FILE,
+                                ComicInfo(title = "Ep $num", number = num.toString(), translator = "Team $num").toXml().toByteArray(),
+                            )
+                        }
+                    }
+                }
+
+            val manga =
+                SManga.create().apply {
+                    title = "Parallel Series"
+                    url = "Parallel Series"
+                }
+            val orderedFiles = (listOf(ch1) + singleArchives).sortedByDescending { it.name }
+            val chapters =
+                LocalSource.loadChaptersFromFiles(
+                    manga = manga,
+                    orderedFiles = orderedFiles,
+                    splitTankobon = true,
+                    concurrency = 4,
+                    passphrasesFor = { emptyList() },
+                )
+
+            assertEquals(12, chapters.size)
+            val splitCh1 = chapters.first { it.url == "Parallel Series/Vol 01.cbz/Ch 001" }
+            val splitCh2 = chapters.first { it.url == "Parallel Series/Vol 01.cbz/Ch 002" }
+            assertEquals("Ch 001", splitCh1.name)
+            assertEquals("Volume Group", splitCh1.scanlator)
+            assertEquals("Ch 002", splitCh2.name)
+            assertEquals("Volume Group", splitCh2.scanlator)
+
+            val ep12 = chapters.first { it.url == "Parallel Series/Chapter 12.cbz" }
+            assertEquals("Ep 12", ep12.name)
+            assertEquals(12f, ep12.chapter_number, 0f)
+            assertEquals("Team 12", ep12.scanlator)
+        }
+
+    private fun writeStoredZipEntry(
+        zos: ZipOutputStream,
+        name: String,
+        bytes: ByteArray,
+    ) {
+        val entry =
+            ZipEntry(name).apply {
+                method = ZipEntry.STORED
+                size = bytes.size.toLong()
+                compressedSize = bytes.size.toLong()
+                crc = CRC32().apply { update(bytes) }.value
+            }
+        zos.putNextEntry(entry)
+        zos.write(bytes)
+        zos.closeEntry()
     }
 }
