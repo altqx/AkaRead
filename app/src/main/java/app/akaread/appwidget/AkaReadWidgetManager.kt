@@ -20,11 +20,15 @@ class AkaReadWidgetManager {
         if (manager.getGlanceIds(UpdatesGridCoverScreenGlanceWidget::class.java).isNotEmpty()) {
             UpdatesGridCoverScreenGlanceWidget().loadData()
         }
+        if (manager.getGlanceIds(ContinueReadingGlanceWidget::class.java).isNotEmpty()) {
+            ContinueReadingGlanceWidget().loadData()
+        }
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
             try {
                 manager.setWidgetPreviews<ManifestUpdatesGridGlanceReceiver>()
                 manager.setWidgetPreviews<ManifestUpdatesGridCoverScreenGlanceReceiver>()
+                manager.setWidgetPreviews<ContinueReadingGlanceReceiver>()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {

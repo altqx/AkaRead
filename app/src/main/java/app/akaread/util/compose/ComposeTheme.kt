@@ -22,6 +22,9 @@ import androidx.core.content.ContextCompat
 import androidx.core.graphics.ColorUtils
 import app.akaread.R
 import app.akaread.di.AppGraph
+import app.akaread.presentation.theme.CustomThemeCodec
+import app.akaread.presentation.theme.toColoredAmoled
+import app.akaread.presentation.theme.toPureBlackAmoled
 import app.akaread.ui.eink.LocalTrueEinkUiPolicy
 import app.akaread.ui.eink.NoRippleIndication
 import app.akaread.ui.eink.TrueEinkUiPolicy
@@ -29,6 +32,7 @@ import app.akaread.ui.eink.trueEinkColorScheme
 import app.akaread.ui.eink.trueEinkTypography
 import app.akaread.ui.main.compose.LocalBlurBarsEnabled
 import app.akaread.ui.main.compose.rememberBlurBarsEnabled
+import app.akaread.util.system.isInNightMode
 
 /**
  * Builds a Compose [ColorScheme] from [this] context's currently active XML Material3 theme
@@ -115,11 +119,45 @@ fun AppComposeTheme(content: @Composable () -> Unit) {
     val trueEinkEnabled by trueEinkPref.asFlow().collectAsState(initial = trueEinkPref.get())
     val boldTypographyPref = remember(prefs) { prefs.trueEinkBoldTypography() }
     val boldTypography by boldTypographyPref.asFlow().collectAsState(initial = boldTypographyPref.get())
+    val amoledPref = remember(prefs) { prefs.themeDarkAmoled() }
+    val amoledEnabled by amoledPref.asFlow().collectAsState(initial = amoledPref.get())
+    val coloredAmoledPref = remember(prefs) { prefs.themeColoredAmoled() }
+    val coloredAmoledEnabled by coloredAmoledPref.asFlow().collectAsState(initial = coloredAmoledPref.get())
+    val customThemesPref = remember(prefs) { prefs.customThemesJson() }
+    val customThemesRaw by customThemesPref.asFlow().collectAsState(initial = customThemesPref.get())
+    val activeLightCustomPref = remember(prefs) { prefs.activeLightCustomThemeId() }
+    val activeLightCustomId by activeLightCustomPref.asFlow().collectAsState(initial = activeLightCustomPref.get())
+    val activeDarkCustomPref = remember(prefs) { prefs.activeDarkCustomThemeId() }
+    val activeDarkCustomId by activeDarkCustomPref.asFlow().collectAsState(initial = activeDarkCustomPref.get())
+
     val einkPolicy =
         remember(trueEinkEnabled, boldTypography) {
             TrueEinkUiPolicy.create(enabled = trueEinkEnabled, boldTypography = boldTypography)
         }
-    val baseColorScheme = remember(context, uiMode) { context.toComposeColorScheme() }
+    val isDark = context.isInNightMode()
+    val xmlColorScheme = remember(context, uiMode) { context.toComposeColorScheme() }
+    val customThemes = remember(customThemesRaw) { CustomThemeCodec.parseSavedThemes(customThemesRaw) }
+    val activeCustomTheme =
+        remember(customThemes, isDark, activeLightCustomId, activeDarkCustomId) {
+            val activeId = if (isDark) activeDarkCustomId else activeLightCustomId
+            activeId.takeIf { it.isNotEmpty() }?.let { id -> customThemes.firstOrNull { it.id == id } }
+        }
+    val baseColorScheme =
+        remember(xmlColorScheme, activeCustomTheme, isDark, amoledEnabled, coloredAmoledEnabled) {
+            val rawScheme =
+                if (activeCustomTheme != null) {
+                    val palette = if (isDark) activeCustomTheme.dark else activeCustomTheme.light
+                    palette.toColorScheme(isDark = isDark)
+                } else {
+                    xmlColorScheme
+                }
+            when {
+                !isDark || !amoledEnabled -> rawScheme
+                coloredAmoledEnabled -> rawScheme.toColoredAmoled()
+                activeCustomTheme != null -> rawScheme.toPureBlackAmoled()
+                else -> rawScheme
+            }
+        }
     val colorScheme = if (einkPolicy.enabled) remember { trueEinkColorScheme() } else baseColorScheme
     val blurBarsEnabled = if (einkPolicy.enabled) false else rememberBlurBarsEnabled()
     val baseTypography = MaterialTheme.typography

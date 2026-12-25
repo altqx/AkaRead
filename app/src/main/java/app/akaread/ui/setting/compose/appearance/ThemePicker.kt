@@ -41,6 +41,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import app.akaread.R
 import app.akaread.presentation.theme.ThemedContent
+import app.akaread.presentation.theme.toColoredAmoled
 import app.akaread.util.system.Themes
 import kotlin.math.max
 
@@ -72,6 +73,9 @@ fun ThemePickerSection(
     nightMode: Int,
     systemInDarkTheme: Boolean,
     amoledDark: Boolean,
+    coloredAmoled: Boolean = false,
+    hasActiveCustomLight: Boolean = false,
+    hasActiveCustomDark: Boolean = false,
     onLightThemeClick: (Themes) -> Unit,
     onDarkThemeClick: (Themes) -> Unit,
     modifier: Modifier = Modifier,
@@ -104,9 +108,10 @@ fun ThemePickerSection(
                 ThemePreviewCard(
                     theme = theme,
                     isDarkList = false,
-                    selected = isThemeSelected(theme, false, lightTheme, darkTheme, nightMode),
+                    selected = !hasActiveCustomLight && isThemeSelected(theme, false, lightTheme, darkTheme, nightMode),
                     systemInDarkTheme = systemInDarkTheme,
                     amoledBlack = false,
+                    coloredAmoled = false,
                     onClick = { onLightThemeClick(theme) },
                 )
             }
@@ -125,9 +130,10 @@ fun ThemePickerSection(
                 ThemePreviewCard(
                     theme = theme,
                     isDarkList = true,
-                    selected = isThemeSelected(theme, true, lightTheme, darkTheme, nightMode),
+                    selected = !hasActiveCustomDark && isThemeSelected(theme, true, lightTheme, darkTheme, nightMode),
                     systemInDarkTheme = systemInDarkTheme,
                     amoledBlack = amoledDark,
+                    coloredAmoled = coloredAmoled,
                     onClick = { onDarkThemeClick(theme) },
                 )
             }
@@ -142,6 +148,7 @@ private fun ThemePreviewCard(
     selected: Boolean,
     systemInDarkTheme: Boolean,
     amoledBlack: Boolean,
+    coloredAmoled: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -174,6 +181,7 @@ private fun ThemePreviewCard(
                 theme = theme,
                 isDarkList = isDarkList,
                 amoledBlack = amoledBlack,
+                coloredAmoled = coloredAmoled,
                 selected = selected,
             )
         }
@@ -196,6 +204,7 @@ private fun ThemePreviewContent(
     theme: Themes,
     isDarkList: Boolean,
     amoledBlack: Boolean,
+    coloredAmoled: Boolean,
     selected: Boolean,
 ) {
     val context = LocalContext.current
@@ -216,7 +225,16 @@ private fun ThemePreviewContent(
             lightStyleRes = theme.styleRes,
             darkStyleRes = theme.styleRes,
         ) {
-            val colors = MaterialTheme.colorScheme
+            val baseColors = MaterialTheme.colorScheme
+            val colors =
+                remember(baseColors, amoledBlack, coloredAmoled, isDarkList) {
+                    if (isDarkList && amoledBlack && coloredAmoled) {
+                        baseColors.toColoredAmoled()
+                    } else {
+                        baseColors
+                    }
+                }
+            val pureBlackOnly = amoledBlack && !coloredAmoled
             Box(
                 modifier =
                     Modifier
@@ -229,7 +247,7 @@ private fun ThemePreviewContent(
                             Modifier
                                 .fillMaxWidth()
                                 .height(20.dp)
-                                .background(if (amoledBlack) Color.Black else colors.surface),
+                                .background(if (pureBlackOnly) Color.Black else colors.surfaceContainer),
                     ) {
                         Box(
                             modifier =
@@ -297,7 +315,7 @@ private fun ThemePreviewContent(
                             Modifier
                                 .fillMaxWidth()
                                 .height(26.dp)
-                                .background(if (amoledBlack) Color.Black else colors.surfaceContainer),
+                                .background(if (pureBlackOnly) Color.Black else colors.surfaceContainer),
                         horizontalArrangement = Arrangement.SpaceEvenly,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {

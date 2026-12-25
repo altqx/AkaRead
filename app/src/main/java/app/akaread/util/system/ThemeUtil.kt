@@ -73,7 +73,13 @@ fun AppCompatActivity.getThemeWithExtras(
         }
     }
     if (useAmoled) {
-        theme.applyStyle(R.style.ThemeOverlay_Tachiyomi_Amoled, true)
+        val overlayStyle =
+            if (preferences.themeColoredAmoled().get()) {
+                R.style.ThemeOverlay_AkaRead_ColoredAmoled
+            } else {
+                R.style.ThemeOverlay_Tachiyomi_Amoled
+            }
+        theme.applyStyle(overlayStyle, true)
     }
     return theme
 }

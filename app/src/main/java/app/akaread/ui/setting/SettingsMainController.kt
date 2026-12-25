@@ -10,6 +10,7 @@ import android.widget.FrameLayout
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.appcompat.app.AppCompatDelegate
+import androidx.compose.material3.adaptive.collectFoldingFeaturesAsState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -20,6 +21,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.getSystemService
+import androidx.window.layout.FoldingFeature
 import com.bluelinelabs.conductor.Controller
 import com.bluelinelabs.conductor.RouterTransaction
 import com.bluelinelabs.conductor.changehandler.SimpleSwapChangeHandler
@@ -28,6 +30,7 @@ import app.akaread.R
 import app.akaread.data.updater.GITHUB_URL
 import app.akaread.ui.main.FloatingSearchInterface
 import app.akaread.ui.more.AboutController
+import app.akaread.ui.navigation.AdaptivePanePolicy
 import app.akaread.ui.setting.compose.ComposeSettingsController
 import app.akaread.ui.setting.compose.SettingsBadgeTone
 import app.akaread.ui.setting.compose.SettingsHubGroup
@@ -146,7 +149,13 @@ class SettingsMainController :
     @Composable
     override fun ComposeContent() {
         val screenWidthDp = LocalConfiguration.current.screenWidthDp
-        val useTwoPane = SettingsLayoutPolicy.useTwoPane(screenWidthDp)
+        val foldingFeatures by collectFoldingFeaturesAsState()
+        val hasVerticalHinge =
+            foldingFeatures.any {
+                it.orientation == FoldingFeature.Orientation.VERTICAL &&
+                    (it.isSeparating || it.state == FoldingFeature.State.HALF_OPENED)
+            }
+        val useTwoPane = AdaptivePanePolicy.shouldUseSettingsTwoPane(screenWidthDp, hasVerticalHinge)
         val selectedCategory =
             categories.firstOrNull { it.titleRes == selectedCategoryTitleRes } ?: categories.first()
 

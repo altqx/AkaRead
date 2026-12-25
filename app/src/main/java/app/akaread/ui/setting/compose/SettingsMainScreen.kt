@@ -23,6 +23,14 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.adaptive.currentWindowAdaptiveInfo
+import androidx.compose.material3.adaptive.layout.AnimatedPane
+import androidx.compose.material3.adaptive.layout.ListDetailPaneScaffold
+import androidx.compose.material3.adaptive.layout.ListDetailPaneScaffoldRole
+import androidx.compose.material3.adaptive.layout.PaneAdaptedValue
+import androidx.compose.material3.adaptive.layout.ThreePaneScaffoldDestinationItem
+import androidx.compose.material3.adaptive.layout.calculatePaneScaffoldDirectiveWithTwoPanesOnMediumWidth
+import androidx.compose.material3.adaptive.navigation.rememberListDetailPaneScaffoldNavigator
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
@@ -117,74 +125,108 @@ fun SettingsMainScreen(
 
     val topPadding = contentPadding.calculateTopPadding()
     val bottomPadding = contentPadding.calculateBottomPadding()
-
-    Row(modifier = modifier.fillMaxSize()) {
-        LazyColumn(
-            state = listState,
-            modifier =
-                Modifier
-                    .width(listPaneWidth)
-                    .fillMaxHeight(),
-            contentPadding =
-                PaddingValues(
-                    top = topPadding + 4.dp,
-                    bottom = bottomPadding + 16.dp,
-                ),
-        ) {
-            items(groupedSections, key = { it.first.name }) { (group, sectionEntries) ->
-                SettingsHubSectionCard(
-                    group = group,
-                    entries = sectionEntries,
-                    highlightedKey = highlightedKey,
-                    selectedTitleRes = selectedTitleRes,
-                    compact = true,
-                )
-            }
+    val adaptiveInfo = currentWindowAdaptiveInfo()
+    val baseDirective = calculatePaneScaffoldDirectiveWithTwoPanesOnMediumWidth(adaptiveInfo)
+    val scaffoldDirective =
+        remember(baseDirective) {
+            baseDirective.copy(
+                maxHorizontalPartitions = maxOf(baseDirective.maxHorizontalPartitions, 2),
+                horizontalPartitionSpacerSize = 8.dp,
+            )
         }
+    val navigator =
+        rememberListDetailPaneScaffoldNavigator<Int>(
+            scaffoldDirective = scaffoldDirective,
+            initialDestinationHistory =
+                listOf(
+                    ThreePaneScaffoldDestinationItem(ListDetailPaneScaffoldRole.List),
+                    ThreePaneScaffoldDestinationItem(ListDetailPaneScaffoldRole.Detail, selectedTitleRes),
+                ),
+        )
+    val isDualPane =
+        navigator.scaffoldValue[ListDetailPaneScaffoldRole.List] == PaneAdaptedValue.Expanded &&
+            navigator.scaffoldValue[ListDetailPaneScaffoldRole.Detail] == PaneAdaptedValue.Expanded
 
-        Surface(
-            shape = RoundedCornerShape(28.dp),
-            color = palette.card,
-            border = palette.cardBorder?.let { BorderStroke(1.dp, it) },
-            modifier =
-                Modifier
-                    .weight(1f)
-                    .fillMaxHeight()
-                    .padding(
-                        start = 4.dp,
-                        end = 16.dp,
-                        top = topPadding + 6.dp,
-                        bottom = bottomPadding + 12.dp,
-                    ),
-        ) {
-            Column(modifier = Modifier.fillMaxSize()) {
-                if (!detailTitle.isNullOrBlank()) {
-                    Text(
-                        text = detailTitle,
-                        style = MaterialTheme.typography.titleLargeEmphasized,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier =
-                            Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 24.dp, vertical = 18.dp),
-                    )
-                    HorizontalDivider(
-                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),
-                    )
+    ListDetailPaneScaffold(
+        directive = navigator.scaffoldDirective,
+        value = navigator.scaffoldValue,
+        modifier = modifier.fillMaxSize(),
+        listPane = {
+            AnimatedPane(
+                modifier =
+                    if (isDualPane) {
+                        Modifier.preferredWidth(listPaneWidth)
+                    } else {
+                        Modifier.fillMaxWidth()
+                    },
+            ) {
+                LazyColumn(
+                    state = listState,
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding =
+                        PaddingValues(
+                            top = topPadding + 4.dp,
+                            bottom = bottomPadding + 16.dp,
+                        ),
+                ) {
+                    items(groupedSections, key = { it.first.name }) { (group, sectionEntries) ->
+                        SettingsHubSectionCard(
+                            group = group,
+                            entries = sectionEntries,
+                            highlightedKey = highlightedKey,
+                            selectedTitleRes = selectedTitleRes,
+                            compact = true,
+                        )
+                    }
                 }
-                Box(
+            }
+        },
+        detailPane = {
+            AnimatedPane(modifier = Modifier.fillMaxSize()) {
+                Surface(
+                    shape = RoundedCornerShape(28.dp),
+                    color = palette.card,
+                    border = palette.cardBorder?.let { BorderStroke(1.dp, it) },
                     modifier =
                         Modifier
-                            .weight(1f)
-                            .fillMaxWidth(),
+                            .fillMaxSize()
+                            .padding(
+                                start = 4.dp,
+                                end = 16.dp,
+                                top = topPadding + 6.dp,
+                                bottom = bottomPadding + 12.dp,
+                            ),
                 ) {
-                    detailContent()
+                    Column(modifier = Modifier.fillMaxSize()) {
+                        if (!detailTitle.isNullOrBlank()) {
+                            Text(
+                                text = detailTitle,
+                                style = MaterialTheme.typography.titleLargeEmphasized,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier =
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 24.dp, vertical = 18.dp),
+                            )
+                            HorizontalDivider(
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),
+                            )
+                        }
+                        Box(
+                            modifier =
+                                Modifier
+                                    .weight(1f)
+                                    .fillMaxWidth(),
+                        ) {
+                            detailContent()
+                        }
+                    }
                 }
             }
-        }
-    }
+        },
+    )
 }
 
 @Composable

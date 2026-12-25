@@ -56,7 +56,10 @@ import coil3.size.Precision
 import coil3.size.Size
 import app.akaread.R
 import app.akaread.presentation.core.components.MangaCover
+import app.akaread.presentation.core.components.sharedCoverBounds
 import app.akaread.ui.library.LibraryGridColumns
+import app.akaread.ui.navigation.CoverTransitionOrigin
+import app.akaread.ui.navigation.SeriesCoverSharedKey
 
 private val CoverShape = RoundedCornerShape(6.dp)
 private val CoverAspectRatio = 15f / 22f
@@ -109,7 +112,12 @@ fun LibraryMangaGridItem(
                 fillWidthForStaggered = staggered,
                 targetWidthDp = 160.dp,
                 targetHeightDp = if (staggered) null else 234.dp,
-                modifier = if (staggered) Modifier.fillMaxWidth() else Modifier.fillMaxSize(),
+                modifier =
+                    (if (staggered) Modifier.fillMaxWidth() else Modifier.fillMaxSize())
+                        .sharedCoverBounds(
+                            sharedElementKey = SeriesCoverSharedKey(item.id, CoverTransitionOrigin.Library),
+                            clipShape = CoverShape,
+                        ),
             )
             if (compact) {
                 Box(

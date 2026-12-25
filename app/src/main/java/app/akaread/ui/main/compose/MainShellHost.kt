@@ -3,12 +3,14 @@ package app.akaread.ui.main.compose
 import android.view.View
 import android.view.ViewGroup
 import androidx.activity.BackEventCompat
+import androidx.compose.animation.SharedTransitionLayout
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -80,6 +82,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
@@ -97,6 +100,8 @@ import app.akaread.R
 import app.akaread.ui.main.MainActivity
 import app.akaread.ui.navigation.AkaNavDisplay
 import app.akaread.ui.navigation.AkaNavKey
+import app.akaread.ui.navigation.LocalSharedTransitionScope
+import app.akaread.ui.navigation.PredictiveBackGeometry
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
@@ -279,47 +284,100 @@ fun MainShellHost(
         LocalBlurBarsEnabled provides blurBarsEnabled,
         LocalHazeState provides blurState,
     ) {
-        Surface(
-            modifier = Modifier.fillMaxSize(),
-            color = MaterialTheme.colorScheme.background,
-        ) {
-            val mainContentPane: @Composable (Modifier) -> Unit = { paneModifier ->
-                Box(
-                    paneModifier
-                        .windowInsetsPadding(horizontalSystemInsets)
-                        .graphicsLayer {
-                            val raw = animatedBackProgress
-                            if (raw <= 0.001f) return@graphicsLayer
-                            val eased = 1f - (1f - raw).pow(2f)
-                            val scale = 1f - 0.10f * eased
-                            scaleX = scale
-                            scaleY = scale
-                            val dir = if (state.predictiveBackEdge == BackEventCompat.EDGE_RIGHT) -1f else 1f
-                            translationX = dir * size.width * 0.08f * eased
-                            val normalizedY =
-                                if (size.height > 0f) {
-                                    (state.predictiveBackTouchY / size.height).coerceIn(0f, 1f) - 0.5f
-                                } else {
-                                    0f
-                                }
-                            translationY = normalizedY * 28.dp.toPx() * eased
-                            shape = RoundedCornerShape(28.dp * eased)
-                            clip = true
-                            alpha = 1f - 0.12f * eased
-                        },
+        SharedTransitionLayout(modifier = Modifier.fillMaxSize()) {
+            val sharedTransitionScope = this
+            CompositionLocalProvider(
+                LocalSharedTransitionScope provides sharedTransitionScope,
+            ) {
+                Surface(
+                    modifier = Modifier.fillMaxSize(),
+                    color = MaterialTheme.colorScheme.background,
                 ) {
-                    AkaNavDisplay(
-                        backStack = navBackStack,
-                        onPop = { activity.handleNavBack() },
-                        entryContent = { key, _ ->
-                            SideEffect {
-                                if (state.currentNavKey != key) {
-                                    state.currentNavKey = key
+                    val mainContentPane: @Composable (Modifier) -> Unit = { paneModifier ->
+                        Box(paneModifier.windowInsetsPadding(horizontalSystemInsets)) {
+                            val peekBitmap = state.predictiveBackPeekBitmap
+                            if (animatedBackProgress > 0.001f && peekBitmap != null && !peekBitmap.isRecycled) {
+                                Box(
+                                    modifier =
+                                        Modifier
+                                            .fillMaxSize()
+                                            .graphicsLayer {
+                                                val transform =
+                                                    PredictiveBackGeometry.compute(
+                                                        progress = animatedBackProgress,
+                                                        swipeEdge = state.predictiveBackEdge,
+                                                        touchY = state.predictiveBackTouchY,
+                                                        widthPx = size.width,
+                                                        heightPx = size.height,
+                                                        density = this.density,
+                                                    )
+                                                scaleX = transform.peekScale
+                                                scaleY = transform.peekScale
+                                                translationX = transform.peekTranslationXPx
+                                            },
+                                ) {
+                                    Image(
+                                        bitmap = peekBitmap.asImageBitmap(),
+                                        contentDescription = null,
+                                        contentScale = ContentScale.FillBounds,
+                                        modifier = Modifier.fillMaxSize(),
+                                    )
+                                    val scrimAlpha =
+                                        PredictiveBackGeometry
+                                            .compute(
+                                                progress = animatedBackProgress,
+                                                swipeEdge = state.predictiveBackEdge,
+                                                touchY = state.predictiveBackTouchY,
+                                                widthPx = 1f,
+                                                heightPx = 1f,
+                                                density = 1f,
+                                            ).peekScrimAlpha
+                                    if (scrimAlpha > 0.001f) {
+                                        Box(
+                                            modifier =
+                                                Modifier
+                                                    .fillMaxSize()
+                                                    .background(MaterialTheme.colorScheme.scrim.copy(alpha = scrimAlpha)),
+                                        )
+                                    }
                                 }
                             }
-                        },
-                        modifier = Modifier.fillMaxSize(),
-                    )
+                            Box(
+                                Modifier
+                                    .fillMaxSize()
+                                    .graphicsLayer {
+                                        val transform =
+                                            PredictiveBackGeometry.compute(
+                                                progress = animatedBackProgress,
+                                                swipeEdge = state.predictiveBackEdge,
+                                                touchY = state.predictiveBackTouchY,
+                                                widthPx = size.width,
+                                                heightPx = size.height,
+                                                density = this.density,
+                                            )
+                                        if (!transform.active) return@graphicsLayer
+                                        scaleX = transform.foregroundScale
+                                        scaleY = transform.foregroundScale
+                                        translationX = transform.foregroundTranslationXPx
+                                        translationY = transform.foregroundTranslationYPx
+                                        shape = RoundedCornerShape(transform.foregroundCornerRadiusDp.dp)
+                                        clip = true
+                                        alpha = transform.foregroundAlpha
+                                    },
+                            ) {
+                                AkaNavDisplay(
+                                    backStack = navBackStack,
+                                    onPop = { activity.handleNavBack() },
+                                    sharedTransitionScope = sharedTransitionScope,
+                                    entryContent = { key, _ ->
+                                        SideEffect {
+                                            if (state.currentNavKey != key) {
+                                                state.currentNavKey = key
+                                            }
+                                        }
+                                    },
+                                    modifier = Modifier.fillMaxSize(),
+                                )
 
                     AndroidView(
                         factory = {
@@ -801,6 +859,7 @@ fun MainShellHost(
                     }
                 }
             }
+            }
 
             if (state.isTablet) {
                 Row(Modifier.fillMaxSize()) {
@@ -825,6 +884,8 @@ fun MainShellHost(
                 }
             } else {
                 mainContentPane(Modifier.fillMaxSize())
+            }
+                }
             }
         }
     }

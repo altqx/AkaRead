@@ -495,4 +495,16 @@ object PreferenceKeys {
     val owOcrEndpointUrl = Preference.privateKey("owocr_endpoint_url")
 
     const val pdfRenderScale = "pdf_render_scale"
+
+    const val offlineMode = "offline_mode"
+
+    const val liveUpdateNotifications = "pref_live_update_notifications"
+
+    const val themeColoredAmoled = "pref_theme_colored_amoled"
+
+    const val customThemesJson = "pref_custom_themes_json"
+
+    const val activeLightCustomThemeId = "pref_active_light_custom_theme_id"
+
+    const val activeDarkCustomThemeId = "pref_active_dark_custom_theme_id"
 }

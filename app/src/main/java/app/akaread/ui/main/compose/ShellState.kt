@@ -1,5 +1,6 @@
 package app.akaread.ui.main.compose
 
+import android.graphics.Bitmap
 import android.graphics.drawable.Drawable
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
@@ -97,6 +98,7 @@ class MainShellState {
     var predictiveBackProgress by mutableFloatStateOf(0f)
     var predictiveBackEdge by mutableIntStateOf(0)
     var predictiveBackTouchY by mutableFloatStateOf(0f)
+    var predictiveBackPeekBitmap by mutableStateOf<Bitmap?>(null)
     var sheetBackdropAlpha by mutableFloatStateOf(0f)
     var sheetBackdropAnimate by mutableStateOf(true)
     var onSheetBackdropClick by mutableStateOf<(() -> Unit)?>(null)

@@ -1,7 +1,14 @@
 package app.akaread.ui.setting
 
 import android.annotation.SuppressLint
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
+import android.content.Intent
+import android.content.res.Configuration
+import android.view.ContextThemeWrapper
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatDelegate
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -10,6 +17,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.edit
+import androidx.core.content.getSystemService
 import androidx.core.view.doOnNextLayout
 import androidx.core.view.isVisible
 import androidx.preference.PreferenceManager
@@ -20,6 +28,8 @@ import app.akaread.data.preference.PreferenceValues.RelativeTime
 import app.akaread.data.preference.PreferenceValues.TimeFormat
 import app.akaread.data.preference.asImmediateFlow
 import app.akaread.data.preference.asImmediateFlowIn
+import app.akaread.presentation.theme.AkaCustomThemeDocument
+import app.akaread.presentation.theme.CustomThemeCodec
 import app.akaread.ui.main.MainActivity
 import app.akaread.ui.setting.compose.ComposeSettingsController
 import app.akaread.ui.setting.compose.appearance.AppearanceScreen
@@ -27,6 +37,7 @@ import app.akaread.ui.setting.compose.appearance.darkThemesForPicker
 import app.akaread.ui.setting.compose.appearance.isThemeSelected
 import app.akaread.ui.setting.compose.appearance.lightThemesForPicker
 import app.akaread.ui.setting.compose.collectAsState
+import app.akaread.util.compose.toComposeColorScheme
 import app.akaread.util.system.SideNavMode
 import app.akaread.util.system.ThemeUtil
 import app.akaread.util.system.Themes
@@ -34,6 +45,7 @@ import app.akaread.util.system.appDelegateNightMode
 import app.akaread.util.system.dpToPx
 import app.akaread.util.system.getPrefTheme
 import app.akaread.util.system.isInNightMode
+import app.akaread.util.system.toast
 import app.akaread.util.view.activityBinding
 import app.akaread.util.view.moveRecyclerViewUp
 import kotlinx.coroutines.flow.launchIn
@@ -57,6 +69,34 @@ class SettingsAppearanceController : ComposeSettingsController() {
         val lightTheme by preferences.lightTheme().collectAsState()
         val darkTheme by preferences.darkTheme().collectAsState()
         val themeDarkAmoled by preferences.themeDarkAmoled().collectAsState()
+        val themeColoredAmoled by preferences.themeColoredAmoled().collectAsState()
+        val customThemesRaw by preferences.customThemesJson().collectAsState()
+        val customThemes = remember(customThemesRaw) { CustomThemeCodec.parseSavedThemes(customThemesRaw) }
+        val activeLightCustomThemeId by preferences.activeLightCustomThemeId().collectAsState()
+        val activeDarkCustomThemeId by preferences.activeDarkCustomThemeId().collectAsState()
+        val importThemeFileLauncher =
+            rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+                if (uri == null) return@rememberLauncherForActivityResult
+                runCatching {
+                    val bytes =
+                        context.contentResolver.openInputStream(uri)?.use { stream ->
+                            val buffer = ByteArray(CustomThemeCodec.MAX_DOCUMENT_BYTES + 1)
+                            var offset = 0
+                            while (offset < buffer.size) {
+                                val read = stream.read(buffer, offset, buffer.size - offset)
+                                if (read <= 0) break
+                                offset += read
+                            }
+                            if (offset > CustomThemeCodec.MAX_DOCUMENT_BYTES) {
+                                error("File exceeds ${CustomThemeCodec.MAX_DOCUMENT_BYTES} bytes")
+                            }
+                            buffer.decodeToString(0, offset, throwOnInvalidSequence = true)
+                        } ?: error("Unable to read selected file")
+                    importCustomTheme(bytes, context)
+                }.onFailure { err ->
+                    context.toast(context.getString(R.string.sys_custom_theme_import_error, err.message.orEmpty()))
+                }
+            }
         val trueEinkMode by preferences.trueEinkMode().collectAsState()
         val trueEinkBoldTypography by preferences.trueEinkBoldTypography().collectAsState()
         val paginatedLibraryMode by preferences.paginatedLibraryMode().collectAsState()
@@ -104,6 +144,10 @@ class SettingsAppearanceController : ComposeSettingsController() {
             nightMode = nightMode,
             followSystemTheme = nightMode == AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM,
             themeDarkAmoled = themeDarkAmoled,
+            themeColoredAmoled = themeColoredAmoled,
+            customThemes = customThemes,
+            activeLightCustomThemeId = activeLightCustomThemeId,
+            activeDarkCustomThemeId = activeDarkCustomThemeId,
             trueEinkMode = trueEinkMode,
             trueEinkBoldTypography = trueEinkBoldTypography,
             paginatedLibraryMode = paginatedLibraryMode,
@@ -126,6 +170,26 @@ class SettingsAppearanceController : ComposeSettingsController() {
             onNightModeChange = { onNightModeChange(it, context) },
             onFollowSystemThemeChange = { onFollowSystemChange(it, context) },
             onThemeDarkAmoledChange = { onThemeDarkAmoledChange(it, context) },
+            onThemeColoredAmoledChange = { enabled ->
+                preferences.themeColoredAmoled().set(enabled)
+                if (context.isInNightMode() && preferences.themeDarkAmoled().get()) {
+                    recreateActivity()
+                }
+            },
+            onImportCustomThemeJson = { raw -> importCustomTheme(raw, context) },
+            onImportCustomThemeFileClick = {
+                importThemeFileLauncher.launch(arrayOf("application/json", "text/plain"))
+            },
+            onExportCurrentThemeJsonClick = { exportCurrentThemeToClipboard(context, lightTheme, darkTheme) },
+            onApplyCustomLightTheme = { id ->
+                preferences.activeLightCustomThemeId().set(if (activeLightCustomThemeId == id) "" else id)
+            },
+            onApplyCustomDarkTheme = { id ->
+                preferences.activeDarkCustomThemeId().set(if (activeDarkCustomThemeId == id) "" else id)
+            },
+            onCopyCustomThemeJson = { doc -> copyCustomThemeJson(context, doc) },
+            onShareCustomThemeJson = { doc -> shareCustomThemeJson(context, doc) },
+            onDeleteCustomTheme = { id -> deleteCustomTheme(id) },
             onTrueEinkModeChange = { enabled ->
                 preferences.trueEinkMode().set(enabled)
                 recreateActivity()
@@ -209,8 +273,10 @@ class SettingsAppearanceController : ComposeSettingsController() {
                 preferences.nightMode().get(),
             )
         if (isDarkList) {
+            preferences.activeDarkCustomThemeId().set("")
             preferences.darkTheme().set(theme)
         } else {
+            preferences.activeLightCustomThemeId().set("")
             preferences.lightTheme().set(theme)
         }
         if (!selected) {
@@ -246,6 +312,99 @@ class SettingsAppearanceController : ComposeSettingsController() {
             ThemeUtil.convertNewThemes(preferences.context)
             preferences.darkTheme().get()
         }
+
+    private fun importCustomTheme(
+        raw: String,
+        context: Context,
+    ) {
+        runCatching {
+            val parsed = CustomThemeCodec.parseDocument(raw)
+            val existing = CustomThemeCodec.parseSavedThemes(preferences.customThemesJson().get())
+            val updated = CustomThemeCodec.upsertTheme(existing, parsed)
+            preferences.customThemesJson().set(CustomThemeCodec.encodeSavedThemes(updated))
+            if (context.isInNightMode()) {
+                preferences.activeDarkCustomThemeId().set(parsed.id)
+            } else {
+                preferences.activeLightCustomThemeId().set(parsed.id)
+            }
+            context.toast(context.getString(R.string.sys_custom_theme_imported, parsed.name))
+        }.onFailure { err ->
+            context.toast(context.getString(R.string.sys_custom_theme_import_error, err.message.orEmpty()))
+        }
+    }
+
+    private fun exportCurrentThemeToClipboard(
+        context: Context,
+        lightTheme: Themes,
+        darkTheme: Themes,
+    ) {
+        val lightScheme =
+            resolveVariantColorScheme(context, lightTheme, isDark = false)
+        val darkScheme =
+            resolveVariantColorScheme(context, darkTheme, isDark = true)
+        val name = context.getString(if (context.isInNightMode()) darkTheme.darkNameRes else lightTheme.nameRes)
+        val doc =
+            CustomThemeCodec.fromColorSchemes(
+                id = CustomThemeCodec.slugify(name),
+                name = name,
+                light = lightScheme,
+                dark = darkScheme,
+            )
+        copyCustomThemeJson(context, doc)
+    }
+
+    private fun resolveVariantColorScheme(
+        context: Context,
+        theme: Themes,
+        isDark: Boolean,
+    ): androidx.compose.material3.ColorScheme {
+        val config =
+            Configuration(context.resources.configuration).apply {
+                uiMode =
+                    (uiMode and Configuration.UI_MODE_NIGHT_MASK.inv()) or
+                    if (isDark) Configuration.UI_MODE_NIGHT_YES else Configuration.UI_MODE_NIGHT_NO
+            }
+        val wrapped = ContextThemeWrapper(context.createConfigurationContext(config), theme.styleRes)
+        return wrapped.toComposeColorScheme()
+    }
+
+    private fun copyCustomThemeJson(
+        context: Context,
+        doc: AkaCustomThemeDocument,
+    ) {
+        val encoded = CustomThemeCodec.encodeDocument(doc)
+        val clipboard = context.getSystemService<ClipboardManager>()
+        clipboard?.setPrimaryClip(ClipData.newPlainText(doc.name, encoded))
+        context.toast(R.string.sys_custom_theme_exported_clipboard)
+    }
+
+    private fun shareCustomThemeJson(
+        context: Context,
+        doc: AkaCustomThemeDocument,
+    ) {
+        val encoded = CustomThemeCodec.encodeDocument(doc)
+        val intent =
+            Intent(Intent.ACTION_SEND).apply {
+                type = "application/json"
+                putExtra(Intent.EXTRA_SUBJECT, "${doc.name}.akaread-theme.json")
+                putExtra(Intent.EXTRA_TEXT, encoded)
+            }
+        runCatching {
+            startActivity(Intent.createChooser(intent, context.getString(R.string.sys_custom_theme_share)))
+        }
+    }
+
+    private fun deleteCustomTheme(id: String) {
+        val existing = CustomThemeCodec.parseSavedThemes(preferences.customThemesJson().get())
+        val updated = CustomThemeCodec.removeTheme(existing, id)
+        preferences.customThemesJson().set(CustomThemeCodec.encodeSavedThemes(updated))
+        if (preferences.activeLightCustomThemeId().get() == id) {
+            preferences.activeLightCustomThemeId().set("")
+        }
+        if (preferences.activeDarkCustomThemeId().get() == id) {
+            preferences.activeDarkCustomThemeId().set("")
+        }
+    }
 
     private fun onUseLargeToolbarChange(useLarge: Boolean) {
         activityBinding?.appBar?.setToolbarModeBy(this@SettingsAppearanceController, !useLarge)
@@ -320,6 +479,11 @@ class SettingsAppearanceController : ComposeSettingsController() {
                         }
                         true
                     }
+                }
+                switchPreference {
+                    bindTo(preferences.themeColoredAmoled())
+                    titleRes = R.string.sys_colored_amoled
+                    summaryRes = R.string.sys_colored_amoled_summary
                 }
                 switchPreference {
                     bindTo(preferences.trueEinkMode())

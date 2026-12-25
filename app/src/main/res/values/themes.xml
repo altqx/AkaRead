@@ -114,6 +114,13 @@
         <item name="colorSurfaceContainerLowest">@color/amoled_surfaceContainerLowest</item>
     </style>
 
+    <style name="ThemeOverlay.AkaRead.ColoredAmoled" parent="">
+        <item name="colorSurface">@color/md_black_1000</item>
+        <item name="background">@color/md_black_1000</item>
+        <item name="readerBackground">@color/md_black_1000</item>
+        <item name="colorSurfaceContainerLowest">@color/md_black_1000</item>
+    </style>
+
     <style name="Theme.AkaRead.FlatLime">
         <item name="colorPrimary">@color/primaryLime</item>
         <item name="colorOnPrimary">@color/onPrimaryLime</item>

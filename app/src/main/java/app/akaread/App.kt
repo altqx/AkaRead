@@ -24,6 +24,7 @@ import app.akaread.data.notification.NotificationReceiver
 import app.akaread.data.notification.Notifications
 import app.akaread.data.preference.PreferencesHelper
 import app.akaread.data.preference.asImmediateFlow
+import app.akaread.data.qs.QuickSettingsTileSync
 import app.akaread.data.telemetry.TelemetryManager
 import app.akaread.di.AkaReadAppGraph
 import app.akaread.di.AppGraph
@@ -169,6 +170,7 @@ open class App :
             .incognitoMode()
             .asFlow()
             .onEach { enabled ->
+                QuickSettingsTileSync.requestIncognitoUpdate(this@App)
                 if (enabled) {
                     wasIncognitoEnabled = true
                     val nContext = localeContext
@@ -192,6 +194,18 @@ open class App :
                         NotificationManagerCompat.from(this).cancel(Notifications.ID_INCOGNITO_MODE)
                     }
                 }
+            }.launchIn(ProcessLifecycleOwner.get().lifecycleScope)
+
+        preferences
+            .offlineMode()
+            .asFlow()
+            .onEach {
+                QuickSettingsTileSync.requestOfflineModeUpdate(this@App)
+            }.launchIn(ProcessLifecycleOwner.get().lifecycleScope)
+
+        LibraryUpdateJob.isRunningFlow
+            .onEach {
+                QuickSettingsTileSync.requestLibraryUpdateTileUpdate(this@App)
             }.launchIn(ProcessLifecycleOwner.get().lifecycleScope)
 
         enablePackageNameSpoofing = true

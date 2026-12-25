@@ -1,11 +1,15 @@
 package app.akaread.ui.setting
 
+import android.app.StatusBarManager
 import android.content.Intent
 import android.content.res.XmlResourceParser
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
+import android.service.quicksettings.TileService
 import android.view.View
+import androidx.annotation.DrawableRes
+import androidx.annotation.StringRes
 import androidx.appcompat.app.AppCompatDelegate
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -15,6 +19,11 @@ import androidx.core.os.LocaleListCompat
 import androidx.preference.PreferenceScreen
 import app.akaread.BuildConfig
 import app.akaread.R
+import app.akaread.data.notification.LiveUpdateNotificationHelper
+import app.akaread.data.qs.IncognitoTileService
+import app.akaread.data.qs.LibraryUpdateTileService
+import app.akaread.data.qs.OfflineModeTileService
+import app.akaread.data.qs.QuickSettingsTileSync
 import app.akaread.data.updater.AppDownloadInstallJob
 import app.akaread.ui.setting.compose.ComposeSettingsController
 import app.akaread.ui.setting.compose.general.LanguageOptions
@@ -54,9 +63,57 @@ class SettingsGeneralController : ComposeSettingsController() {
             languageTitle = languageTitle,
             languageOptions = languageOptions,
             onManageNotificationsClick = ::openNotificationSettings,
+            onOpenLiveUpdateSettingsClick = ::openLiveUpdateSettings,
+            onAddIncognitoTileClick = {
+                requestAddQuickSettingsTile(
+                    IncognitoTileService::class.java,
+                    R.string.sys_qs_tile_incognito_label,
+                    R.drawable.ic_incognito_24dp,
+                )
+            },
+            onAddLibraryUpdateTileClick = {
+                requestAddQuickSettingsTile(
+                    LibraryUpdateTileService::class.java,
+                    R.string.sys_qs_tile_update_label,
+                    R.drawable.ic_notification_refresh_24dp,
+                )
+            },
+            onAddOfflineModeTileClick = {
+                requestAddQuickSettingsTile(
+                    OfflineModeTileService::class.java,
+                    R.string.sys_qs_tile_offline_label,
+                    R.drawable.ic_file_download_24dp,
+                )
+            },
             onLanguageSelected = ::applyLanguage,
             contentPadding = contentPaddingValues(),
         )
+    }
+
+    private fun openLiveUpdateSettings() {
+        val ctx = activity ?: applicationContext ?: return
+        runCatching { startActivity(LiveUpdateNotificationHelper.buildPromotionSettingsIntent(ctx)) }.onFailure {
+            ctx.toast(it.message ?: ctx.getString(R.string.unknown_error))
+        }
+    }
+
+    private fun requestAddQuickSettingsTile(
+        serviceClass: Class<out TileService>,
+        @StringRes labelRes: Int,
+        @DrawableRes iconRes: Int,
+    ) {
+        val ctx = activity ?: return
+        QuickSettingsTileSync.requestAddTile(
+            context = ctx,
+            serviceClass = serviceClass,
+            labelRes = labelRes,
+            iconRes = iconRes,
+        ) { result ->
+            when (result) {
+                StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ADDED -> ctx.toast(R.string.sys_qs_tile_added)
+                StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ALREADY_ADDED -> ctx.toast(R.string.sys_qs_tile_already_added)
+            }
+        }
     }
 
     private fun openNotificationSettings() {
@@ -209,6 +266,13 @@ class SettingsGeneralController : ComposeSettingsController() {
                     runCatching { startActivity(intent) }.onFailure {
                         activity?.toast(it.message ?: context.getString(R.string.unknown_error))
                     }
+                }
+            }
+            if (LiveUpdateNotificationHelper.supportsLiveUpdates()) {
+                switchPreference {
+                    bindTo(preferences.liveUpdateNotifications())
+                    titleRes = R.string.sys_live_update_notifications
+                    summaryRes = R.string.sys_live_update_notifications_summary
                 }
             }
 

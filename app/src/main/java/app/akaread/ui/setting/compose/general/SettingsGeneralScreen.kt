@@ -16,7 +16,9 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.preference.PreferenceManager
 import app.akaread.R
+import app.akaread.data.notification.LiveUpdateNotificationHelper
 import app.akaread.data.preference.PreferencesHelper
+import app.akaread.data.qs.QuickSettingsTileSync
 import app.akaread.data.updater.AppDownloadInstallJob
 import app.akaread.ui.setting.compose.ClickPreferenceRow
 import app.akaread.ui.setting.compose.ConnectedTogglePreferenceRow
@@ -44,6 +46,10 @@ fun SettingsGeneralScreen(
     languageTitle: String,
     languageOptions: LanguageOptions,
     onManageNotificationsClick: () -> Unit,
+    onOpenLiveUpdateSettingsClick: () -> Unit = {},
+    onAddIncognitoTileClick: () -> Unit = {},
+    onAddLibraryUpdateTileClick: () -> Unit = {},
+    onAddOfflineModeTileClick: () -> Unit = {},
     onLanguageSelected: (String) -> Unit,
     modifier: Modifier = Modifier,
     contentPadding: PaddingValues = PaddingValues(),
@@ -56,6 +62,13 @@ fun SettingsGeneralScreen(
 
     val startingTab by preferences.startingTab().collectAsState()
     val backReturnsToStart by preferences.backReturnsToStart().collectAsState()
+    val liveUpdateNotifications by preferences.liveUpdateNotifications().collectAsState()
+    val supportsLiveUpdates = remember { LiveUpdateNotificationHelper.supportsLiveUpdates() }
+    val canPostLiveUpdates =
+        remember(context, liveUpdateNotifications) {
+            if (supportsLiveUpdates) LiveUpdateNotificationHelper.canPostLiveUpdates(context) else true
+        }
+    val supportsQsTilePinning = remember { QuickSettingsTileSync.canRequestAddTile() }
 
     val flowPrefs =
         remember { FlowSharedPreferences(PreferenceManager.getDefaultSharedPreferences(context)) }
@@ -110,16 +123,21 @@ fun SettingsGeneralScreen(
 
     val listState = rememberLazyListState()
     val keyToIndex =
-        remember(showAutoUpdate) {
+        remember(showAutoUpdate, supportsQsTilePinning) {
             buildMap {
                 put(Keys.startingTab, 0)
                 put(Keys.backToStart, 0)
                 put("pref_manage_notifications", 0)
+                put(Keys.liveUpdateNotifications, 0)
                 put("category_app_shortcuts", 1)
                 put(Keys.showSeriesInShortcuts, 1)
                 put(Keys.showSourcesInShortcuts, 1)
                 put(Keys.openChapterInShortcuts, 1)
                 var nextIdx = 2
+                if (supportsQsTilePinning) {
+                    put("category_qs_tiles", nextIdx)
+                    nextIdx++
+                }
                 if (showAutoUpdate) {
                     put("category_auto_updates", nextIdx)
                     put(Keys.shouldAutoUpdate, nextIdx)
@@ -174,6 +192,29 @@ fun SettingsGeneralScreen(
                         highlighted = highlightedKey == "pref_manage_notifications",
                     )
                 }
+                if (supportsLiveUpdates) {
+                    item { shapes ->
+                        SwitchPreferenceRow(
+                            title = stringResource(R.string.sys_live_update_notifications),
+                            summary = stringResource(R.string.sys_live_update_notifications_summary),
+                            checked = liveUpdateNotifications,
+                            onCheckedChange = { preferences.liveUpdateNotifications().set(it) },
+                            shapes = shapes,
+                            highlighted = highlightedKey == Keys.liveUpdateNotifications,
+                        )
+                    }
+                    if (liveUpdateNotifications && !canPostLiveUpdates) {
+                        item { shapes ->
+                            ClickPreferenceRow(
+                                title = stringResource(R.string.sys_live_update_enable_in_settings),
+                                summary = stringResource(R.string.sys_live_update_enable_in_settings_summary),
+                                onClick = onOpenLiveUpdateSettingsClick,
+                                showChevron = true,
+                                shapes = shapes,
+                            )
+                        }
+                    }
+                }
             }
         }
 
@@ -210,6 +251,43 @@ fun SettingsGeneralScreen(
                         shapes = shapes,
                         highlighted = highlightedKey == Keys.openChapterInShortcuts,
                     )
+                }
+            }
+        }
+
+        if (supportsQsTilePinning) {
+            item(key = "group_qs_tiles") {
+                SegmentedPreferenceGroup(
+                    title = stringResource(R.string.sys_qs_tiles_category),
+                    headerHighlighted = highlightedKey == "category_qs_tiles",
+                ) {
+                    item { shapes ->
+                        ClickPreferenceRow(
+                            title = stringResource(R.string.sys_qs_tile_incognito_label),
+                            summary = stringResource(R.string.sys_qs_tile_add_summary),
+                            onClick = onAddIncognitoTileClick,
+                            showChevron = true,
+                            shapes = shapes,
+                        )
+                    }
+                    item { shapes ->
+                        ClickPreferenceRow(
+                            title = stringResource(R.string.sys_qs_tile_update_label),
+                            summary = stringResource(R.string.sys_qs_tile_add_summary),
+                            onClick = onAddLibraryUpdateTileClick,
+                            showChevron = true,
+                            shapes = shapes,
+                        )
+                    }
+                    item { shapes ->
+                        ClickPreferenceRow(
+                            title = stringResource(R.string.sys_qs_tile_offline_label),
+                            summary = stringResource(R.string.sys_qs_tile_add_summary),
+                            onClick = onAddOfflineModeTileClick,
+                            showChevron = true,
+                            shapes = shapes,
+                        )
+                    }
                 }
             }
         }

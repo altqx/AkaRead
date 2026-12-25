@@ -8,6 +8,7 @@ import androidx.core.content.ContextCompat
 import app.akaread.R
 import app.akaread.data.download.model.Download
 import app.akaread.data.library.LibraryUpdateNotifier
+import app.akaread.data.notification.LiveUpdateNotificationHelper
 import app.akaread.data.notification.NotificationHandler
 import app.akaread.data.notification.NotificationReceiver
 import app.akaread.data.notification.Notifications
@@ -113,8 +114,15 @@ internal class DownloadNotifier(
                 setContentTitle(context.getString(R.string.downloading))
                 setContentText(null)
             }
-            setProgress(0, 0, true)
-            setStyle(null)
+            val accentColor = ContextCompat.getColor(context, R.color.primaryAkaRead)
+            LiveUpdateNotificationHelper.applyLiveUpdateProgress(
+                builder = this,
+                enabled = preferences.liveUpdateNotifications().get(),
+                current = 0,
+                total = 0,
+                indeterminate = true,
+                accentColor = accentColor,
+            )
         }
         return notification
     }
@@ -166,8 +174,15 @@ internal class DownloadNotifier(
                 setContentTitle("$title - $chapter".chop(30))
                 setContentText(downloadingProgressText)
             }
-            setStyle(null)
-            setProgress(pages.size, download.downloadedImages, false)
+            val accentColor = ContextCompat.getColor(context, R.color.primaryAkaRead)
+            LiveUpdateNotificationHelper.applyLiveUpdateProgress(
+                builder = this,
+                enabled = preferences.liveUpdateNotifications().get(),
+                current = download.downloadedImages,
+                total = pages.size,
+                indeterminate = false,
+                accentColor = accentColor,
+            )
         }
         // Displays the progress bar on notification
         notification.show()
@@ -185,6 +200,9 @@ internal class DownloadNotifier(
             setSmallIcon(R.drawable.ic_notification_pause_24dp)
             setAutoCancel(false)
             setOngoing(false)
+            setRequestPromotedOngoing(false)
+            setShortCriticalText(null)
+            setStyle(null)
             setProgress(0, 0, false)
             color = ContextCompat.getColor(context, R.color.primaryAkaRead)
             clearActions()
@@ -223,6 +241,9 @@ internal class DownloadNotifier(
             color = ContextCompat.getColor(context, R.color.primaryAkaRead)
             setSmallIcon(R.drawable.ic_warning_white_24dp)
             setOngoing(false)
+            setRequestPromotedOngoing(false)
+            setShortCriticalText(null)
+            setStyle(null)
             setAutoCancel(true)
             clearActions()
             setContentIntent(NotificationHandler.openDownloadManagerPendingActivity(context))
@@ -293,6 +314,8 @@ internal class DownloadNotifier(
             setSmallIcon(android.R.drawable.stat_sys_warning)
             setCategory(NotificationCompat.CATEGORY_ERROR)
             setOngoing(false)
+            setRequestPromotedOngoing(false)
+            setShortCriticalText(null)
             clearActions()
             setAutoCancel(true)
             if (customIntent != null) {

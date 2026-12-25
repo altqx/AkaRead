@@ -997,4 +997,16 @@ class PreferencesHelper(
     fun owOcrEndpointUrl() = flowPrefs.getString(Keys.owOcrEndpointUrl, "")
 
     fun pdfRenderScale() = flowPrefs.getFloat(Keys.pdfRenderScale, 2.0f)
+
+    fun offlineMode(): Preference<Boolean> = flowPrefs.getBoolean(Keys.offlineMode, false)
+
+    fun liveUpdateNotifications(): Preference<Boolean> = flowPrefs.getBoolean(Keys.liveUpdateNotifications, true)
+
+    fun themeColoredAmoled(): Preference<Boolean> = flowPrefs.getBoolean(Keys.themeColoredAmoled, false)
+
+    fun customThemesJson(): Preference<String> = flowPrefs.getString(Keys.customThemesJson, "")
+
+    fun activeLightCustomThemeId(): Preference<String> = flowPrefs.getString(Keys.activeLightCustomThemeId, "")
+
+    fun activeDarkCustomThemeId(): Preference<String> = flowPrefs.getString(Keys.activeDarkCustomThemeId, "")
 }

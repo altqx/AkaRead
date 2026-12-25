@@ -2,8 +2,10 @@ package app.akaread.data.backup
 
 import android.content.Context
 import androidx.core.app.NotificationCompat
+import androidx.core.content.ContextCompat
 import com.hippo.unifile.UniFile
 import app.akaread.R
+import app.akaread.data.notification.LiveUpdateNotificationHelper
 import app.akaread.data.notification.NotificationReceiver
 import app.akaread.data.notification.Notifications
 import app.akaread.data.preference.PreferencesHelper
@@ -43,11 +45,18 @@ class BackupNotifier(
     }
 
     fun showBackupProgress() {
+        val accentColor = ContextCompat.getColor(context, R.color.primaryAkaRead)
         val builder =
             with(progressNotificationBuilder) {
                 setContentTitle(context.getString(R.string.creating_backup))
-
-                setProgress(0, 0, true)
+                LiveUpdateNotificationHelper.applyLiveUpdateProgress(
+                    builder = this,
+                    enabled = preferences.liveUpdateNotifications().get(),
+                    current = 0,
+                    total = 0,
+                    indeterminate = true,
+                    accentColor = accentColor,
+                )
                 setOnlyAlertOnce(true)
             }
 
@@ -99,7 +108,15 @@ class BackupNotifier(
                     setContentText(content)
                 }
 
-                setProgress(maxAmount, progress, progress == -1)
+                val accentColor = ContextCompat.getColor(context, R.color.primaryAkaRead)
+                LiveUpdateNotificationHelper.applyLiveUpdateProgress(
+                    builder = this,
+                    enabled = preferences.liveUpdateNotifications().get(),
+                    current = progress.coerceAtLeast(0),
+                    total = maxAmount,
+                    indeterminate = progress == -1,
+                    accentColor = accentColor,
+                )
                 setOnlyAlertOnce(true)
 
                 // Clear old actions if they exist

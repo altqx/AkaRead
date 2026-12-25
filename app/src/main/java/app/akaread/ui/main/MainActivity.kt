@@ -12,6 +12,8 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.Configuration
+import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Rect
 import android.net.Uri
@@ -205,6 +207,7 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
 
     val shellState = MainShellState()
     val navigator = AkaNavigator()
+    private val predictiveBackPeekStack = ArrayDeque<Bitmap>()
     private val shellSyncRequests =
         MutableSharedFlow<Unit>(
             replay = 0,
@@ -466,6 +469,7 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
                     lastX = 0f
                     lastY = 0f
                     shellState.predictiveBackProgress = 0f
+                    shellState.predictiveBackPeekBitmap = null
                     backCallback()
                 }
 
@@ -503,6 +507,7 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
                         if (router.backstackSize > 1) {
                             shellState.predictiveBackEdge = backEvent.swipeEdge
                             shellState.predictiveBackTouchY = backEvent.touchY
+                            shellState.predictiveBackPeekBitmap = predictiveBackPeekStack.lastOrNull()
                         }
                         (controller as? BackHandlerControllerInterface)?.handleOnBackStarted(backEvent)
                     }
@@ -535,6 +540,7 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
 
                 override fun handleOnBackCancelled() {
                     shellState.predictiveBackProgress = 0f
+                    shellState.predictiveBackPeekBitmap = null
                     if (controllerHandlesBackPress) {
                         val controller = router.backstack.lastOrNull()?.controller as? BackHandlerControllerInterface
                         controller?.handleOnBackCancelled()
@@ -850,6 +856,9 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
                     container: ViewGroup,
                     handler: ControllerChangeHandler,
                 ) {
+                    if (isPush && from != null) {
+                        capturePredictiveBackPeek(from.view)
+                    }
                     to?.view?.alpha = 1f
                     syncNavigatorFromRouter()
                     syncActivityViewWithController(to, from, isPush)
@@ -891,6 +900,13 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
                     container: ViewGroup,
                     handler: ControllerChangeHandler,
                 ) {
+                    if (!isPush && predictiveBackPeekStack.isNotEmpty()) {
+                        shellState.predictiveBackPeekBitmap = null
+                        predictiveBackPeekStack.removeLast().recycle()
+                    }
+                    if (router.backstackSize <= 1 && predictiveBackPeekStack.isNotEmpty()) {
+                        clearPredictiveBackPeekStack()
+                    }
                     to?.view?.x = 0f
                     nav.translationY = 0f
                     backVelocity = 0f
@@ -1875,8 +1891,35 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
 
     override fun isChangingConfigurations(): Boolean = !recreatingForSettingsChange && super.isChangingConfigurations()
 
+    private fun capturePredictiveBackPeek(view: View?) {
+        val target = view ?: return
+        if (!target.isLaidOut || target.width <= 0 || target.height <= 0) return
+        val scaledWidth = (target.width * 0.5f).toInt().coerceAtLeast(1)
+        val scaledHeight = (target.height * 0.5f).toInt().coerceAtLeast(1)
+        val snapshot =
+            runCatching {
+                Bitmap.createBitmap(scaledWidth, scaledHeight, Bitmap.Config.RGB_565).also { bmp ->
+                    val canvas = Canvas(bmp)
+                    canvas.scale(0.5f, 0.5f)
+                    target.draw(canvas)
+                }
+            }.getOrNull() ?: return
+        while (predictiveBackPeekStack.size >= 8) {
+            predictiveBackPeekStack.removeFirst().recycle()
+        }
+        predictiveBackPeekStack.addLast(snapshot)
+    }
+
+    private fun clearPredictiveBackPeekStack() {
+        shellState.predictiveBackPeekBitmap = null
+        while (predictiveBackPeekStack.isNotEmpty()) {
+            predictiveBackPeekStack.removeLast().recycle()
+        }
+    }
+
     override fun onDestroy() {
         super.onDestroy()
+        clearPredictiveBackPeekStack()
         overflowDialog?.dismiss()
         overflowDialog = null
         if (isBindingInitialized) {

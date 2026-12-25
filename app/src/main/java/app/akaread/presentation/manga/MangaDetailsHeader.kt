@@ -84,6 +84,8 @@ import app.akaread.R
 import app.akaread.presentation.core.components.AkaDropdownMenu
 import app.akaread.presentation.core.components.AkaDropdownMenuItem
 import app.akaread.presentation.core.components.MangaCover
+import app.akaread.ui.navigation.CoverTransitionOrigin
+import app.akaread.ui.navigation.SeriesCoverSharedKey
 import app.akaread.util.compose.AppComposeTheme
 import java.util.Locale
 
@@ -308,8 +310,14 @@ fun MangaDetailsHeader(
                                 .width(104.dp)
                                 .aspectRatio(0.67f),
                     ) {
+                        val sharedCoverKey =
+                            (coverModel as? app.akaread.data.database.models.Manga)?.id?.let { seriesId ->
+                                SeriesCoverSharedKey(seriesId, CoverTransitionOrigin.Library)
+                            }
                         MangaCover(
                             model = coverModel,
+                            sharedElementKey = sharedCoverKey,
+                            sharedClipShape = CoverShape,
                             modifier =
                                 Modifier
                                     .clip(CoverShape)

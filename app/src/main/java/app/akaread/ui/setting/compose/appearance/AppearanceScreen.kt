@@ -21,6 +21,8 @@ import androidx.compose.ui.unit.dp
 import app.akaread.R
 import app.akaread.data.preference.PreferenceValues.RelativeTime
 import app.akaread.data.preference.PreferenceValues.TimeFormat
+import app.akaread.presentation.theme.AkaCustomThemeDocument
+import app.akaread.ui.setting.compose.ClickPreferenceRow
 import app.akaread.ui.setting.compose.ConnectedTogglePreferenceRow
 import app.akaread.ui.setting.compose.InfoBannerCard
 import app.akaread.ui.setting.compose.ListPreferenceRow
@@ -42,6 +44,10 @@ fun AppearanceScreen(
     nightMode: Int,
     followSystemTheme: Boolean,
     themeDarkAmoled: Boolean,
+    themeColoredAmoled: Boolean = false,
+    customThemes: List<AkaCustomThemeDocument> = emptyList(),
+    activeLightCustomThemeId: String = "",
+    activeDarkCustomThemeId: String = "",
     trueEinkMode: Boolean = false,
     trueEinkBoldTypography: Boolean = false,
     paginatedLibraryMode: Boolean = false,
@@ -64,6 +70,15 @@ fun AppearanceScreen(
     onNightModeChange: (Int) -> Unit = {},
     onFollowSystemThemeChange: (Boolean) -> Unit,
     onThemeDarkAmoledChange: (Boolean) -> Unit,
+    onThemeColoredAmoledChange: (Boolean) -> Unit = {},
+    onImportCustomThemeJson: (String) -> Unit = {},
+    onImportCustomThemeFileClick: () -> Unit = {},
+    onExportCurrentThemeJsonClick: () -> Unit = {},
+    onApplyCustomLightTheme: (String) -> Unit = {},
+    onApplyCustomDarkTheme: (String) -> Unit = {},
+    onCopyCustomThemeJson: (AkaCustomThemeDocument) -> Unit = {},
+    onShareCustomThemeJson: (AkaCustomThemeDocument) -> Unit = {},
+    onDeleteCustomTheme: (String) -> Unit = {},
     onTrueEinkModeChange: (Boolean) -> Unit = {},
     onTrueEinkBoldTypographyChange: (Boolean) -> Unit = {},
     onPaginatedLibraryModeChange: (Boolean) -> Unit = {},
@@ -84,6 +99,7 @@ fun AppearanceScreen(
     var showSideNavModeDialog by remember { mutableStateOf(false) }
     var showTimeFormatDialog by remember { mutableStateOf(false) }
     var showRelativeTimeDialog by remember { mutableStateOf(false) }
+    var showImportThemeDialog by remember { mutableStateOf(false) }
 
     val alignmentValues = listOf(0, 1, 2)
     val alignmentLabels =
@@ -132,23 +148,25 @@ fun AppearanceScreen(
                     put("theme_preference", 0)
                     put("night_mode_switch", 0)
                     put(Keys.themeDarkAmoled, 0)
+                    put(Keys.themeColoredAmoled, 0)
                     put(Keys.trueEinkMode, 0)
                     put(Keys.trueEinkBoldTypography, 0)
                     put(Keys.paginatedLibraryMode, 0)
                     put("use_large_toolbar", 0)
-                    put("pref_category_details_page", 1)
-                    put(Keys.showChapterMissingWarnings, 1)
-                    put(Keys.themeMangaDetails, 1)
-                    put(Keys.renderDescriptionImages, 1)
-                    put("pref_category_navigation", 2)
-                    put(Keys.hideBottomNavOnScroll, 2)
-                    put("blur_bars", 2)
-                    put(Keys.sideNavIconAlignment, 2)
-                    put(Keys.sideNavMode, 2)
-                    put("by_default_side_nav_info", 3)
-                    put("pref_category_date_time", 4)
-                    put(Keys.timeFormat, 4)
-                    put(Keys.relativeTime, 4)
+                    put("pref_category_custom_themes", 1)
+                    put("pref_category_details_page", 2)
+                    put(Keys.showChapterMissingWarnings, 2)
+                    put(Keys.themeMangaDetails, 2)
+                    put(Keys.renderDescriptionImages, 2)
+                    put("pref_category_navigation", 3)
+                    put(Keys.hideBottomNavOnScroll, 3)
+                    put("blur_bars", 3)
+                    put(Keys.sideNavIconAlignment, 3)
+                    put(Keys.sideNavMode, 3)
+                    put("by_default_side_nav_info", 4)
+                    put("pref_category_date_time", 5)
+                    put(Keys.timeFormat, 5)
+                    put(Keys.relativeTime, 5)
                 }
             }
         val highlightedKey = rememberScrollToKeyEffect(listState, keyToIndex)
@@ -198,6 +216,9 @@ fun AppearanceScreen(
                                 nightMode = nightMode,
                                 systemInDarkTheme = systemInDarkTheme,
                                 amoledDark = themeDarkAmoled,
+                                coloredAmoled = themeColoredAmoled,
+                                hasActiveCustomLight = activeLightCustomThemeId.isNotEmpty(),
+                                hasActiveCustomDark = activeDarkCustomThemeId.isNotEmpty(),
                                 onLightThemeClick = onLightThemeClick,
                                 onDarkThemeClick = onDarkThemeClick,
                                 modifier = Modifier.padding(vertical = 10.dp),
@@ -213,6 +234,18 @@ fun AppearanceScreen(
                                 shapes = shapes,
                                 highlighted = highlightedKey == Keys.themeDarkAmoled,
                             )
+                        }
+                        if (themeDarkAmoled) {
+                            item { shapes ->
+                                SwitchPreferenceRow(
+                                    title = stringResource(R.string.sys_colored_amoled),
+                                    summary = stringResource(R.string.sys_colored_amoled_summary),
+                                    checked = themeColoredAmoled,
+                                    onCheckedChange = onThemeColoredAmoledChange,
+                                    shapes = shapes,
+                                    highlighted = highlightedKey == Keys.themeColoredAmoled,
+                                )
+                            }
                         }
                     }
                     item { shapes ->
@@ -255,6 +288,57 @@ fun AppearanceScreen(
                             onCheckedChange = onUseLargeToolbarChange,
                             shapes = shapes,
                             highlighted = highlightedKey == "use_large_toolbar",
+                        )
+                    }
+                }
+            }
+
+            item(key = "group_custom_themes") {
+                SegmentedPreferenceGroup(
+                    title = stringResource(R.string.sys_custom_themes),
+                    headerHighlighted = highlightedKey == "pref_category_custom_themes",
+                ) {
+                    customThemes.forEach { customTheme ->
+                        item { shapes ->
+                            Surface(
+                                shape = shapes.shape,
+                                color = palette.card,
+                                border = palette.cardBorder?.let { BorderStroke(1.dp, it) },
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                CustomThemeItemRow(
+                                    theme = customTheme,
+                                    isActiveLight = activeLightCustomThemeId == customTheme.id,
+                                    isActiveDark = activeDarkCustomThemeId == customTheme.id,
+                                    onApplyLight = { onApplyCustomLightTheme(customTheme.id) },
+                                    onApplyDark = { onApplyCustomDarkTheme(customTheme.id) },
+                                    onCopyJson = { onCopyCustomThemeJson(customTheme) },
+                                    onShareJson = { onShareCustomThemeJson(customTheme) },
+                                    onDelete = { onDeleteCustomTheme(customTheme.id) },
+                                )
+                            }
+                        }
+                    }
+                    item { shapes ->
+                        ClickPreferenceRow(
+                            title = stringResource(R.string.sys_custom_theme_import_json),
+                            summary = if (customThemes.isEmpty()) stringResource(R.string.sys_custom_themes_empty) else null,
+                            onClick = { showImportThemeDialog = true },
+                            shapes = shapes,
+                        )
+                    }
+                    item { shapes ->
+                        ClickPreferenceRow(
+                            title = stringResource(R.string.sys_custom_theme_import_file),
+                            onClick = onImportCustomThemeFileClick,
+                            shapes = shapes,
+                        )
+                    }
+                    item { shapes ->
+                        ClickPreferenceRow(
+                            title = stringResource(R.string.sys_custom_theme_export_json),
+                            onClick = onExportCurrentThemeJsonClick,
+                            shapes = shapes,
                         )
                     }
                 }
@@ -422,6 +506,15 @@ fun AppearanceScreen(
                     showRelativeTimeDialog = false
                 },
                 onDismiss = { showRelativeTimeDialog = false },
+            )
+        }
+        if (showImportThemeDialog) {
+            ImportThemeJsonDialog(
+                onConfirm = { raw ->
+                    onImportCustomThemeJson(raw)
+                    showImportThemeDialog = false
+                },
+                onDismiss = { showImportThemeDialog = false },
             )
         }
     }

@@ -22,6 +22,7 @@ import app.akaread.data.database.models.Chapter
 import app.akaread.data.database.models.LibraryManga
 import app.akaread.data.database.models.Manga
 import app.akaread.data.download.Downloader
+import app.akaread.data.notification.LiveUpdateNotificationHelper
 import app.akaread.data.notification.NotificationHandler
 import app.akaread.data.notification.NotificationReceiver
 import app.akaread.data.notification.Notifications
@@ -72,6 +73,7 @@ class LibraryUpdateNotifier(
         indeterminate: Boolean = true,
     ): Notification {
         Notifications.ensureChannelsCreated(context)
+        val accentColor = ContextCompat.getColor(context, R.color.primaryAkaRead)
         return context
             .notificationBuilder(Notifications.CHANNEL_LIBRARY_PROGRESS) {
                 setContentTitle(title)
@@ -83,8 +85,16 @@ class LibraryUpdateNotifier(
                 setCategory(NotificationCompat.CATEGORY_PROGRESS)
                 setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
                 setContentIntent(getLibraryIntent())
-                setProgress(max, progress, indeterminate)
-                color = ContextCompat.getColor(context, R.color.primaryAkaRead)
+                color = accentColor
+                LiveUpdateNotificationHelper.applyLiveUpdateProgress(
+                    builder = this,
+                    enabled = preferences.liveUpdateNotifications().get(),
+                    current = progress,
+                    total = max,
+                    indeterminate = indeterminate,
+                    accentColor = accentColor,
+                    displayCount = if (!indeterminate && max > 0) (progress + 1).coerceAtMost(max) else progress,
+                )
                 addAction(
                     R.drawable.ic_notification_close_24dp,
                     context.getString(android.R.string.cancel),
