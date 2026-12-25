@@ -1,5 +1,6 @@
 package app.akaread.ui.reader.bookmark
 
+import android.content.Context
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -39,35 +40,174 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
-import java.io.InputStream
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import app.akaread.R
+import coil3.ImageLoader
 import coil3.compose.AsyncImage
+import coil3.decode.DataSource
+import coil3.decode.ImageSource
+import coil3.fetch.FetchResult
+import coil3.fetch.Fetcher
+import coil3.fetch.SourceFetchResult
+import coil3.key.Keyer
+import coil3.request.ImageRequest
+import coil3.request.Options
+import coil3.size.Precision
+import okio.FileSystem
+import okio.buffer
+import okio.source
+import java.io.InputStream
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.roundToInt
 
 data class ThumbnailScrubberPage(
     val index: Int,
+    val chapterId: Long = 0L,
     val imageModel: Any? = null,
     val streamProvider: (() -> InputStream)? = null,
     val isBookmarked: Boolean = false,
     val bookmarkAccentColor: Int = 0,
 )
+
+class ReaderPageThumbnail(
+    val chapterId: Long,
+    val pageIndex: Int,
+    val streamProvider: () -> InputStream,
+) {
+    val cacheKey: String
+        get() = memoryCacheKey(chapterId, pageIndex)
+
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        if (other !is ReaderPageThumbnail) return false
+        return chapterId == other.chapterId && pageIndex == other.pageIndex
+    }
+
+    override fun hashCode(): Int = 31 * chapterId.hashCode() + pageIndex
+
+    companion object {
+        const val THUMBNAIL_WIDTH_PX = 256
+        const val THUMBNAIL_HEIGHT_PX = 360
+
+        fun memoryCacheKey(
+            chapterId: Long,
+            pageIndex: Int,
+        ): String = "thumb_${chapterId}_$pageIndex"
+    }
+}
+
+class ReaderPageThumbnailKeyer : Keyer<ReaderPageThumbnail> {
+    override fun key(
+        data: ReaderPageThumbnail,
+        options: Options,
+    ): String = keyFor(data)
+
+    companion object {
+        fun keyFor(data: ReaderPageThumbnail): String = data.cacheKey
+    }
+}
+
+class ReaderPageThumbnailFetcher(
+    private val data: ReaderPageThumbnail,
+    private val options: Options,
+) : Fetcher {
+    override suspend fun fetch(): FetchResult = fetchSource(data, options.fileSystem)
+
+    class Factory : Fetcher.Factory<ReaderPageThumbnail> {
+        override fun create(
+            data: ReaderPageThumbnail,
+            options: Options,
+            imageLoader: ImageLoader,
+        ): Fetcher = ReaderPageThumbnailFetcher(data, options)
+
+        override fun equals(other: Any?): Boolean = other is Factory
+
+        override fun hashCode(): Int = javaClass.hashCode()
+    }
+
+    companion object {
+        internal fun fetchSource(
+            data: ReaderPageThumbnail,
+            fileSystem: FileSystem,
+        ): SourceFetchResult {
+            val source = data.streamProvider.invoke().source().buffer()
+            return SourceFetchResult(
+                source = ImageSource(source = source, fileSystem = fileSystem),
+                mimeType = null,
+                dataSource = DataSource.DISK,
+            )
+        }
+    }
+}
+
+internal data class ThumbnailRequestSpec(
+    val data: Any,
+    val memoryCacheKey: String,
+    val widthPx: Int,
+    val heightPx: Int,
+    val usesStreamFetcher: Boolean,
+)
+
+internal fun resolveThumbnailRequestSpec(page: ThumbnailScrubberPage): ThumbnailRequestSpec? {
+    val cacheKey = ReaderPageThumbnail.memoryCacheKey(page.chapterId, page.index)
+    val imageModel = page.imageModel
+    if (imageModel != null) {
+        return ThumbnailRequestSpec(
+            data = imageModel,
+            memoryCacheKey = cacheKey,
+            widthPx = ReaderPageThumbnail.THUMBNAIL_WIDTH_PX,
+            heightPx = ReaderPageThumbnail.THUMBNAIL_HEIGHT_PX,
+            usesStreamFetcher = false,
+        )
+    }
+    val streamProvider = page.streamProvider ?: return null
+    val thumbnail =
+        ReaderPageThumbnail(
+            chapterId = page.chapterId,
+            pageIndex = page.index,
+            streamProvider = streamProvider,
+        )
+    return ThumbnailRequestSpec(
+        data = thumbnail,
+        memoryCacheKey = cacheKey,
+        widthPx = ReaderPageThumbnail.THUMBNAIL_WIDTH_PX,
+        heightPx = ReaderPageThumbnail.THUMBNAIL_HEIGHT_PX,
+        usesStreamFetcher = true,
+    )
+}
+
+private val thumbnailFetcherFactory = ReaderPageThumbnailFetcher.Factory()
+
+internal fun buildThumbnailImageRequest(
+    context: Context,
+    page: ThumbnailScrubberPage,
+): ImageRequest? {
+    val spec = resolveThumbnailRequestSpec(page) ?: return null
+    val builder =
+        ImageRequest
+            .Builder(context)
+            .data(spec.data)
+            .size(spec.widthPx, spec.heightPx)
+            .precision(Precision.INEXACT)
+            .memoryCacheKey(spec.memoryCacheKey)
+    if (spec.usesStreamFetcher) {
+        builder.fetcherFactory(thumbnailFetcherFactory, ReaderPageThumbnail::class)
+    }
+    return builder.build()
+}
 
 data class ThumbnailScrubberState(
     val totalPages: Int,
@@ -376,20 +516,14 @@ private fun ThumbnailPageCard(
                 ).clickable(onClick = onClick),
     ) {
         Box(modifier = Modifier.fillMaxSize()) {
-            val streamBytes by produceState<ByteArray?>(initialValue = null, page.index, page.imageModel, page.streamProvider) {
-                value =
-                    if (page.imageModel == null && page.streamProvider != null) {
-                        withContext(Dispatchers.IO) {
-                            runCatching { page.streamProvider.invoke().use { it.readBytes() } }.getOrNull()
-                        }
-                    } else {
-                        null
-                    }
-            }
-            val resolvedModel: Any? = page.imageModel ?: streamBytes
-            if (resolvedModel != null) {
+            val context = LocalContext.current
+            val imageRequest =
+                remember(page.chapterId, page.index, page.imageModel, page.streamProvider) {
+                    buildThumbnailImageRequest(context, page)
+                }
+            if (imageRequest != null) {
                 AsyncImage(
-                    model = resolvedModel,
+                    model = imageRequest,
                     contentDescription = stringResource(R.string.page_number_label, page.index + 1),
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize(),

@@ -19,6 +19,8 @@ import timber.log.Timber
 import java.io.File
 import java.io.IOException
 import java.io.InputStream
+import java.nio.file.Files
+import java.nio.file.attribute.BasicFileAttributes
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 
@@ -324,7 +326,7 @@ internal class CoverCacheStorage(
 
     fun deleteAllOnlineCovers(): Long {
         var deletedSize = 0L
-        val files = onlineCoverDirectory.listFiles()?.sortedBy { it.lastModified() } ?: return 0L
+        val files = onlineCoverDirectory.listFiles() ?: return 0L
         for (file in files) {
             val length = file.length()
             if (file.delete()) {
@@ -335,19 +337,47 @@ internal class CoverCacheStorage(
     }
 
     fun trimOnlineCovers(maxSizeBytes: Long): Long {
-        val size = DiskUtil.getDirectorySize(onlineCoverDirectory)
-        if (size <= maxSizeBytes) return 0L
-        var deletedSize = 0L
-        val files = onlineCoverDirectory.listFiles()?.sortedBy { it.lastModified() } ?: return 0L
+        val files = onlineCoverDirectory.listFiles() ?: return 0L
+        val entries = ArrayList<OnlineCoverEntry>(files.size)
+        var totalSize = 0L
         for (file in files) {
-            val length = file.length()
-            if (file.delete()) {
-                deletedSize += length
+            val entry = statOnlineCover(file) ?: continue
+            entries.add(entry)
+            totalSize += entry.length
+        }
+        if (totalSize <= maxSizeBytes) return 0L
+        entries.sortWith(compareBy<OnlineCoverEntry> { it.lastModified })
+        var deletedSize = 0L
+        for (entry in entries) {
+            if (entry.file.delete()) {
+                deletedSize += entry.length
             }
-            if (size - deletedSize <= maxSizeBytes) break
+            if (totalSize - deletedSize <= maxSizeBytes) break
         }
         return deletedSize
     }
+
+    private fun statOnlineCover(file: File): OnlineCoverEntry? =
+        try {
+            val attrs = Files.readAttributes(file.toPath(), BasicFileAttributes::class.java)
+            if (!attrs.isRegularFile) {
+                null
+            } else {
+                OnlineCoverEntry(
+                    file = file,
+                    lastModified = attrs.lastModifiedTime().toMillis(),
+                    length = attrs.size(),
+                )
+            }
+        } catch (_: IOException) {
+            null
+        }
+
+    private class OnlineCoverEntry(
+        val file: File,
+        val lastModified: Long,
+        val length: Long,
+    )
 
     fun deleteCachedCoverFile(file: File): Boolean = file.isFile && isManagedCoverFile(file) && file.delete()
 

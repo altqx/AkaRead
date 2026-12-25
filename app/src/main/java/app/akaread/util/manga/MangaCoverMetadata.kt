@@ -14,6 +14,7 @@ import kotlinx.coroutines.launch
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
 
 /** Object that holds info about a covers size ratio + dominant colors */
 object MangaCoverMetadata {
@@ -21,6 +22,9 @@ object MangaCoverMetadata {
     private var coverRatioMap = ConcurrentHashMap<Long, Float>()
     @Volatile
     private var coverColorMap = ConcurrentHashMap<Long, Pair<Int, Int>>()
+    @Volatile
+    private var vibrantCoverColorMap = ConcurrentHashMap<Long, Int>()
+    private val dirty = AtomicBoolean(false)
     private val preferences by fromAppGraph { it.preferencesHelper }
     private val coverCache by fromAppGraph { it.coverCache }
 
@@ -43,37 +47,21 @@ object MangaCoverMetadata {
         )
 
     fun load() {
-        val ratios = preferences.coverRatios().get()
-        coverRatioMap =
-            ConcurrentHashMap(
-                ratios
-                    .mapNotNull {
-                        val splits = it.split("|")
-                        val id = splits.firstOrNull()?.toLongOrNull()
-                        val ratio = splits.lastOrNull()?.toFloatOrNull()
-                        if (id != null && ratio != null) {
-                            id to ratio
-                        } else {
-                            null
-                        }
-                    }.toMap(),
-            )
-        val colors = preferences.coverColors().get()
-        coverColorMap =
-            ConcurrentHashMap(
-                colors
-                    .mapNotNull {
-                        val splits = it.split("|")
-                        val id = splits.firstOrNull()?.toLongOrNull()
-                        val color = splits.getOrNull(1)?.toIntOrNull()
-                        val textColor = splits.getOrNull(2)?.toIntOrNull()
-                        if (id != null && color != null) {
-                            id to (color to (textColor ?: 0))
-                        } else {
-                            null
-                        }
-                    }.toMap(),
-            )
+        loadFrom(
+            ratios = preferences.coverRatios().get(),
+            colors = preferences.coverColors().get(),
+        )
+    }
+
+    internal fun loadFrom(
+        ratios: Set<String>,
+        colors: Set<String>,
+    ) {
+        coverRatioMap = parseCoverRatios(ratios)
+        val (dominant, vibrant) = parseCoverColors(colors)
+        coverColorMap = dominant
+        vibrantCoverColorMap = vibrant
+        dirty.set(false)
     }
 
     fun setRatioAndColors(
@@ -81,22 +69,15 @@ object MangaCoverMetadata {
         ogFile: File? = null,
         force: Boolean = false,
     ) {
+        if (manga.id == null) return
         if (!manga.favorite) {
             remove(manga)
         }
         if (manga.vibrantCoverColor != null && !manga.favorite) return
-        // Nothing left to read off the cover, and this otherwise runs for every one that scrolls
-        // into view - a manga only reaches this state once, the first time all three are found
-        if (!force &&
-            manga.favorite &&
-            getRatio(manga) != null &&
-            manga.dominantCoverColors != null &&
-            manga.vibrantCoverColor != null
-        ) {
+        if (!force && hasCompleteMetadata(manga)) {
             return
         }
         val file = ogFile ?: coverCache.getCustomCoverFile(manga).takeIf { it.exists() } ?: coverCache.getCoverFile(manga)
-        // if the file exists and the there was still an error then the file is corrupted
         if (file.exists()) {
             val options = BitmapFactory.Options()
             val hasVibrantColor = if (manga.favorite) manga.vibrantCoverColor != null else true
@@ -138,10 +119,22 @@ object MangaCoverMetadata {
         }
     }
 
+    fun hasCompleteMetadata(manga: Manga): Boolean {
+        val id = manga.id ?: return false
+        return manga.favorite &&
+            coverRatioMap.containsKey(id) &&
+            coverColorMap.containsKey(id) &&
+            vibrantCoverColorMap.containsKey(id)
+    }
+
     fun remove(manga: Manga) {
         val id = manga.id ?: return
-        coverRatioMap.remove(id)
-        coverColorMap.remove(id)
+        val removedRatio = coverRatioMap.remove(id) != null
+        val removedColor = coverColorMap.remove(id) != null
+        val removedVibrant = vibrantCoverColorMap.remove(id) != null
+        if (removedRatio || removedColor || removedVibrant) {
+            dirty.set(true)
+        }
     }
 
     fun addCoverRatio(
@@ -149,7 +142,9 @@ object MangaCoverMetadata {
         ratio: Float,
     ) {
         val id = manga.id ?: return
-        coverRatioMap[id] = ratio
+        if (coverRatioMap.put(id, ratio) != ratio) {
+            dirty.set(true)
+        }
     }
 
     fun addCoverColor(
@@ -158,17 +153,126 @@ object MangaCoverMetadata {
         @ColorInt textColor: Int,
     ) {
         val id = manga.id ?: return
-        coverColorMap[id] = color to textColor
+        val next = color to textColor
+        if (coverColorMap.put(id, next) != next) {
+            dirty.set(true)
+        }
     }
 
     fun getColors(manga: Manga): Pair<Int, Int>? = manga.id?.let { coverColorMap[it] }
 
     fun getRatio(manga: Manga): Float? = manga.id?.let { coverRatioMap[it] }
 
+    fun getVibrantColor(manga: Manga): Int? = manga.id?.let { vibrantCoverColorMap[it] }
+
+    fun setVibrantColor(
+        manga: Manga,
+        @ColorInt color: Int?,
+    ) {
+        val id = manga.id ?: return
+        val changed =
+            if (color == null) {
+                vibrantCoverColorMap.remove(id) != null
+            } else {
+                vibrantCoverColorMap.put(id, color) != color
+            }
+        if (changed) {
+            dirty.set(true)
+        }
+    }
+
     fun savePrefs() {
-        val mapCopy = coverRatioMap.toMap()
-        preferences.coverRatios().set(mapCopy.map { "${it.key}|${it.value}" }.toSet())
-        val mapColorCopy = coverColorMap.toMap()
-        preferences.coverColors().set(mapColorCopy.map { "${it.key}|${it.value.first}|${it.value.second}" }.toSet())
+        if (!dirty.compareAndSet(true, false)) return
+        metadataScope.launch {
+            runCatching {
+                val (ratios, colors) = snapshotPrefs()
+                preferences.coverRatios().set(ratios)
+                preferences.coverColors().set(colors)
+            }.onFailure {
+                dirty.set(true)
+            }
+        }
+    }
+
+    internal fun savePrefsIfDirty(persist: (ratios: Set<String>, colors: Set<String>) -> Unit): Boolean {
+        if (!dirty.compareAndSet(true, false)) return false
+        try {
+            val (ratios, colors) = snapshotPrefs()
+            persist(ratios, colors)
+            return true
+        } catch (t: Throwable) {
+            dirty.set(true)
+            throw t
+        }
+    }
+
+    internal fun isDirtyForTest(): Boolean = dirty.get()
+
+    internal fun snapshotPrefs(): Pair<Set<String>, Set<String>> {
+        val ratios = serializeCoverRatios(coverRatioMap.toMap())
+        val colors = serializeCoverColors(coverColorMap.toMap(), vibrantCoverColorMap.toMap())
+        return ratios to colors
+    }
+
+    internal fun clearForTest() {
+        coverRatioMap = ConcurrentHashMap()
+        coverColorMap = ConcurrentHashMap()
+        vibrantCoverColorMap = ConcurrentHashMap()
+        dirty.set(false)
+    }
+
+    internal fun parseCoverRatios(ratios: Set<String>): ConcurrentHashMap<Long, Float> {
+        val map = ConcurrentHashMap<Long, Float>(ratios.size)
+        for (entry in ratios) {
+            val splits = entry.split("|")
+            val id = splits.firstOrNull()?.toLongOrNull()
+            val ratio = splits.lastOrNull()?.toFloatOrNull()
+            if (id != null && ratio != null) {
+                map[id] = ratio
+            }
+        }
+        return map
+    }
+
+    internal fun parseCoverColors(
+        colors: Set<String>,
+    ): Pair<ConcurrentHashMap<Long, Pair<Int, Int>>, ConcurrentHashMap<Long, Int>> {
+        val dominant = ConcurrentHashMap<Long, Pair<Int, Int>>(colors.size)
+        val vibrant = ConcurrentHashMap<Long, Int>(colors.size)
+        for (entry in colors) {
+            val splits = entry.split("|")
+            val id = splits.firstOrNull()?.toLongOrNull() ?: continue
+            val color = splits.getOrNull(1)?.toIntOrNull()
+            val textColor = splits.getOrNull(2)?.toIntOrNull()
+            if (color != null) {
+                dominant[id] = color to (textColor ?: 0)
+            }
+            val vibrantColor = splits.getOrNull(3)?.toIntOrNull()
+            if (vibrantColor != null) {
+                vibrant[id] = vibrantColor
+            }
+        }
+        return dominant to vibrant
+    }
+
+    internal fun serializeCoverRatios(ratios: Map<Long, Float>): Set<String> =
+        ratios.entries.mapTo(LinkedHashSet(ratios.size)) { "${it.key}|${it.value}" }
+
+    internal fun serializeCoverColors(
+        colors: Map<Long, Pair<Int, Int>>,
+        vibrantColors: Map<Long, Int>,
+    ): Set<String> {
+        val result = LinkedHashSet<String>(colors.size)
+        for ((id, dominant) in colors) {
+            val vibrant = vibrantColors[id]
+            result.add(
+                if (vibrant != null) {
+                    "$id|${dominant.first}|${dominant.second}|$vibrant"
+                } else {
+                    "$id|${dominant.first}|${dominant.second}"
+                },
+            )
+        }
+        return result
     }
 }
