@@ -16,12 +16,116 @@ concurrency:
   cancel-in-progress: true
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
-  build:
-    name: Build & Release APK
+  preflight:
+    name: Preflight
     runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      should_release: ${{ steps.gate.outputs.should_release }}
+      version_tag: ${{ steps.gate.outputs.version_tag }}
+      last_release: ${{ steps.last_release.outputs.tag_name }}
+
+    steps:
+      - name: Determine release gate
+        id: gate
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_VERSION: ${{ github.event.inputs.version }}
+          HEAD_COMMIT_MESSAGE: ${{ github.event.head_commit.message }}
+        run: |
+          if [ "$EVENT_NAME" = "workflow_dispatch" ] && [ -n "$INPUT_VERSION" ]; then
+            echo "should_release=true" >> "$GITHUB_OUTPUT"
+            echo "version_tag=v${INPUT_VERSION}" >> "$GITHUB_OUTPUT"
+          elif [[ "$HEAD_COMMIT_MESSAGE" == "Version "* ]]; then
+            first_line="${HEAD_COMMIT_MESSAGE%%$'\n'*}"
+            first_line="${first_line%$'\r'}"
+            version="${first_line#Version }"
+            if [ -n "$version" ]; then
+              echo "should_release=true" >> "$GITHUB_OUTPUT"
+              echo "version_tag=v${version}" >> "$GITHUB_OUTPUT"
+            else
+              echo "should_release=false" >> "$GITHUB_OUTPUT"
+            fi
+          else
+            echo "should_release=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Checkout
+        if: steps.gate.outputs.should_release == 'true'
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+
+      - name: Get previous release
+        id: last_release
+        if: steps.gate.outputs.should_release == 'true'
+        uses: InsonusK/get-latest-release@f8686e4d0b2be19a66677ad5fa2f22c38ef43b62 # v1.0.1
+        with:
+          myToken: ${{ github.token }}
+          exclude_types: "draft|prerelease"
+          view_top: 1
+
+      - name: Generate changelog
+        if: steps.gate.outputs.should_release == 'true'
+        env:
+          LAST_RELEASE: ${{ steps.last_release.outputs.tag_name }}
+        run: |
+          if [ -n "$LAST_RELEASE" ]; then
+            git log --no-merges --pretty=tformat:'* %s (@%aN)' "${LAST_RELEASE}.." > changelog.md
+          else
+            git log --no-merges --pretty=tformat:'* %s (@%aN)' > changelog.md
+          fi
+
+      - name: Upload changelog
+        if: steps.gate.outputs.should_release == 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          name: release-changelog
+          path: changelog.md
+          retention-days: 1
+          if-no-files-found: error
+
+  unit-tests:
+    name: Unit Tests
+    needs: preflight
+    if: needs.preflight.outputs.should_release == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 1
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v5
+        with:
+          java-version: 21
+          distribution: temurin
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6
+        with:
+          cache-cleanup: on-success
+
+      - name: Copy CI gradle.properties
+        run: |
+          mkdir -p ~/.gradle
+          cp .github/runner-files/ci-gradle.properties ~/.gradle/gradle.properties
+
+      - name: Run unit tests
+        run: ./gradlew testAllUnitTests -x formatKotlin
+
+  build-release:
+    name: Build Standard Release APK
+    needs: preflight
+    if: needs.preflight.outputs.should_release == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
 
     steps:
       - name: Checkout
@@ -37,6 +141,8 @@ jobs:
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6
+        with:
+          cache-cleanup: on-success
 
       - name: Copy CI gradle.properties
         run: |
@@ -50,53 +156,48 @@ jobs:
         run: |
           printf '%s' "$GOOGLE_SERVICES_JSON" > app/google-services.json
 
-      - name: Get previous release
-        id: last_release
-        uses: InsonusK/get-latest-release@f8686e4d0b2be19a66677ad5fa2f22c38ef43b62 # v1.0.1
-        with:
-          myToken: ${{ github.token }}
-          exclude_types: "draft|prerelease"
-          view_top: 1
-
-      - name: Get tag name from inputs
-        if: github.event.inputs.version != ''
-        env:
-          INPUT_VERSION: ${{ github.event.inputs.version }}
-        run: |
-          echo "VERSION_TAG=v${INPUT_VERSION}" >> "$GITHUB_ENV"
-
-      - name: Get tag name from head commit message
-        if: startsWith(github.event.head_commit.message, 'Version ')
-        env:
-          HEAD_COMMIT_MESSAGE: ${{ github.event.head_commit.message }}
-        run: |
-          VERSION="${HEAD_COMMIT_MESSAGE}"
-          echo "VERSION_TAG=v${VERSION:8}" >> "$GITHUB_ENV"
-
-      - name: Prepare changelog
-        run: |
-          set -e
-          {
-            echo "COMMIT_LOGS<<EOF"
-            git log --no-merges --pretty=tformat:'* %s (@%aN)' "${{ steps.last_release.outputs.tag_name }}.."
-            echo "EOF"
-          } >> "$GITHUB_ENV"
-
-      - name: Run unit tests
-        run: ./gradlew testAllUnitTests -x formatKotlin
-
       - name: Build Standard Release APK
         run: ./gradlew :app:assembleStandardRelease -x formatKotlin
 
+      - name: Upload unsigned release APKs
+        uses: actions/upload-artifact@v7
+        with:
+          name: unsigned-release-apks
+          path: app/build/outputs/apk/standard/release/*.apk
+          retention-days: 1
+          if-no-files-found: error
+          compression-level: 0
+
+  publish-release:
+    name: Sign & Publish Release
+    needs: [preflight, unit-tests, build-release]
+    if: needs.preflight.outputs.should_release == 'true'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    timeout-minutes: 10
+
+    steps:
+      - name: Download unsigned release APKs
+        uses: actions/download-artifact@v8
+        with:
+          name: unsigned-release-apks
+          path: app/build/outputs/apk/standard/release
+
+      - name: Download changelog
+        uses: actions/download-artifact@v8
+        with:
+          name: release-changelog
+          path: .
+
       - name: Detect installed build-tools version
-        if: env.VERSION_TAG != ''
         run: |
-          BTV=$(ls -1 "${ANDROID_SDK_ROOT}/build-tools" | sort -V | tail -1)
+          ANDROID_DIR="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          BTV=$(ls -1 "${ANDROID_DIR}/build-tools" | sort -V | tail -1)
           echo "Using build-tools $BTV"
           echo "BUILD_TOOLS_VERSION=$BTV" >> "$GITHUB_ENV"
 
       - name: Sign APK
-        if: env.VERSION_TAG != ''
         uses: r0adkll/sign-android-release@349ebdef58775b1e0d8099458af0816dc79b6407 # v1
         with:
           releaseDirectory: app/build/outputs/apk/standard/release
@@ -107,50 +208,50 @@ jobs:
         env:
           BUILD_TOOLS_VERSION: ${{ env.BUILD_TOOLS_VERSION }}
 
-      - name: Prepare release artifacts & checksums
-        if: env.VERSION_TAG != ''
+      - name: Prepare release artifacts, checksums & notes
+        env:
+          VERSION_TAG: ${{ needs.preflight.outputs.version_tag }}
+          LAST_RELEASE: ${{ needs.preflight.outputs.last_release }}
         run: |
           set -e
           OUT=app/build/outputs/apk/standard/release
 
-          mv "$OUT/app-standard-universal-release-unsigned-signed.apk" "AkaRead-${{ env.VERSION_TAG }}.apk"
-          echo "APK_UNIVERSAL_SHA=$(sha256sum "AkaRead-${{ env.VERSION_TAG }}.apk" | awk '{ print $1 }')" >> "$GITHUB_ENV"
+          mv "$OUT/app-standard-universal-release-unsigned-signed.apk" "AkaRead-${VERSION_TAG}.apk"
+          APK_UNIVERSAL_SHA=$(sha256sum "AkaRead-${VERSION_TAG}.apk" | awk '{ print $1 }')
 
+          declare -A APK_SHA
           for abi in arm64-v8a armeabi-v7a x86 x86_64; do
-            cp "$OUT/app-standard-$abi-release-unsigned-signed.apk" "AkaRead-$abi-${{ env.VERSION_TAG }}.apk"
-            sha=$(sha256sum "AkaRead-$abi-${{ env.VERSION_TAG }}.apk" | awk '{ print $1 }')
-            key=$(echo "APK_${abi}_SHA" | tr 'a-z-' 'A-Z_')
-            echo "$key=$sha" >> "$GITHUB_ENV"
+            cp "$OUT/app-standard-$abi-release-unsigned-signed.apk" "AkaRead-$abi-${VERSION_TAG}.apk"
+            APK_SHA[$abi]=$(sha256sum "AkaRead-$abi-${VERSION_TAG}.apk" | awk '{ print $1 }')
           done
 
+          {
+            printf '[Full changelog %s -> %s](https://github.com/%s/compare/%s...%s)\n' \
+              "$LAST_RELEASE" "$VERSION_TAG" "$GITHUB_REPOSITORY" "$LAST_RELEASE" "$VERSION_TAG"
+            printf '## AkaRead updates\n'
+            cat changelog.md
+            printf '\n---\n\n### Checksums\n\n'
+            printf '| Variant | SHA-256 |\n'
+            printf '| ------- | ------- |\n'
+            printf '| Universal | %s |\n' "$APK_UNIVERSAL_SHA"
+            printf '| arm64-v8a | %s |\n' "${APK_SHA[arm64-v8a]}"
+            printf '| armeabi-v7a | %s |\n' "${APK_SHA[armeabi-v7a]}"
+            printf '| x86 | %s |\n' "${APK_SHA[x86]}"
+            printf '| x86_64 | %s |\n' "${APK_SHA[x86_64]}"
+          } > release-body.md
+
       - name: Create Release
-        if: env.VERSION_TAG != ''
         uses: softprops/action-gh-release@b8fc24e13ab96efed5a0dd7ec0e96411a26065e3 # v3
         with:
-          tag_name: ${{ env.VERSION_TAG }}
-          name: AkaRead ${{ env.VERSION_TAG }}
-          body: |
-            [Full changelog ${{ steps.last_release.outputs.tag_name }} -> ${{ env.VERSION_TAG }}](https://github.com/${{ github.repository }}/compare/${{ steps.last_release.outputs.tag_name }}...${{ env.VERSION_TAG }})
-            ## AkaRead updates
-            ${{ env.COMMIT_LOGS }}
-
-            ---
-
-            ### Checksums
-
-            | Variant | SHA-256 |
-            | ------- | ------- |
-            | Universal | ${{ env.APK_UNIVERSAL_SHA }} |
-            | arm64-v8a | ${{ env.APK_ARM64_V8A_SHA }} |
-            | armeabi-v7a | ${{ env.APK_ARMEABI_V7A_SHA }} |
-            | x86 | ${{ env.APK_X86_SHA }} |
-            | x86_64 | ${{ env.APK_X86_64_SHA }} |
+          tag_name: ${{ needs.preflight.outputs.version_tag }}
+          name: AkaRead ${{ needs.preflight.outputs.version_tag }}
+          body_path: release-body.md
           files: |
-            AkaRead-${{ env.VERSION_TAG }}.apk
-            AkaRead-arm64-v8a-${{ env.VERSION_TAG }}.apk
-            AkaRead-armeabi-v7a-${{ env.VERSION_TAG }}.apk
-            AkaRead-x86-${{ env.VERSION_TAG }}.apk
-            AkaRead-x86_64-${{ env.VERSION_TAG }}.apk
+            AkaRead-${{ needs.preflight.outputs.version_tag }}.apk
+            AkaRead-arm64-v8a-${{ needs.preflight.outputs.version_tag }}.apk
+            AkaRead-armeabi-v7a-${{ needs.preflight.outputs.version_tag }}.apk
+            AkaRead-x86-${{ needs.preflight.outputs.version_tag }}.apk
+            AkaRead-x86_64-${{ needs.preflight.outputs.version_tag }}.apk
           draft: true
           prerelease: false
         env:
