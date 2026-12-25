@@ -17,6 +17,8 @@ import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
 import androidx.preference.PreferenceManager
 import app.akaread.R
+import app.akaread.data.download.DownloadScheduleCalculator
+import app.akaread.data.download.ScheduledDownloadWorker
 import app.akaread.data.preference.PreferencesHelper
 import app.akaread.data.preference.TypeSafeSharedPreferences
 import app.akaread.data.storage.StorageManager
@@ -63,6 +65,14 @@ fun DownloadsSettingsScreen(
     val excludeCategoriesInDownloadNew by preferences.excludeCategoriesInDownloadNew().collectAsState()
     val autoDownloadWhileReading by preferences.autoDownloadWhileReading().collectAsState()
     val deleteRemovedChapters by preferences.deleteRemovedChapters().collectAsState()
+    val offlineMode by preferences.offlineMode().collectAsState()
+    val splitLocalTankobonArchives by preferences.splitLocalTankobonArchives().collectAsState()
+    val scheduleEnabled by preferences.downloadScheduleEnabled().collectAsState()
+    val scheduleStartMinutes by preferences.downloadScheduleStartMinutes().collectAsState()
+    val scheduleEndMinutes by preferences.downloadScheduleEndMinutes().collectAsState()
+    val scheduleRequireUnmetered by preferences.downloadScheduleRequireUnmetered().collectAsState()
+    val scheduleRequireCharging by preferences.downloadScheduleRequireCharging().collectAsState()
+    val scheduleRequireBatteryNotLow by preferences.downloadScheduleRequireBatteryNotLow().collectAsState()
 
     val flowPrefs =
         remember(context) {
@@ -113,6 +123,10 @@ fun DownloadsSettingsScreen(
     var showRemoveExcludeCategoriesDialog by remember { mutableStateOf(false) }
     var showDownloadNewCategoriesDialog by remember { mutableStateOf(false) }
     var showAutoDownloadDialog by remember { mutableStateOf(false) }
+    var showScheduleStartDialog by remember { mutableStateOf(false) }
+    var showScheduleEndDialog by remember { mutableStateOf(false) }
+    val hourValues = remember { (0 until 24).map { it * 60 } }
+    val hourEntries = remember { hourValues.map(DownloadScheduleCalculator::formatMinutes) }
 
     val listState = rememberLazyListState()
     val keyToIndex =
@@ -140,6 +154,10 @@ fun DownloadsSettingsScreen(
                 put("download_ahead_info", 4)
                 put("category_automatic_removal", 5)
                 put(Keys.deleteRemovedChapters, 5)
+                put("category_download_schedule", 6)
+                put(Keys.downloadScheduleEnabled, 6)
+                put(Keys.offlineMode, 6)
+                put(Keys.splitLocalTankobonArchives, 6)
             }
         }
     val highlightedKey = rememberScrollToKeyEffect(listState, keyToIndex)
@@ -380,6 +398,120 @@ fun DownloadsSettingsScreen(
                 }
             }
         }
+
+        item(key = "group_download_schedule") {
+            SegmentedPreferenceGroup(
+                title = stringResource(R.string.storage_schedule_category),
+                headerHighlighted = highlightedKey == "category_download_schedule",
+            ) {
+                item { shapes ->
+                    SwitchPreferenceRow(
+                        title = stringResource(R.string.storage_schedule_enabled),
+                        summary = stringResource(R.string.storage_schedule_enabled_summary),
+                        checked = scheduleEnabled,
+                        onCheckedChange = { enabled ->
+                            preferences.downloadScheduleEnabled().set(enabled)
+                            if (enabled) {
+                                ScheduledDownloadWorker.scheduleNextWindow(context, preferences)
+                            } else {
+                                ScheduledDownloadWorker.cancel(context)
+                            }
+                        },
+                        shapes = shapes,
+                        highlighted = highlightedKey == Keys.downloadScheduleEnabled,
+                    )
+                }
+                if (scheduleEnabled) {
+                    item { shapes ->
+                        ListPreferenceRow(
+                            title = stringResource(R.string.storage_schedule_start_time),
+                            summary = DownloadScheduleCalculator.formatMinutes(scheduleStartMinutes),
+                            onClick = { showScheduleStartDialog = true },
+                            shapes = shapes,
+                        )
+                    }
+                    item { shapes ->
+                        ListPreferenceRow(
+                            title = stringResource(R.string.storage_schedule_end_time),
+                            summary = DownloadScheduleCalculator.formatMinutes(scheduleEndMinutes),
+                            onClick = { showScheduleEndDialog = true },
+                            shapes = shapes,
+                        )
+                    }
+                    item { shapes ->
+                        SwitchPreferenceRow(
+                            title = stringResource(R.string.storage_schedule_require_unmetered),
+                            checked = scheduleRequireUnmetered,
+                            onCheckedChange = { preferences.downloadScheduleRequireUnmetered().set(it) },
+                            shapes = shapes,
+                        )
+                    }
+                    item { shapes ->
+                        SwitchPreferenceRow(
+                            title = stringResource(R.string.storage_schedule_require_charging),
+                            checked = scheduleRequireCharging,
+                            onCheckedChange = { preferences.downloadScheduleRequireCharging().set(it) },
+                            shapes = shapes,
+                        )
+                    }
+                    item { shapes ->
+                        SwitchPreferenceRow(
+                            title = stringResource(R.string.storage_schedule_require_battery_not_low),
+                            checked = scheduleRequireBatteryNotLow,
+                            onCheckedChange = { preferences.downloadScheduleRequireBatteryNotLow().set(it) },
+                            shapes = shapes,
+                        )
+                    }
+                }
+                item { shapes ->
+                    SwitchPreferenceRow(
+                        title = stringResource(R.string.storage_offline_mode_title),
+                        summary = stringResource(R.string.storage_offline_mode_summary),
+                        checked = offlineMode,
+                        onCheckedChange = { preferences.offlineMode().set(it) },
+                        shapes = shapes,
+                        highlighted = highlightedKey == Keys.offlineMode,
+                    )
+                }
+                item { shapes ->
+                    SwitchPreferenceRow(
+                        title = stringResource(R.string.storage_tankobon_split_title),
+                        summary = stringResource(R.string.storage_tankobon_split_summary),
+                        checked = splitLocalTankobonArchives,
+                        onCheckedChange = { preferences.splitLocalTankobonArchives().set(it) },
+                        shapes = shapes,
+                        highlighted = highlightedKey == Keys.splitLocalTankobonArchives,
+                    )
+                }
+            }
+        }
+    }
+
+    if (showScheduleStartDialog) {
+        IntListDialog(
+            title = stringResource(R.string.storage_schedule_start_time),
+            entries = hourEntries,
+            entryValues = hourValues,
+            selectedValue = scheduleStartMinutes,
+            onSelect = {
+                preferences.downloadScheduleStartMinutes().set(it)
+                if (scheduleEnabled) ScheduledDownloadWorker.scheduleNextWindow(context, preferences)
+            },
+            onDismiss = { showScheduleStartDialog = false },
+        )
+    }
+    if (showScheduleEndDialog) {
+        IntListDialog(
+            title = stringResource(R.string.storage_schedule_end_time),
+            entries = hourEntries,
+            entryValues = hourValues,
+            selectedValue = scheduleEndMinutes,
+            onSelect = {
+                preferences.downloadScheduleEndMinutes().set(it)
+                if (scheduleEnabled) ScheduledDownloadWorker.scheduleNextWindow(context, preferences)
+            },
+            onDismiss = { showScheduleEndDialog = false },
+        )
     }
 
     if (showRemoveAfterReadDialog) {

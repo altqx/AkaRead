@@ -1525,6 +1525,7 @@ class MangaDetailsController :
         menu.findItem(R.id.action_migrate)?.isVisible = !presenter.isLockedFromSearch &&
             !presenter.manga.isLocal() &&
             presenter.manga.favorite
+        menu.findItem(R.id.action_export_series)?.isVisible = !presenter.isLockedFromSearch
         (activity as? MainActivity)?.requestShellSync()
     }
 
@@ -1544,6 +1545,7 @@ class MangaDetailsController :
                         listOf(mangaId),
                     )
                 }
+            R.id.action_export_series -> showExportSeriesDialog()
             R.id.action_mark_all_as_read -> {
                 activity
                     ?.materialAlertDialog()
@@ -1578,6 +1580,64 @@ class MangaDetailsController :
             else -> return super.onOptionsItemSelected(item)
         }
         return true
+    }
+
+    private fun showExportSeriesDialog() {
+        val act = activity ?: return
+        val currentManga = manga ?: return
+        val mangaId = currentManga.id ?: return
+        val isLocal = currentManga.isLocal()
+        val formats =
+            buildList {
+                if (!isLocal) {
+                    add(app.akaread.data.export.SeriesExportFormat.LOCAL_SOURCE to act.getString(R.string.storage_export_format_local))
+                }
+                add(app.akaread.data.export.SeriesExportFormat.FLAT_CBZ to act.getString(R.string.storage_export_format_cbz))
+                add(app.akaread.data.export.SeriesExportFormat.FXL_EPUB to act.getString(R.string.storage_export_format_epub))
+            }
+        act.materialAlertDialog()
+            .setTitle(R.string.storage_export_series)
+            .setItems(formats.map { it.second }.toTypedArray()) { _, idx ->
+                val chosenFormat = formats[idx].first
+                if (chosenFormat == app.akaread.data.export.SeriesExportFormat.FXL_EPUB) {
+                    showEpubPresetDialog(mangaId)
+                } else {
+                    app.akaread.data.export.SeriesExportJob.enqueue(
+                        context = act,
+                        mangaId = mangaId,
+                        format = chosenFormat,
+                    )
+                    act.toast(R.string.storage_export_started)
+                }
+            }.setNegativeButton(android.R.string.cancel, null)
+            .show()
+    }
+
+    private fun showEpubPresetDialog(mangaId: Long) {
+        val act = activity ?: return
+        val presets = app.akaread.data.export.EreaderExportPreset.entries
+        val defaultIdx =
+            presets
+                .indexOf(app.akaread.data.export.EreaderExportPreset.fromId(presenter.preferences.ereaderExportPreset().get()))
+                .coerceAtLeast(0)
+        var selectedIdx = defaultIdx
+        act.materialAlertDialog()
+            .setTitle(R.string.storage_export_preset_label)
+            .setSingleChoiceItems(presets.map { it.displayName }.toTypedArray(), defaultIdx) { _, which ->
+                selectedIdx = which
+            }.setPositiveButton(android.R.string.ok) { _, _ ->
+                val preset = presets[selectedIdx]
+                presenter.preferences.ereaderExportPreset().set(preset.id)
+                app.akaread.data.export.SeriesExportJob.enqueue(
+                    context = act,
+                    mangaId = mangaId,
+                    format = app.akaread.data.export.SeriesExportFormat.FXL_EPUB,
+                    preset = preset,
+                    rightToLeft = true,
+                )
+                act.toast(R.string.storage_export_started)
+            }.setNegativeButton(android.R.string.cancel, null)
+            .show()
     }
 
     fun saveCover() {

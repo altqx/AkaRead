@@ -68,6 +68,7 @@ import app.akaread.util.chapter.syncChaptersWithSource
 import app.akaread.util.chapter.updateTrackChapterRead
 import app.akaread.util.isLocal
 import app.akaread.util.storage.DiskUtil
+import app.akaread.util.storage.archive.ArchivePasswordVault
 import app.akaread.util.storage.getUriCompat
 import app.akaread.util.system.ImageUtil
 import app.akaread.util.system.connectivityManager
@@ -195,8 +196,16 @@ class ReaderViewModel(
             dbChapters.find { it.id == chapterId }
                 ?: error("Requested chapter of id $chapterId not found in chapter list")
 
-        val chaptersForReader =
+        val filteredBySettings =
             chapterFilter.filterChaptersForReader(dbChapters, manga, selectedChapter)
+        val chaptersForReader =
+            if (isOfflineSession && manga.source != LocalSource.ID) {
+                filteredBySettings.filter { ch ->
+                    ch.id == selectedChapter.id || downloadManager.isChapterDownloaded(ch, manga, skipCache = false)
+                }
+            } else {
+                filteredBySettings
+            }
         val chapterSort = ChapterSort(manga, chapterFilter, preferences)
         chaptersForReader.sortedWith(chapterSort.sortComparator(true)).map(::ReaderChapter)
     }
@@ -207,6 +216,12 @@ class ReaderViewModel(
 
     @Volatile
     private var isInIncognitoCategory: Boolean = false
+
+    @Volatile
+    private var isOfflineSession: Boolean = false
+
+    private val sessionPassphrases = mutableListOf<CharArray>()
+    private val archivePasswordVault: ArchivePasswordVault by lazy { AppGraph.get().archivePasswordVault }
 
     private val checkTrackers: (Manga) -> Unit = { manga ->
         val tracks = db.getTracks(manga).executeAsBlocking()
@@ -283,13 +298,65 @@ class ReaderViewModel(
      * Initializes this presenter with the given [mangaId] and [initialChapterId]. This method will
      * fetch the manga from the database and initialize the initial chapter.
      */
+    fun addSessionArchivePassphrase(
+        password: CharArray,
+        saveForArchive: Boolean = false,
+        saveForSeries: Boolean = false,
+        saveToVault: Boolean = false,
+    ) {
+        if (password.isEmpty()) return
+        synchronized(sessionPassphrases) {
+            sessionPassphrases.add(0, password.copyOf())
+        }
+        val currentManga = manga
+        val currentChapter = chapterList.firstOrNull { it.chapter.id == chapterId }?.chapter
+        if (saveForArchive && currentManga?.source == LocalSource.ID && currentChapter != null) {
+            val localSource = sourceManager.get(LocalSource.ID) as? LocalSource
+            val format = runCatching { localSource?.getFormat(currentChapter) }.getOrNull()
+            if (format is LocalSource.Format.Archive) {
+                runCatching { archivePasswordVault.saveForArchive(format.file.canonicalPath, password) }
+            }
+        }
+        if (saveForSeries && currentManga != null) {
+            runCatching { archivePasswordVault.saveForSeries(currentManga.url, password) }
+        }
+        if (saveToVault) {
+            runCatching { archivePasswordVault.saveGlobalPassword(password, label = currentManga?.title.orEmpty()) }
+        }
+    }
+
+    suspend fun retryInitialChapter(): Result<Boolean> {
+        val currentLoader = loader ?: return Result.failure(IllegalStateException("Chapter loader not initialized"))
+        val target = chapterList.firstOrNull { it.chapter.id == chapterId }
+            ?: return Result.failure(IllegalStateException("Chapter not found"))
+        return withIOContext {
+            try {
+                target.state = ReaderChapter.State.Wait
+                loadChapter(currentLoader, target)
+                Result.success(true)
+            } catch (e: Throwable) {
+                Result.failure(e)
+            }
+        }
+    }
+
+    override fun onCleared() {
+        synchronized(sessionPassphrases) {
+            sessionPassphrases.forEach { it.fill('\u0000') }
+            sessionPassphrases.clear()
+        }
+        super.onCleared()
+    }
+
     suspend fun init(
         mangaId: Long,
         initialChapterId: Long,
+        offlineSession: Boolean = false,
     ): Result<Boolean> {
         if (!needsInit()) return Result.success(true)
         return withIOContext {
             try {
+                isOfflineSession = offlineSession || preferences.offlineMode().get()
                 val manga = db.getManga(mangaId).executeAsBlocking()
                 if (manga != null) {
                     mutableState.update { it.copy(manga = manga) }
@@ -317,6 +384,11 @@ class ReaderViewModel(
                             source = source,
                             canLoadAhead = ::canLoadAhead,
                             isBeingRead = { it === activeChapter },
+                            sessionPassphrases = {
+                                synchronized(sessionPassphrases) {
+                                    sessionPassphrases.map { it.copyOf() }
+                                }
+                            },
                         )
 
                     loadChapter(loader!!, chapterList.first { chapterId == it.chapter.id })
@@ -735,6 +807,7 @@ class ReaderViewModel(
     }
 
     private fun downloadNextChapters() {
+        if (isOfflineSession) return
         val manga = manga ?: return
         if (getCurrentChapter()?.pageLoader !is DownloadPageLoader) return
         val nextChapter =
@@ -1747,7 +1820,7 @@ class ReaderViewModel(
      * will run in a background thread and errors are ignored.
      */
     private fun updateTrackChapterAfterReading(readerChapter: ReaderChapter) {
-        if (!preferences.autoUpdateTrack()) return
+        if (isOfflineSession || !preferences.autoUpdateTrack()) return
 
         launchIO {
             val newChapterRead = readerChapter.chapter.chapter_number
@@ -1763,7 +1836,7 @@ class ReaderViewModel(
      * manager handles persisting it across process deaths.
      */
     private fun enqueueDeleteReadChapters(chapter: ReaderChapter) {
-        if (!chapter.chapter.read) return
+        if (isOfflineSession || !chapter.chapter.read) return
         val manga = manga ?: return
 
         launchIO {

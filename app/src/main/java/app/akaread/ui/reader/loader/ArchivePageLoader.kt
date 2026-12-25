@@ -7,6 +7,7 @@ import app.akaread.ui.reader.model.ReaderPage
 import app.akaread.util.lang.compareToCaseInsensitiveNaturalOrder
 import app.akaread.util.storage.archive.ArchiveFormat
 import app.akaread.util.storage.archive.ArchiveReader
+import app.akaread.util.storage.archive.LocalArchiveChapterSplitter
 import app.akaread.util.system.ImageUtil
 import app.akaread.util.system.withIOContext
 import eu.kanade.tachiyomi.source.model.Page
@@ -19,6 +20,7 @@ import java.util.UUID
 internal class ArchivePageLoader(
     private val reader: ArchiveReader,
     private val audioCacheParentDir: File? = null,
+    private val entryFolderPrefix: String? = null,
 ) : PageLoader() {
     @Volatile
     private var loadedAudioManifest: ReaderAudioManifest? = null
@@ -68,7 +70,14 @@ internal class ArchivePageLoader(
                     null
                 }
 
-            fileEntries
+            val scopedImageEntries =
+                if (entryFolderPrefix != null) {
+                    fileEntries.filter { LocalArchiveChapterSplitter.matchesFolderDirectChild(it.name, entryFolderPrefix) }
+                } else {
+                    fileEntries
+                }
+
+            scopedImageEntries
                 .filter { ImageUtil.isImage(it.name) { openEntry(it.name) } }
                 .sortedWith { f1, f2 -> f1.name.compareToCaseInsensitiveNaturalOrder(f2.name) }
                 .mapIndexed { i, entry ->

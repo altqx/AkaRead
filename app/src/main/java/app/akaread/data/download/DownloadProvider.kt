@@ -258,8 +258,9 @@ class DownloadProvider(
                 ?: return
         val sanitizedTo = DiskUtil.buildValidFilename(to, disallowNonAscii = disallowNonAscii)
         if (mangaDir.name == sanitizedTo) return
+        val oldDirName = mangaDir.name ?: return
         if (mangaDir.renameTo(sanitizedTo)) {
-            runCatching { AppGraph.get().downloadManager.refreshCache() }
+            runCatching { AppGraph.get().downloadManager.onMangaFolderRenamed(sourceId, oldDirName, sanitizedTo) }
         }
     }
 
@@ -308,6 +309,28 @@ class DownloadProvider(
      * @param manga the manga of the chapter.
      * @param source the source of the chapter.
      */
+    fun findTempChapterDir(
+        chapter: Chapter,
+        manga: Manga,
+        source: Source,
+    ): UniFile? {
+        val mangaDir = findMangaDir(manga, source) ?: return null
+        val disallowNonAscii = preferences.disallowNonAsciiFilenames().get()
+        val enableHash = preferences.enableChapterNameHash().get()
+        val validNames =
+            buildValidChapterDirNames(
+                chapterName = chapter.name,
+                chapterScanlator = chapter.scanlator,
+                chapterUrl = chapter.url,
+                disallowNonAscii = disallowNonAscii,
+                enableHash = enableHash,
+            )
+        return validNames
+            .asSequence()
+            .mapNotNull { name -> mangaDir.findFile("$name${Downloader.TMP_DIR_SUFFIX}", true) }
+            .firstOrNull { it.isDirectory }
+    }
+
     fun findTempChapterDirs(
         chapters: List<Chapter>,
         manga: Manga,

@@ -1009,4 +1009,22 @@ class PreferencesHelper(
     fun activeLightCustomThemeId(): Preference<String> = flowPrefs.getString(Keys.activeLightCustomThemeId, "")
 
     fun activeDarkCustomThemeId(): Preference<String> = flowPrefs.getString(Keys.activeDarkCustomThemeId, "")
+
+    fun downloadScheduleEnabled() = flowPrefs.getBoolean(Keys.downloadScheduleEnabled, false)
+
+    fun downloadScheduleStartMinutes() = flowPrefs.getInt(Keys.downloadScheduleStartMinutes, 23 * 60)
+
+    fun downloadScheduleEndMinutes() = flowPrefs.getInt(Keys.downloadScheduleEndMinutes, 6 * 60)
+
+    fun downloadScheduleRequireCharging() = flowPrefs.getBoolean(Keys.downloadScheduleRequireCharging, false)
+
+    fun downloadScheduleRequireBatteryNotLow() = flowPrefs.getBoolean(Keys.downloadScheduleRequireBatteryNotLow, true)
+
+    fun downloadScheduleRequireUnmetered() = flowPrefs.getBoolean(Keys.downloadScheduleRequireUnmetered, true)
+
+    fun splitLocalTankobonArchives() = flowPrefs.getBoolean(Keys.splitLocalTankobonArchives, true)
+
+    fun ereaderExportPreset() = flowPrefs.getString(Keys.ereaderExportPreset, "ORIGINAL")
+
+    fun downloadIndexMigrated() = flowPrefs.getBoolean(Keys.downloadIndexMigrated, false)
 }

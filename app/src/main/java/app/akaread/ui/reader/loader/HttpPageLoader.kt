@@ -1,8 +1,10 @@
 package app.akaread.ui.reader.loader
 
 import app.akaread.data.cache.ChapterCache
+import app.akaread.data.download.PartialDownloadPages
 import app.akaread.data.preference.PreferencesHelper
 import app.akaread.di.AppGraph
+import com.hippo.unifile.UniFile
 import eu.kanade.tachiyomi.source.model.Page
 import eu.kanade.tachiyomi.source.online.HttpSource
 import app.akaread.ui.reader.model.ReaderChapter
@@ -50,6 +52,8 @@ class HttpPageLoader(
         )
     },
     private val isBeingRead: () -> Boolean = { true },
+    private val tempChapterDirProvider: () -> UniFile? = { null },
+    private val finalizedPageStreamFallback: ((Int) -> java.io.InputStream?)? = null,
 ) : PageLoader() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val chunkProcessLock = Any()
@@ -106,13 +110,54 @@ class HttpPageLoader(
                 }
                 null
             }
-        val pages = cached ?: fetchPageListWithRetry()
+        val pages =
+            try {
+                cached ?: fetchPageListWithRetry()
+            } catch (e: Throwable) {
+                if (e is CancellationException) throw e
+                val partialPages = loadOfflinePartialPages()
+                if (partialPages.isNotEmpty()) {
+                    selectedIndex = chapter.requestedPage.coerceIn(0, partialPages.lastIndex)
+                    return partialPages
+                }
+                throw e
+            }
         return pages
             .mapIndexed { index, page ->
                 ReaderPage(index, page.url, page.imageUrl, musicKey = page.musicKey)
             }.also {
                 selectedIndex = if (it.isEmpty()) -1 else chapter.requestedPage.coerceIn(0, it.lastIndex)
             }
+    }
+
+    private fun loadOfflinePartialPages(): List<ReaderPage> {
+        val tempDir = tempChapterDirProvider() ?: return emptyList()
+        val entries = tempDir.listFiles().orEmpty().mapNotNull { f -> f.name?.let { it to f } }
+        val flattened = PartialDownloadPages.flattenOrderedPages(entries, isFile = UniFile::isFile)
+        if (flattened.isEmpty()) return emptyList()
+        val resolver = preferences.context.contentResolver
+        return flattened.mapIndexed { idx, item ->
+            ReaderPage(index = idx, pageFileName = item.name).apply {
+                uri = item.ref.uri
+                stream = {
+                    try {
+                        resolver.openInputStream(item.ref.uri)
+                            ?: finalizedPageStreamFallback?.invoke(idx)
+                            ?: throw FileNotFoundException("Missing partial page stream: ${item.name}")
+                    } catch (e: IOException) {
+                        finalizedPageStreamFallback?.invoke(idx) ?: throw e
+                    }
+                }
+                status = Page.State.READY
+            }
+        }
+    }
+
+    private fun findCompletedTempPageFile(pageIndex: Int): UniFile? {
+        val tempDir = tempChapterDirProvider() ?: return null
+        val entries = tempDir.listFiles().orEmpty().mapNotNull { f -> f.name?.let { it to f } }
+        val completed = PartialDownloadPages.scanCompletedPages(entries, isFile = UniFile::isFile)
+        return completed[pageIndex]?.firstOrNull()?.ref
     }
 
     private suspend fun fetchPageListWithRetry(): List<Page> =
@@ -172,7 +217,7 @@ class HttpPageLoader(
 
     private fun requeueIfNeeded(page: ReaderPage) {
         val imageUrl = page.imageUrl
-        if (page.status == Page.State.READY && imageUrl != null && !chapterCache.isImageInCache(imageUrl)) {
+        if (page.status == Page.State.READY && page.uri == null && imageUrl != null && !chapterCache.isImageInCache(imageUrl)) {
             page.status = Page.State.QUEUE
         }
         if (page.status == Page.State.ERROR) {
@@ -296,6 +341,30 @@ class HttpPageLoader(
         force: Boolean = false,
     ) {
         try {
+            if (!force) {
+                val partialFile = findCompletedTempPageFile(page.index)
+                if (partialFile != null) {
+                    val resolver = preferences.context.contentResolver
+                    page.uri = partialFile.uri
+                    page.stream = {
+                        try {
+                            resolver.openInputStream(partialFile.uri)
+                                ?: finalizedPageStreamFallback?.invoke(page.index)
+                                ?: throw FileNotFoundException("Partial download page moved: ${partialFile.name}")
+                        } catch (e: IOException) {
+                            finalizedPageStreamFallback?.invoke(page.index) ?: run {
+                                page.uri = null
+                                page.status = Page.State.QUEUE
+                                launchLoadOnce(page)
+                                throw e
+                            }
+                        }
+                    }
+                    page.status = Page.State.READY
+                    return
+                }
+            }
+
             if (page.imageUrl.isNullOrEmpty()) {
                 page.status = Page.State.LOAD_PAGE
                 page.imageUrl = source.getImageUrl(page)

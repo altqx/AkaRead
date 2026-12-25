@@ -209,6 +209,26 @@ class SettingsDownloadController : ComposeSettingsController() {
                     entryRange = 0..2
                 }
             }
+
+            preferenceCategory {
+                titleRes = R.string.storage_schedule_category
+
+                switchPreference {
+                    bindTo(preferences.downloadScheduleEnabled())
+                    titleRes = R.string.storage_schedule_enabled
+                    summaryRes = R.string.storage_schedule_enabled_summary
+                }
+                switchPreference {
+                    bindTo(preferences.offlineMode())
+                    titleRes = R.string.storage_offline_mode_title
+                    summaryRes = R.string.storage_offline_mode_summary
+                }
+                switchPreference {
+                    bindTo(preferences.splitLocalTankobonArchives())
+                    titleRes = R.string.storage_tankobon_split_title
+                    summaryRes = R.string.storage_tankobon_split_summary
+                }
+            }
         }
 
     override fun onActivityResult(

@@ -37,6 +37,7 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import timber.log.Timber
+import java.time.ZonedDateTime
 import java.util.concurrent.atomic.AtomicReference
 
 /**
@@ -65,8 +66,10 @@ class DownloadJob(
     override suspend fun doWork(): Result {
         activeJob.set(this)
         val runExtJobAfter = inputData.getBoolean(START_EXT_JOB_AFTER, false)
+        val respectSchedule = inputData.getBoolean(RESPECT_SCHEDULE, false)
         val timeoutGuard = DataSyncTimeoutGuard()
         var timedOut = false
+        var windowClosed = false
 
         return try {
             tryToSetForeground()
@@ -78,12 +81,27 @@ class DownloadJob(
                 return Result.success()
             }
 
+            if (respectSchedule && preferences.downloadScheduleEnabled().get()) {
+                val scheduleState =
+                    DownloadScheduleCalculator.evaluate(
+                        now = ZonedDateTime.now(),
+                        startMinutes = preferences.downloadScheduleStartMinutes().get(),
+                        endMinutes = preferences.downloadScheduleEndMinutes().get(),
+                    )
+                if (!scheduleState.isInsideWindow) {
+                    windowClosed = true
+                    return Result.success()
+                }
+            }
+
             val active = checkConnectivity()
             if (active) {
                 downloadManager.startDownloads()
             }
             if (active && !isStopped && downloadManager.isRunning) {
-                timedOut = awaitUntilFinishedOrOffline(timeoutGuard)
+                val stopReason = awaitUntilFinishedOrOffline(timeoutGuard, respectSchedule)
+                timedOut = stopReason == StopReason.TIMEOUT
+                windowClosed = stopReason == StopReason.SCHEDULE_WINDOW_CLOSED
             }
             Result.success()
         } catch (_: CancellationException) {
@@ -94,12 +112,15 @@ class DownloadJob(
         } finally {
             val stoppedByTimeout = timedOut || wasStoppedByDataSyncTimeout()
             if (activeJob.compareAndSet(this, null)) {
-                if (stoppedByTimeout && (downloadManager.isRunning || downloadManager.hasQueue())) {
+                if ((stoppedByTimeout || windowClosed) && (downloadManager.isRunning || downloadManager.hasQueue())) {
                     downloadManager.pauseDownloads()
                 } else if (downloadManager.isRunning) {
                     downloadManager.pauseDownloader()
                 }
                 callListeners(false, downloadManager)
+            }
+            if (windowClosed && preferences.downloadScheduleEnabled().get() && downloadManager.hasQueue()) {
+                ScheduledDownloadWorker.scheduleNextWindow(applicationContext, preferences)
             }
             if (runExtJobAfter) {
                 ExtensionUpdateJob.runJobAgain(applicationContext, NetworkType.CONNECTED)
@@ -107,10 +128,19 @@ class DownloadJob(
         }
     }
 
-    private suspend fun awaitUntilFinishedOrOffline(timeoutGuard: DataSyncTimeoutGuard): Boolean {
+    private enum class StopReason {
+        NONE,
+        TIMEOUT,
+        SCHEDULE_WINDOW_CLOSED,
+    }
+
+    private suspend fun awaitUntilFinishedOrOffline(
+        timeoutGuard: DataSyncTimeoutGuard,
+        respectSchedule: Boolean,
+    ): StopReason {
         val signals = Channel<Unit>(Channel.CONFLATED)
         val cm = applicationContext.connectivityManager
-        var timedOut = false
+        var stopReason = StopReason.NONE
         val callback =
             object : ConnectivityManager.NetworkCallback() {
                 override fun onAvailable(network: Network) {
@@ -153,17 +183,48 @@ class DownloadJob(
                     }
                 try {
                     while (!isStopped && checkConnectivity() && downloadManager.isRunning) {
-                        val remainingMs = timeoutGuard.remainingMs()
-                        if (remainingMs <= 0L) {
+                        val timeoutRemainingMs = timeoutGuard.remainingMs()
+                        if (timeoutRemainingMs <= 0L) {
                             Timber.w("DownloadJob reached dataSync foreground service soft limit; pausing downloads")
-                            timedOut = true
+                            stopReason = StopReason.TIMEOUT
                             break
                         }
-                        val received = withTimeoutOrNull(remainingMs) { signals.receive() }
-                        if (received == null && timeoutGuard.isExceeded()) {
-                            Timber.w("DownloadJob reached dataSync foreground service soft limit; pausing downloads")
-                            timedOut = true
-                            break
+                        val scheduleRemainingMs =
+                            if (respectSchedule && preferences.downloadScheduleEnabled().get()) {
+                                val scheduleState =
+                                    DownloadScheduleCalculator.evaluate(
+                                        now = ZonedDateTime.now(),
+                                        startMinutes = preferences.downloadScheduleStartMinutes().get(),
+                                        endMinutes = preferences.downloadScheduleEndMinutes().get(),
+                                    )
+                                if (!scheduleState.isInsideWindow || scheduleState.remainingWindowMs <= 0L) {
+                                    stopReason = StopReason.SCHEDULE_WINDOW_CLOSED
+                                    break
+                                }
+                                scheduleState.remainingWindowMs
+                            } else {
+                                Long.MAX_VALUE
+                            }
+                        val waitMs = minOf(timeoutRemainingMs, scheduleRemainingMs)
+                        val received = withTimeoutOrNull(waitMs) { signals.receive() }
+                        if (received == null) {
+                            if (timeoutGuard.isExceeded()) {
+                                Timber.w("DownloadJob reached dataSync foreground service soft limit; pausing downloads")
+                                stopReason = StopReason.TIMEOUT
+                                break
+                            }
+                            if (respectSchedule && preferences.downloadScheduleEnabled().get()) {
+                                val scheduleState =
+                                    DownloadScheduleCalculator.evaluate(
+                                        now = ZonedDateTime.now(),
+                                        startMinutes = preferences.downloadScheduleStartMinutes().get(),
+                                        endMinutes = preferences.downloadScheduleEndMinutes().get(),
+                                    )
+                                if (!scheduleState.isInsideWindow) {
+                                    stopReason = StopReason.SCHEDULE_WINDOW_CLOSED
+                                    break
+                                }
+                            }
                         }
                     }
                 } finally {
@@ -177,7 +238,7 @@ class DownloadJob(
                 runCatching { cm.unregisterNetworkCallback(callback) }
             }
         }
-        return timedOut
+        return stopReason
     }
 
     private fun checkConnectivity(): Boolean =
@@ -197,6 +258,7 @@ class DownloadJob(
     companion object {
         private const val TAG = "Downloader"
         private const val START_EXT_JOB_AFTER = "StartExtJobAfter"
+        private const val RESPECT_SCHEDULE = "RespectSchedule"
 
         private val activeJob = AtomicReference<DownloadJob?>(null)
 
@@ -212,16 +274,18 @@ class DownloadJob(
         fun start(
             context: Context,
             alsoStartExtJob: Boolean = false,
+            respectSchedule: Boolean = false,
         ) {
             val request =
                 OneTimeWorkRequestBuilder<DownloadJob>()
                     .addTag(TAG)
                     .setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
-                    .apply {
-                        if (alsoStartExtJob) {
-                            setInputData(workDataOf(START_EXT_JOB_AFTER to true))
-                        }
-                    }.build()
+                    .setInputData(
+                        workDataOf(
+                            START_EXT_JOB_AFTER to alsoStartExtJob,
+                            RESPECT_SCHEDULE to respectSchedule,
+                        ),
+                    ).build()
             WorkManager
                 .getInstance(context)
                 .enqueueUniqueWork(TAG, ExistingWorkPolicy.REPLACE, request)

@@ -1,6 +1,8 @@
 package app.akaread.ui.reader
 
 import android.annotation.SuppressLint
+import app.akaread.util.storage.archive.EncryptedArchiveErrorReason
+import app.akaread.util.storage.archive.EncryptedArchiveException
 import android.app.Activity
 import android.app.ActivityOptions
 import android.app.assist.AssistContent
@@ -370,16 +372,19 @@ class ReaderActivity :
 
         const val TRANSITION_NAME = "${BuildConfig.APPLICATION_ID}.TRANSITION_NAME"
         const val VISIBLE_CHAPTERS = "${BuildConfig.APPLICATION_ID}.VISIBLE_CHAPTERS"
+        const val EXTRA_OFFLINE_SESSION = "${BuildConfig.APPLICATION_ID}.OFFLINE_SESSION"
 
         fun newIntent(
             context: Context,
             manga: Manga,
             chapter: Chapter,
+            offlineSession: Boolean = false,
         ): Intent {
             MainActivity.chapterIdToExitTo = 0L
             val intent = Intent(context, ReaderActivity::class.java)
             intent.putExtra("manga", manga.id)
             intent.putExtra("chapter", chapter.id)
+            intent.putExtra(EXTRA_OFFLINE_SESSION, offlineSession)
             intent.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP)
             return intent
         }
@@ -388,11 +393,13 @@ class ReaderActivity :
             context: Context,
             mangaId: Long,
             chapterId: Long,
+            offlineSession: Boolean = false,
         ): Intent {
             MainActivity.chapterIdToExitTo = 0L
             val intent = Intent(context, ReaderActivity::class.java)
             intent.putExtra("manga", mangaId)
             intent.putExtra("chapter", chapterId)
+            intent.putExtra(EXTRA_OFFLINE_SESSION, offlineSession)
             intent.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP)
             return intent
         }
@@ -511,13 +518,14 @@ class ReaderActivity :
             if (!fromUrl) {
                 val manga = intent.extras?.getLong("manga", -1L) ?: -1L
                 val chapter = intent.extras?.getLong("chapter", -1L) ?: -1L
+                val offlineSession = intent.extras?.getBoolean(EXTRA_OFFLINE_SESSION, false) ?: false
                 if (manga == -1L || chapter == -1L) {
                     finish()
                     return
                 }
                 binding.pleaseWait.isVisible = true
                 lifecycleScope.launchNonCancellable {
-                    val initResult = viewModel.init(manga, chapter)
+                    val initResult = viewModel.init(manga, chapter, offlineSession)
                     if (!initResult.getOrDefault(false)) {
                         val exception =
                             initResult.exceptionOrNull()
@@ -3124,9 +3132,103 @@ class ReaderActivity :
     private fun setInitialChapterError(error: Throwable) {
         binding.pleaseWait.clearAnimation()
         binding.pleaseWait.isVisible = false
+        val encryptedError = findEncryptedArchiveException(error)
+        if (encryptedError != null) {
+            if (encryptedError.reason == EncryptedArchiveErrorReason.FORMAT_UNSUPPORTED) {
+                applicationContext.toast(R.string.storage_archive_password_unsupported)
+                finish()
+            } else {
+                showArchivePasswordPrompt(encryptedError.reason == EncryptedArchiveErrorReason.WRONG_PASSPHRASE)
+            }
+            return
+        }
         Timber.e(error)
         applicationContext.toast(formatInitialChapterError(error))
         finish()
+    }
+
+    private fun findEncryptedArchiveException(error: Throwable?): EncryptedArchiveException? {
+        var current = error
+        var depth = 0
+        while (current != null && depth < 8) {
+            if (current is EncryptedArchiveException) return current
+            current = current.cause
+            depth++
+        }
+        return null
+    }
+
+    private fun showArchivePasswordPrompt(isRetry: Boolean) {
+        val container =
+            android.widget.LinearLayout(this).apply {
+                orientation = android.widget.LinearLayout.VERTICAL
+                val pad = (20 * resources.displayMetrics.density).toInt()
+                setPadding(pad, pad / 2, pad, 0)
+            }
+        val passwordInput =
+            android.widget.EditText(this).apply {
+                hint = getString(R.string.storage_archive_password_hint)
+                inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
+                isSingleLine = true
+            }
+        val saveArchiveCheck =
+            android.widget.CheckBox(this).apply {
+                text = getString(R.string.storage_archive_password_save_archive)
+                isChecked = true
+            }
+        val saveSeriesCheck =
+            android.widget.CheckBox(this).apply {
+                text = getString(R.string.storage_archive_password_save_series)
+            }
+        val saveVaultCheck =
+            android.widget.CheckBox(this).apply {
+                text = getString(R.string.storage_archive_password_save_vault)
+            }
+        container.addView(passwordInput)
+        container.addView(saveArchiveCheck)
+        container.addView(saveSeriesCheck)
+        container.addView(saveVaultCheck)
+
+        materialAlertDialog()
+            .setTitle(R.string.storage_archive_password_prompt_title)
+            .setMessage(
+                if (isRetry) {
+                    R.string.storage_archive_password_wrong
+                } else {
+                    R.string.storage_archive_password_prompt_body
+                },
+            ).setView(container)
+            .setCancelable(false)
+            .setPositiveButton(android.R.string.ok) { _, _ ->
+                val chars = passwordInput.text?.toString().orEmpty().toCharArray()
+                if (chars.isEmpty()) {
+                    showArchivePasswordPrompt(isRetry = true)
+                    return@setPositiveButton
+                }
+                viewModel.addSessionArchivePassphrase(
+                    password = chars,
+                    saveForArchive = saveArchiveCheck.isChecked,
+                    saveForSeries = saveSeriesCheck.isChecked,
+                    saveToVault = saveVaultCheck.isChecked,
+                )
+                chars.fill('\u0000')
+                binding.pleaseWait.isVisible = true
+                lifecycleScope.launchNonCancellable {
+                    val retryResult = viewModel.retryInitialChapter()
+                    withUIContext {
+                        if (retryResult.getOrDefault(false)) {
+                            binding.pleaseWait.clearAnimation()
+                            binding.pleaseWait.isVisible = false
+                        } else {
+                            setInitialChapterError(
+                                retryResult.exceptionOrNull() ?: IllegalStateException(getString(R.string.unknown_error)),
+                            )
+                        }
+                    }
+                }
+            }.setNegativeButton(android.R.string.cancel) { _, _ ->
+                finish()
+            }.show()
     }
 
     private fun formatInitialChapterError(error: Throwable): String {

@@ -3,7 +3,9 @@ package app.akaread.ui.setting
 import androidx.biometric.BiometricPrompt
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.fragment.app.FragmentActivity
 import androidx.preference.PreferenceManager
@@ -14,9 +16,11 @@ import app.akaread.data.preference.PreferenceKeys
 import app.akaread.data.preference.PreferenceValues
 import app.akaread.data.preference.asImmediateFlowIn
 import app.akaread.data.telemetry.TelemetryManager
+import app.akaread.di.AppGraph
 import app.akaread.ui.security.SecureActivityDelegate
 import app.akaread.ui.setting.compose.ComposeSettingsController
 import app.akaread.ui.setting.compose.collectAsState
+import app.akaread.ui.setting.compose.securitysettings.ArchivePasswordVaultDialog
 import app.akaread.ui.setting.compose.securitysettings.SecuritySettingsScreen
 import app.akaread.util.system.AuthenticatorUtil
 import app.akaread.util.system.AuthenticatorUtil.isAuthenticationSupported
@@ -45,6 +49,7 @@ class SettingsSecurityController : ComposeSettingsController() {
         val crashReportEnabled by crashReportPref.collectAsState()
         val analyticsEnabled by analyticsPref.collectAsState()
         val authenticationSupported = remember(context) { context.isAuthenticationSupported() }
+        var showArchiveVaultDialog by remember { mutableStateOf(false) }
 
         SecuritySettingsScreen(
             isAuthenticationSupported = authenticationSupported,
@@ -69,8 +74,24 @@ class SettingsSecurityController : ComposeSettingsController() {
                 analyticsPref.set(enabled)
                 TelemetryManager.setAnalyticsEnabled(context, enabled)
             },
+            onArchivePasswordVaultClick = {
+                if (useBiometrics && authenticationSupported) {
+                    authenticateAndApply(R.string.storage_archive_password_vault_title) {
+                        showArchiveVaultDialog = true
+                    }
+                } else {
+                    showArchiveVaultDialog = true
+                }
+            },
             contentPadding = contentPaddingValues(),
         )
+
+        if (showArchiveVaultDialog) {
+            ArchivePasswordVaultDialog(
+                vault = AppGraph.get().archivePasswordVault,
+                onDismiss = { showArchiveVaultDialog = false },
+            )
+        }
     }
 
     // Settings search indexes via setupPreferenceScreen; the Compose UI path never calls it.
@@ -137,6 +158,12 @@ class SettingsSecurityController : ComposeSettingsController() {
             }
 
             infoPreference(R.string.secure_screen_summary)
+
+            preference {
+                key = "pref_archive_password_vault"
+                titleRes = R.string.storage_archive_password_vault_title
+                summaryRes = R.string.storage_archive_password_vault_summary
+            }
 
             preferenceCategory {
                 titleRes = R.string.pref_firebase

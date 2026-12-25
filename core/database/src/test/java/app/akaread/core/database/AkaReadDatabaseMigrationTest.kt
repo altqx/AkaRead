@@ -811,6 +811,83 @@ class AkaReadDatabaseMigrationTest {
         }
     }
 
+    @Test
+    fun migratesExportedV29SchemaToV30WithDownloadIndexAndBreakdownQueries() {
+        withConnection { conn ->
+            createSchemaFromExportedJson(conn, version = 29)
+            conn.createStatement().use { st ->
+                st.execute(
+                    """
+                    INSERT INTO mangas(
+                        _id, source, url, title, status, favorite, last_update, initialized,
+                        viewer, hideTitle, chapter_flags, date_added, update_strategy, memo,
+                        notes, fetch_interval, next_update, rich_metadata, source_migrator_version
+                    ) VALUES
+                        (1, 55, '/m/dl-a', 'Series A', 1, 1, 100, 1, 0, 0, 0, 200, 0, '{}', '', 0, 0, '{}', 0)
+                    """.trimIndent(),
+                )
+            }
+
+            val db = conn.asSupportSQLiteDatabase()
+            AkaReadMigrations.createPartialPerformanceIndexes(db)
+            assertPartialIndexesExist(conn)
+
+            runInTransaction(conn) { migrationDb ->
+                AkaReadMigrations.MIGRATION_29_30.migrate(migrationDb)
+            }
+
+            assertZeroForeignKeyViolations(conn)
+            assertMatchesExportedRoomSchema(conn, version = 30)
+            assertEquals(
+                setOf(
+                    "download_index_manga_id_index",
+                    "download_index_source_id_index",
+                ),
+                readCreatedIndexNames(conn, "download_index"),
+            )
+
+            AkaReadMigrations.createPartialPerformanceIndexes(db)
+            assertPartialIndexesExist(conn)
+
+            conn.createStatement().use { st ->
+                st.execute(
+                    """
+                    INSERT INTO download_index(
+                        source_id, manga_id, source_dir, manga_dir, chapter_dir,
+                        is_cbz, size_bytes, page_count, updated_at
+                    ) VALUES
+                        (55, 1, 'SourceX', 'Series A', 'ch_1', 1, 1048576, 20, 1700000000000),
+                        (55, 1, 'SourceX', 'Series A', 'ch_2', 0, 2097152, 24, 1700000001000),
+                        (55, NULL, 'SourceX', 'Orphaned Series', 'ch_1', 1, 524288, 10, 1700000002000)
+                    """.trimIndent(),
+                )
+            }
+            assertRowCount(conn, "download_index", 3)
+
+            conn.createStatement().executeQuery(
+                """
+                SELECT d.manga_id, m.title, COUNT(*) AS chapter_count, SUM(d.size_bytes) AS total_bytes
+                FROM download_index d
+                LEFT JOIN mangas m ON m._id = d.manga_id
+                GROUP BY d.source_id, d.manga_dir
+                ORDER BY total_bytes DESC
+                """.trimIndent(),
+            ).use { rs ->
+                assertTrue(rs.next())
+                assertEquals(1L, rs.getLong("manga_id"))
+                assertEquals("Series A", rs.getString("title"))
+                assertEquals(2, rs.getInt("chapter_count"))
+                assertEquals(3_145_728L, rs.getLong("total_bytes"))
+
+                assertTrue(rs.next())
+                assertEquals(null, rs.getObject("manga_id"))
+                assertEquals(null, rs.getObject("title"))
+                assertEquals(1, rs.getInt("chapter_count"))
+                assertEquals(524_288L, rs.getLong("total_bytes"))
+            }
+        }
+    }
+
     private fun withConnection(block: (Connection) -> Unit) {
         val dbFile = tempFolder.newFile("test-${System.nanoTime()}.db")
         DriverManager.getConnection("jdbc:sqlite:${dbFile.absolutePath}").use { conn ->

@@ -68,6 +68,7 @@ import java.io.BufferedOutputStream
 import java.io.File
 import java.io.IOException
 import java.io.OutputStream
+import java.time.ZonedDateTime
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import java.util.zip.CRC32
@@ -503,6 +504,7 @@ class Downloader(
         manga: Manga,
         chapters: List<Chapter>,
         autoStart: Boolean,
+        bypassSchedule: Boolean = false,
     ) = scope.launch {
         if (chapters.isEmpty()) {
             return@launch
@@ -530,7 +532,23 @@ class Downloader(
 
         if (chaptersToQueue.isNotEmpty()) {
             if (autoStart && wasEmpty) {
-                DownloadJob.start(context)
+                val scheduleEnabled = !bypassSchedule && preferences.downloadScheduleEnabled().get()
+                if (scheduleEnabled) {
+                    val windowState =
+                        DownloadScheduleCalculator.evaluate(
+                            now = ZonedDateTime.now(),
+                            startMinutes = preferences.downloadScheduleStartMinutes().get(),
+                            endMinutes = preferences.downloadScheduleEndMinutes().get(),
+                        )
+                    if (windowState.isInsideWindow) {
+                        DownloadJob.start(context, respectSchedule = true)
+                    } else {
+                        ScheduledDownloadWorker.scheduleNextWindow(context, preferences, windowState.delayUntilStartMs)
+                        eventSink.onDownloadPaused()
+                    }
+                } else {
+                    DownloadJob.start(context, respectSchedule = false)
+                }
             } else if (!isRunning && !LibraryUpdateJob.isRunning(context)) {
                 eventSink.onDownloadPaused()
             }
@@ -1019,18 +1037,40 @@ class Downloader(
                 }
 
                 // Only rename the directory if it's downloaded
-                if (preferences.saveChaptersAsCBZ().get()) {
-                    archiveChapter(mangaDir, dirname, tmpDir)
-                } else {
-                    check(tmpDir.renameTo(dirname)) { "Failed to finalize chapter folder" }
-                    DiskUtil.createNoMediaFile(mangaDir.findFile(dirname), context)
-                }
-                cache.addChapter(dirname, download.manga)
+                val asCbz = preferences.saveChaptersAsCBZ().get()
+                val sizeBytes =
+                    if (asCbz) {
+                        archiveChapter(mangaDir, dirname, tmpDir)
+                        mangaDir.findFile("$dirname.cbz")?.length()?.coerceAtLeast(0L) ?: 0L
+                    } else {
+                        check(tmpDir.renameTo(dirname)) { "Failed to finalize chapter folder" }
+                        val finalizedDir = mangaDir.findFile(dirname)
+                        DiskUtil.createNoMediaFile(finalizedDir, context)
+                        measureUniFileBytes(finalizedDir)
+                    }
+                cache.addChapter(
+                    chapterDirName = dirname,
+                    manga = download.manga,
+                    isCbz = asCbz,
+                    sizeBytes = sizeBytes,
+                    pageCount = downloadPageCount,
+                )
 
                 Download.State.DOWNLOADED
             } else {
                 Download.State.ERROR
             }
+    }
+
+    private fun measureUniFileBytes(file: UniFile?): Long {
+        if (file == null) return 0L
+        if (file.isFile) return file.length().coerceAtLeast(0L)
+        if (!file.isDirectory) return 0L
+        var total = 0L
+        file.listFiles().orEmpty().forEach { child ->
+            total += measureUniFileBytes(child)
+        }
+        return total
     }
 
     /**

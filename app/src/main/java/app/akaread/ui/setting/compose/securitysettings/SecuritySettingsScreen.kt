@@ -15,6 +15,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import app.akaread.R
 import app.akaread.data.preference.PreferenceValues
+import app.akaread.ui.setting.compose.ClickPreferenceRow
 import app.akaread.ui.setting.compose.ConnectedTogglePreferenceRow
 import app.akaread.ui.setting.compose.InfoBannerCard
 import app.akaread.ui.setting.compose.ListPreferenceRow
@@ -39,6 +40,7 @@ fun SecuritySettingsScreen(
     onCrashReportChange: (Boolean) -> Unit,
     analyticsEnabled: Boolean,
     onAnalyticsChange: (Boolean) -> Unit,
+    onArchivePasswordVaultClick: () -> Unit = {},
     modifier: Modifier = Modifier,
     contentPadding: PaddingValues = PaddingValues(),
 ) {
@@ -72,7 +74,8 @@ fun SecuritySettingsScreen(
                 }
                 put("lock_after", idx)
                 put("hide_notification_content", idx)
-                put("secure_screen_v2", idx++)
+                put("secure_screen_v2", idx)
+                put("pref_archive_password_vault", idx++)
                 put("secure_screen_summary", idx++)
                 put("pref_firebase", idx)
                 put("acra.enable", idx)
@@ -132,6 +135,16 @@ fun SecuritySettingsScreen(
                         onSelect = onSecureScreenModeChange,
                         shapes = shapes,
                         highlighted = highlightedKey == "secure_screen_v2",
+                    )
+                }
+                item { shapes ->
+                    ClickPreferenceRow(
+                        title = stringResource(R.string.storage_archive_password_vault_title),
+                        summary = stringResource(R.string.storage_archive_password_vault_summary),
+                        onClick = onArchivePasswordVaultClick,
+                        showChevron = true,
+                        shapes = shapes,
+                        highlighted = highlightedKey == "pref_archive_password_vault",
                     )
                 }
             }

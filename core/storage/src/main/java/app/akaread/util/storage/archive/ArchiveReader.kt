@@ -11,6 +11,8 @@ import java.util.concurrent.atomic.AtomicBoolean
 
 class ArchiveReader(
     pfd: ParcelFileDescriptor,
+    passphrases: List<CharArray> = emptyList(),
+    private val archiveFormatHint: String? = null,
 ) : Closeable {
     private val size = pfd.statSize
     private val address: Long
@@ -18,9 +20,11 @@ class ArchiveReader(
     private var isClosed = false
     private var openStreams = 0
     private var unmapped = false
+    private val storedPassphrases: List<CharArray> = passphrases.map { it.copyOf() }
 
     init {
         if (size <= 0L) {
+            storedPassphrases.forEach { it.fill('\u0000') }
             throw IOException("Archive is empty or has unknown size: $size")
         }
         address = Os.mmap(0, size, OsConstants.PROT_READ, OsConstants.MAP_PRIVATE, pfd.fileDescriptor, 0)
@@ -33,15 +37,25 @@ class ArchiveReader(
                 onStreamClosed()
             }
         }
-        synchronized(lock) {
-            if (isClosed) throw IOException("ArchiveReader closed")
-            openStreams++
-        }
+        val passphrasesCopy =
+            synchronized(lock) {
+                if (isClosed) throw IOException("ArchiveReader closed")
+                openStreams++
+                storedPassphrases.map { it.copyOf() }
+            }
         return try {
-            ArchiveInputStream(address, size, release)
+            ArchiveInputStream(
+                buffer = address,
+                size = size,
+                passphrases = passphrasesCopy,
+                archiveFormatHint = archiveFormatHint,
+                onClose = release,
+            )
         } catch (e: Throwable) {
             release()
             throw e
+        } finally {
+            passphrasesCopy.forEach { it.fill('\u0000') }
         }
     }
 
@@ -88,6 +102,7 @@ class ArchiveReader(
             synchronized(lock) {
                 if (isClosed) return
                 isClosed = true
+                storedPassphrases.forEach { it.fill('\u0000') }
                 if (openStreams == 0 && !unmapped) {
                     unmapped = true
                     true
@@ -101,4 +116,7 @@ class ArchiveReader(
     }
 }
 
-fun File.archiveReader(): ArchiveReader = ParcelFileDescriptor.open(this, ParcelFileDescriptor.MODE_READ_ONLY).use { ArchiveReader(it) }
+fun File.archiveReader(passphrases: List<CharArray> = emptyList()): ArchiveReader =
+    ParcelFileDescriptor.open(this, ParcelFileDescriptor.MODE_READ_ONLY).use {
+        ArchiveReader(it, passphrases = passphrases, archiveFormatHint = extension.ifBlank { null })
+    }

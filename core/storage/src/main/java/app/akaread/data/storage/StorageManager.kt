@@ -215,6 +215,11 @@ class StorageManager(
         return getOrCreateChildDirectory(parent, LOCAL_SOURCE_PATH, createNoMedia = true)
     }
 
+    fun getExportsDirectory(): UniFile? {
+        val parent = currentBaseDir() ?: return null
+        return getOrCreateChildDirectory(parent, EXPORTS_PATH, createNoMedia = true)
+    }
+
     private fun getOrCreateChildDirectory(
         parent: UniFile,
         name: String,
@@ -251,5 +256,6 @@ class StorageManager(
         const val AUTOMATIC_BACKUPS_PATH = "autobackup"
         const val DOWNLOADS_PATH = "downloads"
         const val LOCAL_SOURCE_PATH = "local"
+        const val EXPORTS_PATH = "exports"
     }
 }

@@ -10,6 +10,7 @@ import app.akaread.core.database.AkaReadDatabase
 import app.akaread.core.database.AkaReadDatabaseFactory
 import app.akaread.core.database.dao.CategoryDao
 import app.akaread.core.database.dao.ChapterDao
+import app.akaread.core.database.dao.DownloadIndexDao
 import app.akaread.core.database.dao.HistoryDao
 import app.akaread.core.database.dao.MangaDao
 import app.akaread.core.database.dao.PageBookmarkDao
@@ -18,6 +19,7 @@ import app.akaread.core.database.dao.StubSourceDao
 import app.akaread.core.database.dao.TrackDao
 import app.akaread.core.database.repository.CategoryRepository
 import app.akaread.core.database.repository.ChapterRepository
+import app.akaread.core.database.repository.DownloadIndexRepository
 import app.akaread.core.database.repository.HistoryRepository
 import app.akaread.core.database.repository.MangaRepository
 import app.akaread.core.database.repository.PageBookmarkRepository
@@ -40,6 +42,9 @@ import app.akaread.data.community.FranchiseRelationGraph
 import app.akaread.data.database.DatabaseHelper
 import app.akaread.data.download.DownloadFallbackResolver
 import app.akaread.data.download.DownloadManager
+import app.akaread.data.download.OfflineLibraryRepository
+import app.akaread.data.export.SeriesExporter
+import app.akaread.util.storage.archive.ArchivePasswordVault
 import app.akaread.data.library.CustomMangaManager
 import app.akaread.data.library.UpdateErrorTriageStore
 import app.akaread.data.merged.MergedSeriesManager
@@ -112,6 +117,7 @@ interface AkaReadAppGraph {
     val stubSourceDao: StubSourceDao
     val readingSessionDao: ReadingSessionDao
     val pageBookmarkDao: PageBookmarkDao
+    val downloadIndexDao: DownloadIndexDao
     val mangaRepository: MangaRepository
     val chapterRepository: ChapterRepository
     val trackRepository: TrackRepository
@@ -122,9 +128,11 @@ interface AkaReadAppGraph {
     val readingAnalyticsEngine: ReadingAnalyticsEngine
     val pageBookmarkRepository: PageBookmarkRepository
     val pageBookmarkManager: PageBookmarkManager
+    val downloadIndexRepository: DownloadIndexRepository
     val databaseHelper: DatabaseHelper
     val storageManager: StorageManager
     val localSourceFileSystem: LocalSourceFileSystem
+    val archivePasswordVault: ArchivePasswordVault
     val chapterCache: ChapterCache
     val coverCache: CoverCache
     val networkFactory: AppNetworkFactory
@@ -134,6 +142,8 @@ interface AkaReadAppGraph {
     val extensionManager: ExtensionManager
     val sourceManager: SourceManager
     val downloadManager: DownloadManager
+    val offlineLibraryRepository: OfflineLibraryRepository
+    val seriesExporter: SeriesExporter
     val customMangaManager: CustomMangaManager
     val trackManager: TrackManager
     val chapterFilter: ChapterFilter
@@ -257,6 +267,10 @@ interface AkaReadAppGraph {
 
     @Provides
     @SingleIn(AppScope::class)
+    fun provideDownloadIndexDao(database: AkaReadDatabase): DownloadIndexDao = database.downloadIndexDao()
+
+    @Provides
+    @SingleIn(AppScope::class)
     fun provideMangaRepository(database: AkaReadDatabase): MangaRepository = MangaRepository(database)
 
     @Provides
@@ -291,6 +305,14 @@ interface AkaReadAppGraph {
     @Provides
     @SingleIn(AppScope::class)
     fun providePageBookmarkRepository(database: AkaReadDatabase): PageBookmarkRepository = PageBookmarkRepository(database)
+
+    @Provides
+    @SingleIn(AppScope::class)
+    fun provideDownloadIndexRepository(database: AkaReadDatabase): DownloadIndexRepository = DownloadIndexRepository(database)
+
+    @Provides
+    @SingleIn(AppScope::class)
+    fun provideArchivePasswordVault(context: Context): ArchivePasswordVault = ArchivePasswordVault(context)
 
     @Provides
     @SingleIn(AppScope::class)
@@ -390,6 +412,37 @@ interface AkaReadAppGraph {
     @Provides
     @SingleIn(AppScope::class)
     fun provideDownloadManager(context: Context): DownloadManager = DownloadManager(context)
+
+    @Provides
+    @SingleIn(AppScope::class)
+    fun provideOfflineLibraryRepository(
+        downloadIndexRepository: DownloadIndexRepository,
+        databaseHelper: DatabaseHelper,
+        downloadManager: DownloadManager,
+    ): OfflineLibraryRepository = OfflineLibraryRepository(downloadIndexRepository, databaseHelper, downloadManager)
+
+    @Provides
+    @SingleIn(AppScope::class)
+    fun provideSeriesExporter(
+        context: Context,
+        databaseHelper: DatabaseHelper,
+        sourceManager: SourceManager,
+        downloadManager: DownloadManager,
+        storageManager: StorageManager,
+        coverCache: CoverCache,
+        preferencesHelper: PreferencesHelper,
+        archivePasswordVault: ArchivePasswordVault,
+    ): SeriesExporter =
+        SeriesExporter(
+            context = context,
+            db = databaseHelper,
+            sourceManager = sourceManager,
+            downloadManager = downloadManager,
+            storageManager = storageManager,
+            coverCache = coverCache,
+            preferences = preferencesHelper,
+            archivePasswordVault = archivePasswordVault,
+        )
 
     @Provides
     @SingleIn(AppScope::class)

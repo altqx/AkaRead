@@ -7,7 +7,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 object AkaReadMigrations {
     const val DATABASE_NAME = "akaread.db"
     const val LEGACY_DATABASE_NAME = "tachiyomi.db"
-    const val DATABASE_VERSION = 29
+    const val DATABASE_VERSION = 30
 
     private const val MANGA_UPDATES_SYNC_ID = 7
 
@@ -111,6 +111,35 @@ object AkaReadMigrations {
             }
         }
 
+    val MIGRATION_29_30: Migration =
+        object : Migration(29, 30) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                dropPartialPerformanceIndexes(db)
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS download_index(
+                        source_id INTEGER NOT NULL,
+                        manga_id INTEGER,
+                        source_dir TEXT NOT NULL,
+                        manga_dir TEXT NOT NULL,
+                        chapter_dir TEXT NOT NULL,
+                        is_cbz INTEGER NOT NULL DEFAULT 0,
+                        size_bytes INTEGER NOT NULL DEFAULT 0,
+                        page_count INTEGER NOT NULL DEFAULT 0,
+                        updated_at INTEGER NOT NULL DEFAULT 0,
+                        PRIMARY KEY(source_id, manga_dir, chapter_dir)
+                    )
+                    """.trimIndent(),
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS download_index_manga_id_index ON download_index(manga_id)",
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS download_index_source_id_index ON download_index(source_id)",
+                )
+            }
+        }
+
     val MIGRATIONS_PRE_24: Array<Migration> =
         (1 until 24)
             .map { fromVersion ->
@@ -127,7 +156,8 @@ object AkaReadMigrations {
             MIGRATION_25_26 +
             MIGRATION_26_27 +
             MIGRATION_27_28 +
-            MIGRATION_28_29
+            MIGRATION_28_29 +
+            MIGRATION_29_30
 
     /**
      * Creates partial performance indexes outside Room's schema validation step.

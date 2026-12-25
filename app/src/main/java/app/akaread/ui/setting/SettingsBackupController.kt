@@ -33,10 +33,13 @@ import app.akaread.data.preference.PreferenceKeys
 import app.akaread.data.storage.StorageManager
 import app.akaread.source.SourceManager
 import eu.kanade.tachiyomi.source.online.HttpSource
+import app.akaread.ui.download.OfflineLibraryController
 import app.akaread.ui.main.MainActivity
 import app.akaread.ui.setting.compose.ComposeSettingsController
 import app.akaread.ui.setting.compose.backupsettings.BackupSettingsScreen
+import app.akaread.ui.setting.compose.backupsettings.StorageBreakdownController
 import app.akaread.ui.setting.compose.collectAsState
+import app.akaread.util.view.withFadeTransaction
 import app.akaread.util.storage.DiskUtil
 import app.akaread.util.system.DeviceUtil
 import app.akaread.util.system.materialAlertDialog
@@ -183,6 +186,12 @@ class SettingsBackupController : ComposeSettingsController() {
         BackupSettingsScreen(
             storageLocationSummary = storageLocationSummary,
             onStorageLocationClick = ::onStorageDirectoryClick,
+            onStorageBreakdownClick = { router.pushController(StorageBreakdownController().withFadeTransaction()) },
+            onReindexDownloadsClick = {
+                AppGraph.get().downloadManager.refreshCache()
+                activity?.toast(R.string.storage_reindex_started)
+            },
+            onOfflineLibraryClick = { router.pushController(OfflineLibraryController().withFadeTransaction()) },
             onCreateBackupClick = ::onCreateBackupClick,
             onRestoreBackupClick = ::onRestoreBackupClick,
             onExportLibraryConfirm = ::onExportLibraryConfirm,
@@ -218,6 +227,27 @@ class SettingsBackupController : ComposeSettingsController() {
                     summaryRes = R.string.storage_location_info
 
                     onClick { onStorageDirectoryClick() }
+                }
+                preference {
+                    key = "pref_storage_breakdown"
+                    titleRes = R.string.storage_breakdown_title
+                    summaryRes = R.string.storage_breakdown_summary
+                    onClick { router.pushController(StorageBreakdownController().withFadeTransaction()) }
+                }
+                preference {
+                    key = "pref_reindex_downloads"
+                    titleRes = R.string.storage_reindex_downloads
+                    summaryRes = R.string.storage_reindex_downloads_summary
+                    onClick {
+                        AppGraph.get().downloadManager.refreshCache()
+                        activity?.toast(R.string.storage_reindex_started)
+                    }
+                }
+                preference {
+                    key = "pref_offline_library"
+                    titleRes = R.string.storage_offline_library_title
+                    summaryRes = R.string.storage_offline_library_summary
+                    onClick { router.pushController(OfflineLibraryController().withFadeTransaction()) }
                 }
             }
 

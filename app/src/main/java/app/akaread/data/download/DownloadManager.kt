@@ -3,6 +3,9 @@ package app.akaread.data.download
 import android.content.Context
 import com.hippo.unifile.UniFile
 import app.akaread.R
+import app.akaread.core.database.dao.SeriesStorageBreakdownRow
+import app.akaread.core.database.dao.SourceStorageBreakdownRow
+import app.akaread.core.database.repository.DownloadIndexRepository
 import app.akaread.data.database.DatabaseHelper
 import app.akaread.data.database.models.Chapter
 import app.akaread.data.database.models.Manga
@@ -55,6 +58,8 @@ class DownloadManager(
     private val scanlatorPriorityStore: ScanlatorPriorityStore by fromAppGraph { it.scanlatorPriorityStore }
 
     private val downloadFallbackResolver: DownloadFallbackResolver by fromAppGraph { it.downloadFallbackResolver }
+
+    private val downloadIndexRepository: DownloadIndexRepository by fromAppGraph { it.downloadIndexRepository }
 
     /**
      * Downloads provider, used to retrieve the folders where the chapters are or should be stored.
@@ -248,10 +253,50 @@ class DownloadManager(
         manga: Manga,
         chapters: List<Chapter>,
         autoStart: Boolean = true,
+        bypassSchedule: Boolean = false,
     ) {
         val accessible = chapters.filter { it.isAccessible() }
         if (accessible.isEmpty()) return
-        downloader.queueChapters(manga, accessible, autoStart)
+        downloader.queueChapters(manga, accessible, autoStart, bypassSchedule)
+    }
+
+    fun startDownloadsNow() {
+        ScheduledDownloadWorker.cancel(context)
+        DownloadJob.start(context, respectSchedule = false)
+    }
+
+    fun findTempChapterDir(
+        chapter: Chapter,
+        manga: Manga,
+        source: Source,
+    ): UniFile? = provider.findTempChapterDir(chapter, manga, source)
+
+    fun observeSeriesStorageBreakdown() = downloadIndexRepository.observeSeriesBreakdown()
+
+    fun observeSourceStorageBreakdown() = downloadIndexRepository.observeSourceBreakdown()
+
+    fun observeTotalDownloadBytes() = downloadIndexRepository.observeTotalBytes()
+
+    fun onMangaFolderRenamed(
+        sourceId: Long,
+        oldMangaDir: String,
+        newMangaDir: String,
+    ) {
+        cache.renameMangaDir(sourceId, oldMangaDir, newMangaDir)
+    }
+
+    fun deleteDownloadsByBreakdownRow(row: SeriesStorageBreakdownRow) {
+        scope.launch {
+            val source = sourceManager.get(row.sourceId)
+            val manga = row.mangaId?.let { db.getManga(it).executeAsBlocking() }
+            if (manga != null && source != null) {
+                deleteManga(manga, source)
+            } else {
+                val sourceDir = source?.let { provider.findSourceDir(it) }
+                sourceDir?.findFile(row.mangaDir, true)?.delete()
+                cache.removeBySourceAndMangaDir(row.sourceId, row.mangaDir, row.mangaId)
+            }
+        }
     }
 
     fun resolveFallbackCandidates(

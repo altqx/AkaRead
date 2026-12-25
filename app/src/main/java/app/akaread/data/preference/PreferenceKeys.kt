@@ -507,4 +507,17 @@ object PreferenceKeys {
     const val activeLightCustomThemeId = "pref_active_light_custom_theme_id"
 
     const val activeDarkCustomThemeId = "pref_active_dark_custom_theme_id"
+
+    const val downloadScheduleEnabled = "pref_download_schedule_enabled"
+    const val downloadScheduleStartMinutes = "pref_download_schedule_start_minutes"
+    const val downloadScheduleEndMinutes = "pref_download_schedule_end_minutes"
+    const val downloadScheduleRequireCharging = "pref_download_schedule_require_charging"
+    const val downloadScheduleRequireBatteryNotLow = "pref_download_schedule_require_battery_not_low"
+    const val downloadScheduleRequireUnmetered = "pref_download_schedule_require_unmetered"
+
+    const val splitLocalTankobonArchives = "pref_split_local_tankobon_archives"
+
+    const val ereaderExportPreset = "pref_ereader_export_preset"
+
+    const val downloadIndexMigrated = "__APP_STATE_download_index_migrated_v1"
 }

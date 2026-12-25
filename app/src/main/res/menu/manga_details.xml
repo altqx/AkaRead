@@ -95,4 +95,9 @@
         android:icon="@drawable/ic_swap_calls_24dp"
         android:title="@string/migrate"
         app:showAsAction="never" />
+
+    <item
+        android:id="@+id/action_export_series"
+        android:title="@string/storage_export_series"
+        app:showAsAction="never" />
 </menu>

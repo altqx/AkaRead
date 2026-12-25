@@ -60,6 +60,9 @@ import kotlinx.coroutines.withContext
 fun BackupSettingsScreen(
     storageLocationSummary: String,
     onStorageLocationClick: () -> Unit,
+    onStorageBreakdownClick: () -> Unit = {},
+    onReindexDownloadsClick: () -> Unit = {},
+    onOfflineLibraryClick: () -> Unit = {},
     onCreateBackupClick: () -> Unit,
     onRestoreBackupClick: () -> Unit,
     onExportLibraryConfirm: (LibraryExporter.ExportOptions) -> Unit,
@@ -115,6 +118,9 @@ fun BackupSettingsScreen(
                 put("storage", 1)
                 put(PreferenceKeys.baseStorageDirectory, 1)
                 put("storage_disk_usage", 1)
+                put("pref_storage_breakdown", 1)
+                put("pref_reindex_downloads", 1)
+                put("pref_offline_library", 1)
                 put("storage_info", 2)
                 put("automatic_backups", 3)
                 put("backup_interval", 3)
@@ -203,6 +209,35 @@ fun BackupSettingsScreen(
                         showChevron = true,
                         shapes = shapes,
                         highlighted = highlightedKey == PreferenceKeys.baseStorageDirectory,
+                    )
+                }
+                item { shapes ->
+                    ClickPreferenceRow(
+                        title = stringResource(R.string.storage_breakdown_title),
+                        summary = stringResource(R.string.storage_breakdown_summary),
+                        onClick = onStorageBreakdownClick,
+                        showChevron = true,
+                        shapes = shapes,
+                        highlighted = highlightedKey == "pref_storage_breakdown",
+                    )
+                }
+                item { shapes ->
+                    ClickPreferenceRow(
+                        title = stringResource(R.string.storage_reindex_downloads),
+                        summary = stringResource(R.string.storage_reindex_downloads_summary),
+                        onClick = onReindexDownloadsClick,
+                        shapes = shapes,
+                        highlighted = highlightedKey == "pref_reindex_downloads",
+                    )
+                }
+                item { shapes ->
+                    ClickPreferenceRow(
+                        title = stringResource(R.string.storage_offline_library_title),
+                        summary = stringResource(R.string.storage_offline_library_summary),
+                        onClick = onOfflineLibraryClick,
+                        showChevron = true,
+                        shapes = shapes,
+                        highlighted = highlightedKey == "pref_offline_library",
                     )
                 }
             }

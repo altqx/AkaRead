@@ -21,4 +21,12 @@ internal fun UniFile.openFileDescriptor(
     mode: String,
 ): ParcelFileDescriptor = openFileDescriptorOrNull(context, mode) ?: error("Failed to open file descriptor: ${filePath ?: uri}")
 
-fun UniFile.archiveReader(context: Context): ArchiveReader = openFileDescriptor(context, "r").use { ArchiveReader(it) }
+fun UniFile.archiveReader(
+    context: Context,
+    passphrases: List<CharArray> = emptyList(),
+): ArchiveReader {
+    val ext = name?.let(ArchiveFormat::extensionOf)?.ifBlank { null }
+    return openFileDescriptor(context, "r").use {
+        ArchiveReader(it, passphrases = passphrases, archiveFormatHint = ext)
+    }
+}

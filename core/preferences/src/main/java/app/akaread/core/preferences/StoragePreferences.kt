@@ -18,13 +18,16 @@ class StoragePreferences(
 
     fun downloadOnlyOverWifi(): Preference<Boolean> = preferenceStore.getBoolean(KEY_DOWNLOAD_ONLY_OVER_WIFI, true)
 
+    fun offlineMode(): Preference<Boolean> = preferenceStore.getBoolean(KEY_OFFLINE_MODE, false)
+
     companion object {
         const val KEY_BASE_STORAGE_DIRECTORY = "pref_storage_location"
         const val KEY_BACKUPS_DIRECTORY = "pref_backups_location"
         const val KEY_AUTO_CLEAR_CHAPTER_CACHE = "auto_clear_chapter_cache"
         const val KEY_SAVE_COMIC_INFO = "save_comic_info"
         const val KEY_DOWNLOAD_ONLY_OVER_WIFI = "pref_download_only_over_wifi_key"
+        const val KEY_OFFLINE_MODE = "offline_mode"
 
-        val DEVICE_ONLY_KEYS: Set<String> = setOf(KEY_BASE_STORAGE_DIRECTORY, KEY_BACKUPS_DIRECTORY)
+        val DEVICE_ONLY_KEYS: Set<String> = setOf(KEY_BASE_STORAGE_DIRECTORY, KEY_BACKUPS_DIRECTORY, KEY_OFFLINE_MODE)
     }
 }

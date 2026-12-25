@@ -4,6 +4,8 @@ import android.content.Context
 import android.util.AtomicFile
 import androidx.core.net.toUri
 import com.hippo.unifile.UniFile
+import app.akaread.core.database.entity.DownloadIndexEntity
+import app.akaread.core.database.repository.DownloadIndexRepository
 import app.akaread.data.database.DatabaseHelper
 import app.akaread.data.database.models.Chapter
 import app.akaread.data.database.models.Manga
@@ -68,6 +70,7 @@ class DownloadCache(
     private val preferences: PreferencesHelper = AppGraph.get().preferencesHelper,
     private val protoBuf: ProtoBuf = AppGraph.get().protoBuf,
     private val storageManager: StorageManager = AppGraph.get().storageManager,
+    private val downloadIndexRepository: DownloadIndexRepository = AppGraph.get().downloadIndexRepository,
 ) {
     /**
      * The interval after which this cache should be invalidated. 1 hour shouldn't cause major
@@ -152,8 +155,9 @@ class DownloadCache(
 
     init {
         scope.launch {
-            synchronized(renewLock) {
-                if (lastRenew == 0L) loadDiskCache()
+            val loadedFromDb = loadDatabaseIndex()
+            if (!loadedFromDb && !preferences.downloadIndexMigrated().get()) {
+                launchRenewIfNeeded(force = true)
             }
         }
         merge(
@@ -177,10 +181,40 @@ class DownloadCache(
                 _isInitialized.value = false
                 diskCacheFile.delete()
             }
+            runCatching { downloadIndexRepository.deleteAll() }
             jobToCancel?.cancel()
             forceRenewCache()
         }.launchIn(scope)
     }
+
+    private suspend fun loadDatabaseIndex(): Boolean =
+        try {
+            val entries = downloadIndexRepository.getAll()
+            val migrated = preferences.downloadIndexMigrated().get()
+            if (entries.isEmpty() && !migrated) {
+                false
+            } else {
+                synchronized(renewLock) {
+                    mangaFiles.clear()
+                    mangaDownloadCounts.clear()
+                    entries.forEach { entry ->
+                        val mangaId = entry.mangaId ?: return@forEach
+                        val fileSet = mangaFiles.getOrPut(mangaId) { newFileSet() }
+                        fileSet.add(entry.chapterDir)
+                    }
+                    mangaFiles.keys.forEach(::updateDownloadCount)
+                    lastRenew = System.currentTimeMillis()
+                    _isInitialized.value = true
+                }
+                diskCacheFile.delete()
+                true
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Timber.e(e, "Failed to hydrate download index from database")
+            false
+        }
 
     private fun currentDownloadsDirectoryKey(): String =
         storageManager.getDownloadsDirectory()?.uri?.toString()
@@ -317,39 +351,35 @@ class DownloadCache(
         }
     }
 
-    /**
-     * Checks if the cache needs a renewal and triggers it in the background if so. Never blocks
-     * the calling thread — this cache is only used for UI feedback, so a brief staleness window
-     * while renewal runs is preferable to stalling whatever screen is reading it.
-     */
-    private fun checkRenew() = launchRenewIfNeeded(force = false)
+    private fun checkRenew() {
+        if (!_isInitialized.value && renewJob?.isActive != true) {
+            launchRenewIfNeeded(force = false)
+        }
+    }
 
     fun forceRenewCache() = launchRenewIfNeeded(force = true)
 
-    /**
-     * Suspends until the first scan of the downloads directory has completed, triggering one if
-     * none is running or scheduled yet. Returns immediately if already initialized.
-     */
     suspend fun awaitInitialScan() {
-        launchRenewIfNeeded(force = false)
+        if (!_isInitialized.value) {
+            val loaded = loadDatabaseIndex()
+            if (!loaded) {
+                launchRenewIfNeeded(force = true)
+            }
+        }
         isInitialized.first { it }
     }
 
     private fun launchRenewIfNeeded(force: Boolean) {
         if (renewJob?.isActive == true) return
-        if (!force && lastRenew + renewInterval >= System.currentTimeMillis()) return
+        if (!force && _isInitialized.value) return
         synchronized(this) {
             if (renewJob?.isActive == true) return
-            if (!force && lastRenew + renewInterval >= System.currentTimeMillis()) return
+            if (!force && _isInitialized.value) return
             _isInitializing.value = true
             val job =
                 scope.launch(start = CoroutineStart.LAZY) {
-                    var renewed = false
                     try {
-                        renewed = renew()
-                        if (renewed) {
-                            persistToDiskDebounced()
-                        }
+                        renew()
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: Exception) {
@@ -413,34 +443,35 @@ class DownloadCache(
                         }
                     }
 
-            val scannedSources =
-                scanSourceDirectoriesParallel(
-                    sourceDirGroups = sourceDirGroups,
+            val dbEntries =
+                scanDownloadIndexEntries(
+                    downloadsDir = downloadsDir,
+                    sourceIdByDirName = sourceIdByDirName,
                     knownMangaBySource = knownMangaBySource,
-                    listChildren = { dir -> dir.listFiles().orEmpty().asList() },
-                    dirName = { dir -> dir.name },
+                    nowMs = System.currentTimeMillis(),
                 )
+
+            val scannedByMangaId = LinkedHashMap<Long, MutableSet<String>>()
+            dbEntries.forEach { entry ->
+                val mangaId = entry.mangaId ?: return@forEach
+                scannedByMangaId.getOrPut(mangaId) { LinkedHashSet() }.add(entry.chapterDir)
+            }
 
             synchronized(renewLock) {
                 if (activeScanMutations !== mutations || epoch != cacheEpoch) {
                     return false
                 }
-                val scannedIds = HashSet<Long>()
-                scannedSources.forEach { result ->
-                    scannedIds.addAll(result.filesByMangaId.keys)
-                }
+                val scannedIds = scannedByMangaId.keys
                 mangaFiles.keys.retainAll(scannedIds)
                 mangaDownloadCounts.keys.retainAll(scannedIds)
-                scannedSources.forEach { result ->
-                    result.filesByMangaId.forEach { (id, files) ->
-                        val fileSet = files.toCollection(newFileSet())
-                        mangaFiles[id] = fileSet
-                        val count = countDownloadedFiles(fileSet)
-                        if (count > 0) {
-                            mangaDownloadCounts[id] = count
-                        } else {
-                            mangaDownloadCounts.remove(id)
-                        }
+                scannedByMangaId.forEach { (id, files) ->
+                    val fileSet = files.toCollection(newFileSet())
+                    mangaFiles[id] = fileSet
+                    val count = countDownloadedFiles(fileSet)
+                    if (count > 0) {
+                        mangaDownloadCounts[id] = count
+                    } else {
+                        mangaDownloadCounts.remove(id)
                     }
                 }
                 mutations.forEach { mutation ->
@@ -462,6 +493,9 @@ class DownloadCache(
                 lastRenew = System.currentTimeMillis()
                 activeScanMutations = null
             }
+            downloadIndexRepository.replaceAll(dbEntries)
+            preferences.downloadIndexMigrated().set(true)
+            diskCacheFile.delete()
             return true
         } finally {
             synchronized(renewLock) {
@@ -472,16 +506,12 @@ class DownloadCache(
         }
     }
 
-    /**
-     * Adds a chapter that has just been download to this cache.
-     *
-     * @param chapterDirName the downloaded chapter's directory name.
-     * @param mangaUniFile the directory of the manga.
-     * @param manga the manga of the chapter.
-     */
     fun addChapter(
         chapterDirName: String,
         manga: Manga,
+        isCbz: Boolean = chapterDirName.endsWith(".cbz", ignoreCase = true),
+        sizeBytes: Long = 0L,
+        pageCount: Int = 0,
     ) {
         val id = manga.id ?: return
         val lowerName = normalizeChapterCacheKey(chapterDirName)
@@ -492,15 +522,27 @@ class DownloadCache(
             updateDownloadCount(id)
             activeScanMutations?.add(CacheMutation.AddChapter(id, lowerName))
         }
-        persistToDiskDebounced()
+        val source = sourceManager.get(manga.source)
+        val sourceDir = source?.let { provider.getSourceDirName(it) } ?: manga.source.toString()
+        val mangaDir = provider.getMangaDirName(manga)
+        val entry =
+            DownloadIndexEntity(
+                sourceId = manga.source,
+                mangaId = id,
+                sourceDir = sourceDir,
+                mangaDir = mangaDir,
+                chapterDir = lowerName,
+                isCbz = isCbz,
+                sizeBytes = sizeBytes.coerceAtLeast(0L),
+                pageCount = pageCount.coerceAtLeast(0),
+                updatedAt = System.currentTimeMillis(),
+            )
+        scope.launch {
+            runCatching { downloadIndexRepository.upsert(entry) }
+                .onFailure { Timber.e(it, "Failed to upsert download index entry") }
+        }
     }
 
-    /**
-     * Removes a list of chapters that have been deleted from this cache.
-     *
-     * @param chapters the list of chapter to remove.
-     * @param manga the manga of the chapter.
-     */
     fun removeChapters(
         chapters: List<Chapter>,
         manga: Manga,
@@ -519,7 +561,11 @@ class DownloadCache(
             updateDownloadCount(id)
             activeScanMutations?.add(CacheMutation.RemoveNames(id, lowerNames))
         }
-        persistToDiskDebounced()
+        val normalizedNames = lowerNames.map(::normalizeChapterCacheKey).distinct()
+        scope.launch {
+            runCatching { downloadIndexRepository.deleteByMangaIdAndChapterDirs(id, normalizedNames) }
+                .onFailure { Timber.e(it, "Failed to delete chapters from download index") }
+        }
     }
 
     fun removeFolders(
@@ -539,27 +585,42 @@ class DownloadCache(
             updateDownloadCount(id)
             activeScanMutations?.add(CacheMutation.RemoveNames(id, lowerNames))
         }
-        persistToDiskDebounced()
+        val normalizedNames = lowerNames.map(::normalizeChapterCacheKey).distinct()
+        scope.launch {
+            runCatching { downloadIndexRepository.deleteByMangaIdAndChapterDirs(id, normalizedNames) }
+                .onFailure { Timber.e(it, "Failed to delete folders from download index") }
+        }
     }
 
-/*fun renameFolder(from: String, to: String, source: Long) {
-    val sourceDir = rootDir.files[source] ?: return
-    val list = sourceDir.files.toMutableMap()
-    val mangaFiles = sourceDir.files[DiskUtil.buildValidFilename(from)] ?: return
-    val newFile = UniFile.fromFile(File(sourceDir.dir.filePath + "/" + DiskUtil
-        .buildValidFilename(to))) ?: return
-    val newDir = MangaDirectory(newFile)
-    newDir.files = mangaFiles.files
-    list.remove(DiskUtil.buildValidFilename(from))
-    list[to] = newDir
-    sourceDir.files = list
-}*/
+    fun renameMangaDir(
+        sourceId: Long,
+        oldMangaDir: String,
+        newMangaDir: String,
+    ) {
+        scope.launch {
+            runCatching { downloadIndexRepository.renameMangaDir(sourceId, oldMangaDir, newMangaDir) }
+                .onFailure { Timber.e(it, "Failed to rename manga dir in download index") }
+        }
+    }
 
-    /**
-     * Removes a manga that has been deleted from this cache.
-     *
-     * @param manga the manga to remove.
-     */
+    fun removeBySourceAndMangaDir(
+        sourceId: Long,
+        mangaDir: String,
+        mangaId: Long?,
+    ) {
+        if (mangaId != null) {
+            synchronized(renewLock) {
+                mangaFiles.remove(mangaId)
+                mangaDownloadCounts.remove(mangaId)
+                activeScanMutations?.add(CacheMutation.RemoveManga(mangaId))
+            }
+        }
+        scope.launch {
+            runCatching { downloadIndexRepository.deleteBySourceAndMangaDir(sourceId, mangaDir) }
+                .onFailure { Timber.e(it, "Failed to remove series directory from download index") }
+        }
+    }
+
     fun removeManga(manga: Manga) {
         val id = manga.id ?: return
         synchronized(renewLock) {
@@ -567,7 +628,96 @@ class DownloadCache(
             mangaDownloadCounts.remove(id)
             activeScanMutations?.add(CacheMutation.RemoveManga(id))
         }
-        persistToDiskDebounced()
+        scope.launch {
+            runCatching { downloadIndexRepository.deleteByMangaId(id) }
+                .onFailure { Timber.e(it, "Failed to delete manga from download index") }
+        }
+    }
+
+    private suspend fun scanDownloadIndexEntries(
+        downloadsDir: UniFile,
+        sourceIdByDirName: Map<String, Long>,
+        knownMangaBySource: Map<Long, List<Triple<Long, Boolean, Set<String>>>>,
+        nowMs: Long,
+    ): List<DownloadIndexEntity> =
+        coroutineScope {
+            val semaphore = Semaphore(DEFAULT_SCAN_CONCURRENCY)
+            val sourceDirs = downloadsDir.listFiles().orEmpty()
+            val deferredBySource =
+                sourceDirs.map { sourceDir ->
+                    async(Dispatchers.IO) {
+                        val sourceDirName = sourceDir.name ?: return@async emptyList<DownloadIndexEntity>()
+                        val sourceId = sourceIdByDirName[sourceDirName.lowercase()] ?: return@async emptyList()
+                        val mangaIdByDirName = LinkedHashMap<String, Long>()
+                        knownMangaBySource[sourceId]
+                            .orEmpty()
+                            .sortedByDescending { it.second }
+                            .forEach { (id, _, dirNames) ->
+                                dirNames.forEach { name ->
+                                    mangaIdByDirName.putIfAbsent(name.lowercase(), id)
+                                }
+                            }
+                        val mangaDirs = semaphore.withPermit { sourceDir.listFiles().orEmpty().asList() }
+                        val chapterJobs =
+                            mangaDirs.map { mangaDir ->
+                                async(Dispatchers.IO) {
+                                    val mangaDirName = mangaDir.name ?: return@async emptyList<DownloadIndexEntity>()
+                                    if (!mangaDir.isDirectory || mangaDirName.startsWith('.')) return@async emptyList()
+                                    val mangaId = mangaIdByDirName[mangaDirName.lowercase()]
+                                    val chapterFiles = semaphore.withPermit { mangaDir.listFiles().orEmpty().asList() }
+                                    chapterFiles.mapNotNull { chapterFile ->
+                                        val rawName = chapterFile.name ?: return@mapNotNull null
+                                        if (rawName.equals(DiskUtil.NOMEDIA_FILE, ignoreCase = true) ||
+                                            rawName.endsWith(Downloader.TMP_DIR_SUFFIX, ignoreCase = true) ||
+                                            rawName.startsWith('.')
+                                        ) {
+                                            return@mapNotNull null
+                                        }
+                                        val isCbz = chapterFile.isFile && rawName.endsWith(".cbz", ignoreCase = true)
+                                        val (sizeBytes, pageCount) =
+                                            if (isCbz) {
+                                                chapterFile.length().coerceAtLeast(0L) to 0
+                                            } else if (chapterFile.isDirectory) {
+                                                measureDirectoryArtifact(chapterFile)
+                                            } else {
+                                                chapterFile.length().coerceAtLeast(0L) to 0
+                                            }
+                                        DownloadIndexEntity(
+                                            sourceId = sourceId,
+                                            mangaId = mangaId,
+                                            sourceDir = sourceDirName,
+                                            mangaDir = mangaDirName,
+                                            chapterDir = normalizeChapterCacheKey(rawName),
+                                            isCbz = isCbz,
+                                            sizeBytes = sizeBytes,
+                                            pageCount = pageCount,
+                                            updatedAt = nowMs,
+                                        )
+                                    }
+                                }
+                            }
+                        chapterJobs.awaitAll().flatten()
+                    }
+                }
+            deferredBySource.awaitAll().flatten()
+        }
+
+    private fun measureDirectoryArtifact(dir: UniFile): Pair<Long, Int> {
+        var bytes = 0L
+        var pages = 0
+        for (child in dir.listFiles().orEmpty()) {
+            val name = child.name.orEmpty()
+            if (child.isDirectory) {
+                val (subBytes, _) = measureDirectoryArtifact(child)
+                bytes += subBytes
+            } else if (child.isFile) {
+                bytes += child.length().coerceAtLeast(0L)
+                if (!name.startsWith('.') && !name.endsWith(".tmp", ignoreCase = true) && !name.endsWith(".xml", ignoreCase = true)) {
+                    pages++
+                }
+            }
+        }
+        return bytes to pages
     }
 
     private sealed class CacheMutation {
