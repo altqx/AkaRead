@@ -305,7 +305,18 @@ class ReaderActivity :
             posturesEnabled = false,
         )
     private var userOverrodePostureLayout = false
+    private var postureAppliedDualPage = false
     private var activeKeymap: ReaderKeymap = ReaderKeymap()
+    private val rootPostureLayoutListener =
+        View.OnLayoutChangeListener { _, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom ->
+            val widthChanged = (right - left) != (oldRight - oldLeft)
+            val heightChanged = (bottom - top) != (oldBottom - oldTop)
+            if ((widthChanged || heightChanged) &&
+                (lastFoldingFeatures.isNotEmpty() || activePostureLayout.posture !is ReaderPosture.Flat)
+            ) {
+                refreshReaderPostureLayout()
+            }
+        }
 
     private val composeChromeState = ReaderComposeChromeState()
     private val epdWaveformController: EpdWaveformController by fromAppGraph { it.epdWaveformController }
@@ -640,6 +651,8 @@ class ReaderActivity :
             .onEach { refreshReaderPostureLayout() }
             .launchIn(lifecycleScope)
 
+        binding.root.addOnLayoutChangeListener(rootPostureLayoutListener)
+
         lifecycleScope.launchUI {
             lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
                 WindowInfoTracker
@@ -660,6 +673,7 @@ class ReaderActivity :
      * Called when the activity is destroyed. Cleans up the viewer, configuration and any view.
      */
     override fun onDestroy() {
+        binding.root.removeOnLayoutChangeListener(rootPostureLayoutListener)
         clearMarqueeCropPreview()
         pauseAutoScroll()
         audioController?.release()
@@ -1180,25 +1194,43 @@ class ReaderActivity :
     }
 
     private fun applyPostureDualPageToViewer(layout: ReaderPostureLayout) {
-        when (val activeViewer = viewer) {
-            is WebGpuViewer -> {
-                activeViewer.setDualPageOverride(if (layout.forceDualPage) true else null)
+        if (layout.forceDualPage) {
+            when (val activeViewer = viewer) {
+                is WebGpuViewer -> {
+                    activeViewer.setDualPageOverride(true)
+                    postureAppliedDualPage = true
+                }
+                is PagerViewer -> {
+                    if (!activeViewer.config.doublePages) {
+                        activeViewer.config.doublePages = true
+                        if (activeViewer.config.autoDoublePages) {
+                            activeViewer.config.splitPages = false
+                        }
+                        viewModel.state.value.viewerChapters?.let { activeViewer.setChapters(it) }
+                    }
+                    postureAppliedDualPage = true
+                }
             }
-            is PagerViewer -> {
-                val targetDouble =
-                    if (layout.forceDualPage) {
-                        true
-                    } else if (preferences.pageLayout().get() == PageLayout.AUTOMATIC.value) {
-                        resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
-                    } else {
-                        preferences.pageLayout().get() == PageLayout.DOUBLE_PAGES.value
+        } else if (postureAppliedDualPage) {
+            postureAppliedDualPage = false
+            when (val activeViewer = viewer) {
+                is WebGpuViewer -> {
+                    activeViewer.setDualPageOverride(null)
+                }
+                is PagerViewer -> {
+                    val targetDouble =
+                        if (preferences.pageLayout().get() == PageLayout.AUTOMATIC.value) {
+                            resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+                        } else {
+                            preferences.pageLayout().get() == PageLayout.DOUBLE_PAGES.value
+                        }
+                    if (activeViewer.config.doublePages != targetDouble) {
+                        activeViewer.config.doublePages = targetDouble
+                        if (activeViewer.config.autoDoublePages) {
+                            activeViewer.config.splitPages = preferences.automaticSplitsPage().get() && !targetDouble
+                        }
+                        viewModel.state.value.viewerChapters?.let { activeViewer.setChapters(it) }
                     }
-                if (activeViewer.config.doublePages != targetDouble) {
-                    activeViewer.config.doublePages = targetDouble
-                    if (activeViewer.config.autoDoublePages) {
-                        activeViewer.config.splitPages = preferences.automaticSplitsPage().get() && !targetDouble
-                    }
-                    viewModel.state.value.viewerChapters?.let { activeViewer.setChapters(it) }
                 }
             }
         }
@@ -1577,18 +1609,22 @@ class ReaderActivity :
                     when (newState) {
                         BottomSheetBehavior.STATE_DRAGGING -> {
                             composeChromeState.bottomBarVisible = false
+                            composeChromeState.chaptersSheetExpanded = true
                         }
                         BottomSheetBehavior.STATE_EXPANDED -> {
                             composeChromeState.bottomBarVisible = false
+                            composeChromeState.chaptersSheetExpanded = true
                             binding.chaptersSheet.root.isVisible = true
                             binding.chaptersSheet.buttonGroup.isVisible = true
                         }
                         BottomSheetBehavior.STATE_COLLAPSED -> {
+                            composeChromeState.chaptersSheetExpanded = false
                             binding.chaptersSheet.buttonGroup.isInvisible = true
                             binding.chaptersSheet.root.isInvisible = true
                             composeChromeState.bottomBarVisible = menuVisible
                         }
                         BottomSheetBehavior.STATE_HIDDEN -> {
+                            composeChromeState.chaptersSheetExpanded = false
                             composeChromeState.bottomBarVisible = false
                             binding.chaptersSheet.root.isInvisible = true
                         }
@@ -1692,6 +1728,8 @@ class ReaderActivity :
                 syncComposeSettingsState()
             },
             onSelectPageLayoutValue = { layoutValue ->
+                userOverrodePostureLayout = true
+                postureAppliedDualPage = false
                 val newLayout = PageLayout.fromPreference(layoutValue)
                 if (preferences.pageLayout().get() == PageLayout.AUTOMATIC.value) {
                     when (val activeViewer = viewer) {
@@ -1935,6 +1973,7 @@ class ReaderActivity :
             },
             onPageLayoutChange = {
                 userOverrodePostureLayout = true
+                postureAppliedDualPage = false
                 preferences.pageLayout().set(it)
                 setBottomNavButtons(it)
                 syncComposeBottomButtons()
@@ -2329,6 +2368,8 @@ class ReaderActivity :
             }
             ReaderBottomButtonId.PageLayout -> {
                 if (preferences.pageLayout().get() == PageLayout.AUTOMATIC.value) {
+                    userOverrodePostureLayout = true
+                    postureAppliedDualPage = false
                     when (val activeViewer = viewer) {
                         is PagerViewer -> {
                             activeViewer.config.doublePages = !activeViewer.config.doublePages
@@ -2395,6 +2436,8 @@ class ReaderActivity :
 
     private fun onPageLayoutButtonClick() {
         if (preferences.pageLayout().get() == PageLayout.AUTOMATIC.value) {
+            userOverrodePostureLayout = true
+            postureAppliedDualPage = false
             when (val activeViewer = viewer) {
                 is PagerViewer -> {
                     activeViewer.config.doublePages = !activeViewer.config.doublePages
@@ -2579,6 +2622,8 @@ class ReaderActivity :
                     ).map { it.value to it.stringRes },
                 selectedItemId = selectedId.value,
             ) {
+                userOverrodePostureLayout = true
+                postureAppliedDualPage = false
                 val newLayout = PageLayout.fromPreference(itemId)
 
                 if (preferences.pageLayout().get() == PageLayout.AUTOMATIC.value) {
@@ -2859,6 +2904,7 @@ class ReaderActivity :
             )
         binding.chaptersSheet.readingMode.setIconResource(viewerMode.iconRes)
         syncComposeSettingsState()
+        postureAppliedDualPage = false
         refreshReaderPostureLayout()
         startPostponedEnterTransition()
     }

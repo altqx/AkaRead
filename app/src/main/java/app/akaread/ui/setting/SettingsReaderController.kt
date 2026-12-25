@@ -79,6 +79,10 @@ class SettingsReaderController : ComposeSettingsController() {
                     entryValues = AutoWebtoonMode.entries.map { it.prefValue }
                     defaultValue = AutoWebtoonMode.OFF.prefValue
                 }
+                preference {
+                    key = Keys.autoWebtoonAspectThreshold
+                    titleRes = R.string.posture_auto_webtoon_threshold
+                }
                 switchPreference {
                     key = Keys.autoWebtoonOverrideSourceHint
                     titleRes = R.string.posture_auto_webtoon_override_source

@@ -181,6 +181,7 @@ class ReaderComposeChromeState {
     var isCurrentPageBookmarked by mutableStateOf(false)
     var tabletopBottomPaneHeightPx by mutableIntStateOf(0)
     var tabletopDeckDimmed by mutableStateOf(false)
+    var chaptersSheetExpanded by mutableStateOf(false)
     var currentPageBookmarkColor by mutableIntStateOf(0)
     var bookmarkNoteSheetVisible by mutableStateOf(false)
     var editingBookmark by mutableStateOf<PageBookmark?>(null)
@@ -519,7 +520,7 @@ fun ReaderComposeChromeRoot(
             }
         }
 
-        if (tabletopActive && !previewEffective && !state.settingsVisible && !state.marqueeCropActive) {
+        if (tabletopActive && !previewEffective && !state.settingsVisible && !state.marqueeCropActive && !state.chaptersSheetExpanded) {
             ReaderTabletopControlDeck(
                 deckHeight = with(density) { state.tabletopBottomPaneHeightPx.toDp() },
                 title = state.title,

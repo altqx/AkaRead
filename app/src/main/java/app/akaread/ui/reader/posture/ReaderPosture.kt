@@ -80,8 +80,6 @@ data class ReaderPostureLayout(
     val chaptersSheetGravityEnd: Boolean,
     val pleaseWaitMarginStartPx: Int,
     val pageNumberMarginStartPx: Int,
-    val bookRightPaneStartPx: Int,
-    val bookRightPaneWidthPx: Int,
     val forceDualPage: Boolean,
 )
 
@@ -164,8 +162,6 @@ object ReaderPostureClassifier {
                     chaptersSheetGravityEnd = rightPaneWidth > 0,
                     pleaseWaitMarginStartPx = posture.rightPaneStartPx,
                     pageNumberMarginStartPx = posture.rightPaneStartPx,
-                    bookRightPaneStartPx = posture.rightPaneStartPx,
-                    bookRightPaneWidthPx = rightPaneWidth,
                     forceDualPage = shouldForceDual,
                 )
             }
@@ -181,8 +177,6 @@ object ReaderPostureClassifier {
                     chaptersSheetGravityEnd = false,
                     pleaseWaitMarginStartPx = 0,
                     pageNumberMarginStartPx = 0,
-                    bookRightPaneStartPx = 0,
-                    bookRightPaneWidthPx = 0,
                     forceDualPage = false,
                 )
             }
@@ -199,8 +193,6 @@ object ReaderPostureClassifier {
             chaptersSheetGravityEnd = false,
             pleaseWaitMarginStartPx = 0,
             pageNumberMarginStartPx = 0,
-            bookRightPaneStartPx = 0,
-            bookRightPaneWidthPx = 0,
             forceDualPage = false,
         )
 
