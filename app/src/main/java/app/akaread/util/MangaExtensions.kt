@@ -11,7 +11,9 @@ import com.bluelinelabs.conductor.Controller
 import com.google.android.material.snackbar.BaseTransientBottomBar
 import com.google.android.material.snackbar.Snackbar
 import app.akaread.R
+import app.akaread.core.database.entity.MangaCategoryEntity
 import app.akaread.data.database.DatabaseHelper
+import app.akaread.data.database.SQLITE_BATCH_SIZE
 import app.akaread.data.database.models.Category
 import app.akaread.data.database.models.Chapter
 import app.akaread.data.database.models.Manga
@@ -42,6 +44,7 @@ import app.akaread.util.view.snack
 import app.akaread.util.view.withFadeTransaction
 import app.akaread.widget.TriStateCheckBox
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.runBlocking
 import timber.log.Timber
 import java.util.Date
 import java.util.Locale
@@ -151,34 +154,73 @@ fun List<Manga>.moveCategories(
 ) {
     if (this.isEmpty()) return
     val categories = db.getCategories().executeAsBlocking()
-    val commonCategories =
-        map { db.getCategoriesForManga(it).executeAsBlocking() }
-            .reduce { set1: Iterable<Category>, set2 -> set1.intersect(set2).toMutableList() }
-            .toTypedArray()
-    val mangaCategories = map { db.getCategoriesForManga(it).executeAsBlocking() }
-    val common = mangaCategories.reduce { set1, set2 -> set1.intersect(set2).toMutableList() }
-    val mixedCategories =
-        mangaCategories
-            .flatten()
-            .distinct()
-            .subtract(common)
-            .toMutableList()
+    val mangaIds = map { it.id }
+    val pairs =
+        runBlocking {
+            val dao = db.roomDb.categoryDao()
+            loadMangaCategoryPairsBatched(mangaIds) { chunk ->
+                dao.getMangaCategoriesByMangaIds(chunk)
+            }
+        }
+    val states = computeCategoryTriStates(mangaIds, categories, pairs)
     SetCategoriesSheet(
         activity,
         this,
         categories.toMutableList(),
-        categories
-            .map {
-                when (it) {
-                    in commonCategories -> TriStateCheckBox.State.CHECKED
-                    in mixedCategories -> TriStateCheckBox.State.IGNORE
-                    else -> TriStateCheckBox.State.UNCHECKED
-                }
-            }.toTypedArray(),
+        states,
         false,
     ) {
         onMangaMoved()
     }.show()
+}
+
+internal suspend fun loadMangaCategoryPairsBatched(
+    mangaIds: List<Long?>,
+    batchSize: Int = SQLITE_BATCH_SIZE,
+    fetchChunk: suspend (List<Long>) -> List<MangaCategoryEntity>,
+): List<Pair<Long, Int>> {
+    val distinctIds = mangaIds.mapNotNullTo(LinkedHashSet()) { it }.toList()
+    if (distinctIds.isEmpty()) return emptyList()
+    val result = ArrayList<Pair<Long, Int>>()
+    for (chunk in distinctIds.chunked(batchSize)) {
+        val rows = fetchChunk(chunk)
+        for (row in rows) {
+            result.add(row.mangaId to row.categoryId)
+        }
+    }
+    return result
+}
+
+internal fun computeCategoryTriStates(
+    mangaIds: List<Long?>,
+    categories: List<Category>,
+    mangaCategoryPairs: List<Pair<Long, Int>>,
+): Array<TriStateCheckBox.State> {
+    if (mangaIds.isEmpty() || categories.isEmpty()) {
+        return Array(categories.size) { TriStateCheckBox.State.UNCHECKED }
+    }
+    val categoryIdsByMangaId = HashMap<Long, MutableSet<Int>>()
+    for ((mangaId, categoryId) in mangaCategoryPairs) {
+        categoryIdsByMangaId.getOrPut(mangaId) { HashSet() }.add(categoryId)
+    }
+    val categoryCounts = HashMap<Int, Int>(categories.size)
+    for (mangaId in mangaIds) {
+        if (mangaId == null) continue
+        val catIds = categoryIdsByMangaId[mangaId] ?: continue
+        for (catId in catIds) {
+            categoryCounts[catId] = (categoryCounts[catId] ?: 0) + 1
+        }
+    }
+    val totalMangas = mangaIds.size
+    return Array(categories.size) { index ->
+        val catId = categories[index].id
+        val count = if (catId != null) categoryCounts[catId] ?: 0 else 0
+        when {
+            count == totalMangas -> TriStateCheckBox.State.CHECKED
+            count > 0 -> TriStateCheckBox.State.IGNORE
+            else -> TriStateCheckBox.State.UNCHECKED
+        }
+    }
 }
 
 fun Manga.addOrRemoveToFavorites(

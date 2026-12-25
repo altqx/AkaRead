@@ -2,6 +2,7 @@ package app.akaread.ui.library.search
 
 import app.akaread.data.database.models.LibraryManga
 import app.akaread.data.database.models.MangaImpl
+import app.akaread.ui.library.MangaSearchCache
 import app.akaread.ui.library.resolveMangaLanguage
 import eu.kanade.tachiyomi.source.model.SManga
 import org.junit.Assert.assertEquals
@@ -9,6 +10,11 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.time.LocalDate
+import java.time.ZoneId
+import java.util.Locale
+import java.util.TimeZone
+import java.util.concurrent.TimeUnit
 
 class LibrarySearchTest {
     @Test
@@ -240,6 +246,164 @@ class LibrarySearchTest {
         assertTrue(QueryNode.from("""lang:ja Shueisha -nsfw""").matches(manga))
         assertFalse(QueryNode.from("""lang:ko Shueisha -nsfw""").matches(manga))
         assertTrue(QueryNode.from("""(lang:ko || lang:ja) && rating:suggestive && Publisher:Shueisha""").matches(manga))
+    }
+
+    @Test
+    fun comparesDateAddedAndNextUpdateAcrossDayBoundariesAndTimezoneChanges() {
+        val originalTz = TimeZone.getDefault()
+        try {
+            val utc = TimeZone.getTimeZone("UTC")
+            TimeZone.setDefault(utc)
+            val zone = ZoneId.of("UTC")
+            val day = LocalDate.of(2026, 6, 15)
+            val startOfDay = day.atStartOfDay(zone).toInstant().toEpochMilli()
+            val endOfDay = day.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli() - 1L
+            val prevDayEnd = startOfDay - 1L
+            val nextDayStart = endOfDay + 1L
+
+            val beforeDay = libraryManga("Before").apply { date_added = prevDayEnd }
+            val atStart = libraryManga("Start").apply { date_added = startOfDay }
+            val atEnd = libraryManga("End").apply { date_added = endOfDay }
+            val afterDay = libraryManga("After").apply { date_added = nextDayStart }
+
+            val eqQuery = QueryNode.from("added=2026-06-15")
+            assertFalse(eqQuery.matches(beforeDay))
+            assertTrue(eqQuery.matches(atStart))
+            assertTrue(eqQuery.matches(atEnd))
+            assertFalse(eqQuery.matches(afterDay))
+
+            val gteQuery = QueryNode.from("added>=2026-06-15")
+            assertFalse(gteQuery.matches(beforeDay))
+            assertTrue(gteQuery.matches(atStart))
+            assertTrue(gteQuery.matches(afterDay))
+
+            val gtQuery = QueryNode.from("added>2026-06-15")
+            assertFalse(gtQuery.matches(atEnd))
+            assertTrue(gtQuery.matches(afterDay))
+
+            val lteQuery = QueryNode.from("added<=2026-06-15")
+            assertTrue(lteQuery.matches(beforeDay))
+            assertTrue(lteQuery.matches(atEnd))
+            assertFalse(lteQuery.matches(afterDay))
+
+            val ltQuery = QueryNode.from("added<2026-06-15")
+            assertTrue(ltQuery.matches(beforeDay))
+            assertFalse(ltQuery.matches(atStart))
+
+            assertFalse(QueryNode.from("added>=not-a-date").matches(atStart))
+            assertTrue(QueryNode.from("-added>=2026-06-15").matches(beforeDay))
+
+            val dueIn3 = libraryManga("Due3").apply { next_update = startOfDay + TimeUnit.DAYS.toMillis(3) }
+            val dueIn7End = libraryManga("Due7End").apply { next_update = day.plusDays(8).atStartOfDay(zone).toInstant().toEpochMilli() - 1L }
+            val dueIn8 = libraryManga("Due8").apply { next_update = day.plusDays(8).atStartOfDay(zone).toInstant().toEpochMilli() }
+            val noNext = libraryManga("None").apply { next_update = 0L }
+
+            val smartDroppingSoon = QueryNode.from("nu<=7")
+            assertTrue(smartDroppingSoon.matches(dueIn3, nowMillis = startOfDay))
+            assertTrue(smartDroppingSoon.matches(dueIn7End, nowMillis = startOfDay))
+            assertFalse(smartDroppingSoon.matches(dueIn8, nowMillis = startOfDay))
+            assertFalse(smartDroppingSoon.matches(noNext, nowMillis = startOfDay))
+            assertTrue(QueryNode.from("nu>=2026-06-18").matches(dueIn3, nowMillis = startOfDay))
+
+            TimeZone.setDefault(TimeZone.getTimeZone("America/Los_Angeles"))
+            assertFalse(eqQuery.matches(atStart))
+            assertTrue(ltQuery.matches(atStart))
+        } finally {
+            TimeZone.setDefault(originalTz)
+        }
+    }
+
+    @Test
+    fun languageSearchTermsReflectLocaleChangesWithoutStaleCache() {
+        val originalLocale = Locale.getDefault()
+        try {
+            Locale.setDefault(Locale.ENGLISH)
+            val englishTerms = languageSearchTerms("ja")
+            assertTrue(englishTerms.any { it.equals("Japanese", ignoreCase = true) })
+
+            val manga = libraryManga("Vagabond").apply { originalLanguage = "ja" }
+            assertTrue(QueryNode.from("lang:Japanese").matches(manga))
+
+            Locale.setDefault(Locale.FRENCH)
+            val frenchTerms = languageSearchTerms("ja")
+            assertTrue(frenchTerms.any { it.equals("japonais", ignoreCase = true) })
+            assertTrue(QueryNode.from("lang:japonais").matches(manga))
+            assertTrue(QueryNode.from("japonais").matches(manga))
+        } finally {
+            Locale.setDefault(originalLocale)
+        }
+    }
+
+    @Test
+    fun searchCacheMatchesAllQueryTypesAndInvalidatesOnFieldOrLocaleMutation() {
+        val originalLocale = Locale.getDefault()
+        try {
+            Locale.setDefault(Locale.ENGLISH)
+            val manga =
+                libraryManga("Frieren’s Journey").apply {
+                    author = "Kanehito Yamada"
+                    artist = "Tsukasa Abe"
+                    notes = "Author’s hiatus note"
+                    genre = "Adventure, Fantasy, Drama"
+                    altTitles = listOf("Sousou no Frieren")
+                    language = "en"
+                    originalLanguage = "ja"
+                    contentRating = SManga.ContentRating.SAFE
+                    extraInfo = listOf(SManga.ExtraInfo("Publisher", "Shogakukan"))
+                    unread = 5
+                    score = 9.2f
+                }
+            var seriesTypeCalls = 0
+            val cache =
+                MangaSearchCache { rawGenre, locale ->
+                    seriesTypeCalls++
+                    val base = if (rawGenre?.contains("Manhwa", ignoreCase = true) == true) "manhwa" else "manga"
+                    "$base-${locale.language}"
+                }
+
+            val queries =
+                listOf(
+                    "frieren's",
+                    "sousou",
+                    "yamada",
+                    "hiatus",
+                    "fantasy",
+                    "type:manga-en",
+                    "lang:japanese",
+                    "origlang:ja",
+                    "safe",
+                    "Publisher:Shogakukan",
+                    "unread>=5 score>=9",
+                    "nonexistent_token_xyz",
+                )
+            for (raw in queries) {
+                val node = QueryNode.from(raw)
+                val cachedResult = node.matchesWithCache(manga, cache, normalizedSourceName = "MangaDex", fallbackLanguage = "en")
+                val expected = raw != "nonexistent_token_xyz"
+                assertEquals("Query '$raw'", expected, cachedResult)
+            }
+            assertEquals(1, seriesTypeCalls)
+
+            QueryNode.from("fantasy").matchesWithCache(manga, cache, normalizedSourceName = "MangaDex")
+            assertEquals(1, seriesTypeCalls)
+
+            manga.genre = "Action, Manhwa"
+            assertTrue(QueryNode.from("tag:action").matchesWithCache(manga, cache))
+            assertFalse(QueryNode.from("tag:fantasy").matchesWithCache(manga, cache))
+            assertTrue(QueryNode.from("type:manhwa-en").matchesWithCache(manga, cache))
+            assertEquals(2, seriesTypeCalls)
+
+            manga.title = "Updated Title"
+            assertTrue(QueryNode.from("Updated Title").matchesWithCache(manga, cache))
+            assertFalse(QueryNode.from("Frieren's").matchesWithCache(manga, cache))
+
+            Locale.setDefault(Locale.FRENCH)
+            assertTrue(QueryNode.from("type:manhwa-fr").matchesWithCache(manga, cache))
+            assertTrue(QueryNode.from("japonais").matchesWithCache(manga, cache))
+            assertEquals(3, seriesTypeCalls)
+        } finally {
+            Locale.setDefault(originalLocale)
+        }
     }
 
     private fun libraryManga(title: String): LibraryManga =
