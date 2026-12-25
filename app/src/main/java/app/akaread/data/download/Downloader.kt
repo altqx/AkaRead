@@ -513,8 +513,8 @@ class Downloader(
         awaitRestored()
         val source = sourceManager.get(manga.source) as? HttpSource ?: return@launch
         val chaptersWithoutDir =
-            chapters
-                .filter { provider.findChapterDir(it, manga, source) == null }
+            provider
+                .filterChaptersWithoutDir(chapters, manga, source)
                 .sortedByDescending { it.source_order }
 
         val (wasEmpty, chaptersToQueue) =
@@ -644,12 +644,13 @@ class Downloader(
             }
 
             val splitTallImages = preferences.splitTallImages().get()
+            val tmpDirIndex = TmpDirFileIndex.fromFiles(tmpDir.listFiles().orEmpty().asList()) { it.name }
             pageList
                 .asFlow()
                 .flatMapMerge(concurrency = pageLimit) { page ->
                     flow {
                         pageSlots.withPermit {
-                            getOrDownloadImage(page, download, tmpDir, chapName, splitTallImages)
+                            getOrDownloadImage(page, download, tmpDir, tmpDirIndex, chapName, splitTallImages)
                         }
                         emit(page)
                     }.flowOn(Dispatchers.IO)
@@ -682,6 +683,7 @@ class Downloader(
         page: Page,
         download: Download,
         tmpDir: UniFile,
+        tmpDirIndex: TmpDirFileIndex<UniFile>,
         chapName: String = download.chapter.preferredChapterName(context, download.manga, preferences),
         splitTallImages: Boolean = preferences.splitTallImages().get(),
     ) {
@@ -692,19 +694,11 @@ class Downloader(
 
         val pageCount = download.pages?.size ?: 0
         val filename = formatPageNumber(page.number, pageCount)
-        val existingFiles = tmpDir.listFiles().orEmpty()
-        var tmpFile: UniFile? = null
-        var imageFile: UniFile? = null
-        for (entry in existingFiles) {
-            val name = entry.name.orEmpty()
-            if (name == "$filename.tmp") {
-                tmpFile = entry
-            } else if (imageFile == null && !name.endsWith(".tmp") && (name.startsWith("$filename.") || name.startsWith("${filename}__001"))) {
-                imageFile = entry
-            }
-        }
-        if (imageFile != null) {
-            tmpFile?.delete()
+        val tmpFile = tmpDirIndex.findTempFile(filename)
+        val imageFile = tmpDirIndex.findImageFile(filename)
+        if (imageFile != null && tmpFile != null) {
+            tmpFile.delete()
+            tmpDirIndex.removeTempFile(filename)
         }
 
         try {
@@ -716,8 +710,9 @@ class Downloader(
                             chapterCache.getImageFile(imageUrl),
                             tmpDir,
                             filename,
+                            tmpDirIndex,
                         )
-                    else -> downloadImage(page, download.source, tmpDir, filename)
+                    else -> downloadImage(page, download.source, tmpDir, filename, tmpDirIndex)
                 }
 
             // When the page is ready, set page path, progress (just in case) and status
@@ -760,15 +755,18 @@ class Downloader(
         source: HttpSource,
         tmpDir: UniFile,
         filename: String,
+        tmpDirIndex: TmpDirFileIndex<UniFile>,
     ): UniFile {
         page.status = Page.State.DOWNLOAD_IMAGE
         page.progress = 0
         return flow {
-            var file: UniFile? = tmpDir.findFile("$filename.tmp")
+            var file: UniFile? = tmpDirIndex.findTempFile(filename)
 
             fun requireFile(): UniFile =
-                file ?: tmpDir.createFile("$filename.tmp")?.also { file = it }
-                    ?: throw IOException("Failed to create temp file")
+                file ?: tmpDir.createFile("$filename.tmp")?.also {
+                    file = it
+                    tmpDirIndex.putTempFile(filename, it)
+                } ?: throw IOException("Failed to create temp file")
 
             val extension =
                 fetchAndWriteResumableImage(
@@ -776,10 +774,12 @@ class Downloader(
                     openOutput = { append -> requireFile().openOutputStream(append) },
                     deleteTemp = {
                         file?.delete()
+                        tmpDirIndex.removeTempFile(filename)
                         file = null
                     },
                     resetTemp = {
                         file?.delete()
+                        tmpDirIndex.removeTempFile(filename)
                         file = null
                     },
                     fetch = { existingSize -> source.getImage(page, existingSize) },
@@ -791,9 +791,11 @@ class Downloader(
                     getExtension = { response -> getImageExtension(response, requireFile()) },
                 )
             val completedFile = requireFile()
-            if (!completedFile.renameTo("$filename.$extension")) {
+            val finalName = "$filename.$extension"
+            if (!completedFile.renameTo(finalName)) {
                 throw IOException("Failed to rename downloaded image")
             }
+            tmpDirIndex.onTempRenamedToImage(filename, finalName, completedFile)
             emit(completedFile)
         }
             // Retry 3 times, waiting 2, 4 and 8 seconds between attempts.
@@ -818,11 +820,14 @@ class Downloader(
         cacheFile: File,
         tmpDir: UniFile,
         filename: String,
+        tmpDirIndex: TmpDirFileIndex<UniFile>,
     ): UniFile {
-        tmpDir.findFile("$filename.tmp")?.delete()
+        tmpDirIndex.findTempFile(filename)?.delete()
+        tmpDirIndex.removeTempFile(filename)
         val tmpFile =
             tmpDir.createFile("$filename.tmp")
                 ?: throw IOException("Failed to create temp file")
+        tmpDirIndex.putTempFile(filename, tmpFile)
         try {
             cacheFile.inputStream().use { input ->
                 tmpFile.openOutputStream().use { output ->
@@ -832,11 +837,14 @@ class Downloader(
             val extension =
                 cacheFile.inputStream().buffered().use { ImageUtil.findImageType(it) }
                     ?: throw IOException("Unsupported or corrupt cached image")
-            if (!tmpFile.renameTo("$filename.${extension.extension}")) {
+            val finalName = "$filename.${extension.extension}"
+            if (!tmpFile.renameTo(finalName)) {
                 throw IOException("Failed to rename cached image")
             }
+            tmpDirIndex.onTempRenamedToImage(filename, finalName, tmpFile)
         } catch (e: Throwable) {
             runCatching { tmpFile.delete() }
+            tmpDirIndex.removeTempFile(filename)
             throw e
         }
         chapterCache.removeFileFromCache(cacheFile.name)
@@ -1125,8 +1133,9 @@ class Downloader(
             tmpDir.listFiles()?.forEach { child ->
                 val name = child.name ?: return@forEach
                 if (!child.isFile) return@forEach
+                val sizeHint = child.length().takeIf { it > 0L } ?: -1L
                 child.openInputStream().use { input ->
-                    builder.addEntry(name, input)
+                    builder.addEntry(name, input, sizeHint)
                 }
             }
             zip.openOutputStream().use { out ->
@@ -1362,6 +1371,65 @@ internal fun formatPageNumber(
 ): String {
     val digitCount = pageCount.toString().length.coerceAtLeast(3)
     return String.format(Locale.US, "%0${digitCount}d", pageNumber)
+}
+
+internal class TmpDirFileIndex<F : Any> private constructor(
+    private val filesByName: ConcurrentHashMap<String, F>,
+    private val imageFilesByPrefix: ConcurrentHashMap<String, F>,
+) {
+    fun findTempFile(filename: String): F? = filesByName["$filename.tmp"]
+
+    fun findImageFile(filename: String): F? = imageFilesByPrefix[filename]
+
+    fun putTempFile(
+        filename: String,
+        file: F,
+    ) {
+        filesByName["$filename.tmp"] = file
+    }
+
+    fun removeTempFile(filename: String) {
+        filesByName.remove("$filename.tmp")
+    }
+
+    fun onTempRenamedToImage(
+        filename: String,
+        finalName: String,
+        file: F,
+    ) {
+        filesByName.remove("$filename.tmp")
+        filesByName[finalName] = file
+        imageFilesByPrefix[filename] = file
+    }
+
+    companion object {
+        fun <F : Any> fromFiles(
+            files: List<F>,
+            nameOf: (F) -> String?,
+        ): TmpDirFileIndex<F> {
+            val filesByName = ConcurrentHashMap<String, F>(files.size * 2)
+            val imageFilesByPrefix = ConcurrentHashMap<String, F>(files.size * 2)
+            for (entry in files) {
+                val name = nameOf(entry)?.takeIf { it.isNotEmpty() } ?: continue
+                filesByName[name] = entry
+                if (!name.endsWith(".tmp")) {
+                    val prefix = extractImagePagePrefix(name)
+                    if (prefix != null) {
+                        imageFilesByPrefix.putIfAbsent(prefix, entry)
+                    }
+                }
+            }
+            return TmpDirFileIndex(filesByName, imageFilesByPrefix)
+        }
+
+        internal fun extractImagePagePrefix(name: String): String? {
+            val splitIdx = name.indexOf("__001")
+            if (splitIdx > 0) return name.substring(0, splitIdx)
+            val dotIdx = name.indexOf('.')
+            if (dotIdx > 0) return name.substring(0, dotIdx)
+            return null
+        }
+    }
 }
 
 private val SUPPORTED_OFFLINE_AUDIO_EXTENSIONS = setOf("mp3", "ogg", "m4a", "wav", "flac", "aac")

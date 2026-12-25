@@ -3,11 +3,14 @@ package app.akaread.data.download
 import android.content.Context
 import androidx.core.content.edit
 import app.akaread.data.database.DatabaseHelper
+import app.akaread.data.database.SQLITE_BATCH_SIZE
+import app.akaread.data.database.toAppModel
 import app.akaread.data.download.model.Download
 import app.akaread.di.fromAppGraph
 import app.akaread.source.SourceManager
 import app.akaread.util.chapter.isAccessible
 import eu.kanade.tachiyomi.source.online.HttpSource
+import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
@@ -87,8 +90,32 @@ class DownloadStore(
             planDownloadStoreRestore(
                 rawEntries = preferences.all,
                 deserialize = ::deserialize,
-                getManga = { mangaId -> db.getManga(mangaId).executeAsBlocking() },
-                getChapter = { chapterId -> db.getChapter(chapterId).executeAsBlocking() },
+                getMangas = { mangaIds ->
+                    runBlocking {
+                        mangaIds
+                            .chunked(SQLITE_BATCH_SIZE)
+                            .flatMap { chunk -> db.roomDb.mangaDao().getByIds(chunk) }
+                    }.mapNotNull { entity ->
+                        val manga = entity.toAppModel()
+                        manga.id?.let { it to manga }
+                    }.toMap()
+                },
+                getChapters = { mangaIds, chapterIds ->
+                    if (chapterIds.size <= SMALL_RESTORE_POINT_LOOKUP_LIMIT) {
+                        chapterIds.mapNotNull { id ->
+                            db.getChapter(id).executeAsBlocking()?.let { id to it }
+                        }.toMap()
+                    } else {
+                        val wantedIds = chapterIds.toHashSet()
+                        db
+                            .getChapters(mangaIds)
+                            .executeAsBlocking()
+                            .mapNotNull { chapter ->
+                                val id = chapter.id
+                                if (id != null && id in wantedIds) id to chapter else null
+                            }.toMap()
+                    }
+                },
                 getSource = { manga -> sourceManager.get(manga.source) as? HttpSource },
                 createDownload = { source, manga, chapter -> Download(source, manga, chapter) },
                 isChapterAccessible = { chapter -> chapter.isAccessible() },
@@ -142,6 +169,8 @@ class DownloadStore(
     )
 }
 
+internal const val SMALL_RESTORE_POINT_LOOKUP_LIMIT = 4
+
 internal data class DownloadStoreRestorePlan<D>(
     val restored: List<D>,
     val keysToRemove: List<String>,
@@ -153,6 +182,25 @@ internal fun <M, C, S, D> planDownloadStoreRestore(
     deserialize: (String) -> DownloadStore.DownloadObject?,
     getManga: (Long) -> M?,
     getChapter: (Long) -> C?,
+    getSource: (M) -> S?,
+    createDownload: (S, M, C) -> D,
+    isChapterAccessible: (C) -> Boolean = { true },
+): DownloadStoreRestorePlan<D> =
+    planDownloadStoreRestore(
+        rawEntries = rawEntries,
+        deserialize = deserialize,
+        getMangas = { ids -> ids.mapNotNull { id -> getManga(id)?.let { id to it } }.toMap() },
+        getChapters = { _, chapterIds -> chapterIds.mapNotNull { id -> getChapter(id)?.let { id to it } }.toMap() },
+        getSource = getSource,
+        createDownload = createDownload,
+        isChapterAccessible = isChapterAccessible,
+    )
+
+internal fun <M, C, S, D> planDownloadStoreRestore(
+    rawEntries: Map<String, Any?>,
+    deserialize: (String) -> DownloadStore.DownloadObject?,
+    getMangas: (List<Long>) -> Map<Long, M>,
+    getChapters: (mangaIds: List<Long>, chapterIds: List<Long>) -> Map<Long, C>,
     getSource: (M) -> S?,
     createDownload: (S, M, C) -> D,
     isChapterAccessible: (C) -> Boolean = { true },
@@ -172,23 +220,38 @@ internal fun <M, C, S, D> planDownloadStoreRestore(
             validEntries.add(key to obj)
         }
     }
+    if (validEntries.isEmpty()) {
+        return DownloadStoreRestorePlan(emptyList(), keysToRemove, 0)
+    }
     validEntries.sortBy { it.second.order }
 
-    val cachedManga = mutableMapOf<Long, M?>()
+    val distinctMangaIds = validEntries.map { it.second.mangaId }.distinct()
+    val mangasById = getMangas(distinctMangaIds)
+
+    val survivingMangaIds = LinkedHashSet<Long>()
+    val survivingChapterIds = LinkedHashSet<Long>()
+    for ((_, obj) in validEntries) {
+        if (obj.mangaId in mangasById) {
+            survivingMangaIds.add(obj.mangaId)
+            survivingChapterIds.add(obj.chapterId)
+        }
+    }
+    val chaptersById =
+        if (survivingChapterIds.isEmpty()) {
+            emptyMap()
+        } else {
+            getChapters(survivingMangaIds.toList(), survivingChapterIds.toList())
+        }
+
     val restored = mutableListOf<D>()
     var nextCounter = 0
     for ((key, obj) in validEntries) {
-        val manga =
-            if (obj.mangaId in cachedManga) {
-                cachedManga[obj.mangaId]
-            } else {
-                getManga(obj.mangaId).also { cachedManga[obj.mangaId] = it }
-            }
+        val manga = mangasById[obj.mangaId]
         if (manga == null) {
             keysToRemove.add(key)
             continue
         }
-        val chapter = getChapter(obj.chapterId)
+        val chapter = chaptersById[obj.chapterId]
         if (chapter == null || !isChapterAccessible(chapter)) {
             keysToRemove.add(key)
             continue

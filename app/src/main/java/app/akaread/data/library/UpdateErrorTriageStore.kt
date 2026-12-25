@@ -210,6 +210,9 @@ class UpdateErrorTriageStore(
     private val _errors = MutableStateFlow(persistedPref?.get().orEmpty())
     val errors: StateFlow<List<UpdateErrorEntry>> = _errors.asStateFlow()
 
+    @Volatile
+    private var trackedMangaIds: Set<Long> = _errors.value.mapTo(HashSet()) { it.mangaId }
+
     fun recordFailure(
         mangaId: Long,
         mangaTitle: String,
@@ -263,12 +266,24 @@ class UpdateErrorTriageStore(
     }
 
     fun markResolved(mangaId: Long) {
-        updateEntries { current -> current.filterNot { it.mangaId == mangaId } }
+        if (mangaId !in trackedMangaIds) return
+        updateEntries { current ->
+            if (current.none { it.mangaId == mangaId }) {
+                current
+            } else {
+                current.filterNot { it.mangaId == mangaId }
+            }
+        }
     }
 
     fun markSkipped(mangaId: Long) {
+        if (mangaId !in trackedMangaIds) return
         updateEntries { current ->
-            current.map { if (it.mangaId == mangaId) it.copy(skipped = true) else it }
+            if (current.none { it.mangaId == mangaId && !it.skipped }) {
+                current
+            } else {
+                current.map { if (it.mangaId == mangaId) it.copy(skipped = true) else it }
+            }
         }
     }
 
@@ -277,6 +292,7 @@ class UpdateErrorTriageStore(
     }
 
     fun clear() {
+        if (trackedMangaIds.isEmpty()) return
         updateEntries { emptyList() }
     }
 
@@ -290,7 +306,10 @@ class UpdateErrorTriageStore(
 
     private fun updateEntries(transform: (List<UpdateErrorEntry>) -> List<UpdateErrorEntry>) {
         synchronized(lock) {
-            val next = transform(_errors.value)
+            val current = _errors.value
+            val next = transform(current)
+            if (next === current || next == current) return
+            trackedMangaIds = next.mapTo(HashSet(next.size * 2)) { it.mangaId }
             _errors.value = next
             persistedPref?.set(next)
         }
