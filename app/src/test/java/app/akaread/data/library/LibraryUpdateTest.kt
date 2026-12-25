@@ -10,13 +10,23 @@ import app.akaread.data.preference.DEVICE_ONLY_ON_WIFI
 import app.akaread.data.preference.MANGA_OUTSIDE_RELEASE_PERIOD
 import eu.kanade.tachiyomi.source.model.SManga
 import eu.kanade.tachiyomi.source.model.UpdateStrategy
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import java.io.File
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 
 class LibraryUpdateTest {
+    @get:Rule
+    val tempFolder = TemporaryFolder()
     @Test
     fun resolvesConstraintsForRestrictionCombinations() {
         assertEquals(
@@ -302,6 +312,71 @@ class LibraryUpdateTest {
         assertEquals(UpdateStrategy.ONLY_FETCH_ONCE, local.update_strategy)
         assertTrue(local.initialized)
     }
+
+    @Test
+    fun skipsUnchangedCoverRefreshOnlyWhenCachedFileIsNonEmptyOrUrlEmpty() {
+        val nonEmptyCover = tempFolder.newFile("cover.jpg").apply { writeBytes(byteArrayOf(1, 2, 3)) }
+        val emptyCover = tempFolder.newFile("empty.jpg")
+        val missingCover = File(tempFolder.root, "missing.jpg")
+        val url = "https://cdn.example/cover.jpg"
+
+        assertTrue(shouldSkipUnchangedCoverRefresh(url, url, nonEmptyCover))
+        assertFalse(shouldSkipUnchangedCoverRefresh(url, url, emptyCover))
+        assertFalse(shouldSkipUnchangedCoverRefresh(url, url, missingCover))
+        assertFalse(shouldSkipUnchangedCoverRefresh(url, url, null))
+        assertFalse(shouldSkipUnchangedCoverRefresh(url, "https://cdn.example/new.jpg", nonEmptyCover))
+        assertTrue(shouldSkipUnchangedCoverRefresh(null, null, missingCover))
+        assertTrue(shouldSkipUnchangedCoverRefresh("", "", missingCover))
+        assertFalse(shouldSkipUnchangedCoverRefresh(null, url, nonEmptyCover))
+    }
+
+    @Test
+    fun boundedTrackerSyncCapsPerServiceConcurrencyRunsServicesInParallelAndRespectsStop() =
+        runBlocking(Dispatchers.Default) {
+            val items = (1..16).map { id -> id to listOf(1, 2) }
+            val perServiceActive = ConcurrentHashMap<Int, AtomicInteger>()
+            val perServicePeak = ConcurrentHashMap<Int, AtomicInteger>()
+            val totalActive = AtomicInteger(0)
+            val totalPeak = AtomicInteger(0)
+            val completed = ConcurrentHashMap.newKeySet<Pair<Int, Int>>()
+            val gate = CompletableDeferred<Unit>()
+            val reachedFour = AtomicInteger(0)
+
+            executeBoundedTrackerSync(
+                items = items,
+                serviceIdOf = { it },
+                maxConcurrentPerService = 2,
+                isCancelledOrStopped = { false },
+                onTrackRefresh = { mangaId, serviceId ->
+                    val svcActive = perServiceActive.computeIfAbsent(serviceId) { AtomicInteger(0) }.incrementAndGet()
+                    perServicePeak.computeIfAbsent(serviceId) { AtomicInteger(0) }.accumulateAndGet(svcActive, ::maxOf)
+                    val allActive = totalActive.incrementAndGet()
+                    totalPeak.accumulateAndGet(allActive, ::maxOf)
+                    if (reachedFour.incrementAndGet() == 4) {
+                        gate.complete(Unit)
+                    }
+                    gate.await()
+                    completed.add(mangaId to serviceId)
+                    totalActive.decrementAndGet()
+                    perServiceActive[serviceId]!!.decrementAndGet()
+                },
+            )
+
+            assertEquals(32, completed.size)
+            assertTrue((perServicePeak[1]?.get() ?: 0) <= 2)
+            assertTrue((perServicePeak[2]?.get() ?: 0) <= 2)
+            assertEquals(4, totalPeak.get())
+
+            val processed = AtomicInteger(0)
+            executeBoundedTrackerSync(
+                items = (1..20).map { it to listOf(1) },
+                serviceIdOf = { it },
+                maxConcurrentPerService = 1,
+                isCancelledOrStopped = { processed.get() >= 3 },
+                onTrackRefresh = { _, _ -> processed.incrementAndGet() },
+            )
+            assertEquals(3, processed.get())
+        }
 
     private fun libraryManga(
         id: Long,

@@ -8,6 +8,8 @@ import app.akaread.data.download.model.DownloadQueue
 import app.akaread.di.AppGraph
 import app.akaread.extension.ExtensionInstallerJob
 import app.akaread.extension.ExtensionManager
+import app.akaread.extension.model.ContentRating
+import app.akaread.extension.model.ContentWarning
 import app.akaread.extension.model.Extension
 import app.akaread.extension.model.InstallStep
 import app.akaread.extension.model.InstalledExtensionsOrder
@@ -260,15 +262,15 @@ class ExtensionBottomPresenter :
         val untrustedSorted = untrusted.sortedBy { it.name }
         val notLoadedSorted = notLoaded.sortedBy { it.name }
         val availableSorted =
-            available
-                // Filter out already installed extensions and disabled languages
-                .filter { avail ->
-                    installed.none { it.pkgName == avail.pkgName } &&
-                        untrusted.none { it.pkgName == avail.pkgName } &&
-                        notLoaded.none { it.pkgName == avail.pkgName } &&
-                        (avail.lang in activeLangs) &&
-                        isExtensionAllowed(avail, maxContentRating, enabledContentWarnings)
-                }.sortedBy { it.name }
+            filterAvailableExtensions(
+                available = available,
+                installed = installed,
+                untrusted = untrusted,
+                notLoaded = notLoaded,
+                activeLangs = activeLangs,
+                maxContentRating = maxContentRating,
+                enabledContentWarnings = enabledContentWarnings,
+            )
 
         if (updatesSorted.isNotEmpty()) {
             val header =
@@ -408,10 +410,12 @@ class ExtensionBottomPresenter :
             val item = updateInstallStep(it, InstallStep.Pending, null) ?: return@forEach
             view?.downloadUpdate(item)
         }
+        val availableByPkg =
+            extensionManager.availableExtensionsFlow.value.associateBy { it.pkgName }
         ExtensionInstallerJob.start(
             context,
             extensions.mapNotNull { extension ->
-                extensionManager.availableExtensionsFlow.value.find { it.pkgName == extension.pkgName }
+                availableByPkg[extension.pkgName]
             },
         )
     }
@@ -458,4 +462,26 @@ class ExtensionBottomPresenter :
             view?.updateDownloadStatus(!downloadManager.isPaused())
         }
     }
+}
+
+internal fun filterAvailableExtensions(
+    available: List<Extension.Available>,
+    installed: List<Extension.Installed>,
+    untrusted: List<Extension.Untrusted>,
+    notLoaded: List<Extension.NotLoaded>,
+    activeLangs: Set<String>,
+    maxContentRating: ContentRating,
+    enabledContentWarnings: Set<ContentWarning>,
+): List<Extension.Available> {
+    if (available.isEmpty() || activeLangs.isEmpty()) return emptyList()
+    val excludedPkgNames = HashSet<String>(installed.size + untrusted.size + notLoaded.size)
+    installed.mapTo(excludedPkgNames) { it.pkgName }
+    untrusted.mapTo(excludedPkgNames) { it.pkgName }
+    notLoaded.mapTo(excludedPkgNames) { it.pkgName }
+    return available
+        .filter { avail ->
+            avail.pkgName !in excludedPkgNames &&
+                avail.lang in activeLangs &&
+                isExtensionAllowed(avail, maxContentRating, enabledContentWarnings)
+        }.sortedBy { it.name }
 }
