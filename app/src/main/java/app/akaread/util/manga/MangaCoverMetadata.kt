@@ -14,6 +14,7 @@ import kotlinx.coroutines.launch
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
 
 /** Object that holds info about a covers size ratio + dominant colors */
 object MangaCoverMetadata {
@@ -23,6 +24,7 @@ object MangaCoverMetadata {
     private var coverColorMap = ConcurrentHashMap<Long, Pair<Int, Int>>()
     @Volatile
     private var vibrantCoverColorMap = ConcurrentHashMap<Long, Int>()
+    private val dirty = AtomicBoolean(false)
     private val preferences by fromAppGraph { it.preferencesHelper }
     private val coverCache by fromAppGraph { it.coverCache }
 
@@ -59,6 +61,7 @@ object MangaCoverMetadata {
         val (dominant, vibrant) = parseCoverColors(colors)
         coverColorMap = dominant
         vibrantCoverColorMap = vibrant
+        dirty.set(false)
     }
 
     fun setRatioAndColors(
@@ -126,9 +129,12 @@ object MangaCoverMetadata {
 
     fun remove(manga: Manga) {
         val id = manga.id ?: return
-        coverRatioMap.remove(id)
-        coverColorMap.remove(id)
-        vibrantCoverColorMap.remove(id)
+        val removedRatio = coverRatioMap.remove(id) != null
+        val removedColor = coverColorMap.remove(id) != null
+        val removedVibrant = vibrantCoverColorMap.remove(id) != null
+        if (removedRatio || removedColor || removedVibrant) {
+            dirty.set(true)
+        }
     }
 
     fun addCoverRatio(
@@ -136,7 +142,9 @@ object MangaCoverMetadata {
         ratio: Float,
     ) {
         val id = manga.id ?: return
-        coverRatioMap[id] = ratio
+        if (coverRatioMap.put(id, ratio) != ratio) {
+            dirty.set(true)
+        }
     }
 
     fun addCoverColor(
@@ -145,7 +153,10 @@ object MangaCoverMetadata {
         @ColorInt textColor: Int,
     ) {
         val id = manga.id ?: return
-        coverColorMap[id] = color to textColor
+        val next = color to textColor
+        if (coverColorMap.put(id, next) != next) {
+            dirty.set(true)
+        }
     }
 
     fun getColors(manga: Manga): Pair<Int, Int>? = manga.id?.let { coverColorMap[it] }
@@ -159,18 +170,43 @@ object MangaCoverMetadata {
         @ColorInt color: Int?,
     ) {
         val id = manga.id ?: return
-        if (color == null) {
-            vibrantCoverColorMap.remove(id)
-        } else {
-            vibrantCoverColorMap[id] = color
+        val changed =
+            if (color == null) {
+                vibrantCoverColorMap.remove(id) != null
+            } else {
+                vibrantCoverColorMap.put(id, color) != color
+            }
+        if (changed) {
+            dirty.set(true)
         }
     }
 
     fun savePrefs() {
-        val (ratios, colors) = snapshotPrefs()
-        preferences.coverRatios().set(ratios)
-        preferences.coverColors().set(colors)
+        if (!dirty.compareAndSet(true, false)) return
+        metadataScope.launch {
+            runCatching {
+                val (ratios, colors) = snapshotPrefs()
+                preferences.coverRatios().set(ratios)
+                preferences.coverColors().set(colors)
+            }.onFailure {
+                dirty.set(true)
+            }
+        }
     }
+
+    internal fun savePrefsIfDirty(persist: (ratios: Set<String>, colors: Set<String>) -> Unit): Boolean {
+        if (!dirty.compareAndSet(true, false)) return false
+        try {
+            val (ratios, colors) = snapshotPrefs()
+            persist(ratios, colors)
+            return true
+        } catch (t: Throwable) {
+            dirty.set(true)
+            throw t
+        }
+    }
+
+    internal fun isDirtyForTest(): Boolean = dirty.get()
 
     internal fun snapshotPrefs(): Pair<Set<String>, Set<String>> {
         val ratios = serializeCoverRatios(coverRatioMap.toMap())
@@ -182,6 +218,7 @@ object MangaCoverMetadata {
         coverRatioMap = ConcurrentHashMap()
         coverColorMap = ConcurrentHashMap()
         vibrantCoverColorMap = ConcurrentHashMap()
+        dirty.set(false)
     }
 
     internal fun parseCoverRatios(ratios: Set<String>): ConcurrentHashMap<Long, Float> {

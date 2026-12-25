@@ -167,6 +167,67 @@ class MangaCoverMetadataTest {
         assertEquals(threadCount * perThreadItems, colors.size)
     }
 
+    @Test
+    fun savePrefsSkipsWritesWhenCleanAndPersistsOncePerMutation() {
+        MangaCoverMetadata.loadFrom(
+            ratios = setOf("1|0.7"),
+            colors = setOf("1|-100|-1|-200"),
+        )
+        assertFalse(MangaCoverMetadata.isDirtyForTest())
+
+        var writeCount = 0
+        var lastRatios: Set<String> = emptySet()
+        var lastColors: Set<String> = emptySet()
+        val persist: (Set<String>, Set<String>) -> Unit = { ratios, colors ->
+            writeCount++
+            lastRatios = ratios
+            lastColors = colors
+        }
+
+        MangaCoverMetadata.savePrefs()
+        assertFalse(MangaCoverMetadata.savePrefsIfDirty(persist))
+        assertEquals(0, writeCount)
+
+        val existing = manga(id = 1L, favorite = true)
+        val absent = manga(id = 999L, favorite = true)
+        MangaCoverMetadata.addCoverRatio(existing, 0.7f)
+        existing.dominantCoverColors = -100 to -1
+        existing.vibrantCoverColor = -200
+        MangaCoverMetadata.remove(absent)
+        assertFalse(MangaCoverMetadata.isDirtyForTest())
+        assertFalse(MangaCoverMetadata.savePrefsIfDirty(persist))
+        assertEquals(0, writeCount)
+
+        existing.vibrantCoverColor = -300
+        assertTrue(MangaCoverMetadata.isDirtyForTest())
+        assertTrue(MangaCoverMetadata.savePrefsIfDirty(persist))
+        assertEquals(1, writeCount)
+        assertFalse(MangaCoverMetadata.isDirtyForTest())
+        assertTrue("1|-100|-1|-300" in lastColors)
+        assertTrue("1|0.7" in lastRatios)
+
+        assertFalse(MangaCoverMetadata.savePrefsIfDirty(persist))
+        MangaCoverMetadata.savePrefs()
+        assertEquals(1, writeCount)
+
+        MangaCoverMetadata.remove(existing)
+        assertTrue(MangaCoverMetadata.isDirtyForTest())
+        var threw = false
+        try {
+            MangaCoverMetadata.savePrefsIfDirty { _, _ -> throw IllegalStateException("disk error") }
+        } catch (_: IllegalStateException) {
+            threw = true
+        }
+        assertTrue(threw)
+        assertTrue(MangaCoverMetadata.isDirtyForTest())
+
+        assertTrue(MangaCoverMetadata.savePrefsIfDirty(persist))
+        assertEquals(2, writeCount)
+        assertFalse(MangaCoverMetadata.isDirtyForTest())
+        assertTrue(lastRatios.isEmpty())
+        assertTrue(lastColors.isEmpty())
+    }
+
     private fun manga(
         id: Long?,
         favorite: Boolean,
