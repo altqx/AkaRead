@@ -132,6 +132,8 @@ fun MangaDetailsScreen(
     swipeToEndAction: ChapterSwipeAction = ChapterSwipeAction.DEFAULT_TO_END,
     swipeToStartAction: ChapterSwipeAction = ChapterSwipeAction.DEFAULT_TO_START,
     onChapterSwipeAction: ((ChapterUiState, ChapterSwipeAction) -> Unit)? = null,
+    liveDownloadStates: ChapterDownloadStateHolder? = null,
+    liveSelectionStates: ChapterSelectionStateHolder? = null,
 ) {
     val screenBg = backgroundColor ?: MaterialTheme.colorScheme.background
 
@@ -271,6 +273,8 @@ fun MangaDetailsScreen(
                         swipeToEndAction = swipeToEndAction,
                         swipeToStartAction = swipeToStartAction,
                         onChapterSwipeAction = onChapterSwipeAction,
+                        liveDownloadStates = liveDownloadStates,
+                        liveSelectionStates = liveSelectionStates,
                     )
                 }
             } else {
@@ -312,6 +316,8 @@ fun MangaDetailsScreen(
                     swipeToEndAction = swipeToEndAction,
                     swipeToStartAction = swipeToStartAction,
                     onChapterSwipeAction = onChapterSwipeAction,
+                    liveDownloadStates = liveDownloadStates,
+                    liveSelectionStates = liveSelectionStates,
                 )
             }
         }
@@ -400,6 +406,8 @@ private fun MangaDetailsPhoneList(
     swipeToEndAction: ChapterSwipeAction,
     swipeToStartAction: ChapterSwipeAction,
     onChapterSwipeAction: ((ChapterUiState, ChapterSwipeAction) -> Unit)?,
+    liveDownloadStates: ChapterDownloadStateHolder?,
+    liveSelectionStates: ChapterSelectionStateHolder?,
 ) {
     LazyColumn(
         state = listState,
@@ -483,6 +491,7 @@ private fun MangaDetailsPhoneList(
             val isFirstInGroup = index == 0 || (chapter.missingGap && chapter.missingGapText != null)
             val nextChapter = state.chapters.getOrNull(index + 1)
             val isLastInGroup = nextChapter == null || (nextChapter.missingGap && nextChapter.missingGapText != null)
+            val inSelectionMode = liveSelectionStates?.selectionMode ?: state.selectionMode
             ChapterListItem(
                 chapter = chapter,
                 modifier = Modifier.onSecondaryClick(chapter.id) { onChapterLongClick(chapter) },
@@ -499,11 +508,13 @@ private fun MangaDetailsPhoneList(
                 swipeToEndAction = swipeToEndAction,
                 swipeToStartAction = swipeToStartAction,
                 onSwipeAction =
-                    if (state.selectionMode) {
+                    if (inSelectionMode) {
                         null
                     } else {
                         onChapterSwipeAction?.let { handler -> { action -> handler(chapter, action) } }
                     },
+                liveDownloadStates = liveDownloadStates,
+                liveSelectionStates = liveSelectionStates,
             )
         }
         if (showChaptersLoadingFooter) {
@@ -529,6 +540,8 @@ private fun ChaptersLazyList(
     swipeToEndAction: ChapterSwipeAction,
     swipeToStartAction: ChapterSwipeAction,
     onChapterSwipeAction: ((ChapterUiState, ChapterSwipeAction) -> Unit)?,
+    liveDownloadStates: ChapterDownloadStateHolder?,
+    liveSelectionStates: ChapterSelectionStateHolder?,
 ) {
     LazyColumn(
         state = listState,
@@ -554,6 +567,7 @@ private fun ChaptersLazyList(
             val isFirstInGroup = index == 0 || (chapter.missingGap && chapter.missingGapText != null)
             val nextChapter = state.chapters.getOrNull(index + 1)
             val isLastInGroup = nextChapter == null || (nextChapter.missingGap && nextChapter.missingGapText != null)
+            val inSelectionMode = liveSelectionStates?.selectionMode ?: state.selectionMode
             ChapterListItem(
                 chapter = chapter,
                 modifier = Modifier.onSecondaryClick(chapter.id) { onChapterLongClick(chapter) },
@@ -570,11 +584,13 @@ private fun ChaptersLazyList(
                 swipeToEndAction = swipeToEndAction,
                 swipeToStartAction = swipeToStartAction,
                 onSwipeAction =
-                    if (state.selectionMode) {
+                    if (inSelectionMode) {
                         null
                     } else {
                         onChapterSwipeAction?.let { handler -> { action -> handler(chapter, action) } }
                     },
+                liveDownloadStates = liveDownloadStates,
+                liveSelectionStates = liveSelectionStates,
             )
         }
         if (showChaptersLoadingFooter) {
