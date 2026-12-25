@@ -411,6 +411,23 @@ class ComicInfoTest {
                     .byteInputStream(),
             ),
         )
+        assertNull(ComicInfo.parse(ByteArray(0).inputStream()))
+
+        // ThreadLocal SAX parser must stay clean after malformed/XXE/wrong-root inputs.
+        val afterErrors =
+            ComicInfo.parse(
+                """
+                <ComicInfo>
+                  <Title>First Title</Title>
+                  <Title>Ignored Duplicate</Title>
+                  <Pages><Page Image="0" Type="FrontCover" /></Pages>
+                  <Summary><![CDATA[Line 1 & <Line 2>]]></Summary>
+                </ComicInfo>
+                """.trimIndent().byteInputStream(),
+            )
+        assertNotNull(afterErrors)
+        assertEquals("First Title", afterErrors!!.title)
+        assertEquals("Line 1 & <Line 2>", afterErrors.summary)
     }
 
     @Test

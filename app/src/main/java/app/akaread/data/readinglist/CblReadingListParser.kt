@@ -10,6 +10,7 @@ import org.w3c.dom.Node
 import java.io.ByteArrayInputStream
 import java.util.Locale
 import java.util.UUID
+import javax.xml.parsers.DocumentBuilder
 import javax.xml.parsers.DocumentBuilderFactory
 
 @Serializable
@@ -119,14 +120,19 @@ object CblReadingListParser {
         }
     }
 
+    private val documentBuilderFactory: DocumentBuilderFactory by lazy {
+        DocumentBuilderFactory.newInstance().apply {
+            isNamespaceAware = false
+            isExpandEntityReferences = false
+            runCatching { setFeature("http://apache.org/xml/features/disallow-doctype-decl", true) }
+        }
+    }
+
+    private val threadLocalBuilder: ThreadLocal<DocumentBuilder> =
+        ThreadLocal.withInitial { documentBuilderFactory.newDocumentBuilder() }
+
     fun parseXml(xml: String): CblReadingList {
-        val factory =
-            DocumentBuilderFactory.newInstance().apply {
-                isNamespaceAware = false
-                isExpandEntityReferences = false
-                runCatching { setFeature("http://apache.org/xml/features/disallow-doctype-decl", true) }
-            }
-        val doc = factory.newDocumentBuilder().parse(ByteArrayInputStream(xml.toByteArray(Charsets.UTF_8)))
+        val doc = threadLocalBuilder.get().parse(ByteArrayInputStream(xml.toByteArray(Charsets.UTF_8)))
         val root = doc.documentElement
         require(root.tagName.equals("ReadingList", ignoreCase = true)) {
             "Expected <ReadingList> root element, found <${root.tagName}>"

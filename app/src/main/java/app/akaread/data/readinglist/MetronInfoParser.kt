@@ -5,6 +5,7 @@ import org.w3c.dom.Node
 import java.io.ByteArrayInputStream
 import java.io.InputStream
 import java.util.Locale
+import javax.xml.parsers.DocumentBuilder
 import javax.xml.parsers.DocumentBuilderFactory
 
 data class MetronStoryArc(
@@ -56,19 +57,24 @@ data class MetronInfo(
 object MetronInfoParser {
     const val METRON_INFO_FILE = "MetronInfo.xml"
 
+    private val documentBuilderFactory: DocumentBuilderFactory by lazy {
+        DocumentBuilderFactory.newInstance().apply {
+            isNamespaceAware = true
+            isExpandEntityReferences = false
+            runCatching { setFeature("http://apache.org/xml/features/disallow-doctype-decl", true) }
+        }
+    }
+
+    private val threadLocalBuilder: ThreadLocal<DocumentBuilder> =
+        ThreadLocal.withInitial { documentBuilderFactory.newDocumentBuilder() }
+
     fun parse(xml: String): MetronInfo? =
         parse(ByteArrayInputStream(xml.toByteArray(Charsets.UTF_8)))
 
     fun parse(input: InputStream): MetronInfo? {
         val root =
             try {
-                val factory =
-                    DocumentBuilderFactory.newInstance().apply {
-                        isNamespaceAware = true
-                        isExpandEntityReferences = false
-                        runCatching { setFeature("http://apache.org/xml/features/disallow-doctype-decl", true) }
-                    }
-                factory.newDocumentBuilder().parse(input).documentElement
+                threadLocalBuilder.get().parse(input).documentElement
             } catch (_: Exception) {
                 return null
             } ?: return null
