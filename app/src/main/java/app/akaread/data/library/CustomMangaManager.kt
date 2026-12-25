@@ -15,12 +15,29 @@ import kotlinx.serialization.json.Json
 import timber.log.Timber
 import java.io.File
 
-class CustomMangaManager(
-    val context: Context,
+class CustomMangaManager private constructor(
+    private val editJsonProvider: () -> File,
+    private val ioScope: CoroutineScope,
+    preload: Boolean,
 ) {
-    private val editJson: File by lazy { File(context.getExternalFilesDir(null), "edits.json") }
+    constructor(context: Context) : this(
+        editJsonProvider = { File(context.getExternalFilesDir(null), "edits.json") },
+        ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
+        preload = true,
+    )
+
+    internal constructor(
+        editFile: File,
+        ioScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
+        preload: Boolean = false,
+    ) : this(
+        editJsonProvider = { editFile },
+        ioScope = ioScope,
+        preload = preload,
+    )
+
+    private val editJson: File by lazy { editJsonProvider() }
     private val lock = Any()
-    private val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     private val mutableMangaMap = mutableMapOf<Long, Manga>()
 
@@ -34,7 +51,9 @@ class CustomMangaManager(
     private var saveJob: Job? = null
 
     init {
-        ioScope.launch { ensureLoaded() }
+        if (preload) {
+            ioScope.launch { ensureLoaded() }
+        }
     }
 
     companion object {
@@ -65,11 +84,21 @@ class CustomMangaManager(
     }
 
     fun saveMangaInfo(mangas: List<MangaJson>) {
+        if (mangas.isEmpty()) return
         synchronized(lock) {
             ensureLoadedLocked()
             mangas.forEach(::updateMangaInfoLocked)
             customMangaMap = mutableMangaMap.toMap()
             enqueueSaveLocked()
+        }
+    }
+
+    fun saveMangaInfos(mangas: List<MangaJson>) = saveMangaInfo(mangas)
+
+    internal suspend fun awaitPendingSaves() {
+        while (true) {
+            val job = synchronized(lock) { saveJob } ?: return
+            job.join()
         }
     }
 

@@ -76,14 +76,19 @@ class NetworkClientFactory(
                 maxRequests = 64
                 maxRequestsPerHost = 12
             }
+        val connectTimeoutMillis = 30.seconds.inWholeMilliseconds
+        val readTimeoutMillis = 30.seconds.inWholeMilliseconds
+        val writeTimeoutMillis = 10.seconds.inWholeMilliseconds
+        val callTimeoutMillis = 2.minutes.inWholeMilliseconds
         OkHttpClient
             .Builder()
             .cookieJar(cookieJar)
             .dispatcher(dispatcher)
             .connectionPool(ConnectionPool(16, 5, TimeUnit.MINUTES))
-            .connectTimeout(30.seconds)
-            .readTimeout(30.seconds)
-            .callTimeout(2.minutes)
+            .connectTimeout(connectTimeoutMillis, TimeUnit.MILLISECONDS)
+            .readTimeout(readTimeoutMillis, TimeUnit.MILLISECONDS)
+            .writeTimeout(writeTimeoutMillis, TimeUnit.MILLISECONDS)
+            .callTimeout(callTimeoutMillis, TimeUnit.MILLISECONDS)
             .cache(Cache(File(context.cacheDir, "network_cache"), 25L * 1024 * 1024))
             .addInterceptor(UncaughtExceptionInterceptor())
             .addInterceptor(BaseUrlRewriteInterceptor(config.sourceUrlOverrideRegistry))
@@ -101,6 +106,10 @@ class NetworkClientFactory(
                 config = config.dohConfig(),
                 customHostsProvider = config.customHostsProvider,
                 dnsCache = dnsCache,
+                connectTimeoutMillis = connectTimeoutMillis,
+                readTimeoutMillis = readTimeoutMillis,
+                writeTimeoutMillis = writeTimeoutMillis,
+                callTimeoutMillis = callTimeoutMillis,
             ).addInterceptor(
                 CloudflareInterceptor(
                     cookieJar = cookieJar,

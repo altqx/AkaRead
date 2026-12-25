@@ -64,7 +64,7 @@ interface MangaDao {
     @Query("SELECT * FROM mangas WHERE source IN (:sourceIds)")
     fun getBySourcesBlocking(sourceIds: List<Long>): List<MangaEntity>
 
-    @Query("SELECT * FROM mangas WHERE favorite = 1 AND LOWER(title) = :titleLower AND source != :excludeSourceId LIMIT 1")
+    @Query("SELECT * FROM mangas WHERE favorite = 1 AND title COLLATE NOCASE = :titleLower AND source != :excludeSourceId LIMIT 1")
     fun getDuplicateLibraryMangaBlocking(
         titleLower: String,
         excludeSourceId: Long,
@@ -76,14 +76,16 @@ interface MangaDao {
         excludeId: Long,
     ): List<MangaEntity>
 
-    @Query("SELECT * FROM mangas WHERE favorite = 1 AND LOWER(title) IN (:titlesLower)")
+    @Query("SELECT * FROM mangas WHERE favorite = 1 AND title COLLATE NOCASE IN (:titlesLower)")
     fun getDuplicateLibraryMangasByTitlesBlocking(titlesLower: List<String>): List<MangaEntity>
 
     @Query(
         """
         SELECT mangas.* FROM mangas
-        WHERE favorite = 0 AND _id IN (
-            SELECT manga_id FROM chapters WHERE read = 1 OR last_page_read != 0
+        WHERE favorite = 0 AND EXISTS (
+            SELECT 1 FROM chapters
+            WHERE chapters.manga_id = mangas._id
+              AND (chapters.read = 1 OR chapters.last_page_read != 0)
         )
         """,
     )
@@ -278,8 +280,10 @@ interface MangaDao {
     @Query(
         """
         DELETE FROM mangas
-        WHERE favorite = 0 AND source IN (:sourceIds) AND _id NOT IN (
-            SELECT manga_id FROM chapters WHERE read = 1 OR last_page_read != 0
+        WHERE favorite = 0 AND source IN (:sourceIds) AND NOT EXISTS (
+            SELECT 1 FROM chapters
+            WHERE chapters.manga_id = mangas._id
+              AND (chapters.read = 1 OR chapters.last_page_read != 0)
         )
         """,
     )

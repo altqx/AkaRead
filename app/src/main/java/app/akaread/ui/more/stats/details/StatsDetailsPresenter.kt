@@ -4,6 +4,7 @@ import android.graphics.drawable.Drawable
 import android.text.format.DateUtils
 import androidx.annotation.DrawableRes
 import app.akaread.R
+import app.akaread.core.database.dao.MangaHistoryStatsRow
 import app.akaread.data.database.DatabaseHelper
 import app.akaread.data.database.models.Category
 import app.akaread.data.database.models.History
@@ -42,15 +43,27 @@ class StatsDetailsPresenter(
 ) : BaseCoroutinePresenter<StatsDetailsController>() {
     private val context
         get() = view?.view?.context ?: prefs.context
-    var libraryMangas = getLibrary()
+    var libraryMangas: List<LibraryManga> = emptyList()
         set(value) {
             field = value
             mangasDistinct = field.distinct()
+            sources = computeEnabledSources()
+            categoriesCache = null
+            tracksByMangaId = null
+            historyStatsByMangaId = null
+            libraryLoaded = true
         }
-    private var mangasDistinct = libraryMangas.distinct()
-    val sources = getEnabledSources()
+    private var mangasDistinct: List<LibraryManga> = emptyList()
+    var sources: List<Source> = emptyList()
+        private set
     val extensionManager by fromAppGraph { it.extensionManager }
     val enabledLanguages = prefs.enabledLanguages().get()
+
+    private var libraryLoaded = false
+    private var historyLoaded = false
+    private var categoriesCache: List<Category>? = null
+    private var tracksByMangaId: Map<Long, List<Track>>? = null
+    private var historyStatsByMangaId: Map<Long, MangaHistoryStatsRow>? = null
 
     var selectedStat: Stats? = null
     var selectedSeriesType = mutableSetOf<String>()
@@ -74,7 +87,7 @@ class StatsDetailsPresenter(
             add(Calendar.WEEK_OF_YEAR, 1)
         }
     private var daysRange = getDaysRange()
-    var history = getMangaHistoryGroupedByDay()
+    var history: Map<Calendar, List<MangaChapterHistory>> = emptyMap()
     var historyByDayAndManga = emptyMap<Calendar, Map<Manga, List<History>>>()
 
     var currentStats: ArrayList<StatsData>? = null
@@ -99,10 +112,16 @@ class StatsDetailsPresenter(
             context.getString(R.string.upcoming),
         )
     }
-    private val defaultCategory by lazy {
-        if (libraryMangas.any { it.category == 0 }) arrayOf(Category.createDefault(context)) else emptyArray()
-    }
-    val categoriesStats by lazy { defaultCategory + getCategories().toTypedArray() }
+    val categoriesStats: Array<Category>
+        get() {
+            val cachedCategories = categoriesCache ?: return emptyArray()
+            val hasDefault = libraryMangas.any { it.category == 0 }
+            return if (hasDefault) {
+                arrayOf(Category.createDefault(context)) + cachedCategories.toTypedArray()
+            } else {
+                cachedCategories.toTypedArray()
+            }
+        }
     val languagesStats by lazy {
         prefs
             .enabledLanguages()
@@ -111,6 +130,25 @@ class StatsDetailsPresenter(
             .toSortedMap()
     }
     private val pieColorList = StatsHelper.PIE_CHART_COLOR_LIST
+
+    private fun ensureBaseDataLoaded() {
+        if (!libraryLoaded) {
+            libraryMangas = getLibrary()
+        }
+        if (categoriesCache == null) {
+            categoriesCache = getCategories()
+        }
+        if (tracksByMangaId == null) {
+            tracksByMangaId = db.getTracks().executeAsBlocking().groupBy { it.manga_id }
+        }
+        if (historyStatsByMangaId == null) {
+            historyStatsByMangaId =
+                db.roomDb
+                    .historyDao()
+                    .getFavoriteMangaHistoryStatsBlocking()
+                    .associateBy { it.mangaId }
+        }
+    }
 
     /**
      * Get the data of the selected stat
@@ -121,6 +159,11 @@ class StatsDetailsPresenter(
         }
 
         presenterScope.launchIO {
+            ensureBaseDataLoaded()
+            if (selectedStat == Stats.READ_DURATION && !historyLoaded) {
+                history = getMangaHistoryGroupedByDay()
+                historyLoaded = true
+            }
             when (selectedStat) {
                 Stats.SERIES_TYPE -> setupSeriesType()
                 Stats.STATUS -> setupStatus()
@@ -308,7 +351,7 @@ class StatsDetailsPresenter(
     private fun setupCategories() {
         currentStats = ArrayList()
         val libraryFormat = libraryMangas.filterByChip().groupBy { it.category }
-        val categories = getCategories()
+        val categories = categoriesCache ?: getCategories().also { categoriesCache = it }
 
         libraryFormat.forEach { (category, mangaList) ->
             val label = categories.find { it.id == category }?.name ?: context.getString(R.string.default_value)
@@ -331,14 +374,7 @@ class StatsDetailsPresenter(
     private fun setupTags() {
         currentStats = ArrayList()
         val mangaFiltered = mangasDistinct.filterByChip()
-        val tags = mangaFiltered.flatMap { it.getTags() }.distinctBy { it.uppercase() }
-        val libraryFormat =
-            tags.map { tag ->
-                tag to
-                    mangaFiltered.filter {
-                        it.getTags().any { mangaTag -> mangaTag.equals(tag, true) }
-                    }
-            }
+        val libraryFormat = groupMangasByTag(mangaFiltered)
 
         libraryFormat.forEach { (tag, mangaList) ->
             currentStats?.add(
@@ -359,7 +395,16 @@ class StatsDetailsPresenter(
 
     private fun setupStartYear() {
         currentStats = ArrayList()
-        val libraryFormat = mangasDistinct.filterByChip().groupBy { it.getStartYear() }
+        val calendar = Calendar.getInstance()
+        val statsMap = getHistoryStatsMap()
+        val libraryFormat =
+            mangasDistinct.filterByChip().groupBy { manga ->
+                resolveStartYear(
+                    hasRead = manga.hasRead,
+                    firstReadAt = manga.id?.let { statsMap[it]?.firstReadAt },
+                    calendar = calendar,
+                )
+            }
 
         libraryFormat.forEach { (year, mangaList) ->
             currentStats?.add(
@@ -451,19 +496,18 @@ class StatsDetailsPresenter(
         if (noFilter || selectedSource.isEmpty()) {
             this
         } else {
-            filter { manga ->
-                manga.source in selectedSource.map { it.id }
-            }
+            val selectedIds = selectedSource.mapTo(HashSet(selectedSource.size)) { it.id }
+            filter { manga -> manga.source in selectedIds }
         }
 
     private fun List<LibraryManga>.filterByCategory(noFilter: Boolean = false): List<LibraryManga> =
         if (noFilter || selectedCategory.isEmpty()) {
             this
         } else {
+            val selectedIds = selectedCategory.mapNotNullTo(HashSet(selectedCategory.size)) { it.id }
             libraryMangas
-                .filter { manga ->
-                    manga.category in selectedCategory.map { it.id }
-                }.distinct()
+                .filter { manga -> manga.category in selectedIds }
+                .distinct()
         }
 
     fun sortCurrentStats() {
@@ -548,19 +592,19 @@ class StatsDetailsPresenter(
         return service?.get10PointScore(this.score)
     }
 
-    private fun LibraryManga.getStartYear(): Int? {
-        if (db.getChapters(id).executeAsBlocking().any { it.read }) {
-            val chapters = db.getHistoryByMangaId(id!!).executeAsBlocking().filter { it.last_read > 0 }
-            val date = chapters.minOfOrNull { it.last_read } ?: return null
-            val cal = Calendar.getInstance().apply { timeInMillis = date }
-            return if (date <= 0L) null else cal.get(Calendar.YEAR)
-        }
-        return null
-    }
+    private fun getTracksByMangaId(): Map<Long, List<Track>> =
+        tracksByMangaId ?: db.getTracks().executeAsBlocking().groupBy { it.manga_id }.also { tracksByMangaId = it }
+
+    private fun getHistoryStatsMap(): Map<Long, MangaHistoryStatsRow> =
+        historyStatsByMangaId ?: db.roomDb
+            .historyDao()
+            .getFavoriteMangaHistoryStatsBlocking()
+            .associateBy { it.mangaId }
+            .also { historyStatsByMangaId = it }
 
     fun getStatsArray(): Array<String> = Stats.entries.map { context.getString(it.resourceId) }.toTypedArray()
 
-    private fun getEnabledSources(): List<Source> =
+    private fun computeEnabledSources(): List<Source> =
         mangasDistinct
             .mapNotNull { sourceManager.get(it.source) }
             .distinct()
@@ -572,18 +616,16 @@ class StatsDetailsPresenter(
             .map { context.getString(it.resourceId) }
             .toTypedArray()
 
-    fun getTracks(manga: Manga): List<Track> = db.getTracks(manga).executeAsBlocking()
+    fun getTracks(manga: Manga): List<Track> = manga.id?.let { getTracksByMangaId()[it] }.orEmpty()
 
     fun getLibrary(): List<LibraryManga> = db.getLibraryMangas().executeAsBlocking()
 
     private fun getCategories(): List<Category> = db.getCategories().executeAsBlocking()
 
-    private fun List<LibraryManga>.getReadDuration(): Long =
-        sumOf { manga ->
-            db.getHistoryByMangaId(manga.id!!).executeAsBlocking().sumOf {
-                it.time_read
-            }
-        }
+    private fun List<LibraryManga>.getReadDuration(): Long {
+        val statsMap = getHistoryStatsMap()
+        return sumOf { manga -> manga.id?.let { statsMap[it]?.totalReadDuration } ?: 0L }
+    }
 
     /**
      * Get the manga and history grouped by day during the selected period
@@ -654,6 +696,7 @@ class StatsDetailsPresenter(
 
     fun updateMangaHistory() {
         history = getMangaHistoryGroupedByDay()
+        historyLoaded = true
     }
 
     fun convertCalendarToLongString(calendar: Calendar): String {
@@ -720,4 +763,29 @@ class StatsDetailsPresenter(
         var readDuration: Long = 0,
         var id: Long? = null,
     )
+}
+
+internal fun groupMangasByTag(mangas: List<LibraryManga>): List<Pair<String, List<LibraryManga>>> {
+    if (mangas.isEmpty()) return emptyList()
+    val buckets = LinkedHashMap<String, Pair<String, ArrayList<LibraryManga>>>()
+    for (manga in mangas) {
+        for (tag in manga.genres) {
+            val key = tag.uppercase()
+            val entry = buckets.getOrPut(key) { tag to ArrayList() }
+            if (entry.second.lastOrNull() !== manga) {
+                entry.second.add(manga)
+            }
+        }
+    }
+    return buckets.values.map { it.first to it.second }
+}
+
+internal fun resolveStartYear(
+    hasRead: Boolean,
+    firstReadAt: Long?,
+    calendar: Calendar = Calendar.getInstance(),
+): Int? {
+    if (!hasRead || firstReadAt == null || firstReadAt <= 0L) return null
+    calendar.timeInMillis = firstReadAt
+    return calendar.get(Calendar.YEAR)
 }

@@ -35,6 +35,7 @@ import app.akaread.data.library.LibraryUpdateJob.Target
 import app.akaread.data.preference.PreferenceKeys
 import app.akaread.data.preference.asImmediateFlowIn
 import app.akaread.extension.ShizukuInstaller
+import app.akaread.extension.abi.WebViewPackageSpoofGate
 import app.akaread.extension.util.ExtensionInstaller
 import app.akaread.extension.util.TrustExtension
 import app.akaread.network.CustomHostsStateHolder
@@ -174,6 +175,14 @@ class SettingsAdvancedController : ComposeSettingsController() {
         var webViewAdBlockEnabled by remember { mutableStateOf(networkPreferences.webViewAdBlockEnabled().get()) }
         var webViewAdBlockListUrls by remember { mutableStateOf(networkPreferences.webViewAdBlockListUrls().get()) }
         var webViewAdBlockRuleCount by remember { mutableStateOf(webViewAdBlockEngine.ruleCount) }
+        LaunchedEffect(webViewAdBlockEngine) {
+            if (!webViewAdBlockEngine.isCachedListsLoaded) {
+                withContext(Dispatchers.IO) {
+                    webViewAdBlockEngine.ensureCachedListsLoaded()
+                }
+                webViewAdBlockRuleCount = webViewAdBlockEngine.ruleCount
+            }
+        }
         val onlineSources = remember { sourceManager.getOnlineSources().sortedBy { it.toString() } }
         val customDnsHostsCount =
             remember(customDnsHosts) {
@@ -1039,7 +1048,7 @@ class SettingsAdvancedController : ComposeSettingsController() {
     private fun clearWebViewData() {
         val hostActivity = activity ?: return
         try {
-            val webview = WebView(hostActivity)
+            val webview = WebViewPackageSpoofGate.withSpoofing { WebView(hostActivity) }
             webview.setDefaultSettings()
             webview.clearCache(true)
             webview.clearFormData()

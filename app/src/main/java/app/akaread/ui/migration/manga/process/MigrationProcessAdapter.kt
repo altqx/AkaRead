@@ -6,6 +6,7 @@ import app.akaread.di.fromAppGraph
 import eu.davidea.flexibleadapter.FlexibleAdapter
 import app.akaread.data.cache.CoverCache
 import app.akaread.data.database.DatabaseHelper
+import app.akaread.data.database.models.Chapter
 import app.akaread.data.database.models.History
 import app.akaread.data.database.models.Manga
 import app.akaread.data.database.models.MangaCategory
@@ -263,6 +264,62 @@ class MigrationProcessAdapter(
             return BatchMigrationResult(completed = completed, failed = failed)
         }
 
+        internal fun matchMigratedChapters(
+            prevMangaChapters: List<Chapter>,
+            targetChapters: List<Chapter>,
+            prevHistoryList: List<History>,
+        ): List<History> {
+            var maxChapterRead = 0f
+            var hasReadChapter = false
+            val prevByNumber = HashMap<Float, Chapter>(prevMangaChapters.size)
+            for (prevChapter in prevMangaChapters) {
+                if (prevChapter.read) {
+                    if (!hasReadChapter || prevChapter.chapter_number > maxChapterRead) {
+                        maxChapterRead = prevChapter.chapter_number
+                        hasReadChapter = true
+                    }
+                }
+                if (prevChapter.isRecognizedNumber) {
+                    prevByNumber.putIfAbsent(normalizeChapterNumberKey(prevChapter.chapter_number), prevChapter)
+                }
+            }
+
+            val prevHistoryByChapterId = HashMap<Long, History>(prevHistoryList.size)
+            for (history in prevHistoryList) {
+                prevHistoryByChapterId.putIfAbsent(history.chapter_id, history)
+            }
+
+            val historyList = ArrayList<History>(prevHistoryList.size.coerceAtMost(targetChapters.size))
+            for (chapter in targetChapters) {
+                if (chapter.isRecognizedNumber) {
+                    val prevChapter = prevByNumber[normalizeChapterNumberKey(chapter.chapter_number)]
+                    if (prevChapter != null) {
+                        chapter.bookmark = prevChapter.bookmark
+                        chapter.read = prevChapter.read
+                        chapter.date_fetch = prevChapter.date_fetch
+                        val prevChapterId = prevChapter.id
+                        if (prevChapterId != null) {
+                            prevHistoryByChapterId[prevChapterId]?.let { prevHistory ->
+                                historyList.add(
+                                    History
+                                        .create(chapter)
+                                        .apply {
+                                            last_read = prevHistory.last_read
+                                            time_read = prevHistory.time_read
+                                        },
+                                )
+                            }
+                        }
+                    } else if (chapter.chapter_number <= maxChapterRead) {
+                        chapter.read = true
+                    }
+                }
+            }
+            return historyList
+        }
+
+        private fun normalizeChapterNumberKey(number: Float): Float = if (number == 0f) 0f else number
+
         fun migrateMangaInternal(
             flags: Int,
             db: DatabaseHelper,
@@ -276,43 +333,20 @@ class MigrationProcessAdapter(
             manga: Manga,
             replace: Boolean,
         ) {
-            // Update chapters read
+            var loadedPrevChapters: List<Chapter>? = null
+            var loadedTargetChapters: List<Chapter>? = null
             if (MigrationFlags.hasChapters(flags)) {
                 val prevMangaChapters = db.getChapters(prevManga).executeAsBlocking()
-                val maxChapterRead =
-                    prevMangaChapters.filter { it.read }.maxOfOrNull { it.chapter_number } ?: 0f
                 val dbChapters = db.getChapters(manga).executeAsBlocking()
+                loadedPrevChapters = prevMangaChapters
+                loadedTargetChapters = dbChapters
                 val prevHistoryList = db.getHistoryByMangaId(prevManga.id!!).executeAsBlocking()
-                val historyList = mutableListOf<History>()
-                for (chapter in dbChapters) {
-                    if (chapter.isRecognizedNumber) {
-                        val prevChapter =
-                            prevMangaChapters.find { it.isRecognizedNumber && it.chapter_number == chapter.chapter_number }
-                        if (prevChapter != null) {
-                            chapter.bookmark = prevChapter.bookmark
-                            chapter.read = prevChapter.read
-                            chapter.date_fetch = prevChapter.date_fetch
-                            prevHistoryList
-                                .find { it.chapter_id == prevChapter.id }
-                                ?.let { prevHistory ->
-                                    val history =
-                                        History
-                                            .create(chapter)
-                                            .apply {
-                                                last_read = prevHistory.last_read
-                                                time_read = prevHistory.time_read
-                                            }
-                                    historyList.add(history)
-                                }
-                        } else if (chapter.chapter_number <= maxChapterRead) {
-                            chapter.read = true
-                        }
-                    }
-                }
+                val historyList = matchMigratedChapters(prevMangaChapters, dbChapters, prevHistoryList)
                 db.insertChapters(dbChapters).executeAsBlocking()
-                db.upsertHistoryLastRead(historyList).executeAsBlocking()
+                if (historyList.isNotEmpty()) {
+                    db.upsertHistoryLastRead(historyList).executeAsBlocking()
+                }
             }
-            // Update categories
             if (MigrationFlags.hasCategories(flags)) {
                 val categories = db.getCategoriesForManga(prevManga).executeAsBlocking()
                 val mangaCategories = categories.map { MangaCategory.create(manga, it) }
@@ -342,7 +376,6 @@ class MigrationProcessAdapter(
                     db.insertTracks(tracksToUpdate).executeAsBlocking()
                 }
             }
-            // Update favorite status
             if (replace) {
                 prevManga.favorite = false
                 db.updateMangaFavorite(prevManga).executeAsBlocking()
@@ -353,8 +386,8 @@ class MigrationProcessAdapter(
                         downloadManager.deleteManga(prevManga, prevSource)
                     }
                 } else {
-                    val prevChaptersSnapshot = db.getChapters(prevManga).executeAsBlocking()
-                    val newChaptersSnapshot = db.getChapters(manga).executeAsBlocking()
+                    val prevChaptersSnapshot = loadedPrevChapters ?: db.getChapters(prevManga).executeAsBlocking()
+                    val newChaptersSnapshot = loadedTargetChapters ?: db.getChapters(manga).executeAsBlocking()
                     launchIO {
                         downloadManager.migrateDownloadsInPlace(
                             prevManga = prevManga,
@@ -376,7 +409,6 @@ class MigrationProcessAdapter(
                 manga.date_added = Date().time
             }
 
-            // Update custom cover & info
             if (MigrationFlags.hasCustomMangaInfo(flags)) {
                 if (coverCache.getCustomCoverFile(prevManga).exists()) {
                     coverCache.setCustomCoverToCache(manga, coverCache.getCustomCoverFile(prevManga).inputStream())
@@ -387,16 +419,18 @@ class MigrationProcessAdapter(
                 }
             }
 
-            if (MigrationFlags.hasNotes(flags) && prevManga.notes.isNotBlank()) {
-                manga.notes = prevManga.notes
-                db.updateMangaNotes(manga).executeAsBlocking()
-            }
+            db.inTransaction {
+                if (MigrationFlags.hasNotes(flags) && prevManga.notes.isNotBlank()) {
+                    manga.notes = prevManga.notes
+                    db.updateMangaNotes(manga).executeAsBlocking()
+                }
 
-            db.updateMangaFavorite(manga).executeAsBlocking()
-            db.updateMangaAdded(manga).executeAsBlocking()
-            db.updateMangaTitle(manga).executeAsBlocking()
-            db.updateChapterFlags(manga).executeAsBlocking()
-            db.updateViewerFlags(manga).executeAsBlocking()
+                db.updateMangaFavorite(manga).executeAsBlocking()
+                db.updateMangaAdded(manga).executeAsBlocking()
+                db.updateMangaTitle(manga).executeAsBlocking()
+                db.updateChapterFlags(manga).executeAsBlocking()
+                db.updateViewerFlags(manga).executeAsBlocking()
+            }
         }
     }
 }

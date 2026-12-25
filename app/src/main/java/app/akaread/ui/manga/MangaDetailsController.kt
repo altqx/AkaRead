@@ -62,6 +62,9 @@ import app.akaread.data.preference.ChapterSwipeAction
 import app.akaread.data.track.model.TrackSearch
 import app.akaread.presentation.core.components.BulkActionItem
 import app.akaread.presentation.manga.ChapterDownloadMenuAction
+import app.akaread.presentation.manga.ChapterDownloadProgress
+import app.akaread.presentation.manga.ChapterDownloadStateHolder
+import app.akaread.presentation.manga.ChapterSelectionStateHolder
 import app.akaread.presentation.manga.ChapterUiState
 import app.akaread.presentation.manga.CoverMenuAction
 import app.akaread.presentation.manga.DescriptionMarkdownParser
@@ -148,6 +151,7 @@ import app.akaread.util.view.snack
 import app.akaread.util.view.toolbarHeight
 import app.akaread.util.view.withFadeTransaction
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import timber.log.Timber
@@ -247,6 +251,16 @@ class MangaDetailsController :
 
     private val listState = LazyListState()
     private var uiState by mutableStateOf<MangaDetailsUiState?>(null)
+    private val chapterDownloadStateHolder = ChapterDownloadStateHolder()
+    private val chapterSelectionStateHolder = ChapterSelectionStateHolder()
+    private val lastDownloadStatusById = HashMap<Long, Download.State>()
+    private var rebuildUiStateJob: Job? = null
+    private var cachedClipboardHasImage = false
+    private var cachedVisibleSourceChapters: List<ChapterItem>? = null
+    private var cachedVisibleQuery: String? = null
+    private var cachedVisibleChapters: List<ChapterItem> = emptyList()
+    private var cachedVisibleIds: List<Long> = emptyList()
+    private var cachedVisibleIdSet: HashSet<Long> = HashSet()
     private var descriptionExpanded by mutableStateOf(false)
     private var refreshing by mutableStateOf(false)
     private var errorMessage: String? = null
@@ -282,6 +296,7 @@ class MangaDetailsController :
         setTabletMode(view)
         setupInsets(view)
         setPaletteColor()
+        refreshClipboardHasImage(view.context)
 
         rebuildUiState()
         applyShellImmersiveState(collapsedProgress)
@@ -424,6 +439,8 @@ class MangaDetailsController :
                     onChapterSwipeAction = { chapter, action -> onChapterSwipeAction(chapter, action) },
                     bulkActions = chapterBulkActions,
                     onBulkActionClick = ::onChapterBulkActionClick,
+                    liveDownloadStates = chapterDownloadStateHolder,
+                    liveSelectionStates = chapterSelectionStateHolder,
                 )
             }
         }
@@ -561,6 +578,13 @@ class MangaDetailsController :
     }
 
     override fun onDestroyView(view: View) {
+        rebuildUiStateJob?.cancel()
+        rebuildUiStateJob = null
+        chapterDownloadStateHolder.clear()
+        chapterSelectionStateHolder.clear()
+        lastDownloadStatusById.clear()
+        cachedVisibleSourceChapters = null
+        cachedVisibleQuery = null
         destroyActionModeIfNeeded()
         colorAnimator?.cancel()
         colorAnimator = null
@@ -703,6 +727,7 @@ class MangaDetailsController :
     override fun onActivityResumed(activity: Activity) {
         super.onActivityResumed(activity)
         val currentManga = manga ?: return
+        refreshClipboardHasImage(activity)
         if (isBindingInitialized && !isPushing) {
             presenter.isLockedFromSearch =
                 shouldLockIfNeeded &&
@@ -885,22 +910,13 @@ class MangaDetailsController :
     }
 
     fun updateChapterDownload(download: Download) {
-        val current = uiState ?: return
-        val item = presenter.chapters.firstOrNull { it.id == download.chapter.id } ?: return
-        val checked = item.id != null && item.id in selectedChapterIds()
-        val (downloadState, downloadProgress) = MangaDetailsUiMapper.downloadStateFor(item, checked)
-        uiState =
-            current.copy(
-                chapters =
-                    current.chapters.map { chapter ->
-                        if (chapter.id == item.id) {
-                            chapter.copy(downloadState = downloadState, downloadProgress = downloadProgress)
-                        } else {
-                            chapter
-                        }
-                    },
-            )
-        if (rangeMode == null && chapterSelection.isNotEmpty) {
+        if (uiState == null) return
+        val chapterId = download.chapter.id ?: return
+        val item = presenter.chapterById(chapterId) ?: return
+        val (downloadState, downloadProgress) = MangaDetailsUiMapper.downloadStateFor(item, checked = false)
+        chapterDownloadStateHolder.update(chapterId, downloadState, downloadProgress)
+        val prevStatus = lastDownloadStatusById.put(chapterId, item.status)
+        if (rangeMode == null && chapterSelection.isNotEmpty && prevStatus != item.status) {
             chapterBulkActions = buildChapterBulkActions()
         }
         if (download.status == Download.State.DOWNLOADED || download.status == Download.State.NOT_DOWNLOADED) {
@@ -939,6 +955,22 @@ class MangaDetailsController :
 
     fun refreshAdapter() = rebuildUiState()
 
+    private fun refreshClipboardHasImage(context: Context? = view?.context) {
+        val ctx = context ?: return
+        cachedClipboardHasImage = presenter.manga.favorite && ctx.clipboardHasImage()
+    }
+
+    private fun syncSelectionState() {
+        val selectedIds = selectedChapterIds()
+        chapterSelectionStateHolder.updateSelection(selectedIds)
+        chapterBulkActions =
+            if (rangeMode == null && chapterSelection.isNotEmpty) {
+                buildChapterBulkActions()
+            } else {
+                emptyList()
+            }
+    }
+
     private fun rebuildUiState() {
         val context =
             if (isBindingInitialized) {
@@ -946,23 +978,70 @@ class MangaDetailsController :
             } else {
                 view?.context ?: return
             }
-        val selectedIds = selectedChapterIds()
+        val chaptersSnapshot = presenter.chapters
+        val missingSnapshot = presenter.missingChapters
+        val accentArgb = if (presenter.preferences.themeMangaDetails()) themeColors.accent else null
+        val querySnapshot = query
+        val descriptionExpandedSnapshot = descriptionExpanded
+        val refreshingSnapshot = refreshing
+        val errorMessageSnapshot = errorMessage
+        val scrollOffsetSnapshot = scrollOffsetPx
+        val collapsedProgressSnapshot = collapsedProgress
+        val canSearchLocalSnapshot = previousController !is FilteredLibraryController
+        val clipboardHasImageSnapshot = cachedClipboardHasImage
         lastShowChapterThumbnails = presenter.manga.showChapterThumbnails(presenter.preferences)
-        uiState =
-            MangaDetailsUiMapper.build(
-                context = context,
-                presenter = presenter,
-                accentArgb = if (presenter.preferences.themeMangaDetails()) themeColors.accent else null,
-                selectedChapterIds = selectedIds,
-                query = query,
-                descriptionExpanded = descriptionExpanded,
-                isRefreshing = refreshing,
-                errorMessage = errorMessage,
-                scrollOffsetPx = scrollOffsetPx,
-                collapsedProgress = collapsedProgress,
-                canSearchLocal = previousController !is FilteredLibraryController,
-            )
-        chapterBulkActions = if (rangeMode == null && chapterSelection.isNotEmpty) buildChapterBulkActions() else emptyList()
+        chapterDownloadStateHolder.syncVisible { chapterId ->
+            val item = presenter.chapterById(chapterId) ?: return@syncVisible null
+            val (state, progress) = MangaDetailsUiMapper.downloadStateFor(item, checked = false)
+            ChapterDownloadProgress(state, progress)
+        }
+        syncSelectionState()
+
+        rebuildUiStateJob?.cancel()
+        if (chaptersSnapshot.size > OFF_MAIN_UI_BUILD_THRESHOLD && uiState != null) {
+            rebuildUiStateJob =
+                viewScope.launch(Dispatchers.Default) {
+                    val built =
+                        MangaDetailsUiMapper.buildWithSnapshot(
+                            context = context,
+                            presenter = presenter,
+                            accentArgb = accentArgb,
+                            selectedChapterIds = emptySet(),
+                            query = querySnapshot,
+                            descriptionExpanded = descriptionExpandedSnapshot,
+                            isRefreshing = refreshingSnapshot,
+                            errorMessage = errorMessageSnapshot,
+                            scrollOffsetPx = scrollOffsetSnapshot,
+                            collapsedProgress = collapsedProgressSnapshot,
+                            canSearchLocal = canSearchLocalSnapshot,
+                            clipboardHasImage = clipboardHasImageSnapshot,
+                            chaptersSnapshot = chaptersSnapshot,
+                            missingChaptersSnapshot = missingSnapshot,
+                        )
+                    withContext(Dispatchers.Main) {
+                        uiState = built
+                    }
+                }
+        } else {
+            rebuildUiStateJob = null
+            uiState =
+                MangaDetailsUiMapper.buildWithSnapshot(
+                    context = context,
+                    presenter = presenter,
+                    accentArgb = accentArgb,
+                    selectedChapterIds = emptySet(),
+                    query = querySnapshot,
+                    descriptionExpanded = descriptionExpandedSnapshot,
+                    isRefreshing = refreshingSnapshot,
+                    errorMessage = errorMessageSnapshot,
+                    scrollOffsetPx = scrollOffsetSnapshot,
+                    collapsedProgress = collapsedProgressSnapshot,
+                    canSearchLocal = canSearchLocalSnapshot,
+                    clipboardHasImage = clipboardHasImageSnapshot,
+                    chaptersSnapshot = chaptersSnapshot,
+                    missingChaptersSnapshot = missingSnapshot,
+                )
+        }
     }
 
     private fun openDescriptionLink(url: String) {
@@ -989,9 +1068,38 @@ class MangaDetailsController :
         }
     }
 
-    private fun visibleChapterItems(): List<ChapterItem> = MangaDetailsUiMapper.visibleChapters(presenter, query)
+    private fun ensureVisibleChapterCache() {
+        val sourceChapters = presenter.chapters
+        if (cachedVisibleSourceChapters === sourceChapters && cachedVisibleQuery == query) return
+        val visible = MangaDetailsUiMapper.visibleChapters(sourceChapters, query)
+        val ids = ArrayList<Long>(visible.size)
+        val idSet = HashSet<Long>(visible.size * 4 / 3 + 1)
+        for (item in visible) {
+            val id = item.id ?: continue
+            ids.add(id)
+            idSet.add(id)
+        }
+        cachedVisibleSourceChapters = sourceChapters
+        cachedVisibleQuery = query
+        cachedVisibleChapters = visible
+        cachedVisibleIds = ids
+        cachedVisibleIdSet = idSet
+    }
 
-    private fun visibleChapterIds(): List<Long> = visibleChapterItems().mapNotNull { it.id }
+    private fun visibleChapterItems(): List<ChapterItem> {
+        ensureVisibleChapterCache()
+        return cachedVisibleChapters
+    }
+
+    private fun visibleChapterIds(): List<Long> {
+        ensureVisibleChapterCache()
+        return cachedVisibleIds
+    }
+
+    private fun visibleChapterIdSet(): Set<Long> {
+        ensureVisibleChapterCache()
+        return cachedVisibleIdSet
+    }
 
     private fun selectedChapterIds(): Set<Long> =
         if (rangeMode != null) {
@@ -1000,13 +1108,16 @@ class MangaDetailsController :
             chapterSelection.selectedIds
         }
 
-    private fun selectedVisibleChapters(): List<ChapterItem> {
+    private fun selectedVisibleChapters(preserveOrder: Boolean = true): List<ChapterItem> {
         val selectedIds = chapterSelection.selectedIds
         if (selectedIds.isEmpty()) return emptyList()
+        if (!preserveOrder && query.isBlank() && selectedIds.size <= 32) {
+            return selectedIds.mapNotNull { presenter.chapterById(it) }
+        }
         return visibleChapterItems().filter { it.id != null && it.id in selectedIds }
     }
 
-    private fun chapterItemById(id: Long): ChapterItem? = presenter.chapters.firstOrNull { it.id == id }
+    private fun chapterItemById(id: Long): ChapterItem? = presenter.chapterById(id)
 
     private fun chapterItemAtCompatPosition(position: Int): ChapterItem? =
         visibleChapterItems().getOrNull(position - 1)
@@ -1168,7 +1279,7 @@ class MangaDetailsController :
         if (startingRangeChapterPos == null) {
             startingRangeChapterPos = position
             actionMode?.invalidate()
-            rebuildUiState()
+            syncSelectionState()
             return
         }
         val mode = rangeMode ?: return
@@ -1208,6 +1319,7 @@ class MangaDetailsController :
     ) {
         val chapterId = item.id ?: return
         val orderedIds = visibleChapterIds()
+        val orderedIdSet = visibleChapterIdSet()
         chapterSelection =
             SelectionRangeHelper.toggle(
                 current = chapterSelection,
@@ -1215,17 +1327,17 @@ class MangaDetailsController :
                 targetId = chapterId,
                 fromLongPress = fromLongPress,
             )
-        if (chapterSelection.selectedIds.none { it in orderedIds }) {
+        if (chapterSelection.selectedIds.none { it in orderedIdSet }) {
             destroyActionModeIfNeeded()
         } else {
             createActionModeIfNeeded()
             actionMode?.invalidate()
-            rebuildUiState()
+            syncSelectionState()
         }
     }
 
     private fun buildChapterBulkActions(): List<BulkActionItem> {
-        val selected = selectedVisibleChapters()
+        val selected = selectedVisibleChapters(preserveOrder = false)
         if (selected.isEmpty()) return emptyList()
         val isLocal = presenter.manga.isLocal()
         return buildList {
@@ -2301,6 +2413,7 @@ class MangaDetailsController :
         val activity = activity ?: return
         val adding = !presenter.manga.favorite
         presenter.manga.moveCategories(presenter.db, activity, adding) {
+            refreshClipboardHasImage(activity)
             updateHeader()
             if (adding) {
                 showAddedSnack()
@@ -2321,6 +2434,7 @@ class MangaDetailsController :
                 presenter.sourceManager,
                 this,
                 onMangaAdded = { migrationInfo ->
+                    refreshClipboardHasImage(activity)
                     if (migrationInfo == null) {
                         rebuildUiState()
                     } else {
@@ -2330,6 +2444,7 @@ class MangaDetailsController :
                     showAddedSnack()
                 },
                 onMangaMoved = {
+                    refreshClipboardHasImage(activity)
                     updateHeader()
                     presenter.fetchChapters(andTracking = true)
                 },
@@ -2421,19 +2536,20 @@ class MangaDetailsController :
     ): Boolean {
         if (rangeMode != null) return false
         val orderedIds = visibleChapterIds()
+        val orderedIdSet = visibleChapterIdSet()
         when (item?.itemId) {
             R.id.action_select_all -> {
                 chapterSelection = SelectionRangeHelper.selectAll(orderedIds)
                 actionMode?.invalidate()
-                rebuildUiState()
+                syncSelectionState()
             }
             R.id.action_select_inverse -> {
                 chapterSelection = SelectionRangeHelper.invert(chapterSelection, orderedIds)
-                if (chapterSelection.selectedIds.none { it in orderedIds }) {
+                if (chapterSelection.selectedIds.none { it in orderedIdSet }) {
                     destroyActionModeIfNeeded()
                 } else {
                     actionMode?.invalidate()
-                    rebuildUiState()
+                    syncSelectionState()
                 }
             }
             else -> return false
@@ -2461,7 +2577,8 @@ class MangaDetailsController :
         menu?.findItem(R.id.action_select_inverse)?.isVisible = isMultiSelect
         mode?.title =
             if (isMultiSelect) {
-                val count = visibleChapterIds().count { it in chapterSelection.selectedIds }
+                val visibleIdSet = visibleChapterIdSet()
+                val count = chapterSelection.selectedIds.count { it in visibleIdSet }
                 if (count == 0) {
                     destroyActionModeIfNeeded()
                     null
@@ -2487,8 +2604,7 @@ class MangaDetailsController :
         rangeMode = null
         startingRangeChapterPos = null
         chapterSelection = SelectionRangeHelper.clear()
-        chapterBulkActions = emptyList()
-        rebuildUiState()
+        syncSelectionState()
     }
 
     fun changeCover() {
@@ -2585,6 +2701,7 @@ class MangaDetailsController :
         val cover = presenter.shareCover() ?: return
         val uri = cover.getUriCompat(context)
         context.clipboardManager.setPrimaryClip(ClipData.newUri(context.contentResolver, "Cover", uri))
+        refreshClipboardHasImage(context)
     }
 
     private fun pasteCoverFromClipboard() {
@@ -2635,6 +2752,7 @@ class MangaDetailsController :
 
         private const val MENU_COPY_COVER = 1
         private const val MENU_PASTE_COVER = 2
+        private const val OFF_MAIN_UI_BUILD_THRESHOLD = 150
 
         private enum class RangeMode {
             Download,

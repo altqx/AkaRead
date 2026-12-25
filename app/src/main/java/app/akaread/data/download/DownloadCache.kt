@@ -1,6 +1,10 @@
 package app.akaread.data.download
 
+import android.content.ContentResolver
 import android.content.Context
+import android.database.Cursor
+import android.net.Uri
+import android.provider.DocumentsContract
 import android.util.AtomicFile
 import androidx.core.net.toUri
 import com.hippo.unifile.UniFile
@@ -313,10 +317,7 @@ class DownloadCache(
         checkRenew()
 
         val files = mangaFiles[manga.id ?: return false] ?: return false
-        return provider.getValidChapterDirNames(chapter).any { chapName ->
-            val lowerName = chapName.lowercase()
-            files.contains(lowerName) || files.contains("$lowerName.cbz")
-        }
+        return provider.hasMatchingChapterDir(chapter, files)
     }
 
     /**
@@ -434,11 +435,17 @@ class DownloadCache(
                         }
                     }
 
+            val existingEntries =
+                runCatching { downloadIndexRepository.getAll() }
+                    .getOrDefault(emptyList())
+                    .associateBy { DownloadIndexKey(it.sourceId, it.mangaDir.lowercase(), it.chapterDir) }
+
             val dbEntries =
                 scanDownloadIndexEntries(
                     downloadsDir = downloadsDir,
                     sourceIdByDirName = sourceIdByDirName,
                     knownMangaBySource = knownMangaBySource,
+                    existingEntries = existingEntries,
                     nowMs = System.currentTimeMillis(),
                 )
 
@@ -666,86 +673,144 @@ class DownloadCache(
         downloadsDir: UniFile,
         sourceIdByDirName: Map<String, Long>,
         knownMangaBySource: Map<Long, List<Triple<Long, Boolean, Set<String>>>>,
+        existingEntries: Map<DownloadIndexKey, DownloadIndexEntity>,
         nowMs: Long,
-    ): List<DownloadIndexEntity> =
-        coroutineScope {
-            val semaphore = Semaphore(DEFAULT_SCAN_CONCURRENCY)
-            val sourceDirs = downloadsDir.listFiles().orEmpty()
-            val deferredBySource =
-                sourceDirs.map { sourceDir ->
-                    async(Dispatchers.IO) {
-                        val sourceDirName = sourceDir.name ?: return@async emptyList<DownloadIndexEntity>()
-                        val sourceId = sourceIdByDirName[sourceDirName.lowercase()] ?: return@async emptyList()
-                        val mangaIdByDirName = LinkedHashMap<String, Long>()
-                        knownMangaBySource[sourceId]
-                            .orEmpty()
-                            .sortedByDescending { it.second }
-                            .forEach { (id, _, dirNames) ->
-                                dirNames.forEach { name ->
-                                    mangaIdByDirName.putIfAbsent(name.lowercase(), id)
-                                }
-                            }
-                        val mangaDirs = semaphore.withPermit { sourceDir.listFiles().orEmpty().asList() }
-                        val chapterJobs =
-                            mangaDirs.map { mangaDir ->
-                                async(Dispatchers.IO) {
-                                    val mangaDirName = mangaDir.name ?: return@async emptyList<DownloadIndexEntity>()
-                                    if (!mangaDir.isDirectory || mangaDirName.startsWith('.')) return@async emptyList()
-                                    val mangaId = mangaIdByDirName[mangaDirName.lowercase()]
-                                    val chapterFiles = semaphore.withPermit { mangaDir.listFiles().orEmpty().asList() }
-                                    chapterFiles.mapNotNull { chapterFile ->
-                                        val rawName = chapterFile.name ?: return@mapNotNull null
-                                        if (rawName.equals(DiskUtil.NOMEDIA_FILE, ignoreCase = true) ||
-                                            rawName.endsWith(Downloader.TMP_DIR_SUFFIX, ignoreCase = true) ||
-                                            rawName.startsWith('.')
-                                        ) {
-                                            return@mapNotNull null
-                                        }
-                                        val isCbz = chapterFile.isFile && rawName.endsWith(".cbz", ignoreCase = true)
-                                        val (sizeBytes, pageCount) =
-                                            if (isCbz) {
-                                                chapterFile.length().coerceAtLeast(0L) to 0
-                                            } else if (chapterFile.isDirectory) {
-                                                measureDirectoryArtifact(chapterFile)
-                                            } else {
-                                                chapterFile.length().coerceAtLeast(0L) to 0
-                                            }
-                                        DownloadIndexEntity(
-                                            sourceId = sourceId,
-                                            mangaId = mangaId,
-                                            sourceDir = sourceDirName,
-                                            mangaDir = mangaDirName,
-                                            chapterDir = normalizeChapterCacheKey(rawName),
-                                            isCbz = isCbz,
-                                            sizeBytes = sizeBytes,
-                                            pageCount = pageCount,
-                                            updatedAt = nowMs,
-                                        )
-                                    }
-                                }
-                            }
-                        chapterJobs.awaitAll().flatten()
-                    }
-                }
-            deferredBySource.awaitAll().flatten()
-        }
+    ): List<DownloadIndexEntity> {
+        val sourceDirs = downloadsDir.listFiles().orEmpty().asList()
+        return scanDownloadIndexEntriesParallel(
+            sourceDirs = sourceDirs,
+            sourceDirName = { it.name },
+            sourceIdByDirName = sourceIdByDirName,
+            knownMangaBySource = knownMangaBySource,
+            existingEntries = existingEntries,
+            nowMs = nowMs,
+            listMangaDirs = { sourceDir -> listMangaDirectoryNodes(sourceDir) },
+            mangaDirName = { it.name },
+            listChapterArtifacts = { mangaNode -> listChapterArtifacts(mangaNode) },
+        )
+    }
 
-    private fun measureDirectoryArtifact(dir: UniFile): Pair<Long, Int> {
-        var bytes = 0L
-        var pages = 0
-        for (child in dir.listFiles().orEmpty()) {
-            val name = child.name.orEmpty()
-            if (child.isDirectory) {
-                val (subBytes, _) = measureDirectoryArtifact(child)
-                bytes += subBytes
-            } else if (child.isFile) {
-                bytes += child.length().coerceAtLeast(0L)
-                if (!name.startsWith('.') && !name.endsWith(".tmp", ignoreCase = true) && !name.endsWith(".xml", ignoreCase = true)) {
-                    pages++
+    private fun listMangaDirectoryNodes(sourceDir: UniFile): List<ScannedMangaDirNode> {
+        val sourceUri = sourceDir.uri
+        val safChildren = querySafChildren(sourceUri)
+        if (safChildren != null) {
+            return safChildren.mapNotNull { child ->
+                if (!child.isDirectory || child.displayName.startsWith('.')) return@mapNotNull null
+                val docId = child.documentId ?: return@mapNotNull null
+                ScannedMangaDirNode.SafTree(
+                    name = child.displayName,
+                    treeUri = sourceUri,
+                    documentId = docId,
+                    fallbackDir = null,
+                )
+            }
+        }
+        return sourceDir.listFiles().orEmpty().mapNotNull { mangaDir ->
+            val mangaDirName = mangaDir.name ?: return@mapNotNull null
+            if (!mangaDir.isDirectory || mangaDirName.startsWith('.')) return@mapNotNull null
+            ScannedMangaDirNode.UniFileDir(name = mangaDirName, dir = mangaDir)
+        }
+    }
+
+    private fun listChapterArtifacts(node: ScannedMangaDirNode): List<ScannedChapterArtifact> =
+        when (node) {
+            is ScannedMangaDirNode.SafTree -> {
+                val childUri =
+                    runCatching {
+                        DocumentsContract.buildDocumentUriUsingTree(node.treeUri, node.documentId)
+                    }.getOrNull()
+                val safChildren = childUri?.let(::querySafChildren)
+                if (safChildren != null) {
+                    safChildren.mapNotNull { child ->
+                        if (isIgnoredChapterArtifactName(child.displayName)) return@mapNotNull null
+                        ScannedChapterArtifact(
+                            rawName = child.displayName,
+                            isDirectory = child.isDirectory,
+                            sizeBytes = if (child.isDirectory) 0L else child.sizeBytes,
+                        )
+                    }
+                } else {
+                    val fallback = node.fallbackDir ?: childUri?.let { runCatching { UniFile.fromUri(context, it) }.getOrNull() }
+                    fallback?.let(::listUniFileChapterArtifacts).orEmpty()
+                }
+            }
+            is ScannedMangaDirNode.UniFileDir -> {
+                val safChildren = querySafChildren(node.dir.uri)
+                if (safChildren != null) {
+                    safChildren.mapNotNull { child ->
+                        if (isIgnoredChapterArtifactName(child.displayName)) return@mapNotNull null
+                        ScannedChapterArtifact(
+                            rawName = child.displayName,
+                            isDirectory = child.isDirectory,
+                            sizeBytes = if (child.isDirectory) 0L else child.sizeBytes,
+                        )
+                    }
+                } else {
+                    listUniFileChapterArtifacts(node.dir)
                 }
             }
         }
-        return bytes to pages
+
+    private fun listUniFileChapterArtifacts(mangaDir: UniFile): List<ScannedChapterArtifact> =
+        mangaDir.listFiles().orEmpty().mapNotNull { chapterFile ->
+            val rawName = chapterFile.name ?: return@mapNotNull null
+            if (isIgnoredChapterArtifactName(rawName)) return@mapNotNull null
+            val isDir = chapterFile.isDirectory
+            val sizeBytes = if (isDir) 0L else chapterFile.length().coerceAtLeast(0L)
+            ScannedChapterArtifact(
+                rawName = rawName,
+                isDirectory = isDir,
+                sizeBytes = sizeBytes,
+            )
+        }
+
+    // Batch-query SAF children in a single Binder IPC to avoid per-file isDirectory/length calls.
+    private fun querySafChildren(dirUri: Uri): List<SafChildDocument>? {
+        if (dirUri.scheme != ContentResolver.SCHEME_CONTENT) return null
+        if (!DocumentsContract.isTreeUri(dirUri)) return null
+        val parentDocId =
+            runCatching {
+                if (DocumentsContract.isDocumentUri(context, dirUri)) {
+                    DocumentsContract.getDocumentId(dirUri)
+                } else {
+                    DocumentsContract.getTreeDocumentId(dirUri)
+                }
+            }.getOrNull() ?: return null
+        val childrenUri =
+            runCatching {
+                DocumentsContract.buildChildDocumentsUriUsingTree(dirUri, parentDocId)
+            }.getOrNull() ?: return null
+        return runCatching {
+            context.contentResolver.query(childrenUri, SAF_CHILD_PROJECTION, null, null, null)?.use { cursor ->
+                parseSafChildrenCursor(cursor)
+            }
+        }.getOrNull()
+    }
+
+    private sealed class ScannedMangaDirNode(
+        val name: String,
+    ) {
+        class SafTree(
+            name: String,
+            val treeUri: Uri,
+            val documentId: String,
+            val fallbackDir: UniFile?,
+        ) : ScannedMangaDirNode(name)
+
+        class UniFileDir(
+            name: String,
+            val dir: UniFile,
+        ) : ScannedMangaDirNode(name)
+    }
+
+    private companion object {
+        val SAF_CHILD_PROJECTION =
+            arrayOf(
+                DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+                DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+                DocumentsContract.Document.COLUMN_MIME_TYPE,
+                DocumentsContract.Document.COLUMN_SIZE,
+            )
     }
 
     private sealed class CacheMutation {
@@ -804,6 +869,137 @@ class DownloadCache(
 internal const val DEFAULT_SCAN_CONCURRENCY = 4
 
 internal fun normalizeChapterCacheKey(name: String): String = name.lowercase().removeSuffix(".cbz")
+
+internal fun isIgnoredChapterArtifactName(rawName: String): Boolean =
+    rawName.equals(DiskUtil.NOMEDIA_FILE, ignoreCase = true) ||
+        rawName.endsWith(Downloader.TMP_DIR_SUFFIX, ignoreCase = true) ||
+        rawName.startsWith('.')
+
+internal data class DownloadIndexKey(
+    val sourceId: Long,
+    val mangaDirLower: String,
+    val chapterDir: String,
+)
+
+internal data class ScannedChapterArtifact(
+    val rawName: String,
+    val isDirectory: Boolean,
+    val sizeBytes: Long,
+)
+
+internal data class SafChildDocument(
+    val documentId: String?,
+    val displayName: String,
+    val isDirectory: Boolean,
+    val sizeBytes: Long,
+)
+
+internal fun parseSafChildrenCursor(cursor: Cursor): List<SafChildDocument>? {
+    val idIdx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_DOCUMENT_ID)
+    val nameIdx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_DISPLAY_NAME)
+    val mimeIdx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_MIME_TYPE)
+    val sizeIdx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_SIZE)
+    if (nameIdx < 0 || mimeIdx < 0) return null
+    val result = ArrayList<SafChildDocument>()
+    while (cursor.moveToNext()) {
+        val displayName = cursor.getString(nameIdx) ?: continue
+        val docId = if (idIdx >= 0 && !cursor.isNull(idIdx)) cursor.getString(idIdx) else null
+        val mime = if (!cursor.isNull(mimeIdx)) cursor.getString(mimeIdx) else null
+        val isDir = mime == DocumentsContract.Document.MIME_TYPE_DIR
+        val size =
+            if (sizeIdx >= 0 && !cursor.isNull(sizeIdx)) {
+                cursor.getLong(sizeIdx).coerceAtLeast(0L)
+            } else {
+                0L
+            }
+        result.add(
+            SafChildDocument(
+                documentId = docId,
+                displayName = displayName,
+                isDirectory = isDir,
+                sizeBytes = size,
+            ),
+        )
+    }
+    return result
+}
+
+internal suspend fun <S, M> scanDownloadIndexEntriesParallel(
+    sourceDirs: List<S>,
+    sourceDirName: (S) -> String?,
+    sourceIdByDirName: Map<String, Long>,
+    knownMangaBySource: Map<Long, List<Triple<Long, Boolean, Set<String>>>>,
+    existingEntries: Map<DownloadIndexKey, DownloadIndexEntity>,
+    nowMs: Long,
+    listMangaDirs: (S) -> List<M>,
+    mangaDirName: (M) -> String,
+    listChapterArtifacts: (M) -> List<ScannedChapterArtifact>,
+    maxConcurrency: Int = DEFAULT_SCAN_CONCURRENCY,
+    dispatcher: CoroutineDispatcher = Dispatchers.IO,
+): List<DownloadIndexEntity> =
+    coroutineScope {
+        val semaphore = Semaphore(maxConcurrency.coerceAtLeast(1))
+        val deferredBySource =
+            sourceDirs.map { sourceDir ->
+                async(dispatcher) {
+                    val rawSourceDirName = sourceDirName(sourceDir) ?: return@async emptyList<DownloadIndexEntity>()
+                    val sourceId = sourceIdByDirName[rawSourceDirName.lowercase()] ?: return@async emptyList()
+                    val mangaIdByDirName = LinkedHashMap<String, Long>()
+                    knownMangaBySource[sourceId]
+                        .orEmpty()
+                        .sortedByDescending { it.second }
+                        .forEach { (id, _, dirNames) ->
+                            dirNames.forEach { name ->
+                                mangaIdByDirName.putIfAbsent(name.lowercase(), id)
+                            }
+                        }
+                    val mangaDirs = semaphore.withPermit { listMangaDirs(sourceDir) }
+                    val chapterJobs =
+                        mangaDirs.map { mangaDir ->
+                            async(dispatcher) {
+                                val rawMangaDirName = mangaDirName(mangaDir)
+                                if (rawMangaDirName.startsWith('.')) return@async emptyList<DownloadIndexEntity>()
+                                val mangaDirLower = rawMangaDirName.lowercase()
+                                val mangaId = mangaIdByDirName[mangaDirLower]
+                                val artifacts = semaphore.withPermit { listChapterArtifacts(mangaDir) }
+                                artifacts.mapNotNull { artifact ->
+                                    if (isIgnoredChapterArtifactName(artifact.rawName)) return@mapNotNull null
+                                    val chapterDir = normalizeChapterCacheKey(artifact.rawName)
+                                    val isCbz = !artifact.isDirectory && artifact.rawName.endsWith(".cbz", ignoreCase = true)
+                                    val existing = existingEntries[DownloadIndexKey(sourceId, mangaDirLower, chapterDir)]
+                                    val (sizeBytes, pageCount) =
+                                        if (artifact.isDirectory) {
+                                            val preserved = existing?.takeIf { !it.isCbz }
+                                            (preserved?.sizeBytes ?: 0L) to (preserved?.pageCount ?: 0)
+                                        } else {
+                                            val reportedSize = artifact.sizeBytes.coerceAtLeast(0L)
+                                            val resolvedSize =
+                                                if (reportedSize > 0L) {
+                                                    reportedSize
+                                                } else {
+                                                    existing?.takeIf { it.isCbz == isCbz }?.sizeBytes ?: 0L
+                                                }
+                                            resolvedSize to (existing?.pageCount ?: 0)
+                                        }
+                                    DownloadIndexEntity(
+                                        sourceId = sourceId,
+                                        mangaId = mangaId,
+                                        sourceDir = rawSourceDirName,
+                                        mangaDir = rawMangaDirName,
+                                        chapterDir = chapterDir,
+                                        isCbz = isCbz,
+                                        sizeBytes = sizeBytes,
+                                        pageCount = pageCount,
+                                        updatedAt = nowMs,
+                                    )
+                                }
+                            }
+                        }
+                    chapterJobs.awaitAll().flatten()
+                }
+            }
+        deferredBySource.awaitAll().flatten()
+    }
 
 @Serializable
 internal data class DownloadCacheSnapshot(

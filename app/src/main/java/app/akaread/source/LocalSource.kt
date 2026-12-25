@@ -61,6 +61,7 @@ class LocalSource(
         internal const val NO_XML_FILE = ".noxml"
         internal const val DEFAULT_COVER_NAME = "cover.jpg"
         internal const val BROWSE_CONCURRENCY = 4
+        internal const val CHAPTER_SCAN_CONCURRENCY = 4
         internal const val MAX_COMIC_INFO_BYTES = 1024 * 1024
         internal val SUPPORTED_IMAGE_EXTENSIONS = setOf("jpg", "jpeg", "png", "gif", "webp", "avif", "heif", "heic", "jxl")
 
@@ -589,6 +590,150 @@ class LocalSource(
             }
         }
 
+        internal suspend fun loadChaptersFromFiles(
+            manga: SManga,
+            orderedFiles: List<File>,
+            splitTankobon: Boolean,
+            concurrency: Int = CHAPTER_SCAN_CONCURRENCY,
+            passphrasesFor: (File) -> List<CharArray> = { vaultPassphrasesFor(it, manga.url) },
+            onInvalidFormat: (File) -> Format = { throw IllegalArgumentException("Invalid local chapter format: ${it.name}") },
+        ): List<SChapter> {
+            val chapters =
+                if (orderedFiles.size <= 1 || concurrency <= 1) {
+                    orderedFiles.flatMap { chapterFile ->
+                        inspectChapterFile(manga, chapterFile, splitTankobon, passphrasesFor, onInvalidFormat)
+                    }
+                } else {
+                    withContext(Dispatchers.IO) {
+                        val semaphore = Semaphore(concurrency)
+                        coroutineScope {
+                            orderedFiles
+                                .map { chapterFile ->
+                                    async {
+                                        semaphore.withPermit {
+                                            inspectChapterFile(manga, chapterFile, splitTankobon, passphrasesFor, onInvalidFormat)
+                                        }
+                                    }
+                                }.awaitAll()
+                                .flatten()
+                        }
+                    }
+                }
+
+            ChapterRecognition.parseChapterNumbers(manga, chapters)
+
+            return sortLocalChapters(chapters)
+        }
+
+        private fun inspectChapterFile(
+            manga: SManga,
+            chapterFile: File,
+            splitTankobon: Boolean,
+            passphrasesFor: (File) -> List<CharArray>,
+            onInvalidFormat: (File) -> Format,
+        ): List<SChapter> {
+            val format = resolveFormat(chapterFile) ?: onInvalidFormat(chapterFile)
+            if (format is Format.Archive) {
+                return inspectArchiveChapterFile(manga, chapterFile, splitTankobon, passphrasesFor(chapterFile))
+            }
+            return listOf(
+                SChapter.create().apply {
+                    url = "${manga.url}/${chapterFile.name}"
+                    name = chapterFile.chapterDisplayName()
+                    date_upload = chapterFile.lastModified()
+
+                    if (format is Format.Epub) {
+                        runCatching {
+                            EpubFile(format.file).use { epub ->
+                                epub.fillChapterMetadata(this)
+                            }
+                        }.onFailure { Timber.e(it, "Failed to read EPUB metadata for ${chapterFile.name}") }
+                    } else {
+                        runCatching { readChapterComicInfoBytes(chapterFile) }
+                            .onFailure { Timber.e(it, "Failed to read $COMIC_INFO_FILE for ${chapterFile.name}") }
+                            .getOrNull()
+                            ?.let { bytes -> ComicInfo.parse(bytes.inputStream()) }
+                            ?.let { copyFromComicInfo(it) }
+                    }
+                },
+            )
+        }
+
+        private fun inspectArchiveChapterFile(
+            manga: SManga,
+            chapterFile: File,
+            splitTankobon: Boolean,
+            passphrases: List<CharArray>,
+        ): List<SChapter> {
+            var comicInfo: ComicInfo? = null
+            try {
+                chapterFile.archiveReader(passphrases = passphrases).use { reader ->
+                    val entriesList = reader.useEntries { it.toList() }
+                    val split =
+                        if (splitTankobon) {
+                            LocalArchiveChapterSplitter.analyze(
+                                entries = entriesList.asSequence(),
+                                naturalComparator = Comparator { a, b -> a.compareToCaseInsensitiveNaturalOrder(b) },
+                            ) as? LocalArchiveSplitResult.SplitChapters
+                        } else {
+                            null
+                        }
+
+                    if (split != null) {
+                        val rootComicName =
+                            entriesList.firstOrNull {
+                                it.isFile &&
+                                    !ArchiveFormat.isHiddenEntry(it.name) &&
+                                    '/' !in (LocalArchiveChapterSplitter.normalizeEntryPath(it.name).orEmpty()) &&
+                                    it.name.equals(COMIC_INFO_FILE, ignoreCase = true)
+                            }?.name
+                        val volumeComicInfo =
+                            runCatching {
+                                rootComicName
+                                    ?.let { name -> reader.getInputStream(name)?.use { it.readBytesCapped() } }
+                                    ?.let { bytes -> ComicInfo.parse(bytes.inputStream()) }
+                            }.getOrNull()
+
+                        return split.folders.reversed().map { folder ->
+                            SChapter.create().apply {
+                                url = "${manga.url}/${chapterFile.name}/${folder.normalizedPath}"
+                                name = folder.displayName
+                                date_upload = chapterFile.lastModified()
+                                if (volumeComicInfo != null) {
+                                    val temp = SChapter.create().apply { copyFromComicInfo(volumeComicInfo) }
+                                    if (temp.date_upload > 0L) date_upload = temp.date_upload
+                                    if (!temp.scanlator.isNullOrBlank()) scanlator = temp.scanlator
+                                }
+                            }
+                        }
+                    }
+
+                    val comicInfoEntry = ArchiveFormat.findComicInfoEntry(entriesList.asSequence())
+                    comicInfo =
+                        runCatching {
+                            comicInfoEntry
+                                ?.let { entry -> reader.getInputStream(entry.name)?.use { it.readBytesCapped() } }
+                                ?.let { bytes -> ComicInfo.parse(bytes.inputStream()) }
+                        }.onFailure { Timber.e(it, "Failed to read $COMIC_INFO_FILE for ${chapterFile.name}") }
+                            .getOrNull()
+                }
+            } catch (_: EncryptedArchiveException) {
+            } catch (e: Exception) {
+                Timber.e(e, "Failed to inspect archive ${chapterFile.name}")
+            } finally {
+                passphrases.forEach { it.fill('\u0000') }
+            }
+
+            return listOf(
+                SChapter.create().apply {
+                    url = "${manga.url}/${chapterFile.name}"
+                    name = chapterFile.chapterDisplayName()
+                    date_upload = chapterFile.lastModified()
+                    comicInfo?.let { copyFromComicInfo(it) }
+                },
+            )
+        }
+
         internal fun resolveArchiveAndFolder(
             baseDirs: List<File>,
             chapterUrl: String,
@@ -758,96 +903,13 @@ class LocalSource(
                         f2.chapterDisplayName().compareToCaseInsensitiveNaturalOrder(f1.chapterDisplayName())
                     }
 
-            val chapters =
-                orderedFiles.flatMap { chapterFile ->
-                    val format = getFormat(chapterFile)
-                    if (format is Format.Archive && splitTankobon) {
-                        val splitChapters = buildSplitArchiveChapters(manga, chapterFile)
-                        if (splitChapters != null) {
-                            return@flatMap splitChapters
-                        }
-                    }
-                    listOf(
-                        SChapter.create().apply {
-                            url = "${manga.url}/${chapterFile.name}"
-                            name = chapterFile.chapterDisplayName()
-                            date_upload = chapterFile.lastModified()
-
-                            if (format is Format.Epub) {
-                                runCatching {
-                                    EpubFile(format.file).use { epub ->
-                                        epub.fillChapterMetadata(this)
-                                    }
-                                }.onFailure { Timber.e(it, "Failed to read EPUB metadata for ${chapterFile.name}") }
-                            } else {
-                                runCatching { readChapterComicInfoBytes(chapterFile) }
-                                    .onFailure { Timber.e(it, "Failed to read $COMIC_INFO_FILE for ${chapterFile.name}") }
-                                    .getOrNull()
-                                    ?.let { bytes -> ComicInfo.parse(bytes.inputStream()) }
-                                    ?.let { copyFromComicInfo(it) }
-                            }
-                        },
-                    )
-                }
-
-            ChapterRecognition.parseChapterNumbers(manga, chapters)
-
-            sortLocalChapters(chapters)
+            loadChaptersFromFiles(
+                manga = manga,
+                orderedFiles = orderedFiles,
+                splitTankobon = splitTankobon,
+                onInvalidFormat = { throw Exception(context.getString(R.string.local_invalid_format)) },
+            )
         }
-
-    private fun buildSplitArchiveChapters(
-        manga: SManga,
-        chapterFile: File,
-    ): List<SChapter>? {
-        val passphrases = vaultPassphrasesFor(chapterFile, manga.url)
-        return try {
-            chapterFile.archiveReader(passphrases = passphrases).use { reader ->
-                val splitResult =
-                    reader.useEntries { entries ->
-                        LocalArchiveChapterSplitter.analyze(
-                            entries = entries,
-                            naturalComparator = Comparator { a, b -> a.compareToCaseInsensitiveNaturalOrder(b) },
-                        )
-                    }
-                val split = splitResult as? LocalArchiveSplitResult.SplitChapters ?: return null
-                val volumeComicInfo =
-                    runCatching {
-                        val rootComic =
-                            reader.useEntries { entries ->
-                                entries.firstOrNull {
-                                    it.isFile &&
-                                        !ArchiveFormat.isHiddenEntry(it.name) &&
-                                        '/' !in (LocalArchiveChapterSplitter.normalizeEntryPath(it.name).orEmpty()) &&
-                                        it.name.equals(COMIC_INFO_FILE, ignoreCase = true)
-                                }?.name
-                            }
-                        rootComic
-                            ?.let { name -> reader.getInputStream(name)?.use { it.readBytesCapped() } }
-                            ?.let { bytes -> ComicInfo.parse(bytes.inputStream()) }
-                    }.getOrNull()
-
-                split.folders.reversed().map { folder ->
-                    SChapter.create().apply {
-                        url = "${manga.url}/${chapterFile.name}/${folder.normalizedPath}"
-                        name = folder.displayName
-                        date_upload = chapterFile.lastModified()
-                        if (volumeComicInfo != null) {
-                            val temp = SChapter.create().apply { copyFromComicInfo(volumeComicInfo) }
-                            if (temp.date_upload > 0L) date_upload = temp.date_upload
-                            if (!temp.scanlator.isNullOrBlank()) scanlator = temp.scanlator
-                        }
-                    }
-                }
-            }
-        } catch (_: EncryptedArchiveException) {
-            null
-        } catch (e: Exception) {
-            Timber.e(e, "Failed to inspect archive folders for ${chapterFile.name}")
-            null
-        } finally {
-            passphrases.forEach { it.fill('\u0000') }
-        }
-    }
 
     override suspend fun getPageList(chapter: SChapter) = throw Exception("Unused")
 

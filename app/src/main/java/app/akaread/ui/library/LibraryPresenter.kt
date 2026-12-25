@@ -134,7 +134,7 @@ class LibraryPresenter(
 
     /** List of all manga to update the */
     var libraryItems: List<LibraryItem> = emptyList()
-    private var sectionedLibraryItems: MutableMap<Int, List<LibraryItem>> = mutableMapOf()
+    private var sectionedLibraryItems: Map<Int, List<LibraryItem>> = emptyMap()
 
     /** Sectioned items by category id, for the Compose library pager. */
     val sectionedItems: Map<Int, List<LibraryItem>>
@@ -172,6 +172,7 @@ class LibraryPresenter(
                 .also { availableSeriesTypesCache = it }
 
     private var hiddenLibraryItems: List<LibraryItem> = emptyList()
+    private var hiddenItemsByCategory: Map<Int, List<LibraryItem>> = emptyMap()
     var forceShowAllCategories = false
     val showAllCategories
         get() = forceShowAllCategories || preferences.showAllCategories().get()
@@ -271,25 +272,21 @@ class LibraryPresenter(
         }
     }
 
-    fun getItemCountInCategories(categoryId: Int): Int {
-        val items = sectionedLibraryItems[categoryId]
-        return if (items?.firstOrNull()?.manga?.isHidden() == true || items?.firstOrNull()?.manga?.isBlank() == true) {
-            items.firstOrNull()?.manga?.read ?: 0
-        } else {
-            sectionedLibraryItems[categoryId]?.size ?: 0
-        }
-    }
+    fun getItemCountInCategories(categoryId: Int): Int =
+        resolveItemCountForCategory(categoryId, sectionedLibraryItems)
 
-    fun getItemsForCategory(categoryId: Int): List<LibraryItem> {
-        val sectionItems = sectionedLibraryItems[categoryId].orEmpty()
-        val visibleItems = sectionItems.filter { !it.manga.isBlank() && !it.manga.isHidden() }
-        if (visibleItems.isNotEmpty()) return visibleItems
-        return hiddenLibraryItems.filter {
-            (it.header.catId == categoryId || it.manga.category == categoryId) &&
-                !it.manga.isBlank() &&
-                !it.manga.isHidden()
-        }
-    }
+    fun getItemsForCategory(categoryId: Int): List<LibraryItem> =
+        resolveItemsForCategory(categoryId, sectionedLibraryItems, hiddenItemsByCategory)
+
+    internal fun snapshotForUi(): LibraryItemsSnapshot =
+        LibraryItemsSnapshot(
+            categories = categories,
+            sectionedItems = sectionedLibraryItems,
+            hiddenItemsByCategory = hiddenItemsByCategory,
+            hasActiveFilters = hasActiveFilters,
+            currentCategory = currentCategory,
+            groupType = groupType,
+        )
 
     /** Get favorited manga for library and sort and filter it */
     fun getLibrary() {
@@ -304,7 +301,7 @@ class LibraryPresenter(
         }
         libraryJob =
             presenterScope.launch {
-                val (library, hiddenItems) =
+                val loaded =
                     withContext(Dispatchers.IO) {
                         var prefetchedCategories: List<Category>? = null
                         if (categories.isEmpty()) {
@@ -315,10 +312,12 @@ class LibraryPresenter(
                             } else {
                                 prefetchedCategories = dbCategories
                             }
-                            categories = lastCategories ?: prefetchedCategories.toMutableList()
+                            categories = lastCategories ?: prefetchedCategories.toList()
                         }
                         getLibraryFromDB(prefetchedCategories)
                     }
+                val library = loaded.items
+                val hiddenItems = loaded.hiddenItems
                 setDownloadCount(library)
                 setUnreadBadge(library)
                 setSourceLanguage(library)
@@ -327,6 +326,7 @@ class LibraryPresenter(
                 setSourceLanguage(hiddenItems)
                 allLibraryItems = library
                 hiddenLibraryItems = hiddenItems
+                hiddenItemsByCategory = loaded.hiddenByCategory
                 var mangaMap = library
                 mangaMap = applyFilters(mangaMap)
                 mangaMap = applySort(mangaMap)
@@ -360,7 +360,7 @@ class LibraryPresenter(
     fun restoreLibrary() {
         val items = libraryItems
         val show = showAllCategories || !libraryIsGrouped || categories.size == 1
-        sectionedLibraryItems = items.groupBy { it.header.category.id!! }.toMutableMap()
+        sectionedLibraryItems = items.groupBy { it.header.category.id!! }
         if (!show && currentCategory == -1) {
             currentCategory = categories
                 .find {
@@ -380,9 +380,13 @@ class LibraryPresenter(
 
     fun getMangaInCategories(catId: Int?): List<LibraryManga>? {
         catId ?: return null
-        return (allLibraryItems + hiddenLibraryItems)
-            .filter { it.header.category.id == catId && !it.manga.isBlank() }
-            .map { it.manga }
+        val visible =
+            allLibraryItems.filter { it.header.category.id == catId && !it.manga.isBlank() }
+        val hidden =
+            hiddenItemsByCategory[catId]
+                ?.filter { !it.manga.isBlank() }
+                .orEmpty()
+        return (visible + hidden).map { it.manga }
     }
 
     private suspend fun sectionLibrary(
@@ -394,7 +398,7 @@ class LibraryPresenter(
             showAllCategories ||
                 !libraryIsGrouped ||
                 categories.size <= 1
-        sectionedLibraryItems = items.groupBy { it.header.category.id ?: 0 }.toMutableMap()
+        sectionedLibraryItems = items.groupBy { it.header.category.id ?: 0 }
         if (!showAll && currentCategory == -1) {
             currentCategory = categories
                 .find {
@@ -471,7 +475,7 @@ class LibraryPresenter(
                     if (!showEmptyCategoriesWhileFiltering && item.manga.isHidden()) {
                         val subItems =
                             sectionedLibraryItems[item.manga.category]?.takeUnless { it.size <= 1 }
-                                ?: hiddenLibraryItems.filter { it.manga.category == item.manga.category }
+                                ?: hiddenItemsByCategory[item.manga.category].orEmpty()
                         if (subItems.isEmpty()) {
                             return@f filtersOff
                         } else {
@@ -903,12 +907,25 @@ class LibraryPresenter(
         return category
     }
 
+    private data class LoadedLibrary(
+        val items: List<LibraryItem>,
+        val hiddenItems: List<LibraryItem>,
+        val hiddenByCategory: Map<Int, List<LibraryItem>>,
+    )
+
+    private data class LoadedCustomLibrary(
+        val items: List<LibraryItem>,
+        val categories: List<Category>,
+        val hiddenItems: List<LibraryItem>,
+        val hiddenByCategory: Map<Int, List<LibraryItem>>,
+    )
+
     /**
      * Get the categories and all its manga from the database.
      *
      * @return an list of all the manga in a itemized form.
      */
-    private fun getLibraryFromDB(prefetchedCategories: List<Category>? = null): Pair<List<LibraryItem>, List<LibraryItem>> {
+    private fun getLibraryFromDB(prefetchedCategories: List<Category>? = null): LoadedLibrary {
         removeArticles = preferences.removeArticles().get()
         val categories = (prefetchedCategories ?: db.getCategories().executeAsBlocking()).toMutableList()
         var libraryManga = db.getLibraryMangas().executeAsBlocking()
@@ -917,6 +934,7 @@ class LibraryPresenter(
             libraryManga = libraryManga.distinctBy { it.id }
         }
         val hiddenItems = mutableListOf<LibraryItem>()
+        var hiddenByCategory: Map<Int, List<LibraryItem>> = emptyMap()
 
         val items =
             if (groupType <= BY_DEFAULT || !libraryIsGrouped) {
@@ -940,7 +958,7 @@ class LibraryPresenter(
                         } + (-1 to catItemAll) + (0 to LibraryHeaderItem({ getCategory(0) }, 0))
                     ).toMap()
 
-                val items =
+                val rawItems =
                     libraryManga
                         .mapNotNull {
                             val headerItem =
@@ -953,7 +971,7 @@ class LibraryPresenter(
                                 ) ?: return@mapNotNull null
                             categorySet.add(it.category)
                             LibraryItem(it, headerItem, viewContext)
-                        }.toMutableList()
+                        }
 
                 val categoriesHidden =
                     if (forceShowAllCategories || controllerIsSubClass) {
@@ -967,6 +985,24 @@ class LibraryPresenter(
                     }
 
                 if (categorySet.contains(0)) categories.add(0, createDefaultCategory())
+                val collapseEnabled = libraryIsGrouped && showAll && categories.size > 1 && categoriesHidden.isNotEmpty()
+                val activeCollapsedIds =
+                    if (collapseEnabled) {
+                        categories.mapNotNullTo(HashSet()) { category ->
+                            category.id?.takeIf { it in categoriesHidden }
+                        }
+                    } else {
+                        emptySet()
+                    }
+                val partition =
+                    partitionCollapsedItems(
+                        items = rawItems,
+                        collapsedCategoryIds = activeCollapsedIds,
+                        categoryIdOf = { it.manga.category },
+                    )
+                val items = partition.visibleItems
+                hiddenByCategory = partition.hiddenByCategory
+
                 if (libraryIsGrouped) {
                     categories.forEach { category ->
                         val catId = category.id ?: return@forEach
@@ -980,15 +1016,10 @@ class LibraryPresenter(
                                     LibraryItem(LibraryManga.createBlank(catId), headerItem, viewContext),
                                 )
                             }
-                        } else if (catId in categoriesHidden && showAll && categories.size > 1) {
-                            val mangaToRemove = items.filter { it.manga.category == catId }
-                            val mergedTitle =
-                                mangaToRemove.joinToString("-") {
-                                    it.manga.title + "-" + it.manga.author
-                                }
-                            sectionedLibraryItems[catId] = mangaToRemove
+                        } else if (catId in activeCollapsedIds) {
+                            val mangaToRemove = partition.hiddenByCategory[catId].orEmpty()
+                            val mergedTitle = buildMergedHiddenTitle(mangaToRemove)
                             hiddenItems.addAll(mangaToRemove)
-                            items.removeAll(mangaToRemove)
                             val headerItem = headerItems[catId]
                             if (headerItem != null) {
                                 items.add(
@@ -1012,31 +1043,28 @@ class LibraryPresenter(
                 }
                 this.categories =
                     if (!libraryIsGrouped) {
-                        arrayListOf(categoryAll)
+                        listOf(categoryAll)
                     } else {
-                        categories
+                        categories.toList()
                     }
 
                 items
             } else {
-                val (items, customCategories, hiddenDynamicItems) = getCustomMangaItems(libraryManga)
-                this.categories = customCategories
-                hiddenItems.addAll(hiddenDynamicItems)
-                items
+                val custom = getCustomMangaItems(libraryManga)
+                this.categories = custom.categories
+                hiddenItems.addAll(custom.hiddenItems)
+                hiddenByCategory = custom.hiddenByCategory
+                custom.items
             }
 
         this.allCategories = categories
 
-        return items to hiddenItems
+        return LoadedLibrary(items, hiddenItems, hiddenByCategory)
     }
 
     private fun getCustomMangaItems(
         libraryManga: List<LibraryManga>,
-    ): Triple<
-        List<LibraryItem>,
-        List<Category>,
-        List<LibraryItem>,
-    > {
+    ): LoadedCustomLibrary {
         val tagItems: MutableMap<String, LibraryHeaderItem> = mutableMapOf()
 
         // internal function to make headers
@@ -1196,28 +1224,35 @@ class LibraryPresenter(
         if (preferences.collapsedDynamicAtBottom().get()) {
             headers = headers.filterNot { it.isHidden } + headers.filter { it.isHidden }
         }
+        val collapsedCatIds =
+            headers.mapNotNullTo(HashSet()) { category ->
+                category.id?.takeIf { category.isHidden }
+            }
+        val partition =
+            partitionCollapsedItems(
+                items = items,
+                collapsedCategoryIds = collapsedCatIds,
+                categoryIdOf = { it.header.catId },
+            )
+        val visibleItems = partition.visibleItems
         val hiddenItems = mutableListOf<LibraryItem>()
-        headers.forEach { category ->
-            val catId = category.id ?: return@forEach
-            val headerItem =
-                tagItems[
-                    when {
-                        category.sourceId != null -> "${category.name}$sourceSplitter${category.sourceId}"
-                        category.langId != null -> "${category.langId}$langSplitter${category.name}"
-                        else -> category.name
-                    },
-                ]
-            if (category.isHidden) {
-                val mangaToRemove = items.filter { it.header.catId == catId }
-                val mergedTitle =
-                    mangaToRemove.joinToString("-") {
-                        it.manga.title + "-" + it.manga.author
-                    }
-                sectionedLibraryItems[catId] = mangaToRemove
+        if (collapsedCatIds.isNotEmpty()) {
+            headers.forEach { category ->
+                if (!category.isHidden) return@forEach
+                val catId = category.id ?: return@forEach
+                val headerItem =
+                    tagItems[
+                        when {
+                            category.sourceId != null -> "${category.name}$sourceSplitter${category.sourceId}"
+                            category.langId != null -> "${category.langId}$langSplitter${category.name}"
+                            else -> category.name
+                        },
+                    ]
+                val mangaToRemove = partition.hiddenByCategory[catId].orEmpty()
+                val mergedTitle = buildMergedHiddenTitle(mangaToRemove)
                 hiddenItems.addAll(mangaToRemove)
-                items.removeAll { it.header.catId == catId }
                 if (headerItem != null) {
-                    items.add(
+                    visibleItems.add(
                         LibraryItem(
                             LibraryManga.createHide(catId, mergedTitle, mangaToRemove.size),
                             headerItem,
@@ -1229,7 +1264,7 @@ class LibraryPresenter(
         }
 
         headers.forEachIndexed { index, category -> category.order = index }
-        return Triple(items, headers, hiddenItems)
+        return LoadedCustomLibrary(visibleItems, headers, hiddenItems, partition.hiddenByCategory)
     }
 
     private fun mapTrackingOrder(status: String): String {
@@ -1364,54 +1399,16 @@ class LibraryPresenter(
         }
     }
 
-    fun getBulkEditState(mangaIds: List<Long>): BulkEditState {
-        val mangas = getBulkEditMangas(mangaIds, excludeLocal = true)
-        if (mangas.isEmpty()) {
-            return BulkEditState(null, null, emptyList(), emptyList())
-        }
+    fun getBulkEditState(mangaIds: List<Long>): BulkEditState =
+        getBulkEditStateForMangas(getBulkEditMangas(mangaIds, excludeLocal = true))
 
-        val commonStatus = mangas.map { it.status }.distinct().singleOrNull()
-        val commonSeriesType =
-            mangas
-                .map { it.seriesType(sourceManager = sourceManager) }
-                .distinct()
-                .singleOrNull()
-
-        val sharedTagNames =
-            mangas
-                .first()
-                .genres
-                .filter { tag ->
-                    mangas.drop(1).all { manga ->
-                        manga.genres.any { it.equals(tag, ignoreCase = true) }
-                    }
-                }.distinctBy { it.lowercase(Locale.ROOT) }
-
-        val sharedTags =
-            sharedTagNames.map { tag ->
-                val isCustom =
-                    mangas.all { manga ->
-                        customTagsForManga(manga).any { it.equals(tag, ignoreCase = true) }
-                    }
-                BulkSharedTag(
-                    name = tag,
-                    isCustom = isCustom,
-                    removable = true,
-                )
-            }
-        val sourceSharedTags =
-            mangas
-                .first()
-                .getOriginalGenres()
-                .orEmpty()
-                .filter { tag ->
-                    mangas.drop(1).all { manga ->
-                        manga.getOriginalGenres().orEmpty().any { it.equals(tag, ignoreCase = true) }
-                    }
-                }.distinctBy { it.lowercase(Locale.ROOT) }
-                .map { tag -> BulkSharedTag(tag, isCustom = false, removable = true) }
-
-        return BulkEditState(commonStatus, commonSeriesType, sharedTags, sourceSharedTags)
+    internal fun getBulkEditStateForMangas(mangas: List<Manga>): BulkEditState {
+        val editable = if (mangas.any { it.isLocal() }) mangas.filterNot { it.isLocal() } else mangas
+        return computeBulkEditState(
+            mangas = editable,
+            resolveSeriesType = { it.seriesType(sourceManager = sourceManager) },
+            customGenresForManga = { customMangaManager.getCustomInfo(it)?.genre },
+        )
     }
 
     fun bulkEditManga(
@@ -1543,19 +1540,6 @@ class LibraryPresenter(
             .filter { it.id?.let(ids::contains) == true && (!excludeLocal || !it.isLocal()) }
             .distinctBy { it.id }
             .toList()
-    }
-
-    private fun customTagsForManga(manga: Manga): List<String> {
-        val customGenres =
-            customMangaManager
-                .getCustomInfo(manga)
-                ?.genre
-                ?.toList()
-                .orEmpty()
-        val originalGenres = manga.getOriginalGenres().orEmpty()
-        return customGenres.filter { custom ->
-            originalGenres.none { it.equals(custom, ignoreCase = true) }
-        }
     }
 
     private fun customGenreOverride(
@@ -2145,3 +2129,241 @@ internal fun resolveMangaLanguage(
     mangaLanguage: String?,
     fallbackLanguage: () -> String?,
 ): String? = mangaLanguage?.trim()?.takeIf(String::isNotBlank) ?: fallbackLanguage()
+
+internal data class LibraryItemsSnapshot(
+    val categories: List<Category>,
+    val sectionedItems: Map<Int, List<LibraryItem>>,
+    val hiddenItemsByCategory: Map<Int, List<LibraryItem>>,
+    val hasActiveFilters: Boolean,
+    val currentCategory: Int,
+    val groupType: Int,
+)
+
+internal data class CollapsedPartitionResult<T>(
+    val visibleItems: MutableList<T>,
+    val hiddenByCategory: Map<Int, List<T>>,
+)
+
+internal inline fun <T> partitionCollapsedItems(
+    items: List<T>,
+    collapsedCategoryIds: Set<Int>,
+    categoryIdOf: (T) -> Int,
+): CollapsedPartitionResult<T> {
+    if (collapsedCategoryIds.isEmpty()) {
+        return CollapsedPartitionResult(
+            visibleItems = ArrayList(items),
+            hiddenByCategory = emptyMap(),
+        )
+    }
+    val visibleItems = ArrayList<T>(items.size)
+    val hiddenByCategory = HashMap<Int, MutableList<T>>(collapsedCategoryIds.size)
+    for (item in items) {
+        val catId = categoryIdOf(item)
+        if (catId in collapsedCategoryIds) {
+            hiddenByCategory.getOrPut(catId) { mutableListOf() }.add(item)
+        } else {
+            visibleItems.add(item)
+        }
+    }
+    return CollapsedPartitionResult(
+        visibleItems = visibleItems,
+        hiddenByCategory = hiddenByCategory,
+    )
+}
+
+internal fun resolveItemCountForCategory(
+    categoryId: Int,
+    sectionedItems: Map<Int, List<LibraryItem>>,
+): Int {
+    val items = sectionedItems[categoryId]
+    val first = items?.firstOrNull()?.manga
+    return if (first != null && (first.isHidden() || first.isBlank())) {
+        first.read
+    } else {
+        items?.size ?: 0
+    }
+}
+
+internal fun resolveItemsForCategory(
+    categoryId: Int,
+    sectionedItems: Map<Int, List<LibraryItem>>,
+    hiddenItemsByCategory: Map<Int, List<LibraryItem>>,
+): List<LibraryItem> {
+    val sectionItems = sectionedItems[categoryId]
+    if (!sectionItems.isNullOrEmpty()) {
+        val hasPlaceholder = sectionItems.any { it.manga.isBlank() || it.manga.isHidden() }
+        if (!hasPlaceholder) return sectionItems
+        val visibleItems = sectionItems.filter { !it.manga.isBlank() && !it.manga.isHidden() }
+        if (visibleItems.isNotEmpty()) return visibleItems
+    }
+    val hidden = hiddenItemsByCategory[categoryId]
+    if (hidden.isNullOrEmpty()) return emptyList()
+    return if (hidden.any { it.manga.isBlank() || it.manga.isHidden() }) {
+        hidden.filter { !it.manga.isBlank() && !it.manga.isHidden() }
+    } else {
+        hidden
+    }
+}
+
+internal fun buildMergedHiddenTitle(items: List<LibraryItem>): String =
+    buildString(items.size * 24) {
+        for (i in items.indices) {
+            if (i > 0) append('-')
+            val manga = items[i].manga
+            append(manga.title)
+            append('-')
+            append(manga.author)
+        }
+    }
+
+private inline fun forEachCsvTag(
+    raw: String?,
+    action: (String) -> Unit,
+) {
+    if (raw.isNullOrEmpty()) return
+    val len = raw.length
+    var start = 0
+    while (start <= len) {
+        val comma = raw.indexOf(',', start)
+        val end = if (comma < 0) len else comma
+        var trimStart = start
+        while (trimStart < end && raw[trimStart].isWhitespace()) trimStart++
+        var trimEnd = end
+        while (trimEnd > trimStart && raw[trimEnd - 1].isWhitespace()) trimEnd--
+        if (trimEnd > trimStart) {
+            action(raw.substring(trimStart, trimEnd))
+        }
+        if (comma < 0) break
+        start = comma + 1
+    }
+}
+
+private inline fun intersectRawCsvTagsPreservingFirstOrder(
+    mangas: List<Manga>,
+    rawGenreOf: (Manga) -> String?,
+): LinkedHashMap<String, String> {
+    val firstRaw = rawGenreOf(mangas[0])
+    if (firstRaw.isNullOrBlank()) return LinkedHashMap(0)
+    val common = LinkedHashMap<String, String>()
+    forEachCsvTag(firstRaw) { tag ->
+        common.putIfAbsent(tag.lowercase(Locale.ROOT), tag)
+    }
+    if (common.isEmpty() || mangas.size == 1) return common
+    val present = HashSet<String>(common.size * 2)
+    for (i in 1 until mangas.size) {
+        val raw = rawGenreOf(mangas[i])
+        if (raw.isNullOrBlank()) {
+            common.clear()
+            break
+        }
+        present.clear()
+        forEachCsvTag(raw) { tag ->
+            val lower = tag.lowercase(Locale.ROOT)
+            if (common.containsKey(lower)) {
+                present.add(lower)
+            }
+        }
+        if (present.isEmpty()) {
+            common.clear()
+            break
+        }
+        if (present.size < common.size) {
+            common.keys.retainAll(present)
+        }
+    }
+    return common
+}
+
+internal fun computeBulkEditState(
+    mangas: List<Manga>,
+    resolveSeriesType: (Manga) -> Int,
+    customGenresForManga: (Manga) -> Array<String>?,
+): BulkEditState {
+    if (mangas.isEmpty()) {
+        return BulkEditState(null, null, emptyList(), emptyList())
+    }
+
+    var commonStatus: Int? = mangas[0].status
+    for (i in 1 until mangas.size) {
+        if (mangas[i].status != commonStatus) {
+            commonStatus = null
+            break
+        }
+    }
+
+    var commonSeriesType: Int? = resolveSeriesType(mangas[0])
+    for (i in 1 until mangas.size) {
+        if (resolveSeriesType(mangas[i]) != commonSeriesType) {
+            commonSeriesType = null
+            break
+        }
+    }
+
+    var allOriginalMatchCurrent = true
+    for (i in mangas.indices) {
+        val m = mangas[i]
+        val orig = m.originalGenre
+        if (orig != null && orig !== m.genre && orig != m.genre) {
+            allOriginalMatchCurrent = false
+            break
+        }
+    }
+
+    val sharedTagMap = intersectRawCsvTagsPreservingFirstOrder(mangas) { it.genre }
+    val sharedTags =
+        if (sharedTagMap.isEmpty()) {
+            emptyList()
+        } else {
+            val customCandidateKeys = HashSet(sharedTagMap.keys)
+            val mangaCustomKeys = HashSet<String>()
+            for (manga in mangas) {
+                if (customCandidateKeys.isEmpty()) break
+                val customGenres = customGenresForManga(manga)
+                if (customGenres == null || customGenres.isEmpty()) {
+                    customCandidateKeys.clear()
+                    break
+                }
+                mangaCustomKeys.clear()
+                for (custom in customGenres) {
+                    val lower = custom.lowercase(Locale.ROOT)
+                    if (lower in customCandidateKeys) {
+                        mangaCustomKeys.add(lower)
+                    }
+                }
+                if (mangaCustomKeys.isEmpty()) {
+                    customCandidateKeys.clear()
+                    break
+                }
+                forEachCsvTag(manga.originalGenre ?: manga.genre) { orig ->
+                    mangaCustomKeys.remove(orig.lowercase(Locale.ROOT))
+                }
+                if (mangaCustomKeys.isEmpty()) {
+                    customCandidateKeys.clear()
+                    break
+                }
+                if (mangaCustomKeys.size < customCandidateKeys.size) {
+                    customCandidateKeys.retainAll(mangaCustomKeys)
+                }
+            }
+            sharedTagMap.map { (lower, displayName) ->
+                BulkSharedTag(
+                    name = displayName,
+                    isCustom = lower in customCandidateKeys,
+                    removable = true,
+                )
+            }
+        }
+
+    val sourceSharedTagMap =
+        if (allOriginalMatchCurrent) {
+            sharedTagMap
+        } else {
+            intersectRawCsvTagsPreservingFirstOrder(mangas) { it.originalGenre ?: it.genre }
+        }
+    val sourceSharedTags =
+        sourceSharedTagMap.values.map { tag ->
+            BulkSharedTag(tag, isCustom = false, removable = true)
+        }
+
+    return BulkEditState(commonStatus, commonSeriesType, sharedTags, sourceSharedTags)
+}

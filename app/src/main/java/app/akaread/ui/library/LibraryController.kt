@@ -251,6 +251,7 @@ open class LibraryController(
     private var hopperVisibleState by mutableStateOf(true)
     private var groupTypeState by mutableIntStateOf(presenter.groupType)
     private var rebuildJob: Job? = null
+    private var searchDebounceJob: Job? = null
     private var categoryPersistJob: Job? = null
     private var notificationPromptShown = false
 
@@ -392,9 +393,16 @@ open class LibraryController(
         if (!hasReceivedLibraryUpdate && presenter.categories.isEmpty() && !composeHolder.uiState.isLoading && query.isBlank()) {
             return
         }
+        searchDebounceJob?.cancel()
+        searchDebounceJob = null
         val context = (view?.context ?: binding.root.context).applicationContext
         val querySnapshot = query
-        val selectedIdsSnapshot = selectedMangas.mapNotNull { it.id }.toSet()
+        val selectedIdsSnapshot =
+            if (selectedMangas.isEmpty()) {
+                emptySet()
+            } else {
+                selectedMangas.mapNotNullTo(HashSet(selectedMangas.size)) { it.id }
+            }
         val selectionActiveSnapshot = selectedMangas.isNotEmpty()
         val activeCategorySnapshot = activeCategory
         val hopperGravitySnapshot = hopperGravity
@@ -411,24 +419,28 @@ open class LibraryController(
         val iconCacheSnapshot = if (showSourceBadge) sourceIconCache else null
         val showCategoryRefreshSnapshot = !isSubClass
         val isIndexingDownloadsSnapshot = presenter.isDownloadCacheInitializing.value
-        val categoriesSnapshot = presenter.categories.toList()
-        val resolvedItemsSnapshot =
-            categoriesSnapshot.map { category ->
-                presenter.getItemsForCategory(category.id ?: Int.MIN_VALUE)
-            }
-        val itemCountsSnapshot =
-            categoriesSnapshot.map { category ->
-                presenter.getItemCountInCategories(category.id ?: Int.MIN_VALUE)
-            }
-        val hasActiveFiltersSnapshot = presenter.hasActiveFilters
-        val currentCategorySnapshot = presenter.currentCategory
-        val groupTypeSnapshot = presenter.groupType
+        val uiSnapshot = presenter.snapshotForUi()
 
         rebuildJob?.cancel()
         rebuildJob =
             viewScope.launch {
                 val mappedBase =
                     withContext(Dispatchers.Default) {
+                        val resolvedItemsSnapshot =
+                            uiSnapshot.categories.map { category ->
+                                resolveItemsForCategory(
+                                    categoryId = category.id ?: Int.MIN_VALUE,
+                                    sectionedItems = uiSnapshot.sectionedItems,
+                                    hiddenItemsByCategory = uiSnapshot.hiddenItemsByCategory,
+                                )
+                            }
+                        val itemCountsSnapshot =
+                            uiSnapshot.categories.map { category ->
+                                resolveItemCountForCategory(
+                                    categoryId = category.id ?: Int.MIN_VALUE,
+                                    sectionedItems = uiSnapshot.sectionedItems,
+                                )
+                            }
                         buildLibraryUiState(
                             presenter = presenter,
                             preferences = preferences,
@@ -447,31 +459,31 @@ open class LibraryController(
                             sourceIconCache = iconCacheSnapshot,
                             showCategoryRefresh = showCategoryRefreshSnapshot,
                             isIndexingDownloads = isIndexingDownloadsSnapshot,
-                            categoriesSnapshot = categoriesSnapshot,
+                            categoriesSnapshot = uiSnapshot.categories,
                             resolvedItemsSnapshot = resolvedItemsSnapshot,
                             itemCountsSnapshot = itemCountsSnapshot,
-                            hasActiveFiltersSnapshot = hasActiveFiltersSnapshot,
-                            currentCategorySnapshot = currentCategorySnapshot,
+                            hasActiveFiltersSnapshot = uiSnapshot.hasActiveFilters,
+                            currentCategorySnapshot = uiSnapshot.currentCategory,
                         )
                     }
                 if (!isBindingInitialized) return@launch
                 val mapped = mappedBase.copy(isRefreshing = isRefreshingCompose)
                 val prev = composeHolder.uiState
                 val viewChanged =
-                    groupTypeState != groupTypeSnapshot ||
+                    groupTypeState != uiSnapshot.groupType ||
                         prev.displayMode != mapped.displayMode ||
                         prev.useCategoryTabs != mapped.useCategoryTabs ||
                         prev.useStaggeredGrid != mapped.useStaggeredGrid ||
                         prev.categories.size != mapped.categories.size ||
                         prev.isLoading != mapped.isLoading
-                groupTypeState = groupTypeSnapshot
+                groupTypeState = uiSnapshot.groupType
                 composeHolder.uiState = mapped
                 mapped.selectedCategory?.let { currentCategoryName = it.name }
                 if (viewChanged) {
                     mainShellState?.requestBlurRefresh()
                 }
                 if (!isSubClass && hasReceivedLibraryUpdate && querySnapshot.isBlank()) {
-                    updateCachedUiState(mapped, hasActiveFiltersSnapshot)
+                    updateCachedUiState(mapped, uiSnapshot.hasActiveFilters)
                 }
             }
     }
@@ -998,6 +1010,8 @@ open class LibraryController(
     }
 
     override fun onDestroyView(view: View) {
+        searchDebounceJob?.cancel()
+        searchDebounceJob = null
         categoryPersistJob?.cancel()
         categoryPersistJob = null
         mainShellState?.subtitle = null
@@ -1352,11 +1366,12 @@ open class LibraryController(
     }
 
     fun search(query: String?) {
+        val normalizedQuery = query?.toNormalized() ?: ""
         val isShowAllCategoriesSet = preferences.showAllCategories().get()
-        if (!query.isNullOrBlank() && this.query.isBlank() && !isShowAllCategoriesSet) {
+        if (normalizedQuery.isNotBlank() && this.query.isBlank() && !isShowAllCategoriesSet) {
             presenter.forceShowAllCategories = preferences.showAllCategoriesWhenSearchingSingleCategory().get()
             presenter.getLibrary()
-        } else if (query.isNullOrBlank() && this.query.isNotBlank() && !isShowAllCategoriesSet) {
+        } else if (normalizedQuery.isBlank() && this.query.isNotBlank() && !isShowAllCategoriesSet) {
             if (!isSubClass) {
                 preferences
                     .showAllCategoriesWhenSearchingSingleCategory()
@@ -1366,22 +1381,29 @@ open class LibraryController(
             presenter.getLibrary()
         }
 
-        if (query != this.query && !query.isNullOrBlank()) {
+        if (normalizedQuery != this.query && normalizedQuery.isNotBlank()) {
             scrollToTopToken++
         }
-        this.query = query?.toNormalized() ?: ""
+        this.query = normalizedQuery
         syncSearchShowAllCategoriesState()
         setSubtitle()
         if (this.query.isNotBlank()) {
             searchItem.string = this.query
         }
-        if (presenter.allLibraryItems.isEmpty()) {
+        searchDebounceJob?.cancel()
+        searchDebounceJob = null
+        filterJob?.cancel()
+        if (this.query.isBlank() || presenter.allLibraryItems.isEmpty()) {
             rebuildUiState()
+            filterJob = rebuildJob
             return
         }
-        filterJob?.cancel()
-        rebuildUiState()
-        filterJob = rebuildJob
+        searchDebounceJob =
+            viewScope.launch {
+                delay(SEARCH_DEBOUNCE_MS)
+                rebuildUiState()
+                filterJob = rebuildJob
+            }
     }
 
     override fun onDestroyActionMode(mode: ActionMode?) {
@@ -2571,6 +2593,8 @@ open class LibraryController(
     }
 
     companion object {
+        internal const val SEARCH_DEBOUNCE_MS = 110L
+
         @Volatile
         private var cachedUiState: LibraryUiState? = null
 

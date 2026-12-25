@@ -97,6 +97,7 @@ class ProxyRuleResolver(
         val topDomainToSourceId: Map<String, Long> = emptyMap(),
     )
 
+    private val mutationLock = Any()
     private val snapshot = AtomicReference(Snapshot())
 
     @Volatile
@@ -114,9 +115,15 @@ class ProxyRuleResolver(
     @Volatile
     private var sourceHosts: Map<Long, Set<String>> = emptyMap()
 
+    private var pendingSourceUrls: Map<Long, Collection<String>>? = null
+    private var sourceHostsProvider: (() -> Map<Long, Collection<String>>)? = null
+    private var sourceHostsLoaded: Boolean = false
+
     fun updateGlobal(endpoint: ProxyEndpoint?) {
-        globalEndpoint = endpoint?.takeIf { it.isActive } ?: ProxyEndpoint(ProxyType.DIRECT)
-        rebuild()
+        synchronized(mutationLock) {
+            globalEndpoint = endpoint?.takeIf { it.isActive } ?: ProxyEndpoint(ProxyType.DIRECT)
+            rebuildLocked()
+        }
     }
 
     fun updateGlobalJson(encoded: String) {
@@ -131,8 +138,10 @@ class ProxyRuleResolver(
         if (endpoint == null || !endpoint.isActive) "" else json.encodeToString(endpoint)
 
     fun updateSourceOverrides(overrides: Map<Long, SourceProxyOverride>) {
-        sourceOverrides = overrides.toMap()
-        rebuild()
+        synchronized(mutationLock) {
+            sourceOverrides = overrides.toMap()
+            rebuildLocked()
+        }
     }
 
     fun updateSourceOverridesJson(encoded: String) {
@@ -161,23 +170,52 @@ class ProxyRuleResolver(
         rawList: String,
         bypassPrivate: Boolean = true,
     ) {
-        bypassPatterns =
+        val parsed =
             rawList
                 .split(',', '\n', '\r', ';')
                 .map { it.trim().lowercase(Locale.ROOT) }
                 .filter { it.isNotEmpty() }
-        bypassPrivateNetworks = bypassPrivate
-        rebuild()
+        synchronized(mutationLock) {
+            bypassPatterns = parsed
+            bypassPrivateNetworks = bypassPrivate
+            rebuildLocked()
+        }
+    }
+
+    fun registerSourceHostsProvider(provider: () -> Map<Long, Collection<String>>) {
+        synchronized(mutationLock) {
+            sourceHostsProvider = provider
+            pendingSourceUrls = null
+            sourceHostsLoaded = false
+            if (hasAnyActiveProxyLocked()) {
+                rebuildLocked()
+            }
+        }
+    }
+
+    fun invalidateSourceHosts() {
+        synchronized(mutationLock) {
+            pendingSourceUrls = null
+            sourceHostsLoaded = false
+            if (hasAnyActiveProxyLocked()) {
+                rebuildLocked()
+            }
+        }
     }
 
     fun updateSourceHosts(sourceIdToUrls: Map<Long, Collection<String>>) {
-        sourceHosts =
-            sourceIdToUrls.mapValues { (_, urls) ->
-                urls
-                    .mapNotNull { it.toHttpUrlOrNull()?.host?.lowercase(Locale.ROOT) }
-                    .toSet()
+        synchronized(mutationLock) {
+            if (!hasAnyActiveProxyLocked()) {
+                pendingSourceUrls = sourceIdToUrls.mapValues { (_, urls) -> urls.toList() }
+                sourceHosts = emptyMap()
+                sourceHostsLoaded = false
+                return
             }
-        rebuild()
+            pendingSourceUrls = null
+            sourceHosts = parseSourceHosts(sourceIdToUrls)
+            sourceHostsLoaded = true
+            rebuildLocked()
+        }
     }
 
     fun currentGlobal(): ProxyEndpoint = snapshot.get().global
@@ -247,7 +285,43 @@ class ProxyRuleResolver(
         return false
     }
 
-    private fun rebuild() {
+    private fun hasAnyActiveProxyLocked(): Boolean {
+        if (globalEndpoint.isActive) return true
+        return sourceOverrides.values.any { it.mode == SourceProxyMode.CUSTOM && it.endpoint?.isActive == true }
+    }
+
+    private fun parseSourceHosts(sourceIdToUrls: Map<Long, Collection<String>>): Map<Long, Set<String>> =
+        sourceIdToUrls.mapValues { (_, urls) ->
+            urls
+                .mapNotNull { it.toHttpUrlOrNull()?.host?.lowercase(Locale.ROOT) }
+                .toSet()
+        }
+
+    private fun rebuildLocked() {
+        val active = hasAnyActiveProxyLocked()
+        if (!active) {
+            snapshot.set(
+                Snapshot(
+                    global = globalEndpoint,
+                    sourceOverrides = sourceOverrides,
+                    bypassPatterns = bypassPatterns,
+                    bypassPrivateNetworks = bypassPrivateNetworks,
+                    hostToSourceId = emptyMap(),
+                    topDomainToSourceId = emptyMap(),
+                ),
+            )
+            return
+        }
+
+        if (!sourceHostsLoaded) {
+            val rawUrls = pendingSourceUrls ?: sourceHostsProvider?.invoke()
+            if (rawUrls != null) {
+                sourceHosts = parseSourceHosts(rawUrls)
+                pendingSourceUrls = null
+            }
+            sourceHostsLoaded = true
+        }
+
         val hostMap = LinkedHashMap<String, Long>()
         val topDomainCounts = LinkedHashMap<String, Int>()
         val topDomainMap = LinkedHashMap<String, Long>()

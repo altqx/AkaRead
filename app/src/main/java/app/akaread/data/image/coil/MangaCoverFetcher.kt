@@ -245,10 +245,7 @@ class MangaCoverFetcher(
 
     private fun touchCoverIfStale(coverFile: File) {
         val now = System.currentTimeMillis()
-        val path = coverFile.path
-        val lastTouch = lastTouchByPath[path] ?: 0L
-        if (now - lastTouch >= TOUCH_INTERVAL_MS) {
-            lastTouchByPath[path] = now
+        if (tryAcquireCoverTouch(coverFile.path, now)) {
             coverFile.setLastModified(now)
         }
     }
@@ -290,7 +287,7 @@ class MangaCoverFetcher(
                     throw IOException("Failed to move cover temp file to ${cacheFile.name}")
                 }
             }
-            lastTouchByPath[cacheFile.path] = System.currentTimeMillis()
+            recordCoverTouch(cacheFile.path, System.currentTimeMillis())
         } catch (e: Exception) {
             tempFile.delete()
             throw e
@@ -368,6 +365,7 @@ class MangaCoverFetcher(
         ogFile: File? = null,
         force: Boolean = false,
     ) {
+        if (!shouldExtractCoverMetadata(manga, force)) return
         MangaCoverMetadata.setRatioAndColorsAsync(manga, ogFile, force)
     }
 
@@ -427,8 +425,47 @@ class MangaCoverFetcher(
     companion object {
         val useCustomCoverKey = Extras.Key(true)
 
+        internal const val MAX_TOUCH_CACHE_ENTRIES = 2_048
         private val TOUCH_INTERVAL_MS = TimeUnit.HOURS.toMillis(1)
         private val lastTouchByPath = ConcurrentHashMap<String, Long>()
+
+        internal fun shouldExtractCoverMetadata(
+            manga: Manga,
+            force: Boolean = false,
+        ): Boolean = manga.favorite && manga.id != null && (force || !MangaCoverMetadata.hasCompleteMetadata(manga))
+
+        internal fun tryAcquireCoverTouch(
+            path: String,
+            now: Long,
+        ): Boolean {
+            val lastTouch = lastTouchByPath[path] ?: 0L
+            if (now - lastTouch < TOUCH_INTERVAL_MS) return false
+            pruneTouchCacheIfNeeded(now)
+            lastTouchByPath[path] = now
+            return true
+        }
+
+        internal fun recordCoverTouch(
+            path: String,
+            now: Long,
+        ) {
+            pruneTouchCacheIfNeeded(now)
+            lastTouchByPath[path] = now
+        }
+
+        internal fun touchCacheSize(): Int = lastTouchByPath.size
+
+        internal fun clearTouchCache() {
+            lastTouchByPath.clear()
+        }
+
+        private fun pruneTouchCacheIfNeeded(now: Long) {
+            if (lastTouchByPath.size < MAX_TOUCH_CACHE_ENTRIES) return
+            lastTouchByPath.entries.removeIf { now - it.value >= TOUCH_INTERVAL_MS }
+            if (lastTouchByPath.size >= MAX_TOUCH_CACHE_ENTRIES) {
+                lastTouchByPath.clear()
+            }
+        }
 
         private val CACHE_CONTROL_FORCE_NETWORK_NO_CACHE =
             CacheControl

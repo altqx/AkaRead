@@ -248,8 +248,7 @@ open class BrowseSourcePresenter(
                     .onEach { (page, second) ->
                         try {
                             val rawMangas =
-                                second
-                                    .map { networkToLocalManga(it, sourceId) }
+                                networkToLocalMangas(second, sourceId)
                                     .let { savedSearchFeedManager.filterResults(it) }
                                     .filter { !prefs.hideInLibraryItems().get() || !it.favorite }
                             if (rawMangas.isEmpty() && page == 1) {
@@ -319,6 +318,11 @@ open class BrowseSourcePresenter(
      */
     fun hasNextPage(): Boolean = ::pager.isInitialized && pager.hasNextPage
 
+    private fun networkToLocalMangas(
+        sMangas: List<SManga>,
+        sourceId: Long,
+    ): List<Manga> = db.networkToLocalMangas(sMangas, sourceId, updateBlankTitle = true).executeAsBlocking()
+
     /**
      * Returns a manga from the database for the given manga from network. It creates a new entry
      * if the manga is not yet in the database.
@@ -329,31 +333,7 @@ open class BrowseSourcePresenter(
     private fun networkToLocalManga(
         sManga: SManga,
         sourceId: Long,
-    ): Manga {
-        var localManga = db.getManga(sManga.url, sourceId).executeAsBlocking()
-        if (localManga == null) {
-            val newManga = Manga.create(sManga.url, sManga.title, sourceId)
-            newManga.copyFrom(sManga)
-            val result = db.insertManga(newManga).executeAsBlocking()
-            newManga.id = result.insertedId()
-            localManga = newManga
-        } else if (localManga.title.isBlank()) {
-            localManga.title = sManga.title
-            db.insertManga(localManga).executeAsBlocking()
-        } else if (!localManga.favorite) {
-            // if the manga isn't a favorite, set its display title from source
-            // if it later becomes a favorite, updated title will go to db
-            localManga.title = sManga.title
-            // Keep the cover URL fresh too: sources rotate/expire thumbnail URLs, and a stale one
-            // would otherwise keep failing until the details page refreshes the manga.
-            val thumbnailUrl = sManga.thumbnail_url
-            if (!thumbnailUrl.isNullOrBlank() && thumbnailUrl != localManga.thumbnail_url) {
-                localManga.thumbnail_url = thumbnailUrl
-                db.updateMangaThumbnail(localManga).executeAsBlocking()
-            }
-        }
-        return localManga
-    }
+    ): Manga = db.networkToLocalMangas(listOf(sManga), sourceId, updateBlankTitle = true).executeAsBlocking().first()
 
     /**
      * Initialize a list of manga.

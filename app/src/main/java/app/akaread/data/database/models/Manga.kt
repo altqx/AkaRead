@@ -352,9 +352,9 @@ interface Manga : SManga {
         }
 
     var vibrantCoverColor: Int?
-        get() = vibrantCoverColorMap[id]
+        get() = MangaCoverMetadata.getVibrantColor(this)
         set(value) {
-            id?.let { vibrantCoverColorMap[it] = value }
+            MangaCoverMetadata.setVibrantColor(this, value)
         }
 
     var dominantCoverColors: Pair<Int, Int>?
@@ -457,8 +457,6 @@ interface Manga : SManga {
             }
             return (existingFlags and filterMask.inv()) or next
         }
-
-        private val vibrantCoverColorMap: HashMap<Long, Int?> = hashMapOf()
 
         fun create(source: Long): Manga =
             MangaImpl().apply {

@@ -53,6 +53,8 @@ import app.akaread.data.preference.ChapterSwipeAction
 import app.akaread.presentation.core.components.BulkActionBar
 import app.akaread.presentation.core.components.BulkActionItem
 import app.akaread.presentation.manga.ChapterDownloadMenuAction
+import app.akaread.presentation.manga.ChapterDownloadStateHolder
+import app.akaread.presentation.manga.ChapterSelectionStateHolder
 import app.akaread.presentation.manga.ChapterUiState
 import app.akaread.presentation.manga.CoverMenuAction
 import app.akaread.presentation.manga.MangaDetailsScreen
@@ -120,6 +122,8 @@ fun MangaDetailsComposeHost(
     onChapterSwipeAction: ((ChapterUiState, ChapterSwipeAction) -> Unit)? = null,
     bulkActions: List<BulkActionItem> = emptyList(),
     onBulkActionClick: (String) -> Unit = {},
+    liveDownloadStates: ChapterDownloadStateHolder? = null,
+    liveSelectionStates: ChapterSelectionStateHolder? = null,
 ) {
     val density = LocalDensity.current
     val twentyDpPx = with(density) { 20.dp.toPx() }
@@ -127,7 +131,8 @@ fun MangaDetailsComposeHost(
     val contentPadding = rememberShellContentPadding(shellState = shellState)
     val topPadding = contentPadding.calculateTopPadding()
     val bottomPadding = contentPadding.calculateBottomPadding()
-    val showBulkBar = state.selectionMode && bulkActions.isNotEmpty()
+    val effectiveSelectionMode = liveSelectionStates?.selectionMode ?: state.selectionMode
+    val showBulkBar = effectiveSelectionMode && bulkActions.isNotEmpty()
     val listBottomPadding = if (showBulkBar) bottomPadding + 80.dp else bottomPadding
     val hingeGapDp = with(density) { hingeGapPx.toDp() }
 
@@ -242,6 +247,8 @@ fun MangaDetailsComposeHost(
             swipeToEndAction = swipeToEndAction,
             swipeToStartAction = swipeToStartAction,
             onChapterSwipeAction = onChapterSwipeAction,
+            liveDownloadStates = liveDownloadStates,
+            liveSelectionStates = liveSelectionStates,
         )
 
         if (scheduleDialogVisible) {

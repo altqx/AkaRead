@@ -1,10 +1,14 @@
 package app.akaread.extension
 
 import app.akaread.extension.model.RepoMetadata
+import app.akaread.extension.util.TrustExtension
+import app.akaread.extension.util.TrustSnapshot
 import app.akaread.extension.util.findRepoSigningKey
 import app.akaread.extension.util.isExtensionTrusted
 import app.akaread.extension.util.normalizeSigningKey
 import app.akaread.extension.util.signingKeyMatches
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -92,5 +96,20 @@ class ExtensionTrustAndSigningTest {
                 trustedExtensions = setOf(manualEntry),
             ),
         )
+
+        val snapshot = TrustSnapshot.from(listOf("", "  $rawKey  "), setOf(manualEntry))
+        assertEquals(setOf(normalizedKey), snapshot.normalizedRepoSigningKeys)
+        assertTrue(snapshot.isTrusted(pkg, 99L, listOf(normalizedKey)))
+        assertTrue(snapshot.isTrusted(pkg, 12L, listOf(tamperedKey)))
+        assertFalse(snapshot.isTrusted(pkg, 13L, listOf(tamperedKey)))
+        assertFalse(snapshot.isTrusted(pkg, 12L, emptyList()))
+
+        val encodedMeta =
+            Json.encodeToString(
+                mapOf("https://repo.example/index.min.json" to RepoMetadata("Example", "https://repo.example", signingKey = rawKey)),
+            )
+        assertEquals(rawKey, TrustExtension.decodeRepoMetadata(encodedMeta)["https://repo.example/index.min.json"]?.signingKey)
+        assertEquals(emptyMap<String, RepoMetadata>(), TrustExtension.decodeRepoMetadata(""))
+        assertEquals(emptyMap<String, RepoMetadata>(), TrustExtension.decodeRepoMetadata("{invalid json"))
     }
 }

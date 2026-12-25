@@ -214,6 +214,105 @@ class EpubFileTest {
         }
     }
 
+    @Test
+    fun fastScanMatchesJsoupParityAndFallsBackOnCommentsEntitiesAndNonUtf8() {
+        val standardXhtml =
+            """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <html><body>
+              <IMG data-src="../Images/ignored.jpg" src='../Images/01.jpg' alt="a>b"/>
+              <svg><image xlink:href="../Images/02.png" href="../Images/unused.png"/></svg>
+              <svg><image href=../Images/03.webp /></svg>
+            </body></html>
+            """.trimIndent().toByteArray(Charsets.UTF_8)
+        val fastStandard = EpubFile.extractImageHrefsFast(standardXhtml)
+        assertEquals(
+            EpubFile.extractImageHrefsWithJsoup(standardXhtml),
+            fastStandard,
+        )
+        assertEquals(listOf("../Images/01.jpg", "../Images/02.png", "../Images/03.webp"), fastStandard)
+
+        val commentedXhtml =
+            """<html><body><!-- <img src="../Images/commented.jpg"/> --><img src="../Images/live.jpg"/></body></html>"""
+                .toByteArray(Charsets.UTF_8)
+        assertNull(EpubFile.extractImageHrefsFast(commentedXhtml))
+
+        val entityXhtml =
+            """<html><body><img src="../Images/a&amp;b.jpg"/></body></html>"""
+                .toByteArray(Charsets.UTF_8)
+        assertNull(EpubFile.extractImageHrefsFast(entityXhtml))
+
+        val latin1Xhtml =
+            """<?xml version="1.0" encoding="ISO-8859-1"?><html><body><img src="../Images/café.jpg"/></body></html>"""
+                .toByteArray(Charsets.ISO_8859_1)
+        assertNull(EpubFile.extractImageHrefsFast(latin1Xhtml))
+
+        val utf16Xhtml =
+            """<html><body><img src="../Images/utf16.jpg"/></body></html>"""
+                .toByteArray(Charsets.UTF_16)
+        assertNull(EpubFile.extractImageHrefsFast(utf16Xhtml))
+
+        val parityEpub = tempFolder.newFile("parity.epub")
+        ZipOutputStream(parityEpub.outputStream()).use { zipOut ->
+            fun putBytes(
+                name: String,
+                data: ByteArray,
+            ) {
+                zipOut.putNextEntry(ZipEntry(name))
+                zipOut.write(data)
+                zipOut.closeEntry()
+            }
+            putBytes(
+                "META-INF/container.xml",
+                """<container><rootfiles><rootfile full-path="OEBPS/content.opf"/></rootfiles></container>""".toByteArray(),
+            )
+            putBytes(
+                "OEBPS/content.opf",
+                """
+                <package>
+                  <manifest>
+                    <item id="p1" href="Text/comments.xhtml" media-type="application/xhtml+xml"/>
+                    <item id="p2" href="Text/entities.xhtml" media-type="application/xhtml+xml"/>
+                    <item id="p3" href="Text/utf16.xhtml" media-type="application/xhtml+xml"/>
+                    <item id="p4" href="Text/script.xhtml" media-type="application/xhtml+xml"/>
+                  </manifest>
+                  <spine>
+                    <itemref idref="p1"/>
+                    <itemref idref="p2"/>
+                    <itemref idref="p3"/>
+                    <itemref idref="p4"/>
+                  </spine>
+                </package>
+                """.trimIndent().toByteArray(),
+            )
+            putBytes("OEBPS/Text/comments.xhtml", commentedXhtml)
+            putBytes("OEBPS/Text/entities.xhtml", entityXhtml)
+            putBytes("OEBPS/Text/utf16.xhtml", utf16Xhtml)
+            putBytes(
+                "OEBPS/Text/script.xhtml",
+                """<html><body><script>var x = '<img src="../Images/commented.jpg"/>';</script><img src="../Images/real.jpg"/></body></html>"""
+                    .toByteArray(Charsets.UTF_8),
+            )
+            putBytes("OEBPS/Images/commented.jpg", byteArrayOf(1))
+            putBytes("OEBPS/Images/live.jpg", byteArrayOf(2))
+            putBytes("OEBPS/Images/a&b.jpg", byteArrayOf(3))
+            putBytes("OEBPS/Images/utf16.jpg", byteArrayOf(4))
+            putBytes("OEBPS/Images/real.jpg", byteArrayOf(5))
+        }
+
+        EpubFile(parityEpub).use { epub ->
+            assertEquals(
+                listOf(
+                    "OEBPS/Images/live.jpg",
+                    "OEBPS/Images/a&b.jpg",
+                    "OEBPS/Images/utf16.jpg",
+                    "OEBPS/Images/real.jpg",
+                ),
+                epub.getImagesFromPages(),
+            )
+        }
+    }
+
     private fun writeZip(
         target: File,
         entries: Map<String, String>,

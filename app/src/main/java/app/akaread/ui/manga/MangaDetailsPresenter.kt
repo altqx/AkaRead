@@ -113,6 +113,16 @@ class MangaDetailsPresenter(
     var chapters: List<ChapterItem> = emptyList()
         private set
 
+    @Volatile
+    private var chaptersById: Map<Long, ChapterItem> = emptyMap()
+
+    fun chapterById(id: Long): ChapterItem? = chaptersById[id]
+
+    private fun setVisibleChapters(next: List<ChapterItem>) {
+        chaptersById = indexChaptersById(next)
+        chapters = next
+    }
+
     internal var missingChapters: List<ChapterGap> = emptyList()
         private set
 
@@ -238,7 +248,7 @@ class MangaDetailsPresenter(
                 }
         }
         allChapters = chapters
-        this.chapters = applyChapterFilters(chapters)
+        setVisibleChapters(applyChapterFilters(chapters))
         missingChapters =
             if (preferences.showChapterMissingWarnings().get()) {
                 chapterGaps(this.chapters, allChapters.size, sortDescending())
@@ -251,7 +261,7 @@ class MangaDetailsPresenter(
         val currentChapters = allChapters
         if (currentChapters.isEmpty()) return
         setDownloadedChapters(currentChapters)
-        this.chapters = applyChapterFilters(currentChapters)
+        setVisibleChapters(applyChapterFilters(currentChapters))
         missingChapters =
             if (preferences.showChapterMissingWarnings().get()) {
                 chapterGaps(this.chapters, currentChapters.size, sortDescending())
@@ -293,7 +303,7 @@ class MangaDetailsPresenter(
     }
 
     override fun updateDownload(download: Download) {
-        chapters.find { it.id == download.chapter.id }?.download = download
+        download.chapter.id?.let { chaptersById[it] }?.download = download
         presenterScope.launchUI {
             view?.updateChapterDownload(download)
         }
@@ -413,7 +423,7 @@ class MangaDetailsPresenter(
      */
     fun deleteChapter(chapter: ChapterItem) {
         downloadManager.deleteChapters(listOf(chapter), manga, source, true)
-        this.chapters.find { it.id == chapter.id }?.apply {
+        chapter.id?.let { chaptersById[it] }?.apply {
             if (chapter.chapter.bookmark && !preferences.removeBookmarkedChapters().get()) return@apply
             status = Download.State.QUEUE
             download = null
@@ -438,13 +448,8 @@ class MangaDetailsPresenter(
                 downloadManager.deleteChapters(chapters, manga, source)
             }
         }
-        chapters.forEach { chapter ->
-            this.chapters.find { it.id == chapter.id }?.apply {
-                if (chapter.chapter.bookmark && !preferences.removeBookmarkedChapters().get() && !isEverything) return@apply
-                status = Download.State.QUEUE
-                download = null
-            }
-        }
+        val removeBookmarked = isEverything || preferences.removeBookmarkedChapters().get()
+        markDeletedChaptersQueued(this.chapters, chapters, removeBookmarked)
 
         if (update) view?.updateChapters(this.chapters)
     }
@@ -571,11 +576,11 @@ class MangaDetailsPresenter(
                     view?.view?.context?.let { mangaShortcutManager.updateShortcuts(it) }
                 }
                 if (newChapters.second.isNotEmpty()) {
-                    val removedChaptersId = newChapters.second.map { it.id }
                     val removedChapters =
-                        this@MangaDetailsPresenter.chapters.filter {
-                            it.id in removedChaptersId && it.isDownloaded
-                        }
+                        filterRemovedDownloadedChapters(
+                            visibleChapters = this@MangaDetailsPresenter.chapters,
+                            removedChapters = newChapters.second,
+                        )
                     if (removedChapters.isNotEmpty()) {
                         withContext(Dispatchers.Main) {
                             view?.showChaptersRemovedPopup(
@@ -1037,7 +1042,7 @@ class MangaDetailsPresenter(
     }
 
     private fun applyChapterFiltersAndNotify() {
-        this.chapters = applyChapterFilters(allChapters)
+        setVisibleChapters(applyChapterFilters(allChapters))
         missingChapters =
             if (preferences.showChapterMissingWarnings().get()) {
                 chapterGaps(this.chapters, allChapters.size, sortDescending())
@@ -1630,4 +1635,41 @@ class MangaDetailsPresenter(
         const val TENS_OF_CHAPTERS = 2
         const val MULTIPLE_SEASONS = 3
     }
+}
+
+internal fun indexChaptersById(chapters: List<ChapterItem>): HashMap<Long, ChapterItem> {
+    val index = HashMap<Long, ChapterItem>(chapters.size * 4 / 3 + 1)
+    for (item in chapters) {
+        val id = item.id ?: continue
+        index.putIfAbsent(id, item)
+    }
+    return index
+}
+
+internal fun markDeletedChaptersQueued(
+    visibleChapters: List<ChapterItem>,
+    chaptersToDelete: List<ChapterItem>,
+    removeBookmarked: Boolean,
+) {
+    if (visibleChapters.isEmpty() || chaptersToDelete.isEmpty()) return
+    val targetIds = chaptersToDelete.mapNotNullTo(HashSet(chaptersToDelete.size * 4 / 3 + 1)) { it.id }
+    if (targetIds.isEmpty()) return
+    for (existing in visibleChapters) {
+        val id = existing.id ?: continue
+        if (id in targetIds) {
+            if (existing.chapter.bookmark && !removeBookmarked) continue
+            existing.status = Download.State.QUEUE
+            existing.download = null
+        }
+    }
+}
+
+internal fun filterRemovedDownloadedChapters(
+    visibleChapters: List<ChapterItem>,
+    removedChapters: List<Chapter>,
+): List<ChapterItem> {
+    if (visibleChapters.isEmpty() || removedChapters.isEmpty()) return emptyList()
+    val removedIds = removedChapters.mapNotNullTo(HashSet(removedChapters.size * 4 / 3 + 1)) { it.id }
+    if (removedIds.isEmpty()) return emptyList()
+    return visibleChapters.filter { it.id != null && it.id in removedIds && it.isDownloaded }
 }

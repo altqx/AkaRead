@@ -1,6 +1,7 @@
 package app.akaread.ui.reader.loader
 
 internal object PageLoadScheduler {
+    const val UNCAPPED_PAGES_BEHIND = 2
     const val LIMITED_PAGES_AHEAD = 4
     const val MAX_WAVE_SIZE = 5
     const val RETAINED_WAVES = 3
@@ -20,7 +21,10 @@ internal object PageLoadScheduler {
         if (totalPages <= 0) return IntRange.EMPTY
         val clampedIndex = currentIndex.coerceIn(0, totalPages - 1)
         if (!isLoadAheadCapped) {
-            return 0 until totalPages
+            val ahead = preloadSize.coerceAtLeast(1)
+            val start = (clampedIndex - UNCAPPED_PAGES_BEHIND).coerceAtLeast(0)
+            val end = (clampedIndex.toLong() + ahead.toLong()).coerceAtMost((totalPages - 1).toLong()).toInt()
+            return start..end
         }
         val ahead = minOf(LIMITED_PAGES_AHEAD, preloadSize.coerceAtLeast(0))
         val start = (clampedIndex - 1).coerceAtLeast(0)

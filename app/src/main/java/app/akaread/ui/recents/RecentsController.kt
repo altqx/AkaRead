@@ -166,6 +166,7 @@ class RecentsController(
 
     private var mapper: RecentsUiStateMapper? = null
     private var rebuildJob: Job? = null
+    private val upNextCache = UpNextCache()
     private var uiState by mutableStateOf(
         RecentsViewTab.fromLegacy(launchWithType ?: presenter.viewType).let { initialTab ->
             cachedUiStateFor(initialTab) ?: RecentsUiState(viewType = initialTab, isLoading = true)
@@ -366,8 +367,16 @@ class RecentsController(
         }
 
         attachDownloadsSheetOverlay()
+        LibraryUpdateJob.updateFlow
+            .onEach { upNextCache.invalidate() }
+            .launchIn(viewScope)
+        var wasLibraryUpdateRunning = LibraryUpdateJob.isRunningFlow.value
         LibraryUpdateJob.isRunningFlow
             .onEach { running ->
+                if (wasLibraryUpdateRunning && !running) {
+                    upNextCache.invalidate()
+                }
+                wasLibraryUpdateRunning = running
                 setRefreshing(running)
                 if (!running && uiState.upcomingSheetVisible) {
                     refreshUpcomingSheetData()
@@ -436,6 +445,13 @@ class RecentsController(
         val isIndexingSnapshot = presenter.downloadManager.isInitializing.value
         val stateMapper = mapper()
 
+        val targetUpNextGeneration = upNextCache.currentGeneration()
+        val shouldReloadUpNext =
+            upNextCache.shouldReload(
+                isUpdatesTab = viewTypeSnapshot.isUpdates,
+                isSearching = searchingSnapshot,
+            )
+
         rebuildJob?.cancel()
         rebuildJob =
             viewScope.launch {
@@ -460,12 +476,17 @@ class RecentsController(
                         )
                     }
                 val upNextEntries =
-                    if (!viewTypeSnapshot.isUpdates && !searchingSnapshot) {
+                    if (shouldReloadUpNext) {
                         withContext(Dispatchers.IO) {
                             runCatching { UpNextQueueBuilder.loadFromDatabase(presenter.db) }.getOrDefault(emptyList())
+                        }.also { loaded ->
+                            upNextCache.recordLoaded(loaded, targetUpNextGeneration)
                         }
                     } else {
-                        emptyList()
+                        upNextCache.cachedEntries(
+                            isUpdatesTab = viewTypeSnapshot.isUpdates,
+                            isSearching = searchingSnapshot,
+                        )
                     }
                 if (!isBindingInitialized) return@launch
                 val current = uiState
@@ -587,6 +608,7 @@ class RecentsController(
         super.onActivityResumed(activity)
         if (!isBindingInitialized) return
         setRefreshing(LibraryUpdateJob.isRunningFlow.value)
+        upNextCache.invalidate()
         if (!presenter.isLoading) {
             refresh()
         }
@@ -601,6 +623,7 @@ class RecentsController(
     }
 
     override fun onDestroyView(view: View) {
+        upNextCache.invalidate()
         detachDownloadsSheetOverlay()
         destroyActionModeIfNeeded()
         super.onDestroyView(view)
@@ -677,6 +700,9 @@ class RecentsController(
         if (isControllerVisible) {
             attachDownloadsSheetOverlay()
             activityBinding?.appBar?.lockYPos = false
+        }
+        if (displaySheet != null) {
+            upNextCache.invalidate()
         }
         rebuildUiState(recents)
         if (shouldMoveToTop) {
@@ -993,6 +1019,7 @@ class RecentsController(
                 sourceManager = AppGraph.get().sourceManager,
                 controller = this,
                 onMangaAdded = { migrationInfo ->
+                    upNextCache.invalidate()
                     if (migrationInfo != null) {
                         refresh()
                     } else {
@@ -1001,9 +1028,11 @@ class RecentsController(
                     showShellSnackbar(view.context.getString(R.string.added_to_library))
                 },
                 onMangaMoved = {
+                    upNextCache.invalidate()
                     rebuildUiState()
                 },
                 onMangaDeleted = {
+                    upNextCache.invalidate()
                     rebuildUiState()
                 },
             )
@@ -1019,7 +1048,12 @@ class RecentsController(
                 duration = if (actionLabel != null) SnackbarDuration.Long else SnackbarDuration.Short,
                 onAction =
                     if (actionLabel != null) {
-                        { manga.moveCategories(presenter.db, activity) { rebuildUiState() } }
+                        {
+                            manga.moveCategories(presenter.db, activity) {
+                                upNextCache.invalidate()
+                                rebuildUiState()
+                            }
+                        }
                     } else {
                         null
                     },
@@ -1195,6 +1229,7 @@ class RecentsController(
         history: History,
         all: Boolean,
     ) {
+        upNextCache.invalidate()
         if (all) {
             presenter.removeAllFromHistory(manga.id!!)
         } else {
@@ -1241,6 +1276,7 @@ class RecentsController(
         val wasRead = chapter.read
         val lastRead = chapter.last_page_read
         val pagesLeft = chapter.pages_left
+        upNextCache.invalidate()
         presenter.markChapterRead(chapter, !wasRead)
         val context = view?.context ?: return
         val messageRes = if (wasRead) R.string.marked_as_unread else R.string.marked_as_read
@@ -1249,6 +1285,7 @@ class RecentsController(
             actionLabel = context.getString(R.string.undo),
             duration = SnackbarDuration.Long,
             onAction = {
+                upNextCache.invalidate()
                 presenter.markChapterRead(chapter, wasRead, lastRead, pagesLeft)
             },
             onDismiss = {
@@ -1746,10 +1783,12 @@ class RecentsController(
                 destroyActionModeIfNeeded()
             }
             ACTION_MARK_READ -> {
+                upNextCache.invalidate()
                 presenter.markChaptersRead(selected.map { it.manga to it.chapter }, true)
                 destroyActionModeIfNeeded()
             }
             ACTION_MARK_UNREAD -> {
+                upNextCache.invalidate()
                 presenter.markChaptersRead(selected.map { it.manga to it.chapter }, false)
                 destroyActionModeIfNeeded()
             }
@@ -1878,7 +1917,10 @@ class RecentsController(
         if (type.isEnter) {
             attachDownloadsSheetOverlay()
             markUpdatesSeenIfNeeded()
-            if (type == ControllerChangeType.POP_ENTER) refresh()
+            if (type == ControllerChangeType.POP_ENTER) {
+                upNextCache.invalidate()
+                refresh()
+            }
             setDownloadsSheetVisible(false)
             if (isControllerVisible) {
                 setupTabs(true)
@@ -1933,6 +1975,38 @@ class RecentsController(
         }
         if (type.isEnter && isControllerVisible) {
             updateTitleAndMenu()
+        }
+    }
+}
+
+internal class UpNextCache {
+    private var entries: List<UpNextEntry> = emptyList()
+    private var generation: Long = 1L
+    private var loadedGeneration: Long = 0L
+
+    fun invalidate() {
+        generation++
+    }
+
+    fun currentGeneration(): Long = generation
+
+    fun shouldReload(
+        isUpdatesTab: Boolean,
+        isSearching: Boolean,
+    ): Boolean = !isUpdatesTab && !isSearching && loadedGeneration != generation
+
+    fun cachedEntries(
+        isUpdatesTab: Boolean,
+        isSearching: Boolean,
+    ): List<UpNextEntry> = if (isUpdatesTab || isSearching) emptyList() else entries
+
+    fun recordLoaded(
+        loaded: List<UpNextEntry>,
+        targetGeneration: Long,
+    ) {
+        if (targetGeneration >= loadedGeneration) {
+            entries = loaded
+            loadedGeneration = targetGeneration
         }
     }
 }

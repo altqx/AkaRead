@@ -113,4 +113,31 @@ class CoverCacheTest {
         assertEquals(0L, storage.onlineCoverCacheSizeBytes())
         assertTrue(onlineDir.exists())
     }
+
+    @Test
+    fun trimsOnlineCoversInStrictLastModifiedOrderWithoutDeletingNewest() {
+        val (storage, _, onlineDir) = newStorage()
+        File(onlineDir, "nested_dir").mkdirs()
+
+        val files =
+            (0 until 30).map { i ->
+                storage.getCoverFile("https://example.com/item_$i.jpg", favorite = false).apply {
+                    writeBytes(ByteArray(100))
+                    setLastModified(10_000L + ((29 - i) * 1_000L))
+                }
+            }
+
+        assertEquals(0L, storage.trimOnlineCovers(maxSizeBytes = 3_000L))
+        assertTrue(files.all { it.exists() })
+
+        val trimmed = storage.trimOnlineCovers(maxSizeBytes = 1_000L)
+        assertEquals(2_000L, trimmed)
+        for (i in 10 until 30) {
+            assertFalse("Expected oldest cover $i to be evicted", files[i].exists())
+        }
+        for (i in 0 until 10) {
+            assertTrue("Expected newest cover $i to remain", files[i].exists())
+        }
+        assertEquals(1_000L, storage.onlineCoverCacheSizeBytes())
+    }
 }

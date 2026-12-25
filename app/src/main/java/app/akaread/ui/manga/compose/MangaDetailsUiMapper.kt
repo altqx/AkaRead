@@ -25,12 +25,19 @@ import app.akaread.source.nameBasedOnEnabledLanguages
 import eu.kanade.tachiyomi.source.online.HttpSource
 import app.akaread.ui.manga.MangaDetailsPresenter
 import app.akaread.ui.manga.chapter.ChapterItem
+import app.akaread.ui.reader.viewer.ChapterGap
 import app.akaread.util.chapter.ChapterUtil
-import app.akaread.util.chapter.ChapterUtil.Companion.preferredChapterName
 import app.akaread.util.chapter.formatScheduledUnlock
 import app.akaread.util.isLocal
+import app.akaread.util.lang.relativeDayDifference
 import app.akaread.util.manga.ReleaseScheduleFormatter
 import app.akaread.util.system.clipboardHasImage
+import java.text.DateFormat
+import java.text.DecimalFormat
+import java.text.DecimalFormatSymbols
+import java.time.LocalDate
+import java.time.ZoneId
+import java.util.Date
 import java.util.Locale
 import kotlin.math.roundToLong
 import kotlin.time.Clock
@@ -39,11 +46,16 @@ object MangaDetailsUiMapper {
     fun visibleChapters(
         presenter: MangaDetailsPresenter,
         query: String,
+    ): List<ChapterItem> = visibleChapters(presenter.chapters, query)
+
+    fun visibleChapters(
+        chapters: List<ChapterItem>,
+        query: String,
     ): List<ChapterItem> =
         if (query.isBlank()) {
-            presenter.chapters
+            chapters
         } else {
-            presenter.chapters.filter {
+            chapters.filter {
                 it.name.contains(query, true) || it.scanlator?.contains(query, true) == true
             }
         }
@@ -76,12 +88,48 @@ object MangaDetailsUiMapper {
         scrollOffsetPx: Float,
         collapsedProgress: Float,
         canSearchLocal: Boolean = true,
+        clipboardHasImage: Boolean? = null,
+    ): MangaDetailsUiState =
+        buildWithSnapshot(
+            context = context,
+            presenter = presenter,
+            accentArgb = accentArgb,
+            selectedChapterIds = selectedChapterIds,
+            query = query,
+            descriptionExpanded = descriptionExpanded,
+            isRefreshing = isRefreshing,
+            errorMessage = errorMessage,
+            scrollOffsetPx = scrollOffsetPx,
+            collapsedProgress = collapsedProgress,
+            canSearchLocal = canSearchLocal,
+            clipboardHasImage = clipboardHasImage,
+            chaptersSnapshot = presenter.chapters,
+            missingChaptersSnapshot = presenter.missingChapters,
+        )
+
+    internal fun buildWithSnapshot(
+        context: Context,
+        presenter: MangaDetailsPresenter,
+        accentArgb: Int?,
+        selectedChapterIds: Set<Long>,
+        query: String,
+        descriptionExpanded: Boolean,
+        isRefreshing: Boolean,
+        errorMessage: String?,
+        scrollOffsetPx: Float,
+        collapsedProgress: Float,
+        canSearchLocal: Boolean = true,
+        clipboardHasImage: Boolean? = null,
+        chaptersSnapshot: List<ChapterItem> = presenter.chapters,
+        missingChaptersSnapshot: List<ChapterGap> = presenter.missingChapters,
     ): MangaDetailsUiState {
         val manga = presenter.manga
         val locked = presenter.headerItem.isLocked
-        val visible = visibleChapters(presenter, query)
+        val visible = visibleChapters(chaptersSnapshot, query)
         val showMissingWarnings = presenter.preferences.showChapterMissingWarnings().get()
         val showChapterThumbnails = manga.showChapterThumbnails(presenter.preferences)
+        val hideChapterTitle = manga.hideChapterTitle(presenter.preferences)
+        val isLocalManga = manga.isLocal()
         val hasMultipleChapterLanguages = presenter.availableChapterLanguages.size > 1
         val sourceLang =
             normalizeLanguageTag(presenter.source.language)
@@ -90,130 +138,171 @@ object MangaDetailsUiMapper {
         val viewsLabel = context.getString(R.string.manga_stats_views)
         val likesLabel = context.getString(R.string.manga_stats_likes)
         val gapsByPosition =
-            if (query.isEmpty() && showMissingWarnings) {
-                presenter.missingChapters.associateBy { it.position }
+            if (query.isEmpty() && showMissingWarnings && missingChaptersSnapshot.isNotEmpty()) {
+                missingChaptersSnapshot.associateBy { it.position }
             } else {
                 emptyMap()
             }
 
         val now = Clock.System.now()
-        val chapters =
-            visible.mapIndexed { visibleIndex, item ->
-                val chapter = item.chapter
-                val itemLocked = item.isLocked
-                val contentAccess =
-                    if (itemLocked) {
-                        ChapterAccessUiState.Open
-                    } else {
-                        when (val access = chapter.contentAccess) {
-                            SChapter.ContentAccess.Open -> ChapterAccessUiState.Open
-                            SChapter.ContentAccess.Unlocked -> ChapterAccessUiState.Unlocked
-                            SChapter.ContentAccess.Locked -> ChapterAccessUiState.Locked
-                            is SChapter.ContentAccess.Scheduled ->
-                                if (access.unlockAt > now) {
-                                    ChapterAccessUiState.Scheduled(
-                                        formatScheduledUnlock(context, access.unlockAt, now),
-                                    )
-                                } else {
-                                    ChapterAccessUiState.Open
-                                }
-                        }
-                    }
-                val isRestricted =
-                    contentAccess is ChapterAccessUiState.Locked ||
-                        contentAccess is ChapterAccessUiState.Scheduled
-                val gap = if (query.isEmpty() && showMissingWarnings) gapsByPosition[visibleIndex] else null
-                val isSelected = item.id != null && item.id in selectedChapterIds
-                val (downloadState, downloadProgress) =
-                    downloadStateFor(item, checked = isSelected)
-                val pagesText =
-                    if (!chapter.read && chapter.last_page_read > 0 && !itemLocked) {
-                        context.getString(
-                            R.string.page_x_of_y,
-                            chapter.last_page_read + 1,
-                            chapter.pages_left + chapter.last_page_read,
-                        )
-                    } else {
-                        null
-                    }
-                val subtitle =
-                    listOfNotNull(
-                        pagesText,
-                        chapter.scanlator?.takeIf { it.isNotBlank() },
-                    ).joinToString(" • ").takeIf { it.isNotEmpty() }
-                val displayTitle =
-                    chapter.preferredChapterName(context, manga, presenter.preferences).ifBlank {
-                        ChapterUtil.preferredChapterNumberLabel(chapter)?.let {
-                            context.getString(R.string.chapter_, it)
-                        } ?: chapter.name
-                    }
-                val thumbnail = chapter.thumbnail
-                val thumbnailUrl =
-                    thumbnail?.url?.takeIf { it.isNotBlank() }
-                        ?: chapter.thumbnail_url?.takeIf { it.isNotBlank() }
-                val thumbnailModel =
-                    if (showChapterThumbnails && thumbnailUrl != null) {
-                        SourceImage(thumbnailUrl, manga.source)
-                    } else {
-                        null
-                    }
-                val thumbnailAspectRatio =
-                    thumbnail?.aspectRatio?.toFloat()?.takeIf { it.isFinite() && it > 0f } ?: 1f
-                val volumeLabel =
-                    if (itemLocked) {
-                        null
-                    } else {
-                        formatChapterVolumeLabel(chapter.volume, displayTitle)
-                    }
-                val languageTag =
-                    if (itemLocked) {
-                        null
-                    } else {
-                        formatChapterLanguageTag(
-                            chapterLanguage = chapter.language,
-                            sourceLanguage = sourceLang,
-                            hasMultipleChapterLanguages = hasMultipleChapterLanguages,
-                        )
-                    }
-                val note = if (itemLocked) null else chapter.note?.trim()?.takeIf { it.isNotEmpty() }
-                val statsText =
-                    if (itemLocked) {
-                        null
-                    } else {
-                        formatChapterStats(
-                            stats = chapter.stats,
-                            viewsLabel = viewsLabel,
-                            likesLabel = likesLabel,
-                        )
-                    }
+        val relativeDays = presenter.preferences.relativeTime().get()
+        val zoneId = ZoneId.systemDefault()
+        val today = java.time.Instant.ofEpochMilli(now.toEpochMilliseconds()).atZone(zoneId).toLocalDate()
+        val dateFormatter =
+            ChapterDateFormatter(
+                relativeDays = relativeDays,
+                dateFormat = presenter.preferences.dateFormat(),
+                zoneId = zoneId,
+                today = today,
+                todayText = if (relativeDays > 0) context.getString(R.string.relative_time_today) else null,
+                formatUpcoming = { days ->
+                    context.resources.getQuantityString(R.plurals.upcoming_relative_time, days, days)
+                },
+                formatPast = { days ->
+                    context.resources.getQuantityString(R.plurals.relative_time, days, days)
+                },
+            )
+        val numberFormat =
+            DecimalFormat(
+                "#.###",
+                DecimalFormatSymbols().apply { decimalSeparator = '.' },
+            )
+        val hasSelected = selectedChapterIds.isNotEmpty()
+        var anySelected = false
 
-                ChapterUiState(
-                    id = item.id ?: chapter.hashCode().toLong(),
-                    title = displayTitle,
-                    dateText = ChapterUtil.relativeDate(chapter, context, presenter.preferences),
-                    subtitleText = subtitle,
-                    thumbnailModel = thumbnailModel,
-                    thumbnailAspectRatio = thumbnailAspectRatio,
-                    showThumbnail = showChapterThumbnails,
-                    volumeLabel = volumeLabel,
-                    languageTag = languageTag,
-                    note = note,
-                    statsText = statsText,
-                    selected = isSelected,
-                    bookmarked = chapter.bookmark && !itemLocked,
-                    hasMusic = chapter.hasMusic,
-                    contentAccess = contentAccess,
-                    read = chapter.read && !itemLocked,
-                    downloadState = downloadState,
-                    downloadProgress = downloadProgress,
-                    enabled = true,
-                    showDownloadButton = !manga.isLocal() && !itemLocked && !isRestricted,
-                    missingGap = gap != null,
-                    missingGapText =
-                        gap?.let {
-                            context.resources.getQuantityString(R.plurals.missing_chapters, it.count, it.count)
-                        },
-                )
+        val chapters =
+            ArrayList<ChapterUiState>(visible.size).apply {
+                for (visibleIndex in visible.indices) {
+                    val item = visible[visibleIndex]
+                    val chapter = item.chapter
+                    val itemLocked = item.isLocked
+                    val contentAccess =
+                        if (itemLocked) {
+                            ChapterAccessUiState.Open
+                        } else {
+                            when (val access = chapter.contentAccess) {
+                                SChapter.ContentAccess.Open -> ChapterAccessUiState.Open
+                                SChapter.ContentAccess.Unlocked -> ChapterAccessUiState.Unlocked
+                                SChapter.ContentAccess.Locked -> ChapterAccessUiState.Locked
+                                is SChapter.ContentAccess.Scheduled ->
+                                    if (access.unlockAt > now) {
+                                        ChapterAccessUiState.Scheduled(
+                                            formatScheduledUnlock(context, access.unlockAt, now, zoneId),
+                                        )
+                                    } else {
+                                        ChapterAccessUiState.Open
+                                    }
+                            }
+                        }
+                    val isRestricted =
+                        contentAccess is ChapterAccessUiState.Locked ||
+                            contentAccess is ChapterAccessUiState.Scheduled
+                    val gap = if (gapsByPosition.isNotEmpty()) gapsByPosition[visibleIndex] else null
+                    val isSelected = hasSelected && item.id != null && item.id in selectedChapterIds
+                    if (isSelected) anySelected = true
+                    val (downloadState, downloadProgress) =
+                        downloadStateFor(item, checked = isSelected)
+                    val pagesText =
+                        if (!chapter.read && chapter.last_page_read > 0 && !itemLocked) {
+                            context.getString(
+                                R.string.page_x_of_y,
+                                chapter.last_page_read + 1,
+                                chapter.pages_left + chapter.last_page_read,
+                            )
+                        } else {
+                            null
+                        }
+                    val scanlatorText = chapter.scanlator?.takeIf { it.isNotBlank() }
+                    val subtitle =
+                        when {
+                            pagesText != null && scanlatorText != null -> "$pagesText • $scanlatorText"
+                            pagesText != null -> pagesText
+                            else -> scanlatorText
+                        }
+                    val preferredTitle =
+                        if (hideChapterTitle) {
+                            formatPreferredChapterNumber(chapter, numberFormat)?.let {
+                                context.getString(R.string.chapter_, it)
+                            } ?: chapter.name
+                        } else {
+                            chapter.name
+                        }
+                    val displayTitle =
+                        preferredTitle.ifBlank {
+                            formatPreferredChapterNumber(chapter, numberFormat)?.let {
+                                context.getString(R.string.chapter_, it)
+                            } ?: chapter.name
+                        }
+                    val thumbnail = chapter.thumbnail
+                    val thumbnailUrl =
+                        thumbnail?.url?.takeIf { it.isNotBlank() }
+                            ?: chapter.thumbnail_url?.takeIf { it.isNotBlank() }
+                    val thumbnailModel =
+                        if (showChapterThumbnails && thumbnailUrl != null) {
+                            SourceImage(thumbnailUrl, manga.source)
+                        } else {
+                            null
+                        }
+                    val thumbnailAspectRatio =
+                        thumbnail?.aspectRatio?.toFloat()?.takeIf { it.isFinite() && it > 0f } ?: 1f
+                    val volumeLabel =
+                        if (itemLocked) {
+                            null
+                        } else {
+                            formatChapterVolumeLabel(chapter.volume, displayTitle)
+                        }
+                    val languageTag =
+                        if (itemLocked) {
+                            null
+                        } else {
+                            formatChapterLanguageTag(
+                                chapterLanguage = chapter.language,
+                                sourceLanguage = sourceLang,
+                                hasMultipleChapterLanguages = hasMultipleChapterLanguages,
+                            )
+                        }
+                    val note = if (itemLocked) null else chapter.note?.trim()?.takeIf { it.isNotEmpty() }
+                    val statsText =
+                        if (itemLocked) {
+                            null
+                        } else {
+                            formatChapterStats(
+                                stats = chapter.stats,
+                                viewsLabel = viewsLabel,
+                                likesLabel = likesLabel,
+                            )
+                        }
+
+                    add(
+                        ChapterUiState(
+                            id = item.id ?: chapter.hashCode().toLong(),
+                            title = displayTitle,
+                            dateText = dateFormatter.format(chapter.date_upload),
+                            subtitleText = subtitle,
+                            thumbnailModel = thumbnailModel,
+                            thumbnailAspectRatio = thumbnailAspectRatio,
+                            showThumbnail = showChapterThumbnails,
+                            volumeLabel = volumeLabel,
+                            languageTag = languageTag,
+                            note = note,
+                            statsText = statsText,
+                            selected = isSelected,
+                            bookmarked = chapter.bookmark && !itemLocked,
+                            hasMusic = chapter.hasMusic,
+                            contentAccess = contentAccess,
+                            read = chapter.read && !itemLocked,
+                            downloadState = downloadState,
+                            downloadProgress = downloadProgress,
+                            enabled = true,
+                            showDownloadButton = !isLocalManga && !itemLocked && !isRestricted,
+                            missingGap = gap != null,
+                            missingGapText =
+                                gap?.let {
+                                    context.resources.getQuantityString(R.plurals.missing_chapters, it.count, it.count)
+                                },
+                        ),
+                    )
+                }
             }
 
         val filtersText = presenter.currentFilters()
@@ -343,7 +432,7 @@ object MangaDetailsUiMapper {
                 ),
             chapters = chapters,
             relatedState = relatedState,
-            chaptersTitleText = chaptersTitleText(context, presenter, showMissingWarnings),
+            chaptersTitleText = chaptersTitleText(context, chaptersSnapshot.size, missingChaptersSnapshot, showMissingWarnings),
             filtersText = filtersText,
             isLoading = presenter.isLoading,
             isRefreshing = isRefreshing,
@@ -354,13 +443,13 @@ object MangaDetailsUiMapper {
             isLocked = locked,
             isTracked = presenter.isTracked() && !locked,
             showTrackButton = presenter.hasTrackers(),
-            showShareButton = !manga.isLocal(),
+            showShareButton = !isLocalManga,
             showEditButton = manga.favorite && !presenter.isLockedFromSearch,
             showNotesButton = manga.id != null && !presenter.isLockedFromSearch,
-            showWebViewButton = presenter.source is HttpSource && !manga.isLocal(),
+            showWebViewButton = presenter.source is HttpSource && !isLocalManga,
             showDiscussionsButton = presenter.preferences.showChapterDiscussions().get() && !presenter.isLockedFromSearch,
             startReadingText =
-                if (presenter.chapters.isEmpty() || locked || query.isNotEmpty()) {
+                if (chaptersSnapshot.isEmpty() || locked || query.isNotEmpty()) {
                     null
                 } else {
                     startReadingText(context, presenter)
@@ -370,7 +459,7 @@ object MangaDetailsUiMapper {
             collapsedProgress = collapsedProgress,
             coverMenuConfig =
                 MangaCoverMenuConfig(
-                    canPaste = manga.favorite && context.clipboardHasImage(),
+                    canPaste = manga.favorite && (clipboardHasImage ?: context.clipboardHasImage()),
                     canEdit = manga.favorite && !presenter.isLockedFromSearch,
                 ),
             textMenuConfig = MangaTextMenuConfig(canSearchLocal = canSearchLocal),
@@ -380,8 +469,25 @@ object MangaDetailsUiMapper {
                     canSearchSource = presenter.source is CatalogueSource,
                     canSearchLocal = canSearchLocal,
                 ),
-            selectionMode = chapters.any { it.selected },
+            selectionMode = anySelected,
         )
+    }
+
+    private fun formatPreferredChapterNumber(
+        chapter: SChapter,
+        decimalFormat: DecimalFormat,
+    ): String? {
+        val rawNumber = chapter.number?.trim()?.takeIf(String::isNotEmpty)
+        if (rawNumber != null) {
+            val defaultFloatFormatted =
+                chapter.chapter_number.takeIf { it >= 0f }?.let { value ->
+                    if (value == value.toLong().toFloat()) value.toLong().toString() else value.toString()
+                }
+            if (chapter.chapter_number < 0f || rawNumber != defaultFloatFormatted) {
+                return rawNumber
+            }
+        }
+        return chapter.chapter_number.takeIf { it >= 0f }?.let { decimalFormat.format(it.toDouble()) }
     }
 
     private fun sourceText(
@@ -414,13 +520,13 @@ object MangaDetailsUiMapper {
 
     private fun chaptersTitleText(
         context: Context,
-        presenter: MangaDetailsPresenter,
+        count: Int,
+        missingChapters: List<ChapterGap>,
         showMissingWarnings: Boolean,
     ): String {
-        val count = presenter.chapters.size
         val base = context.resources.getQuantityString(R.plurals.chapters_plural, count, count)
         val missingCount =
-            presenter.missingChapters
+            missingChapters
                 .sumOf { it.count.toLong() }
                 .coerceAtMost(Int.MAX_VALUE.toLong())
                 .toInt()
@@ -499,6 +605,47 @@ fun formatMangaLanguages(
     }
 }
 
+internal class ChapterDateFormatter(
+    private val relativeDays: Int,
+    private val dateFormat: DateFormat,
+    private val zoneId: ZoneId,
+    private val today: LocalDate,
+    private val todayText: String?,
+    private val formatUpcoming: (Int) -> String,
+    private val formatPast: (Int) -> String,
+) {
+    private val reusableDate = Date()
+    private val minRelativeEpochMillis: Long =
+        if (relativeDays > 0) {
+            today.minusDays((relativeDays - 1).toLong()).atStartOfDay(zoneId).toInstant().toEpochMilli()
+        } else {
+            Long.MAX_VALUE
+        }
+    private val maxRelativeEpochMillis: Long =
+        if (relativeDays > 0) {
+            today.plusDays(relativeDays.toLong()).atStartOfDay(zoneId).toInstant().toEpochMilli()
+        } else {
+            Long.MIN_VALUE
+        }
+
+    fun format(dateUpload: Long): String? {
+        if (dateUpload <= 0L) return null
+        if (relativeDays > 0 && dateUpload >= minRelativeEpochMillis && dateUpload < maxRelativeEpochMillis) {
+            val targetDate = java.time.Instant.ofEpochMilli(dateUpload).atZone(zoneId).toLocalDate()
+            val dayDiff = relativeDayDifference(targetDate, today, relativeDays)
+            if (dayDiff != null) {
+                return when {
+                    dayDiff < 0 -> formatUpcoming((-dayDiff).toInt())
+                    dayDiff == 0L -> todayText ?: formatPast(0)
+                    else -> formatPast(dayDiff.toInt())
+                }
+            }
+        }
+        reusableDate.time = dateUpload
+        return dateFormat.format(reusableDate)
+    }
+}
+
 fun formatChapterVolumeLabel(
     volume: String?,
     displayedTitle: String,
@@ -508,11 +655,66 @@ fun formatChapterVolumeLabel(
         if (raw.startsWith("vol", ignoreCase = true) || raw.startsWith("v.", ignoreCase = true)) {
             displayedTitle.contains(raw, ignoreCase = true)
         } else {
-            Regex("""\b(?:vol\.?|volume)\s*${Regex.escape(raw)}\b""", RegexOption.IGNORE_CASE)
-                .containsMatchIn(displayedTitle)
+            containsVolumeTokenInTitle(displayedTitle, raw)
         }
     if (alreadyInTitle) return null
     return if (raw.first().isDigit()) "Vol. $raw" else raw
+}
+
+private fun isAsciiWordChar(c: Char): Boolean = (c in 'a'..'z') || (c in 'A'..'Z') || (c in '0'..'9') || c == '_'
+
+private fun isRegexWhitespace(c: Char): Boolean =
+    c == ' ' || c == '\t' || c == '\n' || c == '\u000B' || c == '\u000C' || c == '\r'
+
+private fun matchesVolumeAfterPrefix(
+    title: String,
+    prefixEnd: Int,
+    raw: String,
+): Boolean {
+    val titleLen = title.length
+    var q = prefixEnd
+    while (q < titleLen && isRegexWhitespace(title[q])) q++
+    val rawLen = raw.length
+    if (q + rawLen > titleLen) return false
+    if (!title.regionMatches(q, raw, 0, rawLen, ignoreCase = true)) return false
+    val end = q + rawLen
+    val prevIsWord = isAsciiWordChar(title[end - 1])
+    val nextIsWord = end < titleLen && isAsciiWordChar(title[end])
+    return prevIsWord != nextIsWord
+}
+
+private fun containsVolumeTokenInTitle(
+    title: String,
+    raw: String,
+): Boolean {
+    val titleLen = title.length
+    val maxStart = titleLen - 3 - raw.length
+    if (maxStart < 0) return false
+    var i = 0
+    while (i <= maxStart) {
+        val c = title[i]
+        if ((c == 'v' || c == 'V') && (i == 0 || !isAsciiWordChar(title[i - 1]))) {
+            if (title.regionMatches(i, "vol", 0, 3, ignoreCase = true)) {
+                if (i + 6 <= titleLen &&
+                    title.regionMatches(i + 3, "ume", 0, 3, ignoreCase = true) &&
+                    matchesVolumeAfterPrefix(title, i + 6, raw)
+                ) {
+                    return true
+                }
+                if (i + 4 <= titleLen &&
+                    title[i + 3] == '.' &&
+                    matchesVolumeAfterPrefix(title, i + 4, raw)
+                ) {
+                    return true
+                }
+                if (matchesVolumeAfterPrefix(title, i + 3, raw)) {
+                    return true
+                }
+            }
+        }
+        i++
+    }
+    return false
 }
 
 fun formatChapterLanguageTag(

@@ -61,9 +61,13 @@ import eu.kanade.tachiyomi.source.preferenceKey
 import eu.kanade.tachiyomi.source.sourcePreferences
 import app.akaread.ui.library.LibrarySort
 import app.akaread.di.AppGraph
+import okio.Buffer
+import okio.BufferedSource
+import okio.ForwardingSink
+import okio.Sink
 import okio.buffer
-import okio.gzip
 import okio.sink
+import okio.source
 import timber.log.Timber
 import java.io.FileOutputStream
 
@@ -114,13 +118,15 @@ class BackupCreator(
                 throw IllegalStateException("Failed to get handle on file")
             }
 
-            val rawSink =
-                file
-                    .openOutputStream()
-                    .also {
-                        (it as? FileOutputStream)?.channel?.truncate(0)
-                    }.sink()
-                    .buffer()
+            val countingSink =
+                CountingSink(
+                    file
+                        .openOutputStream()
+                        .also {
+                            (it as? FileOutputStream)?.channel?.truncate(0)
+                        }.sink(),
+                )
+            val rawSink = countingSink.buffer()
             openBackupWriteSink(rawSink, passphrase)
                 .use { sink ->
                     val writer = BackupWriter(sink, parser)
@@ -223,7 +229,17 @@ class BackupCreator(
                 }
             val fileUri = file.uri
 
-            BackupFileValidator().validate(context, fileUri, passphrase)
+            val isEncrypted = passphrase != null && passphrase.isNotEmpty()
+            val verifyStream =
+                context.contentResolver.openInputStream(fileUri)
+                    ?: throw IllegalStateException("Unable to open written backup file")
+            verifyStream.source().buffer().use { source ->
+                verifyWrittenBackup(
+                    source = source,
+                    encrypted = isEncrypted,
+                    expectedBytes = countingSink.bytesWritten,
+                )
+            }
 
             if (isAutoBackup) {
                 val numberOfBackups = preferences.numberOfBackups().get()
@@ -417,6 +433,94 @@ class BackupCreator(
     private companion object {
         const val SQLITE_MAX_BIND_CHUNK = 500
         const val MANGA_CHUNK_SIZE = 100
+    }
+}
+
+private const val VERIFY_BUFFER_BYTES = 8 * 1024
+private const val GZIP_MAGIC_0: Byte = 0x1f
+private const val GZIP_MAGIC_1: Byte = 0x8b.toByte()
+private const val GZIP_MIN_BYTES = 18L
+
+private class CountingSink(
+    delegate: Sink,
+) : ForwardingSink(delegate) {
+    var bytesWritten: Long = 0L
+        private set
+
+    override fun write(
+        source: Buffer,
+        byteCount: Long,
+    ) {
+        super.write(source, byteCount)
+        bytesWritten += byteCount
+    }
+}
+
+internal fun verifyWrittenBackup(
+    source: BufferedSource,
+    encrypted: Boolean,
+    expectedBytes: Long? = null,
+) {
+    if (expectedBytes != null && expectedBytes <= 0L) {
+        throw IllegalStateException("Backup file is empty")
+    }
+    val scratch = ByteArray(VERIFY_BUFFER_BYTES)
+    val header = ByteArray(BackupCrypto.MAGIC_HEADER.size)
+    var headerLen = 0
+    var totalBytes = 0L
+    val tail = ByteArray(4)
+
+    while (true) {
+        val read = source.read(scratch, 0, scratch.size)
+        if (read <= 0) break
+        if (headerLen < header.size) {
+            val copyLen = minOf(read, header.size - headerLen)
+            scratch.copyInto(header, destinationOffset = headerLen, startIndex = 0, endIndex = copyLen)
+            headerLen += copyLen
+        }
+        if (read >= 4) {
+            scratch.copyInto(tail, destinationOffset = 0, startIndex = read - 4, endIndex = read)
+        } else {
+            tail.copyInto(tail, destinationOffset = 0, startIndex = read, endIndex = 4)
+            scratch.copyInto(tail, destinationOffset = 4 - read, startIndex = 0, endIndex = read)
+        }
+        totalBytes += read
+    }
+
+    if (totalBytes == 0L) {
+        throw IllegalStateException("Backup file is empty")
+    }
+    if (expectedBytes != null && totalBytes != expectedBytes) {
+        throw IllegalStateException("Backup file truncated: expected $expectedBytes bytes, read $totalBytes bytes")
+    }
+
+    if (encrypted) {
+        if (headerLen < BackupCrypto.MAGIC_HEADER.size || !BackupCrypto.isEncrypted(header)) {
+            throw IllegalStateException("Encrypted backup file has invalid header")
+        }
+        val minEncryptedBytes =
+            BackupCrypto.MAGIC_HEADER.size +
+                BackupCrypto.SALT_BYTES +
+                BackupCrypto.IV_BYTES +
+                (BackupCrypto.GCM_TAG_BITS / 8)
+        if (totalBytes <= minEncryptedBytes) {
+            throw IllegalStateException("Encrypted backup file is truncated")
+        }
+    } else {
+        if (headerLen < 2 || header[0] != GZIP_MAGIC_0 || header[1] != GZIP_MAGIC_1) {
+            throw IllegalStateException("Backup file has invalid gzip header")
+        }
+        if (totalBytes < GZIP_MIN_BYTES) {
+            throw IllegalStateException("Backup file is truncated")
+        }
+        val isize =
+            (tail[0].toInt() and 0xFF) or
+                ((tail[1].toInt() and 0xFF) shl 8) or
+                ((tail[2].toInt() and 0xFF) shl 16) or
+                ((tail[3].toInt() and 0xFF) shl 24)
+        if (totalBytes < 1024L && isize == 0) {
+            throw IllegalStateException("Backup file has empty gzip payload")
+        }
     }
 }
 

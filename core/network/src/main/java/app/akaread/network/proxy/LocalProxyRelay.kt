@@ -4,6 +4,7 @@ import android.webkit.HttpAuthHandler
 import androidx.webkit.ProxyConfig
 import androidx.webkit.ProxyController
 import androidx.webkit.WebViewFeature
+import app.akaread.extension.abi.WebViewPackageSpoofGate
 import app.akaread.network.dns.CustomHostsTable
 import app.akaread.network.dns.parseNumericIpLiteral
 import okhttp3.Credentials
@@ -732,14 +733,20 @@ class WebViewProxyBridge(
     private var appliedPort: Int = -1
 
     fun syncWithConfig(executor: Executor = Executor { it.run() }) {
-        if (!WebViewFeature.isFeatureSupported(WebViewFeature.PROXY_OVERRIDE)) return
+        val proxyOverrideSupported =
+            WebViewPackageSpoofGate.withSpoofing {
+                WebViewFeature.isFeatureSupported(WebViewFeature.PROXY_OVERRIDE)
+            }
+        if (!proxyOverrideSupported) return
         synchronized(lock) {
             if (!ruleResolver.hasAnyActiveProxy()) {
                 if (appliedPort != -1 || relay.isRunning) {
                     appliedPort = -1
                     runCatching {
-                        ProxyController.getInstance().clearProxyOverride(executor) {
-                            relay.stop()
+                        WebViewPackageSpoofGate.withSpoofing {
+                            ProxyController.getInstance().clearProxyOverride(executor) {
+                                relay.stop()
+                            }
                         }
                     }.onFailure {
                         Timber.w(it, "Failed to clear WebView proxy override")
@@ -761,7 +768,9 @@ class WebViewProxyBridge(
                     .addProxyRule("http://${LocalProxyRelay.LOOPBACK_HOST}:$port")
                     .build()
             runCatching {
-                ProxyController.getInstance().setProxyOverride(config, executor) {}
+                WebViewPackageSpoofGate.withSpoofing {
+                    ProxyController.getInstance().setProxyOverride(config, executor) {}
+                }
                 appliedPort = port
             }.onFailure {
                 Timber.e(it, "Failed to apply WebView proxy override")

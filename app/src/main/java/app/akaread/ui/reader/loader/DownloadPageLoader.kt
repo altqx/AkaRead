@@ -1,15 +1,18 @@
 package app.akaread.ui.reader.loader
 
 import android.app.Application
+import app.akaread.R
 import app.akaread.data.database.models.Manga
 import app.akaread.data.download.DownloadManager
 import app.akaread.data.download.DownloadProvider
 import app.akaread.di.fromAppGraph
+import app.akaread.source.LocalSource
 import app.akaread.ui.reader.audio.ReaderAudioManifest
 import app.akaread.ui.reader.audio.resolveRelativeAudioPath
 import app.akaread.ui.reader.model.ReaderChapter
 import app.akaread.ui.reader.model.ReaderPage
 import app.akaread.util.storage.archive.archiveReader
+import app.akaread.util.system.ImageUtil
 import app.akaread.util.system.withIOContext
 import com.hippo.unifile.UniFile
 import eu.kanade.tachiyomi.source.Source
@@ -18,6 +21,7 @@ import timber.log.Timber
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
+import java.util.Locale
 import java.util.UUID
 
 /**
@@ -29,6 +33,7 @@ class DownloadPageLoader(
     private val source: Source,
     private val downloadManager: DownloadManager,
     private val downloadProvider: DownloadProvider,
+    private val preResolvedChapterDir: UniFile? = null,
 ) : PageLoader() {
     // Needed to open input streams
     private val context: Application by fromAppGraph { it.application }
@@ -60,7 +65,7 @@ class DownloadPageLoader(
      */
     override suspend fun getPages(): List<ReaderPage> {
         val dbChapter = chapter.chapter
-        val chapterPath = downloadProvider.findChapterDir(dbChapter, manga, source)
+        val chapterPath = preResolvedChapterDir ?: downloadProvider.findChapterDir(dbChapter, manga, source)
         return if (chapterPath?.isFile == true) {
             getPagesFromArchive(chapterPath)
         } else {
@@ -86,26 +91,22 @@ class DownloadPageLoader(
     }
 
     private fun getPagesFromDirectory(chapterPath: UniFile?): List<ReaderPage> {
-        val filesByUri =
-            chapterPath
-                ?.listFiles()
-                .orEmpty()
-                .associateBy({ it.uri }, { it.name })
-        directoryAudioManifest = loadDirectoryAudioManifest(chapterPath)
+        val snapshot = scanDownloadChapterDirectory(chapterPath)
+        directoryAudioManifest = loadDirectoryAudioManifest(snapshot.bgmFile, snapshot.sfxFile)
 
-        val pages = downloadManager.buildPageList(source, manga, chapter.chapter)
-        return pages.map { page ->
+        if (snapshot.pageFiles.isEmpty()) {
+            throw Exception(context.getString(R.string.no_pages_found))
+        }
+
+        return snapshot.pageFiles.mapIndexed { index, file ->
+            val uri = file.uri
             ReaderPage(
-                index = page.index,
-                url = page.url,
-                imageUrl = page.imageUrl,
+                index = index,
                 stream = {
-                    val uri = page.uri ?: throw IOException("Missing page URI")
                     context.contentResolver.openInputStream(uri)
                         ?: throw IOException("Failed to open page stream: $uri")
                 },
-                musicKey = page.musicKey,
-                pageFileName = filesByUri[page.uri],
+                pageFileName = file.name,
             ).apply {
                 status = Page.State.READY
             }
@@ -157,12 +158,10 @@ class DownloadPageLoader(
         }
     }
 
-    private fun loadDirectoryAudioManifest(dir: UniFile?): ReaderAudioManifest? {
-        if (dir == null) return null
-        val bgmFile =
-            dir.findFile(ReaderAudioManifest.BGM_SIDECAR, true)
-                ?: dir.findFile(ReaderAudioManifest.OST_SIDECAR, true)
-        val sfxFile = dir.findFile(ReaderAudioManifest.SFX_SIDECAR, true)
+    private fun loadDirectoryAudioManifest(
+        bgmFile: UniFile?,
+        sfxFile: UniFile?,
+    ): ReaderAudioManifest? {
         if (bgmFile == null && sfxFile == null) return null
 
         val bgmJson = bgmFile?.let(::readUniFileText)
@@ -214,4 +213,68 @@ class DownloadPageLoader(
         const val DOWNLOAD_AUDIO_CACHE_DIR = "reader_audio_download_cache"
         const val MAX_MANIFEST_BYTES = 1024 * 1024
     }
+
+    internal data class DirectorySnapshot<T>(
+        val pageFiles: List<T>,
+        val bgmFile: T?,
+        val sfxFile: T?,
+    )
+
+    internal fun scanDownloadChapterDirectory(chapterPath: UniFile?): DirectorySnapshot<UniFile> =
+        scanDownloadChapterDirectoryEntries(chapterPath)
+}
+
+private val NON_IMAGE_DOWNLOAD_EXTENSIONS =
+    setOf("json", "xml", "txt", "mp3", "ogg", "m4a", "aac", "wav", "opus", "flac", "webm")
+
+internal fun scanDownloadChapterDirectoryEntries(chapterPath: UniFile?): DownloadPageLoader.DirectorySnapshot<UniFile> =
+    scanDownloadChapterEntries(
+        listEntries = { chapterPath?.listFiles().orEmpty().asList() },
+        isFile = UniFile::isFile,
+        nameOf = UniFile::getName,
+        typeOf = UniFile::getType,
+        openStream = UniFile::openInputStream,
+    )
+
+internal fun <T> scanDownloadChapterEntries(
+    listEntries: () -> Iterable<T>,
+    isFile: (T) -> Boolean,
+    nameOf: (T) -> String?,
+    typeOf: (T) -> String?,
+    openStream: (T) -> java.io.InputStream,
+): DownloadPageLoader.DirectorySnapshot<T> {
+    var bgmFile: T? = null
+    var ostFile: T? = null
+    var sfxFile: T? = null
+    val pageFiles = ArrayList<Pair<String, T>>()
+
+    for (entry in listEntries()) {
+        if (!isFile(entry)) continue
+        val name = nameOf(entry) ?: continue
+        when {
+            bgmFile == null && name.equals(ReaderAudioManifest.BGM_SIDECAR, ignoreCase = true) -> bgmFile = entry
+            ostFile == null && name.equals(ReaderAudioManifest.OST_SIDECAR, ignoreCase = true) -> ostFile = entry
+            sfxFile == null && name.equals(ReaderAudioManifest.SFX_SIDECAR, ignoreCase = true) -> sfxFile = entry
+            isSupportedDownloadedPageEntry(name, { typeOf(entry) }, { openStream(entry) }) -> pageFiles.add(name to entry)
+        }
+    }
+    pageFiles.sortBy { it.first }
+    return DownloadPageLoader.DirectorySnapshot(
+        pageFiles = pageFiles.map { it.second },
+        bgmFile = bgmFile ?: ostFile,
+        sfxFile = sfxFile,
+    )
+}
+
+internal fun isSupportedDownloadedPageEntry(
+    name: String,
+    typeOf: () -> String?,
+    openStream: () -> java.io.InputStream,
+): Boolean {
+    if (name.isEmpty() || name.startsWith('.') || name.endsWith(".tmp", ignoreCase = true)) return false
+    val ext = name.substringAfterLast('.', "").lowercase(Locale.ROOT)
+    if (ext in LocalSource.SUPPORTED_IMAGE_EXTENSIONS) return true
+    if (ext in NON_IMAGE_DOWNLOAD_EXTENSIONS) return false
+    if ("image" in typeOf().orEmpty()) return true
+    return runCatching { ImageUtil.isImage(name, openStream) }.getOrDefault(false)
 }

@@ -1,5 +1,8 @@
 package app.akaread.data.download
 
+import android.database.Cursor
+import android.provider.DocumentsContract
+import app.akaread.core.database.entity.DownloadIndexEntity
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.protobuf.ProtoBuf
@@ -8,6 +11,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.lang.reflect.Proxy
 import java.nio.ByteBuffer
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
@@ -182,5 +186,180 @@ class DownloadCachePersistenceTest {
         } finally {
             executor.shutdownNow()
         }
+    }
+
+    @Test
+    fun shallowIndexScanPreservesExistingFolderSizesSkipsRecursionAndBoundsConcurrency() {
+        data class FakeManga(
+            val name: String,
+            val artifacts: List<ScannedChapterArtifact>,
+        )
+        data class FakeSource(
+            val name: String,
+            val mangas: List<FakeManga>,
+        )
+
+        val sources =
+            listOf(
+                FakeSource(
+                    "TestSource",
+                    listOf(
+                        FakeManga(
+                            "Series A",
+                            listOf(
+                                ScannedChapterArtifact("Chapter 1", isDirectory = true, sizeBytes = 0L),
+                                ScannedChapterArtifact("Chapter 2", isDirectory = true, sizeBytes = 0L),
+                                ScannedChapterArtifact("Chapter 3.cbz", isDirectory = false, sizeBytes = 4_500_000L),
+                                ScannedChapterArtifact("Chapter 4_tmp", isDirectory = true, sizeBytes = 0L),
+                                ScannedChapterArtifact(".nomedia", isDirectory = false, sizeBytes = 0L),
+                            ),
+                        ),
+                        FakeManga("Series B", listOf(ScannedChapterArtifact("B1.cbz", isDirectory = false, sizeBytes = 1_200L))),
+                        FakeManga("Series C", listOf(ScannedChapterArtifact("C1", isDirectory = true, sizeBytes = 0L))),
+                        FakeManga("Series D", listOf(ScannedChapterArtifact("D1.cbz", isDirectory = false, sizeBytes = 900L))),
+                        FakeManga(".hidden", listOf(ScannedChapterArtifact("ignored", isDirectory = true, sizeBytes = 0L))),
+                    ),
+                ),
+            )
+
+        val existingEntries =
+            mapOf(
+                DownloadIndexKey(10L, "series a", "chapter 1") to
+                    DownloadIndexEntity(
+                        sourceId = 10L,
+                        mangaId = 1L,
+                        sourceDir = "TestSource",
+                        mangaDir = "Series A",
+                        chapterDir = "chapter 1",
+                        isCbz = false,
+                        sizeBytes = 8_192_000L,
+                        pageCount = 24,
+                        updatedAt = 100L,
+                    ),
+                DownloadIndexKey(10L, "series a", "chapter 3") to
+                    DownloadIndexEntity(
+                        sourceId = 10L,
+                        mangaId = 1L,
+                        sourceDir = "TestSource",
+                        mangaDir = "Series A",
+                        chapterDir = "chapter 3",
+                        isCbz = true,
+                        sizeBytes = 4_000_000L,
+                        pageCount = 19,
+                        updatedAt = 100L,
+                    ),
+            )
+
+        val active = AtomicInteger(0)
+        val peak = AtomicInteger(0)
+        val mangaScans = AtomicInteger(0)
+        val barrier = CountDownLatch(2)
+        val executor = Executors.newFixedThreadPool(4)
+
+        try {
+            val entries =
+                runBlocking {
+                    scanDownloadIndexEntriesParallel(
+                        sourceDirs = sources,
+                        sourceDirName = { it.name },
+                        sourceIdByDirName = mapOf("testsource" to 10L),
+                        knownMangaBySource = mapOf(10L to listOf(Triple(1L, true, setOf("Series A")))),
+                        existingEntries = existingEntries,
+                        nowMs = 999L,
+                        listMangaDirs = { it.mangas },
+                        mangaDirName = { it.name },
+                        listChapterArtifacts = { manga ->
+                            val cur = active.incrementAndGet()
+                            peak.accumulateAndGet(cur, ::maxOf)
+                            try {
+                                if (mangaScans.incrementAndGet() <= 2) {
+                                    barrier.countDown()
+                                    assertTrue(barrier.await(5, TimeUnit.SECONDS))
+                                }
+                                manga.artifacts
+                            } finally {
+                                active.decrementAndGet()
+                            }
+                        },
+                        maxConcurrency = 2,
+                        dispatcher = executor.asCoroutineDispatcher(),
+                    )
+                }
+
+            val byKey = entries.associateBy { "${it.mangaDir}/${it.chapterDir}" }
+            assertEquals(6, byKey.size)
+            assertEquals(2, peak.get())
+
+            val ch1 = byKey.getValue("Series A/chapter 1")
+            assertFalse(ch1.isCbz)
+            assertEquals(8_192_000L, ch1.sizeBytes)
+            assertEquals(24, ch1.pageCount)
+            assertEquals(1L, ch1.mangaId)
+
+            val ch2 = byKey.getValue("Series A/chapter 2")
+            assertFalse(ch2.isCbz)
+            assertEquals(0L, ch2.sizeBytes)
+            assertEquals(0, ch2.pageCount)
+
+            val ch3 = byKey.getValue("Series A/chapter 3")
+            assertTrue(ch3.isCbz)
+            assertEquals(4_500_000L, ch3.sizeBytes)
+            assertEquals(19, ch3.pageCount)
+
+            assertNull(byKey["Series A/chapter 4_tmp"])
+            assertNull(byKey["Series A/.nomedia"])
+            assertNull(byKey[".hidden/ignored"])
+        } finally {
+            executor.shutdownNow()
+        }
+    }
+
+    @Test
+    fun parseSafChildrenCursorExtractsMetadataAndRejectsMissingColumns() {
+        val columns =
+            arrayOf(
+                DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+                DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+                DocumentsContract.Document.COLUMN_MIME_TYPE,
+                DocumentsContract.Document.COLUMN_SIZE,
+            )
+        val rows =
+            listOf(
+                arrayOf<Any?>("doc-1", "Chapter 1", DocumentsContract.Document.MIME_TYPE_DIR, null),
+                arrayOf<Any?>("doc-2", "Chapter 2.cbz", "application/zip", 2_048_576L),
+                arrayOf<Any?>(null, "NoId.cbz", "application/octet-stream", -5L),
+            )
+        val parsed = parseSafChildrenCursor(fakeCursor(columns, rows))
+        assertEquals(
+            listOf(
+                SafChildDocument("doc-1", "Chapter 1", isDirectory = true, sizeBytes = 0L),
+                SafChildDocument("doc-2", "Chapter 2.cbz", isDirectory = false, sizeBytes = 2_048_576L),
+                SafChildDocument(null, "NoId.cbz", isDirectory = false, sizeBytes = 0L),
+            ),
+            parsed,
+        )
+
+        assertNull(parseSafChildrenCursor(fakeCursor(arrayOf(DocumentsContract.Document.COLUMN_DISPLAY_NAME), emptyList())))
+    }
+
+    private fun fakeCursor(
+        columns: Array<String>,
+        rows: List<Array<Any?>>,
+    ): Cursor {
+        var position = -1
+        return Proxy.newProxyInstance(
+            Cursor::class.java.classLoader,
+            arrayOf(Cursor::class.java),
+        ) { _, method, args ->
+            when (method.name) {
+                "getColumnIndex" -> columns.indexOf(args[0] as String)
+                "moveToNext" -> (++position) < rows.size
+                "isNull" -> rows[position][args[0] as Int] == null
+                "getString" -> rows[position][args[0] as Int] as? String
+                "getLong" -> (rows[position][args[0] as Int] as Number).toLong()
+                "close" -> Unit
+                else -> error("Unexpected Cursor method: ${method.name}")
+            }
+        } as Cursor
     }
 }

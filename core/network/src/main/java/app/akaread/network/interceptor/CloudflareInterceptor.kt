@@ -9,10 +9,11 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.Interceptor
 import okhttp3.Request
 import okhttp3.Response
+import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.locks.ReentrantReadWriteLock
-import kotlin.concurrent.read
-import kotlin.concurrent.write
+import java.util.concurrent.atomic.AtomicLong
+import java.util.concurrent.locks.ReentrantLock
+import kotlin.concurrent.withLock
 
 class CloudflareInterceptor(
     private val cookieJar: AndroidCookieJar,
@@ -22,8 +23,13 @@ class CloudflareInterceptor(
     private val challengeResolver: ChallengeResolver? = null,
     private val failureMessage: String = DEFAULT_CLOUDFLARE_FAILURE_MESSAGE,
 ) : Interceptor {
-    private val hostLocks = ConcurrentHashMap<String, ReentrantReadWriteLock>()
-    private val hostCancels = ConcurrentHashMap<String, Int>()
+    private class HostChallengeState {
+        val solveLock = ReentrantLock()
+        val clearanceEpoch = AtomicLong(0L)
+        val cancelEpoch = AtomicLong(0L)
+    }
+
+    private val hostStates = ConcurrentHashMap<String, HostChallengeState>()
     private val solver by lazy { FlareSolverr(dohConfig()) }
     private val flareSolverrResolver by lazy {
         FlareSolverrResolver(
@@ -42,38 +48,31 @@ class CloudflareInterceptor(
     override fun intercept(chain: Interceptor.Chain): Response {
         val request = chain.request()
         val host = request.url.host
-        val lock = hostLocks.computeIfAbsent(host) { ReentrantReadWriteLock() }
-        val cancelsBefore = hostCancels[host] ?: 0
+        val hostState = hostStates.computeIfAbsent(host) { HostChallengeState() }
+        val cancelsBefore = hostState.cancelEpoch.get()
         var allowSolver = true
         while (true) {
-            val (response, previousClearance) =
-                lock.read {
-                    val response = chain.proceed(request.withSolverUserAgent())
-                    if (!response.isCloudflareChallenge() || request.body?.isOneShot() == true || request.body?.isDuplex() == true) {
-                        return response
-                    }
-                    response to clearance(request.url)
-                }
+            val epochBefore = hostState.clearanceEpoch.get()
+            val response = chain.proceed(request.withSolverUserAgent())
+            if (!response.isCloudflareChallenge() || request.body?.isOneShot() == true || request.body?.isDuplex() == true) {
+                return response
+            }
+            val previousClearance = clearance(request.url)
+            response.close()
 
             val retryWithSolver =
-                lock.write {
+                hostState.solveLock.withLock {
                     when {
-                        isCleared(request.url, previousClearance) -> {
-                            response.close()
-                            false
-                        }
-                        (hostCancels[host] ?: 0) != cancelsBefore -> {
-                            response.close()
-                            throw CloudflareBypassException(failureMessage)
-                        }
+                        hostState.clearanceEpoch.get() != epochBefore || isCleared(request.url, previousClearance) -> false
+                        hostState.cancelEpoch.get() != cancelsBefore -> throw CloudflareBypassException(failureMessage)
+                        chain.call().isCanceled() -> throw IOException("Canceled")
                         allowSolver && solveExternally(chain, request.url, previousClearance) -> {
-                            response.close()
+                            hostState.clearanceEpoch.incrementAndGet()
                             true
                         }
                         else -> {
-                            response.close()
                             solverSessions.remove(request.url.webViewOrigin())
-                            solveWithResolver(chain, request, previousClearance)
+                            solveWithResolver(chain, request, previousClearance, hostState)
                             false
                         }
                     }
@@ -129,6 +128,7 @@ class CloudflareInterceptor(
         chain: Interceptor.Chain,
         request: Request,
         previousClearance: String?,
+        hostState: HostChallengeState,
     ) {
         val resolver = challengeResolver ?: throw CloudflareBypassException(failureMessage)
         val headers =
@@ -154,12 +154,13 @@ class CloudflareInterceptor(
                     cookieJar.remove(request.url, listOf(CLEARANCE), 0)
                     cookieJar.saveFromResponse(request.url, listOf(resolution.cookie))
                 }
+                hostState.clearanceEpoch.incrementAndGet()
             }
             ChallengeResolution.Interactive -> {
                 throw CloudflareBypassException(failureMessage)
             }
             ChallengeResolution.CanceledByUser -> {
-                hostCancels.merge(request.url.host, 1, Int::plus)
+                hostState.cancelEpoch.incrementAndGet()
                 throw CloudflareBypassException(failureMessage)
             }
             is ChallengeResolution.Failed -> {

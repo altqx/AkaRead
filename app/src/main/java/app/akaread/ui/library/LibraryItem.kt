@@ -11,6 +11,7 @@ import eu.davidea.flexibleadapter.items.IFilterable
 import eu.davidea.flexibleadapter.items.IFlexible
 import app.akaread.R
 import app.akaread.data.database.models.LibraryManga
+import app.akaread.data.database.models.Manga
 import app.akaread.data.preference.PreferencesHelper
 import app.akaread.source.LocalSource
 import app.akaread.source.SourceManager
@@ -19,6 +20,142 @@ import app.akaread.ui.library.search.matches
 import app.akaread.util.lang.toNormalized
 import app.akaread.util.view.groupEdges
 import app.akaread.widget.AutofitRecyclerView
+import eu.kanade.tachiyomi.source.model.SManga
+import java.util.Locale
+
+internal class MangaSearchCache(
+    private val resolveSeriesType: (rawGenre: String?, locale: Locale) -> String? = { _, _ -> null },
+) {
+    private class Snapshot<R, V>(
+        val raw: R,
+        val value: V,
+    )
+
+    internal class SeriesTypeSnapshot(
+        val rawGenre: String?,
+        val locale: Locale,
+        val value: String?,
+    )
+
+    @Volatile private var titleSnap: Snapshot<String, String>? = null
+
+    @Volatile private var altTitlesSnap: Snapshot<List<String>, List<String>>? = null
+
+    @Volatile private var authorSnap: Snapshot<String?, String?>? = null
+
+    @Volatile private var artistSnap: Snapshot<String?, String?>? = null
+
+    @Volatile private var descriptionSnap: Snapshot<String?, String?>? = null
+
+    @Volatile private var notesSnap: Snapshot<String, String>? = null
+
+    @Volatile private var genresSnap: Snapshot<String?, List<String>>? = null
+
+    @Volatile private var seriesTypeSnap: SeriesTypeSnapshot? = null
+
+    @Volatile private var extraInfoSnap: Snapshot<List<SManga.ExtraInfo>, List<Pair<String, String>>>? = null
+
+    @Volatile internal var primaryLangSnap: SeriesTypeSnapshot? = null
+
+    @Volatile internal var primaryLangTerms: Any? = null
+
+    @Volatile internal var origLangSnap: SeriesTypeSnapshot? = null
+
+    @Volatile internal var origLangTerms: Any? = null
+
+    fun normalizedTitle(manga: Manga): String {
+        val raw = manga.title
+        val snap = titleSnap
+        if (snap != null && snap.raw === raw) return snap.value
+        val normalized = raw.toNormalized()
+        titleSnap = Snapshot(raw, normalized)
+        return normalized
+    }
+
+    fun normalizedAltTitles(manga: Manga): List<String> {
+        val raw = manga.altTitles
+        if (raw.isEmpty()) return emptyList()
+        val snap = altTitlesSnap
+        if (snap != null && snap.raw === raw) return snap.value
+        val normalized = raw.map { it.toNormalized() }
+        altTitlesSnap = Snapshot(raw, normalized)
+        return normalized
+    }
+
+    fun normalizedAuthor(manga: Manga): String? {
+        val raw = manga.author
+        val snap = authorSnap
+        if (snap != null && snap.raw === raw) return snap.value
+        val normalized = raw?.toNormalized()
+        authorSnap = Snapshot(raw, normalized)
+        return normalized
+    }
+
+    fun normalizedArtist(manga: Manga): String? {
+        val raw = manga.artist
+        val snap = artistSnap
+        if (snap != null && snap.raw === raw) return snap.value
+        val normalized = raw?.toNormalized()
+        artistSnap = Snapshot(raw, normalized)
+        return normalized
+    }
+
+    fun normalizedDescription(manga: Manga): String? {
+        val raw = manga.description
+        val snap = descriptionSnap
+        if (snap != null && snap.raw === raw) return snap.value
+        val normalized = raw?.toNormalized()
+        descriptionSnap = Snapshot(raw, normalized)
+        return normalized
+    }
+
+    fun normalizedNotes(manga: Manga): String {
+        val raw = manga.notes
+        if (raw.isEmpty()) return ""
+        val snap = notesSnap
+        if (snap != null && snap.raw === raw) return snap.value
+        val normalized = raw.toNormalized()
+        notesSnap = Snapshot(raw, normalized)
+        return normalized
+    }
+
+    fun normalizedGenres(manga: Manga): List<String> {
+        val raw = manga.genre
+        val snap = genresSnap
+        if (snap != null && snap.raw === raw) return snap.value
+        val parsed =
+            if (raw.isNullOrBlank()) {
+                emptyList()
+            } else {
+                raw.split(",").mapNotNull { tag ->
+                    val trimmed = tag.trim()
+                    if (trimmed.isEmpty()) null else trimmed.toNormalized()
+                }
+            }
+        genresSnap = Snapshot(raw, parsed)
+        return parsed
+    }
+
+    fun normalizedSeriesType(manga: Manga): String? {
+        val raw = manga.genre
+        val locale = Locale.getDefault()
+        val snap = seriesTypeSnap
+        if (snap != null && snap.rawGenre === raw && snap.locale == locale) return snap.value
+        val resolved = resolveSeriesType(raw, locale)
+        seriesTypeSnap = SeriesTypeSnapshot(raw, locale, resolved)
+        return resolved
+    }
+
+    fun normalizedExtraInfo(manga: Manga): List<Pair<String, String>> {
+        val raw = manga.extraInfo
+        if (raw.isEmpty()) return emptyList()
+        val snap = extraInfoSnap
+        if (snap != null && snap.raw === raw) return snap.value
+        val normalized = raw.map { it.key.toNormalized() to it.value.toNormalized() }
+        extraInfoSnap = Snapshot(raw, normalized)
+        return normalized
+    }
+}
 
 class LibraryItem(
     val manga: LibraryManga,
@@ -32,8 +169,15 @@ class LibraryItem(
     var filter = ""
 
     val sourceName: String by lazy { sourceManager.getOrStub(manga.source).name }
+    private val normalizedSourceName: String by lazy { sourceName.toNormalized() }
+    private val lazySourceLanguage: String by lazy { sourceManager.getOrStub(manga.source).lang }
 
-    internal fun searchLanguage(): String = sourceLanguage ?: sourceManager.getOrStub(manga.source).lang
+    internal val searchCache =
+        MangaSearchCache { _, _ ->
+            context?.let { manga.seriesType(it, sourceManager) }?.toNormalized()
+        }
+
+    internal fun searchLanguage(): String = sourceLanguage ?: lazySourceLanguage
 
     override fun getLayoutRes(): Int =
         if (libraryLayout == LAYOUT_LIST || manga.isBlank()) {
@@ -124,16 +268,20 @@ class LibraryItem(
     }
 
     internal fun matchesSourceName(value: String): Boolean =
-        sourceName.toNormalized().contains(value, ignoreCase = true) ||
+        normalizedSourceName.contains(value, ignoreCase = true) ||
             (value.equals("local", ignoreCase = true) && manga.source == LocalSource.ID)
 
-    internal fun matchesGenreOrType(value: String): Boolean =
-        manga.genres.any { it.toNormalized().contains(value, ignoreCase = true) } ||
-            matchesSeriesType(value)
+    internal fun matchesGenreOrType(value: String): Boolean {
+        val genres = searchCache.normalizedGenres(manga)
+        for (i in genres.indices) {
+            if (genres[i].contains(value, ignoreCase = true)) return true
+        }
+        return matchesSeriesType(value)
+    }
 
     internal fun matchesSeriesType(value: String): Boolean {
-        val seriesType = context?.let { manga.seriesType(it, sourceManager) } ?: return false
-        return seriesType.toNormalized().contains(value, ignoreCase = true)
+        val seriesType = searchCache.normalizedSeriesType(manga) ?: return false
+        return seriesType.contains(value, ignoreCase = true)
     }
 
     override fun equals(other: Any?): Boolean {

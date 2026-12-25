@@ -2,6 +2,7 @@ package app.akaread.ui.reader.loader
 
 import app.akaread.data.cache.ChapterCache
 import app.akaread.data.download.PartialDownloadPages
+import app.akaread.data.download.PartialPageFile
 import app.akaread.data.preference.PreferencesHelper
 import app.akaread.di.AppGraph
 import com.hippo.unifile.UniFile
@@ -53,10 +54,22 @@ class HttpPageLoader(
     },
     private val isBeingRead: () -> Boolean = { true },
     private val tempChapterDirProvider: () -> UniFile? = { null },
+    private val hasActiveDownload: () -> Boolean = { false },
     private val finalizedPageStreamFallback: ((Int) -> java.io.InputStream?)? = null,
+    clockMs: () -> Long = System::currentTimeMillis,
 ) : PageLoader() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val chunkProcessLock = Any()
+    private val partialTempIndex =
+        PartialTempPageIndex<UniFile, UniFile>(
+            tempDirProvider = tempChapterDirProvider,
+            hasActiveDownload = hasActiveDownload,
+            listEntries = { dir ->
+                dir.listFiles()?.mapNotNull { file -> file.name?.let { it to file } }
+            },
+            isFile = UniFile::isFile,
+            clockMs = clockMs,
+        )
 
     @Volatile
     private var chunkProcessJob: Job? = null
@@ -131,9 +144,7 @@ class HttpPageLoader(
     }
 
     private fun loadOfflinePartialPages(): List<ReaderPage> {
-        val tempDir = tempChapterDirProvider() ?: return emptyList()
-        val entries = tempDir.listFiles().orEmpty().mapNotNull { f -> f.name?.let { it to f } }
-        val flattened = PartialDownloadPages.flattenOrderedPages(entries, isFile = UniFile::isFile)
+        val flattened = partialTempIndex.loadAllOrderedPages()
         if (flattened.isEmpty()) return emptyList()
         val resolver = preferences.context.contentResolver
         return flattened.mapIndexed { idx, item ->
@@ -153,12 +164,7 @@ class HttpPageLoader(
         }
     }
 
-    private fun findCompletedTempPageFile(pageIndex: Int): UniFile? {
-        val tempDir = tempChapterDirProvider() ?: return null
-        val entries = tempDir.listFiles().orEmpty().mapNotNull { f -> f.name?.let { it to f } }
-        val completed = PartialDownloadPages.scanCompletedPages(entries, isFile = UniFile::isFile)
-        return completed[pageIndex]?.firstOrNull()?.ref
-    }
+    private fun findCompletedTempPageFile(pageIndex: Int): UniFile? = partialTempIndex.findCompletedPage(pageIndex)
 
     private suspend fun fetchPageListWithRetry(): List<Page> =
         try {
@@ -496,5 +502,98 @@ class HttpPageLoader(
         const val MAX_AUDIO_CACHE_BYTES = 50L * 1024 * 1024
         val SAFE_AUDIO_EXTENSIONS = setOf("mp3", "ogg", "m4a", "aac", "wav", "opus", "flac", "webm")
         const val HEX_CHARS = "0123456789abcdef"
+    }
+}
+
+internal class PartialTempPageIndex<D, F>(
+    private val tempDirProvider: () -> D?,
+    private val hasActiveDownload: () -> Boolean,
+    private val listEntries: (D) -> List<Pair<String, F>>?,
+    private val isFile: (F) -> Boolean,
+    private val clockMs: () -> Long = System::currentTimeMillis,
+    private val scanTtlMs: Long = DEFAULT_SCAN_TTL_MS,
+) {
+    private val lock = Any()
+
+    @Volatile
+    private var tempDirChecked = false
+
+    @Volatile
+    private var cachedTempDir: D? = null
+
+    @Volatile
+    private var lastDirProbeMs = 0L
+
+    @Volatile
+    private var cachedPages: Map<Int, List<PartialPageFile<F>>>? = null
+
+    @Volatile
+    private var lastScanMs = 0L
+
+    fun findCompletedPage(pageIndex: Int): F? {
+        cachedPages?.get(pageIndex)?.firstOrNull()?.ref?.let { return it }
+        if (tempDirChecked && cachedTempDir == null && !hasActiveDownload()) {
+            return null
+        }
+        if (cachedPages != null && !hasActiveDownload()) {
+            return null
+        }
+        synchronized(lock) {
+            cachedPages?.get(pageIndex)?.firstOrNull()?.ref?.let { return it }
+            val tempDir = resolveTempDirLocked() ?: return null
+            val snapshot = refreshSnapshotLocked(tempDir) ?: return null
+            return snapshot[pageIndex]?.firstOrNull()?.ref
+        }
+    }
+
+    fun loadAllOrderedPages(): List<PartialPageFile<F>> =
+        synchronized(lock) {
+            val tempDir = resolveTempDirLocked(forceProbe = true) ?: return emptyList()
+            val snapshot = refreshSnapshotLocked(tempDir, forceRefresh = true) ?: return emptyList()
+            snapshot.values.flatten()
+        }
+
+    private fun resolveTempDirLocked(forceProbe: Boolean = false): D? {
+        cachedTempDir?.let { return it }
+        if (!tempDirChecked || forceProbe) {
+            cachedTempDir = tempDirProvider()
+            tempDirChecked = true
+            lastDirProbeMs = clockMs()
+            return cachedTempDir
+        }
+        if (!hasActiveDownload()) return null
+        val now = clockMs()
+        if (now - lastDirProbeMs < scanTtlMs) return null
+        cachedTempDir = tempDirProvider()
+        lastDirProbeMs = now
+        return cachedTempDir
+    }
+
+    private fun refreshSnapshotLocked(
+        tempDir: D,
+        forceRefresh: Boolean = false,
+    ): Map<Int, List<PartialPageFile<F>>>? {
+        val now = clockMs()
+        val existing = cachedPages
+        if (!forceRefresh && existing != null) {
+            if (!hasActiveDownload() || now - lastScanMs < scanTtlMs) {
+                return existing
+            }
+        }
+        val entries = listEntries(tempDir)
+        if (entries == null) {
+            cachedTempDir = null
+            cachedPages = null
+            lastScanMs = now
+            return null
+        }
+        val scanned = PartialDownloadPages.scanCompletedPages(entries, isFile = isFile)
+        cachedPages = scanned
+        lastScanMs = now
+        return scanned
+    }
+
+    companion object {
+        const val DEFAULT_SCAN_TTL_MS = 1_000L
     }
 }

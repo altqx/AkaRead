@@ -325,4 +325,47 @@ class ChapterRecognitionTest {
         val result = ChapterRecognition.parseChapterNumbers("", chapters)
         assertEquals(listOf("2", "2", "2"), result.map { it.chapter })
     }
+
+    @Test
+    fun allKnownEarlyExitAndMixedKnownUnknownParityHoldAcrossGapsVolumesAndSharedNumbers() {
+        val allKnown =
+            listOf(
+                chapter("Vol.2 Chapter 999", chapterNumber = 12f),
+                chapter("Bonus", chapterNumber = -2f),
+                chapter("Prologue", chapterNumber = 0f),
+            )
+        ChapterRecognition.parseChapterNumbers(manga("Series"), allKnown)
+        assertEquals(listOf(12f, -2f, 0f), allKnown.map { it.chapter_number })
+
+        fun buildMixed(): List<SChapter> =
+            listOf(
+                chapter("Series Vol.2 Chapter 10", chapterNumber = 10f),
+                chapter("Series Vol.2 Bonus: Beach", chapterNumber = -1f),
+                chapter("Series Vol.2 Chapter 9", chapterNumber = 9f),
+                chapter("Series Vol.2 Rain", chapterNumber = -1f),
+                chapter("Series Vol.2 Chapter 7", chapterNumber = 7f),
+                chapter("Series Vol.1 Chapter 6", chapterNumber = 6f),
+                chapter("Series Group 2 Chapter 5", chapterNumber = -1f),
+                chapter("Series Group 2 Chapter 4", chapterNumber = -1f),
+                chapter("Series Group 2 Chapter 3", chapterNumber = -1f),
+                chapter("Series Vol.1 Chapter 1", chapterNumber = 1f),
+                chapter("Series Prologue", chapterNumber = -1f),
+            )
+
+        val mutated = buildMixed()
+        val parsedList = ChapterRecognition.parseChapterNumbers("Series", buildMixed())
+        ChapterRecognition.parseChapterNumbers(manga("Series"), mutated)
+
+        val expectedFloats =
+            buildMixed().mapIndexed { idx, ch ->
+                val orig = ch.chapter_number
+                if (orig == -2f || orig > -1f) {
+                    orig
+                } else {
+                    parsedList[idx].chapter?.let(ChapterRecognition::toDouble)?.toFloat() ?: orig
+                }
+            }
+        assertEquals(expectedFloats, mutated.map { it.chapter_number })
+        assertEquals(listOf(10f, 9.5f, 9f, 8f, 7f, 6f, 5f, 4f, 3f, 1f, 0f), mutated.map { it.chapter_number })
+    }
 }

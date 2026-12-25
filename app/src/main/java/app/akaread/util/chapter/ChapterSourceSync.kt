@@ -80,37 +80,22 @@ fun syncChaptersWithSource(
         }
     }
 
-    // Chapters from the source not in db.
-    val toAdd = mutableListOf<Chapter>()
-
-    // Chapters whose metadata have changed.
-    val toChange = mutableListOf<Chapter>()
-
-    val dbChaptersByUrl = HashMap<String, Chapter>(dbChapters.size)
-    for (dbChapter in dbChapters) {
-        dbChaptersByUrl.putIfAbsent(dbChapter.url, dbChapter)
-    }
-    val sourceChapterUrls = HashSet<String>(sourceChapters.size)
-
-    for (sourceChapter in sourceChapters) {
-        sourceChapterUrls.add(sourceChapter.url)
-        val dbChapter = dbChaptersByUrl[sourceChapter.url]
-
-        // Add the chapter if not in db already, or update if the metadata changed.
-        if (dbChapter == null) {
-            toAdd.add(sourceChapter)
-        } else {
-            if (shouldUpdateDbChapter(dbChapter, sourceChapter)) {
+    val plan =
+        planChapterSync(
+            dbChapters = dbChapters,
+            sourceChapters = sourceChapters,
+            onRenameIfDownloaded = { dbChapter, sourceChapter ->
                 if ((dbChapter.name != sourceChapter.name || dbChapter.scanlator != sourceChapter.scanlator) &&
                     downloadManager.isChapterDownloaded(dbChapter, manga)
                 ) {
                     downloadManager.renameChapter(source, manga, dbChapter, sourceChapter)
                 }
-                applySourceChapterMetadata(dbChapter, sourceChapter)
-                toChange.add(dbChapter)
-            }
-        }
-    }
+            },
+        )
+    val toAdd = plan.toAdd
+    val toChange = plan.toChange
+    val toFixSourceOrder = plan.toFixSourceOrder
+    val toDelete = plan.toDelete
 
     val duplicateReadChapterUrls = mutableSetOf<String>()
     toAdd.forEach {
@@ -120,11 +105,8 @@ fun syncChaptersWithSource(
         }
     }
 
-    // Chapters from the db not in the source.
-    val toDelete = dbChapters.filterNot { it.url in sourceChapterUrls }
-
     // Return if there's nothing to add, delete or change, avoid unnecessary db transactions.
-    if (toAdd.isEmpty() && toDelete.isEmpty() && toChange.isEmpty()) {
+    if (toAdd.isEmpty() && toDelete.isEmpty() && toChange.isEmpty() && toFixSourceOrder.isEmpty()) {
         val newestDate = dbChapters.maxOfOrNull { it.date_upload } ?: 0L
         if (newestDate != 0L && newestDate != manga.last_update) {
             manga.last_update = newestDate
@@ -153,8 +135,9 @@ fun syncChaptersWithSource(
             db.insertChapters(toChange).executeAsBlocking()
         }
 
-        // Fix order in source.
-        db.fixChaptersSourceOrder(sourceChapters).executeAsBlocking()
+        if (toFixSourceOrder.isNotEmpty()) {
+            db.fixChaptersSourceOrder(toFixSourceOrder).executeAsBlocking()
+        }
 
         // Set this manga as updated since chapters were changed
         val updatedChapters = db.getChapters(manga).executeAsBlocking()
@@ -282,7 +265,65 @@ internal fun applySourceChapterMetadata(
     dbChapter.contentAccess = sourceChapter.contentAccess
 }
 
-internal fun shouldUpdateDbChapter(
+internal data class ChapterSyncPlan(
+    val toAdd: List<Chapter>,
+    val toChange: List<Chapter>,
+    val toFixSourceOrder: List<Chapter>,
+    val toDelete: List<Chapter>,
+)
+
+internal fun planChapterSync(
+    dbChapters: List<Chapter>,
+    sourceChapters: List<Chapter>,
+    onRenameIfDownloaded: (dbChapter: Chapter, sourceChapter: Chapter) -> Unit = { _, _ -> },
+): ChapterSyncPlan {
+    val toAdd = mutableListOf<Chapter>()
+    val toChange = mutableListOf<Chapter>()
+    val toFixSourceOrder = mutableListOf<Chapter>()
+
+    val dbChaptersByUrl = HashMap<String, Chapter>(dbChapters.size * 4 / 3 + 1)
+    var duplicateDbChaptersByUrl: HashMap<String, MutableList<Chapter>>? = null
+    for (dbChapter in dbChapters) {
+        val existing = dbChaptersByUrl.putIfAbsent(dbChapter.url, dbChapter)
+        if (existing != null) {
+            val dupMap = duplicateDbChaptersByUrl ?: HashMap<String, MutableList<Chapter>>().also { duplicateDbChaptersByUrl = it }
+            dupMap.getOrPut(dbChapter.url) { mutableListOf() }.add(dbChapter)
+        }
+    }
+
+    val sourceChapterUrls = HashSet<String>(sourceChapters.size * 4 / 3 + 1)
+    for (sourceChapter in sourceChapters) {
+        sourceChapterUrls.add(sourceChapter.url)
+        val dbChapter = dbChaptersByUrl[sourceChapter.url]
+        if (dbChapter == null) {
+            toAdd.add(sourceChapter)
+            continue
+        }
+        val duplicateRows = duplicateDbChaptersByUrl?.get(sourceChapter.url)
+        val hasStaleDuplicateOrder = duplicateRows?.any { it.source_order != sourceChapter.source_order } == true
+        if (hasSourceMetadataChanged(dbChapter, sourceChapter)) {
+            onRenameIfDownloaded(dbChapter, sourceChapter)
+            applySourceChapterMetadata(dbChapter, sourceChapter)
+            toChange.add(dbChapter)
+            if (hasStaleDuplicateOrder) {
+                toFixSourceOrder.add(sourceChapter)
+            }
+        } else if (dbChapter.source_order != sourceChapter.source_order || hasStaleDuplicateOrder) {
+            dbChapter.source_order = sourceChapter.source_order
+            toFixSourceOrder.add(sourceChapter)
+        }
+    }
+
+    val toDelete = dbChapters.filterNot { it.url in sourceChapterUrls }
+    return ChapterSyncPlan(
+        toAdd = toAdd,
+        toChange = toChange,
+        toFixSourceOrder = toFixSourceOrder,
+        toDelete = toDelete,
+    )
+}
+
+internal fun hasSourceMetadataChanged(
     dbChapter: Chapter,
     sourceChapter: Chapter,
 ): Boolean =
@@ -291,7 +332,6 @@ internal fun shouldUpdateDbChapter(
         dbChapter.date_upload != sourceChapter.date_upload ||
         dbChapter.chapter_number != sourceChapter.chapter_number ||
         dbChapter.number != sourceChapter.number ||
-        dbChapter.source_order != sourceChapter.source_order ||
         dbChapter.thumbnail != sourceChapter.thumbnail ||
         dbChapter.volume != sourceChapter.volume ||
         dbChapter.language != sourceChapter.language ||
@@ -300,3 +340,8 @@ internal fun shouldUpdateDbChapter(
         dbChapter.memo != sourceChapter.memo ||
         dbChapter.hasMusic != sourceChapter.hasMusic ||
         dbChapter.contentAccess != sourceChapter.contentAccess
+
+internal fun shouldUpdateDbChapter(
+    dbChapter: Chapter,
+    sourceChapter: Chapter,
+): Boolean = hasSourceMetadataChanged(dbChapter, sourceChapter) || dbChapter.source_order != sourceChapter.source_order

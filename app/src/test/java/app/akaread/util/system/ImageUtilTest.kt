@@ -82,6 +82,58 @@ class ImageUtilTest {
         }
     }
 
+    @Test
+    fun isImageUsesExtensionFastPathWithoutOpeningStreamAndFallsBackForUnknownOrExtensionless() {
+        var streamOpens = 0
+        val countingNonImageStream = {
+            streamOpens++
+            ByteArrayInputStream("not an image".toByteArray())
+        }
+
+        val fastPathNames =
+            listOf(
+                "001.jpg",
+                "002.JPEG",
+                "vol1/003.png",
+                "vol1\\004.GIF",
+                "005.webp",
+                "006.AVIF",
+                "007.jxl",
+                "008.heif",
+                "009.HEIC",
+            )
+        for (name in fastPathNames) {
+            assertTrue("Expected fast-path match for $name", ImageUtil.isImage(name, countingNonImageStream))
+        }
+        assertFalse(ImageUtil.isImage("ComicInfo.xml", countingNonImageStream))
+        assertFalse(ImageUtil.isImage("readme.txt", countingNonImageStream))
+        assertEquals("Known extensions must not open streams", 0, streamOpens)
+
+        val avifBytes = buildFtyp("avif", "mif1")
+        val jxlBytes = byteArrayOf(0xFF.toByte(), 0x0A, 0x10, 0x20, 0x30) + ByteArray(16)
+        assertTrue(
+            ImageUtil.isImage("page_without_ext") {
+                streamOpens++
+                ByteArrayInputStream(avifBytes)
+            },
+        )
+        assertTrue(
+            ImageUtil.isImage("dir.jpg/extensionless") {
+                streamOpens++
+                ByteArrayInputStream(jxlBytes)
+            },
+        )
+        assertTrue(
+            ImageUtil.isImage("page.unknownbin") {
+                streamOpens++
+                ByteArrayInputStream(avifBytes)
+            },
+        )
+        assertFalse(ImageUtil.isImage("page_without_ext", countingNonImageStream))
+        assertFalse(ImageUtil.isImage("page.", countingNonImageStream))
+        assertEquals(5, streamOpens)
+    }
+
     private data class TestCase(
         val name: String,
         val bytes: ByteArray,

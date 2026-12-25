@@ -1267,7 +1267,12 @@ class ReaderViewModel(
             }
     }
 
-    private fun decodePageDimensions(page: ReaderPage): PageDimensions? {
+    private suspend fun decodePageDimensions(page: ReaderPage): PageDimensions? {
+        val loaderDims =
+            runCatching { page.chapter.pageLoader?.getPageDimensions(page.index) }.getOrNull()
+        if (loaderDims != null && loaderDims.first > 0 && loaderDims.second > 0) {
+            return PageDimensions(pageIndex = page.index, width = loaderDims.first, height = loaderDims.second)
+        }
         val streamProvider = page.stream ?: return null
         val dims =
             runCatching {

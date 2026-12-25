@@ -45,6 +45,7 @@ object ImageUtil {
         name: String,
         openStream: (() -> InputStream)? = null,
     ): Boolean {
+        if (hasKnownImageExtension(name)) return true
         val contentType =
             try {
                 URLConnection.guessContentTypeFromName(name)
@@ -52,6 +53,13 @@ object ImageUtil {
                 null
             } ?: openStream?.let { findImageType(it)?.mime }
         return contentType?.startsWith("image/") ?: false
+    }
+
+    private fun hasKnownImageExtension(name: String): Boolean {
+        val lastSep = max(name.lastIndexOf('/'), name.lastIndexOf('\\'))
+        val lastDot = name.lastIndexOf('.')
+        if (lastDot <= lastSep + 1 || lastDot == name.lastIndex) return false
+        return name.substring(lastDot + 1).lowercase(Locale.ROOT) in KNOWN_IMAGE_EXTENSIONS
     }
 
     fun findImageType(openStream: () -> InputStream): ImageType? = openStream().use { findImageType(it) }
@@ -1134,6 +1142,9 @@ object ImageUtil {
             // https://issuetracker.google.com/issues/182703810
             "image/jxl" to "jxl",
         )
+
+    private val KNOWN_IMAGE_EXTENSIONS =
+        setOf("jpg", "jpeg", "png", "gif", "webp", "avif", "jxl", "heif", "heic")
 
     private const val HEADER_SNIFF_SIZE = 64
     private const val APNG_SNIFF_LIMIT = 64 * 1024

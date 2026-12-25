@@ -14,6 +14,8 @@ import app.akaread.data.backup.models.BooleanPreferenceValue
 import kotlinx.serialization.encodeToByteArray
 import kotlinx.serialization.protobuf.ProtoBuf
 import okio.Buffer
+import okio.GzipSink
+import okio.buffer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
@@ -213,6 +215,54 @@ class BackupStreamTest {
                 parser = parser,
                 maxMetadataBytes = 16L,
             ).readMetadata()
+        }
+    }
+
+    @Test
+    fun verifyWrittenBackupAcceptsValidStreamsAndRejectsEmptyTruncatedOrCorruptFiles() {
+        val entries = sampleEntries()
+        val metadata = sampleMetadata()
+
+        val plainBuf = Buffer()
+        openBackupWriteSink(plainBuf, passphrase = null).use { sink ->
+            val writer = BackupWriter(sink, parser)
+            entries.forEach(writer::writeEntry)
+            writer.writeMetadata(metadata)
+        }
+        val plainBytes = plainBuf.readByteArray()
+        verifyWrittenBackup(Buffer().write(plainBytes), encrypted = false, expectedBytes = plainBytes.size.toLong())
+
+        val encBuf = Buffer()
+        openBackupWriteSink(encBuf, passphrase = "secret".toCharArray()).use { sink ->
+            val writer = BackupWriter(sink, parser)
+            entries.forEach(writer::writeEntry)
+            writer.writeMetadata(metadata)
+        }
+        val encBytes = encBuf.readByteArray()
+        verifyWrittenBackup(Buffer().write(encBytes), encrypted = true, expectedBytes = encBytes.size.toLong())
+
+        assertThrows(IllegalStateException::class.java) {
+            verifyWrittenBackup(Buffer(), encrypted = false, expectedBytes = 0L)
+        }
+        assertThrows(IllegalStateException::class.java) {
+            verifyWrittenBackup(Buffer().write(plainBytes.copyOf(plainBytes.size - 1)), encrypted = false, expectedBytes = plainBytes.size.toLong())
+        }
+        assertThrows(IllegalStateException::class.java) {
+            verifyWrittenBackup(Buffer().write("{}".toByteArray()), encrypted = false)
+        }
+        val emptyGzip = Buffer()
+        GzipSink(emptyGzip).buffer().use { it.flush() }
+        assertThrows(IllegalStateException::class.java) {
+            verifyWrittenBackup(emptyGzip, encrypted = false)
+        }
+        assertThrows(IllegalStateException::class.java) {
+            verifyWrittenBackup(Buffer().write(plainBytes), encrypted = true, expectedBytes = plainBytes.size.toLong())
+        }
+        assertThrows(IllegalStateException::class.java) {
+            verifyWrittenBackup(Buffer().write(encBytes.copyOf(40)), encrypted = true)
+        }
+        assertThrows(IllegalStateException::class.java) {
+            verifyWrittenBackup(Buffer().write(encBytes.copyOf(encBytes.size - 1)), encrypted = true, expectedBytes = encBytes.size.toLong())
         }
     }
 }

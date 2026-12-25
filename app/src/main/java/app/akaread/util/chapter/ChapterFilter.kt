@@ -55,8 +55,16 @@ class ChapterFilter(
     companion object {
         fun <T : Chapter> List<T>.filterChaptersByScanlators(manga: Manga): List<T> {
             val excludedScanlators = ChapterUtil.getExcludedScanlators(manga.filtered_scanlators)
-            if (excludedScanlators.isEmpty()) return this
-            return filterNot { ChapterUtil.isChapterExcluded(it.scanlator, excludedScanlators) }
+            if (excludedScanlators.isEmpty() || isEmpty()) return this
+            if (size == 1) {
+                return if (ChapterUtil.isChapterExcluded(first().scanlator, excludedScanlators)) emptyList() else this
+            }
+            val cache = HashMap<String?, Boolean>()
+            return filterNot { chapter ->
+                cache.getOrPut(chapter.scanlator) {
+                    ChapterUtil.isChapterExcluded(chapter.scanlator, excludedScanlators)
+                }
+            }
         }
 
         fun <T : Chapter> List<T>.filterChaptersByLanguage(
@@ -165,10 +173,16 @@ internal fun <T : Chapter> filterChaptersForReaderInternal(
     applyChapterFilters: (List<T>) -> List<T> = { it },
     now: Instant = Clock.System.now(),
 ): List<T> {
+    val compiledScanlatorPriority = ScanlatorPriorityEngine.compile(scanlatorPriorityConfig)
     var filteredChapters =
         with(ChapterFilter) { chapters.filterChaptersByScanlators(manga) }
-            .let { ScanlatorPriorityEngine.filterByScanlatorPriority(it, scanlatorPriorityConfig) }
-            .filterNot { it.isRestricted(now) }
+            .let { list ->
+                if (compiledScanlatorPriority.isDefault) {
+                    list
+                } else {
+                    list.filter { compiledScanlatorPriority.isIncluded(it.scanlator) }
+                }
+            }.filterNot { it.isRestricted(now) }
 
     if (skipRead) {
         filteredChapters = filteredChapters.filter { !it.read }
@@ -177,9 +191,9 @@ internal fun <T : Chapter> filterChaptersForReaderInternal(
         filteredChapters = applyChapterFilters(filteredChapters)
     }
     if (skipDupe) {
-        val deduped = mutableListOf<T>()
+        val deduped = ArrayList<T>(filteredChapters.size)
         val recognizedGroups = LinkedHashMap<Float, MutableList<T>>()
-        val resultOrder = mutableListOf<Any>()
+        val resultOrder = ArrayList<Any>(filteredChapters.size)
 
         filteredChapters.forEach { chapter ->
             if (!chapter.isRecognizedNumber) {
@@ -195,22 +209,43 @@ internal fun <T : Chapter> filterChaptersForReaderInternal(
             }
         }
 
+        val selectedId = selectedChapter?.id
+        val selectedScanlator = selectedChapter?.scanlator
+        val selectedScanlators = ChapterUtil.getScanlators(selectedScanlator)
+        val selectedScanlatorSet = if (selectedScanlators.size > 1) selectedScanlators.toHashSet() else null
+        val scanlatorOverlapCache = if (selectedScanlators.isNotEmpty()) HashMap<String?, Boolean>() else null
+
         resultOrder.forEach { item ->
             @Suppress("UNCHECKED_CAST")
             if (item is Float) {
                 val grouped = recognizedGroups.getValue(item)
                 val chosen =
-                    grouped.find { it.id == selectedChapter?.id }
-                        ?: grouped.find { it.scanlator == selectedChapter?.scanlator }
-                        ?: grouped.find {
-                            val mainScans = ChapterUtil.getScanlators(it.scanlator)
-                            val currScans = ChapterUtil.getScanlators(selectedChapter?.scanlator)
-                            mainScans.isNotEmpty() && currScans.isNotEmpty() && mainScans.any { scanlator -> currScans.contains(scanlator) }
-                        }
-                        ?: grouped.minByOrNull {
-                            ScanlatorPriorityEngine.priorityFor(it.scanlator, scanlatorPriorityConfig)
-                        }
-                        ?: grouped.first()
+                    if (grouped.size == 1) {
+                        grouped[0]
+                    } else {
+                        grouped.find { it.id == selectedId }
+                            ?: grouped.find { it.scanlator == selectedScanlator }
+                            ?: if (scanlatorOverlapCache != null) {
+                                grouped.find { candidate ->
+                                    scanlatorOverlapCache.getOrPut(candidate.scanlator) {
+                                        val mainScans = ChapterUtil.getScanlators(candidate.scanlator)
+                                        mainScans.isNotEmpty() &&
+                                            if (selectedScanlatorSet != null) {
+                                                mainScans.any { it in selectedScanlatorSet }
+                                            } else {
+                                                val single = selectedScanlators[0]
+                                                mainScans.any { it == single }
+                                            }
+                                    }
+                                }
+                            } else {
+                                null
+                            }
+                            ?: grouped.minByOrNull {
+                                compiledScanlatorPriority.priorityFor(it.scanlator)
+                            }
+                            ?: grouped.first()
+                    }
                 deduped += chosen
             } else {
                 deduped += item as T

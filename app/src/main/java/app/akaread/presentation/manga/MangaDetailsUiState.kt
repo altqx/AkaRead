@@ -1,6 +1,11 @@
 package app.akaread.presentation.manga
 
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
@@ -14,6 +19,109 @@ enum class ChapterDownloadUiState {
     Error,
     Pending,
     Checked,
+}
+
+@Immutable
+data class ChapterDownloadProgress(
+    val state: ChapterDownloadUiState,
+    val progress: Float,
+)
+
+@Stable
+class ChapterDownloadStateHolder {
+    private val states = HashMap<Long, MutableState<ChapterDownloadProgress>>()
+
+    fun stateFor(
+        chapterId: Long,
+        fallbackState: ChapterDownloadUiState,
+        fallbackProgress: Float,
+    ): ChapterDownloadProgress =
+        states
+            .getOrPut(chapterId) {
+                mutableStateOf(ChapterDownloadProgress(fallbackState, fallbackProgress))
+            }.value
+
+    fun update(
+        chapterId: Long,
+        state: ChapterDownloadUiState,
+        progress: Float,
+    ) {
+        val next = ChapterDownloadProgress(state, progress)
+        val existing = states[chapterId]
+        if (existing != null) {
+            if (existing.value != next) {
+                existing.value = next
+            }
+        } else {
+            states[chapterId] = mutableStateOf(next)
+        }
+    }
+
+    fun syncVisible(resolve: (Long) -> ChapterDownloadProgress?) {
+        val iter = states.entries.iterator()
+        while (iter.hasNext()) {
+            val entry = iter.next()
+            val next = resolve(entry.key)
+            if (next != null) {
+                if (entry.value.value != next) {
+                    entry.value.value = next
+                }
+            } else {
+                iter.remove()
+            }
+        }
+    }
+
+    fun clear() {
+        states.clear()
+    }
+}
+
+@Stable
+class ChapterSelectionStateHolder {
+    var selectionMode: Boolean by mutableStateOf(false)
+        private set
+
+    private var activeSelectedIds: Set<Long> = emptySet()
+    private val rowStates = HashMap<Long, MutableState<Boolean>>()
+
+    fun isSelected(chapterId: Long): Boolean =
+        rowStates
+            .getOrPut(chapterId) {
+                mutableStateOf(chapterId in activeSelectedIds)
+            }.value
+
+    fun updateSelection(nextSelectedIds: Set<Long>) {
+        val prev = activeSelectedIds
+        activeSelectedIds = nextSelectedIds
+        selectionMode = nextSelectedIds.isNotEmpty()
+        if (rowStates.isEmpty()) return
+        if (prev.size + nextSelectedIds.size < rowStates.size) {
+            for (id in prev) {
+                if (id !in nextSelectedIds) {
+                    rowStates[id]?.let { if (it.value) it.value = false }
+                }
+            }
+            for (id in nextSelectedIds) {
+                if (id !in prev) {
+                    rowStates[id]?.let { if (!it.value) it.value = true }
+                }
+            }
+        } else {
+            for ((id, state) in rowStates) {
+                val selected = id in nextSelectedIds
+                if (state.value != selected) {
+                    state.value = selected
+                }
+            }
+        }
+    }
+
+    fun clear() {
+        activeSelectedIds = emptySet()
+        selectionMode = false
+        rowStates.clear()
+    }
 }
 
 @Immutable

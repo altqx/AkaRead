@@ -1,13 +1,21 @@
 package app.akaread.extension
 
+import app.akaread.extension.api.resolveExtensionUpdates
+import app.akaread.extension.model.Extension
 import app.akaread.extension.model.ExtensionApiVersion
 import app.akaread.extension.util.ExtensionInstallTracker
+import app.akaread.ui.main.shouldCheckExtensionUpdates
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 
 class ExtensionApiAndTrackerTest {
     @Test
@@ -73,4 +81,111 @@ class ExtensionApiAndTrackerTest {
         assertEquals(202, tracker.removeSession(pkgB))
         assertNull(tracker.sessionIdFor(pkgB))
     }
+
+    @Test
+    fun extensionUpdateThrottleRespectsSixHourWindowOnColdStart() {
+        val sixHours = TimeUnit.HOURS.toMillis(6)
+        val now = 1_700_000_000_000L
+
+        assertFalse(
+            shouldCheckExtensionUpdates(
+                force = false,
+                hasAvailableExtensions = false,
+                lastCheckMillis = now - TimeUnit.MINUTES.toMillis(30),
+                nowMillis = now,
+                minIntervalMillis = sixHours,
+            ),
+        )
+        assertTrue(
+            shouldCheckExtensionUpdates(
+                force = false,
+                hasAvailableExtensions = false,
+                lastCheckMillis = now - sixHours,
+                nowMillis = now,
+                minIntervalMillis = sixHours,
+            ),
+        )
+        assertTrue(
+            shouldCheckExtensionUpdates(
+                force = true,
+                hasAvailableExtensions = false,
+                lastCheckMillis = now - TimeUnit.MINUTES.toMillis(5),
+                nowMillis = now,
+                minIntervalMillis = sixHours,
+            ),
+        )
+        assertFalse(
+            shouldCheckExtensionUpdates(
+                force = true,
+                hasAvailableExtensions = true,
+                lastCheckMillis = now - TimeUnit.MINUTES.toMillis(5),
+                nowMillis = now,
+                minIntervalMillis = sixHours,
+            ),
+        )
+    }
+
+    @Test
+    fun resolveExtensionUpdatesAwaitsInitialLoadInsteadOfDuplicatingLoad() =
+        runBlocking {
+            val loadedBarrier = CompletableDeferred<Unit>()
+            val awaitCalls = AtomicInteger(0)
+            var installed = emptyList<Extension.Installed>()
+            val available =
+                listOf(
+                    Extension.Available(
+                        name = "Demo",
+                        pkgName = "eu.kanade.tachiyomi.extension.en.demo",
+                        versionName = "1.4.2",
+                        versionCode = 2,
+                        libVersion = 1.4,
+                        lang = "en",
+                        apkName = "demo.apk",
+                        iconUrl = "",
+                        sources = emptyList(),
+                        repoUrl = "https://repo.example",
+                    ),
+                )
+
+            val pending =
+                async {
+                    resolveExtensionUpdates(
+                        availableExtensions = available,
+                        awaitInstalledLoaded = {
+                            awaitCalls.incrementAndGet()
+                            loadedBarrier.await()
+                        },
+                        installedExtensionsProvider = { installed },
+                    )
+                }
+
+            installed =
+                listOf(
+                    Extension.Installed(
+                        name = "Demo",
+                        pkgName = "eu.kanade.tachiyomi.extension.en.demo",
+                        versionName = "1.4.1",
+                        versionCode = 1,
+                        libVersion = 1.4,
+                        lang = "en",
+                        pkgFactory = null,
+                        sources = emptyList(),
+                        icon = null,
+                        isShared = false,
+                    ),
+                )
+            loadedBarrier.complete(Unit)
+
+            assertEquals(available, pending.await())
+            assertEquals(1, awaitCalls.get())
+
+            val emptyResult =
+                resolveExtensionUpdates(
+                    availableExtensions = emptyList(),
+                    awaitInstalledLoaded = { awaitCalls.incrementAndGet() },
+                    installedExtensionsProvider = { installed },
+                )
+            assertEquals(emptyList<Extension.Available>(), emptyResult)
+            assertEquals(1, awaitCalls.get())
+        }
 }

@@ -112,4 +112,69 @@ class ChapterSourceSyncTest {
         assertEquals(JsonObject(mapOf("k" to JsonPrimitive("v"))), dbChapter.memo)
         assertFalse(shouldUpdateDbChapter(dbChapter, sourceChapter))
     }
+
+    @Test
+    fun `planChapterSync minimizes source_order writes for append, prepend, reorder, metadata edit, and duplicate rows`() {
+        fun ch(
+            url: String,
+            order: Int,
+            name: String = "Ch $url",
+        ) = ChapterImpl().apply {
+            this.url = url
+            this.name = name
+            this.source_order = order
+            this.chapter_number = url.removePrefix("/").toFloatOrNull() ?: 1f
+        }
+
+        // 1. Append 1 new chapter: 0 metadata updates, 0 source_order fixes
+        val dbAppend = listOf(ch("/1", 0), ch("/2", 1), ch("/3", 2))
+        val srcAppend = listOf(ch("/1", 0), ch("/2", 1), ch("/3", 2), ch("/4", 3))
+        val appendPlan = planChapterSync(dbAppend, srcAppend)
+        assertEquals(listOf("/4"), appendPlan.toAdd.map { it.url })
+        assertTrue(appendPlan.toChange.isEmpty())
+        assertTrue(appendPlan.toFixSourceOrder.isEmpty())
+        assertTrue(appendPlan.toDelete.isEmpty())
+
+        // 2. Prepend 1 new chapter: 0 full-row toChange, only shifted existing rows in toFixSourceOrder
+        val dbPrepend = listOf(ch("/1", 0), ch("/2", 1), ch("/3", 2))
+        val srcPrepend = listOf(ch("/4", 0), ch("/1", 1), ch("/2", 2), ch("/3", 3))
+        val prependPlan = planChapterSync(dbPrepend, srcPrepend)
+        assertEquals(listOf("/4"), prependPlan.toAdd.map { it.url })
+        assertTrue(prependPlan.toChange.isEmpty())
+        assertEquals(listOf("/1", "/2", "/3"), prependPlan.toFixSourceOrder.map { it.url })
+        assertEquals(listOf(1, 2, 3), dbPrepend.map { it.source_order })
+
+        // 3. Reorder 2 chapters: only the 2 moved rows in toFixSourceOrder
+        val dbReorder = listOf(ch("/1", 0), ch("/2", 1), ch("/3", 2), ch("/4", 3))
+        val srcReorder = listOf(ch("/1", 0), ch("/3", 1), ch("/2", 2), ch("/4", 3))
+        val reorderPlan = planChapterSync(dbReorder, srcReorder)
+        assertTrue(reorderPlan.toAdd.isEmpty())
+        assertTrue(reorderPlan.toChange.isEmpty())
+        assertEquals(listOf("/3", "/2"), reorderPlan.toFixSourceOrder.map { it.url })
+
+        // 4. Metadata edit + source_order change on same row: written via toChange only (not duplicated in toFixSourceOrder)
+        val dbMeta = listOf(ch("/1", 0, "Old"), ch("/2", 1))
+        val srcMeta = listOf(ch("/2", 0), ch("/1", 1, "Renamed"))
+        val renamed = mutableListOf<String>()
+        val metaPlan = planChapterSync(dbMeta, srcMeta) { db, _ -> renamed += db.url }
+        assertEquals(listOf("/1"), renamed)
+        assertEquals(listOf("/1"), metaPlan.toChange.map { it.url })
+        assertEquals(1, dbMeta[0].source_order)
+        assertEquals("Renamed", dbMeta[0].name)
+        assertEquals(listOf("/2"), metaPlan.toFixSourceOrder.map { it.url })
+
+        // 5. Legacy duplicate DB rows sharing a URL still receive source_order repair
+        val dbDupPrimary = ch("/1", 0)
+        val dbDupExtra = ch("/1", 99)
+        val srcDup = listOf(ch("/1", 0))
+        val dupPlan = planChapterSync(listOf(dbDupPrimary, dbDupExtra), srcDup)
+        assertTrue(dupPlan.toChange.isEmpty())
+        assertEquals(listOf("/1"), dupPlan.toFixSourceOrder.map { it.url })
+
+        // 6. No-op sync produces empty plan
+        val dbSame = listOf(ch("/1", 0), ch("/2", 1))
+        val srcSame = listOf(ch("/1", 0), ch("/2", 1))
+        val noopPlan = planChapterSync(dbSame, srcSame)
+        assertTrue(noopPlan.toAdd.isEmpty() && noopPlan.toChange.isEmpty() && noopPlan.toFixSourceOrder.isEmpty() && noopPlan.toDelete.isEmpty())
+    }
 }

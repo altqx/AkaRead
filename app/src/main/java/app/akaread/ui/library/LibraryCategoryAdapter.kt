@@ -2,6 +2,7 @@ package app.akaread.ui.library
 
 import android.view.HapticFeedbackConstants
 import android.view.View
+import androidx.recyclerview.widget.RecyclerView
 import app.akaread.di.fromAppGraph
 import eu.davidea.flexibleadapter.FlexibleAdapter
 import eu.davidea.flexibleadapter.items.IFlexible
@@ -16,6 +17,12 @@ import app.akaread.util.lang.removeArticles
 import app.akaread.util.system.isLTR
 import app.akaread.util.system.timeSpanFromNow
 import app.akaread.util.system.withDefContext
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import java.util.Locale
 
@@ -30,6 +37,19 @@ class LibraryCategoryAdapter(
     val sourceManager by fromAppGraph { it.sourceManager }
 
     private val preferences: PreferencesHelper by fromAppGraph { it.preferencesHelper }
+
+    private val db: DatabaseHelper by fromAppGraph { it.databaseHelper }
+
+    private val bubbleMetadataScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    internal val bubbleMetadataCache: LibraryBubbleMetadataCache by lazy {
+        LibraryBubbleMetadataCache(
+            loadLastFetchedByMangaId = ::loadLastFetchedByMangaId,
+            loadLastReadByMangaId = ::loadLastReadByMangaId,
+            loadPrimaryCategoryByMangaId = ::loadPrimaryCategoryByMangaId,
+            scope = bubbleMetadataScope,
+        )
+    }
 
     var showNumber = preferences.categoryNumberOfItems().get()
 
@@ -189,6 +209,90 @@ class LibraryCategoryAdapter(
         }
         isLongPressDragEnabled = libraryListener?.canDrag() == true && s.isNullOrBlank()
         setItemsPerCategoryMap()
+        prefetchBubbleMetadata()
+    }
+
+    override fun onDetachedFromRecyclerView(recyclerView: RecyclerView) {
+        super.onDetachedFromRecyclerView(recyclerView)
+        bubbleMetadataCache.clear()
+    }
+
+    private fun currentMangaIds(): List<Long> =
+        mangas.mapNotNull { item ->
+            if (item.manga.isBlank()) null else item.manga.id
+        }.distinct()
+
+    private fun prefetchBubbleMetadata() {
+        val sortModes = hashSetOf<LibrarySort>()
+        var hasDynamic = false
+        mangas.forEach { item ->
+            val category = item.header?.category ?: return@forEach
+            sortModes.add(category.sortingMode() ?: LibrarySort.DragAndDrop)
+            if (category.isDynamic) hasDynamic = true
+        }
+        bubbleMetadataCache.onDatasetChanged(
+            mangaIds = currentMangaIds(),
+            sortModes = sortModes,
+            hasDynamicCategory = hasDynamic,
+        )
+    }
+
+    private fun loadLastFetchedByMangaId(mangaIds: List<Long>): Map<Long, Long> {
+        val result = HashMap<Long, Long>(mangaIds.size)
+        // SQLite limits bound parameters to 999 prior to 3.32 (API 30).
+        mangaIds.chunked(SQLITE_BIND_CHUNK).forEach { chunk ->
+            db.getChapters(chunk).executeAsBlocking().forEach { chapter ->
+                val mangaId = chapter.manga_id ?: return@forEach
+                val prev = result[mangaId]
+                if (prev == null || chapter.date_fetch > prev) {
+                    result[mangaId] = chapter.date_fetch
+                }
+            }
+        }
+        return result
+    }
+
+    private fun loadLastReadByMangaId(mangaIds: List<Long>): Map<Long, Long> {
+        val histories = db.getAllHistory().executeAsBlocking()
+        if (histories.isEmpty()) return emptyMap()
+        val lastReadByChapterId = HashMap<Long, Long>(histories.size)
+        histories.forEach { history ->
+            val prev = lastReadByChapterId[history.chapter_id]
+            if (prev == null || history.last_read > prev) {
+                lastReadByChapterId[history.chapter_id] = history.last_read
+            }
+        }
+        val result = HashMap<Long, Long>()
+        mangaIds.chunked(SQLITE_BIND_CHUNK).forEach { chunk ->
+            db.getChapters(chunk).executeAsBlocking().forEach { chapter ->
+                val chapterId = chapter.id ?: return@forEach
+                val lastRead = lastReadByChapterId[chapterId] ?: return@forEach
+                val mangaId = chapter.manga_id ?: return@forEach
+                val prev = result[mangaId]
+                if (prev == null || lastRead > prev) {
+                    result[mangaId] = lastRead
+                }
+            }
+        }
+        return result
+    }
+
+    private fun loadPrimaryCategoryByMangaId(): Map<Long, String> {
+        val categoriesById =
+            db.getCategories().executeAsBlocking().mapNotNull { category ->
+                val id = category.id ?: return@mapNotNull null
+                id to category.name
+            }.toMap()
+        if (categoriesById.isEmpty()) return emptyMap()
+        val result = HashMap<Long, String>()
+        db.getAllMangaCategories().executeAsBlocking().forEach { link ->
+            if (!result.containsKey(link.manga_id)) {
+                categoriesById[link.category_id]?.let { name ->
+                    result[link.manga_id] = name
+                }
+            }
+        }
+        return result
     }
 
     private fun getFirstLetter(name: String): String {
@@ -203,8 +307,6 @@ class LibraryCategoryAdapter(
     }
 
     override fun onCreateBubbleText(position: Int): String {
-        val preferences: PreferencesHelper by fromAppGraph { it.preferencesHelper }
-        val db: DatabaseHelper by fromAppGraph { it.databaseHelper }
         val context = recyclerView.context
         if (position == itemCount - 1) return context.getString(R.string.bottom)
         return when (val item: IFlexible<*>? = getItem(position)) {
@@ -223,12 +325,15 @@ class LibraryCategoryAdapter(
                         when (getSort(position)) {
                             LibrarySort.DragAndDrop -> {
                                 if (item.header.category.isDynamic) {
-                                    val category =
-                                        db
-                                            .getCategoriesForManga(item.manga)
-                                            .executeAsBlocking()
-                                            .firstOrNull()
-                                            ?.name
+                                    val id = item.manga.id
+                                    if (id != null) {
+                                        bubbleMetadataCache.ensureLoadedForSort(
+                                            sort = LibrarySort.DragAndDrop,
+                                            isDynamicCategory = true,
+                                            mangaIdsProvider = ::currentMangaIds,
+                                        )
+                                    }
+                                    val category = id?.let(bubbleMetadataCache::primaryCategoryName)
                                     category ?: context.getString(R.string.default_value)
                                 } else {
                                     val title = item.manga.title
@@ -241,14 +346,24 @@ class LibraryCategoryAdapter(
                             }
                             LibrarySort.DateFetched -> {
                                 val id = item.manga.id ?: return ""
-                                val history = db.getChapters(id).executeAsBlocking()
-                                val last = history.maxOfOrNull { it.date_fetch }
+                                bubbleMetadataCache.ensureLoadedForSort(
+                                    sort = LibrarySort.DateFetched,
+                                    isDynamicCategory = false,
+                                    mangaIdsProvider = ::currentMangaIds,
+                                )
+                                val last =
+                                    bubbleMetadataCache.lastFetched(id)
+                                        ?: item.manga.latestUpload.takeIf { it > 0L }
                                 context.timeSpanFromNow(R.string.fetched_, last ?: 0, preferences)
                             }
                             LibrarySort.LastRead -> {
                                 val id = item.manga.id ?: return ""
-                                val history = db.getHistoryByMangaId(id).executeAsBlocking()
-                                val last = history.maxOfOrNull { it.last_read }
+                                bubbleMetadataCache.ensureLoadedForSort(
+                                    sort = LibrarySort.LastRead,
+                                    isDynamicCategory = false,
+                                    mangaIdsProvider = ::currentMangaIds,
+                                )
+                                val last = bubbleMetadataCache.lastRead(id)
                                 context.timeSpanFromNow(R.string.read_, last ?: 0, preferences)
                             }
                             LibrarySort.Unread -> {
@@ -367,5 +482,154 @@ class LibraryCategoryAdapter(
         fun manageCategory(position: Int)
 
         fun globalSearch(query: String)
+    }
+
+    private companion object {
+        const val SQLITE_BIND_CHUNK = 500
+    }
+}
+
+internal class LibraryBubbleMetadataCache(
+    private val loadLastFetchedByMangaId: (List<Long>) -> Map<Long, Long>,
+    private val loadLastReadByMangaId: (List<Long>) -> Map<Long, Long>,
+    private val loadPrimaryCategoryByMangaId: () -> Map<Long, String>,
+    private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
+    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+) {
+    @Volatile
+    private var lastFetchedByMangaId: Map<Long, Long> = emptyMap()
+
+    @Volatile
+    private var lastReadByMangaId: Map<Long, Long> = emptyMap()
+
+    @Volatile
+    private var primaryCategoryByMangaId: Map<Long, String> = emptyMap()
+
+    @Volatile
+    private var datasetGeneration: Long = 0L
+
+    @Volatile
+    private var dateFetchedRequestedGen: Long = -1L
+
+    @Volatile
+    private var lastReadRequestedGen: Long = -1L
+
+    @Volatile
+    private var primaryCategoryRequestedGen: Long = -1L
+
+    private var dateFetchedJob: Job? = null
+    private var lastReadJob: Job? = null
+    private var primaryCategoryJob: Job? = null
+
+    fun onDatasetChanged(
+        mangaIds: List<Long>,
+        sortModes: Set<LibrarySort>,
+        hasDynamicCategory: Boolean,
+    ) {
+        val gen = ++datasetGeneration
+        if (LibrarySort.DateFetched in sortModes) {
+            launchDateFetched(gen, mangaIds)
+        }
+        if (LibrarySort.LastRead in sortModes) {
+            launchLastRead(gen, mangaIds)
+        }
+        if (hasDynamicCategory && LibrarySort.DragAndDrop in sortModes) {
+            launchPrimaryCategory(gen, mangaIds)
+        }
+    }
+
+    fun ensureLoadedForSort(
+        sort: LibrarySort,
+        isDynamicCategory: Boolean,
+        mangaIdsProvider: () -> List<Long>,
+    ) {
+        val gen = datasetGeneration
+        when (sort) {
+            LibrarySort.DateFetched ->
+                if (dateFetchedRequestedGen != gen) {
+                    launchDateFetched(gen, mangaIdsProvider())
+                }
+            LibrarySort.LastRead ->
+                if (lastReadRequestedGen != gen) {
+                    launchLastRead(gen, mangaIdsProvider())
+                }
+            LibrarySort.DragAndDrop ->
+                if (isDynamicCategory && primaryCategoryRequestedGen != gen) {
+                    launchPrimaryCategory(gen, mangaIdsProvider())
+                }
+            else -> Unit
+        }
+    }
+
+    fun lastFetched(mangaId: Long): Long? = lastFetchedByMangaId[mangaId]
+
+    fun lastRead(mangaId: Long): Long? = lastReadByMangaId[mangaId]
+
+    fun primaryCategoryName(mangaId: Long): String? = primaryCategoryByMangaId[mangaId]
+
+    fun clear() {
+        dateFetchedJob?.cancel()
+        lastReadJob?.cancel()
+        primaryCategoryJob?.cancel()
+        dateFetchedJob = null
+        lastReadJob = null
+        primaryCategoryJob = null
+    }
+
+    private fun launchDateFetched(
+        generation: Long,
+        mangaIds: List<Long>,
+    ) {
+        dateFetchedRequestedGen = generation
+        dateFetchedJob?.cancel()
+        if (mangaIds.isEmpty()) {
+            lastFetchedByMangaId = emptyMap()
+            return
+        }
+        dateFetchedJob =
+            scope.launch(ioDispatcher) {
+                val loaded = loadLastFetchedByMangaId(mangaIds)
+                if (datasetGeneration == generation) {
+                    lastFetchedByMangaId = loaded
+                }
+            }
+    }
+
+    private fun launchLastRead(
+        generation: Long,
+        mangaIds: List<Long>,
+    ) {
+        lastReadRequestedGen = generation
+        lastReadJob?.cancel()
+        if (mangaIds.isEmpty()) {
+            lastReadByMangaId = emptyMap()
+            return
+        }
+        lastReadJob =
+            scope.launch(ioDispatcher) {
+                val loaded = loadLastReadByMangaId(mangaIds)
+                if (datasetGeneration == generation) {
+                    lastReadByMangaId = loaded
+                }
+            }
+    }
+
+    private fun launchPrimaryCategory(
+        generation: Long,
+        mangaIds: List<Long>,
+    ) {
+        primaryCategoryRequestedGen = generation
+        primaryCategoryJob?.cancel()
+        if (mangaIds.isEmpty()) {
+            primaryCategoryByMangaId = emptyMap()
+            return
+        }
+        primaryCategoryJob =
+            scope.launch(ioDispatcher) {
+                val loaded = loadPrimaryCategoryByMangaId()
+                if (datasetGeneration == generation) {
+                    primaryCategoryByMangaId = loaded
+                }
+            }
     }
 }

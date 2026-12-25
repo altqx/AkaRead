@@ -4,8 +4,6 @@ import android.content.Context
 import app.akaread.data.preference.PreferencesHelper
 import app.akaread.extension.ExtensionManager
 import app.akaread.extension.model.Extension
-import app.akaread.extension.model.LoadResult
-import app.akaread.extension.util.ExtensionLoader
 import eu.kanade.tachiyomi.network.GET
 import eu.kanade.tachiyomi.network.NetworkHelper
 import eu.kanade.tachiyomi.network.awaitSuccess
@@ -80,20 +78,13 @@ class ExtensionApi {
         prefetchedExtensions: List<Extension.Available>? = null,
     ): List<Extension.Available> =
         withIOContext {
-            val extensions = (prefetchedExtensions?.newestByPackage() ?: findExtensions()).associateBy { it.pkgName }
-
+            val extensions = prefetchedExtensions?.newestByPackage() ?: findExtensions()
             val extensionManager: ExtensionManager = AppGraph.get().extensionManager
-            val installedExtensions =
-                extensionManager.installedExtensionsFlow.value.ifEmpty {
-                    ExtensionLoader
-                        .loadExtensions(context)
-                        .filterIsInstance<LoadResult.Success>()
-                        .map { it.extension }
-                }
-
-            installedExtensions.mapNotNull { installed ->
-                extensions[installed.pkgName]?.takeIf { it.isUpdateFor(installed) }
-            }
+            resolveExtensionUpdates(
+                availableExtensions = extensions,
+                awaitInstalledLoaded = extensionManager::awaitLoaded,
+                installedExtensionsProvider = { extensionManager.installedExtensionsFlow.value },
+            )
         }
 
     fun getApkUrl(extension: ExtensionManager.ExtensionInfo): String =
@@ -104,6 +95,21 @@ class ExtensionApi {
         } else {
             "${extension.repoUrl.trimEnd('/')}/apk/${extension.apkName}"
         }
+}
+
+internal suspend fun resolveExtensionUpdates(
+    availableExtensions: List<Extension.Available>,
+    awaitInstalledLoaded: suspend () -> Unit,
+    installedExtensionsProvider: () -> List<Extension.Installed>,
+): List<Extension.Available> {
+    if (availableExtensions.isEmpty()) return emptyList()
+    awaitInstalledLoaded()
+    val installedExtensions = installedExtensionsProvider()
+    if (installedExtensions.isEmpty()) return emptyList()
+    val byPkg = availableExtensions.associateBy { it.pkgName }
+    return installedExtensions.mapNotNull { installed ->
+        byPkg[installed.pkgName]?.takeIf { it.isUpdateFor(installed) }
+    }
 }
 
 // Both background checks and the install screen must choose the same APK across repositories.
