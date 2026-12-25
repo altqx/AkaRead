@@ -60,6 +60,7 @@ import app.akaread.util.compose.AppComposeTheme
 import app.akaread.util.system.LocaleHelper
 import app.akaread.util.system.extensionIntentForText
 import app.akaread.util.system.launchIO
+import app.akaread.util.system.launchUI
 import app.akaread.util.system.withUIContext
 import app.akaread.util.view.activityBinding
 import app.akaread.util.view.fullAppBarHeight
@@ -69,6 +70,8 @@ import app.akaread.util.view.requestApplyInsetsWhenAttached
 import app.akaread.util.view.setOnQueryTextChangeListener
 import app.akaread.util.view.snack
 import app.akaread.util.view.withFadeTransaction
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import java.text.DecimalFormat
 
 open class GlobalSearchController(
@@ -97,11 +100,15 @@ open class GlobalSearchController(
 
     private var uiState by mutableStateOf(GlobalSearchState(isLoading = true))
     private var hasReceivedResults = false
+    private var hasRebuiltFirstResult = false
     private var topPaddingPx by mutableIntStateOf(0)
     private var bottomPaddingPx by mutableIntStateOf(0)
     private var coverContext: Context? = null
     private val coverRequestCache = mutableMapOf<Long, Pair<String?, ImageRequest>>()
     private val chapterInfoCache = mutableMapOf<Long, Pair<String?, Int>>()
+    private val sourceUiCache = HashMap<Long, Pair<GlobalSearchItem, GlobalSearchSourceUi>>()
+    private val chapterNumberFormat = DecimalFormat("#.#")
+    private var pendingUiRebuildJob: Job? = null
 
     private val searchHistory =
         SearchHistoryDelegate(
@@ -196,10 +203,14 @@ open class GlobalSearchController(
                             } ?: return@let
                         oldMangaItem.manga.favorite = stillFaved
                     }
-                    rebuildUiState()
+                    sourceUiCache.clear()
+                    scheduleRebuildUiState(immediate = true)
                     snack = view.snack(R.string.added_to_library)
                 },
-                onMangaMoved = { rebuildUiState() },
+                onMangaMoved = {
+                    sourceUiCache.clear()
+                    scheduleRebuildUiState(immediate = true)
+                },
                 onMangaDeleted = { presenter.confirmDeletion(manga) },
             )
         if (snack?.duration == Snackbar.LENGTH_INDEFINITE) {
@@ -253,7 +264,8 @@ open class GlobalSearchController(
             }
         }
         if (type == ControllerChangeType.POP_ENTER && lastPosition > -1) {
-            rebuildUiState()
+            sourceUiCache.clear()
+            scheduleRebuildUiState(immediate = true)
             lastPosition = -1
         }
     }
@@ -421,11 +433,14 @@ open class GlobalSearchController(
     }
 
     override fun onDestroyView(view: View) {
+        pendingUiRebuildJob?.cancel()
+        pendingUiRebuildJob = null
         adapter = null
         snack = null
         coverContext = null
         coverRequestCache.clear()
         chapterInfoCache.clear()
+        sourceUiCache.clear()
         searchHistory.onDestroyView()
         super.onDestroyView(view)
     }
@@ -480,7 +495,20 @@ open class GlobalSearchController(
         }
         hasReceivedResults = true
         lastSearchResult = searchResult
-        rebuildUiState()
+        val progress = computeGlobalSearchProgress(searchResult)
+        if (progress.progress == 0) {
+            hasRebuiltFirstResult = false
+            sourceUiCache.clear()
+        }
+        val hasAnyResults = searchResult.any { !it.results.isNullOrEmpty() }
+        val shouldFlushNow =
+            progress.progress == 0 ||
+                progress.remaining == 0 ||
+                (!hasRebuiltFirstResult && hasAnyResults)
+        if (hasAnyResults) {
+            hasRebuiltFirstResult = true
+        }
+        scheduleRebuildUiState(immediate = shouldFlushNow)
     }
 
     fun onMangaInitialized(
@@ -501,7 +529,7 @@ open class GlobalSearchController(
                             context?.getString(
                                 R.string.latest_,
                                 if (latestChapter >= 0f) {
-                                    DecimalFormat("#.#").format(latestChapter)
+                                    chapterNumberFormat.format(latestChapter)
                                 } else {
                                     context.getString(R.string.unknown)
                                 },
@@ -510,12 +538,30 @@ open class GlobalSearchController(
                     } else {
                         chapterInfoCache.remove(id)
                     }
-                    rebuildUiState()
+                    sourceUiCache.remove(source.id)
+                    scheduleRebuildUiState(immediate = false)
                 }
             }
         } else {
-            rebuildUiState()
+            sourceUiCache.remove(source.id)
+            scheduleRebuildUiState(immediate = false)
         }
+    }
+
+    private fun scheduleRebuildUiState(immediate: Boolean) {
+        if (immediate) {
+            pendingUiRebuildJob?.cancel()
+            pendingUiRebuildJob = null
+            rebuildUiState()
+            return
+        }
+        if (pendingUiRebuildJob?.isActive == true) return
+        pendingUiRebuildJob =
+            viewScope.launchUI {
+                delay(UI_REBUILD_COALESCE_MS)
+                pendingUiRebuildJob = null
+                rebuildUiState()
+            }
     }
 
     private fun rebuildUiState() {
@@ -529,10 +575,14 @@ open class GlobalSearchController(
                 progressState.remaining == 0 &&
                 lastSearchResult.isNotEmpty() &&
                 filtered.isEmpty()
+        if (sourceUiCache.size > lastSearchResult.size * 2 && lastSearchResult.isNotEmpty()) {
+            val activeIds = lastSearchResult.mapTo(HashSet(lastSearchResult.size)) { it.source.id }
+            sourceUiCache.keys.retainAll(activeIds)
+        }
         uiState =
             GlobalSearchState(
                 query = presenter.query,
-                sources = filtered.map { item -> item.toUi(context) },
+                sources = filtered.map { item -> toUiCached(item, context) },
                 isLoading = isInitialLoading,
                 loadingFooterVisible = showOnlyResults && progressState.remaining > 0,
                 showOnlyResults = showOnlyResults,
@@ -542,6 +592,19 @@ open class GlobalSearchController(
                 progress = progressState.progress,
                 total = progressState.total,
             )
+    }
+
+    private fun toUiCached(
+        item: GlobalSearchItem,
+        context: Context?,
+    ): GlobalSearchSourceUi {
+        val cached = sourceUiCache[item.source.id]
+        if (cached != null && cached.first === item) {
+            return cached.second
+        }
+        val ui = item.toUi(context)
+        sourceUiCache[item.source.id] = item to ui
+        return ui
     }
 
     private fun GlobalSearchItem.toUi(context: Context?): GlobalSearchSourceUi {
@@ -604,19 +667,23 @@ open class GlobalSearchController(
     private fun setHasResultsFilter(enabled: Boolean) {
         showOnlyResults = enabled
         preferences.onlySearchWithResults().set(enabled)
-        rebuildUiState()
+        scheduleRebuildUiState(immediate = true)
     }
 
     private fun setPinnedOnlyFilter(enabled: Boolean) {
         preferences.onlySearchPinned().set(enabled)
         presenter.refreshSourceFilter()
-        rebuildUiState()
+        scheduleRebuildUiState(immediate = true)
     }
 
     private fun setupFilterHeader() {
         if (extensionFilter.isNullOrEmpty()) {
             showOnlyResults = preferences.onlySearchWithResults().get()
         }
-        rebuildUiState()
+        scheduleRebuildUiState(immediate = true)
+    }
+
+    companion object {
+        internal const val UI_REBUILD_COALESCE_MS = 90L
     }
 }

@@ -33,6 +33,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -116,6 +117,8 @@ fun GlobalSearchScreen(
             Modifier
         }
 
+    val sourceKeys = remember(state.sources) { buildUniqueGlobalSearchSourceKeys(state.sources) }
+
     LazyColumn(
         state = listState,
         modifier = modifier.fillMaxSize().then(scrollModifier),
@@ -191,7 +194,7 @@ fun GlobalSearchScreen(
 
         itemsIndexed(
             items = state.sources,
-            key = { index, source -> "${source.sourceId}_$index" },
+            key = { index, source -> sourceKeys.getOrElse(index) { source.sourceId } },
             contentType = { _, _ -> "source_card" },
         ) { _, source ->
             GlobalSearchSourceCard(
@@ -343,6 +346,7 @@ fun MangaGridSection(
     onItemLongClick: (GlobalSearchMangaUi) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
+    val itemKeys = remember(mangas) { buildUniqueGlobalSearchMangaKeys(mangas) }
     LazyRow(
         modifier = modifier.fillMaxWidth().padding(bottom = 12.dp),
         contentPadding = PaddingValues(horizontal = 16.dp),
@@ -350,10 +354,7 @@ fun MangaGridSection(
     ) {
         itemsIndexed(
             items = mangas,
-            key = { index, manga ->
-                val id = manga.id
-                if (id != null && id != -1L) "${manga.sourceId}-$id-$index" else "${manga.sourceId}-${manga.title}-$index"
-            },
+            key = { index, _ -> itemKeys.getOrElse(index) { "idx-$index" } },
             contentType = { _, _ -> "global-search-manga" },
         ) { _, manga ->
             GlobalSearchMangaGridItem(
@@ -437,5 +438,32 @@ private fun GridBadge(
             modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp),
             maxLines = 1,
         )
+    }
+}
+
+internal fun buildUniqueGlobalSearchSourceKeys(sources: List<GlobalSearchSourceUi>): List<Any> {
+    if (sources.isEmpty()) return emptyList()
+    val counts = HashMap<Long, Int>(sources.size)
+    return sources.map { source ->
+        val count = (counts[source.sourceId] ?: 0) + 1
+        counts[source.sourceId] = count
+        if (count == 1) source.sourceId else "${source.sourceId}#$count"
+    }
+}
+
+internal fun buildUniqueGlobalSearchMangaKeys(mangas: List<GlobalSearchMangaUi>): List<Any> {
+    if (mangas.isEmpty()) return emptyList()
+    val counts = HashMap<Any, Int>(mangas.size)
+    return mangas.map { manga ->
+        val id = manga.id
+        val baseKey: Any =
+            if (id != null && id != -1L) {
+                "${manga.sourceId}-$id"
+            } else {
+                "${manga.sourceId}-${manga.title}"
+            }
+        val count = (counts[baseKey] ?: 0) + 1
+        counts[baseKey] = count
+        if (count == 1) baseKey else "$baseKey#$count"
     }
 }
