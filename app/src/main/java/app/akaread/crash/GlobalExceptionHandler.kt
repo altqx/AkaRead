@@ -42,6 +42,7 @@ class GlobalExceptionHandler internal constructor(
                     defaultHandler = currentHandler ?: Thread.UncaughtExceptionHandler { _, _ -> },
                     logException = { Timber.e(it) },
                     launchCrashScreen = { stackTrace ->
+                        runCatching { ExtensionSafeMode.recordCrash(applicationContext) }
                         val intent =
                             Intent(applicationContext, activityToBeLaunched).apply {
                                 putExtra(INTENT_EXTRA_STACK_TRACE, stackTrace)

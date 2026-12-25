@@ -17,6 +17,7 @@ import androidx.work.Configuration
 import app.akaread.extension.abi.ExtensionAbiRuntime
 import app.akaread.appwidget.AkaReadWidgetManager
 import app.akaread.crash.CrashActivity
+import app.akaread.crash.ExtensionSafeMode
 import app.akaread.crash.GlobalExceptionHandler
 import app.akaread.data.image.coil.CoilSetup
 import app.akaread.data.library.LibraryUpdateJob
@@ -73,6 +74,7 @@ open class App :
     @SuppressLint("LaunchActivityFromNotification")
     override fun onCreate() {
         super<Application>.onCreate()
+        ExtensionSafeMode.markProcessStarted()
         if (BuildConfig.DEBUG) Timber.plant(Timber.DebugTree())
         // TLS 1.3 support for Android 10 and below
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {

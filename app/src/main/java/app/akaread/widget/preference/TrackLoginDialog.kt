@@ -12,6 +12,7 @@ import com.bluelinelabs.conductor.ControllerChangeType
 import app.akaread.R
 import app.akaread.data.track.TrackService
 import app.akaread.data.track.kitsu.Kitsu
+import app.akaread.data.track.yamtrack.Yamtrack
 import app.akaread.di.AppGraph
 import app.akaread.ui.base.controller.compose.ComposeDialogController
 import app.akaread.util.system.toast
@@ -37,6 +38,14 @@ class TrackLoginDialog(
             null
         }
 
+    @StringRes
+    private val passwordLabelRes: Int? =
+        if (args.containsKey(KEY_PASSWORD_LABEL_RES)) {
+            args.getInt(KEY_PASSWORD_LABEL_RES)
+        } else {
+            null
+        }
+
     var canLogout = true
 
     val scope = CoroutineScope(Job() + Dispatchers.Main)
@@ -46,11 +55,15 @@ class TrackLoginDialog(
     constructor(
         service: TrackService,
         @StringRes usernameLabelRes: Int?,
+        @StringRes passwordLabelRes: Int? = null,
     ) : this(
         Bundle().apply {
             putInt(KEY_SERVICE_ID, service.id)
             if (usernameLabelRes != null) {
                 putInt(KEY_USERNAME_LABEL_RES, usernameLabelRes)
+            }
+            if (passwordLabelRes != null) {
+                putInt(KEY_PASSWORD_LABEL_RES, passwordLabelRes)
             }
         },
     )
@@ -58,6 +71,7 @@ class TrackLoginDialog(
     companion object {
         private const val KEY_SERVICE_ID = "key"
         private const val KEY_USERNAME_LABEL_RES = "username_label_res"
+        private const val KEY_PASSWORD_LABEL_RES = "password_label_res"
     }
 
     @Composable
@@ -66,9 +80,11 @@ class TrackLoginDialog(
         TrackLoginDialogContent(
             serviceName = context.getString(service.nameRes()),
             usernameLabelRes = usernameLabelRes,
+            passwordLabelRes = passwordLabelRes,
             initialUsername = service.getUsername(),
             initialPassword = service.getPassword(),
             isEmailKeyboard = service is Kitsu,
+            isUriKeyboard = service is Yamtrack,
             isLoggingIn = isLoggingIn,
             onLoginClick = { user, pass -> checkLogin(user, pass) },
         )

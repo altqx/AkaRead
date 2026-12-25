@@ -81,6 +81,7 @@ fun BackupSettingsScreen(
     var showIntervalDialog by remember { mutableStateOf(false) }
     var showNumberOfBackupsDialog by remember { mutableStateOf(false) }
     var showExportDialog by remember { mutableStateOf(false) }
+    var showCalibreDialog by remember { mutableStateOf(false) }
 
     val storageUsages by
         produceState(emptyList<StorageUsage>(), context) {
@@ -121,6 +122,7 @@ fun BackupSettingsScreen(
                 put("pref_storage_breakdown", 1)
                 put("pref_reindex_downloads", 1)
                 put("pref_offline_library", 1)
+                put("pref_calibre_wireless_push", 1)
                 put("storage_info", 2)
                 put("automatic_backups", 3)
                 put("backup_interval", 3)
@@ -240,6 +242,16 @@ fun BackupSettingsScreen(
                         highlighted = highlightedKey == "pref_offline_library",
                     )
                 }
+                item { shapes ->
+                    ClickPreferenceRow(
+                        title = stringResource(R.string.couch_calibre_wireless_title),
+                        summary = stringResource(R.string.couch_calibre_wireless_summary),
+                        onClick = { showCalibreDialog = true },
+                        showChevron = true,
+                        shapes = shapes,
+                        highlighted = highlightedKey == "pref_calibre_wireless_push",
+                    )
+                }
             }
         }
 
@@ -339,6 +351,9 @@ fun BackupSettingsScreen(
             },
             onDismiss = { showExportDialog = false },
         )
+    }
+    if (showCalibreDialog) {
+        CalibreWirelessDialog(onDismiss = { showCalibreDialog = false })
     }
 }
 

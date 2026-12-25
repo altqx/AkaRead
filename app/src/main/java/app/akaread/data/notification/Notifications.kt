@@ -91,6 +91,10 @@ object Notifications {
     const val CHANNEL_INCOGNITO_MODE = "incognito_mode_channel"
     const val ID_INCOGNITO_MODE = -701
 
+    const val CHANNEL_COUCH_EXTRAS = "couch_extras_channel"
+    const val ID_CALIBRE_SYNC = -801
+    const val ID_READER_CAST = -802
+
     private val deprecatedChannels =
         listOf(
             "backup_restore_channel",
@@ -252,6 +256,14 @@ object Notifications {
                 ).apply {
                     setShowBadge(false)
                     group = GROUP_APP_UPDATES
+                },
+                NotificationChannel(
+                    CHANNEL_COUCH_EXTRAS,
+                    context.getString(R.string.couch_notification_channel),
+                    NotificationManager.IMPORTANCE_LOW,
+                ).apply {
+                    setShowBadge(false)
+                    setSound(null, null)
                 },
             )
         context.notificationManager.createNotificationChannels(channels)

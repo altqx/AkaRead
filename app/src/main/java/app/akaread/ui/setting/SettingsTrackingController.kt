@@ -99,6 +99,7 @@ class SettingsTrackingController :
                     trackManager.hikka,
                     trackManager.mangaBaka,
                     trackManager.comick,
+                    trackManager.yamtrack,
                 ),
             aniList = trackManager.aniList,
             kitsu = trackManager.kitsu,
@@ -202,6 +203,16 @@ class SettingsTrackingController :
                     trackManager.comick.getLogoColor(),
                     true,
                 )
+            trackManager.yamtrack -> {
+                val dialog =
+                    TrackLoginDialog(
+                        service = trackManager.yamtrack,
+                        usernameLabelRes = R.string.couch_yamtrack_host_url,
+                        passwordLabelRes = R.string.couch_yamtrack_api_token,
+                    )
+                dialog.targetController = this@SettingsTrackingController
+                dialog.showDialog(hostRouter)
+            }
             else -> Unit
         }
     }
@@ -339,6 +350,16 @@ class SettingsTrackingController :
                 }
                 trackPreference(trackManager.comick) {
                     activity?.openInBrowser(ComickApi.authUrl(), trackManager.comick.getLogoColor(), true)
+                }
+                trackPreference(trackManager.yamtrack) {
+                    val dialog =
+                        TrackLoginDialog(
+                            service = trackManager.yamtrack,
+                            usernameLabelRes = R.string.couch_yamtrack_host_url,
+                            passwordLabelRes = R.string.couch_yamtrack_api_token,
+                        )
+                    dialog.targetController = this@SettingsTrackingController
+                    dialog.showDialog(router)
                 }
                 listPreference(activity) {
                     key = "mangabaka_default_status"

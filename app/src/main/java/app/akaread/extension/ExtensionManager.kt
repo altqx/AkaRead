@@ -5,6 +5,7 @@ import android.graphics.drawable.Drawable
 import android.os.Build
 import android.os.Parcelable
 import app.akaread.R
+import app.akaread.crash.ExtensionSafeMode
 import app.akaread.data.preference.PreferencesHelper
 import app.akaread.extension.api.ExtensionApi
 import app.akaread.extension.model.Extension
@@ -81,6 +82,9 @@ class ExtensionManager(
 
     private val _isInitialized = MutableStateFlow(false)
     val isInitialized = _isInitialized.asStateFlow()
+
+    private val _safeModeActive = MutableStateFlow(ExtensionSafeMode.isEnabled(context))
+    val safeModeActive = _safeModeActive.asStateFlow()
 
     private val initialLoadComplete = CompletableDeferred<Unit>()
 
@@ -193,17 +197,39 @@ class ExtensionManager(
             var installed: List<Extension.Installed> = emptyList()
             try {
                 preferences.migrateContentRatingPreferences()
-                publishLoadedExtensions(ExtensionLoader.loadExtensions(context))
-                installed = _installedExtensionsFlow.value
-                val available = _availableExtensionsFlow.value
-                if (available.isNotEmpty()) {
-                    updatedInstalledExtensionsStatuses(available)
+                if (ExtensionSafeMode.isEnabled(context)) {
+                    _safeModeActive.value = true
+                    publishLoadedExtensions(emptyList())
+                } else {
+                    _safeModeActive.value = false
+                    publishLoadedExtensions(ExtensionLoader.loadExtensions(context))
+                    installed = _installedExtensionsFlow.value
+                    val available = _availableExtensionsFlow.value
+                    if (available.isNotEmpty()) {
+                        updatedInstalledExtensionsStatuses(available)
+                    }
                 }
             } finally {
                 _isInitialized.value = true
                 initialLoadComplete.complete(Unit)
             }
-            launchSourceMigrators(installed)
+            if (installed.isNotEmpty()) {
+                launchSourceMigrators(installed)
+            }
+        }
+    }
+
+    fun enterSafeMode() {
+        ExtensionSafeMode.enable(context)
+        _safeModeActive.value = true
+        publishLoadedExtensions(emptyList())
+    }
+
+    fun exitSafeModeAndReload() {
+        ExtensionSafeMode.disable(context)
+        _safeModeActive.value = false
+        scope.launch {
+            reloadInstalledExtensions()
         }
     }
 
@@ -227,6 +253,12 @@ class ExtensionManager(
     }
 
     private suspend fun reloadInstalledExtensions() {
+        if (ExtensionSafeMode.isEnabled(context)) {
+            _safeModeActive.value = true
+            publishLoadedExtensions(emptyList())
+            return
+        }
+        _safeModeActive.value = false
         publishLoadedExtensions(ExtensionLoader.loadExtensions(context))
         updatedInstalledExtensionsStatuses(_availableExtensionsFlow.value)
         launchSourceMigrators(_installedExtensionsFlow.value)
@@ -288,6 +320,7 @@ class ExtensionManager(
     }
 
     private fun reloadNewlyTrustedExtensions() {
+        if (ExtensionSafeMode.isEnabled(context)) return
         val untrusted = _untrustedExtensionsFlow.value
         if (untrusted.isEmpty()) return
         val promoted = mutableListOf<Extension.Installed>()
@@ -486,6 +519,7 @@ class ExtensionManager(
         versionCode: Long,
         signatureHash: String,
     ) {
+        if (ExtensionSafeMode.isEnabled(context)) return
         val nowTrustedExtensions =
             synchronized(extensionsLock) {
                 val matching =

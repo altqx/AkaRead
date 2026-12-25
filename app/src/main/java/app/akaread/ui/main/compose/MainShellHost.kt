@@ -735,6 +735,46 @@ fun MainShellHost(
                         }
                     val restingBottomBarVisibleDp = with(density) { (restingBottomBarVisiblePx + activePeekPx).toDp() }
 
+                    if (state.safeModeActive) {
+                        Surface(
+                            shape = RoundedCornerShape(16.dp),
+                            color = MaterialTheme.colorScheme.errorContainer,
+                            contentColor = MaterialTheme.colorScheme.onErrorContainer,
+                            shadowElevation = 4.dp,
+                            modifier =
+                                Modifier
+                                    .align(Alignment.BottomCenter)
+                                    .fillMaxWidth()
+                                    .padding(
+                                        start = 16.dp,
+                                        end = 16.dp,
+                                        bottom = restingBottomBarVisibleDp + 12.dp,
+                                    ),
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier =
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 14.dp, vertical = 8.dp),
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.couch_safe_mode_banner_title),
+                                    style = MaterialTheme.typography.labelLarge,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                TextButton(
+                                    onClick = { state.onExitSafeModeClick?.invoke() },
+                                ) {
+                                    Text(text = stringResource(R.string.couch_safe_mode_banner_exit))
+                                }
+                            }
+                        }
+                    }
+
                     SnackbarHost(
                         hostState = state.snackbarHostState,
                         modifier =

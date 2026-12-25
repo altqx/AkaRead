@@ -14,6 +14,7 @@ import app.akaread.data.track.mangaupdates.MangaUpdates
 import app.akaread.data.track.myanimelist.MyAnimeList
 import app.akaread.data.track.shikimori.Shikimori
 import app.akaread.data.track.suwayomi.Suwayomi
+import app.akaread.data.track.yamtrack.Yamtrack
 import eu.kanade.tachiyomi.source.model.SManga
 
 class TrackManager(
@@ -32,6 +33,7 @@ class TrackManager(
         const val HIKKA = 10
         const val MANGABAKA = 11
         const val COMICK = 12
+        const val YAMTRACK = 13
 
         private val SERVICE_IDS =
             intArrayOf(
@@ -47,6 +49,7 @@ class TrackManager(
                 HIKKA,
                 MANGABAKA,
                 COMICK,
+                YAMTRACK,
             )
     }
 
@@ -62,6 +65,7 @@ class TrackManager(
     val hikka by lazy { Hikka(context, HIKKA) }
     val mangaBaka by lazy { MangaBaka(context, MANGABAKA) }
     val comick by lazy { Comick(context, COMICK) }
+    val yamtrack by lazy { Yamtrack(context, YAMTRACK) }
 
     val services by lazy {
         listOf(
@@ -77,6 +81,7 @@ class TrackManager(
             hikka,
             mangaBaka,
             comick,
+            yamtrack,
         )
     }
 
@@ -94,6 +99,7 @@ class TrackManager(
             HIKKA -> hikka
             MANGABAKA -> mangaBaka
             COMICK -> comick
+            YAMTRACK -> yamtrack
             else -> null
         }
 

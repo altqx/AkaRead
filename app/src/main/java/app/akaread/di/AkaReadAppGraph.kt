@@ -36,6 +36,7 @@ import app.akaread.data.bookmark.PageBookmarkBackupCodec
 import app.akaread.data.bookmark.PageBookmarkManager
 import app.akaread.data.cache.ChapterCache
 import app.akaread.data.cache.CoverCache
+import app.akaread.data.calibre.CalibreDiscoveryClient
 import app.akaread.data.community.ChapterDiscussionService
 import app.akaread.data.community.FranchiseRelationCache
 import app.akaread.data.community.FranchiseRelationGraph
@@ -77,6 +78,7 @@ import app.akaread.ui.eink.PaginatedLibraryController
 import app.akaread.ui.library.smart.CategoryAutoMoveEngine
 import app.akaread.ui.library.smart.CategorySubFolderManager
 import app.akaread.ui.library.smart.SmartCategoryManager
+import app.akaread.ui.reader.cast.ReaderCastCoordinator
 import app.akaread.ui.source.feeds.SavedSearchFeedManager
 import app.akaread.util.chapter.ChapterFilter
 import app.akaread.util.chapter.ScanlatorPriorityStore
@@ -172,6 +174,8 @@ interface AkaReadAppGraph {
     val yomitanDictionaryStore: YomitanDictionaryStore
     val srsVocabBuilder: SrsVocabBuilder
     val owOcrHttpBackend: OwOcrHttpBackend
+    val calibreDiscoveryClient: CalibreDiscoveryClient
+    val readerCastCoordinator: ReaderCastCoordinator
 
     @Provides
     @SingleIn(AppScope::class)
@@ -646,6 +650,17 @@ interface AkaReadAppGraph {
             endpointUrlProvider = { preferencesHelper.owOcrEndpointUrl().get() },
             json = json,
         )
+
+    @Provides
+    @SingleIn(AppScope::class)
+    fun provideCalibreDiscoveryClient(context: Context): CalibreDiscoveryClient = CalibreDiscoveryClient(context)
+
+    @Provides
+    @SingleIn(AppScope::class)
+    fun provideReaderCastCoordinator(
+        context: Context,
+        preferencesHelper: PreferencesHelper,
+    ): ReaderCastCoordinator = ReaderCastCoordinator(context, preferencesHelper)
     @DependencyGraph.Factory
     fun interface Factory {
         fun create(

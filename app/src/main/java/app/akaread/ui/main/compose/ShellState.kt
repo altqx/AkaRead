@@ -72,6 +72,8 @@ class MainShellState {
     var searchShowAllCategoriesChecked by mutableStateOf(false)
     var onSearchShowAllCategoriesClick by mutableStateOf<(() -> Unit)?>(null)
     var incognitoVisible by mutableStateOf(false)
+    var safeModeActive by mutableStateOf(false)
+    var onExitSafeModeClick by mutableStateOf<(() -> Unit)?>(null)
     var statusBarTransparent by mutableStateOf(false)
     var actionModeActive by mutableStateOf(false)
     var actionModeTitle by mutableStateOf<String?>(null)

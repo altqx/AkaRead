@@ -520,4 +520,18 @@ object PreferenceKeys {
     const val ereaderExportPreset = "pref_ereader_export_preset"
 
     const val downloadIndexMigrated = "__APP_STATE_download_index_migrated_v1"
+
+    const val calibreLastHost = "calibre_last_host"
+
+    const val calibreLastPort = "calibre_last_port"
+
+    val calibreWirelessPassword = Preference.privateKey("calibre_wireless_password")
+
+    const val calibreAllowRemoteDelete = "calibre_allow_remote_delete"
+
+    const val castReceiverPort = "cast_receiver_port"
+
+    const val castFitMode = "cast_fit_mode"
+
+    const val castOrientation = "cast_orientation"
 }

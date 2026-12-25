@@ -249,6 +249,11 @@ class SettingsBackupController : ComposeSettingsController() {
                     summaryRes = R.string.storage_offline_library_summary
                     onClick { router.pushController(OfflineLibraryController().withFadeTransaction()) }
                 }
+                preference {
+                    key = "pref_calibre_wireless_push"
+                    titleRes = R.string.couch_calibre_wireless_title
+                    summaryRes = R.string.couch_calibre_wireless_summary
+                }
             }
 
             preference {

@@ -102,6 +102,7 @@ import com.google.common.primitives.Ints.max
 import app.akaread.BuildConfig
 import app.akaread.Migrations
 import app.akaread.R
+import app.akaread.crash.ExtensionSafeMode
 import app.akaread.data.database.DatabaseHelper
 import app.akaread.data.download.DownloadJob
 import app.akaread.data.download.DownloadManager
@@ -440,6 +441,11 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
         }
 
         super.onCreate(savedInstanceState)
+        if (intent?.action == ExtensionSafeMode.ACTION_SAFE_MODE ||
+            intent?.getBooleanExtra(ExtensionSafeMode.EXTRA_START_IN_SAFE_MODE, false) == true
+        ) {
+            ExtensionSafeMode.enable(this)
+        }
         backPressedCallback =
             object : OnBackPressedCallback(enabled = true) {
                 var startTime: Long = 0
@@ -581,6 +587,14 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
         shellState.showSideRailToggle = !initialPortrait
         shellState.useLargeToolbar = preferences.useLargeToolbar().get()
         shellState.bottomNavVisible = this !is SearchActivity
+        shellState.safeModeActive = ExtensionSafeMode.isEnabled(this)
+        shellState.onExitSafeModeClick = {
+            extensionManager.exitSafeModeAndReload()
+            shellState.safeModeActive = false
+        }
+        extensionManager.safeModeActive
+            .onEach { shellState.safeModeActive = it }
+            .launchIn(lifecycleScope)
         applyRecentsBadge(downloadQueueSize = 0, hasDownloadQueue = false, downloading = false)
         refreshRecentsBadgeAsync()
 
@@ -1558,6 +1572,13 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
     }
 
     protected open fun handleIntentAction(intent: Intent): Boolean {
+        if (intent.action == ExtensionSafeMode.ACTION_SAFE_MODE ||
+            intent.getBooleanExtra(ExtensionSafeMode.EXTRA_START_IN_SAFE_MODE, false)
+        ) {
+            extensionManager.enterSafeMode()
+            shellState.safeModeActive = true
+            return true
+        }
         val notificationId = intent.getIntExtra("notificationId", -1)
         if (notificationId > -1) {
             NotificationReceiver.dismissNotification(

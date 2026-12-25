@@ -15,6 +15,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -41,6 +42,8 @@ fun CrashScreen(
     onCopyClick: () -> Unit,
     onShareClick: () -> Unit,
     onRestartClick: () -> Unit,
+    onRestartWithoutExtensionsClick: () -> Unit = {},
+    suggestSafeMode: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     Surface(
@@ -140,6 +143,27 @@ fun CrashScreen(
                             .padding(top = 8.dp),
                 ) {
                     Text(text = stringResource(R.string.crash_screen_restart_application))
+                }
+                if (suggestSafeMode) {
+                    FilledTonalButton(
+                        onClick = onRestartWithoutExtensionsClick,
+                        modifier =
+                            Modifier
+                                .fillMaxWidth()
+                                .padding(top = 8.dp),
+                    ) {
+                        Text(text = stringResource(R.string.couch_safe_mode_restart_without_extensions))
+                    }
+                } else {
+                    OutlinedButton(
+                        onClick = onRestartWithoutExtensionsClick,
+                        modifier =
+                            Modifier
+                                .fillMaxWidth()
+                                .padding(top = 8.dp),
+                    ) {
+                        Text(text = stringResource(R.string.couch_safe_mode_restart_without_extensions))
+                    }
                 }
             }
         }

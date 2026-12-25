@@ -109,6 +109,8 @@ import app.akaread.data.bookmark.PanelCropRect
 import app.akaread.di.appGraph
 import app.akaread.ui.reader.bookmark.PageBookmarkDraft
 import app.akaread.ui.reader.bookmark.ThumbnailScrubberPage
+import app.akaread.ui.reader.cast.CastRemoteCommand
+import app.akaread.ui.reader.cast.ReaderCastCoordinator
 import app.akaread.ui.reader.compose.ReaderChromeHandlers
 import app.akaread.ui.reader.compose.ReaderComposeChromeRoot
 import app.akaread.ui.reader.compose.ReaderComposeChromeState
@@ -322,6 +324,7 @@ class ReaderActivity :
 
     private val composeChromeState = ReaderComposeChromeState()
     private val epdWaveformController: EpdWaveformController by fromAppGraph { it.epdWaveformController }
+    private val castCoordinator: ReaderCastCoordinator by fromAppGraph { it.readerCastCoordinator }
     private var composeChromeView: ComposeView? = null
     private var needsReaderRecreateOnSettingsDismiss = false
     private var audioController: ReaderAudioController? = null
@@ -661,6 +664,22 @@ class ReaderActivity :
 
         binding.root.addOnLayoutChangeListener(rootPostureLayoutListener)
 
+        castCoordinator.state
+            .onEach { castState ->
+                composeChromeState.castState = castState
+            }.launchIn(lifecycleScope)
+
+        castCoordinator.commands
+            .onEach { command ->
+                when (command) {
+                    CastRemoteCommand.NEXT_PAGE -> viewer?.moveToNext()
+                    CastRemoteCommand.PREV_PAGE -> viewer?.moveToPrevious()
+                    CastRemoteCommand.NEXT_CHAPTER -> loadAdjacentChapterByDirection(true)
+                    CastRemoteCommand.PREV_CHAPTER -> loadAdjacentChapterByDirection(false)
+                    CastRemoteCommand.STOP -> castCoordinator.stopAll()
+                }
+            }.launchIn(lifecycleScope)
+
         lifecycleScope.launchUI {
             lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
                 WindowInfoTracker
@@ -677,11 +696,24 @@ class ReaderActivity :
         }
     }
 
+    override fun onStart() {
+        super.onStart()
+        castCoordinator.registerDisplayDiscovery()
+    }
+
+    override fun onStop() {
+        castCoordinator.dismissPresentation()
+        castCoordinator.unregisterDisplayDiscovery()
+        super.onStop()
+    }
+
     /**
      * Called when the activity is destroyed. Cleans up the viewer, configuration and any view.
      */
     override fun onDestroy() {
         binding.root.removeOnLayoutChangeListener(rootPostureLayoutListener)
+        castCoordinator.clearActiveChapter()
+        castCoordinator.stopAll()
         clearMarqueeCropPreview()
         pauseAutoScroll()
         audioController?.release()
@@ -1780,6 +1812,39 @@ class ReaderActivity :
             onOpenInBrowser = { openChapterInBrowser() },
             onShareChapterUrl = { shareChapterUrl() },
             onOpenChapterDiscussions = { openChapterDiscussions() },
+            onOpenCastSheet = {
+                castCoordinator.refreshAvailableDisplays()
+                composeChromeState.castRequiresPrivacyWarning =
+                    preferences.incognitoMode().get() ||
+                        (window.attributes.flags and WindowManager.LayoutParams.FLAG_SECURE) != 0
+                composeChromeState.castSheetVisible = true
+            },
+            onDismissCastSheet = { composeChromeState.castSheetVisible = false },
+            onCastSelectExternalDisplay = { displayId ->
+                if (castCoordinator.startExternalDisplay(this, displayId)) {
+                    syncActiveCastPosition()
+                } else {
+                    toast(R.string.unknown_error)
+                }
+            },
+            onCastStartWebReceiver = {
+                syncActiveCastPosition()
+                if (castCoordinator.startWebReceiver() == null) {
+                    toast(R.string.unknown_error)
+                }
+            },
+            onCastCopyUrl = { url ->
+                getSystemService<ClipboardManager>()?.setPrimaryClip(
+                    ClipData.newPlainText(getString(R.string.couch_cast_action), url),
+                )
+                if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+                    toast(getString(R.string._copied_to_clipboard, getString(R.string.couch_cast_action)))
+                }
+            },
+            onCastStop = { castCoordinator.stopAll() },
+            onCastRemoteCommand = { castCoordinator.dispatchRemoteCommand(it) },
+            onCastFitModeChange = { castCoordinator.updateConfig(fitMode = it) },
+            onCastOrientationChange = { castCoordinator.updateConfig(orientation = it) },
             onSeekProgressChange = { onComposeSeekProgressChange(it) },
             onSeekProgressFinished = { onComposeSeekFinished() },
             onPreviousChapter = { loadAdjacentChapterByDirection(false) },
@@ -3111,6 +3176,7 @@ class ReaderActivity :
         syncComposeTopBarChapterState(chapter)
         syncChapterAudioState(viewerChapters.currChapter, force = true)
         audioController?.onChapterChanged(viewerChapters.currChapter)
+        syncActiveCastPosition(viewerChapters.currChapter, currentPageIndexForJump)
         composeChromeState.hasMultiplePages = currentChapterPageCount > 1
         composeChromeState.hasPreviousChapter = viewerChapters.prevChapter != null
         composeChromeState.hasNextChapter = viewerChapters.nextChapter != null
@@ -3308,6 +3374,18 @@ class ReaderActivity :
         }
     }
 
+    private fun syncActiveCastPosition(
+        chapter: ReaderChapter? = viewModel.getCurrentChapter(),
+        pageIndex: Int = currentPageIndexForJump,
+    ) {
+        val seriesTitle = viewModel.manga?.title.orEmpty()
+        castCoordinator.updateActiveReaderPosition(
+            seriesTitle = seriesTitle,
+            chapter = chapter,
+            pageIndex = pageIndex,
+        )
+    }
+
     private fun refreshChapters() {
         binding.chaptersSheet.chaptersBottomSheet.refreshList()
     }
@@ -3364,6 +3442,7 @@ class ReaderActivity :
         val chapterId = page.chapter.chapter.id
         currentChapterIdForJump = chapterId
         currentPageIndexForJump = page.index
+        syncActiveCastPosition(page.chapter, page.index)
         observePageBookmarksForChapter(chapterId)
         syncCurrentPageBookmarkIndicator()
         composeChromeState.hasDualSpread = hasExtraPage

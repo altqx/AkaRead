@@ -73,6 +73,7 @@ class CrashActivity : BaseActivity<CrashComposeBinding>() {
 
         val stackTrace = GlobalExceptionHandler.getStackTraceFromIntent(intent)
         val subtitle = getString(R.string.crash_screen_description, getString(R.string.app_name))
+        val suggestSafeMode = ExtensionSafeMode.shouldSuggestSafeMode(this)
 
         composeView.setContent {
             val density = LocalDensity.current
@@ -84,6 +85,7 @@ class CrashActivity : BaseActivity<CrashComposeBinding>() {
                     topPadding = with(density) { topPaddingPx.toDp() },
                     endPadding = with(density) { endPaddingPx.toDp() },
                     bottomPadding = with(density) { bottomPaddingPx.toDp() },
+                    suggestSafeMode = suggestSafeMode,
                     onCopyClick = {
                         val label = getString(R.string.crash_screen_title)
                         val text = stackTrace.orEmpty()
@@ -102,6 +104,16 @@ class CrashActivity : BaseActivity<CrashComposeBinding>() {
                     onRestartClick = {
                         finishAffinity()
                         startActivity(Intent(this@CrashActivity, MainActivity::class.java))
+                    },
+                    onRestartWithoutExtensionsClick = {
+                        ExtensionSafeMode.enable(this@CrashActivity)
+                        val safeIntent =
+                            Intent(this@CrashActivity, MainActivity::class.java).apply {
+                                putExtra(ExtensionSafeMode.EXTRA_START_IN_SAFE_MODE, true)
+                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+                            }
+                        finishAffinity()
+                        startActivity(safeIntent)
                     },
                 )
             }

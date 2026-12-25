@@ -42,6 +42,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.outlined.MusicNote
 import androidx.compose.material.icons.outlined.MusicOff
+import androidx.compose.material.icons.rounded.Cast
+import androidx.compose.material.icons.rounded.CastConnected
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -96,6 +98,12 @@ import app.akaread.presentation.reader.ReaderVerticalSeekBar
 import app.akaread.ui.base.MaterialMenuSheet
 import app.akaread.ui.main.compose.rememberBlurBarsEnabled
 import app.akaread.ui.reader.AutoScrollSpeed
+import app.akaread.ui.reader.cast.CastFitMode
+import app.akaread.ui.reader.cast.CastMode
+import app.akaread.ui.reader.cast.CastOrientation
+import app.akaread.ui.reader.cast.CastRemoteCommand
+import app.akaread.ui.reader.cast.CastSessionState
+import app.akaread.ui.reader.cast.ReaderCastSheetContent
 import app.akaread.ui.reader.bookmark.ChapterThumbnailScrubberSheetContent
 import app.akaread.ui.reader.bookmark.GoToPageDialog
 import app.akaread.ui.reader.bookmark.PageBookmarkDraft
@@ -175,6 +183,9 @@ class ReaderComposeChromeState {
     var pageActionSheetVisible by mutableStateOf(false)
     var pageActionSheetItems by mutableStateOf<List<MaterialMenuSheet.MenuSheetItem>>(emptyList())
     var discussionSheet by mutableStateOf(DiscussionSheetState())
+    var castSheetVisible by mutableStateOf(false)
+    var castState by mutableStateOf(CastSessionState())
+    var castRequiresPrivacyWarning by mutableStateOf(false)
 
     var currentPageIndex by mutableIntStateOf(0)
     var showPageDogEar by mutableStateOf(true)
@@ -307,6 +318,15 @@ data class ReaderChromeHandlers(
     val onTabletopOpenChapters: () -> Unit = {},
     val onTabletopOpenSettings: () -> Unit = {},
     val onToggleTabletopDeckDim: () -> Unit = {},
+    val onOpenCastSheet: () -> Unit = {},
+    val onDismissCastSheet: () -> Unit = {},
+    val onCastSelectExternalDisplay: (Int) -> Unit = {},
+    val onCastStartWebReceiver: () -> Unit = {},
+    val onCastCopyUrl: (String) -> Unit = {},
+    val onCastStop: () -> Unit = {},
+    val onCastRemoteCommand: (CastRemoteCommand) -> Unit = {},
+    val onCastFitModeChange: (CastFitMode) -> Unit = {},
+    val onCastOrientationChange: (CastOrientation) -> Unit = {},
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -402,6 +422,19 @@ fun ReaderComposeChromeRoot(
                                 },
                         )
                     }
+                }
+                IconButton(onClick = handlers.onOpenCastSheet) {
+                    val isCasting = state.castState.mode != CastMode.IDLE
+                    Icon(
+                        imageVector = if (isCasting) Icons.Rounded.CastConnected else Icons.Rounded.Cast,
+                        contentDescription = stringResource(R.string.couch_cast_action),
+                        tint =
+                            if (isCasting) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                LocalContentColor.current
+                            },
+                    )
                 }
                 IconButton(onClick = handlers.onToggleAutoScroll) {
                     Icon(
@@ -903,6 +936,27 @@ fun ReaderComposeChromeRoot(
                     links = state.discussionSheet.links,
                     onLinkClick = handlers.onDiscussionLinkClick,
                     showDragHandle = false,
+                )
+            }
+        }
+
+        if (state.castSheetVisible) {
+            val castSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+            ModalBottomSheet(
+                onDismissRequest = handlers.onDismissCastSheet,
+                sheetState = castSheetState,
+                containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+            ) {
+                ReaderCastSheetContent(
+                    state = state.castState,
+                    requiresPrivacyWarning = state.castRequiresPrivacyWarning,
+                    onSelectExternalDisplay = handlers.onCastSelectExternalDisplay,
+                    onStartWebReceiver = handlers.onCastStartWebReceiver,
+                    onCopyUrl = handlers.onCastCopyUrl,
+                    onStopCasting = handlers.onCastStop,
+                    onRemoteCommand = handlers.onCastRemoteCommand,
+                    onFitModeChange = handlers.onCastFitModeChange,
+                    onOrientationChange = handlers.onCastOrientationChange,
                 )
             }
         }

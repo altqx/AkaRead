@@ -1027,4 +1027,18 @@ class PreferencesHelper(
     fun ereaderExportPreset() = flowPrefs.getString(Keys.ereaderExportPreset, "ORIGINAL")
 
     fun downloadIndexMigrated() = flowPrefs.getBoolean(Keys.downloadIndexMigrated, false)
+
+    fun calibreLastHost() = flowPrefs.getString(Keys.calibreLastHost, "")
+
+    fun calibreLastPort() = flowPrefs.getInt(Keys.calibreLastPort, 9090)
+
+    fun calibreWirelessPassword() = flowPrefs.getString(Keys.calibreWirelessPassword, "")
+
+    fun calibreAllowRemoteDelete() = flowPrefs.getBoolean(Keys.calibreAllowRemoteDelete, false)
+
+    fun castReceiverPort() = flowPrefs.getInt(Keys.castReceiverPort, 8765)
+
+    fun castFitMode() = flowPrefs.getString(Keys.castFitMode, "fit_screen")
+
+    fun castOrientation() = flowPrefs.getString(Keys.castOrientation, "normal")
 }

@@ -58,6 +58,8 @@ fun TrackLoginDialogContent(
     isLoggingIn: Boolean,
     onLoginClick: (username: String, password: String) -> Unit,
     modifier: Modifier = Modifier,
+    @StringRes passwordLabelRes: Int? = null,
+    isUriKeyboard: Boolean = false,
     errorMessage: String? = null,
     onDismiss: (() -> Unit)? = null,
 ) {
@@ -145,7 +147,12 @@ fun TrackLoginDialogContent(
             shape = RoundedCornerShape(14.dp),
             keyboardOptions =
                 KeyboardOptions(
-                    keyboardType = if (isEmailKeyboard) KeyboardType.Email else KeyboardType.Text,
+                    keyboardType =
+                        when {
+                            isEmailKeyboard -> KeyboardType.Email
+                            isUriKeyboard -> KeyboardType.Uri
+                            else -> KeyboardType.Text
+                        },
                     imeAction = ImeAction.Next,
                 ),
             modifier =
@@ -156,7 +163,7 @@ fun TrackLoginDialogContent(
         OutlinedTextField(
             value = password,
             onValueChange = { password = it },
-            label = { Text(text = stringResource(R.string.password)) },
+            label = { Text(text = stringResource(passwordLabelRes ?: R.string.password)) },
             singleLine = true,
             enabled = !isLoggingIn,
             shape = RoundedCornerShape(14.dp),
