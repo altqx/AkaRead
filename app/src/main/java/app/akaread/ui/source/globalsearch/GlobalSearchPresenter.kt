@@ -17,23 +17,26 @@ import app.akaread.ui.source.searchhistory.SavedFilter
 import app.akaread.ui.source.searchhistory.applyTo
 import app.akaread.util.chapter.syncChaptersWithSource
 import app.akaread.util.manga.duplicateLibraryMangaIds
-import app.akaread.util.system.launchIO
 import app.akaread.util.system.launchUI
 import app.akaread.util.system.withIOContext
 import app.akaread.util.system.withUIContext
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableSharedFlow
-import kotlinx.coroutines.flow.launchIn
-import kotlinx.coroutines.flow.onEach
 import app.akaread.di.AppGraph
 import app.akaread.di.fromAppGraph
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.withTimeout
 import timber.log.Timber
+import java.io.IOException
 import java.util.Date
 
 /**
@@ -68,6 +71,7 @@ open class GlobalSearchPresenter(
 
     private val itemsLock = Any()
     private val cachedResultsBySourceId = hashMapOf<Long, GlobalSearchItem>()
+    private var pendingPinnedSourceIds: Set<String> = emptySet()
     private var searchGeneration = 0
 
     var query = ""
@@ -90,7 +94,7 @@ open class GlobalSearchPresenter(
     val hasFilters: Boolean
         get() = savedFilters.isNotEmpty() || pendingFilters?.first?.isNotEmpty() == true
 
-    private val fetchImageFlow = MutableSharedFlow<Pair<List<Manga>, Source>>()
+    private val fetchImageFlow = MutableSharedFlow<Pair<List<Manga>, Source>>(extraBufferCapacity = 64)
 
     private var fetchImageJob: Job? = null
 
@@ -100,7 +104,14 @@ open class GlobalSearchPresenter(
 
     var items: List<GlobalSearchItem> = emptyList()
 
-    private val semaphore = Semaphore(5)
+    private val semaphore = Semaphore(DEFAULT_SEARCH_CONCURRENCY)
+    private val fetchImageSemaphore = Semaphore(DEFAULT_FETCH_IMAGE_CONCURRENCY)
+    private val publishCoalescer =
+        GlobalSearchPublishCoalescer(
+            scope = presenterScope,
+            windowMs = DEFAULT_PUBLISH_COALESCE_WINDOW_MS,
+            onFlush = { flushPublishedItems() },
+        )
 
     override fun onCreate() {
         super.onCreate()
@@ -273,6 +284,7 @@ open class GlobalSearchPresenter(
         filtersSourceId = newFiltersSourceId
 
         val pinnedSourceIds = preferences.pinnedCatalogues().get()
+        publishCoalescer.reset()
         val (initialItems, generation) =
             synchronized(itemsLock) {
                 if (!shouldReuse) {
@@ -280,6 +292,7 @@ open class GlobalSearchPresenter(
                     cachedResultsBySourceId.clear()
                     loadTime.clear()
                 }
+                pendingPinnedSourceIds = pinnedSourceIds
                 val merged =
                     mergeGlobalSearchItems(
                         sources = sources,
@@ -332,12 +345,13 @@ open class GlobalSearchPresenter(
                                         )
                                         return@mainLaunch
                                     }
-                                    source
-                                        .getSearchManga(1, query, filterList)
-                                        .mangas
-                                        .let { savedSearchFeedManager.filterResults(it) }
-                                        .take(10)
-                                        .map { networkToLocalManga(it, source.id) }
+                                    val rawMangas =
+                                        withSourceSearchTimeout(DEFAULT_SOURCE_SEARCH_TIMEOUT_MS) {
+                                            source.getSearchManga(1, query, filterList)
+                                        }.mangas
+                                            .let { savedSearchFeedManager.filterResults(it) }
+                                            .take(10)
+                                    withIOContext { networkToLocalMangas(rawMangas, source.id) }
                                 } catch (e: CancellationException) {
                                     throw e
                                 } catch (t: Throwable) {
@@ -398,19 +412,39 @@ open class GlobalSearchPresenter(
         generation: Int,
     ) {
         currentCoroutineContext().ensureActive()
-        val updatedItems =
+        val allComplete =
             synchronized(itemsLock) {
                 if (generation != searchGeneration) return
                 cachedResultsBySourceId[result.source.id] = result
                 if (items.none { it.source.id == result.source.id }) return
+                pendingPinnedSourceIds = pinnedSourceIds
+                items.all { cachedResultsBySourceId[it.source.id]?.isComplete == true }
+            }
+        publishCoalescer.requestEmit(
+            hasResults = !result.results.isNullOrEmpty(),
+            allComplete = allComplete,
+        )
+    }
+
+    private suspend fun flushPublishedItems() {
+        val generation =
+            synchronized(itemsLock) {
                 val next =
                     items
-                        .map { item -> if (item.source.id == result.source.id) result else item }
-                        .sortGlobalSearchItems(pinnedSourceIds, loadTime)
+                        .map { item -> cachedResultsBySourceId[item.source.id] ?: item }
+                        .sortGlobalSearchItems(pendingPinnedSourceIds, loadTime)
                 items = next
-                next
+                searchGeneration
             }
-        withUIContext { view?.setItems(updatedItems) }
+        withUIContext {
+            val latest =
+                synchronized(itemsLock) {
+                    if (generation != searchGeneration) null else items
+                }
+            if (latest != null) {
+                view?.setItems(latest)
+            }
+        }
     }
 
     /**
@@ -422,8 +456,10 @@ open class GlobalSearchPresenter(
         manga: List<Manga>,
         source: Source,
     ) {
-        presenterScope.launch {
-            fetchImageFlow.emit(Pair(manga, source))
+        if (!fetchImageFlow.tryEmit(Pair(manga, source))) {
+            presenterScope.launch {
+                fetchImageFlow.emit(Pair(manga, source))
+            }
         }
     }
 
@@ -433,29 +469,36 @@ open class GlobalSearchPresenter(
     private fun initializeFetchImageSubscription() {
         fetchImageJob?.cancel()
         fetchImageJob =
-            fetchImageFlow
-                .onEach { (mangaList, source) ->
+            presenterScope.launch {
+                fetchImageFlow.collect { (mangaList, source) ->
+                    val fetchChapters = preferences.fetchMangaChapters().get()
                     mangaList
-                        .filter { (it.thumbnail_url == null && !it.initialized) || preferences.fetchMangaChapters().get() }
-                        .forEach {
-                            presenterScope.launchIO {
-                                try {
-                                    val manga = getMangaDetails(it, source)
-                                    withUIContext {
-                                        view?.onMangaInitialized(source as CatalogueSource, manga)
-                                    }
-                                } catch (e: CancellationException) {
-                                    throw e
-                                } catch (t: Throwable) {
-                                    if (t is VirtualMachineError && t !is StackOverflowError) throw t
-                                    Timber.e(t)
-                                    withUIContext {
-                                        view?.onMangaInitialized(source as CatalogueSource, it)
+                        .filter { (it.thumbnail_url == null && !it.initialized) || fetchChapters }
+                        .forEach { manga ->
+                            launch(Dispatchers.IO) {
+                                fetchImageSemaphore.withPermit {
+                                    try {
+                                        val initialized =
+                                            withSourceSearchTimeout(DEFAULT_SOURCE_SEARCH_TIMEOUT_MS) {
+                                                getMangaDetails(manga, source)
+                                            }
+                                        withUIContext {
+                                            view?.onMangaInitialized(source as CatalogueSource, initialized)
+                                        }
+                                    } catch (e: CancellationException) {
+                                        throw e
+                                    } catch (t: Throwable) {
+                                        if (t is VirtualMachineError && t !is StackOverflowError) throw t
+                                        Timber.e(t)
+                                        withUIContext {
+                                            view?.onMangaInitialized(source as CatalogueSource, manga)
+                                        }
                                     }
                                 }
                             }
                         }
-                }.launchIn(presenterScope)
+                }
+            }
     }
 
     /**
@@ -482,6 +525,11 @@ open class GlobalSearchPresenter(
         return manga
     }
 
+    protected open fun networkToLocalMangas(
+        sMangas: List<SManga>,
+        sourceId: Long,
+    ): List<Manga> = db.networkToLocalMangas(sMangas, sourceId).executeAsBlocking()
+
     /**
      * Returns a manga from the database for the given manga from network. It creates a new entry
      * if the manga is not yet in the database.
@@ -492,26 +540,94 @@ open class GlobalSearchPresenter(
     protected open fun networkToLocalManga(
         sManga: SManga,
         sourceId: Long,
-    ): Manga {
-        var localManga = db.getManga(sManga.url, sourceId).executeAsBlocking()
-        if (localManga == null) {
-            val newManga = Manga.create(sManga.url, sManga.title, sourceId)
-            newManga.copyFrom(sManga)
-            val result = db.insertManga(newManga).executeAsBlocking()
-            newManga.id = result.insertedId()
-            localManga = newManga
-        } else if (!localManga.favorite) {
-            // if the manga isn't a favorite, set its display title from source
-            // if it later becomes a favorite, updated title will go to db
-            localManga.title = sManga.title
-            // Keep the cover URL fresh too: sources rotate/expire thumbnail URLs, and a stale one
-            // would otherwise keep failing until the details page refreshes the manga.
-            val thumbnailUrl = sManga.thumbnail_url
-            if (!thumbnailUrl.isNullOrBlank() && thumbnailUrl != localManga.thumbnail_url) {
-                localManga.thumbnail_url = thumbnailUrl
-                db.updateMangaThumbnail(localManga).executeAsBlocking()
+    ): Manga = db.networkToLocalMangas(listOf(sManga), sourceId).executeAsBlocking().first()
+
+    companion object {
+        const val DEFAULT_SEARCH_CONCURRENCY = 8
+        const val DEFAULT_FETCH_IMAGE_CONCURRENCY = 4
+        const val DEFAULT_SOURCE_SEARCH_TIMEOUT_MS = 12_000L
+        const val DEFAULT_PUBLISH_COALESCE_WINDOW_MS = 90L
+    }
+}
+
+internal suspend fun <T> withSourceSearchTimeout(
+    timeoutMs: Long,
+    block: suspend () -> T,
+): T =
+    try {
+        withTimeout(timeoutMs) {
+            block()
+        }
+    } catch (e: TimeoutCancellationException) {
+        currentCoroutineContext().ensureActive()
+        throw IOException("Search timed out after ${timeoutMs / 1000L}s", e)
+    }
+
+internal class GlobalSearchPublishCoalescer(
+    private val scope: CoroutineScope,
+    private val windowMs: Long = GlobalSearchPresenter.DEFAULT_PUBLISH_COALESCE_WINDOW_MS,
+    private val onFlush: suspend () -> Unit,
+) {
+    private val lock = Any()
+    private var pendingJob: Job? = null
+    private var dirty = false
+    private var generation = 0
+    private var hasFlushedCompletion = false
+    private var hasFlushedNonEmptyResult = false
+
+    fun reset() {
+        synchronized(lock) {
+            generation++
+            pendingJob?.cancel()
+            pendingJob = null
+            dirty = false
+            hasFlushedCompletion = false
+            hasFlushedNonEmptyResult = false
+        }
+    }
+
+    suspend fun requestEmit(
+        hasResults: Boolean,
+        allComplete: Boolean,
+    ) {
+        val gen: Int
+        val immediate: Boolean
+        synchronized(lock) {
+            gen = generation
+            val firstCompletion = !hasFlushedCompletion
+            val firstNonEmpty = hasResults && !hasFlushedNonEmptyResult
+            if (firstCompletion) hasFlushedCompletion = true
+            if (firstNonEmpty) hasFlushedNonEmptyResult = true
+            immediate = firstCompletion || firstNonEmpty || allComplete
+            if (immediate) {
+                pendingJob?.cancel()
+                pendingJob = null
+                dirty = false
+            } else {
+                dirty = true
+                if (pendingJob?.isActive != true) {
+                    pendingJob =
+                        scope.launch {
+                            delay(windowMs)
+                            val shouldFlush =
+                                synchronized(lock) {
+                                    pendingJob = null
+                                    if (gen != generation || !dirty) {
+                                        false
+                                    } else {
+                                        dirty = false
+                                        true
+                                    }
+                                }
+                            if (shouldFlush) {
+                                onFlush()
+                            }
+                        }
+                }
             }
         }
-        return localManga
+        if (immediate) {
+            onFlush()
+        }
     }
 }

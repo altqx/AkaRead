@@ -21,9 +21,9 @@ import androidx.compose.material3.Surface
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
@@ -101,6 +101,7 @@ import app.akaread.util.view.updateGradiantBGRadius
 import app.akaread.di.AppGraph
 import app.akaread.di.fromAppGraph
 import app.akaread.util.view.withFadeTransaction
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
@@ -129,8 +130,10 @@ class BrowseController :
     private var cachedLastUsed: SourceItem? = null
     private var sourcesLoaded = false
     private var hasCreatedView = false
-    private var topPaddingPx by mutableIntStateOf(0)
-    private var bottomPaddingPx by mutableIntStateOf(0)
+    private var topPaddingPx = 0
+    private var bottomPaddingPx = 0
+    private var lastHistoryTopPadding = -1
+    private var lastHistoryBottomPadding = -1
     private var sheetSlideProgress by mutableFloatStateOf(0f)
     private var sheetOverlayActive by mutableStateOf(false)
 
@@ -205,13 +208,18 @@ class BrowseController :
             val density = LocalDensity.current
             AppComposeTheme {
                 val shellState = mainShellState
-                LaunchedEffect(
-                    shellState?.restingTopPaddingPx,
-                    shellState?.restingBottomPaddingPx,
-                    shellState?.bottomBarHiddenProgress,
-                    shellState?.bottomNavVisible,
-                ) {
-                    setBottomPadding()
+                LaunchedEffect(shellState) {
+                    if (shellState == null) return@LaunchedEffect
+                    snapshotFlow {
+                        BrowseShellPaddingSnapshot(
+                            restingTopPaddingPx = shellState.restingTopPaddingPx,
+                            restingBottomPaddingPx = shellState.restingBottomPaddingPx,
+                            bottomBarHiddenProgress = shellState.bottomBarHiddenProgress,
+                            bottomNavVisible = shellState.bottomNavVisible,
+                        )
+                    }.distinctUntilChanged().collect {
+                        setBottomPadding()
+                    }
                 }
                 val peekExtraBottom = 68.dp
                 val restingBottomDp = with(density) { (shellState?.restingBottomPaddingPx ?: 0).toDp() }
@@ -266,7 +274,7 @@ class BrowseController :
         if (activity != null) {
             updateTitleAndMenu()
         }
-        setBottomPadding()
+        setBottomPadding(updateSheet = true)
     }
 
     private fun setupWindowInsets() {
@@ -291,7 +299,11 @@ class BrowseController :
                 } else {
                     ogRadius to ogRadius
                 }
-            searchHistory.view?.setContentPadding(top = topPaddingPx, bottom = bottomPaddingPx)
+            if (lastHistoryTopPadding != topPaddingPx || lastHistoryBottomPadding != bottomPaddingPx) {
+                lastHistoryTopPadding = topPaddingPx
+                lastHistoryBottomPadding = bottomPaddingPx
+                searchHistory.view?.setContentPadding(top = topPaddingPx, bottom = bottomPaddingPx)
+            }
             insets
         }
         binding.composeView.requestApplyInsetsWhenAttached()
@@ -496,7 +508,7 @@ class BrowseController :
         val sheet = extSheet ?: return
         recordAppBarScrollProgress(0f)
         recordBottomBarHiddenProgress(0f)
-        setBottomPadding()
+        setBottomPadding(updateSheet = true)
         if (tabIndex != null) {
             sheet.selectOuterTab(tabIndex)
         }
@@ -537,7 +549,7 @@ class BrowseController :
         mainShellState?.clearSheetOverlay(this)
     }
 
-    private fun setBottomPadding() {
+    private fun setBottomPadding(updateSheet: Boolean = sheetOverlayActive) {
         val sheet = extSheet ?: return
         val systemBottom = view?.rootWindowInsetsCompat?.getBottomGestureInsets() ?: 0
         val shellState = mainShellState
@@ -551,16 +563,30 @@ class BrowseController :
                 val pad = bottomBar?.translationY?.minus(bottomBar.height) ?: 0f
                 max((-pad).toInt(), systemBottom)
             }
-        sheet.sheetBehavior?.peekHeight = 68.dpToPx + padding
-        sheet.migrationFrameLayout?.binding?.fastScroller?.updateLayoutParams<ViewGroup.MarginLayoutParams> {
-            bottomMargin = padding
+        if (updateSheet) {
+            val targetPeekHeight = 68.dpToPx + padding
+            val behavior = sheet.sheetBehavior
+            if (behavior != null && behavior.peekHeight != targetPeekHeight) {
+                behavior.peekHeight = targetPeekHeight
+            }
+            val fastScroller = sheet.migrationFrameLayout?.binding?.fastScroller
+            val currentBottomMargin = (fastScroller?.layoutParams as? ViewGroup.MarginLayoutParams)?.bottomMargin
+            if (fastScroller != null && currentBottomMargin != padding) {
+                fastScroller.updateLayoutParams<ViewGroup.MarginLayoutParams> {
+                    bottomMargin = padding
+                }
+            }
         }
         shellState?.restingTopPaddingPx?.takeIf { it > 0 }?.let {
             topPaddingPx = it
             headerHeight = it
         }
         bottomPaddingPx = padding + 68.dpToPx
-        searchHistory.view?.setContentPadding(top = topPaddingPx, bottom = bottomPaddingPx)
+        if (lastHistoryTopPadding != topPaddingPx || lastHistoryBottomPadding != bottomPaddingPx) {
+            lastHistoryTopPadding = topPaddingPx
+            lastHistoryBottomPadding = bottomPaddingPx
+            searchHistory.view?.setContentPadding(top = topPaddingPx, bottom = bottomPaddingPx)
+        }
     }
 
     override fun showSheet() {
@@ -628,6 +654,8 @@ class BrowseController :
     override fun onDestroyView(view: View) {
         detachExtensionsSheetOverlay()
         adapter = null
+        lastHistoryTopPadding = -1
+        lastHistoryBottomPadding = -1
         searchHistory.onDestroyView()
         extSheet?.onDestroy()
         extSheet = null
@@ -680,7 +708,7 @@ class BrowseController :
             extSheet?.presenter?.refreshMigrations()
             updateTitleAndMenu()
         }
-        setBottomPadding()
+        setBottomPadding(updateSheet = true)
     }
 
     override fun onChangeEnded(
@@ -690,7 +718,7 @@ class BrowseController :
         super.onChangeEnded(handler, type)
         if (type.isEnter) {
             extSheet?.canExpand = true
-            setBottomPadding()
+            setBottomPadding(updateSheet = true)
             updateTitleAndMenu()
         }
     }
@@ -700,7 +728,7 @@ class BrowseController :
         if (!isBindingInitialized) return
         extSheet?.presenter?.refreshExtensions()
         extSheet?.presenter?.refreshMigrations()
-        setBottomPadding()
+        setBottomPadding(updateSheet = true)
         if (showingExtensions) {
             updateSheetMenu()
         }
@@ -995,3 +1023,10 @@ internal fun sanitizeSourceListStateForCache(state: SourceListState): SourceList
         query = "",
         emptyText = null,
     )
+
+private data class BrowseShellPaddingSnapshot(
+    val restingTopPaddingPx: Int,
+    val restingBottomPaddingPx: Int,
+    val bottomBarHiddenProgress: Float,
+    val bottomNavVisible: Boolean,
+)

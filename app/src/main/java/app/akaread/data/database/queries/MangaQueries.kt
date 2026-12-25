@@ -16,6 +16,7 @@ import app.akaread.data.database.toAppModel
 import app.akaread.data.database.toDbPutResult
 import app.akaread.data.database.toLibraryManga
 import app.akaread.data.database.toRoomEntity
+import eu.kanade.tachiyomi.source.model.SManga
 import java.util.Locale
 
 interface MangaQueries : DbProvider {
@@ -101,6 +102,90 @@ interface MangaQueries : DbProvider {
                     results[manga] = ids[index].toDbPutResult()
                 }
                 DbPutResults(results)
+            }
+        }
+
+    fun networkToLocalMangas(
+        mangas: List<SManga>,
+        sourceId: Long,
+        updateBlankTitle: Boolean = false,
+    ): DbOperation<List<Manga>> =
+        DbOperation {
+            if (mangas.isEmpty()) return@DbOperation emptyList()
+            roomDb.inTransactionReturn {
+                val dao = roomDb.mangaDao()
+                val existingByUrl = HashMap<String, Manga>(mangas.size)
+                for (sManga in mangas) {
+                    val url = sManga.url
+                    if (!existingByUrl.containsKey(url)) {
+                        dao.getByUrlAndSourceBlocking(url, sourceId)?.toAppModel()?.let {
+                            existingByUrl[url] = it
+                        }
+                    }
+                }
+
+                val newMangas = ArrayList<Manga>()
+                val newUrls = HashSet<String>()
+                val titleBackfill = LinkedHashMap<Long, Manga>()
+                val thumbnailUpdates = LinkedHashMap<Long, String>()
+                val result = ArrayList<Manga>(mangas.size)
+
+                for (sManga in mangas) {
+                    val localManga = existingByUrl[sManga.url]
+                    if (localManga == null) {
+                        val newManga = Manga.create(sManga.url, sManga.title, sourceId)
+                        newManga.copyFrom(sManga)
+                        existingByUrl[sManga.url] = newManga
+                        newUrls.add(sManga.url)
+                        newMangas.add(newManga)
+                        result.add(newManga)
+                    } else if (sManga.url in newUrls) {
+                        if (!localManga.favorite) {
+                            localManga.title = sManga.title
+                            val thumbnailUrl = sManga.thumbnail_url
+                            if (!thumbnailUrl.isNullOrBlank() && thumbnailUrl != localManga.thumbnail_url) {
+                                localManga.thumbnail_url = thumbnailUrl
+                            }
+                        }
+                        result.add(localManga)
+                    } else if (updateBlankTitle && localManga.originalTitle.isBlank()) {
+                        localManga.title = sManga.title
+                        localManga.id?.let { titleBackfill[it] = localManga }
+                        result.add(localManga)
+                    } else if (!localManga.favorite) {
+                        localManga.title = sManga.title
+                        val thumbnailUrl = sManga.thumbnail_url
+                        if (!thumbnailUrl.isNullOrBlank() && thumbnailUrl != localManga.thumbnail_url) {
+                            localManga.thumbnail_url = thumbnailUrl
+                            localManga.id?.let { thumbnailUpdates[it] = thumbnailUrl }
+                        }
+                        result.add(localManga)
+                    } else {
+                        result.add(localManga)
+                    }
+                }
+
+                if (newMangas.isNotEmpty()) {
+                    val ids = dao.upsertAllBlocking(newMangas.map { it.toRoomEntity() })
+                    newMangas.forEachIndexed { index, manga ->
+                        val insertedId = ids[index]
+                        if (insertedId != -1L) {
+                            manga.id = insertedId
+                        }
+                    }
+                }
+
+                if (titleBackfill.isNotEmpty()) {
+                    dao.upsertAllBlocking(titleBackfill.values.map { it.toRoomEntity() })
+                }
+
+                if (thumbnailUpdates.isNotEmpty()) {
+                    for ((id, thumbnailUrl) in thumbnailUpdates) {
+                        dao.updateThumbnailBlocking(id, thumbnailUrl)
+                    }
+                }
+
+                result
             }
         }
 
