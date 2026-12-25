@@ -267,6 +267,7 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
     private var downloadBadgeRefreshJob: Job? = null
     private val mangaShortcutManager: MangaShortcutManager by fromAppGraph { it.mangaShortcutManager }
     private val extensionManager: ExtensionManager by fromAppGraph { it.extensionManager }
+    private var extensionUpdatesJob: Job? = null
     private val db: DatabaseHelper by fromAppGraph { it.databaseHelper }
     private val hideBottomNav
         get() = router.backstackSize > 1 && router.backstack[1].controller !is DialogController
@@ -992,7 +993,7 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
                 }
             }
         }
-        getExtensionUpdates(true)
+        getExtensionUpdates(false)
 
         preferences
             .extensionUpdatesCount()
@@ -1503,22 +1504,28 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
     }
 
     fun getExtensionUpdates(force: Boolean) {
-        if ((force && extensionManager.availableExtensionsFlow.value.isEmpty()) ||
-            Date().time >= preferences.lastExtCheck().get() + TimeUnit.HOURS.toMillis(6)
+        if (extensionUpdatesJob?.isActive == true) return
+        if (shouldCheckExtensionUpdates(
+                force = force,
+                hasAvailableExtensions = extensionManager.availableExtensionsFlow.value.isNotEmpty(),
+                lastCheckMillis = preferences.lastExtCheck().get(),
+                nowMillis = Date().time,
+            )
         ) {
-            lifecycleScope.launch(Dispatchers.IO) {
-                try {
-                    extensionManager.findAvailableExtensions()
-                    val pendingUpdates =
-                        ExtensionApi().checkForUpdates(
-                            this@MainActivity,
-                            extensionManager.availableExtensionsFlow.value.takeIf { it.isNotEmpty() },
-                        )
-                    preferences.extensionUpdatesCount().set(pendingUpdates.size)
-                    preferences.lastExtCheck().set(Date().time)
-                } catch (_: Exception) {
+            extensionUpdatesJob =
+                lifecycleScope.launch(Dispatchers.IO) {
+                    try {
+                        extensionManager.findAvailableExtensions()
+                        val pendingUpdates =
+                            ExtensionApi().checkForUpdates(
+                                this@MainActivity,
+                                extensionManager.availableExtensionsFlow.value.takeIf { it.isNotEmpty() },
+                            )
+                        preferences.extensionUpdatesCount().set(pendingUpdates.size)
+                        preferences.lastExtCheck().set(Date().time)
+                    } catch (_: Exception) {
+                    }
                 }
-            }
         }
     }
 
@@ -3480,3 +3487,13 @@ interface BottomSheetController {
 
     fun toggleSheet()
 }
+
+internal fun shouldCheckExtensionUpdates(
+    force: Boolean,
+    hasAvailableExtensions: Boolean,
+    lastCheckMillis: Long,
+    nowMillis: Long,
+    minIntervalMillis: Long = TimeUnit.HOURS.toMillis(6),
+): Boolean =
+    (force && !hasAvailableExtensions) ||
+        nowMillis >= lastCheckMillis + minIntervalMillis

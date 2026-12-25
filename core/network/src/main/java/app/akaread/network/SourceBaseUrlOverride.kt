@@ -47,6 +47,7 @@ class SourceUrlOverrideRegistry(
         val rawOverrides: Map<Long, String> = emptyMap(),
     )
 
+    private val mutationLock = Any()
     private val snapshot = AtomicReference(Snapshot())
 
     @Volatile
@@ -55,14 +56,43 @@ class SourceUrlOverrideRegistry(
     @Volatile
     private var overrideUrls: Map<Long, String> = emptyMap()
 
+    private var sourcesProvider: (() -> Map<Long, String>)? = null
+    private var sourcesLoaded: Boolean = false
+
+    fun hasAnyOverrides(): Boolean = snapshot.get().rawOverrides.isNotEmpty()
+
+    fun registerSourcesProvider(provider: () -> Map<Long, String>) {
+        synchronized(mutationLock) {
+            sourcesProvider = provider
+            sourcesLoaded = false
+            if (overrideUrls.isNotEmpty()) {
+                rebuildLocked()
+            }
+        }
+    }
+
+    fun invalidateSources() {
+        synchronized(mutationLock) {
+            sourcesLoaded = false
+            if (overrideUrls.isNotEmpty()) {
+                rebuildLocked()
+            }
+        }
+    }
+
     fun updateSources(sourceIdToBaseUrl: Map<Long, String>) {
-        sourceBaseUrls = sourceIdToBaseUrl.toMap()
-        rebuild()
+        synchronized(mutationLock) {
+            sourceBaseUrls = sourceIdToBaseUrl.toMap()
+            sourcesLoaded = true
+            rebuildLocked()
+        }
     }
 
     fun updateOverrides(sourceIdToOverride: Map<Long, String>) {
-        overrideUrls = sourceIdToOverride.toMap()
-        rebuild()
+        synchronized(mutationLock) {
+            overrideUrls = sourceIdToOverride.toMap()
+            rebuildLocked()
+        }
     }
 
     fun updateOverridesFromJson(encoded: String) {
@@ -146,7 +176,17 @@ class SourceUrlOverrideRegistry(
         return (current.byOriginKey[mapping.originalOriginKey]?.size ?: 0) > 1
     }
 
-    private fun rebuild() {
+    private fun rebuildLocked() {
+        if (overrideUrls.isEmpty()) {
+            snapshot.set(Snapshot())
+            return
+        }
+        if (!sourcesLoaded) {
+            sourcesProvider?.invoke()?.let { loaded ->
+                sourceBaseUrls = loaded.toMap()
+            }
+            sourcesLoaded = true
+        }
         val bySource = LinkedHashMap<Long, SourceBaseUrlMapping>()
         val byOrigin = LinkedHashMap<String, MutableList<SourceBaseUrlMapping>>()
         val validRaw = LinkedHashMap<Long, String>()

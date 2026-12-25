@@ -3,6 +3,7 @@ package eu.kanade.tachiyomi.network
 import android.webkit.CookieManager
 import androidx.webkit.CookieManagerCompat
 import androidx.webkit.WebViewFeature
+import app.akaread.extension.abi.WebViewPackageSpoofGate
 import okhttp3.Cookie
 import okhttp3.CookieJar
 import okhttp3.HttpUrl
@@ -13,8 +14,8 @@ class AndroidCookieJar : CookieJar {
 
     private fun cookieManagerOrNull(): CookieManager? {
         cachedManager?.let { return it }
-        return runCatching { CookieManager.getInstance() }
-            .getOrNull()
+        return WebViewPackageSpoofGate
+            .withSpoofing { runCatching { CookieManager.getInstance() }.getOrNull() }
             ?.also { cachedManager = it }
     }
 

@@ -1,11 +1,14 @@
 package app.akaread.data.track
 
 import app.akaread.data.database.models.Track
+import app.akaread.data.preference.InMemoryPreferenceStore
 import app.akaread.data.track.kitsu.Kitsu
 import app.akaread.data.track.kitsu.toKitsuScore
 import app.akaread.data.track.mangabaka.MangaBaka
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class TrackerPreferencesTest {
@@ -97,5 +100,25 @@ class TrackerPreferencesTest {
         assertEquals(MangaBaka.PREF_PTR, MangaBaka.normalizeDefaultStatus("PLAN_TO_READ"))
         assertEquals(MangaBaka.PREF_PTR, MangaBaka.normalizeDefaultStatus("other"))
         assertEquals(MangaBaka.PREF_PTR, MangaBaka.normalizeDefaultStatus(null))
+    }
+
+    @Test
+    fun loggedServiceIdsChecksPreferencesWithoutInstantiatingTrackServices() {
+        val store = InMemoryPreferenceStore()
+        assertEquals(emptySet<Int>(), TrackManager.loggedServiceIds(store))
+        assertFalse(TrackManager.hasLoggedServices(store))
+
+        store.getString(TrackPreferences.trackUsername(TrackManager.KOMGA), "").set("user")
+        assertEquals(emptySet<Int>(), TrackManager.loggedServiceIds(store))
+        assertFalse(TrackManager.hasLoggedServices(store))
+
+        store.getString(TrackPreferences.trackPassword(TrackManager.KOMGA), "").set("secret")
+        store.getString(TrackPreferences.trackUsername(TrackManager.ANILIST), "").set("anilist-user")
+        store.getString(TrackPreferences.trackPassword(TrackManager.ANILIST), "").set("token")
+        assertEquals(setOf(TrackManager.KOMGA, TrackManager.ANILIST), TrackManager.loggedServiceIds(store))
+        assertTrue(TrackManager.hasLoggedServices(store))
+
+        store.getString(TrackPreferences.trackPassword(TrackManager.KOMGA), "").set("")
+        assertEquals(setOf(TrackManager.ANILIST), TrackManager.loggedServiceIds(store))
     }
 }

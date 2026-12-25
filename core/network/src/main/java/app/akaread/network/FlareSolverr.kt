@@ -35,8 +35,13 @@ class FlareSolverr(
             .connectTimeout(10.seconds)
             .readTimeout(65.seconds)
             .callTimeout(65.seconds)
-            .withDoh(dohConfig)
-            .build()
+            .withDoh(
+                config = dohConfig,
+                connectTimeoutMillis = 10_000L,
+                readTimeoutMillis = 65_000L,
+                writeTimeoutMillis = 10_000L,
+                callTimeoutMillis = 65_000L,
+            ).build()
 
     fun solve(
         endpoint: HttpUrl,

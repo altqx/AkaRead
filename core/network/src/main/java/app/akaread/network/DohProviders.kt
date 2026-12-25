@@ -182,28 +182,43 @@ fun parseCustomDohBootstrapIps(value: String): List<InetAddress>? {
     return if (parsed.size == tokens.size) parsed else null
 }
 
-fun OkHttpClient.Builder.withDoh(providerId: Int): OkHttpClient.Builder = withDoh(DohConfig(providerId = providerId))
+fun OkHttpClient.Builder.withDoh(
+    providerId: Int,
+    connectTimeoutMillis: Long = 30_000L,
+    readTimeoutMillis: Long = 30_000L,
+    writeTimeoutMillis: Long = 30_000L,
+    callTimeoutMillis: Long = 120_000L,
+): OkHttpClient.Builder =
+    withDoh(
+        config = DohConfig(providerId = providerId),
+        connectTimeoutMillis = connectTimeoutMillis,
+        readTimeoutMillis = readTimeoutMillis,
+        writeTimeoutMillis = writeTimeoutMillis,
+        callTimeoutMillis = callTimeoutMillis,
+    )
 
 fun OkHttpClient.Builder.withDoh(
     config: DohConfig,
     customHostsProvider: (() -> CustomHostsTable)? = null,
     dnsCache: DnsCache = DnsCache(),
     androidDnsFactory: ((DnsCache, Boolean) -> Dns)? = null,
-): OkHttpClient.Builder {
-    val configured = build()
-    val resolvedDns =
+    connectTimeoutMillis: Long = 30_000L,
+    readTimeoutMillis: Long = 30_000L,
+    writeTimeoutMillis: Long = 30_000L,
+    callTimeoutMillis: Long = 120_000L,
+): OkHttpClient.Builder =
+    dns(
         resolveNetworkDns(
             config = config,
-            connectTimeoutMillis = configured.connectTimeoutMillis.toLong(),
-            readTimeoutMillis = configured.readTimeoutMillis.toLong(),
-            writeTimeoutMillis = configured.writeTimeoutMillis.toLong(),
-            callTimeoutMillis = configured.callTimeoutMillis.toLong(),
+            connectTimeoutMillis = connectTimeoutMillis,
+            readTimeoutMillis = readTimeoutMillis,
+            writeTimeoutMillis = writeTimeoutMillis,
+            callTimeoutMillis = callTimeoutMillis,
             customHostsProvider = customHostsProvider,
             dnsCache = dnsCache,
             androidDnsFactory = androidDnsFactory,
-        )
-    return dns(resolvedDns)
-}
+        ),
+    )
 
 fun resolveNetworkDns(
     config: DohConfig,

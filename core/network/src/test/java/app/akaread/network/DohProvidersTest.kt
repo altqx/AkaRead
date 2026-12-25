@@ -127,4 +127,23 @@ class DohProvidersTest {
         assertEquals(sentinelDns, resolved)
         assertEquals(true, capturedEch)
     }
+
+    @Test
+    fun withDohPropagatesExplicitTimeoutsToBootstrapClientWithoutPrematureBuild() {
+        val client =
+            OkHttpClient
+                .Builder()
+                .withDoh(
+                    config = DohConfig(providerId = PREF_DOH_CLOUDFLARE),
+                    connectTimeoutMillis = 12_345L,
+                    readTimeoutMillis = 23_456L,
+                    writeTimeoutMillis = 34_567L,
+                    callTimeoutMillis = 45_678L,
+                ).build()
+        val doh = client.dns as DnsOverHttps
+        assertEquals(12_345, doh.client.connectTimeoutMillis)
+        assertEquals(23_456, doh.client.readTimeoutMillis)
+        assertEquals(34_567, doh.client.writeTimeoutMillis)
+        assertEquals(45_678, doh.client.callTimeoutMillis)
+    }
 }

@@ -6,7 +6,9 @@ import okhttp3.Request
 import okhttp3.Response
 import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.util.concurrent.atomic.AtomicReference
 
@@ -73,5 +75,31 @@ class SourceBaseUrlRewriteInterceptorTest {
             "https://mirror.example.org/alt/home",
             registry.effectiveHomeUrl(42L, "https://blocked.example.com/home"),
         )
+    }
+
+    @Test
+    fun defersSourceBaseUrlIndexingWhenOverridesEmptyAndMaterializesWhenOverrideAdded() {
+        var providerCalls = 0
+        val registry = SourceUrlOverrideRegistry()
+        registry.registerSourcesProvider {
+            providerCalls++
+            mapOf(7L to "https://origin.example.com")
+        }
+        registry.invalidateSources()
+        assertFalse(registry.hasAnyOverrides())
+        assertEquals(0, providerCalls)
+
+        registry.updateOverrides(mapOf(7L to "https://mirror.example.net"))
+        assertTrue(registry.hasAnyOverrides())
+        assertEquals(1, providerCalls)
+        assertEquals(
+            "https://mirror.example.net/chapter/1",
+            registry.effectiveHomeUrl(7L, "https://origin.example.com/chapter/1"),
+        )
+
+        registry.updateOverrides(emptyMap())
+        assertFalse(registry.hasAnyOverrides())
+        registry.invalidateSources()
+        assertEquals(1, providerCalls)
     }
 }

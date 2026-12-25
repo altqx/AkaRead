@@ -15,6 +15,7 @@ import androidx.lifecycle.lifecycleScope
 import androidx.preference.PreferenceManager
 import androidx.work.Configuration
 import app.akaread.extension.abi.ExtensionAbiRuntime
+import app.akaread.extension.abi.WebViewPackageSpoofGate
 import app.akaread.appwidget.AkaReadWidgetManager
 import app.akaread.crash.CrashActivity
 import app.akaread.crash.ExtensionSafeMode
@@ -46,6 +47,7 @@ import app.akaread.util.system.notification
 import app.akaread.util.system.registerCurrentActivityTracker
 import dev.mihon.injekt.patchInjekt
 import dev.zacsweers.metro.createGraphFactory
+import eu.kanade.tachiyomi.source.online.HttpSource
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.launchIn
@@ -55,6 +57,7 @@ import org.conscrypt.Conscrypt
 import timber.log.Timber
 import uy.kohesive.injekt.Injekt
 import java.security.Security
+import java.util.concurrent.atomic.AtomicReference
 
 open class App :
     Application(),
@@ -69,7 +72,9 @@ open class App :
     val preferences: PreferencesHelper by lazy { appGraph.preferencesHelper }
 
     @Volatile
-    private var enablePackageNameSpoofing = false
+    private var packageNameSpoofingReady = false
+
+    private val latestOnlineSources = AtomicReference<List<HttpSource>>(emptyList())
 
     @SuppressLint("LaunchActivityFromNotification")
     override fun onCreate() {
@@ -131,25 +136,39 @@ open class App :
             appGraph.database
             appGraph.databaseHelper
             MangaCoverMetadata.load()
-            appGraph.webViewAdBlockEngine.loadCachedLists()
-            appGraph.webViewProxyBridge.syncWithConfig()
+            if (appGraph.proxyRuleResolver.hasAnyActiveProxy()) {
+                appGraph.webViewProxyBridge.syncWithConfig()
+            }
+            appGraph.sourceUrlOverrideRegistry.registerSourcesProvider {
+                val sources = latestOnlineSources.get()
+                LinkedHashMap<Long, String>(sources.size).apply {
+                    for (source in sources) {
+                        put(source.id, source.baseUrl)
+                    }
+                }
+            }
+            appGraph.proxyRuleResolver.registerSourceHostsProvider {
+                val sources = latestOnlineSources.get()
+                LinkedHashMap<Long, List<String>>(sources.size).apply {
+                    for (source in sources) {
+                        val base = source.baseUrl
+                        val home = runCatching { source.getHomeUrl() }.getOrNull().orEmpty()
+                        val override = appGraph.sourceUrlOverrideRegistry.overrideForSource(source.id)
+                        put(
+                            source.id,
+                            listOfNotNull(base.takeIf { it.isNotBlank() }, home.takeIf { it.isNotBlank() }, override),
+                        )
+                    }
+                }
+            }
             delay(1500)
             appGraph.networkHelper
             appGraph.sourceManager
             appGraph.sourceManager.onlineSources
                 .onEach { sources ->
-                    val baseUrls = LinkedHashMap<Long, String>(sources.size)
-                    val hostUrls = LinkedHashMap<Long, List<String>>(sources.size)
-                    for (source in sources) {
-                        val base = source.baseUrl
-                        baseUrls[source.id] = base
-                        val home = runCatching { source.getHomeUrl() }.getOrNull().orEmpty()
-                        val override = appGraph.sourceUrlOverrideRegistry.overrideForSource(source.id)
-                        hostUrls[source.id] =
-                            listOfNotNull(base.takeIf { it.isNotBlank() }, home.takeIf { it.isNotBlank() }, override)
-                    }
-                    appGraph.sourceUrlOverrideRegistry.updateSources(baseUrls)
-                    appGraph.proxyRuleResolver.updateSourceHosts(hostUrls)
+                    latestOnlineSources.set(sources)
+                    appGraph.sourceUrlOverrideRegistry.invalidateSources()
+                    appGraph.proxyRuleResolver.invalidateSourceHosts()
                 }.launchIn(this)
             appGraph.downloadManager
             appGraph.customMangaManager
@@ -227,7 +246,7 @@ open class App :
                 QuickSettingsTileSync.requestLibraryUpdateTileUpdate(this@App)
             }.launchIn(ProcessLifecycleOwner.get().lifecycleScope)
 
-        enablePackageNameSpoofing = true
+        packageNameSpoofingReady = true
     }
 
     override fun onPause(owner: LifecycleOwner) {
@@ -265,31 +284,10 @@ open class App :
     }
 
     override fun getPackageName(): String {
-        if (enablePackageNameSpoofing) {
-            try {
-                // Override the value passed as X-Requested-With in WebView requests
-                val stackTrace = Thread.currentThread().stackTrace
-                val limit = minOf(stackTrace.size, 12)
-                for (i in 0 until limit) {
-                    val trace = stackTrace[i]
-                    val className = trace.className
-                    if ((
-                            className.equals("org.chromium.base.BuildInfo", ignoreCase = true) ||
-                                className.equals("org.chromium.base.ApkInfo", ignoreCase = true)
-                        ) &&
-                        (
-                            trace.methodName.equals("getAll", ignoreCase = true) ||
-                                trace.methodName.equals("getPackageName", ignoreCase = true) ||
-                                trace.methodName == "<init>"
-                        )
-                    ) {
-                        return WebViewUtil.spoofedPackageName(applicationContext)
-                    }
-                }
-            } catch (_: Exception) {
-            }
+        if (!packageNameSpoofingReady || !WebViewPackageSpoofGate.shouldInspect()) {
+            return super.getPackageName()
         }
-
-        return super.getPackageName()
+        return WebViewPackageSpoofGate.resolveSpoofedOrNull { WebViewUtil.spoofedPackageName(applicationContext) }
+            ?: super.getPackageName()
     }
 }

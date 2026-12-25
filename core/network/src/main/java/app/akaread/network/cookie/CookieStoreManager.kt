@@ -3,6 +3,7 @@ package app.akaread.network.cookie
 import android.webkit.CookieManager
 import androidx.webkit.CookieManagerCompat
 import androidx.webkit.WebViewFeature
+import app.akaread.extension.abi.WebViewPackageSpoofGate
 import app.akaread.network.safeTopPrivateDomain
 import okhttp3.Cookie
 import okhttp3.HttpUrl
@@ -12,7 +13,7 @@ import java.util.Locale
 
 class CookieStoreManager {
     private fun cookieManagerOrNull(): CookieManager? =
-        runCatching { CookieManager.getInstance() }.getOrNull()
+        WebViewPackageSpoofGate.withSpoofing { runCatching { CookieManager.getInstance() }.getOrNull() }
 
     fun getCookiesForUrl(url: HttpUrl): List<ManagedCookie> {
         val manager = cookieManagerOrNull() ?: return emptyList()

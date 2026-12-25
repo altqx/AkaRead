@@ -17,6 +17,7 @@ import androidx.webkit.ScriptHandler
 import androidx.webkit.WebMessageCompat
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
+import app.akaread.extension.abi.WebViewPackageSpoofGate
 import eu.kanade.tachiyomi.network.AndroidCookieJar
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
@@ -49,7 +50,7 @@ class WebViewChallengeResolver(
         // https://bugs.chromium.org/p/chromium/issues/detail?id=1279562
         if (shouldSkipWebViewWarmup()) return@lazy
         try {
-            WebSettings.getDefaultUserAgent(context)
+            WebViewPackageSpoofGate.withSpoofing { WebSettings.getDefaultUserAgent(context) }
         } catch (_: Exception) {
         }
     }
@@ -117,7 +118,7 @@ class WebViewChallengeResolver(
                 cookieJar.remove(url, listOf(CLEARANCE), 0)
             }
             val view =
-                WebView(themedContext()).apply {
+                WebViewPackageSpoofGate.withSpoofing { WebView(themedContext()) }.apply {
                     setDefaultChallengeSettings()
                     // Empty User-Agent causes Chromium WebView to revert to the system default.
                     setChallengeUserAgent(requestHeaders["User-Agent"]?.takeIf { it.isNotBlank() } ?: userAgentProvider())

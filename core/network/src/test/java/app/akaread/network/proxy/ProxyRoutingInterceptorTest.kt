@@ -119,4 +119,49 @@ class ProxyRoutingInterceptorTest {
         assertEquals(systemProxy, capturedProxy.get())
         assertFalse(relay.isRunning)
     }
+
+    @Test
+    fun defersSourceHostIndexingWhenProxyInactiveAndMaterializesOnDynamicToggle() {
+        var providerCalls = 0
+        var sources = mapOf(10L to listOf("https://direct.example.org"))
+        val resolver = ProxyRuleResolver()
+        resolver.registerSourceHostsProvider {
+            providerCalls++
+            sources
+        }
+        resolver.invalidateSourceHosts()
+        assertEquals(0, providerCalls)
+        assertTrue(resolver.resolveForHost("direct.example.org").isDirect)
+
+        resolver.updateSourceOverrides(mapOf(10L to SourceProxyOverride(SourceProxyMode.DIRECT)))
+        assertEquals("DIRECT-only override with inactive global must not trigger indexing", 0, providerCalls)
+
+        resolver.updateGlobal(ProxyEndpoint(ProxyType.HTTP, "global.proxy.local", 8080))
+        assertEquals(1, providerCalls)
+        assertTrue(resolver.resolveForHost("direct.example.org").isDirect)
+        assertEquals("global.proxy.local", resolver.resolveForHost("other.example.net").endpoint.host)
+
+        sources = mapOf(10L to listOf("https://direct.example.org"), 20L to listOf("https://custom.manga.net"))
+        resolver.invalidateSourceHosts()
+        assertEquals(2, providerCalls)
+        resolver.updateSourceOverrides(
+            mapOf(
+                10L to SourceProxyOverride(SourceProxyMode.DIRECT),
+                20L to SourceProxyOverride(SourceProxyMode.CUSTOM, ProxyEndpoint(ProxyType.SOCKS5, "s.proxy.local", 1080)),
+            ),
+        )
+        assertEquals("s.proxy.local", resolver.resolveForHost("sub.custom.manga.net").endpoint.host)
+
+        resolver.updateGlobal(null)
+        resolver.updateSourceOverrides(emptyMap())
+        resolver.invalidateSourceHosts()
+        assertEquals(2, providerCalls)
+
+        val directUpdateResolver = ProxyRuleResolver()
+        directUpdateResolver.updateSourceHosts(mapOf(42L to listOf("https://later.example.org")))
+        directUpdateResolver.updateSourceOverrides(
+            mapOf(42L to SourceProxyOverride(SourceProxyMode.CUSTOM, ProxyEndpoint(ProxyType.HTTP, "later.proxy.local", 8080))),
+        )
+        assertEquals("later.proxy.local", directUpdateResolver.resolveForHost("later.example.org").endpoint.host)
+    }
 }

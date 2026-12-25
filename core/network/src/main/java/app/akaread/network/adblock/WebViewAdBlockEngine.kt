@@ -29,120 +29,332 @@ object AdBlockRuleParser {
     private const val MAX_RULES_PER_LOAD = 250_000
     private const val MAX_PATH_TOKENS = 256
 
+    private const val STREAM_BUFFER_SIZE = 65_536
+
     fun parse(
         sources: Iterable<String>,
         includeBuiltInBaseline: Boolean = true,
     ): AdBlockIndex {
-        val blocked = HashSet<String>(1024)
-        val thirdParty = HashSet<String>(512)
-        val exceptions = HashSet<String>(128)
-        val pathTokens = LinkedHashSet<String>()
-
-        if (includeBuiltInBaseline) {
-            blocked.addAll(CLEAN_ROOM_BASELINE_AD_HOSTS)
-            pathTokens.addAll(CLEAN_ROOM_BASELINE_PATH_TOKENS)
-        }
-
-        var count = 0
+        var totalChars = 0L
         for (source in sources) {
-            for (rawLine in source.lineSequence()) {
-                if (count >= MAX_RULES_PER_LOAD) break
-                val line = rawLine.trim()
-                if (line.isEmpty() || line.startsWith("!") || line.startsWith("#") || line.startsWith("[")) continue
-                if ("##" in line || "#@#" in line || "#?#" in line) continue
+            totalChars += source.length
+        }
+        val state = ParseState(includeBuiltInBaseline, estimateBlockedCapacity(totalChars))
+        for (source in sources) {
+            if (state.isFull) break
+            var lineStart = 0
+            val length = source.length
+            while (lineStart <= length && !state.isFull) {
+                var lineEnd = source.indexOf('\n', lineStart)
+                val nextStart: Int
+                if (lineEnd == -1) {
+                    lineEnd = length
+                    nextStart = length + 1
+                } else {
+                    nextStart = lineEnd + 1
+                    if (lineEnd > lineStart && source[lineEnd - 1] == '\r') {
+                        lineEnd--
+                    }
+                }
+                parseLine(source, lineStart, lineEnd, state)
+                lineStart = nextStart
+            }
+        }
+        return state.toIndex()
+    }
 
-                when {
-                    line.startsWith("@@||") -> {
-                        val domain = extractAbpDomain(line.removePrefix("@@||"))
-                        if (domain != null) {
-                            exceptions.add(domain)
-                            count++
-                        }
-                    }
-                    line.startsWith("||") -> {
-                        val body = line.removePrefix("||")
-                        val optionsPart = body.substringAfter('$', "")
-                        val domain = extractAbpDomain(body)
-                        if (domain != null) {
-                            val opts = optionsPart.lowercase(Locale.ROOT).split(',')
-                            if ("third-party" in opts || "3p" in opts) {
-                                thirdParty.add(domain)
-                            } else if ("~third-party" !in opts && "~3p" !in opts) {
-                                blocked.add(domain)
-                            }
-                            count++
-                        }
-                    }
-                    line.startsWith("/") && line.endsWith("/") -> continue
-                    line.startsWith("/") -> {
-                        val token = line.substringBefore('$').trim().lowercase(Locale.ROOT)
-                        if (token.length >= 6 && '*' !in token && pathTokens.size < MAX_PATH_TOKENS) {
-                            pathTokens.add(token)
-                            count++
-                        }
-                    }
-                    else -> {
-                        val hostLine = parseHostsLine(line)
-                        if (hostLine != null) {
-                            for (host in hostLine) {
-                                blocked.add(host)
-                                count++
-                                if (count >= MAX_RULES_PER_LOAD) break
-                            }
-                        }
+    fun parseFiles(
+        files: Iterable<File>,
+        includeBuiltInBaseline: Boolean = true,
+    ): AdBlockIndex {
+        var totalBytes = 0L
+        for (file in files) {
+            totalBytes += file.length()
+        }
+        val state = ParseState(includeBuiltInBaseline, estimateBlockedCapacity(totalBytes))
+        for (file in files) {
+            if (state.isFull) break
+            runCatching {
+                file.bufferedReader(Charsets.UTF_8, STREAM_BUFFER_SIZE).use { reader ->
+                    while (!state.isFull) {
+                        val rawLine = reader.readLine() ?: break
+                        parseLine(rawLine, 0, rawLine.length, state)
                     }
                 }
             }
         }
-
-        return AdBlockIndex(
-            blockedDomains = blocked,
-            thirdPartyBlockedDomains = thirdParty,
-            exceptionDomains = exceptions,
-            blockedPathTokens = pathTokens.toList(),
-        )
+        return state.toIndex()
     }
 
-    private fun extractAbpDomain(afterAnchor: String): String? {
-        val beforeOptions = afterAnchor.substringBefore('$')
-        val clean =
-            when {
-                beforeOptions.endsWith("^") -> beforeOptions.dropLast(1)
-                '^' in beforeOptions -> return null
-                '/' in beforeOptions -> return null
-                else -> beforeOptions
-            }.trim().lowercase(Locale.ROOT).removePrefix(".")
-        return normalizeRuleDomain(clean)
+    private fun estimateBlockedCapacity(totalSize: Long): Int {
+        if (totalSize <= 0L) return 64
+        val estimatedRules = (totalSize / 36L).coerceIn(64L, MAX_RULES_PER_LOAD.toLong()).toInt()
+        return (estimatedRules * 4) / 3 + 1
     }
 
-    private fun parseHostsLine(line: String): List<String>? {
-        val withoutComment = line.substringBefore('#').trim()
-        if (withoutComment.isEmpty()) return null
-        val tokens = withoutComment.split(WHITESPACE_REGEX).filter { it.isNotEmpty() }
-        if (tokens.isEmpty()) return null
+    private class ParseState(
+        includeBuiltInBaseline: Boolean,
+        blockedCapacity: Int,
+    ) {
+        val blocked = HashSet<String>(blockedCapacity)
+        val thirdParty = HashSet<String>(if (blockedCapacity > 1024) blockedCapacity / 4 else 64)
+        val exceptions = HashSet<String>(64)
+        val pathTokens = LinkedHashSet<String>()
+        var count: Int = 0
 
-        val candidateHosts =
-            if (tokens.size >= 2 && (tokens[0] == "0.0.0.0" || tokens[0] == "127.0.0.1" || tokens[0] == "::" || tokens[0] == "::1")) {
-                tokens.drop(1)
-            } else if (tokens.size == 1) {
-                tokens
-            } else {
-                return null
+        val isFull: Boolean
+            get() = count >= MAX_RULES_PER_LOAD
+
+        init {
+            if (includeBuiltInBaseline) {
+                blocked.addAll(CLEAN_ROOM_BASELINE_AD_HOSTS)
+                pathTokens.addAll(CLEAN_ROOM_BASELINE_PATH_TOKENS)
             }
+        }
 
-        val valid = candidateHosts.mapNotNull(::normalizeRuleDomain)
-        return valid.takeIf { it.isNotEmpty() }
+        fun toIndex(): AdBlockIndex =
+            AdBlockIndex(
+                blockedDomains = blocked,
+                thirdPartyBlockedDomains = thirdParty,
+                exceptionDomains = exceptions,
+                blockedPathTokens = pathTokens.toList(),
+            )
     }
 
-    private fun normalizeRuleDomain(raw: String): String? {
-        val host = raw.trim().lowercase(Locale.ROOT).removePrefix("www.")
-        if (host.isEmpty() || '.' !in host || host == "localhost" || host == "localdomain") return null
-        if (host.any { it !in 'a'..'z' && it !in '0'..'9' && it != '-' && it != '.' }) return null
-        if (host.startsWith('.') || host.endsWith('.') || ".." in host) return null
-        return host
+    private fun parseLine(
+        rawLine: String,
+        lineStart: Int,
+        lineEnd: Int,
+        state: ParseState,
+    ) {
+        if (state.isFull) return
+        var start = lineStart
+        var end = lineEnd
+        while (start < end && rawLine[start].isWhitespace()) start++
+        while (end > start && rawLine[end - 1].isWhitespace()) end--
+        if (start >= end) return
+
+        val first = rawLine[start]
+        if (first == '!' || first == '#' || first == '[') return
+
+        var firstHash = -1
+        var hashPos = indexOfChar(rawLine, '#', start, end)
+        while (hashPos != -1) {
+            if (firstHash == -1) firstHash = hashPos
+            if (hashPos + 1 < end) {
+                val next = rawLine[hashPos + 1]
+                if (next == '#') return
+                if ((next == '@' || next == '?') && hashPos + 2 < end && rawLine[hashPos + 2] == '#') {
+                    return
+                }
+            }
+            hashPos = indexOfChar(rawLine, '#', hashPos + 1, end)
+        }
+
+        when {
+            end - start >= 4 &&
+                first == '@' &&
+                rawLine[start + 1] == '@' &&
+                rawLine[start + 2] == '|' &&
+                rawLine[start + 3] == '|' -> {
+                val dollar = indexOfChar(rawLine, '$', start + 4, end)
+                val domainEnd = if (dollar != -1) dollar else end
+                val domain = extractAbpDomain(rawLine, start + 4, domainEnd)
+                if (domain != null) {
+                    state.exceptions.add(domain)
+                    state.count++
+                }
+            }
+            end - start >= 2 && first == '|' && rawLine[start + 1] == '|' -> {
+                val dollar = indexOfChar(rawLine, '$', start + 2, end)
+                val domainEnd = if (dollar != -1) dollar else end
+                val domain = extractAbpDomain(rawLine, start + 2, domainEnd)
+                if (domain != null) {
+                    if (dollar == -1) {
+                        state.blocked.add(domain)
+                    } else {
+                        classifyAbpDomainWithOptions(rawLine, dollar + 1, end, domain, state)
+                    }
+                    state.count++
+                }
+            }
+            first == '/' -> {
+                if (rawLine[end - 1] == '/') return
+                val dollar = indexOfChar(rawLine, '$', start, end)
+                var tokenEnd = if (dollar != -1) dollar else end
+                while (tokenEnd > start && rawLine[tokenEnd - 1].isWhitespace()) tokenEnd--
+                if (tokenEnd - start >= 6 &&
+                    indexOfChar(rawLine, '*', start, tokenEnd) == -1 &&
+                    state.pathTokens.size < MAX_PATH_TOKENS
+                ) {
+                    state.pathTokens.add(rawLine.substring(start, tokenEnd).lowercase(Locale.ROOT))
+                    state.count++
+                }
+            }
+            else -> {
+                parseHostsLine(rawLine, start, if (firstHash != -1) firstHash else end, state)
+            }
+        }
     }
 
-    private val WHITESPACE_REGEX = "\\s+".toRegex()
+    private fun classifyAbpDomainWithOptions(
+        line: String,
+        optionsStart: Int,
+        optionsEnd: Int,
+        domain: String,
+        state: ParseState,
+    ) {
+        var hasThirdParty = false
+        var hasFirstPartyOnly = false
+        var pos = optionsStart
+        while (pos <= optionsEnd) {
+            val comma = indexOfChar(line, ',', pos, optionsEnd)
+            val tokEnd = if (comma != -1) comma else optionsEnd
+            val tokLen = tokEnd - pos
+            if ((tokLen == 11 && line.regionMatches(pos, "third-party", 0, 11, ignoreCase = true)) ||
+                (tokLen == 2 && line.regionMatches(pos, "3p", 0, 2, ignoreCase = true))
+            ) {
+                hasThirdParty = true
+                break
+            }
+            if ((tokLen == 12 && line.regionMatches(pos, "~third-party", 0, 12, ignoreCase = true)) ||
+                (tokLen == 3 && line.regionMatches(pos, "~3p", 0, 3, ignoreCase = true))
+            ) {
+                hasFirstPartyOnly = true
+            }
+            if (comma == -1) break
+            pos = comma + 1
+        }
+        if (hasThirdParty) {
+            state.thirdParty.add(domain)
+        } else if (!hasFirstPartyOnly) {
+            state.blocked.add(domain)
+        }
+    }
+
+    private fun extractAbpDomain(
+        line: String,
+        start: Int,
+        end: Int,
+    ): String? {
+        var s = start
+        var e =
+            if (end > start && line[end - 1] == '^') {
+                end - 1
+            } else {
+                if (indexOfChar(line, '^', start, end) != -1) return null
+                if (indexOfChar(line, '/', start, end) != -1) return null
+                end
+            }
+        while (s < e && line[s].isWhitespace()) s++
+        while (e > s && line[e - 1].isWhitespace()) e--
+        if (s < e && line[s] == '.') s++
+        return normalizeRuleDomain(line, s, e)
+    }
+
+    private fun parseHostsLine(
+        line: String,
+        start: Int,
+        limit: Int,
+        state: ParseState,
+    ) {
+        var end = limit
+        while (end > start && line[end - 1].isWhitespace()) end--
+        if (start >= end) return
+
+        var t0End = start
+        while (t0End < end && !isAsciiRegexWhitespace(line[t0End])) t0End++
+        var pos = t0End
+        while (pos < end && isAsciiRegexWhitespace(line[pos])) pos++
+
+        if (pos >= end) {
+            val host = normalizeRuleDomain(line, start, t0End)
+            if (host != null) {
+                state.blocked.add(host)
+                state.count++
+            }
+            return
+        }
+
+        if (!isHostsSinkholeIp(line, start, t0End)) return
+
+        while (pos < end && !state.isFull) {
+            val tokStart = pos
+            while (pos < end && !isAsciiRegexWhitespace(line[pos])) pos++
+            val host = normalizeRuleDomain(line, tokStart, pos)
+            if (host != null) {
+                state.blocked.add(host)
+                state.count++
+            }
+            while (pos < end && isAsciiRegexWhitespace(line[pos])) pos++
+        }
+    }
+
+    private fun isHostsSinkholeIp(
+        line: String,
+        start: Int,
+        end: Int,
+    ): Boolean =
+        when (end - start) {
+            2 -> line[start] == ':' && line[start + 1] == ':'
+            3 -> line[start] == ':' && line[start + 1] == ':' && line[start + 2] == '1'
+            7 -> line.regionMatches(start, "0.0.0.0", 0, 7)
+            9 -> line.regionMatches(start, "127.0.0.1", 0, 9)
+            else -> false
+        }
+
+    private fun normalizeRuleDomain(
+        line: String,
+        start: Int,
+        end: Int,
+    ): String? {
+        var s = start
+        var e = end
+        while (s < e && line[s].isWhitespace()) s++
+        while (e > s && line[e - 1].isWhitespace()) e--
+        if (e - s >= 4 && line.regionMatches(s, "www.", 0, 4, ignoreCase = true)) {
+            s += 4
+        }
+        val len = e - s
+        if (len <= 0) return null
+        if (line[s] == '.' || line[e - 1] == '.') return null
+
+        var hasDot = false
+        var hasUpper = false
+        var prevDot = false
+        for (i in s until e) {
+            val c = line[i]
+            when {
+                c in 'a'..'z' || c in '0'..'9' || c == '-' -> prevDot = false
+                c in 'A'..'Z' -> {
+                    hasUpper = true
+                    prevDot = false
+                }
+                c == '.' -> {
+                    if (prevDot) return null
+                    hasDot = true
+                    prevDot = true
+                }
+                else -> return null
+            }
+        }
+        if (!hasDot) return null
+        val sub = line.substring(s, e)
+        return if (hasUpper) sub.lowercase(Locale.ROOT) else sub
+    }
+
+    private fun indexOfChar(
+        s: String,
+        ch: Char,
+        start: Int,
+        end: Int,
+    ): Int {
+        val idx = s.indexOf(ch, start)
+        return if (idx in start until end) idx else -1
+    }
+
+    private fun isAsciiRegexWhitespace(c: Char): Boolean =
+        c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\u000B' || c == '\u000C'
 
     internal val CLEAN_ROOM_BASELINE_AD_HOSTS: Set<String> =
         setOf(
@@ -207,27 +419,59 @@ class WebViewAdBlockEngine(
     initialIndex: AdBlockIndex = AdBlockRuleParser.parse(emptyList(), includeBuiltInBaseline = true),
 ) {
     private val indexRef = AtomicReference(initialIndex)
+    private val loadLock = Any()
+
+    @Volatile
+    private var cachedListsLoaded: Boolean = cacheDir == null
 
     val ruleCount: Int
         get() = indexRef.get().ruleCount
+
+    val isCachedListsLoaded: Boolean
+        get() = cachedListsLoaded
+
+    fun ensureCachedListsLoaded() {
+        if (cachedListsLoaded) return
+        synchronized(loadLock) {
+            if (cachedListsLoaded) return
+            loadCachedListsLocked(resetIfEmpty = false)
+            cachedListsLoaded = true
+        }
+    }
 
     fun loadFromStrings(
         lists: Iterable<String>,
         includeBuiltInBaseline: Boolean = true,
     ) {
-        indexRef.set(AdBlockRuleParser.parse(lists, includeBuiltInBaseline = includeBuiltInBaseline))
+        val parsed = AdBlockRuleParser.parse(lists, includeBuiltInBaseline = includeBuiltInBaseline)
+        synchronized(loadLock) {
+            indexRef.set(parsed)
+            cachedListsLoaded = true
+        }
     }
 
     fun loadCachedLists() {
+        synchronized(loadLock) {
+            loadCachedListsLocked(resetIfEmpty = true)
+            cachedListsLoaded = true
+        }
+    }
+
+    private fun loadCachedListsLocked(resetIfEmpty: Boolean) {
         val dir = cacheDir ?: return
         if (!dir.isDirectory) return
-        val cachedTexts =
+        val files =
             dir
                 .listFiles { file -> file.isFile && file.name.endsWith(".txt") }
                 .orEmpty()
                 .sortedBy { it.name }
-                .mapNotNull { file -> runCatching { file.readText() }.getOrNull() }
-        loadFromStrings(cachedTexts, includeBuiltInBaseline = true)
+        if (files.isEmpty()) {
+            if (resetIfEmpty) {
+                indexRef.set(AdBlockRuleParser.parse(emptyList(), includeBuiltInBaseline = true))
+            }
+            return
+        }
+        indexRef.set(AdBlockRuleParser.parseFiles(files, includeBuiltInBaseline = true))
     }
 
     fun updateFilterLists(
@@ -282,12 +526,13 @@ class WebViewAdBlockEngine(
         val isSameSite =
             (pageHost != null && reqHost == pageHost) ||
                 (reqTopDomain != null && pageTopDomain != null && reqTopDomain == pageTopDomain)
-
-        val index = indexRef.get()
-        if (matchesDomainSet(reqHost, index.exceptionDomains)) {
+        if (isSameSite) {
             return AdBlockDecision.ALLOW
         }
-        if (isSameSite) {
+
+        ensureCachedListsLoaded()
+        val index = indexRef.get()
+        if (matchesDomainSet(reqHost, index.exceptionDomains)) {
             return AdBlockDecision.ALLOW
         }
         if (matchesDomainSet(reqHost, index.blockedDomains)) {
@@ -319,6 +564,7 @@ class WebViewAdBlockEngine(
         val pageTop = pageUrl?.safeTopPrivateDomain()
         if (targetTop != null && pageTop != null && targetTop == pageTop) return false
 
+        ensureCachedListsLoaded()
         val index = indexRef.get()
         if (matchesDomainSet(targetHost, index.exceptionDomains)) return false
         return matchesDomainSet(targetHost, index.blockedDomains) ||
