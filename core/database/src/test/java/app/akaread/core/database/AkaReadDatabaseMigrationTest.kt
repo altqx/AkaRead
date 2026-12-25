@@ -1233,9 +1233,12 @@ class AkaReadDatabaseMigrationTest {
         val mangaIndexes = readCreatedIndexNames(conn, "mangas")
         val chapterIndexes = readCreatedIndexNames(conn, "chapters")
         assertTrue("library_favorite_index" in mangaIndexes)
+        assertTrue("mangas_favorite_date_added_desc_idx" in mangaIndexes)
         assertTrue("chapters_unread_by_manga_index" in chapterIndexes)
         assertTrue("chapters_read_by_scanlator_index" in chapterIndexes)
         assertTrue("chapters_bookmarked_by_manga_index" in chapterIndexes)
+        assertTrue("chapters_in_progress_idx" in chapterIndexes)
+        assertTrue("chapters_unread_date_upload_desc_idx" in chapterIndexes)
     }
 
     private fun schemaJsonFile(version: Int): File {
