@@ -1,11 +1,16 @@
 package app.akaread.data.track
 
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 
 class DelayedTrackingUpdateTest {
     @Test
@@ -101,5 +106,61 @@ class DelayedTrackingUpdateTest {
 
             assertFalse(hasFailures)
             assertTrue(stored.isEmpty())
+        }
+
+    @Test
+    fun runsDistinctTrackersConcurrentlyBoundsPerTrackerConcurrencyAndTripsCircuitOnTransportFailure() =
+        runBlocking {
+            val stored = mutableSetOf<String>()
+            for (mangaId in 1L..12L) {
+                stored.add("$mangaId:1:10.0")
+                stored.add("$mangaId:2:10.0")
+            }
+
+            val bothTrackersActive = CountDownLatch(2)
+            val healthyInFlight = AtomicInteger(0)
+            val healthyMaxInFlight = AtomicInteger(0)
+            val healthyCalls = AtomicInteger(0)
+            val deadCalls = AtomicInteger(0)
+
+            val hasFailures =
+                withContext(Dispatchers.IO) {
+                    processDelayedTrackings(
+                        readPending = { synchronized(stored) { stored.toSet() } },
+                        writePending = { updated ->
+                            synchronized(stored) {
+                                stored.clear()
+                                stored.addAll(updated)
+                            }
+                        },
+                        perTrackerConcurrency = 3,
+                        processEntry = { entry ->
+                            if (entry.trackId == 1) {
+                                bothTrackersActive.countDown()
+                                assertTrue(bothTrackersActive.await(3, TimeUnit.SECONDS))
+                                val current = healthyInFlight.incrementAndGet()
+                                healthyMaxInFlight.accumulateAndGet(current, ::maxOf)
+                                healthyCalls.incrementAndGet()
+                                try {
+                                    kotlinx.coroutines.delay(20)
+                                    DelayedTrackingOutcome.SUCCESS
+                                } finally {
+                                    healthyInFlight.decrementAndGet()
+                                }
+                            } else {
+                                bothTrackersActive.countDown()
+                                assertTrue(bothTrackersActive.await(3, TimeUnit.SECONDS))
+                                deadCalls.incrementAndGet()
+                                DelayedTrackingOutcome.RETRY_TRANSPORT
+                            }
+                        },
+                    )
+                }
+
+            assertTrue(hasFailures)
+            assertEquals(12, healthyCalls.get())
+            assertTrue("Expected bounded concurrency <= 3, saw ${healthyMaxInFlight.get()}", healthyMaxInFlight.get() in 2..3)
+            assertTrue("Expected dead tracker circuit breaker to cap calls <= 3, saw ${deadCalls.get()}", deadCalls.get() <= 3)
+            assertEquals((1L..12L).map { "$it:2:10.0" }.toSet(), stored)
         }
 }

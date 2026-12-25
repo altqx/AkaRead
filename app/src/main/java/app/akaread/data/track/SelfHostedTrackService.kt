@@ -10,6 +10,12 @@ import app.akaread.source.SourceManager
 import app.akaread.di.fromAppGraph
 import eu.kanade.tachiyomi.source.CatalogueSource
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 
 abstract class SelfHostedTrackService(
     protected val context: Context,
@@ -123,6 +129,7 @@ abstract class SelfHostedTrackService(
 }
 
 private const val MAX_SELF_HOSTED_SEARCH_RESULTS = 20
+private const val MAX_SELF_HOSTED_FETCH_CONCURRENCY = 8
 
 internal suspend fun searchAcceptedSources(
     query: String,
@@ -142,11 +149,9 @@ internal suspend fun searchAcceptedSources(
     }
 
     val seenCandidateUrls = mutableSetOf<String>()
-    val seenTrackUrls = mutableSetOf<String>()
-    val results = mutableListOf<TrackSearch>()
-    var attempts = 0
+    val candidateUrls = mutableListOf<String>()
     for (source in acceptedSources) {
-        if (attempts >= MAX_SELF_HOSTED_SEARCH_RESULTS) break
+        if (candidateUrls.size >= MAX_SELF_HOSTED_SEARCH_RESULTS) break
         val page =
             try {
                 source.getSearchManga(1, trimmed, source.getFilterList())
@@ -156,21 +161,42 @@ internal suspend fun searchAcceptedSources(
                 continue
             }
         for (manga in page.mangas) {
-            if (attempts >= MAX_SELF_HOSTED_SEARCH_RESULTS) break
-            if (!seenCandidateUrls.add(manga.url)) continue
-            attempts++
-            val resolved =
-                try {
-                    fetchTrack(manga.url)
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (_: Exception) {
-                    continue
-                }
-            val key = resolved.tracking_url.ifEmpty { manga.url }
-            if (seenTrackUrls.add(key)) {
-                results.add(resolved)
+            if (candidateUrls.size >= MAX_SELF_HOSTED_SEARCH_RESULTS) break
+            if (seenCandidateUrls.add(manga.url)) {
+                candidateUrls.add(manga.url)
             }
+        }
+    }
+    if (candidateUrls.isEmpty()) return emptyList()
+
+    val resolvedInOrder =
+        coroutineScope {
+            val rootJob = coroutineContext[Job]
+            val semaphore = Semaphore(MAX_SELF_HOSTED_FETCH_CONCURRENCY)
+            candidateUrls
+                .map { candidateUrl ->
+                    async {
+                        semaphore.withPermit {
+                            try {
+                                candidateUrl to fetchTrack(candidateUrl)
+                            } catch (e: CancellationException) {
+                                rootJob?.cancel(e)
+                                throw e
+                            } catch (_: Exception) {
+                                null
+                            }
+                        }
+                    }
+                }.awaitAll()
+        }
+
+    val seenTrackUrls = mutableSetOf<String>()
+    val results = mutableListOf<TrackSearch>()
+    for (pair in resolvedInOrder) {
+        val (candidateUrl, resolved) = pair ?: continue
+        val key = resolved.tracking_url.ifEmpty { candidateUrl }
+        if (seenTrackUrls.add(key)) {
+            results.add(resolved)
         }
     }
     return results

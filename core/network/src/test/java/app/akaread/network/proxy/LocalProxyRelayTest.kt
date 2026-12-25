@@ -14,6 +14,7 @@ import java.net.ServerSocket
 import java.net.Socket
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 import javax.crypto.KeyGenerator
 
@@ -227,6 +228,112 @@ class LocalProxyRelayTest {
             failed = true
         }
         assertTrue(failed)
+    }
+
+    @Test
+    fun reclaimsPermitAfterHalfCloseTimeoutAndPreservesBufferedHttpProxyEarlyBytes() {
+        val upstreamProxy = ServerSocket(0, 8, InetAddress.getLoopbackAddress())
+        val running = AtomicBoolean(true)
+        val proxyThread =
+            Thread {
+                while (running.get() && !upstreamProxy.isClosed) {
+                    val s =
+                        try {
+                            upstreamProxy.accept()
+                        } catch (_: Exception) {
+                            break
+                        }
+                    Thread {
+                        try {
+                            s.use { sock ->
+                                val req = readHeaderBlock(sock.getInputStream())
+                                if (req.startsWith("CONNECT ")) {
+                                    // Write CONNECT 200 and early upstream payload in one write to verify BufferedInputStream does not drop bytes.
+                                    sock.getOutputStream().write(
+                                        (
+                                            "HTTP/1.1 200 Connection Established\r\n" +
+                                                "X-Padding: ${"a".repeat(256)}\r\n\r\n" +
+                                                "EARLY-PAYLOAD"
+                                        ).toByteArray(Charsets.ISO_8859_1),
+                                    )
+                                    sock.getOutputStream().flush()
+                                }
+                            }
+                        } catch (_: Exception) {
+                        }
+                    }.apply { isDaemon = true; start() }
+                }
+            }.apply { isDaemon = true; start() }
+
+        val route =
+            ResolvedProxy(
+                endpoint = ProxyEndpoint(ProxyType.HTTP, LocalProxyRelay.LOOPBACK_HOST, upstreamProxy.localPort),
+                credentials = ProxyCredentials("proxy-u", "proxy-p"),
+            )
+        val relay =
+            LocalProxyRelay(
+                routeResolver = { route },
+                idleTimeoutMillis = 30_000,
+                maxConcurrentConnections = 1,
+                halfCloseTimeoutMillis = 150,
+            )
+
+        try {
+            val port = relay.ensureStarted()
+            val halfOpenClient = Socket(LocalProxyRelay.LOOPBACK_HOST, port)
+            try {
+                halfOpenClient.soTimeout = 5_000
+                halfOpenClient.getOutputStream().write(
+                    (
+                        "CONNECT target.example:443 HTTP/1.1\r\n" +
+                            "Host: target.example:443\r\n" +
+                            "Proxy-Authorization: ${relay.basicAuthHeaderValue}\r\n\r\n"
+                    ).toByteArray(Charsets.ISO_8859_1),
+                )
+                halfOpenClient.getOutputStream().flush()
+                val input = halfOpenClient.getInputStream()
+                val status = readHeaderBlock(input)
+                assertTrue(status.startsWith("HTTP/1.1 200 Connection Established"))
+                assertEquals("EARLY-PAYLOAD", input.readBytes().toString(Charsets.ISO_8859_1))
+
+                val deadlineNanos = System.nanoTime() + TimeUnit.SECONDS.toNanos(3)
+                var secondPayload: String? = null
+                while (System.nanoTime() < deadlineNanos && secondPayload == null) {
+                    Socket(LocalProxyRelay.LOOPBACK_HOST, port).use { second ->
+                        second.soTimeout = 3_000
+                        second.getOutputStream().write(
+                            (
+                                "CONNECT target.example:443 HTTP/1.1\r\n" +
+                                    "Host: target.example:443\r\n" +
+                                    "Proxy-Authorization: ${relay.basicAuthHeaderValue}\r\n\r\n"
+                            ).toByteArray(Charsets.ISO_8859_1),
+                        )
+                        second.getOutputStream().flush()
+                        val secondIn = second.getInputStream()
+                        val secondStatus = readHeaderBlock(secondIn)
+                        if (secondStatus.startsWith("HTTP/1.1 200")) {
+                            secondPayload = secondIn.readBytes().toString(Charsets.ISO_8859_1)
+                        } else {
+                            Thread.sleep(20)
+                        }
+                    }
+                }
+                assertEquals("EARLY-PAYLOAD", secondPayload)
+            } finally {
+                try {
+                    halfOpenClient.close()
+                } catch (_: Exception) {
+                }
+            }
+        } finally {
+            running.set(false)
+            relay.stop()
+            try {
+                upstreamProxy.close()
+            } catch (_: Exception) {
+            }
+            proxyThread.join(1_000)
+        }
     }
 
     private fun readExact(

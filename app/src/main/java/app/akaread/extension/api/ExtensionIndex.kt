@@ -2,8 +2,9 @@ package app.akaread.extension.api
 
 import app.akaread.extension.model.ContentWarning
 import app.akaread.extension.model.Extension
-import app.akaread.extension.model.RepoMetadata
 import app.akaread.extension.model.ExtensionApiVersion
+import app.akaread.extension.model.RepoMetadata
+import eu.kanade.tachiyomi.network.HttpException
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.decodeFromByteArray
@@ -17,8 +18,10 @@ import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import java.io.ByteArrayInputStream
+import java.io.IOException
 import java.util.Locale
 import java.util.zip.GZIPInputStream
+import java.util.zip.ZipException
 import kotlin.coroutines.cancellation.CancellationException
 
 internal data class ExtensionIndex(
@@ -41,16 +44,34 @@ internal class ExtensionIndexReader(
             candidates += "$base/repo.json"
             candidates += "$base/index.min.json"
         }
+        val tried = mutableSetOf<String>()
         for (candidate in candidates) {
             try {
-                return readIndex(candidate)
+                return readIndex(candidate, previous = tried)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                if (candidate == candidates.last()) throw e
+                tried += candidate
+                if (candidate == candidates.last() || !shouldProbeNextCandidate(e)) throw e
             }
         }
         error("No repository index found")
+    }
+
+    private fun shouldProbeNextCandidate(error: Throwable): Boolean {
+        if (error is HttpException) {
+            return error.code == 403 || error.code == 404
+        }
+        return !error.hasTransportFailure()
+    }
+
+    private fun Throwable.hasTransportFailure(): Boolean {
+        var current: Throwable? = this
+        while (current != null) {
+            if (current is IOException && current !is ZipException) return true
+            current = current.cause
+        }
+        return false
     }
 
     private suspend fun readIndex(

@@ -8,12 +8,18 @@ import eu.kanade.tachiyomi.source.model.Page
 import eu.kanade.tachiyomi.source.model.SChapter
 import eu.kanade.tachiyomi.source.model.SManga
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
 import java.io.IOException
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 
 class SelfHostedTrackServiceSearchTest {
     private class FakeCatalogueSource(
@@ -172,5 +178,33 @@ class SelfHostedTrackServiceSearchTest {
                 fail("Expected CancellationException from item fetch")
             } catch (_: CancellationException) {
             }
+        }
+
+    @Test
+    fun fetchesCandidatesConcurrentlyWithBoundedSemaphoreWhilePreservingOrder() =
+        runBlocking {
+            val source = FakeCatalogueSource(1L, (1..16).map { manga("/s/$it", "Item $it") })
+            val inFlight = AtomicInteger(0)
+            val maxInFlight = AtomicInteger(0)
+            val barrier = CountDownLatch(8)
+
+            val results =
+                withContext(Dispatchers.IO) {
+                    searchAcceptedSources("parallel", listOf(source)) { url ->
+                        val active = inFlight.incrementAndGet()
+                        maxInFlight.accumulateAndGet(active, ::maxOf)
+                        barrier.countDown()
+                        try {
+                            assertTrue(barrier.await(3, TimeUnit.SECONDS))
+                            delay(10)
+                            track("https://host$url", url)
+                        } finally {
+                            inFlight.decrementAndGet()
+                        }
+                    }
+                }
+
+            assertEquals((1..16).map { "https://host/s/$it" }, results.map { it.tracking_url })
+            assertEquals(8, maxInFlight.get())
         }
 }

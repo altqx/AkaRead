@@ -30,6 +30,7 @@ import java.util.concurrent.Executor
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.Semaphore
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 
@@ -45,6 +46,7 @@ class LocalProxyRelay(
     private val connectTimeoutMillis: Int = DEFAULT_CONNECT_TIMEOUT_MS,
     private val idleTimeoutMillis: Int = DEFAULT_IDLE_TIMEOUT_MS,
     maxConcurrentConnections: Int = DEFAULT_MAX_CONCURRENT,
+    private val halfCloseTimeoutMillis: Int = DEFAULT_HALF_CLOSE_TIMEOUT_MS,
 ) {
     private val lock = Any()
     private val running = AtomicBoolean(false)
@@ -242,13 +244,13 @@ class LocalProxyRelay(
                 return
             }
 
-        trackSocket(upstream)
+        trackSocket(upstream.socket)
         try {
             clientOutput.write(HTTP_200_ESTABLISHED)
             clientOutput.flush()
-            relayBidirectional(clientSocket, clientInput, clientOutput, upstream)
+            relayBidirectional(clientSocket, clientInput, clientOutput, upstream.socket, upstream.input)
         } finally {
-            untrackAndClose(upstream)
+            untrackAndClose(upstream.socket)
         }
     }
 
@@ -293,7 +295,8 @@ class LocalProxyRelay(
         val upstream =
             try {
                 if (resolved.endpoint.type == ProxyType.HTTP && resolved.endpoint.isActive) {
-                    connectRawSocket(resolved.endpoint.host, resolved.endpoint.port)
+                    val socket = connectRawSocket(resolved.endpoint.host, resolved.endpoint.port)
+                    UpstreamConnection(socket, socket.getInputStream())
                 } else {
                     openUpstreamSocket(targetHost, targetPort, resolved)
                 }
@@ -303,9 +306,9 @@ class LocalProxyRelay(
                 return
             }
 
-        trackSocket(upstream)
+        trackSocket(upstream.socket)
         try {
-            val upstreamOut = upstream.getOutputStream()
+            val upstreamOut = upstream.socket.getOutputStream()
             val forwardViaHttpProxy = resolved.endpoint.type == ProxyType.HTTP && resolved.endpoint.isActive
             val outboundTarget = if (forwardViaHttpProxy) target else originFormTarget
             val requestBuilder =
@@ -334,21 +337,32 @@ class LocalProxyRelay(
                 }
             upstreamOut.write(requestBuilder.toString().toByteArray(Charsets.ISO_8859_1))
             upstreamOut.flush()
-            relayBidirectional(clientSocket, clientInput, clientOutput, upstream)
+            relayBidirectional(clientSocket, clientInput, clientOutput, upstream.socket, upstream.input)
         } finally {
-            untrackAndClose(upstream)
+            untrackAndClose(upstream.socket)
         }
     }
+
+    private data class UpstreamConnection(
+        val socket: Socket,
+        val input: InputStream,
+    )
 
     private fun openUpstreamSocket(
         targetHost: String,
         targetPort: Int,
         resolved: ResolvedProxy,
-    ): Socket =
+    ): UpstreamConnection =
         when (resolved.endpoint.type) {
-            ProxyType.DIRECT -> connectDirectWithCustomHosts(targetHost, targetPort)
+            ProxyType.DIRECT -> {
+                val socket = connectDirectWithCustomHosts(targetHost, targetPort)
+                UpstreamConnection(socket, socket.getInputStream())
+            }
             ProxyType.HTTP -> connectViaHttpProxy(targetHost, targetPort, resolved.endpoint, resolved.credentials)
-            ProxyType.SOCKS5 -> connectViaSocks5(targetHost, targetPort, resolved.endpoint, resolved.credentials)
+            ProxyType.SOCKS5 -> {
+                val socket = connectViaSocks5(targetHost, targetPort, resolved.endpoint, resolved.credentials)
+                UpstreamConnection(socket, socket.getInputStream())
+            }
         }
 
     private fun connectDirectWithCustomHosts(
@@ -390,7 +404,7 @@ class LocalProxyRelay(
         targetPort: Int,
         endpoint: ProxyEndpoint,
         credentials: ProxyCredentials?,
-    ): Socket {
+    ): UpstreamConnection {
         val socket = connectRawSocket(endpoint.host, endpoint.port)
         try {
             val hostAuthority = if (':' in targetHost) "[$targetHost]:$targetPort" else "$targetHost:$targetPort"
@@ -408,15 +422,16 @@ class LocalProxyRelay(
             val out = socket.getOutputStream()
             out.write(req.toByteArray(Charsets.ISO_8859_1))
             out.flush()
+            val bufferedInput = BufferedInputStream(socket.getInputStream(), BUFFER_SIZE)
             val headerBlock =
-                readHttpHeaderBlock(socket.getInputStream())
+                readHttpHeaderBlock(bufferedInput)
                     ?: throw IOException("Upstream HTTP proxy closed during CONNECT")
             val statusLine = headerBlock.substringBefore("\r\n")
             val statusCode = statusLine.split(' ').getOrNull(1)?.toIntOrNull()
             if (statusCode != 200) {
                 throw IOException("Upstream HTTP proxy rejected CONNECT with status $statusCode")
             }
-            return socket
+            return UpstreamConnection(socket, bufferedInput)
         } catch (e: IOException) {
             runCatching { socket.close() }
             throw e
@@ -538,8 +553,8 @@ class LocalProxyRelay(
         clientInput: InputStream,
         clientOutput: OutputStream,
         upstreamSocket: Socket,
+        upstreamInput: InputStream,
     ) {
-        val upstreamInput = upstreamSocket.getInputStream()
         val upstreamOutput = upstreamSocket.getOutputStream()
         val pool = workerPool ?: return
 
@@ -558,7 +573,14 @@ class LocalProxyRelay(
         } catch (_: IOException) {
             runCatching { clientSocket.close() }
         } finally {
-            runCatching { clientToUpstream.get() }
+            val drainTimeoutMs = minOf(halfCloseTimeoutMillis, idleTimeoutMillis).coerceAtLeast(1).toLong()
+            try {
+                clientToUpstream.get(drainTimeoutMs, TimeUnit.MILLISECONDS)
+            } catch (_: Exception) {
+                runCatching { clientSocket.close() }
+                runCatching { upstreamSocket.close() }
+                clientToUpstream.cancel(true)
+            }
         }
     }
 
@@ -601,6 +623,7 @@ class LocalProxyRelay(
         private const val BUFFER_SIZE = 16 * 1024
         private const val DEFAULT_CONNECT_TIMEOUT_MS = 30_000
         private const val DEFAULT_IDLE_TIMEOUT_MS = 300_000
+        private const val DEFAULT_HALF_CLOSE_TIMEOUT_MS = 1_500
         private const val DEFAULT_MAX_CONCURRENT = 64
 
         private val HTTP_200_ESTABLISHED = "HTTP/1.1 200 Connection Established\r\n\r\n".toByteArray(Charsets.ISO_8859_1)

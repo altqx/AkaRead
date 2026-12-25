@@ -178,9 +178,7 @@ class KitsuApi(
                         ).delete(data.toString().toRequestBody("application/vnd.api+json".toMediaType()))
                         .build(),
                 ).awaitSuccess()
-                .let {
-                    true
-                }
+                .use { true }
         }
 
     suspend fun search(query: String): List<TrackSearch> =

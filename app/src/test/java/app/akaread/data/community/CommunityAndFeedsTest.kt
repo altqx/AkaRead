@@ -74,11 +74,11 @@ class CommunityAndFeedsTest {
         assertEquals("130", ChapterDiscussionService.formatChapterToken(null, "Vol. 12 Ch. 130 - Beneath the Surface"))
         assertNull(ChapterDiscussionService.formatChapterToken(null, "Special Extra Oneshot"))
 
-        val requestedUrls = mutableListOf<String>()
-        val mangaDexUserAgents = mutableListOf<String?>()
-        var malClientIdHeader: String? = null
-        var malAuthHeader: String? = null
-        var malSubboardParam: String? = null
+        val requestedUrls = java.util.Collections.synchronizedList(mutableListOf<String>())
+        val mangaDexUserAgents = java.util.Collections.synchronizedList(mutableListOf<String?>())
+        val malClientIdHeader = java.util.concurrent.atomic.AtomicReference<String?>()
+        val malAuthHeader = java.util.concurrent.atomic.AtomicReference<String?>()
+        val malSubboardParam = java.util.concurrent.atomic.AtomicReference<String?>()
         val client =
             OkHttpClient
                 .Builder()
@@ -89,10 +89,10 @@ class CommunityAndFeedsTest {
                         mangaDexUserAgents += req.header("User-Agent")
                     }
                     if (req.url.host == "api.myanimelist.net") {
-                        malClientIdHeader = req.header(ChapterDiscussionService.MAL_CLIENT_ID_HEADER)
-                        malAuthHeader = req.header("Authorization")
+                        malClientIdHeader.set(req.header(ChapterDiscussionService.MAL_CLIENT_ID_HEADER))
+                        malAuthHeader.set(req.header("Authorization"))
                         if (req.url.encodedPath.contains("/forum/topics")) {
-                            malSubboardParam = req.url.queryParameter("subboard_id")
+                            malSubboardParam.set(req.url.queryParameter("subboard_id"))
                         }
                     }
                     jsonResponse(req, "{}")
@@ -121,9 +121,9 @@ class CommunityAndFeedsTest {
             "MangaDex requests must send non-browser AkaRead UA to avoid POWBlock",
             mangaDexUserAgents.all { it != null && it.startsWith("AkaRead/") && !it.contains("Chrome") },
         )
-        assertEquals("test-mal-client", malClientIdHeader)
-        assertNull(malAuthHeader)
-        assertEquals("4", malSubboardParam)
+        assertEquals("test-mal-client", malClientIdHeader.get())
+        assertNull(malAuthHeader.get())
+        assertEquals("4", malSubboardParam.get())
     }
 
     @Test
@@ -446,6 +446,108 @@ class CommunityAndFeedsTest {
             }
             """.trimIndent()
         assertNull(ChapterDiscussionService.parseMangaDexChapterStatistics(mdNoComments, uuid))
+    }
+
+    @Test
+    fun fetchesDiscussionProvidersConcurrentlyAbortsForumFallbacksOnTimeoutAndIsolatesStalledProvider() {
+        val providerBarrier = java.util.concurrent.CountDownLatch(3)
+        val forumAttempts = java.util.concurrent.atomic.AtomicInteger(0)
+        val client =
+            OkHttpClient
+                .Builder()
+                .addInterceptor { chain ->
+                    val req = chain.request()
+                    val url = req.url.toString()
+                    when (req.url.host) {
+                        "api.mangadex.org" -> {
+                            providerBarrier.countDown()
+                            assertTrue(providerBarrier.await(3, java.util.concurrent.TimeUnit.SECONDS))
+                            if (url.contains("/manga?")) {
+                                jsonResponse(
+                                    req,
+                                    """{"data":[{"id":"a1b2c3d4-e5f6-4789-abcd-1234567890ab","attributes":{"title":{"en":"Frieren: Beyond Journey's End"},"altTitles":[]}}]}""",
+                                )
+                            } else {
+                                jsonResponse(req, """{"data":[]}""")
+                            }
+                        }
+                        "forums.mangadex.org" -> {
+                            forumAttempts.incrementAndGet()
+                            throw java.net.SocketTimeoutException("forum timed out")
+                        }
+                        "graphql.anilist.co" -> {
+                            providerBarrier.countDown()
+                            assertTrue(providerBarrier.await(3, java.util.concurrent.TimeUnit.SECONDS))
+                            jsonResponse(
+                                req,
+                                """{"data":{"Page":{"threads":[{"id":402,"title":"Frieren Chapter 130 Discussion","siteUrl":"https://anilist.co/forum/thread/402","replyCount":89}]}}}""",
+                            )
+                        }
+                        "api.myanimelist.net" -> {
+                            providerBarrier.countDown()
+                            assertTrue(providerBarrier.await(3, java.util.concurrent.TimeUnit.SECONDS))
+                            if (url.contains("/v2/manga")) {
+                                jsonResponse(req, """{"data":[{"node":{"id":126287,"title":"Sousou no Frieren","num_list_users":300000}}]}""")
+                            } else {
+                                jsonResponse(
+                                    req,
+                                    """{"data":[{"id":2154321,"title":"Sousou no Frieren Chapter 130 Discussion","number_of_posts":64}]}""",
+                                )
+                            }
+                        }
+                        else -> jsonResponse(req, "{}")
+                    }
+                }.build()
+
+        val service = ChapterDiscussionService(client = client, malClientId = "test-mal-client")
+        val links =
+            runBlocking {
+                service.fetchDiscussions(
+                    ChapterDiscussionRequest(
+                        seriesTitle = "Sousou no Frieren (Manga): Extra",
+                        chapterNumber = 130f,
+                        anilistMediaId = 118586L,
+                    ),
+                    enabled = true,
+                )
+            }
+        assertEquals(1, forumAttempts.get())
+        assertTrue(links.any { it.provider == DiscussionProvider.ANILIST && it.url == "https://anilist.co/forum/thread/402" })
+        assertTrue(links.any { it.provider == DiscussionProvider.MYANIMELIST && it.url == "https://myanimelist.net/forum/?topicid=2154321" })
+        assertTrue(links.any { it.provider == DiscussionProvider.MANGADEX && it.isExternalSearch })
+
+        val stalledClient =
+            OkHttpClient
+                .Builder()
+                .addInterceptor { chain ->
+                    val req = chain.request()
+                    when (req.url.host) {
+                        "api.mangadex.org" -> {
+                            try {
+                                Thread.sleep(5_000)
+                            } catch (_: InterruptedException) {
+                            }
+                            throw java.net.SocketTimeoutException("stalled")
+                        }
+                        "graphql.anilist.co" ->
+                            jsonResponse(
+                                req,
+                                """{"data":{"Page":{"threads":[{"id":777,"title":"Frieren Chapter 130 Discussion","siteUrl":"https://anilist.co/forum/thread/777","replyCount":12}]}}}""",
+                            )
+                        else -> jsonResponse(req, "{}")
+                    }
+                }.build()
+        val boundedService = ChapterDiscussionService(client = stalledClient, malClientId = "", providerTimeoutMillis = 150L)
+        val boundedLinks =
+            runBlocking {
+                boundedService.fetchDiscussions(
+                    ChapterDiscussionRequest(seriesTitle = "Frieren", chapterNumber = 130f, anilistMediaId = 118586L),
+                    enabled = true,
+                )
+            }
+        assertTrue(boundedLinks.any { it.provider == DiscussionProvider.ANILIST && it.url == "https://anilist.co/forum/thread/777" })
+        client.dispatcher.executorService.shutdownNow()
+        stalledClient.dispatcher.executorService.shutdownNow()
     }
 
     @Test

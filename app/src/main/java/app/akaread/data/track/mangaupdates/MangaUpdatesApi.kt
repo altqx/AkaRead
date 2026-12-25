@@ -72,6 +72,7 @@ class MangaUpdatesApi(
                     body = body.toString().toRequestBody(contentType),
                 ),
             ).awaitSuccess()
+            .close()
     }
 
     suspend fun removeSeriesFromList(track: Track): Boolean {
@@ -79,14 +80,14 @@ class MangaUpdatesApi(
             buildJsonArray {
                 add(track.media_id)
             }
-        authClient
+        return authClient
             .newCall(
                 POST(
                     url = "$baseUrl/v1/lists/series/delete",
                     body = body.toString().toRequestBody(contentType),
                 ),
             ).awaitSuccess()
-            .let { return it.code == 200 }
+            .use { it.code == 200 }
     }
 
     suspend fun updateSeriesListItem(track: Track) {
@@ -98,6 +99,7 @@ class MangaUpdatesApi(
                     body = body.toString().toRequestBody(contentType),
                 ),
             ).awaitSuccess()
+            .close()
 
         updateSeriesRating(track)
     }
