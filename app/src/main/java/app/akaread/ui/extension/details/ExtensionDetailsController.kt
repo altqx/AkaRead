@@ -762,23 +762,36 @@ class ExtensionDetailsController(
         }
         if (source is ConfigurableSource) {
             val dataStore = SharedPreferencesDataStore(source.sourcePreferences())
-            val sourcePrefManager =
-                PreferenceManager(context).apply {
-                    sharedPreferencesName = source.preferenceKey()
-                    preferenceDataStore = dataStore
-                    onDisplayPreferenceDialogListener = this@ExtensionDetailsController
+            val screenManager =
+                screen.preferenceManager
+                    ?: PreferenceManager(context).apply {
+                        onDisplayPreferenceDialogListener = this@ExtensionDetailsController
+                    }
+            val previousDataStore = screenManager.preferenceDataStore
+            val previousPrefsName = screenManager.sharedPreferencesName
+            // Share screen's PreferenceManager so nested PreferenceGroup children draw unique stable IDs from one sequence.
+            screenManager.sharedPreferencesName = source.preferenceKey()
+            screenManager.preferenceDataStore = dataStore
+            val newScreen = screenManager.createPreferenceScreen(context)
+            val setupSucceeded =
+                try {
+                    source.setupPreferenceScreen(newScreen)
+                    true
+                } catch (e: VirtualMachineError) {
+                    if (e is StackOverflowError) {
+                        Timber.e(e, "Failed to setup preference screen for source %s (%d)", source.name, source.id)
+                        false
+                    } else {
+                        throw e
+                    }
+                } catch (t: Throwable) {
+                    Timber.e(t, "Failed to setup preference screen for source %s (%d)", source.name, source.id)
+                    false
+                } finally {
+                    screenManager.preferenceDataStore = previousDataStore
+                    screenManager.sharedPreferencesName = previousPrefsName
                 }
-            val newScreen = sourcePrefManager.createPreferenceScreen(context)
-            try {
-                source.setupPreferenceScreen(newScreen)
-            } catch (e: VirtualMachineError) {
-                if (e is StackOverflowError) {
-                    Timber.e(e, "Failed to setup preference screen for source %s (%d)", source.name, source.id)
-                    return
-                }
-                throw e
-            } catch (t: Throwable) {
-                Timber.e(t, "Failed to setup preference screen for source %s (%d)", source.name, source.id)
+            if (!setupSucceeded) {
                 return
             }
 
