@@ -33,18 +33,21 @@ data class KoSyncProgress(
 class KoSyncRetryQueue(
     private val maxEntries: Int = MAX_ENTRIES,
 ) {
-    private val queue = ArrayDeque<KoSyncProgress>(maxEntries)
+    init {
+        require(maxEntries > 0) { "maxEntries must be positive" }
+    }
+
+    private val queue = LinkedHashMap<String, KoSyncProgress>()
 
     @Synchronized
     fun enqueue(progress: KoSyncProgress) {
-        if (queue.size >= maxEntries) {
-            queue.removeFirst()
-        }
-        queue.addLast(progress)
+        queue.remove(progress.document)
+        queue[progress.document] = progress
+        trimToMaxEntriesLocked()
     }
 
     @Synchronized
-    fun snapshot(): List<KoSyncProgress> = queue.toList()
+    fun snapshot(): List<KoSyncProgress> = queue.values.toList()
 
     @Synchronized
     fun size(): Int = queue.size
@@ -57,27 +60,60 @@ class KoSyncRetryQueue(
     fun drain(sender: (KoSyncProgress) -> Boolean): Int {
         val pending =
             synchronized(this) {
-                val copy = queue.toList()
+                val copy = queue.values.toList()
                 queue.clear()
                 copy
             }
         var delivered = 0
-        val failed = mutableListOf<KoSyncProgress>()
-        for (entry in pending) {
-            if (sender(entry)) {
-                delivered++
-            } else {
-                failed += entry
+        val remaining = mutableListOf<KoSyncProgress>()
+        var nextIndex = 0
+        try {
+            while (nextIndex < pending.size) {
+                val entry = pending[nextIndex]
+                val ok =
+                    try {
+                        sender(entry)
+                    } catch (e: SyncRedirectRejectedException) {
+                        throw e
+                    } catch (_: IOException) {
+                        break
+                    }
+                nextIndex++
+                if (ok) {
+                    delivered++
+                } else {
+                    remaining += entry
+                }
             }
-        }
-        if (failed.isNotEmpty()) {
-            synchronized(this) {
-                val merged = failed + queue.toList()
-                queue.clear()
-                merged.takeLast(maxEntries).forEach { queue.addLast(it) }
+        } finally {
+            while (nextIndex < pending.size) {
+                remaining += pending[nextIndex++]
+            }
+            if (remaining.isNotEmpty()) {
+                synchronized(this) {
+                    val newer = queue.values.toList()
+                    queue.clear()
+                    for (entry in remaining) {
+                        queue[entry.document] = entry
+                    }
+                    for (entry in newer) {
+                        queue.remove(entry.document)
+                        queue[entry.document] = entry
+                    }
+                    trimToMaxEntriesLocked()
+                }
             }
         }
         return delivered
+    }
+
+    private fun trimToMaxEntriesLocked() {
+        while (queue.size > maxEntries) {
+            val oldest = queue.keys.iterator()
+            if (!oldest.hasNext()) break
+            oldest.next()
+            oldest.remove()
+        }
     }
 
     companion object {
@@ -148,6 +184,32 @@ class KoSyncClient(
         passwordHash: String,
         progress: KoSyncProgress,
         enqueueOnFailure: Boolean = true,
+    ): Boolean =
+        try {
+            if (sendProgressRequest(serverUrl, username, passwordHash, progress)) {
+                true
+            } else {
+                if (enqueueOnFailure) retryQueue.enqueue(progress)
+                false
+            }
+        } catch (e: SyncRedirectRejectedException) {
+            throw e
+        } catch (_: IOException) {
+            if (enqueueOnFailure) retryQueue.enqueue(progress)
+            false
+        }
+
+    fun drainRetryQueue(
+        serverUrl: String,
+        username: String,
+        passwordHash: String,
+    ): Int = retryQueue.drain { entry -> sendProgressRequest(serverUrl, username, passwordHash, entry) }
+
+    private fun sendProgressRequest(
+        serverUrl: String,
+        username: String,
+        passwordHash: String,
+        progress: KoSyncProgress,
     ): Boolean {
         val url = endpoint(serverUrl, "syncs", "progress")
         val body = json.encodeToString(KoSyncProgress.serializer(), progress)
@@ -160,21 +222,9 @@ class KoSyncClient(
                 .header(HEADER_AUTH_KEY, passwordHash)
                 .put(body.toRequestBody(MEDIA_TYPE_JSON))
                 .build()
-        return try {
-            client.newCall(request).execute().use { response ->
-                rejectRedirects(response.code, response.header("Location"))
-                if (response.isSuccessful) {
-                    true
-                } else {
-                    if (enqueueOnFailure) retryQueue.enqueue(progress)
-                    false
-                }
-            }
-        } catch (e: SyncRedirectRejectedException) {
-            throw e
-        } catch (_: IOException) {
-            if (enqueueOnFailure) retryQueue.enqueue(progress)
-            false
+        return client.newCall(request).execute().use { response ->
+            rejectRedirects(response.code, response.header("Location"))
+            response.isSuccessful
         }
     }
 

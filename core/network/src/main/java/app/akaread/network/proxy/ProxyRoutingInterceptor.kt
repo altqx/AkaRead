@@ -3,7 +3,9 @@ package app.akaread.network.proxy
 import okhttp3.Authenticator
 import okhttp3.Credentials
 import okhttp3.Interceptor
+import okhttp3.Request
 import okhttp3.Response
+import okhttp3.Route
 import java.net.InetSocketAddress
 import java.net.Proxy
 
@@ -45,7 +47,7 @@ class ProxyRoutingInterceptor(
                 val httpProxy = Proxy(Proxy.Type.HTTP, InetSocketAddress.createUnresolved(endpoint.host, endpoint.port))
                 val proxyAuth =
                     resolved.credentials?.takeIf { it.isPresent }?.let { creds ->
-                        basicProxyAuthenticator(Credentials.basic(creds.username, creds.password, Charsets.UTF_8))
+                        BasicProxyAuthenticator(Credentials.basic(creds.username, creds.password, Charsets.UTF_8))
                     } ?: Authenticator.NONE
                 chain
                     .withProxy(httpProxy)
@@ -64,7 +66,7 @@ class ProxyRoutingInterceptor(
                     // route authenticated SOCKS5 through LocalProxyRelay to avoid global java.net.Authenticator.
                     val relayPort = localRelay.ensureStarted()
                     val relayProxy = Proxy(Proxy.Type.HTTP, InetSocketAddress.createUnresolved(LocalProxyRelay.LOOPBACK_HOST, relayPort))
-                    val relayAuth = basicProxyAuthenticator(localRelay.basicAuthHeaderValue)
+                    val relayAuth = BasicProxyAuthenticator(localRelay.basicAuthHeaderValue)
                     chain
                         .withProxy(relayProxy)
                         .withProxyAuthenticator(relayAuth)
@@ -74,16 +76,25 @@ class ProxyRoutingInterceptor(
         }
     }
 
-    private fun basicProxyAuthenticator(credentialHeader: String): Authenticator =
-        Authenticator { _, response ->
+    // OkHttp's Address equality compares proxyAuthenticator structurally; an anonymous lambda breaks connection pooling.
+    internal data class BasicProxyAuthenticator(
+        private val credentialHeader: String,
+    ) : Authenticator {
+        override fun authenticate(
+            route: Route?,
+            response: Response,
+        ): Request? {
             if (response.request.header("Proxy-Authorization") == credentialHeader) {
-                return@Authenticator null
+                return null
             }
-            response.request
+            return response.request
                 .newBuilder()
                 .header("Proxy-Authorization", credentialHeader)
                 .build()
         }
+
+        override fun toString(): String = "BasicProxyAuthenticator(***)"
+    }
 
     companion object {
         const val SOURCE_ID_HEADER = "X-AkaRead-Source-Id"

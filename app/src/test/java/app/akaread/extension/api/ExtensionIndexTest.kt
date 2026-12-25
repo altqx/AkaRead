@@ -1,6 +1,7 @@
 package app.akaread.extension.api
 
 import app.akaread.extension.model.RepoMetadata
+import eu.kanade.tachiyomi.network.HttpException
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -90,6 +91,43 @@ class ExtensionIndexTest {
         assertThrows(CancellationException::class.java) { runBlocking { cancelled.resolve(root) } }
         assertEquals(2, calls)
     }
+
+    @Test
+    fun abortsDirectoryProbesOnTransportFailuresWhileContinuingOn404403AndParseMisses() =
+        runBlocking {
+            val timeoutAttempts = mutableListOf<String>()
+            val stalledReader =
+                ExtensionIndexReader(json, ProtoBuf) { url ->
+                    timeoutAttempts += url
+                    throw java.io.IOException("connect failed", java.net.SocketTimeoutException("timed out"))
+                }
+            assertThrows(java.io.IOException::class.java) { runBlocking { stalledReader.resolve("$root/dir") } }
+            assertEquals(listOf("$root/dir"), timeoutAttempts)
+
+            val serverErrorAttempts = mutableListOf<String>()
+            val unavailableReader =
+                ExtensionIndexReader(json, ProtoBuf) { url ->
+                    serverErrorAttempts += url
+                    throw HttpException(503)
+                }
+            assertThrows(HttpException::class.java) { runBlocking { unavailableReader.resolve("$root/dir") } }
+            assertEquals(listOf("$root/dir"), serverErrorAttempts)
+
+            val fallbackAttempts = mutableListOf<String>()
+            val fallbackReader =
+                ExtensionIndexReader(json, ProtoBuf) { url ->
+                    fallbackAttempts += url
+                    when (url) {
+                        "$root/dir" -> "<html>directory listing</html>".encodeToByteArray()
+                        "$root/dir/repo.json" -> throw HttpException(404)
+                        "$root/dir/index.min.json" -> legacy
+                        else -> throw HttpException(403)
+                    }
+                }
+            val resolved = fallbackReader.resolve("$root/dir")
+            assertEquals("$root/dir/index.min.json", resolved.url)
+            assertEquals(listOf("$root/dir", "$root/dir/repo.json", "$root/dir/index.min.json"), fallbackAttempts)
+        }
 
     @Test
     fun decodesProtobufV2MetadataAndExternalExtensionLists() =

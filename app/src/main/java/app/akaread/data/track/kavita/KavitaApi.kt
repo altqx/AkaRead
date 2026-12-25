@@ -2,14 +2,19 @@ package app.akaread.data.track.kavita
 
 import app.akaread.data.database.models.Track
 import app.akaread.data.track.model.TrackSearch
+import app.akaread.di.AppGraph
+import app.akaread.util.system.withIOContext
 import eu.kanade.tachiyomi.network.GET
 import eu.kanade.tachiyomi.network.POST
+import eu.kanade.tachiyomi.network.await
 import eu.kanade.tachiyomi.network.awaitSuccess
 import eu.kanade.tachiyomi.network.parseAs
-import app.akaread.util.system.withIOContext
-import app.akaread.di.fromAppGraph
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.serialization.json.Json
 import okhttp3.Dns
+import okhttp3.Interceptor
 import okhttp3.MediaType.Companion.toMediaTypeOrNull
 import okhttp3.OkHttpClient
 import okhttp3.RequestBody.Companion.toRequestBody
@@ -17,18 +22,31 @@ import timber.log.Timber
 import java.io.IOException
 import java.net.SocketTimeoutException
 
-class KavitaApi(
+class KavitaApi internal constructor(
     private val client: OkHttpClient,
-    interceptor: KavitaInterceptor,
+    interceptor: Interceptor?,
+    private val jsonProvider: () -> Json,
 ) {
-    private val json: Json by fromAppGraph { it.json }
+    constructor(
+        client: OkHttpClient,
+        interceptor: KavitaInterceptor,
+    ) : this(
+        client = client,
+        interceptor = interceptor,
+        jsonProvider = { AppGraph.get().json },
+    )
+
+    private val json: Json by lazy { jsonProvider() }
 
     private val authClient =
         client
             .newBuilder()
             .dns(Dns.SYSTEM)
-            .addInterceptor(interceptor)
-            .build()
+            .apply {
+                if (interceptor != null) {
+                    addInterceptor(interceptor)
+                }
+            }.build()
 
     fun getApiFromUrl(url: String): String = url.split("/api/").first() + "/api"
 
@@ -83,33 +101,30 @@ class KavitaApi(
     // Strips serie id from URL
     private fun getIdFromUrl(url: String): Int = url.substringAfterLast("/").toInt()
 
-    /*
-     * Returns total chapters in the series.
-     * Ignores volumes.
-     * Volumes consisting of 1 file treated as chapter
-     */
-    private fun getTotalChapters(url: String): Int {
+    private suspend fun getTotalChapters(url: String): Int {
         val requestUrl = getApiVolumesUrl(url)
         try {
             val listVolumeDto =
-                authClient.newCall(GET(requestUrl)).execute().use { response ->
+                authClient.newCall(GET(requestUrl)).await().use { response ->
                     if (!response.isSuccessful) {
                         throw IOException("HTTP ${response.code} fetching total chapters")
                     }
                     with(json) { response.parseAs<List<VolumeDto>>() }
                 }
             return computeTotalChapters(listVolumeDto)
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             Timber.w(e, "Exception fetching Total Chapters. Request:$requestUrl")
             throw e
         }
     }
 
-    private fun getLatestChapterRead(url: String): Float {
+    private suspend fun getLatestChapterRead(url: String): Float {
         val serieId = getIdFromUrl(url)
         val requestUrl = "${getApiFromUrl(url)}/Tachiyomi/latest-chapter?seriesId=$serieId"
         try {
-            authClient.newCall(GET(requestUrl)).execute().use {
+            authClient.newCall(GET(requestUrl)).await().use {
                 if (it.code == 200) {
                     return with(json) {
                         parseChapterNumber(it.parseAs<ChapterDto>().number) ?: 0F
@@ -119,6 +134,8 @@ class KavitaApi(
                     return 0F
                 }
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             Timber.w(e, "Exception getting latest chapter read. Could not get itemRequest: $requestUrl")
             throw e
@@ -129,19 +146,30 @@ class KavitaApi(
     suspend fun getTrackSearch(url: String): TrackSearch =
         withIOContext {
             try {
-                val serieDto: SeriesDto =
-                    with(json) {
-                        authClient
-                            .newCall(GET(url))
-                            .awaitSuccess()
-                            .parseAs()
+                val (serieDto, totalChapters, latestChapterRead) =
+                    coroutineScope {
+                        val seriesDeferred =
+                            async {
+                                with(json) {
+                                    authClient
+                                        .newCall(GET(url))
+                                        .awaitSuccess()
+                                        .parseAs<SeriesDto>()
+                                }
+                            }
+                        val totalChaptersDeferred = async { getTotalChapters(url) }
+                        val latestChapterDeferred = async { getLatestChapterRead(url) }
+                        Triple(
+                            seriesDeferred.await(),
+                            totalChaptersDeferred.await(),
+                            latestChapterDeferred.await(),
+                        )
                     }
 
-                val track = serieDto.toTrack()
-                track.apply {
+                serieDto.toTrack().apply {
                     cover_url = serieDto.thumbnail_url.toString()
                     tracking_url = url
-                    total_chapters = getTotalChapters(url)
+                    total_chapters = totalChapters
 
                     title = serieDto.name
                     status =
@@ -150,8 +178,10 @@ class KavitaApi(
                             0 -> Kavita.UNREAD
                             else -> Kavita.READING
                         }
-                    last_chapter_read = getLatestChapterRead(url)
+                    last_chapter_read = latestChapterRead
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 Timber.w(e, "Could not get item: $url")
                 throw e

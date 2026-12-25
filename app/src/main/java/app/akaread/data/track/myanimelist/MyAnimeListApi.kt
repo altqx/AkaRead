@@ -10,9 +10,9 @@ import eu.kanade.tachiyomi.network.GET
 import eu.kanade.tachiyomi.network.POST
 import eu.kanade.tachiyomi.network.awaitSuccess
 import eu.kanade.tachiyomi.network.parseAs
+import app.akaread.di.AppGraph
 import app.akaread.util.PkceUtil
 import app.akaread.util.system.withIOContext
-import app.akaread.di.fromAppGraph
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.serialization.json.Json
@@ -28,6 +28,8 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.long
 import okhttp3.FormBody
 import okhttp3.Headers
+import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.Interceptor
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody
@@ -35,12 +37,31 @@ import timber.log.Timber
 import java.text.SimpleDateFormat
 import java.util.Locale
 
-class MyAnimeListApi(
+class MyAnimeListApi internal constructor(
     private val client: OkHttpClient,
-    interceptor: MyAnimeListInterceptor,
+    interceptor: Interceptor?,
+    private val baseApiUrl: String,
+    private val jsonProvider: () -> Json,
 ) {
-    private val authClient = client.newBuilder().addInterceptor(interceptor).build()
-    private val json: Json by fromAppGraph { it.json }
+    constructor(
+        client: OkHttpClient,
+        interceptor: MyAnimeListInterceptor,
+    ) : this(
+        client = client,
+        interceptor = interceptor,
+        baseApiUrl = BASE_API_URL,
+        jsonProvider = { AppGraph.get().json },
+    )
+
+    private val authClient =
+        client
+            .newBuilder()
+            .apply {
+                if (interceptor != null) {
+                    addInterceptor(interceptor)
+                }
+            }.build()
+    private val json: Json by lazy { jsonProvider() }
 
     suspend fun getAccessToken(authCode: String): OAuth =
         withIOContext {
@@ -81,11 +102,12 @@ class MyAnimeListApi(
         withIOContext {
             val url =
                 "$baseApiUrl/manga"
-                    .toUri()
-                    .buildUpon()
-                    // MAL API throws a 400 when the query is over 64 characters...
-                    .appendQueryParameter("q", query.take(64))
-                    .appendQueryParameter("nsfw", "true")
+                    .toHttpUrl()
+                    .newBuilder()
+                    // MAL API throws a 400 when the query is over 64 characters.
+                    .addQueryParameter("q", query.take(64))
+                    .addQueryParameter("nsfw", "true")
+                    .addQueryParameter("fields", MANGA_DETAIL_FIELDS)
                     .build()
             with(json) {
                 authClient
@@ -93,13 +115,18 @@ class MyAnimeListApi(
                     .awaitSuccess()
                     .parseAs<JsonObject>()
                     .let {
-                        it["data"]!!
-                            .jsonArray
-                            .map { data -> data.jsonObject["node"]!!.jsonObject }
-                            .map { node ->
-                                val id = node["id"]!!.jsonPrimitive.int
-                                async { getMangaDetails(id) }
-                            }.awaitAll()
+                        val nodes = it["data"]!!.jsonArray.map { data -> data.jsonObject["node"]!!.jsonObject }
+                        val resolved =
+                            nodes.map { node ->
+                                if (hasInlineMangaDetails(node)) {
+                                    parseMangaDetails(node) to null
+                                } else {
+                                    val id = node["id"]!!.jsonPrimitive.int
+                                    null to async { getMangaDetails(id) }
+                                }
+                            }
+                        resolved
+                            .map { (inline, deferred) -> inline ?: deferred!!.await() }
                             .filter { trackSearch -> !trackSearch.publishing_type.contains("novel") }
                     }
             }
@@ -109,10 +136,10 @@ class MyAnimeListApi(
         withIOContext {
             val url =
                 "$baseApiUrl/manga"
-                    .toUri()
-                    .buildUpon()
-                    .appendPath(id.toString())
-                    .appendQueryParameter("fields", "id,title,synopsis,num_chapters,main_picture,status,media_type,start_date")
+                    .toHttpUrl()
+                    .newBuilder()
+                    .addPathSegment(id.toString())
+                    .addQueryParameter("fields", MANGA_DETAIL_FIELDS)
                     .build()
             with(json) {
                 authClient
@@ -142,7 +169,7 @@ class MyAnimeListApi(
             val request =
                 Request
                     .Builder()
-                    .url(mangaUrl(track.media_id).toString())
+                    .url(mangaStatusUrl(track.media_id))
                     .put(formBodyBuilder.build())
                     .build()
             with(json) {
@@ -156,16 +183,16 @@ class MyAnimeListApi(
 
     suspend fun findListItem(track: Track): Track? =
         withIOContext {
-            val uri =
+            val url =
                 "$baseApiUrl/manga"
-                    .toUri()
-                    .buildUpon()
-                    .appendPath(track.media_id.toString())
-                    .appendQueryParameter("fields", "num_chapters,my_list_status{start_date,finish_date}")
+                    .toHttpUrl()
+                    .newBuilder()
+                    .addPathSegment(track.media_id.toString())
+                    .addQueryParameter("fields", "num_chapters,my_list_status{start_date,finish_date}")
                     .build()
             with(json) {
                 authClient
-                    .newCall(GET(uri.toString()))
+                    .newCall(GET(url.toString()))
                     .awaitSuccess()
                     .parseAs<JsonObject>()
                     .let { obj ->
@@ -185,23 +212,27 @@ class MyAnimeListApi(
             val json = getListPage(offset)
             val obj = json.jsonObject
 
-            val matches =
+            val matchingNodes =
                 obj["data"]!!
                     .jsonArray
+                    .map { it.jsonObject["node"]!!.jsonObject }
                     .filter {
-                        it.jsonObject["node"]!!.jsonObject["title"]!!.jsonPrimitive.content.contains(
+                        it["title"]!!.jsonPrimitive.content.contains(
                             query,
                             ignoreCase = true,
                         )
-                    }.map {
-                        val id =
-                            it.jsonObject["node"]!!
-                                .jsonObject["id"]!!
-                                .jsonPrimitive.int
-                        async { getMangaDetails(id) }
-                    }.awaitAll()
+                    }
+            val matches =
+                matchingNodes
+                    .map { node ->
+                        if (hasInlineMangaDetails(node)) {
+                            parseMangaDetails(node) to null
+                        } else {
+                            val id = node["id"]!!.jsonPrimitive.int
+                            null to async { getMangaDetails(id) }
+                        }
+                    }.map { (inline, deferred) -> inline ?: deferred!!.await() }
 
-            // Check next page if there's more
             if (!obj["paging"]!!
                     .jsonObject["next"]
                     ?.jsonPrimitive
@@ -218,18 +249,18 @@ class MyAnimeListApi(
         withIOContext {
             val urlBuilder =
                 "$baseApiUrl/users/@me/mangalist"
-                    .toUri()
-                    .buildUpon()
-                    .appendQueryParameter("fields", "list_status{start_date,finish_date}")
-                    .appendQueryParameter("limit", listPaginationAmount.toString())
+                    .toHttpUrl()
+                    .newBuilder()
+                    .addQueryParameter("fields", "list_status{start_date,finish_date},$MANGA_DETAIL_FIELDS")
+                    .addQueryParameter("limit", listPaginationAmount.toString())
             if (offset > 0) {
-                urlBuilder.appendQueryParameter("offset", offset.toString())
+                urlBuilder.addQueryParameter("offset", offset.toString())
             }
 
             val request =
                 Request
                     .Builder()
-                    .url(urlBuilder.build().toString())
+                    .url(urlBuilder.build())
                     .get()
                     .build()
             with(json) {
@@ -239,6 +270,14 @@ class MyAnimeListApi(
                     .parseAs()
             }
         }
+
+    private fun mangaStatusUrl(id: Long) =
+        "$baseApiUrl/manga"
+            .toHttpUrl()
+            .newBuilder()
+            .addPathSegment(id.toString())
+            .addPathSegment("my_list_status")
+            .build()
 
     private fun parseMangaItem(
         response: JsonObject,
@@ -286,10 +325,10 @@ class MyAnimeListApi(
                 val request =
                     Request
                         .Builder()
-                        .url(mangaUrl(track.media_id).toString())
+                        .url(mangaStatusUrl(track.media_id))
                         .delete()
                         .build()
-                authClient.newCall(request).awaitSuccess()
+                authClient.newCall(request).awaitSuccess().close()
                 true
             } catch (e: Exception) {
                 Timber.w(e)
@@ -303,11 +342,18 @@ class MyAnimeListApi(
         private const val clientId = CLIENT_ID
 
         private const val baseOAuthUrl = "https://myanimelist.net/v1/oauth2"
-        private const val baseApiUrl = "https://api.myanimelist.net/v2"
+        private const val BASE_API_URL = "https://api.myanimelist.net/v2"
+        private const val MANGA_DETAIL_FIELDS = "id,title,synopsis,num_chapters,main_picture,status,media_type,start_date"
 
         private const val listPaginationAmount = 250
 
         private val oauthState = OAuthStateValidator("myanimelist")
+
+        internal fun hasInlineMangaDetails(node: JsonObject): Boolean =
+            "id" in node &&
+                "title" in node &&
+                "media_type" in node &&
+                "status" in node
 
         internal fun parseMangaDetails(obj: JsonObject): TrackSearch =
             TrackSearch.create(TrackManager.MYANIMELIST).apply {
@@ -343,7 +389,7 @@ class MyAnimeListApi(
         fun verifyOAuthState(state: String?): Boolean = oauthState.verify(state)
 
         fun mangaUrl(id: Long): Uri =
-            "$baseApiUrl/manga"
+            "$BASE_API_URL/manga"
                 .toUri()
                 .buildUpon()
                 .appendPath(id.toString())

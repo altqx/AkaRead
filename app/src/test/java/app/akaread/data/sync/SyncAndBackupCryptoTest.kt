@@ -165,6 +165,93 @@ class SyncAndBackupCryptoTest {
     }
 
     @Test
+    fun koSyncRetryQueueCoalescesByDocumentAndStopsDrainOnFirstTransportFailure() {
+        val queue = KoSyncRetryQueue(maxEntries = 10)
+        repeat(100) { idx ->
+            queue.enqueue(
+                KoSyncProgress(
+                    document = "same-doc",
+                    progress = "p-$idx",
+                    percentage = idx / 100.0,
+                    device = "tablet",
+                    timestamp = 1000L + idx,
+                ),
+            )
+        }
+        assertEquals(1, queue.size())
+        assertEquals("p-99", queue.snapshot().single().progress)
+
+        queue.enqueue(KoSyncProgress(document = "doc-b", progress = "b-1", percentage = 0.2, device = "tablet"))
+        queue.enqueue(KoSyncProgress(document = "doc-c", progress = "c-1", percentage = 0.3, device = "tablet"))
+
+        val attempted = mutableListOf<String>()
+        val delivered =
+            queue.drain { entry ->
+                attempted += entry.document
+                if (entry.document == "same-doc") {
+                    queue.enqueue(KoSyncProgress(document = "doc-b", progress = "b-newer", percentage = 0.9, device = "tablet"))
+                    true
+                } else {
+                    throw java.net.SocketTimeoutException("unreachable")
+                }
+            }
+        assertEquals(1, delivered)
+        assertEquals(listOf("same-doc", "doc-b"), attempted)
+        assertEquals(listOf("doc-c", "doc-b"), queue.snapshot().map { it.document })
+        assertEquals("b-newer", queue.snapshot().last().progress)
+
+        val blackhole = java.net.ServerSocket(0, 8, java.net.InetAddress.getLoopbackAddress())
+        val serverAttempts = java.util.concurrent.atomic.AtomicInteger(0)
+        val held = mutableListOf<java.net.Socket>()
+        val acceptThread =
+            Thread {
+                while (!blackhole.isClosed) {
+                    val s =
+                        try {
+                            blackhole.accept()
+                        } catch (_: Exception) {
+                            break
+                        }
+                    serverAttempts.incrementAndGet()
+                    synchronized(held) { held.add(s) }
+                }
+            }.apply { isDaemon = true; start() }
+        val timeoutClient =
+            okhttp3.OkHttpClient
+                .Builder()
+                .readTimeout(120, java.util.concurrent.TimeUnit.MILLISECONDS)
+                .connectTimeout(120, java.util.concurrent.TimeUnit.MILLISECONDS)
+                .build()
+        try {
+            val koSync = KoSyncClient(timeoutClient)
+            repeat(10) { idx ->
+                koSync.retryQueue.enqueue(
+                    KoSyncProgress(document = "queued-$idx", progress = "p-1", percentage = 0.1, device = "tablet"),
+                )
+            }
+            val synced = koSync.drainRetryQueue("http://127.0.0.1:${blackhole.localPort}", "u", "h")
+            assertEquals(0, synced)
+            assertEquals(1, serverAttempts.get())
+            assertEquals(10, koSync.retryQueue.size())
+        } finally {
+            try {
+                blackhole.close()
+            } catch (_: Exception) {
+            }
+            synchronized(held) {
+                held.forEach {
+                    try {
+                        it.close()
+                    } catch (_: Exception) {
+                    }
+                }
+            }
+            timeoutClient.dispatcher.executorService.shutdown()
+            acceptThread.join(1_000)
+        }
+    }
+
+    @Test
     fun syncYomiV2CursorTombstonesRedirectRejectionQrPairingAndExtensionItemsRoundtrip() {
         val capturedRequests = mutableListOf<Request>()
         var capturedMergeBody: ByteArray = byteArrayOf()

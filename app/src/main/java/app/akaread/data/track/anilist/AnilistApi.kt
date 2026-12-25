@@ -206,7 +206,7 @@ class AnilistApi(
             authClient
                 .newCall(POST(apiUrl, body = payload.toString().toRequestBody(jsonMime)))
                 .awaitSuccess()
-                .isSuccessful
+                .use { it.isSuccessful }
         }
 
     fun createOAuth(token: String): OAuth {

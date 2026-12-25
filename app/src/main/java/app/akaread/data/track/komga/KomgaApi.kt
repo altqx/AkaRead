@@ -3,11 +3,14 @@ package app.akaread.data.track.komga
 import app.akaread.data.database.models.Track
 import app.akaread.data.track.TrackManager
 import app.akaread.data.track.model.TrackSearch
+import app.akaread.di.AppGraph
+import app.akaread.util.system.withIOContext
 import eu.kanade.tachiyomi.network.GET
 import eu.kanade.tachiyomi.network.awaitSuccess
 import eu.kanade.tachiyomi.network.parseAs
-import app.akaread.util.system.withIOContext
-import app.akaread.di.fromAppGraph
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import okhttp3.MediaType.Companion.toMediaType
@@ -18,51 +21,61 @@ import timber.log.Timber
 
 const val READLIST_API = "/api/v1/readlists"
 
-class KomgaApi(
+class KomgaApi internal constructor(
     private val client: OkHttpClient,
+    private val jsonProvider: () -> Json,
 ) {
-    private val json: Json by fromAppGraph { it.json }
+    constructor(client: OkHttpClient) : this(client = client, jsonProvider = { AppGraph.get().json })
+
+    private val json: Json by lazy { jsonProvider() }
 
     suspend fun getTrackSearch(url: String): TrackSearch =
         withIOContext {
             try {
-                val track =
-                    with(json) {
-                        if (url.contains(READLIST_API)) {
-                            client
-                                .newCall(GET(url))
-                                .awaitSuccess()
-                                .parseAs<ReadListDto>()
-                                .toTrack()
-                        } else {
-                            client
-                                .newCall(GET(url))
-                                .awaitSuccess()
-                                .parseAs<SeriesDto>()
-                                .toTrack()
-                        }
-                    }
-
-                val progress =
-                    with(json) {
-                        client
-                            .newCall(
-                                GET(
-                                    "${
-                                        url.replace(
-                                            "/api/v1/series/",
-                                            "/api/v2/series/",
-                                        )
-                                    }/read-progress/tachiyomi",
-                                ),
-                            ).awaitSuccess()
-                            .let {
-                                if (url.contains("/api/v1/series/")) {
-                                    it.parseAs<ReadProgressV2Dto>()
-                                } else {
-                                    it.parseAs<ReadProgressDto>().toV2()
+                val (track, progress) =
+                    coroutineScope {
+                        val trackDeferred =
+                            async {
+                                with(json) {
+                                    if (url.contains(READLIST_API)) {
+                                        client
+                                            .newCall(GET(url))
+                                            .awaitSuccess()
+                                            .parseAs<ReadListDto>()
+                                            .toTrack()
+                                    } else {
+                                        client
+                                            .newCall(GET(url))
+                                            .awaitSuccess()
+                                            .parseAs<SeriesDto>()
+                                            .toTrack()
+                                    }
                                 }
                             }
+                        val progressDeferred =
+                            async {
+                                with(json) {
+                                    client
+                                        .newCall(
+                                            GET(
+                                                "${
+                                                    url.replace(
+                                                        "/api/v1/series/",
+                                                        "/api/v2/series/",
+                                                    )
+                                                }/read-progress/tachiyomi",
+                                            ),
+                                        ).awaitSuccess()
+                                        .let {
+                                            if (url.contains("/api/v1/series/")) {
+                                                it.parseAs<ReadProgressV2Dto>()
+                                            } else {
+                                                it.parseAs<ReadProgressDto>().toV2()
+                                            }
+                                        }
+                                }
+                            }
+                        trackDeferred.await() to progressDeferred.await()
                     }
                 track.apply {
                     cover_url = "$url/thumbnail"
@@ -76,6 +89,8 @@ class KomgaApi(
                         }
                     last_chapter_read = progress.lastReadContinuousNumberSort
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 Timber.w(e, "Could not get item: $url")
                 throw e
@@ -97,6 +112,7 @@ class KomgaApi(
                     .put(payload.toRequestBody("application/json".toMediaType()))
                     .build(),
             ).awaitSuccess()
+            .close()
         return getTrackSearch(track.tracking_url).apply {
             id = track.id
             manga_id = track.manga_id

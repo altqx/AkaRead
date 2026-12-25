@@ -50,6 +50,7 @@ class BangumiApi(
                         headers = headersOf("Content-Type", APP_JSON),
                     ),
                 ).awaitSuccess()
+                .close()
             track
         }
 
@@ -69,7 +70,7 @@ class BangumiApi(
                     .patch(body)
                     .headers(headersOf("Content-Type", APP_JSON))
                     .build()
-            authClient.newCall(request).awaitSuccess()
+            authClient.newCall(request).awaitSuccess().close()
             track
         }
 
