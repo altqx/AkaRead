@@ -1,6 +1,7 @@
 package app.akaread.data.track
 
 import android.content.Context
+import app.akaread.data.preference.PreferenceStore
 import app.akaread.di.AppGraph
 import app.akaread.data.track.anilist.Anilist
 import app.akaread.data.track.bangumi.Bangumi
@@ -51,6 +52,25 @@ class TrackManager(
                 COMICK,
                 YAMTRACK,
             )
+
+        fun loggedServiceIds(preferenceStore: PreferenceStore): Set<Int> =
+            buildSet {
+                for (id in SERVICE_IDS) {
+                    if (isServiceLogged(preferenceStore, id)) {
+                        add(id)
+                    }
+                }
+            }
+
+        fun hasLoggedServices(preferenceStore: PreferenceStore): Boolean =
+            SERVICE_IDS.any { id -> isServiceLogged(preferenceStore, id) }
+
+        private fun isServiceLogged(
+            preferenceStore: PreferenceStore,
+            id: Int,
+        ): Boolean =
+            preferenceStore.getString(TrackPreferences.trackUsername(id), "").get().isNotEmpty() &&
+                preferenceStore.getString(TrackPreferences.trackPassword(id), "").get().isNotEmpty()
     }
 
     val myAnimeList by lazy { MyAnimeList(context, MYANIMELIST) }
@@ -105,13 +125,9 @@ class TrackManager(
 
     fun getService(tracker: SManga.Tracker): TrackService? = trackerIdFor(tracker)?.let(::getService)
 
-    fun hasLoggedServices(): Boolean {
-        val preferenceStore = AppGraph.get().preferenceStore
-        return SERVICE_IDS.any { id ->
-            preferenceStore.getString(TrackPreferences.trackUsername(id), "").get().isNotEmpty() &&
-                getService(id)?.isLogged == true
-        }
-    }
+    fun loggedServiceIds(): Set<Int> = loggedServiceIds(AppGraph.get().preferenceStore)
+
+    fun hasLoggedServices(): Boolean = hasLoggedServices(AppGraph.get().preferenceStore)
 }
 
 fun trackerIdFor(tracker: SManga.Tracker): Int? =

@@ -20,11 +20,12 @@ class Komga(
         const val COMPLETED = SelfHostedTrackService.COMPLETED
     }
 
-    override val client: OkHttpClient =
+    override val client: OkHttpClient by lazy {
         networkService.client
             .newBuilder()
             .dns(Dns.SYSTEM)
             .build()
+    }
 
     val api by lazy { KomgaApi(client) }
 

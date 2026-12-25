@@ -10,6 +10,7 @@ import android.webkit.WebView
 import androidx.webkit.UserAgentMetadata
 import androidx.webkit.WebSettingsCompat
 import androidx.webkit.WebViewFeature
+import app.akaread.extension.abi.WebViewPackageSpoofGate
 import okhttp3.Headers
 import okhttp3.HttpUrl
 import timber.log.Timber
@@ -85,7 +86,7 @@ fun Headers.toWebViewHeaders(): Map<String, String> =
 fun supportsWebView(context: Context): Boolean {
     try {
         // Throws MissingWebViewPackageException when WebView is unavailable.
-        CookieManager.getInstance()
+        WebViewPackageSpoofGate.withSpoofing { CookieManager.getInstance() }
     } catch (e: Throwable) {
         Timber.e(e)
         return false
@@ -138,7 +139,9 @@ fun WebView.setDefaultWebViewSettings() {
         displayZoomControls = false
         cacheMode = WebSettings.LOAD_DEFAULT
     }
-    CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
+    WebViewPackageSpoofGate.withSpoofing {
+        CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
+    }
 }
 
 internal fun WebView.setDefaultChallengeSettings() = setDefaultWebViewSettings()

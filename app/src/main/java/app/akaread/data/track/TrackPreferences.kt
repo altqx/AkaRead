@@ -54,7 +54,7 @@ class TrackPreferences(
 
         fun trackAuthExpired(syncId: Int) = Preference.privateKey("pref_mangasync_auth_expired_$syncId")
 
-        private fun trackPassword(syncId: Int) = Preference.privateKey("pref_mangasync_password_$syncId")
+        internal fun trackPassword(syncId: Int) = Preference.privateKey("pref_mangasync_password_$syncId")
 
         private fun trackToken(syncId: Int) = Preference.privateKey("track_token_$syncId")
     }

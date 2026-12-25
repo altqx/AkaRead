@@ -37,6 +37,7 @@ import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
 import app.akaread.R
 import app.akaread.data.preference.asImmediateFlowIn
+import app.akaread.extension.abi.WebViewPackageSpoofGate
 import app.akaread.ui.base.activity.BaseActivity
 import app.akaread.ui.security.SecureActivityDelegate
 import app.akaread.ui.webview.compose.WebViewComposeBinding
@@ -99,7 +100,7 @@ open class BaseWebViewActivity : BaseActivity<WebViewComposeBinding>() {
 
         val webView =
             try {
-                WebView(this).apply {
+                WebViewPackageSpoofGate.withSpoofing { WebView(this) }.apply {
                     isNestedScrollingEnabled = true
                 }
             } catch (t: Throwable) {
@@ -317,7 +318,7 @@ open class BaseWebViewActivity : BaseActivity<WebViewComposeBinding>() {
         val previous = activeWebViewOrNull()
         val popup =
             try {
-                WebView(this).apply {
+                WebViewPackageSpoofGate.withSpoofing { WebView(this) }.apply {
                     isNestedScrollingEnabled = true
                     setDefaultSettings()
                     webChromeClient = createWebChromeClient()
