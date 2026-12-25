@@ -17,6 +17,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
@@ -24,13 +25,12 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Close
@@ -44,8 +44,6 @@ import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextField
-import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
@@ -76,7 +74,6 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Constraints
@@ -87,6 +84,7 @@ import app.akaread.R
 import app.akaread.presentation.core.components.ExpressivePillTabRow
 import app.akaread.presentation.core.components.ExpressiveSegmentedTabRow
 import app.akaread.presentation.core.components.ExpressiveTabItem
+import app.akaread.presentation.core.components.SearchTextField
 import kotlin.math.roundToInt
 
 enum class AppBarMode { EXPANDED, COMPACT, SEARCH_ONLY }
@@ -905,7 +903,7 @@ private fun MorphingTitleHeader(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun SearchFieldRow(
     query: String,
@@ -927,6 +925,7 @@ private fun SearchFieldRow(
     val focusRequester = remember { FocusRequester() }
     val focusManager = LocalFocusManager.current
     val keyboardController = LocalSoftwareKeyboardController.current
+    val isTypingQuery = WindowInsets.isImeVisible && query.isNotEmpty()
     val isRestoredSearch = remember { query.isNotEmpty() }
     LaunchedEffect(Unit) {
         if (!isRestoredSearch) runCatching { focusRequester.requestFocus() }
@@ -956,47 +955,22 @@ private fun SearchFieldRow(
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 NavIconButton(onNavigationClick, navigationIcon)
-                TextField(
-                    value = query,
-                    onValueChange = onQueryChange,
-                    placeholder = {
-                        Text(
-                            text = hint,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
+                SearchTextField(
+                    query = query,
+                    onQueryChange = onQueryChange,
+                    onSearch = { text ->
+                        onSearchSubmit(text)
+                        focusManager.clearFocus()
+                        keyboardController?.hide()
                     },
-                    trailingIcon = {
-                        if (query.isNotEmpty()) {
-                            IconButton(onClick = onClearOrCollapse) {
-                                Icon(Icons.Filled.Close, contentDescription = stringResource(R.string.clear))
-                            }
-                        }
-                    },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                    keyboardActions =
-                        KeyboardActions(
-                            onSearch = {
-                                onSearchSubmit(query)
-                                focusManager.clearFocus()
-                                keyboardController?.hide()
-                            },
-                        ),
-                    modifier = Modifier.weight(1f).focusRequester(focusRequester),
-                    colors =
-                        TextFieldDefaults.colors(
-                            focusedContainerColor = Color.Transparent,
-                            unfocusedContainerColor = Color.Transparent,
-                            disabledContainerColor = Color.Transparent,
-                            focusedIndicatorColor = Color.Transparent,
-                            unfocusedIndicatorColor = Color.Transparent,
-                            disabledIndicatorColor = Color.Transparent,
-                            focusedTextColor = MaterialTheme.colorScheme.onSurface,
-                            unfocusedTextColor = MaterialTheme.colorScheme.onSurface,
-                        ),
+                    hint = hint,
+                    modifier = Modifier.weight(1f).height(56.dp).focusRequester(focusRequester),
                 )
+                if (query.isNotEmpty()) {
+                    IconButton(onClick = onClearOrCollapse) {
+                        Icon(Icons.Filled.Close, contentDescription = stringResource(R.string.clear))
+                    }
+                }
                 if (searchShowAllCategoriesVisible && onSearchShowAllCategoriesClick != null) {
                     IconButton(
                         onClick = onSearchShowAllCategoriesClick,
@@ -1021,7 +995,7 @@ private fun SearchFieldRow(
                         )
                     }
                 }
-                trailingActions()
+                if (!isTypingQuery) trailingActions()
             }
         }
         if (showFilterButton) {

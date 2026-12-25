@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -21,12 +22,6 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.text.input.TextFieldLineLimits
-import androidx.compose.foundation.text.input.clearText
-import androidx.compose.foundation.text.input.rememberTextFieldState
-import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Sort
@@ -51,16 +46,13 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalFocusManager
@@ -70,7 +62,6 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
@@ -80,6 +71,7 @@ import app.akaread.data.preference.PreferenceValues
 import app.akaread.extension.model.ContentWarning
 import app.akaread.presentation.core.components.AkaDropdownMenu
 import app.akaread.presentation.core.components.AkaDropdownMenuItem
+import app.akaread.presentation.core.components.SearchTextField
 import app.akaread.util.compose.AppComposeTheme
 import java.util.Locale
 
@@ -108,22 +100,6 @@ fun ExtensionSheetToolbar(
         val focusRequester = remember { FocusRequester() }
         val focusManager = LocalFocusManager.current
         val keyboardController = LocalSoftwareKeyboardController.current
-        val textFieldState = rememberTextFieldState(initialText = searchQuery)
-        val currentQuery by rememberUpdatedState(searchQuery)
-        val currentOnQueryChange by rememberUpdatedState(onSearchQueryChange)
-
-        LaunchedEffect(searchQuery) {
-            if (textFieldState.text.toString() != searchQuery) {
-                textFieldState.setTextAndPlaceCursorAtEnd(searchQuery)
-            }
-        }
-        LaunchedEffect(textFieldState) {
-            snapshotFlow { textFieldState.text.toString() }.collect { text ->
-                if (text != currentQuery) {
-                    currentOnQueryChange(text)
-                }
-            }
-        }
         LaunchedEffect(pendingSearchFocus) {
             if (pendingSearchFocus) {
                 onSearchFocusConsumed()
@@ -156,7 +132,7 @@ fun ExtensionSheetToolbar(
                         onClick = {
                             focusManager.clearFocus()
                             keyboardController?.hide()
-                            textFieldState.clearText()
+                            onSearchQueryChange("")
                             onSearchClose()
                         },
                     ) {
@@ -165,41 +141,19 @@ fun ExtensionSheetToolbar(
                             contentDescription = stringResource(R.string.back),
                         )
                     }
-                    Box(
-                        contentAlignment = Alignment.CenterStart,
-                        modifier = Modifier.weight(1f).padding(end = if (textFieldState.text.isEmpty()) 12.dp else 0.dp),
-                    ) {
-                        if (textFieldState.text.isEmpty()) {
-                            Text(
-                                text = stringResource(R.string.search_extensions),
-                                style = MaterialTheme.typography.bodyLarge,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                        BasicTextField(
-                            state = textFieldState,
-                            lineLimits = TextFieldLineLimits.SingleLine,
-                            textStyle =
-                                MaterialTheme.typography.bodyLarge.copy(
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                ),
-                            cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                            onKeyboardAction = {
-                                focusManager.clearFocus()
-                                keyboardController?.hide()
-                            },
-                            modifier = Modifier.fillMaxWidth().focusRequester(focusRequester),
-                        )
-                    }
-                    if (textFieldState.text.isNotEmpty()) {
+                    SearchTextField(
+                        query = searchQuery,
+                        onQueryChange = onSearchQueryChange,
+                        onSearch = {
+                            focusManager.clearFocus()
+                            keyboardController?.hide()
+                        },
+                        hint = stringResource(R.string.search_extensions),
+                        modifier = Modifier.weight(1f).fillMaxHeight().focusRequester(focusRequester),
+                    )
+                    if (searchQuery.isNotEmpty()) {
                         IconButton(
-                            onClick = {
-                                textFieldState.clearText()
-                                onSearchQueryChange("")
-                            },
+                            onClick = { onSearchQueryChange("") },
                         ) {
                             Icon(
                                 imageVector = Icons.Filled.Close,
