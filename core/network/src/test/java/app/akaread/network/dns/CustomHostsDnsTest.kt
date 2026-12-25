@@ -79,7 +79,6 @@ class CustomHostsDnsTest {
         val table = CustomHostsParser.parse("203.0.113.10 overridden.example").table
         val customDns = CustomHostsDns(delegate) { table }
 
-        // Non-overridden host MUST delegate newCall() and preserve ServiceMetadata (ECH).
         val passthroughRecords = mutableListOf<Dns.Record>()
         customDns.newCall(Dns.Request("ech-enabled.example", 443)).enqueue(
             object : Dns.Callback {
@@ -101,7 +100,6 @@ class CustomHostsDnsTest {
         assertNotNull(serviceMeta)
         assertEquals(fakeEchConfig, serviceMeta!!.echConfigList)
 
-        // Overridden host returns only overridden IP records and does not leak stale origin ECH metadata.
         val overrideRecords = mutableListOf<Dns.Record>()
         customDns.newCall(Dns.Request("overridden.example", 443)).enqueue(
             object : Dns.Callback {

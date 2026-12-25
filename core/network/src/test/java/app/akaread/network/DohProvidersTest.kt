@@ -85,7 +85,6 @@ class DohProvidersTest {
                 ).build()
         assertFalse((echDisabledClient.dns as DnsOverHttps).includeServiceMetadata)
 
-        // Fail-closed: invalid custom DoH must throw UnknownHostException on both lookup() and newCall().
         val invalidDns =
             resolveNetworkDns(
                 DohConfig(providerId = PREF_DOH_CUSTOM, customUrl = "http://insecure.example/dns-query"),

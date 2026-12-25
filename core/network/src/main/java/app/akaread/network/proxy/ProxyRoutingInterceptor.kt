@@ -21,6 +21,10 @@ class ProxyRoutingInterceptor(
                 request
             }
 
+        if (!ruleResolver.hasAnyActiveProxy()) {
+            return chain.proceed(cleanRequest)
+        }
+
         val resolved = ruleResolver.resolveForUrl(cleanRequest.url, explicitSourceId)
         if (resolved.isDirect) {
             return chain

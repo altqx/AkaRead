@@ -61,24 +61,20 @@ class ProxyRoutingInterceptorTest {
                 }.build()
 
         try {
-            // 1. Default host inherits global HTTP proxy with authenticator.
             client.newCall(Request.Builder().url("https://other.different.org/").build()).execute().close()
             assertEquals(Proxy.Type.HTTP, capturedProxy.get().type())
             assertEquals("global.proxy.local", (capturedProxy.get().address() as InetSocketAddress).hostString)
             assertTrue(capturedHasAuth.get())
 
-            // 2. Source 10 explicitly overrides to DIRECT.
             client.newCall(Request.Builder().url("https://direct.example.org/manga").build()).execute().close()
             assertEquals(Proxy.NO_PROXY, capturedProxy.get())
             assertFalse(capturedHasAuth.get())
 
-            // 3. Unauthenticated SOCKS5 uses Proxy.Type.SOCKS directly (remote DNS, no relay needed).
             client.newCall(Request.Builder().url("https://unauth-socks.example.com/ch").build()).execute().close()
             assertEquals(Proxy.Type.SOCKS, capturedProxy.get().type())
             assertEquals("open-socks.local", (capturedProxy.get().address() as InetSocketAddress).hostString)
             assertFalse(relay.isRunning)
 
-            // 4. Authenticated SOCKS5 lazily starts LocalProxyRelay and routes via 127.0.0.1 HTTP + auth.
             client.newCall(Request.Builder().url("https://socks.example.net/page").build()).execute().close()
             assertTrue(relay.isRunning)
             assertEquals(Proxy.Type.HTTP, capturedProxy.get().type())
@@ -86,7 +82,6 @@ class ProxyRoutingInterceptorTest {
             assertEquals(relay.port, (capturedProxy.get().address() as InetSocketAddress).port)
             assertTrue(capturedHasAuth.get())
 
-            // 5. Loopback, RFC 1918 LAN, and custom bypass patterns always go DIRECT.
             for (url in listOf("http://127.0.0.1:8191/v1", "http://192.168.1.50:8080/", "https://api.corp.internal/", "https://bypassed.example.org/")) {
                 client.newCall(Request.Builder().url(url).build()).execute().close()
                 assertEquals("Expected DIRECT for $url", Proxy.NO_PROXY, capturedProxy.get())
@@ -94,5 +89,34 @@ class ProxyRoutingInterceptorTest {
         } finally {
             relay.stop()
         }
+    }
+
+    @Test
+    fun preservesSystemOrClientProxyWhenNoAkaReadProxyIsConfigured() {
+        val resolver = ProxyRuleResolver()
+        val relay = LocalProxyRelay(routeResolver = resolver::resolveForHost)
+        val systemProxy = Proxy(Proxy.Type.HTTP, InetSocketAddress.createUnresolved("wifi.proxy.local", 3128))
+        val capturedProxy = AtomicReference<Proxy>()
+
+        val client =
+            OkHttpClient
+                .Builder()
+                .proxy(systemProxy)
+                .addInterceptor(ProxyRoutingInterceptor(resolver, relay))
+                .addInterceptor { chain ->
+                    capturedProxy.set(chain.proxy)
+                    Response
+                        .Builder()
+                        .request(chain.request())
+                        .protocol(Protocol.HTTP_1_1)
+                        .code(200)
+                        .message("OK")
+                        .body("ok".toResponseBody())
+                        .build()
+                }.build()
+
+        client.newCall(Request.Builder().url("https://reader.example/").build()).execute().close()
+        assertEquals(systemProxy, capturedProxy.get())
+        assertFalse(relay.isRunning)
     }
 }

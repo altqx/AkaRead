@@ -15,7 +15,6 @@ class WebViewAdBlockEngineTest {
                 enabledProvider = { true },
                 pausedHostsProvider = { pausedHosts },
             )
-        // Load custom rules including malicious attempts to block Cloudflare/hCaptcha/OAuth.
         engine.loadFromStrings(
             listOf(
                 """
@@ -33,13 +32,11 @@ class WebViewAdBlockEngineTest {
 
         val pageUrl = "https://manga.reader.example/chapter/1".toHttpUrl()
 
-        // Main-frame requests are never blocked.
         assertEquals(
             AdBlockDecision.ALLOW,
             engine.evaluate("https://tracker.badads.example/page".toHttpUrl(), pageUrl, isMainFrame = true),
         )
 
-        // Third-party ad hosts and subdomains are blocked.
         assertEquals(
             AdBlockDecision.BLOCK,
             engine.evaluate("https://sub.tracker.badads.example/ad.js".toHttpUrl(), pageUrl, isMainFrame = false),
@@ -53,19 +50,16 @@ class WebViewAdBlockEngineTest {
             engine.evaluate("https://doubleclick.net/pixel".toHttpUrl(), pageUrl, isMainFrame = false),
         )
 
-        // Exception rules allow explicitly exempted subdomains.
         assertEquals(
             AdBlockDecision.ALLOW,
             engine.evaluate("https://allowed.badads.example/ok.js".toHttpUrl(), pageUrl, isMainFrame = false),
         )
 
-        // Same-site subresources are never blocked.
         assertEquals(
             AdBlockDecision.ALLOW,
             engine.evaluate("https://cdn.reader.example/pagead/chapter1.webp".toHttpUrl(), pageUrl, isMainFrame = false),
         )
 
-        // Hard safety allowlist overrides loaded filter rules for Cloudflare, CAPTCHA, and OAuth.
         for (protectedUrl in listOf(
             "https://challenges.cloudflare.com/turnstile/v0/api.js",
             "https://js.hcaptcha.com/1/api.js",
@@ -80,11 +74,9 @@ class WebViewAdBlockEngineTest {
             )
         }
 
-        // Cross-origin popup navigations to ad hosts are blocked; same-site popups are allowed.
         assertTrue(engine.shouldBlockPopupNavigation("https://popads.net/click".toHttpUrl(), pageUrl))
         assertFalse(engine.shouldBlockPopupNavigation("https://manga.reader.example/login".toHttpUrl(), pageUrl))
 
-        // Per-site pause disables blocking for that site.
         pausedHosts = setOf("reader.example")
         assertEquals(
             AdBlockDecision.ALLOW,

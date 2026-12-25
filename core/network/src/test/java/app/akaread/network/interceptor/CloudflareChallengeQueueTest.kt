@@ -38,7 +38,6 @@ class CloudflareChallengeQueueTest {
                     webView = null,
                     onCancel = {},
                 )
-            // Zero foreground subscribers -> reject immediately so background workers never block.
             assertFalse(queue.enqueue(backgroundChallenge))
             assertTrue(queue.challenges.value.isEmpty())
 
@@ -142,7 +141,6 @@ class CloudflareChallengeQueueTest {
                         client.newCall(Request.Builder().url("https://samehost.example/2").build()).execute()
                     }
                 }
-            // Wait until the sibling call blocks on the host write lock, then cancel the first.
             val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(2)
             while (System.nanoTime() < deadline && !secondFuture.isDone) {
                 Thread.yield()

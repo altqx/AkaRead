@@ -55,7 +55,6 @@ class CookieCodecAndValidatorTest {
     fun validatorEnforcesDomainConfinementPublicSuffixPrefixesAndHeaderInjectionGuards() {
         val sourceUrl = "https://www.manga.example.co.uk/home".toHttpUrl()
 
-        // Same eTLD+1 subdomain is accepted.
         val validSubdomain =
             ManagedCookie(
                 domain = "cdn.manga.example.co.uk",
@@ -70,7 +69,6 @@ class CookieCodecAndValidatorTest {
             )
         assertNull(CookieDomainValidator.validate(validSubdomain, requiredSourceUrl = sourceUrl, nowEpochSeconds = fixedNow))
 
-        // Public suffixes must be rejected (no supercookies).
         assertEquals(
             CookieRejectionReason.PUBLIC_SUFFIX_DOMAIN,
             CookieDomainValidator.validate(ManagedCookie(domain = "co.uk", name = "a", value = "b"), nowEpochSeconds = fixedNow),
@@ -80,7 +78,6 @@ class CookieCodecAndValidatorTest {
             CookieDomainValidator.validate(ManagedCookie(domain = ".com", name = "a", value = "b"), nowEpochSeconds = fixedNow),
         )
 
-        // Cross-domain cookies rejected in per-Source import.
         assertEquals(
             CookieRejectionReason.DOMAIN_MISMATCH,
             CookieDomainValidator.validate(
@@ -98,7 +95,6 @@ class CookieCodecAndValidatorTest {
             ),
         )
 
-        // CRLF / semicolon injection rejected.
         assertEquals(
             CookieRejectionReason.INVALID_VALUE,
             CookieDomainValidator.validate(
@@ -124,7 +120,6 @@ class CookieCodecAndValidatorTest {
             ),
         )
 
-        // SameSite=None requires Secure; __Secure- and __Host- enforce RFC 6265bis invariants.
         assertEquals(
             CookieRejectionReason.SAMESITE_NONE_REQUIRES_SECURE,
             CookieDomainValidator.validate(

@@ -39,7 +39,6 @@ class SourceBaseUrlRewriteInterceptorTest {
                         .build()
                 }.build()
 
-        // Matching origin rewrites URL, Referer, and Origin, and removes stale manual Host header.
         client
             .newCall(
                 Request
@@ -56,7 +55,6 @@ class SourceBaseUrlRewriteInterceptorTest {
         assertEquals("https://mirror.example.org", captured.get().header("Origin"))
         assertNull(captured.get().header("Host"))
 
-        // Third-party Referer stays untouched.
         client
             .newCall(
                 Request
@@ -68,11 +66,9 @@ class SourceBaseUrlRewriteInterceptorTest {
             .close()
         assertEquals("https://external.example.net/list", captured.get().header("Referer"))
 
-        // Non-matching host passes through untouched.
         client.newCall(Request.Builder().url("https://other.example.com/api").build()).execute().close()
         assertEquals("https://other.example.com/api", captured.get().url.toString())
 
-        // WebView effectiveHomeUrl rewrites home URLs for that source.
         assertEquals(
             "https://mirror.example.org/alt/home",
             registry.effectiveHomeUrl(42L, "https://blocked.example.com/home"),

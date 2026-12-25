@@ -108,7 +108,6 @@ class LocalProxyRelayTest {
                         capturedPort.set(((portBytes[0].toInt() and 0xFF) shl 8) or (portBytes[1].toInt() and 0xFF))
                         handshakeDone.countDown()
 
-                        // Connect to our local echo server instead of DNS-resolving the fake domain.
                         Socket(InetAddress.getLoopbackAddress(), echoServer.localPort).use { upstream ->
                             output.write(byteArrayOf(0x05, 0x00, 0x00, 0x01, 127, 0, 0, 1, 0, 0))
                             output.flush()
@@ -210,7 +209,6 @@ class LocalProxyRelayTest {
             )
         assertEquals(ProxyCredentials("alice", "hunter2"), reloaded.get("global"))
 
-        // Tampering with ciphertext must fail decryption cleanly without crashing.
         val tampered = backing.dropLast(4) + "AAAA"
         val tamperedStore =
             ProxyCredentialStore(
@@ -220,7 +218,6 @@ class LocalProxyRelayTest {
             )
         assertNull(tamperedStore.get("global"))
 
-        // Cipher rejects wrong AAD.
         val ct = cipher.encrypt("aad-1", "secret".toByteArray())
         assertArrayEquals("secret".toByteArray(), cipher.decrypt("aad-1", ct))
         var failed = false
