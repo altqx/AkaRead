@@ -298,16 +298,40 @@ class ReaderViewModel(
      * Initializes this presenter with the given [mangaId] and [initialChapterId]. This method will
      * fetch the manga from the database and initialize the initial chapter.
      */
-    fun addSessionArchivePassphrase(
+    suspend fun tryArchivePassphrase(
         password: CharArray,
         saveForArchive: Boolean = false,
         saveForSeries: Boolean = false,
         saveToVault: Boolean = false,
-    ) {
-        if (password.isEmpty()) return
+    ): Result<Boolean> {
+        if (password.isEmpty()) return Result.failure(IllegalArgumentException("Empty password"))
+        val candidate = password.copyOf()
         synchronized(sessionPassphrases) {
-            sessionPassphrases.add(0, password.copyOf())
+            sessionPassphrases.add(0, candidate)
         }
+        val result = retryInitialChapter()
+        if (result.getOrDefault(false)) {
+            persistVerifiedPassphrase(
+                password = candidate,
+                saveForArchive = saveForArchive,
+                saveForSeries = saveForSeries,
+                saveToVault = saveToVault,
+            )
+        } else {
+            synchronized(sessionPassphrases) {
+                sessionPassphrases.remove(candidate)
+            }
+            candidate.fill('\u0000')
+        }
+        return result
+    }
+
+    private fun persistVerifiedPassphrase(
+        password: CharArray,
+        saveForArchive: Boolean,
+        saveForSeries: Boolean,
+        saveToVault: Boolean,
+    ) {
         val currentManga = manga
         val currentChapter = chapterList.firstOrNull { it.chapter.id == chapterId }?.chapter
         if (saveForArchive && currentManga?.source == LocalSource.ID && currentChapter != null) {
@@ -412,18 +436,29 @@ class ReaderViewModel(
             withContext(Dispatchers.IO) {
                 val chapterSort = ChapterSort(manga, chapterFilter, preferences)
                 val dbChapters = db.getChapters(manga).executeAsBlocking()
-                chapterSort
-                    .getChaptersSorted(
+                val currentChapter = getCurrentChapter()?.chapter
+                val currentId = currentChapter?.id ?: chapterId
+                val sorted =
+                    chapterSort.getChaptersSorted(
                         dbChapters,
                         filterForReader = true,
-                        currentChapter = getCurrentChapter()?.chapter,
-                    ).map {
-                        ReaderChapterItem(
-                            it,
-                            manga,
-                            it.id == (getCurrentChapter()?.chapter?.id ?: chapterId),
-                        )
+                        currentChapter = currentChapter,
+                    )
+                val visible =
+                    if (isOfflineSession && manga.source != LocalSource.ID) {
+                        sorted.filter { ch ->
+                            ch.id == currentId || downloadManager.isChapterDownloaded(ch, manga, skipCache = false)
+                        }
+                    } else {
+                        sorted
                     }
+                visible.map {
+                    ReaderChapterItem(
+                        it,
+                        manga,
+                        it.id == currentId,
+                    )
+                }
             }
 
         return chapterItems

@@ -420,15 +420,6 @@ class DownloadCache(
                     sourceIdByDirName.putIfAbsent(dirName.lowercase(), source.id)
                 }
             }
-            val sourceDirGroups =
-                downloadsDir
-                    .listFiles()
-                    .orEmpty()
-                    .mapNotNull { dir ->
-                        val name = dir.name ?: return@mapNotNull null
-                        val sourceId = sourceIdByDirName[name.lowercase()] ?: return@mapNotNull null
-                        sourceId to dir
-                    }.groupBy({ it.first }, { it.second })
 
             val db: DatabaseHelper by fromAppGraph { it.databaseHelper }
             val knownMangaBySource =
@@ -457,6 +448,7 @@ class DownloadCache(
                 scannedByMangaId.getOrPut(mangaId) { LinkedHashSet() }.add(entry.chapterDir)
             }
 
+            val mergedDbEntries: List<DownloadIndexEntity>
             synchronized(renewLock) {
                 if (activeScanMutations !== mutations || epoch != cacheEpoch) {
                     return false
@@ -474,26 +466,59 @@ class DownloadCache(
                         mangaDownloadCounts.remove(id)
                     }
                 }
+                val entriesByKey =
+                    LinkedHashMap<Triple<Long, String, String>, DownloadIndexEntity>(dbEntries.size + mutations.size)
+                dbEntries.forEach { entry ->
+                    entriesByKey[Triple(entry.sourceId, entry.mangaDir, entry.chapterDir)] = entry
+                }
                 mutations.forEach { mutation ->
                     when (mutation) {
                         is CacheMutation.AddChapter -> {
                             mangaFiles.getOrPut(mutation.mangaId) { newFileSet() }.add(mutation.name)
                             updateDownloadCount(mutation.mangaId)
+                            val entry = mutation.entity
+                            entriesByKey[Triple(entry.sourceId, entry.mangaDir, entry.chapterDir)] = entry
                         }
                         is CacheMutation.RemoveNames -> {
                             mangaFiles[mutation.mangaId]?.removeAll(mutation.names)
                             updateDownloadCount(mutation.mangaId)
+                            val normalizedRemoved = mutation.names.map(::normalizeChapterCacheKey).toSet()
+                            entriesByKey.entries.removeAll { (_, e) ->
+                                e.mangaId == mutation.mangaId && e.chapterDir in normalizedRemoved
+                            }
                         }
                         is CacheMutation.RemoveManga -> {
                             mangaFiles.remove(mutation.mangaId)
                             mangaDownloadCounts.remove(mutation.mangaId)
+                            entriesByKey.entries.removeAll { (_, e) -> e.mangaId == mutation.mangaId }
+                        }
+                        is CacheMutation.RemoveBySourceAndDir -> {
+                            mutation.mangaId?.let { id ->
+                                mangaFiles.remove(id)
+                                mangaDownloadCounts.remove(id)
+                            }
+                            entriesByKey.entries.removeAll { (_, e) ->
+                                e.sourceId == mutation.sourceId && e.mangaDir == mutation.mangaDir
+                            }
+                        }
+                        is CacheMutation.RenameMangaDir -> {
+                            val toUpdate =
+                                entriesByKey.values.filter {
+                                    it.sourceId == mutation.sourceId && it.mangaDir == mutation.oldMangaDir
+                                }
+                            toUpdate.forEach { old ->
+                                entriesByKey.remove(Triple(old.sourceId, old.mangaDir, old.chapterDir))
+                                val updated = old.copy(mangaDir = mutation.newMangaDir)
+                                entriesByKey[Triple(updated.sourceId, updated.mangaDir, updated.chapterDir)] = updated
+                            }
                         }
                     }
                 }
+                mergedDbEntries = entriesByKey.values.toList()
                 lastRenew = System.currentTimeMillis()
                 activeScanMutations = null
             }
-            downloadIndexRepository.replaceAll(dbEntries)
+            downloadIndexRepository.replaceAll(mergedDbEntries)
             preferences.downloadIndexMigrated().set(true)
             diskCacheFile.delete()
             return true
@@ -515,13 +540,6 @@ class DownloadCache(
     ) {
         val id = manga.id ?: return
         val lowerName = normalizeChapterCacheKey(chapterDirName)
-        synchronized(renewLock) {
-            mangaFiles
-                .getOrPut(id) { newFileSet() }
-                .add(lowerName)
-            updateDownloadCount(id)
-            activeScanMutations?.add(CacheMutation.AddChapter(id, lowerName))
-        }
         val source = sourceManager.get(manga.source)
         val sourceDir = source?.let { provider.getSourceDirName(it) } ?: manga.source.toString()
         val mangaDir = provider.getMangaDirName(manga)
@@ -537,6 +555,13 @@ class DownloadCache(
                 pageCount = pageCount.coerceAtLeast(0),
                 updatedAt = System.currentTimeMillis(),
             )
+        synchronized(renewLock) {
+            mangaFiles
+                .getOrPut(id) { newFileSet() }
+                .add(lowerName)
+            updateDownloadCount(id)
+            activeScanMutations?.add(CacheMutation.AddChapter(id, lowerName, entry))
+        }
         scope.launch {
             runCatching { downloadIndexRepository.upsert(entry) }
                 .onFailure { Timber.e(it, "Failed to upsert download index entry") }
@@ -597,6 +622,9 @@ class DownloadCache(
         oldMangaDir: String,
         newMangaDir: String,
     ) {
+        synchronized(renewLock) {
+            activeScanMutations?.add(CacheMutation.RenameMangaDir(sourceId, oldMangaDir, newMangaDir))
+        }
         scope.launch {
             runCatching { downloadIndexRepository.renameMangaDir(sourceId, oldMangaDir, newMangaDir) }
                 .onFailure { Timber.e(it, "Failed to rename manga dir in download index") }
@@ -608,12 +636,12 @@ class DownloadCache(
         mangaDir: String,
         mangaId: Long?,
     ) {
-        if (mangaId != null) {
-            synchronized(renewLock) {
+        synchronized(renewLock) {
+            if (mangaId != null) {
                 mangaFiles.remove(mangaId)
                 mangaDownloadCounts.remove(mangaId)
-                activeScanMutations?.add(CacheMutation.RemoveManga(mangaId))
             }
+            activeScanMutations?.add(CacheMutation.RemoveBySourceAndDir(sourceId, mangaDir, mangaId))
         }
         scope.launch {
             runCatching { downloadIndexRepository.deleteBySourceAndMangaDir(sourceId, mangaDir) }
@@ -724,6 +752,7 @@ class DownloadCache(
         data class AddChapter(
             val mangaId: Long,
             val name: String,
+            val entity: DownloadIndexEntity,
         ) : CacheMutation()
 
         data class RemoveNames(
@@ -733,6 +762,18 @@ class DownloadCache(
 
         data class RemoveManga(
             val mangaId: Long,
+        ) : CacheMutation()
+
+        data class RemoveBySourceAndDir(
+            val sourceId: Long,
+            val mangaDir: String,
+            val mangaId: Long?,
+        ) : CacheMutation()
+
+        data class RenameMangaDir(
+            val sourceId: Long,
+            val oldMangaDir: String,
+            val newMangaDir: String,
         ) : CacheMutation()
     }
 

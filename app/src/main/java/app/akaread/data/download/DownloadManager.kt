@@ -292,8 +292,10 @@ class DownloadManager(
             if (manga != null && source != null) {
                 deleteManga(manga, source)
             } else {
-                val sourceDir = source?.let { provider.findSourceDir(it) }
-                sourceDir?.findFile(row.mangaDir, true)?.delete()
+                val targetDir =
+                    source?.let { provider.findSourceDir(it)?.findFile(row.mangaDir, true) }
+                        ?: provider.findSeriesDirByNames(row.sourceDir, row.mangaDir)
+                targetDir?.delete()
                 cache.removeBySourceAndMangaDir(row.sourceId, row.mangaDir, row.mangaId)
             }
         }
@@ -709,14 +711,47 @@ class DownloadManager(
             if (oldDownload.name == newName) return
 
             if (oldDownload.renameTo(newName)) {
+                val renamedArtifact = mangaDir.findFile(newName, true) ?: oldDownload
+                val isCbz = renamedArtifact.isFile && newName.endsWith(".cbz", ignoreCase = true)
+                val (sizeBytes, pageCount) = measureArtifactSizeAndPages(renamedArtifact, isCbz)
                 cache.removeChapters(listOf(oldChapter), manga)
-                cache.addChapter(newName, manga)
+                cache.addChapter(
+                    chapterDirName = newName,
+                    manga = manga,
+                    isCbz = isCbz,
+                    sizeBytes = sizeBytes,
+                    pageCount = pageCount,
+                )
             } else {
                 Timber.e("Could not rename downloaded chapter: ${oldNames.joinToString()}")
             }
         }.onFailure {
             Timber.e(it, "Failed to rename downloaded chapter")
         }
+    }
+
+    private fun measureArtifactSizeAndPages(
+        artifact: UniFile,
+        isCbz: Boolean,
+    ): Pair<Long, Int> {
+        if (isCbz || artifact.isFile) {
+            return artifact.length().coerceAtLeast(0L) to 0
+        }
+        if (!artifact.isDirectory) return 0L to 0
+        var bytes = 0L
+        var pages = 0
+        artifact.listFiles().orEmpty().forEach { child ->
+            val name = child.name.orEmpty()
+            if (child.isDirectory) {
+                bytes += measureArtifactSizeAndPages(child, isCbz = false).first
+            } else if (child.isFile) {
+                bytes += child.length().coerceAtLeast(0L)
+                if (!name.startsWith('.') && !name.endsWith(".tmp", ignoreCase = true) && !name.endsWith(".xml", ignoreCase = true)) {
+                    pages++
+                }
+            }
+        }
+        return bytes to pages
     }
 
     // forceRefresh the download cache

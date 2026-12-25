@@ -438,15 +438,19 @@ class LocalSource(
                         ?.takeIf { it.length() <= MAX_COMIC_INFO_BYTES }
                         ?.inputStream()
                         ?.use { it.readBytesCapped() }
-                is Format.Archive ->
+                is Format.Archive -> {
+                    val passphrases = vaultPassphrasesFor(format.file, null)
                     try {
-                        format.file.archiveReader(passphrases = vaultPassphrasesFor(format.file, null)).use { reader ->
+                        format.file.archiveReader(passphrases = passphrases).use { reader ->
                             val entryName = reader.useEntries { entries -> ArchiveFormat.findComicInfoEntry(entries)?.name }
                             entryName?.let { name -> reader.getInputStream(name)?.use { it.readBytesCapped() } }
                         }
                     } catch (_: EncryptedArchiveException) {
                         null
+                    } finally {
+                        passphrases.forEach { it.fill('\u0000') }
                     }
+                }
                 is Format.Epub ->
                     EpubFile(format.file).use { epub ->
                         epub.getEntry(COMIC_INFO_FILE)?.let { entry -> epub.getInputStream(entry).use { it.readBytesCapped() } }
@@ -557,6 +561,33 @@ class LocalSource(
                 publishingStatus = (status ?: fallback?.status)?.let(ComicInfoPublishingStatus::toComicInfoValue),
                 language = normalizeLanguage(lang),
             )
+
+        internal fun sortLocalChapters(chapters: List<SChapter>): List<SChapter> {
+            val hasSplitArchives = chapters.any { it.url.count { ch -> ch == '/' } >= 2 }
+            if (!hasSplitArchives) {
+                return chapters.sortedWith { c1, c2 ->
+                    val c = c2.chapter_number.compareTo(c1.chapter_number)
+                    if (c == 0) c2.name.compareToCaseInsensitiveNaturalOrder(c1.name) else c
+                }
+            }
+            return chapters.sortedWith { c1, c2 ->
+                val archive1 = c1.url.split('/').getOrNull(1).orEmpty()
+                val archive2 = c2.url.split('/').getOrNull(1).orEmpty()
+                val archiveOrder = archive2.compareToCaseInsensitiveNaturalOrder(archive1)
+                if (archiveOrder != 0) {
+                    archiveOrder
+                } else {
+                    val folder1 = c1.url.split('/').drop(2).joinToString("/")
+                    val folder2 = c2.url.split('/').drop(2).joinToString("/")
+                    val folderOrder = folder2.compareToCaseInsensitiveNaturalOrder(folder1)
+                    if (folderOrder != 0) {
+                        folderOrder
+                    } else {
+                        c2.name.compareToCaseInsensitiveNaturalOrder(c1.name)
+                    }
+                }
+            }
+        }
 
         internal fun resolveArchiveAndFolder(
             baseDirs: List<File>,
@@ -761,17 +792,7 @@ class LocalSource(
 
             ChapterRecognition.parseChapterNumbers(manga, chapters)
 
-            chapters.sortedWith { c1, c2 ->
-                val archive1 = c1.url.split('/').getOrNull(1).orEmpty()
-                val archive2 = c2.url.split('/').getOrNull(1).orEmpty()
-                if (archive1 == archive2 && c1.url.count { it == '/' } >= 2 && c2.url.count { it == '/' } >= 2) {
-                    val c = c2.chapter_number.compareTo(c1.chapter_number)
-                    if (c == 0) c2.name.compareToCaseInsensitiveNaturalOrder(c1.name) else c
-                } else {
-                    val c = c2.chapter_number.compareTo(c1.chapter_number)
-                    if (c == 0) c2.name.compareToCaseInsensitiveNaturalOrder(c1.name) else c
-                }
-            }
+            sortLocalChapters(chapters)
         }
 
     private fun buildSplitArchiveChapters(
@@ -810,7 +831,6 @@ class LocalSource(
                         url = "${manga.url}/${chapterFile.name}/${folder.normalizedPath}"
                         name = folder.displayName
                         date_upload = chapterFile.lastModified()
-                        // Volume-level ComicInfo describes the whole tankōbon: inherit only date and scanlator.
                         if (volumeComicInfo != null) {
                             val temp = SChapter.create().apply { copyFromComicInfo(volumeComicInfo) }
                             if (temp.date_upload > 0L) date_upload = temp.date_upload

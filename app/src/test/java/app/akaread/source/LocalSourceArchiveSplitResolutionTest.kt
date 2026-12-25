@@ -1,5 +1,6 @@
 package app.akaread.source
 
+import eu.kanade.tachiyomi.source.model.SChapter
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -31,5 +32,37 @@ class LocalSourceArchiveSplitResolutionTest {
         assertNull(LocalSource.resolveArchiveAndFolder(listOf(baseDir), "Frieren/Vol 01.cbz/../../etc/passwd"))
         assertNull(LocalSource.resolveArchiveAndFolder(listOf(baseDir), "../escape/Vol 01.cbz/Ch 001"))
         assertNull(LocalSource.resolveArchiveAndFolder(listOf(baseDir), "Frieren/Vol 01.cbz/Ch\u000001"))
+    }
+
+    @Test
+    fun sortsSplitTankobonChaptersByArchiveThenFolderWithoutInterleaving() {
+        fun chapter(
+            url: String,
+            name: String,
+            number: Float,
+        ) = SChapter.create().apply {
+            this.url = url
+            this.name = name
+            this.chapter_number = number
+        }
+
+        val unsorted =
+            listOf(
+                chapter("Series/Vol 01.cbz/Ch 01", "Ch 01", 1f),
+                chapter("Series/Vol 02.cbz/Ch 01", "Ch 01", 1f),
+                chapter("Series/Vol 01.cbz/Ch 02", "Ch 02", 2f),
+                chapter("Series/Vol 02.cbz/Bonus", "Bonus", -1f),
+            )
+
+        val sorted = LocalSource.sortLocalChapters(unsorted)
+        assertEquals(
+            listOf(
+                "Series/Vol 02.cbz/Ch 01",
+                "Series/Vol 02.cbz/Bonus",
+                "Series/Vol 01.cbz/Ch 02",
+                "Series/Vol 01.cbz/Ch 01",
+            ),
+            sorted.map { it.url },
+        )
     }
 }

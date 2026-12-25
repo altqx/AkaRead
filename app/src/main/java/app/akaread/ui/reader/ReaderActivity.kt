@@ -3205,16 +3205,22 @@ class ReaderActivity :
                     showArchivePasswordPrompt(isRetry = true)
                     return@setPositiveButton
                 }
-                viewModel.addSessionArchivePassphrase(
-                    password = chars,
-                    saveForArchive = saveArchiveCheck.isChecked,
-                    saveForSeries = saveSeriesCheck.isChecked,
-                    saveToVault = saveVaultCheck.isChecked,
-                )
-                chars.fill('\u0000')
+                val saveArchive = saveArchiveCheck.isChecked
+                val saveSeries = saveSeriesCheck.isChecked
+                val saveVault = saveVaultCheck.isChecked
                 binding.pleaseWait.isVisible = true
                 lifecycleScope.launchNonCancellable {
-                    val retryResult = viewModel.retryInitialChapter()
+                    val retryResult =
+                        try {
+                            viewModel.tryArchivePassphrase(
+                                password = chars,
+                                saveForArchive = saveArchive,
+                                saveForSeries = saveSeries,
+                                saveToVault = saveVault,
+                            )
+                        } finally {
+                            chars.fill('\u0000')
+                        }
                     withUIContext {
                         if (retryResult.getOrDefault(false)) {
                             binding.pleaseWait.clearAnimation()

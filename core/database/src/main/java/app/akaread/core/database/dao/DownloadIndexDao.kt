@@ -14,6 +14,8 @@ data class SeriesStorageBreakdownRow(
     val mangaId: Long?,
     @ColumnInfo(name = "source_id")
     val sourceId: Long,
+    @ColumnInfo(name = "source_dir")
+    val sourceDir: String,
     @ColumnInfo(name = "manga_dir")
     val mangaDir: String,
     @ColumnInfo(name = "title")
@@ -68,6 +70,7 @@ interface DownloadIndexDao {
         SELECT
             d.manga_id AS manga_id,
             d.source_id AS source_id,
+            MIN(d.source_dir) AS source_dir,
             d.manga_dir AS manga_dir,
             m.title AS title,
             m.thumbnail_url AS thumbnail_url,
@@ -88,6 +91,7 @@ interface DownloadIndexDao {
         SELECT
             d.manga_id AS manga_id,
             d.source_id AS source_id,
+            MIN(d.source_dir) AS source_dir,
             d.manga_dir AS manga_dir,
             m.title AS title,
             m.thumbnail_url AS thumbnail_url,

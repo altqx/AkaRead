@@ -309,6 +309,24 @@ class DownloadProvider(
      * @param manga the manga of the chapter.
      * @param source the source of the chapter.
      */
+    fun findSeriesDirByNames(
+        sourceDirName: String,
+        mangaDirName: String,
+    ): UniFile? {
+        if (!isSafeSingleSegment(sourceDirName) || !isSafeSingleSegment(mangaDirName)) return null
+        val root = getOrInitDownloadsDir() ?: storageManager.getDownloadsDirectory() ?: return null
+        val sourceDir = root.findFile(sourceDirName, true)?.takeIf { it.isDirectory } ?: return null
+        return sourceDir.findFile(mangaDirName, true)?.takeIf { it.isDirectory }
+    }
+
+    private fun isSafeSingleSegment(name: String): Boolean =
+        name.isNotBlank() &&
+            name != "." &&
+            name != ".." &&
+            '/' !in name &&
+            '\\' !in name &&
+            '\u0000' !in name
+
     fun findTempChapterDir(
         chapter: Chapter,
         manga: Manga,
