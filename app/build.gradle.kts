@@ -11,7 +11,6 @@ plugins {
     alias(libs.plugins.kotlin.parcelize)
     alias(libs.plugins.kotlin.serialization)
     alias(libs.plugins.kotlin.compose)
-    alias(libs.plugins.ksp)
     alias(libs.plugins.metro)
     id("com.google.android.gms.oss-licenses-plugin")
     alias(libs.plugins.google.services) apply false
@@ -172,11 +171,6 @@ android {
     namespace = "app.akaread"
 }
 
-ksp {
-    arg("room.schemaLocation", "$projectDir/schemas")
-    arg("room.generateKotlin", "true")
-}
-
 dependencies {
     implementation(project(":extension-abi"))
     implementation(project(":core:common"))
@@ -302,7 +296,6 @@ dependencies {
     implementation(libs.requery.sqlite)
     implementation(libs.androidx.room.runtime)
     implementation(libs.androidx.room.ktx)
-    ksp(libs.androidx.room.compiler)
 
     // DI (Injekt retained only for extension ABI; Metro replaces app DI)
     implementation(libs.injekt)
