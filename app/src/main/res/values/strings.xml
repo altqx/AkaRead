@@ -1661,9 +1661,6 @@
     <string name="manga_stats_followers">followers</string>
     <string name="manga_stats_views">views</string>
     <string name="manga_stats_likes">likes</string>
-    <string name="content_rating_suggestive">Suggestive</string>
-    <string name="content_rating_erotica">Erotica</string>
-    <string name="content_rating_adult">Adult</string>
 
     <!-- Material 3 Expressive Settings & About -->
     <string name="settings_group_personalization">Personalization &amp; Reading</string>

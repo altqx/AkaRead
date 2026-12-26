@@ -4036,7 +4036,7 @@ class ReaderActivity :
         val mangaDexMangaUuid =
             ChapterDiscussionService.extractMangaDexMangaUuid(
                 mangaUrl = manga.url,
-                externalLinks = manga.externalLinks.map { it.name to it.url },
+                externalLinks = manga.externalLinks.map { it.label to it.url },
             )
         val subtitle =
             if (!chapterLabel.isNullOrBlank()) {

@@ -161,9 +161,9 @@ class Tachiyomix17AbiTest {
         manga.banner = "https://cdn/banner.jpg"
         manga.language = "en"
         manga.originalLanguage = "ja"
-        manga.contentRating = SManga.ContentRating.SUGGESTIVE
-        manga.rating = SManga.Rating(value = 4.5, scale = 5.0, count = 250L)
-        manga.externalLinks = listOf(SManga.ExternalLink("Official", "https://example.com"))
+        manga.contentRating = SManga.ContentRating.Teen
+        manga.rating = SManga.Rating(score = 90, votes = 250)
+        manga.externalLinks = listOf(SManga.ExternalLink("Official", "https://example.com", language = "ja"))
         manga.extraInfo = listOf(SManga.ExtraInfo("Demographic", "Seinen"))
         manga.trackers = mapOf(SManga.Tracker.AniList to "12345", SManga.Tracker.MyAnimeList to "67890")
         assertEquals(
@@ -183,7 +183,7 @@ class Tachiyomix17AbiTest {
             SManga.Tracker.entries.map { it.name },
         )
         manga.stats = SManga.Stats(followers = 500L, views = 10_000L, likes = 300L)
-        manga.readingMode = SManga.ReadingMode.WEBTOON
+        manga.readingMode = SManga.ReadingMode.LongStrip
         manga.update_strategy = UpdateStrategy.ONLY_FETCH_ONCE
         manga.initialized = true
 
@@ -276,6 +276,11 @@ class Tachiyomix17AbiTest {
             assertEquals(1, mangaCalls)
             assertEquals(1, chapterCalls)
             assertEquals(listOf(manga), lazy.related?.invoke())
+
+            val mixed = SMangaUpdate(manga, chapters = suspend { listOf(chapter) })
+            assertEquals(manga, mixed.mangaProvider().invoke())
+            assertEquals(listOf(chapter), mixed.chaptersProvider().invoke())
+            assertEquals(listOf(manga), SMangaUpdate(manga, listOf(chapter), listOf(manga)).related?.invoke())
 
             val resource: ResolvableSource.Resource = ResolvableSource.Resource.Manga(manga, chapter)
             assertTrue(resource is ResolvableSource.Resource.Manga)

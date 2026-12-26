@@ -25,6 +25,8 @@ open class Page(
         this.musicKey = musicKey
     }
 
+    constructor() : this(url = "")
+
     /**
      * Optional source key used to fetch background music for the page.
      *

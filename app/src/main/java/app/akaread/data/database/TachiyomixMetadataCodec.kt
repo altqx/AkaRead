@@ -31,20 +31,20 @@ private data class RichMetadataDto(
 
 @Serializable
 private data class RatingDto(
-    val value: Double,
-    val scale: Double = 5.0,
-    val count: Long? = null,
+    val score: Int? = null,
+    val votes: Int? = null,
 )
 
 @Serializable
 private data class ExternalLinkDto(
-    val name: String,
+    @SerialName("name") val label: String,
     val url: String,
+    val language: String? = null,
 )
 
 @Serializable
 private data class ExtraInfoDto(
-    val key: String,
+    @SerialName("key") val label: String,
     val value: String,
 )
 
@@ -179,9 +179,9 @@ fun encodeMangaRichMetadata(manga: SManga): String {
             language = manga.language,
             originalLanguage = manga.originalLanguage,
             contentRating = manga.contentRating?.name,
-            rating = manga.rating?.let { RatingDto(value = it.value, scale = it.scale, count = it.count) },
-            externalLinks = manga.externalLinks.map { ExternalLinkDto(name = it.name, url = it.url) },
-            extraInfo = manga.extraInfo.map { ExtraInfoDto(key = it.key, value = it.value) },
+            rating = manga.rating?.let { RatingDto(score = it.score, votes = it.votes) },
+            externalLinks = manga.externalLinks.map { ExternalLinkDto(label = it.label, url = it.url, language = it.language) },
+            extraInfo = manga.extraInfo.map { ExtraInfoDto(label = it.label, value = it.value) },
             trackers = manga.trackers.entries.associate { (tracker, id) -> tracker.name to id },
             stats =
                 if (hasStats) {
@@ -213,9 +213,9 @@ fun decodeMangaRichMetadata(
         dto.contentRating?.let { name ->
             SManga.ContentRating.entries.firstOrNull { it.name == name }
         }
-    target.rating = dto.rating?.let { SManga.Rating(value = it.value, scale = it.scale, count = it.count) }
-    target.externalLinks = dto.externalLinks.map { SManga.ExternalLink(name = it.name, url = it.url) }
-    target.extraInfo = dto.extraInfo.map { SManga.ExtraInfo(key = it.key, value = it.value) }
+    target.rating = dto.rating?.let { rating -> rating.score?.let { SManga.Rating(score = it, votes = rating.votes) } }
+    target.externalLinks = dto.externalLinks.map { SManga.ExternalLink(label = it.label, url = it.url, language = it.language) }
+    target.extraInfo = dto.extraInfo.map { SManga.ExtraInfo(label = it.label, value = it.value) }
     target.trackers =
         dto.trackers.entries
             .mapNotNull { (name, id) ->

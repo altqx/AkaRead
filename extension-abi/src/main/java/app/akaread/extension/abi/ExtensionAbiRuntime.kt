@@ -5,6 +5,7 @@ import android.content.Context
 import eu.kanade.tachiyomi.network.AndroidCookieJar
 import eu.kanade.tachiyomi.network.JavaScriptEngine
 import eu.kanade.tachiyomi.network.NetworkHelper
+import eu.kanade.tachiyomi.source.model.SManga
 import kotlinx.serialization.BinaryFormat
 import kotlinx.serialization.StringFormat
 import kotlinx.serialization.json.Json
@@ -38,6 +39,10 @@ object ExtensionAbiRuntime {
         private set
 
     @Volatile
+    var maxContentRating: () -> SManga.ContentRating = { SManga.ContentRating.Adults }
+        private set
+
+    @Volatile
     private var networkProvider: (() -> NetworkDelegate)? = null
 
     fun networkDelegate(): NetworkDelegate =
@@ -48,6 +53,7 @@ object ExtensionAbiRuntime {
         versionCode: Int,
         versionName: String,
         supportedImageMimeTypes: List<String>,
+        maxContentRating: () -> SManga.ContentRating,
         networkProvider: () -> NetworkDelegate,
         jsonFactory: () -> Json = {
             Json {
@@ -60,6 +66,7 @@ object ExtensionAbiRuntime {
         this.versionCode = versionCode
         this.versionName = versionName
         this.supportedImageMimeTypes = supportedImageMimeTypes
+        this.maxContentRating = maxContentRating
         this.networkProvider = networkProvider
 
         Injekt.addSingleton(application)

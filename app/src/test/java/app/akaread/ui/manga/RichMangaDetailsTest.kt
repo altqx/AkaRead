@@ -34,26 +34,21 @@ import java.util.TimeZone
 class RichMangaDetailsTest {
     @Test
     fun readingModeMappingCoversAllModesAndOverridesHeuristics() {
-        assertEquals(ReadingModeType.LEFT_TO_RIGHT.flagValue, SManga.ReadingMode.LEFT_TO_RIGHT.toReadingModeFlag())
-        assertEquals(ReadingModeType.RIGHT_TO_LEFT.flagValue, SManga.ReadingMode.RIGHT_TO_LEFT.toReadingModeFlag())
-        assertEquals(ReadingModeType.VERTICAL.flagValue, SManga.ReadingMode.VERTICAL.toReadingModeFlag())
-        assertEquals(ReadingModeType.WEBTOON.flagValue, SManga.ReadingMode.WEBTOON.toReadingModeFlag())
-        assertEquals(
-            ReadingModeType.CONTINUOUS_VERTICAL.flagValue,
-            SManga.ReadingMode.CONTINUOUS_VERTICAL.toReadingModeFlag(),
-        )
+        assertEquals(ReadingModeType.LEFT_TO_RIGHT.flagValue, SManga.ReadingMode.LeftToRight.toReadingModeFlag())
+        assertEquals(ReadingModeType.RIGHT_TO_LEFT.flagValue, SManga.ReadingMode.RightToLeft.toReadingModeFlag())
+        assertEquals(ReadingModeType.WEBTOON.flagValue, SManga.ReadingMode.LongStrip.toReadingModeFlag())
 
         val mangaWithWebtoonTags =
             MangaImpl().apply {
                 favorite = false
                 title = "Override Test"
                 genre = "Webtoon, Manhwa, Long Strip"
-                readingMode = SManga.ReadingMode.RIGHT_TO_LEFT
+                readingMode = SManga.ReadingMode.RightToLeft
             }
         assertEquals(ReadingModeType.RIGHT_TO_LEFT.flagValue, mangaWithWebtoonTags.defaultReaderType())
 
-        mangaWithWebtoonTags.readingMode = SManga.ReadingMode.CONTINUOUS_VERTICAL
-        assertEquals(ReadingModeType.CONTINUOUS_VERTICAL.flagValue, mangaWithWebtoonTags.defaultReaderType())
+        mangaWithWebtoonTags.readingMode = SManga.ReadingMode.LongStrip
+        assertEquals(ReadingModeType.WEBTOON.flagValue, mangaWithWebtoonTags.defaultReaderType())
     }
 
     @Test
@@ -70,13 +65,10 @@ class RichMangaDetailsTest {
         assertEquals("1.5M", formatCompactCount(1_500_000L))
         assertEquals("2.3B", formatCompactCount(2_300_000_000L))
 
-        assertEquals("4.7/5", formatMangaRating(SManga.Rating(value = 4.7, scale = 5.0)))
-        assertEquals("4.7/5 (1.2K)", formatMangaRating(SManga.Rating(value = 4.7, scale = 5.0, count = 1_200L)))
-        assertEquals("8.5/10 (999)", formatMangaRating(SManga.Rating(value = 8.5, scale = 10.0, count = 999L)))
-        assertEquals("87/100", formatMangaRating(SManga.Rating(value = 87.0, scale = 100.0, count = 0L)))
-        assertNull(formatMangaRating(SManga.Rating(value = -1.0, scale = 5.0)))
-        assertNull(formatMangaRating(SManga.Rating(value = 4.5, scale = 0.0)))
-        assertNull(formatMangaRating(SManga.Rating(value = Double.NaN, scale = 5.0)))
+        assertEquals("94/100", formatMangaRating(SManga.Rating(score = 94)))
+        assertEquals("94/100 (1.2K)", formatMangaRating(SManga.Rating(score = 94, votes = 1_200)))
+        assertEquals("87/100", formatMangaRating(SManga.Rating(score = 87, votes = 0)))
+        assertEquals("100/100", formatMangaRating(SManga.Rating(score = 120)))
 
         assertNull(formatMangaStats(SManga.Stats()))
         assertEquals(

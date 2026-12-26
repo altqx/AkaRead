@@ -184,36 +184,36 @@ class LibrarySearchTest {
 
     @Test
     fun matchesContentRatingAcrossLevelsNsfwAndNegation() {
-        val safe = libraryManga(title = "Yotsuba").apply { contentRating = SManga.ContentRating.SAFE }
-        val suggestive = libraryManga(title = "Dress Up").apply { contentRating = SManga.ContentRating.SUGGESTIVE }
-        val erotica = libraryManga(title = "Velvet").apply { contentRating = SManga.ContentRating.EROTICA }
-        val pornographic = libraryManga(title = "Midnight").apply { contentRating = SManga.ContentRating.PORNOGRAPHIC }
+        val everyone = libraryManga(title = "Yotsuba").apply { contentRating = SManga.ContentRating.Everyone }
+        val teen = libraryManga(title = "Dress Up").apply { contentRating = SManga.ContentRating.Teen }
+        val mature = libraryManga(title = "Velvet").apply { contentRating = SManga.ContentRating.Mature }
+        val adults = libraryManga(title = "Midnight").apply { contentRating = SManga.ContentRating.Adults }
         val unrated = libraryManga(title = "Mystery")
 
-        assertTrue(QueryNode.from("safe").matches(safe))
-        assertFalse(QueryNode.from("safe").matches(suggestive))
-        assertFalse(QueryNode.from("sa").matches(safe))
+        assertTrue(QueryNode.from("safe").matches(everyone))
+        assertFalse(QueryNode.from("safe").matches(teen))
+        assertFalse(QueryNode.from("sa").matches(everyone))
 
-        assertTrue(QueryNode.from("suggestive").matches(suggestive))
-        assertFalse(QueryNode.from("nsfw").matches(safe))
-        assertFalse(QueryNode.from("nsfw").matches(suggestive))
-        assertTrue(QueryNode.from("nsfw").matches(erotica))
-        assertTrue(QueryNode.from("nsfw").matches(pornographic))
+        assertTrue(QueryNode.from("teen").matches(teen))
+        assertFalse(QueryNode.from("nsfw").matches(everyone))
+        assertFalse(QueryNode.from("nsfw").matches(teen))
+        assertFalse(QueryNode.from("nsfw").matches(mature))
+        assertTrue(QueryNode.from("nsfw").matches(adults))
         assertFalse(QueryNode.from("nsfw").matches(unrated))
 
-        assertTrue(QueryNode.from("erotica").matches(erotica))
-        assertTrue(QueryNode.from("pornographic").matches(pornographic))
-        assertTrue(QueryNode.from("-nsfw").matches(safe))
-        assertTrue(QueryNode.from("-nsfw").matches(suggestive))
-        assertFalse(QueryNode.from("-nsfw").matches(erotica))
-        assertFalse(QueryNode.from("-nsfw").matches(pornographic))
+        assertTrue(QueryNode.from("mature").matches(mature))
+        assertTrue(QueryNode.from("adults").matches(adults))
+        assertTrue(QueryNode.from("-nsfw").matches(everyone))
+        assertTrue(QueryNode.from("-nsfw").matches(teen))
+        assertTrue(QueryNode.from("-nsfw").matches(mature))
+        assertFalse(QueryNode.from("-nsfw").matches(adults))
 
-        assertTrue(QueryNode.from("rating:sugg").matches(suggestive))
-        assertTrue(QueryNode.from("content_rating:porn").matches(pornographic))
-        assertTrue(QueryNode.from("contentrating:nsfw").matches(erotica))
-        assertFalse(QueryNode.from("-rating:nsfw").matches(pornographic))
+        assertTrue(QueryNode.from("rating:tee").matches(teen))
+        assertTrue(QueryNode.from("content_rating:adult").matches(adults))
+        assertTrue(QueryNode.from("contentrating:nsfw").matches(adults))
+        assertFalse(QueryNode.from("-rating:nsfw").matches(adults))
         assertTrue(QueryNode.from("rating:''").matches(unrated))
-        assertFalse(QueryNode.from("rating:''").matches(safe))
+        assertFalse(QueryNode.from("rating:''").matches(everyone))
     }
 
     @Test
@@ -222,7 +222,7 @@ class LibrarySearchTest {
             libraryManga(title = "Chainsaw Man").apply {
                 language = "en"
                 originalLanguage = "ja"
-                contentRating = SManga.ContentRating.SUGGESTIVE
+                contentRating = SManga.ContentRating.Teen
                 extraInfo =
                     listOf(
                         SManga.ExtraInfo("Publisher", "Shueisha"),
@@ -245,7 +245,7 @@ class LibrarySearchTest {
 
         assertTrue(QueryNode.from("""lang:ja Shueisha -nsfw""").matches(manga))
         assertFalse(QueryNode.from("""lang:ko Shueisha -nsfw""").matches(manga))
-        assertTrue(QueryNode.from("""(lang:ko || lang:ja) && rating:suggestive && Publisher:Shueisha""").matches(manga))
+        assertTrue(QueryNode.from("""(lang:ko || lang:ja) && rating:teen && Publisher:Shueisha""").matches(manga))
     }
 
     @Test
@@ -348,7 +348,7 @@ class LibrarySearchTest {
                     altTitles = listOf("Sousou no Frieren")
                     language = "en"
                     originalLanguage = "ja"
-                    contentRating = SManga.ContentRating.SAFE
+                    contentRating = SManga.ContentRating.Everyone
                     extraInfo = listOf(SManga.ExtraInfo("Publisher", "Shogakukan"))
                     unread = 5
                     score = 9.2f

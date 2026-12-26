@@ -322,13 +322,13 @@ object MangaDetailsUiMapper {
         val bannerModel = manga.banner?.takeIf { it.isNotBlank() }?.let { SourceImage(it, manga.source) }
         val (contentRatingLabel, contentRatingSeverity) =
             when (manga.contentRating) {
-                SManga.ContentRating.SUGGESTIVE ->
-                    context.getString(R.string.content_rating_suggestive) to ContentRatingSeverity.Suggestive
-                SManga.ContentRating.EROTICA ->
-                    context.getString(R.string.content_rating_erotica) to ContentRatingSeverity.Mature
-                SManga.ContentRating.PORNOGRAPHIC ->
-                    context.getString(R.string.content_rating_adult) to ContentRatingSeverity.Explicit
-                SManga.ContentRating.SAFE, null -> null to ContentRatingSeverity.None
+                SManga.ContentRating.Teen ->
+                    context.getString(R.string.content_rating_teen) to ContentRatingSeverity.Suggestive
+                SManga.ContentRating.Mature ->
+                    context.getString(R.string.content_rating_mature) to ContentRatingSeverity.Mature
+                SManga.ContentRating.Adults ->
+                    context.getString(R.string.content_rating_adults) to ContentRatingSeverity.Explicit
+                SManga.ContentRating.Everyone, null -> null to ContentRatingSeverity.None
             }
         val relatedState =
             when (val related = presenter.relatedState) {
@@ -417,13 +417,13 @@ object MangaDetailsUiMapper {
                             .distinct(),
                     extraInfo =
                         manga.extraInfo.mapNotNull { info ->
-                            val key = info.key.trim()
+                            val key = info.label.trim()
                             val value = info.value.trim()
                             if (key.isNotEmpty() && value.isNotEmpty()) key to value else null
                         },
                     externalLinks =
                         manga.externalLinks.mapNotNull { link ->
-                            val name = link.name.trim()
+                            val name = link.label.trim()
                             val url = link.url.trim()
                             if (name.isNotEmpty() && url.isNotEmpty()) name to url else null
                         },
@@ -769,27 +769,14 @@ private fun formatScaledNumber(
         String.format(Locale.US, "%.1f%s", value, suffix)
     }
 
-fun formatMangaRating(rating: SManga.Rating): String? {
-    if (!rating.value.isFinite() || !rating.scale.isFinite() || rating.scale <= 0.0 || rating.value < 0.0) {
-        return null
-    }
-    val valueText = formatDecimalScore(rating.value)
-    val scaleText = formatDecimalScore(rating.scale)
+fun formatMangaRating(rating: SManga.Rating): String {
     val countSuffix =
-        rating.count
+        rating.votes
+            ?.toLong()
             ?.takeIf { it > 0L }
             ?.let { " (${formatCompactCount(it)})" }
             .orEmpty()
-    return "$valueText/$scaleText$countSuffix"
-}
-
-private fun formatDecimalScore(value: Double): String {
-    val rounded = (value * 10.0).roundToLong() / 10.0
-    return if (rounded % 1.0 == 0.0) {
-        rounded.toLong().toString()
-    } else {
-        String.format(Locale.US, "%.1f", rounded)
-    }
+    return "${rating.score.coerceIn(0, 100)}/100$countSuffix"
 }
 
 fun formatMangaStats(

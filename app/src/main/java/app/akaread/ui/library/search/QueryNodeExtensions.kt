@@ -21,7 +21,7 @@ private val EXTRA_INFO_PREFIXES =
     setOf("info", "extrainfo", "extra")
 
 private val ALL_CONTENT_RATING_TERMS =
-    setOf("safe", "suggestive", "erotica", "pornographic", "nsfw")
+    SManga.ContentRating.entries.flatMap(::contentRatingSearchTerms).toSet()
 
 private const val MAX_LOCALE_CACHE_BUCKETS = 16
 private const val MAX_LANGUAGE_CACHE_ENTRIES = 512
@@ -701,10 +701,10 @@ internal fun languageSearchTerms(tag: String): List<String> =
 
 internal fun contentRatingSearchTerms(rating: SManga.ContentRating?): List<String> =
     when (rating) {
-        SManga.ContentRating.SAFE -> listOf("safe")
-        SManga.ContentRating.SUGGESTIVE -> listOf("suggestive")
-        SManga.ContentRating.EROTICA -> listOf("erotica", "nsfw")
-        SManga.ContentRating.PORNOGRAPHIC -> listOf("pornographic", "nsfw")
+        SManga.ContentRating.Everyone -> listOf("everyone", "safe")
+        SManga.ContentRating.Teen -> listOf("teen")
+        SManga.ContentRating.Mature -> listOf("mature")
+        SManga.ContentRating.Adults -> listOf("adults", "adult", "nsfw")
         null -> emptyList()
     }
 
@@ -748,7 +748,7 @@ private fun matchesNormalizedExtraInfo(
     if (extraInfo.isEmpty()) return false
     for (i in extraInfo.indices) {
         val info = extraInfo[i]
-        if (info.key.toNormalized().contains(normalizedQuery, ignoreCase = true) ||
+        if (info.label.toNormalized().contains(normalizedQuery, ignoreCase = true) ||
             info.value.toNormalized().contains(normalizedQuery, ignoreCase = true)
         ) {
             return true
@@ -777,7 +777,7 @@ private fun matchesExtraInfoKeyValue(
     val extraInfo = manga.extraInfo
     for (i in extraInfo.indices) {
         val info = extraInfo[i]
-        if (info.key.toNormalized().contains(prefix, ignoreCase = true) &&
+        if (info.label.toNormalized().contains(prefix, ignoreCase = true) &&
             info.value.toNormalized().contains(suffix, ignoreCase = true)
         ) {
             return true
@@ -793,7 +793,7 @@ internal fun matchesExtraInfo(
     val normalizedQuery = query.toNormalized()
     if (extraInfo.isEmpty() || normalizedQuery.isEmpty()) return false
     return extraInfo.any { info ->
-        info.key.toNormalized().contains(normalizedQuery, ignoreCase = true) ||
+        info.label.toNormalized().contains(normalizedQuery, ignoreCase = true) ||
             info.value.toNormalized().contains(normalizedQuery, ignoreCase = true)
     }
 }

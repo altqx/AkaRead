@@ -25,12 +25,12 @@ class TachiyomixMetadataCodecTest {
                 banner = "https://cdn.example.com/banner.webp"
                 language = "en"
                 originalLanguage = "ja"
-                contentRating = SManga.ContentRating.SUGGESTIVE
-                rating = SManga.Rating(value = 8.75, scale = 10.0, count = 12_345L)
+                contentRating = SManga.ContentRating.Teen
+                rating = SManga.Rating(score = 87, votes = 12_345)
                 externalLinks =
                     listOf(
                         SManga.ExternalLink("Official", "https://example.com/official"),
-                        SManga.ExternalLink("Raw", "https://example.com/raw"),
+                        SManga.ExternalLink("Raw", "https://example.com/raw", language = "ja"),
                     )
                 extraInfo =
                     listOf(
@@ -45,7 +45,7 @@ class TachiyomixMetadataCodecTest {
                         SManga.Tracker.NovelUpdates to "nu-7",
                     )
                 stats = SManga.Stats(followers = 5_000L, views = 250_000L, likes = 9_100L)
-                readingMode = SManga.ReadingMode.WEBTOON
+                readingMode = SManga.ReadingMode.LongStrip
             }
 
         val encoded = encodeMangaRichMetadata(original)
@@ -87,6 +87,27 @@ class TachiyomixMetadataCodecTest {
         assertEquals(emptyMap<SManga.Tracker, String>(), target.trackers)
         assertEquals(SManga.Stats(), target.stats)
         assertNull(target.readingMode)
+    }
+
+    @Test
+    fun decodesMetadataStoredBeforeRatingAndLabelFieldsWereRenamed() {
+        val target = MangaImpl()
+        decodeMangaRichMetadata(
+            """
+            {
+              "altTitles": ["Kept"],
+              "rating": {"value": 4.5, "count": 10},
+              "externalLinks": [{"name": "Official", "url": "https://example.com"}],
+              "extraInfo": [{"key": "Year", "value": "2024"}]
+            }
+            """.trimIndent(),
+            target,
+        )
+
+        assertEquals(listOf("Kept"), target.altTitles)
+        assertNull(target.rating)
+        assertEquals(listOf(SManga.ExternalLink("Official", "https://example.com")), target.externalLinks)
+        assertEquals(listOf(SManga.ExtraInfo("Year", "2024")), target.extraInfo)
     }
 
     @Test

@@ -91,7 +91,7 @@ interface SManga : Serializable {
         set(_) {}
 
     /**
-     * Additional key-value metadata displayed for the manga.
+     * Additional labelled metadata displayed for the manga.
      *
      * @since extensions-lib 1.7
      */
@@ -275,14 +275,15 @@ interface SManga : Serializable {
         }
 
     /**
-     * Rating score for a manga.
+     * Rating of a manga on the source.
      *
+     * @property score Percentile score, between 0 and 100.
+     * @property votes Number of ratings behind [score], `null` if unknown.
      * @since extensions-lib 1.7
      */
     data class Rating(
-        val value: Double,
-        val scale: Double = 5.0,
-        val count: Long? = null,
+        val score: Int,
+        val votes: Int? = null,
     ) : Serializable
 
     /**
@@ -291,17 +292,18 @@ interface SManga : Serializable {
      * @since extensions-lib 1.7
      */
     data class ExternalLink(
-        val name: String,
+        val label: String,
         val url: String,
+        val language: String? = null,
     ) : Serializable
 
     /**
-     * Additional key-value metadata for a manga.
+     * Additional labelled metadata for a manga.
      *
      * @since extensions-lib 1.7
      */
     data class ExtraInfo(
-        val key: String,
+        val label: String,
         val value: String,
     ) : Serializable
 
@@ -311,9 +313,9 @@ interface SManga : Serializable {
      * @since extensions-lib 1.7
      */
     data class Stats(
-        val followers: Long? = null,
         val views: Long? = null,
         val likes: Long? = null,
+        val followers: Long? = null,
     ) : Serializable
 
     /**
@@ -336,15 +338,15 @@ interface SManga : Serializable {
     }
 
     /**
-     * Content rating classification for a manga.
+     * Age-based content rating for a manga.
      *
      * @since extensions-lib 1.7
      */
     enum class ContentRating {
-        SAFE,
-        SUGGESTIVE,
-        EROTICA,
-        PORNOGRAPHIC,
+        Everyone,
+        Teen,
+        Mature,
+        Adults,
     }
 
     /**
@@ -353,11 +355,9 @@ interface SManga : Serializable {
      * @since extensions-lib 1.7
      */
     enum class ReadingMode {
-        LEFT_TO_RIGHT,
-        RIGHT_TO_LEFT,
-        VERTICAL,
-        WEBTOON,
-        CONTINUOUS_VERTICAL,
+        RightToLeft,
+        LeftToRight,
+        LongStrip,
     }
 
     companion object {

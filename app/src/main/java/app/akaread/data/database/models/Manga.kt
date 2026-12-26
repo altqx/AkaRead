@@ -478,9 +478,7 @@ interface Manga : SManga {
 
 fun SManga.ReadingMode.toReadingModeFlag(): Int =
     when (this) {
-        SManga.ReadingMode.LEFT_TO_RIGHT -> ReadingModeType.LEFT_TO_RIGHT.flagValue
-        SManga.ReadingMode.RIGHT_TO_LEFT -> ReadingModeType.RIGHT_TO_LEFT.flagValue
-        SManga.ReadingMode.VERTICAL -> ReadingModeType.VERTICAL.flagValue
-        SManga.ReadingMode.WEBTOON -> ReadingModeType.WEBTOON.flagValue
-        SManga.ReadingMode.CONTINUOUS_VERTICAL -> ReadingModeType.CONTINUOUS_VERTICAL.flagValue
+        SManga.ReadingMode.LeftToRight -> ReadingModeType.LEFT_TO_RIGHT.flagValue
+        SManga.ReadingMode.RightToLeft -> ReadingModeType.RIGHT_TO_LEFT.flagValue
+        SManga.ReadingMode.LongStrip -> ReadingModeType.WEBTOON.flagValue
     }

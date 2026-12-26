@@ -100,6 +100,7 @@ open class App :
             versionCode = BuildConfig.VERSION_CODE,
             versionName = BuildConfig.VERSION_NAME,
             supportedImageMimeTypes = ImageUtil.ImageType.entries.map { it.mime },
+            maxContentRating = { preferences.maxContentRating().get().toSourceRating() },
             networkProvider = { appGraph.networkFactory },
             jsonFactory = { appGraph.json },
         )

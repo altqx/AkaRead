@@ -9,14 +9,29 @@ class SMangaUpdate(
     constructor(
         manga: SManga,
         chapters: List<SChapter>,
+        related: List<SManga>? = null,
     ) : this(
         fetchManga = { manga },
         fetchChapters = { chapters },
-        related = null,
+        related = related?.let { list -> suspend { list } },
     ) {
         this.manga = manga
         this.chapters = chapters
     }
+
+    constructor(
+        manga: SManga,
+        chapters: suspend () -> List<SChapter>,
+        related: (suspend () -> List<SManga>)? = null,
+    ) : this(
+        fetchManga = { manga },
+        fetchChapters = chapters,
+        related = related,
+    ) {
+        this.manga = manga
+    }
+
+    constructor(manga: SManga, chapters: List<SChapter>) : this(manga, chapters, null)
 
     lateinit var manga: SManga
         private set
@@ -37,4 +52,10 @@ class SMangaUpdate(
         } else {
             fetchChapters().also { chapters = it }
         }
+
+    @JvmName("getManga")
+    fun mangaProvider(): suspend () -> SManga = { getManga() }
+
+    @JvmName("getChapters")
+    fun chaptersProvider(): suspend () -> List<SChapter> = { getChapters() }
 }

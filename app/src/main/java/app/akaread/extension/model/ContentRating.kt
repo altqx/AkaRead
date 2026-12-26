@@ -1,5 +1,7 @@
 package app.akaread.extension.model
 
+import eu.kanade.tachiyomi.source.model.SManga
+
 enum class ContentRating(
     val code: Int,
 ) {
@@ -8,6 +10,14 @@ enum class ContentRating(
     Mature(2),
     Adults(3),
     ;
+
+    fun toSourceRating(): SManga.ContentRating =
+        when (this) {
+            Everyone -> SManga.ContentRating.Everyone
+            Teen -> SManga.ContentRating.Teen
+            Mature -> SManga.ContentRating.Mature
+            Adults -> SManga.ContentRating.Adults
+        }
 
     companion object {
         fun fromCode(code: Int): ContentRating? = entries.find { it.code == code }

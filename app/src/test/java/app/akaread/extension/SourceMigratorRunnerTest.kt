@@ -401,13 +401,13 @@ class SourceMigratorRunnerTest {
                 banner = "https://cdn.example/absorbed-banner.webp"
                 language = "en"
                 originalLanguage = "ja"
-                contentRating = SManga.ContentRating.SUGGESTIVE
-                rating = SManga.Rating(value = 4.5, scale = 5.0, count = 200L)
+                contentRating = SManga.ContentRating.Teen
+                rating = SManga.Rating(score = 90, votes = 200)
                 externalLinks = listOf(SManga.ExternalLink("Official", "https://example.com"))
                 extraInfo = listOf(SManga.ExtraInfo("Year", "2024"))
                 trackers = mapOf(SManga.Tracker.MyAnimeList to "mal-2")
                 stats = SManga.Stats(views = 9_000L, likes = 450L)
-                readingMode = SManga.ReadingMode.WEBTOON
+                readingMode = SManga.ReadingMode.LongStrip
             }
         val migratedSManga =
             SManga.create().apply {
@@ -423,8 +423,8 @@ class SourceMigratorRunnerTest {
         assertEquals("https://cdn.example/migrated-banner.webp", existingManga.banner)
         assertEquals("en", existingManga.language)
         assertEquals("ja", existingManga.originalLanguage)
-        assertEquals(SManga.ContentRating.SUGGESTIVE, existingManga.contentRating)
-        assertEquals(SManga.Rating(value = 4.5, scale = 5.0, count = 200L), existingManga.rating)
+        assertEquals(SManga.ContentRating.Teen, existingManga.contentRating)
+        assertEquals(SManga.Rating(score = 90, votes = 200), existingManga.rating)
         assertEquals(listOf(SManga.ExternalLink("Official", "https://example.com")), existingManga.externalLinks)
         assertEquals(listOf(SManga.ExtraInfo("Year", "2024")), existingManga.extraInfo)
         assertEquals(
@@ -436,7 +436,7 @@ class SourceMigratorRunnerTest {
             existingManga.trackers,
         )
         assertEquals(SManga.Stats(followers = 100L, views = 9_000L, likes = 450L), existingManga.stats)
-        assertEquals(SManga.ReadingMode.WEBTOON, existingManga.readingMode)
+        assertEquals(SManga.ReadingMode.LongStrip, existingManga.readingMode)
 
         val existingChapter =
             ChapterImpl().apply {

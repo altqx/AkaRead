@@ -151,7 +151,7 @@ internal class MangaSearchCache(
         if (raw.isEmpty()) return emptyList()
         val snap = extraInfoSnap
         if (snap != null && snap.raw === raw) return snap.value
-        val normalized = raw.map { it.key.toNormalized() to it.value.toNormalized() }
+        val normalized = raw.map { it.label.toNormalized() to it.value.toNormalized() }
         extraInfoSnap = Snapshot(raw, normalized)
         return normalized
     }

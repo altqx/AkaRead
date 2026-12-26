@@ -1,6 +1,7 @@
 package eu.kanade.tachiyomi
 
 import app.akaread.extension.abi.ExtensionAbiRuntime
+import eu.kanade.tachiyomi.source.model.SManga
 
 /**
  * Used by extensions.
@@ -29,4 +30,11 @@ object AppInfo {
      * @since extension-lib 1.5
      */
     fun getSupportedImageMimeTypes(): List<String> = ExtensionAbiRuntime.supportedImageMimeTypes
+
+    /**
+     * Highest [SManga.ContentRating] the user allows in the app.
+     *
+     * @since extensions-lib 1.7
+     */
+    fun getMaxContentRating(): SManga.ContentRating = ExtensionAbiRuntime.maxContentRating()
 }

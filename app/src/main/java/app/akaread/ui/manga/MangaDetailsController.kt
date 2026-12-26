@@ -1866,7 +1866,7 @@ class MangaDetailsController :
         val mangaDexMangaUuid =
             app.akaread.data.community.ChapterDiscussionService.extractMangaDexMangaUuid(
                 mangaUrl = series.url,
-                externalLinks = series.externalLinks.map { it.name to it.url },
+                externalLinks = series.externalLinks.map { it.label to it.url },
             )
         val sheet =
             app.akaread.presentation.community.DiscussionBottomSheetDialog(
