@@ -1,3 +1,5 @@
+import org.gradle.api.tasks.testing.Test
+
 plugins {
     alias(libs.plugins.android.application) apply false
     alias(libs.plugins.android.library) apply false
@@ -35,6 +37,9 @@ subprojects {
     }
     tasks.withType<org.jmailen.gradle.kotlinter.tasks.LintTask>().configureEach {
         exclude("**/network/OkHttpExtensions.kt")
+    }
+    tasks.withType<Test>().configureEach {
+        maxParallelForks = (Runtime.getRuntime().availableProcessors() / 2).coerceAtLeast(1)
     }
 }
 
