@@ -5,6 +5,7 @@ on:
     branches: [ main ]
   push:
     branches: [ main ]
+  workflow_dispatch:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -14,8 +15,73 @@ permissions:
   contents: read
 
 jobs:
-  verify:
-    name: Test, Lint & Build Dev APK
+  changes:
+    name: Detect Changes
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      run_module_tests: ${{ steps.detect.outputs.run_module_tests }}
+      module_test_tasks: ${{ steps.detect.outputs.module_test_tasks }}
+      run_app: ${{ steps.detect.outputs.run_app }}
+
+    steps:
+      - name: Checkout change detection script
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 2
+          sparse-checkout: .github/scripts
+
+      - name: Detect affected modules
+        id: detect
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: .github/scripts/ci-changes.sh
+
+  module-tests:
+    name: Module Unit Tests
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.run_module_tests == 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 1
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v5
+        with:
+          java-version: 21
+          distribution: temurin
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6
+        with:
+          cache-cleanup: on-success
+
+      - name: Copy CI gradle.properties
+        run: |
+          mkdir -p ~/.gradle
+          cp .github/runner-files/ci-gradle.properties ~/.gradle/gradle.properties
+
+      - name: Run affected module unit tests
+        env:
+          MODULE_TEST_TASKS: ${{ needs.changes.outputs.module_test_tasks }}
+        run: |
+          read -r -a tasks <<< "$MODULE_TEST_TASKS"
+          if [[ "${#tasks[@]}" -eq 0 ]]; then
+            echo "MODULE_TEST_TASKS is empty" >&2
+            exit 1
+          fi
+          ./gradlew "${tasks[@]}" -x formatKotlin
+
+  app-verify:
+    name: App Unit Tests & Dev APK
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.run_app == 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
 
@@ -33,11 +99,44 @@ jobs:
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6
+        with:
+          cache-cleanup: on-success
 
       - name: Copy CI gradle.properties
         run: |
           mkdir -p ~/.gradle
           cp .github/runner-files/ci-gradle.properties ~/.gradle/gradle.properties
 
-      - name: Run unit tests and assemble Dev Debug APK
-        run: ./gradlew testAllUnitTests :app:assembleDevDebug -x formatKotlin
+      - name: Run app unit tests and assemble Dev Debug APK
+        run: ./gradlew :app:testDevDebugUnitTest :app:assembleDevDebug -x formatKotlin
+
+  check:
+    name: Check
+    needs: [ changes, module-tests, app-verify ]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+
+    steps:
+      - name: Verify upstream jobs
+        env:
+          CHANGES_RESULT: ${{ needs.changes.result }}
+          MODULE_TESTS_RESULT: ${{ needs.module-tests.result }}
+          APP_VERIFY_RESULT: ${{ needs.app-verify.result }}
+        run: |
+          set -euo pipefail
+          echo "changes: ${CHANGES_RESULT}"
+          echo "module-tests: ${MODULE_TESTS_RESULT}"
+          echo "app-verify: ${APP_VERIFY_RESULT}"
+
+          failed=0
+          if [[ "$CHANGES_RESULT" != "success" ]]; then
+            failed=1
+          fi
+          for result in "$MODULE_TESTS_RESULT" "$APP_VERIFY_RESULT"; do
+            case "$result" in
+              success|skipped) ;;
+              *) failed=1 ;;
+            esac
+          done
+          exit "$failed"
