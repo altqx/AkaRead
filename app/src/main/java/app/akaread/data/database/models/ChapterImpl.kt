@@ -54,8 +54,8 @@ class ChapterImpl : Chapter {
     override var number: String?
         get() = _number
         set(value) {
-            _number = value
-            _chapterNumber = value?.toFloatOrNull() ?: -1f
+            _number = value?.takeUnless(::isUnknownNumbering)
+            _chapterNumber = _number?.toFloatOrNull() ?: -1f
         }
 
     override var source_order: Int = 0
@@ -80,6 +80,9 @@ class ChapterImpl : Chapter {
         }
 
     override var volume: String? = null
+        set(value) {
+            field = value?.takeUnless(::isUnknownNumbering)
+        }
 
     override var language: String? = null
 
@@ -103,6 +106,9 @@ class ChapterImpl : Chapter {
 
     override fun hashCode(): Int = url.hashCode()
 }
+
+// tachiyomix 1.7 extensions send "nan" when the app should infer the number or volume from the name.
+private fun isUnknownNumbering(label: String): Boolean = label.trim().equals("nan", ignoreCase = true)
 
 private fun formatChapterNumber(value: Float): String =
     if (value == value.toLong().toFloat()) {

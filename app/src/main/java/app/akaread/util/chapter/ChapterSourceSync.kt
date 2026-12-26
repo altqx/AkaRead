@@ -51,33 +51,20 @@ fun syncChaptersWithSource(
             .map { it.chapter_number }
             .toSet()
 
-    val explicitNonNumericNumbers = HashMap<String, String>()
     val sourceChapters =
         rawSourceChapters
             .distinctBy { it.url }
             .mapIndexed { i, sChapter ->
                 Chapter.create().apply {
                     copyFrom(sChapter)
-                    val explicitNumber = sChapter.number?.takeIf(String::isNotBlank)
-                    if (explicitNumber != null && chapter_number < 0f) {
-                        explicitNonNumericNumbers[url] = explicitNumber
-                    }
                     name = with(ChapterSanitizer) { sChapter.name.sanitize(manga.title) }
                     manga_id = manga.id
                     source_order = i
                 }
             }
 
-    if (source is HttpSource) {
-        sourceChapters.forEach { source.prepareNewChapter(it, manga) }
-    }
-    ChapterRecognition.parseChapterNumbers(manga, sourceChapters)
-    if (explicitNonNumericNumbers.isNotEmpty()) {
-        sourceChapters.forEach { chapter ->
-            explicitNonNumericNumbers[chapter.url]?.let { explicitNumber ->
-                chapter.number = explicitNumber
-            }
-        }
+    assignChapterNumbers(manga, sourceChapters) { chapter ->
+        if (source is HttpSource) source.prepareNewChapter(chapter, manga)
     }
 
     val plan =
@@ -165,6 +152,25 @@ fun syncChaptersWithSource(
             .filterChaptersByScanlators(manga),
         filterDeletedNotReAdded(toDelete, reAddedSet),
     )
+}
+
+internal fun assignChapterNumbers(
+    manga: Manga,
+    sourceChapters: List<Chapter>,
+    prepareNewChapter: (Chapter) -> Unit = {},
+) {
+    val explicitNonNumericNumbers = HashMap<String, String>()
+    sourceChapters.forEach { chapter ->
+        val explicitNumber = chapter.number?.takeIf(String::isNotBlank)
+        if (explicitNumber != null && chapter.chapter_number < 0f) {
+            explicitNonNumericNumbers[chapter.url] = explicitNumber
+        }
+    }
+    sourceChapters.forEach(prepareNewChapter)
+    ChapterRecognition.parseChapterNumbers(manga, sourceChapters)
+    sourceChapters.forEach { chapter ->
+        explicitNonNumericNumbers[chapter.url]?.let { chapter.number = it }
+    }
 }
 
 internal fun reconcileReAddedChapters(

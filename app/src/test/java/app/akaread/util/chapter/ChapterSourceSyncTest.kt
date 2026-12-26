@@ -1,6 +1,8 @@
 package app.akaread.util.chapter
 
 import app.akaread.data.database.models.ChapterImpl
+import app.akaread.data.database.models.MangaImpl
+import app.akaread.source.model.toChapter
 import eu.kanade.tachiyomi.source.model.SChapter
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -58,6 +60,44 @@ class ChapterSourceSyncTest {
 
         val remaining = filterDeletedNotReAdded(listOf(deletedA, deletedB), unrecognizedReAdded)
         assertEquals(listOf("/old/extra-a", "/old/ch-1"), remaining.map { it.url })
+    }
+
+    @Test
+    fun `extension nan number and volume are inferred from the name while real labels are kept`() {
+        fun fromExtension(
+            name: String,
+            number: String,
+            volume: String? = null,
+        ) = SChapter
+            .create()
+            .apply {
+                url = "/$name"
+                this.name = name
+                chapter_number = -1f
+                this.number = number
+                this.volume = volume
+            }.toChapter()
+        val manga =
+            MangaImpl().apply {
+                url = "/manga"
+                title = "Manga"
+            }
+        val chapters =
+            listOf(
+                fromExtension("Vol.2 Ch.3", number = "nan", volume = "nan"),
+                fromExtension("Ch.2", number = "nan"),
+                fromExtension("Ch.1", number = "EX", volume = "1"),
+            )
+
+        assignChapterNumbers(manga, chapters)
+
+        assertEquals(listOf(3f, 2f, -1f), chapters.map { it.chapter_number })
+        assertEquals(listOf("3", "2", "EX"), chapters.map(ChapterUtil::preferredChapterNumberLabel))
+        assertEquals(listOf("2", null, "1"), chapters.map(ChapterUtil::getVolumeLabel))
+
+        val unnumbered = listOf(fromExtension("Notice", number = "nan"))
+        assignChapterNumbers(manga, unnumbered)
+        assertEquals(null, ChapterUtil.preferredChapterNumberLabel(unnumbered.single()))
     }
 
     @Test
