@@ -92,7 +92,7 @@ android {
 
     splits {
         abi {
-            isEnable = true
+            isEnable = buildingStandard || !requestedTasks.any { it.contains("Dev") }
             reset()
             include(*supportedAbis.toTypedArray())
             isUniversalApk = true
