@@ -59,6 +59,12 @@ fun getBuildTime(): String =
 
 val requestedTasks = gradle.startParameter.taskNames
 val buildingStandard = requestedTasks.any { it.contains("Standard") }
+val isCi = providers.environmentVariable("CI").isPresent
+val useStableCiMetadata = isCi && !buildingStandard
+val resolvedCommitCount = if (useStableCiMetadata) "0" else getCommitCount()
+val resolvedBetaCount = if (useStableCiMetadata) "01" else getBetaCount()
+val resolvedCommitSha = if (useStableCiMetadata) "dev" else getGitSha()
+val resolvedBuildTime = if (buildingStandard) getBuildTime() else "1970-01-01T00:00Z"
 val supportedAbis = setOf("armeabi-v7a", "arm64-v8a", "x86", "x86_64")
 
 android {
@@ -77,10 +83,10 @@ android {
         versionName = libs.versions.versionName.get()
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
-        buildConfigField("String", "COMMIT_COUNT", "\"${getCommitCount()}\"")
-        buildConfigField("String", "BETA_COUNT", "\"${getBetaCount()}\"")
-        buildConfigField("String", "COMMIT_SHA", "\"${getGitSha()}\"")
-        buildConfigField("String", "BUILD_TIME", "\"${getBuildTime()}\"")
+        buildConfigField("String", "COMMIT_COUNT", "\"$resolvedCommitCount\"")
+        buildConfigField("String", "BETA_COUNT", "\"$resolvedBetaCount\"")
+        buildConfigField("String", "COMMIT_SHA", "\"$resolvedCommitSha\"")
+        buildConfigField("String", "BUILD_TIME", "\"$resolvedBuildTime\"")
         buildConfigField("Boolean", "INCLUDE_UPDATER", "false")
         buildConfigField("boolean", "BETA", "false")
 
@@ -101,7 +107,7 @@ android {
     buildTypes {
         getByName("debug") {
             applicationIdSuffix = ".debug"
-            versionNameSuffix = "-d${getCommitCount()}"
+            versionNameSuffix = if (useStableCiMetadata) "-dev" else "-d$resolvedCommitCount"
         }
         getByName("release") {
             isShrinkResources = true
@@ -117,7 +123,7 @@ android {
         create("beta") {
             initWith(getByName("release"))
             buildConfigField("boolean", "BETA", "true")
-            versionNameSuffix = "-b${getBetaCount()}"
+            versionNameSuffix = "-b$resolvedBetaCount"
             if (hasGoogleServicesConfig) {
                 configure<CrashlyticsExtension> {
                     mappingFileUploadEnabled = true
